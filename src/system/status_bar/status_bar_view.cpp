@@ -1314,7 +1314,7 @@ HRESULT ArrangeStatusBarContent(IDWriteFactory* text, IDWriteTextFormat* format,
     {
         const auto layout = LayoutRightStatusBar(viewportWidth, viewportHeight, scale,
             edgePadding, clockWidth, notificationWidth, rightWidths, controlRightIndex, mergedDock, trailingInset,
-            appNameCenterWidth, contentLayout.dockContent);
+            appNameCenterWidth, contentLayout.dockContent, contentLayout.mergedCenterWidthScalePercent);
         if (mergedDock) contentLayout.dockCenter = layout.center;
         if (clockIndex) items[*clockIndex].bounds = layout.clock;
         if (notificationIndex) items[*notificationIndex].bounds = layout.notifications;

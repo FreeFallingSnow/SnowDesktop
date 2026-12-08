@@ -101,9 +101,11 @@ constexpr StaticSearchDefinition kStaticSearchDefinitions[] = {
     {SettingsPage::DesktopStyle, "desktopStyle.merged", "settings.desktopStyle.merged.title", "settings.desktopStyle.merged.description"},
     {SettingsPage::DesktopStyle, "desktopStyle.side", "settings.desktopStyle.side.title", "settings.desktopStyle.side.description"},
     {SettingsPage::Dock, "dock.mergedBarHeight", "settings.bars.height", "settings.bars.height.description"},
+    {SettingsPage::Dock, "dock.mergedCenterWidthScalePercent", "settings.bars.centerWidth", "settings.bars.centerWidth.description"},
     {SettingsPage::Dock, "dock.mergedIconScale", "settings.bars.iconSize", "settings.bars.mergedSettings"},
     {SettingsPage::Dock, "dock.lastMonitorUseHomeSize", "settings.bars.homeSize", "settings.bars.homeSize.description"},
     {SettingsPage::StatusBar, "statusBar.mergedBarHeight", "settings.bars.height", "settings.bars.height.description"},
+    {SettingsPage::StatusBar, "statusBar.mergedCenterWidthScalePercent", "settings.bars.centerWidth", "settings.bars.centerWidth.description"},
     {SettingsPage::Dock, "dock.reserveScreenSpace", "settings.dock.reserveScreenSpace", "settings.dock.reserveScreenSpace.description"},
     {SettingsPage::Dock, "dock.blurReservedSpace", "settings.dock.blurReservedSpace", "settings.dock.blurReservedSpace.description"},
     {SettingsPage::Taskbar, "taskbar.suppressSystemTaskbar", "settings.dock.suppressTaskbar", "settings.dock.suppressTaskbar.description"},
@@ -832,7 +834,8 @@ inline void PopulateSettingsSearchCatalog(SettingsSearchIndexInput& input,
             {
                 const std::string_view focus(definition.focusId);
                 if (!mergedBarVisible && (focus == "dock.mergedIconScale" ||
-                    focus == "dock.mergedBarHeight" || focus == "statusBar.mergedBarHeight")) continue;
+                    focus == "dock.mergedBarHeight" || focus == "statusBar.mergedBarHeight" ||
+                    focus == "dock.mergedCenterWidthScalePercent" || focus == "statusBar.mergedCenterWidthScalePercent")) continue;
                 if (std::string_view(definition.focusId) == "statusBar.controlCenterPanel" &&
                     !supportsQuickSettings) continue;
                 if (std::string_view(definition.focusId) == "contextMenu.expandQuickActions" &&

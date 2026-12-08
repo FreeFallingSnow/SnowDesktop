@@ -4306,7 +4306,8 @@ std::optional<RECT> StatusBar::MergedDockArea(HMONITOR monitor) const
             !window->positioned) continue;
         const auto bounds = window->placedBounds;
         const LONG width = bounds.right - bounds.left, height = bounds.bottom - bounds.top;
-        auto center = MergedStatusBarCenter(width, height, window->TrayScale());
+        auto center = MergedStatusBarCenter(width, height, window->TrayScale(),
+            window->contentLayout.mergedCenterWidthScalePercent);
         OffsetRect(&center, bounds.left, bounds.top); return center;
     }
     return {};
@@ -4404,6 +4405,7 @@ void StatusBar::Configure(StatusBarSettings settings, const PersonalizationSetti
                 window.monitorRoles == MonitorRoleMask(monitor.role, monitorCount) &&
                 window.firstAvailableMonitor == (&monitor == &monitors.front()) &&
                 window.mergedDockHeight == monitor.mergedDockHeight &&
+                window.contentLayout.mergedCenterWidthScalePercent == monitor.mergedCenterWidthScalePercent &&
                 window.reserveSpace == ReserveIndependentStatusBarSpace(monitor.mergedDockHeight != 0,
                     monitor.reserveSpace, layout.showOnlyWhenSummoned);
         }))
@@ -4530,6 +4532,8 @@ void StatusBar::Configure(StatusBarSettings settings, const PersonalizationSetti
             monitor.reserveSpace, layout.showOnlyWhenSummoned);
         const bool mergedChanged = window->mergedDockHeight != monitor.mergedDockHeight || window->reserveSpace != reserveSpace;
         const bool mergedModeChanged = (window->mergedDockHeight > 0) != (monitor.mergedDockHeight > 0);
+        const bool centerWidthChanged =
+            window->contentLayout.mergedCenterWidthScalePercent != monitor.mergedCenterWidthScalePercent;
         const bool placeBeforeDockLayout = mergedModeChanged ||
             (monitor.mergedDockHeight && (edgeChanged || monitorChanged));
         // Appearance and visibility callbacks can read MergedDockArea during
@@ -4539,13 +4543,14 @@ void StatusBar::Configure(StatusBarSettings settings, const PersonalizationSetti
             window->positioned = false;
             window->dockContentScreenBounds = {};
         }
-        if (mergedChanged || changed || layoutChanged)
+        if (mergedChanged || changed || layoutChanged || centerWidthChanged)
         {
             window->EndDragFeedback(); window->ClearHover(); window->interaction.CancelPointer();
             window->pressedTray.clear(); window->trayDragging = false;
             if (GetCapture() == window->hwnd) ReleaseCapture();
         }
         window->mergedDockHeight = monitor.mergedDockHeight;
+        window->contentLayout.mergedCenterWidthScalePercent = monitor.mergedCenterWidthScalePercent;
         window->reserveSpace = reserveSpace;
         if (revealChanged || mergedModeChanged) window->revealState.Reset();
         if (!monitor.mergedDockHeight && layout.showOnlyWhenSummoned)
@@ -4570,7 +4575,8 @@ void StatusBar::Configure(StatusBarSettings settings, const PersonalizationSetti
         }
         window->UpdateAppearance();
         window->appearanceDirty = window->appearanceDirty || changed || mergedChanged;
-        window->paintDirty = window->paintDirty || changed || mergedChanged || itemVisibilityChanged;
+        window->paintDirty = window->paintDirty || changed || mergedChanged || itemVisibilityChanged || centerWidthChanged;
+        if (centerWidthChanged) InvalidateRect(window->hwnd, nullptr, FALSE);
         if (mergedChanged && self.dockChanged) self.dockChanged(true);
         // The next Dock layout needs the approved AppBar bounds in this turn.
         // Keep continuous appearance and size changes on the placement queue.

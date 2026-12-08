@@ -50,6 +50,7 @@ struct StatusBarMonitor
     int mergedDockHeight = 0; // Physical pixels; zero means separate.
     bool reserveSpace = true; // Summon-only merged Dock keeps geometry without a Shell reservation.
     BarMonitorRole role = BarMonitorRole::First;
+    int mergedCenterWidthScalePercent = kMergedCenterDefaultWidthScalePercent;
 };
 struct StatusBarDockState
 {

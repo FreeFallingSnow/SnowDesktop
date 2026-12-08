@@ -8,6 +8,9 @@ inline constexpr float kDockMinimumScale = 0.50f;
 inline constexpr float kDockMaximumScale = 2.00f;
 inline constexpr float kDockMinimumEdgeDistanceScale = 0.10f;
 inline constexpr float kDockMaximumEdgeDistanceScale = 5.00f;
+inline constexpr int kMergedCenterDefaultWidthScalePercent = 100;
+inline constexpr int kMergedCenterMinimumWidthScalePercent = 50;
+inline constexpr int kMergedCenterMaximumWidthScalePercent = 150;
 
 float ClampDockEdgeDistanceScale(float scale);
 
@@ -95,6 +98,7 @@ struct DockLayoutSettings
     bool lastMonitorUseHomeSize = true;
     // Independent of page density, Dock icon scale and standalone status scale.
     int mergedBarHeight = 48;
+    int mergedCenterWidthScalePercent = kMergedCenterDefaultWidthScalePercent;
     bool showOnlyWhenSummoned = false;
     int frequentItemCount = 3;
     float thicknessScale = 1.0f;

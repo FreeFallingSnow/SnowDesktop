@@ -12,7 +12,7 @@
 #include "appearance_sections.h"
 #include "panel_gradient_editor.h"
 #include "panel_appearance_editor.h"
-#include "merged_bar_height_editor.h"
+#include "merged_bar_settings_editor.h"
 #include "dock_tray_settings_editor.h"
 #include "icon_library_page_presenter.h"
 
@@ -343,7 +343,7 @@ struct DockPagePresenter::Impl
     mux::Media::Animation::Storyboard cardHighlightAnimation{nullptr};
     LocalizeCallback localize;
     DockPageActions actions;
-    std::unique_ptr<MergedBarHeightEditor> mergedHeight;
+    std::unique_ptr<MergedBarSettingsEditor> mergedSettings;
     std::unique_ptr<DockTraySettingsEditor> trayEditor;
     BarSettingsAvailability barAvailability;
     muxc::ToggleSwitch homeSize;
@@ -738,8 +738,9 @@ struct DockPagePresenter::Impl
             {{0, "settings.animation.option.systemDefault"}, {1, "settings.animation.option.scale"},
              {2, "settings.animation.option.fade"}, {3, "settings.animation.option.genie"},
              {4, "settings.animation.option.attraction"}}, {}, 1);
-        mergedHeight = std::make_unique<MergedBarHeightEditor>(localize);
-        mergedCard.content.Children().Append(mergedHeight->Content());
+        mergedSettings = std::make_unique<MergedBarSettingsEditor>(localize);
+        mergedCard.content.Children().Append(mergedSettings->HeightContent());
+        mergedCard.content.Children().Append(mergedSettings->WidthContent());
         InitializeContinuousControl(mergedIconScale,
             ContinuousField::MergedIconScale, 50.0, 100.0, 1.0,
             nullptr, 100.0);
@@ -2880,7 +2881,7 @@ struct DockPagePresenter::Impl
         }
         taskbarMode.SelectedIndex(displayMode);
         homeSizeRow.SetText(L("settings.bars.homeSize", L"Keep the last display Dock at its first-page size"), L("settings.bars.homeSize.description", L""));
-        mergedHeight->RefreshLocalizedText();
+        mergedSettings->RefreshLocalizedText();
         muxa::AutomationProperties::SetName(taskbarSuppressToggle, suppressTaskbarRow.label.Text());
         reserveScreenSpaceRow.SetText(L("settings.dock.reserveScreenSpace", L"Reserve screen space"),
             L("settings.dock.reserveScreenSpace.description", L"Keep maximized windows clear of the standalone Dock. A summon-only Dock reserves no space."));
@@ -3105,7 +3106,7 @@ struct DockPagePresenter::Impl
         // Dock and a single-monitor bar, this still controls the other copies.
         barAvailability = ResolveBarSettingsAvailability(snapshot.values.general.dockEnabled, dock, bar, GetSystemMetrics(SM_CMONITORS));
         spaceReservedByStatusBar = barAvailability.allDockMerged;
-        mergedHeight->Update(snapshot);
+        mergedSettings->Update(snapshot);
         mergedCard.root.Visibility(barAvailability.anyMerged ? mux::Visibility::Visible : mux::Visibility::Collapsed);
         if (newGeneration)
         {
@@ -3180,8 +3181,10 @@ struct DockPagePresenter::Impl
                 : prerequisiteTarget(layoutCombo, "choice", layoutRow.label.Text().c_str()));
         if (id == "dock.monitor" || id == "dock.monitorScope" || id == "dock.monitorVisibility")
             return monitorScope.FocusTarget();
-        if (id == "dock.mergedBarHeight")
-            return dockTarget(barAvailability.anyMerged ? mergedHeight->FocusTarget().as<mux::FrameworkElement>()
+        if (id == "dock.mergedBarHeight" || id == "dock.mergedCenterWidthScalePercent")
+            return dockTarget(barAvailability.anyMerged
+                ? (id == "dock.mergedBarHeight" ? mergedSettings->HeightFocusTarget().as<mux::FrameworkElement>()
+                    : mergedSettings->WidthFocusTarget().as<mux::FrameworkElement>())
                 : prerequisiteTarget(positionCombo, "dependency", positionRow.label.Text().c_str()));
         if (id == "dock.mergedIconScale")
             return dockTarget(barAvailability.anyMerged ? mergedIconScale.slider.as<mux::FrameworkElement>()
@@ -3436,7 +3439,7 @@ struct DockPagePresenter::Impl
             startMenuKeepTaskbarHiddenToggle.Toggled(startMenuKeepTaskbarHiddenToken);
             startMenuKeepTaskbarHiddenOnWinKeyToggle.Toggled(startMenuKeepTaskbarHiddenOnWinKeyToken);
             showQuickSearchButtonToggle.Toggled(showQuickSearchButtonToken);
-            mergedHeight->Close();
+            mergedSettings->Close();
             homeSize.Toggled(homeSizeToken);
             taskbarMode.SelectionChanged(taskbarModeToken);
             suppressTaskbarToggle.Toggled(suppressTaskbarToken);
@@ -3499,7 +3502,7 @@ void DockPagePresenter::SetActions(DockPageActions actions)
 {
     if (impl_ && !impl_->closed)
     {
-        impl_->mergedHeight->SetActions(actions);
+        impl_->mergedSettings->SetActions(actions);
         impl_->actions = std::move(actions);
         const auto configure = [state = impl_.get()](ThemeLibraryControls& themes) {
             themes.SetChanged([state] {
@@ -3644,7 +3647,7 @@ void DockPagePresenter::Deactivate() noexcept
     { auto cancel = std::exchange(impl_->cancelIconPicker, {}); cancel(); }
     if (!impl_ || impl_->closed)
         return;
-    impl_->mergedHeight->Flush();
+    impl_->mergedSettings->Flush();
     impl_->CommitOpenColorEditors();
     impl_->CommitContinuousEdits();
     impl_->taskbarInputReady = false;

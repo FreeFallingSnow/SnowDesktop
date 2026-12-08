@@ -1832,7 +1832,8 @@ void DesktopApp::SyncStatusBar()
                 mergedHeight = MulDiv(std::clamp(dockLayout.mergedBarHeight, 32, 96), static_cast<int>(dpiX), 96);
             }
             monitors.push_back({page.monitorId, monitor, mergedHeight,
-            snowdesktop::ReserveStatusBarSpace(mergedHeight != 0, dockLayout.showOnlyWhenSummoned), role});
+                snowdesktop::ReserveStatusBarSpace(mergedHeight != 0, dockLayout.showOnlyWhenSummoned), role,
+                mergedHeight ? dockLayout.mergedCenterWidthScalePercent : kMergedCenterDefaultWidthScalePercent});
         }
     }
     statusBar_->SetPresentationEnabled(!desktopStartupPresentationPending_);

@@ -85,6 +85,7 @@ struct StatusBarContentLayout
     StatusBarHorizontalScroll statusRight;
     StatusBarHorizontalScroll dockRight;
     bool previewingOrder = false;
+    int mergedCenterWidthScalePercent = kMergedCenterDefaultWidthScalePercent;
 };
 
 struct StatusBarRightBandWidths
@@ -178,10 +179,19 @@ inline RECT StatusBarCompactTarget(RECT bounds, float scale, bool twoLines)
     bounds.bottom = bounds.top + height;
     return bounds;
 }
-// A fixed maximum independent of the content on either side of the Dock.
-inline RECT MergedStatusBarCenter(LONG width, LONG height, float scale)
+// The maximum is independent of the content on either side of the Dock.
+inline RECT MergedStatusBarCenter(LONG width, LONG height, float scale,
+    int widthScalePercent = kMergedCenterDefaultWidthScalePercent)
 {
-    const auto side = static_cast<LONG>(std::clamp(420.f * scale, width * .20f, width * .40f));
+    auto side = static_cast<LONG>(std::clamp(420.f * scale, width * .20f, width * .40f));
+    if (widthScalePercent != kMergedCenterDefaultWidthScalePercent)
+    {
+        const LONG automaticWidth = width - 2 * side;
+        const double scaledWidth = static_cast<double>(automaticWidth) * widthScalePercent / 100;
+        const auto scaledSide = static_cast<LONG>(std::ceil((width - scaledWidth) / 2));
+        // Leave at least a tenth of the bar on each side for status items.
+        side = std::max(scaledSide, static_cast<LONG>((static_cast<long long>(width) + 9) / 10));
+    }
     return {side, 0, width - side, height};
 }
 // Center the clock on the monitor. Preserve rightmost controls at narrow
@@ -234,12 +244,13 @@ struct MergedStatusBarLayout
 inline MergedStatusBarLayout LayoutRightStatusBar(LONG width, LONG height, float scale,
     LONG padding, LONG clockWidth, LONG notificationWidth, std::span<const LONG> rightWidths,
     std::optional<std::size_t> controlIndex, bool merged = false, LONG trailingInset = 0,
-    LONG standaloneCenterWidth = 0, RECT mergedDockContent = {})
+    LONG standaloneCenterWidth = 0, RECT mergedDockContent = {},
+    int mergedCenterWidthScalePercent = kMergedCenterDefaultWidthScalePercent)
 {
     MergedStatusBarLayout result;
     if (merged)
     {
-        result.center = MergedStatusBarCenter(width, height, scale);
+        result.center = MergedStatusBarCenter(width, height, scale, mergedCenterWidthScalePercent);
         // Use the real Dock footprint whenever it belongs to this strip.
         // Keep the exclusion centered and bounded by the Dock's own limit.
         if (!IsRectEmpty(&mergedDockContent) &&

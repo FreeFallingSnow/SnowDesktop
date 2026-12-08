@@ -1115,7 +1115,14 @@ DesktopApp::RenderWidgetMenuPreview(
             StatusBarContentLayout layout;
             if (merged)
             {
-                const int dockExtent = fitDockIcons(width / 3).second;
+                layout.mergedCenterWidthScalePercent = dockLayout.mergedCenterWidthScalePercent;
+                int dockWidth = width / 3;
+                if (layout.mergedCenterWidthScalePercent != kMergedCenterDefaultWidthScalePercent)
+                {
+                    const RECT center = MergedStatusBarCenter(width, height, statusScale, layout.mergedCenterWidthScalePercent);
+                    dockWidth = center.right - center.left;
+                }
+                const int dockExtent = fitDockIcons(dockWidth).second;
                 const int start = width / 2 - dockExtent / 2;
                 layout.dockContent = RECT{start, 0, start + dockExtent, height};
             }

@@ -381,6 +381,7 @@ inline constexpr auto Fields<DockSettings> = std::to_array<Description>({
     {"lastMonitorThemes", "Overrides the default and two window-scene themes for the last screen. A status bar merged with the Dock on this screen shares its appearance. Adding overrides requires Advanced Features."},
     {"otherMonitorThemes", "Overrides the default and two window-scene themes for screens between the first and last. Each screen matches window scenes independently. Adding overrides requires Advanced Features."},
     {"runningAreaCurrentMonitorOnly", "Filters the running area of every Dock by the monitor containing each window. False lists windows from all monitors. True lists windows from the Dock's own monitor and routes windows from monitors without a running area to the primary monitor's Dock when available. Per-monitor showRunningArea overrides still control whether an area is visible. Fixed launchers keep their normal behavior."},
+    {"mergedCenterWidthScalePercent", "Scales the central Dock content's maximum width from 50 to 150 percent of the automatic width on each monitor where the bars are merged. 100 preserves automatic sizing based on width and DPI. The center uses up to 80 percent of the full bar so room remains on both sides."},
 });
 
 template<>

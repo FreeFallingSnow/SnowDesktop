@@ -108,6 +108,7 @@ JsonValue EncodeDockLayout(const DockLayoutSettings& settings, int monitorVisibi
         {"mergedIconScale", NumberValue(settings.mergedIconScale)},
         {"lastMonitorUseHomeSize", BooleanValue(settings.lastMonitorUseHomeSize)},
         {"mergedBarHeight", NumberValue(settings.mergedBarHeight)},
+        {"mergedCenterWidthScalePercent", NumberValue(settings.mergedCenterWidthScalePercent)},
     };
     return encoded;
 }
@@ -675,6 +676,8 @@ bool DecodeDockLayout(const JsonValue& root, Document& document,
         !ReadBoolean(*value, "showOnlyWhenSummoned", "dockLayout.showOnlyWhenSummoned", decoded.showOnlyWhenSummoned, error) ||
         !ReadBoolean(*value, "lastMonitorUseHomeSize", "dockLayout.lastMonitorUseHomeSize", decoded.lastMonitorUseHomeSize, error) ||
         !ReadInteger(*value, "mergedBarHeight", "dockLayout.mergedBarHeight", decoded.mergedBarHeight, error) ||
+        !ReadInteger(*value, "mergedCenterWidthScalePercent", "dockLayout.mergedCenterWidthScalePercent",
+            decoded.mergedCenterWidthScalePercent, error) ||
         !ReadBoolean(*value, "reserveScreenSpace", "dockLayout.reserveScreenSpace", decoded.reserveScreenSpace, error))
         return false;
     if (position < 0 || position > 3)
@@ -688,6 +691,9 @@ bool DecodeDockLayout(const JsonValue& root, Document& document,
     decoded.mergedIconScale = mergedIconScale.value_or(ClampMergedDockIconScale(decoded.thicknessScale));
     if (decoded.mergedBarHeight < 32 || decoded.mergedBarHeight > 96)
         return Fail(error, "dockLayout.mergedBarHeight", "must be between 32 and 96");
+    if (decoded.mergedCenterWidthScalePercent < kMergedCenterMinimumWidthScalePercent ||
+        decoded.mergedCenterWidthScalePercent > kMergedCenterMaximumWidthScalePercent)
+        return Fail(error, "dockLayout.mergedCenterWidthScalePercent", "must be between 50 and 150");
     if (decoded.thicknessScale < kDockMinimumScale || decoded.thicknessScale > kDockMaximumScale)
         return Fail(error, "dockLayout.thicknessScale", "is outside the supported range");
     if (decoded.edgeDistanceScale < kDockMinimumEdgeDistanceScale || decoded.edgeDistanceScale > kDockMaximumEdgeDistanceScale)

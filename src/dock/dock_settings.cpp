@@ -142,6 +142,8 @@ void SelectDockAppearance(DockSettings& settings, bool followGlobal,
 void NormalizeDockSettings(DockSettings& settings)
 {
     settings.edgeDistanceScale = ClampDockEdgeDistanceScale(settings.edgeDistanceScale);
+    settings.mergedCenterWidthScalePercent = std::clamp(settings.mergedCenterWidthScalePercent,
+        kMergedCenterMinimumWidthScalePercent, kMergedCenterMaximumWidthScalePercent);
     settings.attentionDotSizeScale = snowdesktop::dock_attention_dot::NormalizeSizeScale(settings.attentionDotSizeScale);
     settings.attentionDotOffset = snowdesktop::dock_attention_dot::NormalizeOffset(settings.attentionDotOffset);
     settings.cornerRadius = std::isfinite(settings.cornerRadius)
@@ -1604,6 +1606,10 @@ bool LoadDockSettings(const wchar_t* path, DockSettings& settings)
     ReadBoolField(text, "lastMonitorUseHomeSize", settings.lastMonitorUseHomeSize);
     if (ReadDoubleField(text, "mergedBarHeight", value) && std::isfinite(value))
         settings.mergedBarHeight = static_cast<int>(std::clamp(value, 32., 96.));
+    if (ReadDoubleField(text, "mergedCenterWidthScalePercent", value) && std::isfinite(value))
+        settings.mergedCenterWidthScalePercent = static_cast<int>(std::clamp(std::round(value),
+            static_cast<double>(kMergedCenterMinimumWidthScalePercent),
+            static_cast<double>(kMergedCenterMaximumWidthScalePercent)));
     bool loadedLegacyAutoHide = false;
     if (!readBaseBool("showOnlyWhenSummoned",
             settings.showOnlyWhenSummoned))
@@ -1856,6 +1862,7 @@ bool SaveDockSettings(const wchar_t* path, const DockSettings& settings)
     file << "  \"mergedIconScale\": " << settings.mergedIconScale << ",\n";
     file << "  \"lastMonitorUseHomeSize\": " << (settings.lastMonitorUseHomeSize ? "true" : "false") << ",\n";
     file << "  \"mergedBarHeight\": " << settings.mergedBarHeight << ",\n";
+    file << "  \"mergedCenterWidthScalePercent\": " << settings.mergedCenterWidthScalePercent << ",\n";
     file << "  \"hoverEffect\": " << snowdesktop::animation::NormalizeHoverEffect(settings.hoverEffect) << ",\n";
     file << "  \"hoverScale\": " << snowdesktop::animation::NormalizeHoverScale(settings.hoverScale) << ",\n";
     file << "  \"launchEffect\": " << snowdesktop::animation::NormalizeLaunchEffect(settings.launchEffect) << ",\n";

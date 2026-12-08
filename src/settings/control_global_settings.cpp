@@ -99,6 +99,7 @@ void Enrich(Value& schema, const std::string& path)
         Range(schema, "attentionDotSizeScale", .5, 2); Range(schema, "attentionDotOffset", -.25, .25);
         Range(schema, "edgeHoverDelayMs", dock_settings_rules::kMinimumEdgeHoverDelayMs, dock_settings_rules::kMaximumEdgeHoverDelayMs);
         Range(schema, "frequentItemCount", 1, 8); Range(schema, "mergedBarHeight", 32, 96);
+        Range(schema, "mergedCenterWidthScalePercent", kMergedCenterMinimumWidthScalePercent, kMergedCenterMaximumWidthScalePercent);
         Choices(schema, "hoverEffect", {0, 1, 2}); Choices(schema, "launchEffect", {0, 1, 2}); Choices(schema, "windowEffect", {0, 1, 2, 3, 4});
         Choices(schema, "appearancePreset", {0, 1, 6, 7, 9, 10, 11, 13}); Choices(schema, "edgeRevealGesture", {0, 1});
         Choices(schema, "systemTaskbarAlignment", {0, 1}); Choices(schema, "systemTaskbarContentTheme", {-1, 0, 1});
