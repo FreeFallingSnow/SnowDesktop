@@ -102,7 +102,7 @@ bool TryOpenFilteredWorkshop(HWND owner, UINT command)
     default:
         return false;
     }
-    const auto url = snowdesktop::SnowDesktopSteamWorkshopBrowseUrl(encodedTag);
+    const auto url = snowdesktop::SnowDesktopSteamWorkshopBrowseClientUrl(encodedTag);
     ShellExecuteW(owner, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
     return true;
 }
@@ -327,7 +327,6 @@ std::vector<snowdesktop::modern_menu::Item> BuildAddWidgetMenuItems(
         filters.inlineGroup = inlineGroup;
         filters.compactInlineAction = true;
         filters.measureInlineAction = true;
-        filters.fitInlineActionToContent = true;
         filters.children = {
             { kContextOfficialWorkshopWidgets, _LW("app.menu.workshop_view_official_widgets"),
                 snowdesktop::menu_fluent_glyphs::kCompactGrid },
