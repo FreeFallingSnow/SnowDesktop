@@ -159,26 +159,57 @@ SettingsActionResult SettingsController::Reload(SettingsReloadPolicy policy)
     if (!LoadProducedUsableSnapshot(loadResult))
         return loadResult;
 
+    const auto& current = state_->values_;
+    const auto failed = loadResult.failedDomains;
+    const auto dirty = state_->dirtyDomains_;
+    if (HasSettingsDomain(failed, SettingsDomain::Personalization))
+        loaded.personalization = current.personalization;
+    if (HasSettingsDomain(failed, SettingsDomain::Dock))
+        loaded.dock = current.dock;
+    else if (!HasSettingsDomain(dirty, SettingsDomain::Dock))
+    {
+        // Layout restores update these values independently of the Dock file.
+        static_cast<DockLayoutSettings&>(loaded.dock) = static_cast<const DockLayoutSettings&>(current.dock);
+        loaded.dock.monitorVisibility = current.dock.monitorVisibility;
+    }
+    if (HasSettingsDomain(failed, SettingsDomain::Navigation))
+        loaded.navigation = current.navigation;
+    if (HasSettingsDomain(failed, SettingsDomain::General))
+        loaded.general = current.general;
+    if (HasSettingsDomain(failed, SettingsDomain::Category))
+        loaded.category = current.category;
+    if (!HasSettingsDomain(dirty, SettingsDomain::Desktop) || HasSettingsDomain(failed, SettingsDomain::Desktop))
+        loaded.desktop = current.desktop;
+
     // Dock enablement belongs to the layout. If a General edit is being
-    // discarded, use the last enablement applied to the desktop instead.
-    const bool dockEnabled = HasSettingsDomain(state_->dirtyDomains_, SettingsDomain::General)
-        ? state_->values_.desktop.dockEnabled : state_->values_.general.dockEnabled;
+    // discarded after a successful read, use the applied desktop value.
+    const bool discardsGeneral = HasSettingsDomain(dirty, SettingsDomain::General) &&
+        !HasSettingsDomain(failed, SettingsDomain::General);
+    const bool dockEnabled = discardsGeneral ? current.desktop.dockEnabled : current.general.dockEnabled;
     loaded.general.dockEnabled = dockEnabled;
     loaded.desktop.dockEnabled = dockEnabled;
+    loaded.general.autoStartEnabled = current.general.autoStartEnabled;
+    loaded.general.autoStartPriority = current.general.autoStartPriority;
     state_->values_ = std::move(loaded);
     diagnostics::SetLogModules(state_->values_.general.diagnosticLogModules);
     NormalizeDockSettings(state_->values_.dock);
-    state_->dirtyDomains_ = SettingsDomain::None;
-    state_->pendingPreviewDomains_ = SettingsDomain::None;
-    state_->pendingCommitDomains_ = SettingsDomain::None;
-    state_->retryRequired_ = false;
-    state_->lastActionMessage_.clear();
+    state_->dirtyDomains_ &= failed;
+    state_->pendingPreviewDomains_ &= failed;
+    state_->pendingCommitDomains_ &= failed;
+    if (state_->dirtyDomains_ == SettingsDomain::None)
+    {
+        state_->retryRequired_ = false;
+        state_->lastActionMessage_.clear();
+    }
     ++state_->generation_;
     ++state_->revision_;
     state_->domainRevisions_.fill(state_->revision_);
     state_->systemTaskbarRevision_ = state_->revision_;
-    state_->systemTaskbarAutoHideEdited_ = false;
-    state_->systemTaskbarAlignmentEdited_ = false;
+    if (!HasSettingsDomain(failed, SettingsDomain::Dock))
+    {
+        state_->systemTaskbarAutoHideEdited_ = false;
+        state_->systemTaskbarAlignmentEdited_ = false;
+    }
     PublishSnapshot();
     return loadResult;
 }

@@ -276,22 +276,15 @@ bool DesktopApp::ExecuteDropPipeline(const DragSourceList& sourceList,
         enabled.collectProgramsEnabled = true;
         if (!SaveCategorySettings(GetCategorySettingsPath().c_str(), enabled)) return false;
         categorySettings_ = enabled;
-        // Preserve an unrelated category editor draft while enabling collection.
-        if (settingsController_)
+        // Merge the saved flag into any active category draft.
+        if (settingsController_ && !settingsController_->SynchronizeCategory(enabled))
         {
-            const auto reloaded = settingsController_->Reload(snowdesktop::SettingsReloadPolicy::PreservePendingChanges);
-            if (!reloaded.Succeeded() && reloaded.status != snowdesktop::SettingsActionStatus::Busy)
+            if (const auto snapshot = settingsController_->Snapshot(); snapshot && !snapshot->values.category.collectProgramsEnabled)
             {
-                const std::wstring message = L"Program collection setting saved, but settings reload failed: " + reloaded.message;
-                WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Layout, message.c_str(), DiagnosticLogLevel::Warning);
+                auto draft = snapshot->values.category;
+                draft.collectProgramsEnabled = true;
+                settingsController_->UpdateCategory(std::move(draft), snowdesktop::SettingsUpdateMode::Draft);
             }
-            if (!reloaded.Succeeded())
-                if (const auto snapshot = settingsController_->Snapshot(); snapshot && !snapshot->values.category.collectProgramsEnabled)
-                {
-                    auto draft = snapshot->values.category;
-                    draft.collectProgramsEnabled = true;
-                    settingsController_->UpdateCategory(std::move(draft), snowdesktop::SettingsUpdateMode::Draft);
-                }
         }
         for (auto& container : containers_)
         {
