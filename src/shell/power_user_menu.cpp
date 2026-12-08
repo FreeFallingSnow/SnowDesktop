@@ -130,9 +130,9 @@ DWORD PowerCommand(UINT command)
 }
 }
 
-HMENU Create(HMENU dockMenu, const IconSetter& setIcon)
+HMENU Create(HMENU barMenu, const IconSetter& setIcon, bool merged)
 {
-    if (!dockMenu) return nullptr;
+    if (!barMenu) return nullptr;
     Menu root(CreatePopupMenu()), power(CreatePopupMenu());
     if (!root || !power) return nullptr;
     const auto append = [&](HMENU target, const Entry& entry) {
@@ -159,9 +159,10 @@ HMENU Create(HMENU dockMenu, const IconSetter& setIcon)
     if (setIcon) setIcon(root.get(), reinterpret_cast<UINT_PTR>(powerMenu), L"\uf60e");
     if (!append(root.get(), {Desktop, L10N_KEY("winx.desktop"), L"\uf359"}) ||
         !AppendMenuW(root.get(), MF_SEPARATOR, 0, nullptr) ||
-        !AppendMenuW(root.get(), MF_POPUP, reinterpret_cast<UINT_PTR>(dockMenu),
-            _LW("winx.dockSettings"))) return nullptr;
-    if (setIcon) setIcon(root.get(), reinterpret_cast<UINT_PTR>(dockMenu), menu_fluent_glyphs::kDockBar);
+        !AppendMenuW(root.get(), MF_POPUP, reinterpret_cast<UINT_PTR>(barMenu),
+            _LW(merged ? "settings.bars.mergedBar" : "winx.dockSettings"))) return nullptr;
+    if (setIcon) setIcon(root.get(), reinterpret_cast<UINT_PTR>(barMenu),
+        merged ? menu_fluent_glyphs::kMergedBar : menu_fluent_glyphs::kDockBar);
     return root.release();
 }
 

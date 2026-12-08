@@ -1086,7 +1086,7 @@ void DesktopApp::ShowBarWidgetMenu(const std::wstring& id, HWND owner, POINT scr
         };
         const auto prepare = [&](UINT submenu, auto& children) { stackSwitch.Prepare(submenu, children); };
         const auto configure = [&](auto& options) {
-            if (dock && fused && !IsRectEmpty(&bounds))
+            if (fused && !IsRectEmpty(&bounds))
             {
                 // A horizontally clipped widget still has its own top and bottom edges.
                 options.anchorRect = {screen.x, bounds.top, screen.x, bounds.bottom};
@@ -1100,7 +1100,7 @@ void DesktopApp::ShowBarWidgetMenu(const std::wstring& id, HWND owner, POINT scr
             options.topmost = options.topmost || (GetWindowLongPtrW(owner, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
         };
         std::function<void()> applyDockMenu;
-        const UINT selected = dock
+        const UINT selected = dock || fused
             ? ShowDockItemContextMenu(menu, screen, owner, applyDockMenu, keepOpen, nullptr, prepare, configure)
             : ShowModernMenu(menu, screen, owner, false, false, nullptr,
                 keepOpen, {}, {}, nullptr, {}, false, 0, 0, prepare, false, nullptr, configure);
@@ -1114,19 +1114,12 @@ void DesktopApp::ShowBarWidgetMenu(const std::wstring& id, HWND owner, POINT scr
         return selected;
     };
     UINT command = 0;
-    if (!dock || fused)
+    if (!dock && !fused)
     {
         ShowStatusBarContextMenu(snowdesktop::StatusBarAction::Menu, owner, bounds, monitor,
             [this] { return !exitRequested_; }, {},
-            [&](HMENU child, const StatusBarMenuCommandHandler& keepBarCommand, bool merged) {
-                if (child)
-                {
-                    const auto childId = reinterpret_cast<UINT_PTR>(child);
-                    if (AppendMenuW(menu, MF_POPUP, childId,
-                        _LW(merged ? "settings.bars.mergedBar" : "settings.nav.statusBar")))
-                        SetMenuItemIcon(menu, childId, L"\uF587", MenuIconFont::FluentRegular);
-                    else DestroyMenu(child);
-                }
+            [&](HMENU child, const StatusBarMenuCommandHandler& keepBarCommand) {
+                AppendBarSettingsSubmenu(menu, child, AddWidgetSurface::StatusBar);
                 const UINT selected = trackWidgetMenu(keepBarCommand);
                 const bool componentCommand = selected == kContextWidgetEdit || selected == kContextWidgetDelete ||
                     selected == moveOut || selected == splitCurrent || isScopeCommand(selected) ||

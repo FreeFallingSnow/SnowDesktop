@@ -798,10 +798,10 @@ private:
         std::uint64_t generation, std::shared_ptr<StatusBarActivationHold> hold);
     bool IsStatusBarAppNameCentered(HMONITOR, const snowdesktop::StatusBarSettings&) const;
     using StatusBarMenuCommandHandler = std::function<bool(UINT, std::vector<snowdesktop::modern_menu::Item>&)>;
-    using StatusBarMenuTracker = std::function<UINT(HMENU, const StatusBarMenuCommandHandler&, bool merged)>;
+    using StatusBarMenuTracker = std::function<UINT(HMENU, const StatusBarMenuCommandHandler&)>;
     void ShowStatusBarContextMenu(snowdesktop::StatusBarAction, HWND, RECT, HMONITOR,
         const std::function<bool()>& current, const std::function<void()>& keyboardFocusReturn,
-        const StatusBarMenuTracker& track = {});
+        const StatusBarMenuTracker& track = {}, std::function<void()>* deferredCommand = nullptr);
     void CancelStatusBarActivation(HMONITOR monitor = nullptr, bool immediate = true);
     snowdesktop::TrayDragFeedback MakeStatusBarTrayDragFeedback();
     /** @brief 将已重算的预留区域应用到现有 Dock 容器。 */
@@ -2035,8 +2035,9 @@ private:
         bool dockVertical = false, HMONITOR barMonitor = nullptr, int dockPadding = 0);
     /** @brief 显示 Dock 栏体上下文菜单。 @param screenPoint 屏幕坐标 */
     void ShowDockContextMenu(POINT screenPoint, bool powerUserMenu = false);
-    HMENU CreateDockContextMenu(bool includeStatusBar, HMONITOR monitor, HMENU* mergedPositionMenu = nullptr);
-    HMENU AppendDockSettingsSubmenu(HMENU parent, HMONITOR monitor);
+    HMENU CreateDockContextMenu(bool includeStatusBar, HMONITOR monitor,
+        HMENU* mergedPositionMenu = nullptr, bool mergedItemMenu = false);
+    HMENU AppendBarSettingsSubmenu(HMENU parent, HMENU settings, AddWidgetSurface surface);
     UINT ShowDockItemContextMenu(HMENU menu, POINT screenPoint, HWND owner,
         std::function<void()>& applyDockMenu, const StatusBarMenuCommandHandler& keepOpen = {},
         const snowdesktop::shell_extensions::Request* shellRequest = nullptr,

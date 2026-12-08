@@ -882,7 +882,7 @@ bool DesktopApp::IsStatusBarAppNameCentered(HMONITOR monitor, const snowdesktop:
 
 void DesktopApp::ShowStatusBarContextMenu(snowdesktop::StatusBarAction action, HWND owner, RECT anchor,
     HMONITOR monitor, const std::function<bool()>& current, const std::function<void()>& keyboardFocusReturn,
-    const StatusBarMenuTracker& track)
+    const StatusBarMenuTracker& track, std::function<void()>* deferredCommand)
 {
     using Action = snowdesktop::StatusBarAction;
     using namespace snowdesktop::menu_fluent_glyphs;
@@ -896,9 +896,26 @@ void DesktopApp::ShowStatusBarContextMenu(snowdesktop::StatusBarAction action, H
     const DockContainer* contextDock = merged && hwnd_ && ScreenToClient(hwnd_, &dockPoint)
         ? GetDockContainerAtPoint(dockPoint) : nullptr;
     const bool powerUserMenu = !track && contextDock && contextDock->IsWindowsButtonPoint(dockPoint);
+    const bool mergedItemMenu = merged && (track || powerUserMenu || action != Action::Menu);
     HMENU mergedPositionMenu = nullptr;
-    HMENU menu = merged ? CreateDockContextMenu(true, monitor, &mergedPositionMenu) : CreatePopupMenu();
+    HMENU menu = merged ? CreateDockContextMenu(true, monitor, &mergedPositionMenu, mergedItemMenu) : CreatePopupMenu();
     if (!menu) { if (!track) ClearMenuIcons(); return; }
+    HMENU settingsMenu = nullptr;
+    if (merged)
+    {
+        for (int index = 0; index < GetMenuItemCount(menu); ++index)
+        {
+            settingsMenu = GetSubMenu(menu, index);
+            if (!settingsMenu) continue;
+            if (mergedItemMenu && !RemoveMenu(menu, static_cast<UINT>(index), MF_BYPOSITION))
+            {
+                DestroyMenu(menu);
+                if (!track) ClearMenuIcons();
+                return;
+            }
+            break;
+        }
+    }
     if (!merged)
     {
         if (action != Action::Menu && action != Action::MenuShowDesktop)
@@ -935,6 +952,7 @@ void DesktopApp::ShowStatusBarContextMenu(snowdesktop::StatusBarAction action, H
         {"statusBar.bluetoothControls", &Settings::bluetoothControls, Action::MenuControlCenter, L"\uF1DE"}, // bluetooth
         {"statusBar.mediaControls", &Settings::mediaControls, Action::MenuControlCenter, L"\uF605"}, // play
         {"statusBar.powerControls", &Settings::powerControls, Action::MenuControlCenter, L"\uF60E"}}; // power
+    constexpr UINT mergedDetailedCommand = 41869;
     constexpr UINT positionBase = 42000, mergedPositionBase = 42002, scaleBase = 42020;
     constexpr UINT flagBase = 42100, clockBase = 42200, timePositionBase = 42210, controlBase = 42220, inputPanelBase = 42230,
         controlDisplayBase = 42240, summonOnlyCommand = 42250, revealGestureBase = 42260, appNamePositionBase = 42270,
@@ -1109,7 +1127,7 @@ void DesktopApp::ShowStatusBarContextMenu(snowdesktop::StatusBarAction action, H
     };
     if (action != Action::Menu)
     {
-        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        if (!merged) AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         for (std::size_t index = 0; index < controlFlagsBegin; ++index)
             if (flags[index].context == action) addFlag(menu, index);
         if (readoutChoice)
@@ -1156,14 +1174,11 @@ void DesktopApp::ShowStatusBarContextMenu(snowdesktop::StatusBarAction action, H
                 }
             }
     }
-    HMENU settingsMenu = nullptr;
     HMENU independentDock = nullptr;
     if (merged)
     {
         // Reuse the merged settings popup, keeping active
         // settings on this level and editable standalone preferences below.
-        for (int index = 0; index < GetMenuItemCount(menu) && !settingsMenu; ++index)
-            settingsMenu = GetSubMenu(menu, index);
         if (settingsMenu)
         {
             const int last = GetMenuItemCount(settingsMenu) - 1;
@@ -1247,19 +1262,28 @@ void DesktopApp::ShowStatusBarContextMenu(snowdesktop::StatusBarAction action, H
             }
         }
         AppendMenuW(settingsMenu, MF_SEPARATOR, 0, nullptr);
-        const UINT detailedCommand = merged ? 41869 : 1;
+        if (mergedItemMenu) AppendBarAddWidgetMenu(settingsMenu);
+        const UINT detailedCommand = merged ? mergedDetailedCommand : 1;
         AppendMenuW(settingsMenu, MF_STRING, detailedCommand, _LW("statusBar.menu.detailed"));
         SetMenuItemIcon(settingsMenu, detailedCommand, L"\uF6A9", MenuIconFont::FluentRegular);
     }
     if (powerUserMenu)
     {
-        const HMENU root = snowdesktop::power_user_menu::Create(menu,
+        const HMENU root = settingsMenu ? snowdesktop::power_user_menu::Create(settingsMenu,
             [this](HMENU parent, UINT_PTR command, const wchar_t* glyph) {
                 SetMenuItemIcon(parent, command, glyph, MenuIconFont::FluentRegular);
-            });
-        if (!root) { DestroyMenu(menu); ClearMenuIcons(); return; }
+            }, true) : nullptr;
+        DestroyMenu(menu);
+        if (!root)
+        {
+            if (settingsMenu) DestroyMenu(settingsMenu);
+            ClearMenuIcons();
+            return;
+        }
         menu = root;
     }
+    else if (mergedItemMenu && !track)
+        AppendBarSettingsSubmenu(menu, settingsMenu, AddWidgetSurface::MergedBar);
     statusBarMenuMonitor_ = monitor;
     statusBarMenuOwner_ = owner;
     statusBarMenuAction_ = track ? Action::None : action;
@@ -1340,15 +1364,19 @@ void DesktopApp::ShowStatusBarContextMenu(snowdesktop::StatusBarAction action, H
     if (track)
     {
         HMENU child = nullptr;
-        // The tracker owns the detached settings subtree.
-        for (int index = 0; settingsMenu && index < GetMenuItemCount(menu); ++index)
-            if (GetSubMenu(menu, index) == settingsMenu)
+        // Merged item settings were already detached before composing the item menu.
+        if (mergedItemMenu) child = settingsMenu;
+        else
+        {
+            for (int index = 0; settingsMenu && index < GetMenuItemCount(menu); ++index)
             {
+                if (GetSubMenu(menu, index) != settingsMenu) continue;
                 if (RemoveMenu(menu, static_cast<UINT>(index), MF_BYPOSITION)) child = settingsMenu;
                 break;
             }
+        }
         if (controlHwnd_) statusBarMenuOwner_ = controlHwnd_;
-        command = track(child, keepOpen, merged);
+        command = track(child, keepOpen);
     }
     else
     {
@@ -1378,142 +1406,154 @@ void DesktopApp::ShowStatusBarContextMenu(snowdesktop::StatusBarAction action, H
     }
     if (applyWidget) { applyWidget(); return; }
     if (!command) return;
-    if (track && !IsWindow(owner)) owner = controlHwnd_ ? controlHwnd_ : hwnd_;
-    if (snowdesktop::power_user_menu::Execute(command, ShellLaunchOwnerHwnd(owner))) return;
-    if (settingsController_)
-    {
-        const bool mergedEdge = merged && (command == mergedPositionBase || command == mergedPositionBase + 1);
-        const bool statusEdge = command == positionBase || command == positionBase + 1;
-        const auto requestedEdge = command == positionBase || command == mergedPositionBase ?
-            DockPosition::Top : DockPosition::Bottom;
-        auto settings = settingsController_->Snapshot()->values.general;
-        auto& bar = settings.statusBar;
-        const auto currentLayout = bar.MonitorLayout(monitorRole);
-        if (monitorRole != BarMonitorRole::First)
+    auto execute = [this, command, sourceOwner = owner, monitor, merged, monitorRole,
+        readoutChoice, readoutCount, tracked = static_cast<bool>(track)] {
+        const HWND commandOwner = tracked && !IsWindow(sourceOwner)
+            ? (controlHwnd_ ? controlHwnd_ : hwnd_) : sourceOwner;
+        if (command == mergedDetailedCommand)
         {
-            using Override = snowdesktop::StatusBarMonitorOverride;
-            auto& stored = monitorRole == BarMonitorRole::Last ? bar.lastMonitorOverride : bar.otherMonitorOverride;
-            const auto followFirst = [&](auto member) {
-                if (BarRoleForMonitor(monitor) != monitorRole || !(stored.*member)) return;
-                (stored.*member).reset();
-                settingsController_->UpdateGeneral(std::move(settings), snowdesktop::SettingsUpdateMode::PreviewAndCommit);
-                (void)settingsController_->FlushPending();
-            };
-            const auto set = [&](const wchar_t* title, auto member, auto sharedMember, auto value) {
-                using Target = BarMonitorEditTarget;
-                const auto target = ConfirmBarMonitorOverride(monitor, monitorRole, !(stored.*member).has_value(), title);
-                if (target == Target::Cancel) return;
-                auto general = settingsController_->Snapshot()->values.general;
-                auto& layout = monitorRole == BarMonitorRole::Last ?
-                    general.statusBar.lastMonitorOverride : general.statusBar.otherMonitorOverride;
-                if (target == Target::Shared) general.statusBar.*sharedMember = value;
-                else layout.*member = value;
-                if constexpr (std::is_same_v<decltype(value), DockPosition>)
-                    if (mergedEdge)
-                    {
-                        auto dock = settingsController_->Snapshot()->values.dock;
-                        auto& dockOverride = monitorRole == BarMonitorRole::Last ? dock.lastMonitorOverride : dock.otherMonitorOverride;
-                        if (target == Target::Shared) dock.position = value;
-                        else dockOverride.position = value;
-                        settingsController_->UpdateDock(std::move(dock), snowdesktop::SettingsUpdateMode::PreviewAndCommit);
-                    }
-                settingsController_->UpdateGeneral(std::move(general), snowdesktop::SettingsUpdateMode::PreviewAndCommit);
-                (void)settingsController_->FlushPending();
-            };
-            if (command == controlDisplayFollow)
-            {
-                followFirst(&Override::controlCenterSingleIcon);
-                return;
-            }
-            if (command >= controlDisplayBase && command < controlDisplayBase + 2)
-            {
-                const bool singleIcon = command == controlDisplayBase + 1;
-                if (singleIcon != currentLayout.controlCenterSingleIcon)
-                    set(_LW("statusBar.controlCenterDisplay"), &Override::controlCenterSingleIcon,
-                        &Settings::controlCenterSingleIcon, singleIcon);
-                return;
-            }
-            if (readoutChoice)
-            {
-                if (command == readoutFollow)
-                {
-                    followFirst(readoutChoice->overrideMember);
-                    return;
-                }
-                if (command >= readoutBase && command - readoutBase < readoutCount)
-                {
-                    const auto mode = static_cast<ReadoutMode>(command - readoutBase);
-                    if (mode != currentLayout.*(readoutChoice->layoutMember))
-                        set(_LW(readoutChoice->label), readoutChoice->overrideMember, readoutChoice->member, mode);
-                    return;
-                }
-            }
-            if (statusEdge || mergedEdge)
-            {
-                if (requestedEdge != currentLayout.position)
-                    set(_LW("statusBar.position"), &Override::position, &snowdesktop::StatusBarSettings::position, requestedEdge);
-                return;
-            }
-            if (command >= scaleBase && command < scaleBase + 6)
-            {
-                constexpr float scales[]{.75f, 1.f, 1.25f, 1.5f, 2.f, 3.f};
-                if (scales[command - scaleBase] != currentLayout.scale)
-                    set(_LW("statusBar.scale"), &Override::scale, &snowdesktop::StatusBarSettings::scale, scales[command - scaleBase]);
-                return;
-            }
-            if (command == summonOnlyCommand)
-            {
-                set(_LW("settings.dock.showOnlyWhenSummoned"), &Override::showOnlyWhenSummoned, &snowdesktop::StatusBarSettings::showOnlyWhenSummoned, !currentLayout.showOnlyWhenSummoned);
-                return;
-            }
-            if (command == revealGestureBase || command == revealGestureBase + 1)
-            {
-                const int gesture = static_cast<int>(command - revealGestureBase);
-                if (gesture != currentLayout.edgeRevealGesture)
-                    set(_LW("settings.dock.edgeRevealGesture"), &Override::edgeRevealGesture, &snowdesktop::StatusBarSettings::edgeRevealGesture, gesture);
-                return;
-            }
-        }
-        bool changed = true;
-        if (statusEdge || mergedEdge)
-            bar.position = requestedEdge;
-        else if (command >= scaleBase && command < scaleBase + 6)
-        {
-            constexpr float scales[]{.75f, 1.f, 1.25f, 1.5f, 2.f, 3.f};
-            bar.scale = scales[command - scaleBase];
-        }
-        else if (command == summonOnlyCommand) bar.showOnlyWhenSummoned = !bar.showOnlyWhenSummoned;
-        else if (command == revealGestureBase || command == revealGestureBase + 1)
-            bar.edgeRevealGesture = static_cast<int>(command - revealGestureBase);
-        else if (command == clockBase || command == clockBase + 1) bar.clockSystemPanel = command == clockBase + 1;
-        else if (command == inputPanelBase || command == inputPanelBase + 1) bar.inputMethodSystemPanel = command == inputPanelBase + 1;
-        else if (readoutChoice && command >= readoutBase && command - readoutBase < readoutCount)
-            bar.*(readoutChoice->member) = static_cast<ReadoutMode>(command - readoutBase);
-        else if (command == timePositionBase || command == timePositionBase + 1)
-            bar.timeNotificationRightAligned = command == timePositionBase + 1;
-        else if (!merged && bar.foregroundAppName && (command == appNamePositionBase || command == appNamePositionBase + 1))
-            bar.foregroundAppNameCentered = command == appNamePositionBase + 1;
-        else if ((command == controlBase || command == controlBase + 1) && snowdesktop::StatusBarSupportsSystemQuickSettings())
-            bar.controlCenterSystemPanel = command == controlBase + 1;
-        else changed = false;
-        if (changed)
-        {
-            if (mergedEdge)
-            {
-                // Queue both domains before the controller applies its
-                // pending snapshot, preserving fusion on every monitor.
-                auto dock = settingsController_->Snapshot()->values.dock;
-                dock.position = bar.position;
-                settingsController_->UpdateDock(std::move(dock), snowdesktop::SettingsUpdateMode::PreviewAndCommit);
-            }
-            settingsController_->UpdateGeneral(std::move(settings), snowdesktop::SettingsUpdateMode::PreviewAndCommit);
-            uiAnimationScheduler_.ScheduleOnce(0, [this](auto) {
-                if (settingsController_) (void)settingsController_->FlushPending();
-            });
+            ShowSettingsWindow(snowdesktop::SettingsRoute::ForPage(
+                snowdesktop::SettingsPage::StatusBar, "statusBar.mergedBarHeight"));
             return;
         }
-    }
-    ExecuteDockContextMenuCommand(command, owner, monitor);
+        if (snowdesktop::power_user_menu::Execute(command, ShellLaunchOwnerHwnd(commandOwner))) return;
+        if (settingsController_)
+        {
+            const bool mergedEdge = merged && (command == mergedPositionBase || command == mergedPositionBase + 1);
+            const bool statusEdge = command == positionBase || command == positionBase + 1;
+            const auto requestedEdge = command == positionBase || command == mergedPositionBase ?
+                DockPosition::Top : DockPosition::Bottom;
+            auto settings = settingsController_->Snapshot()->values.general;
+            auto& bar = settings.statusBar;
+            const auto currentLayout = bar.MonitorLayout(monitorRole);
+            if (monitorRole != BarMonitorRole::First)
+            {
+                using Override = snowdesktop::StatusBarMonitorOverride;
+                auto& stored = monitorRole == BarMonitorRole::Last ? bar.lastMonitorOverride : bar.otherMonitorOverride;
+                const auto followFirst = [&](auto member) {
+                    if (BarRoleForMonitor(monitor) != monitorRole || !(stored.*member)) return;
+                    (stored.*member).reset();
+                    settingsController_->UpdateGeneral(std::move(settings), snowdesktop::SettingsUpdateMode::PreviewAndCommit);
+                    (void)settingsController_->FlushPending();
+                };
+                const auto set = [&](const wchar_t* title, auto member, auto sharedMember, auto value) {
+                    using Target = BarMonitorEditTarget;
+                    const auto target = ConfirmBarMonitorOverride(monitor, monitorRole, !(stored.*member).has_value(), title);
+                    if (target == Target::Cancel) return;
+                    auto general = settingsController_->Snapshot()->values.general;
+                    auto& layout = monitorRole == BarMonitorRole::Last ?
+                        general.statusBar.lastMonitorOverride : general.statusBar.otherMonitorOverride;
+                    if (target == Target::Shared) general.statusBar.*sharedMember = value;
+                    else layout.*member = value;
+                    if constexpr (std::is_same_v<decltype(value), DockPosition>)
+                        if (mergedEdge)
+                        {
+                            auto dock = settingsController_->Snapshot()->values.dock;
+                            auto& dockOverride = monitorRole == BarMonitorRole::Last ? dock.lastMonitorOverride : dock.otherMonitorOverride;
+                            if (target == Target::Shared) dock.position = value;
+                            else dockOverride.position = value;
+                            settingsController_->UpdateDock(std::move(dock), snowdesktop::SettingsUpdateMode::PreviewAndCommit);
+                        }
+                    settingsController_->UpdateGeneral(std::move(general), snowdesktop::SettingsUpdateMode::PreviewAndCommit);
+                    (void)settingsController_->FlushPending();
+                };
+                if (command == controlDisplayFollow)
+                {
+                    followFirst(&Override::controlCenterSingleIcon);
+                    return;
+                }
+                if (command >= controlDisplayBase && command < controlDisplayBase + 2)
+                {
+                    const bool singleIcon = command == controlDisplayBase + 1;
+                    if (singleIcon != currentLayout.controlCenterSingleIcon)
+                        set(_LW("statusBar.controlCenterDisplay"), &Override::controlCenterSingleIcon,
+                            &Settings::controlCenterSingleIcon, singleIcon);
+                    return;
+                }
+                if (readoutChoice)
+                {
+                    if (command == readoutFollow)
+                    {
+                        followFirst(readoutChoice->overrideMember);
+                        return;
+                    }
+                    if (command >= readoutBase && command - readoutBase < readoutCount)
+                    {
+                        const auto mode = static_cast<ReadoutMode>(command - readoutBase);
+                        if (mode != currentLayout.*(readoutChoice->layoutMember))
+                            set(_LW(readoutChoice->label), readoutChoice->overrideMember, readoutChoice->member, mode);
+                        return;
+                    }
+                }
+                if (statusEdge || mergedEdge)
+                {
+                    if (requestedEdge != currentLayout.position)
+                        set(_LW("statusBar.position"), &Override::position, &snowdesktop::StatusBarSettings::position, requestedEdge);
+                    return;
+                }
+                if (command >= scaleBase && command < scaleBase + 6)
+                {
+                    constexpr float scales[]{.75f, 1.f, 1.25f, 1.5f, 2.f, 3.f};
+                    if (scales[command - scaleBase] != currentLayout.scale)
+                        set(_LW("statusBar.scale"), &Override::scale, &snowdesktop::StatusBarSettings::scale, scales[command - scaleBase]);
+                    return;
+                }
+                if (command == summonOnlyCommand)
+                {
+                    set(_LW("settings.dock.showOnlyWhenSummoned"), &Override::showOnlyWhenSummoned, &snowdesktop::StatusBarSettings::showOnlyWhenSummoned, !currentLayout.showOnlyWhenSummoned);
+                    return;
+                }
+                if (command == revealGestureBase || command == revealGestureBase + 1)
+                {
+                    const int gesture = static_cast<int>(command - revealGestureBase);
+                    if (gesture != currentLayout.edgeRevealGesture)
+                        set(_LW("settings.dock.edgeRevealGesture"), &Override::edgeRevealGesture, &snowdesktop::StatusBarSettings::edgeRevealGesture, gesture);
+                    return;
+                }
+            }
+            bool changed = true;
+            if (statusEdge || mergedEdge)
+                bar.position = requestedEdge;
+            else if (command >= scaleBase && command < scaleBase + 6)
+            {
+                constexpr float scales[]{.75f, 1.f, 1.25f, 1.5f, 2.f, 3.f};
+                bar.scale = scales[command - scaleBase];
+            }
+            else if (command == summonOnlyCommand) bar.showOnlyWhenSummoned = !bar.showOnlyWhenSummoned;
+            else if (command == revealGestureBase || command == revealGestureBase + 1)
+                bar.edgeRevealGesture = static_cast<int>(command - revealGestureBase);
+            else if (command == clockBase || command == clockBase + 1) bar.clockSystemPanel = command == clockBase + 1;
+            else if (command == inputPanelBase || command == inputPanelBase + 1) bar.inputMethodSystemPanel = command == inputPanelBase + 1;
+            else if (readoutChoice && command >= readoutBase && command - readoutBase < readoutCount)
+                bar.*(readoutChoice->member) = static_cast<ReadoutMode>(command - readoutBase);
+            else if (command == timePositionBase || command == timePositionBase + 1)
+                bar.timeNotificationRightAligned = command == timePositionBase + 1;
+            else if (!merged && bar.foregroundAppName && (command == appNamePositionBase || command == appNamePositionBase + 1))
+                bar.foregroundAppNameCentered = command == appNamePositionBase + 1;
+            else if ((command == controlBase || command == controlBase + 1) && snowdesktop::StatusBarSupportsSystemQuickSettings())
+                bar.controlCenterSystemPanel = command == controlBase + 1;
+            else changed = false;
+            if (changed)
+            {
+                if (mergedEdge)
+                {
+                    // Queue both domains before the controller applies its
+                    // pending snapshot, preserving fusion on every monitor.
+                    auto dock = settingsController_->Snapshot()->values.dock;
+                    dock.position = bar.position;
+                    settingsController_->UpdateDock(std::move(dock), snowdesktop::SettingsUpdateMode::PreviewAndCommit);
+                }
+                settingsController_->UpdateGeneral(std::move(settings), snowdesktop::SettingsUpdateMode::PreviewAndCommit);
+                uiAnimationScheduler_.ScheduleOnce(0, [this](auto) {
+                    if (settingsController_) (void)settingsController_->FlushPending();
+                });
+                return;
+            }
+        }
+        ExecuteDockContextMenuCommand(command, commandOwner, monitor);
+    };
+    if (deferredCommand) *deferredCommand = std::move(execute);
+    else execute();
 }
 
 void DesktopApp::HandleStatusBarPointerPressed()
