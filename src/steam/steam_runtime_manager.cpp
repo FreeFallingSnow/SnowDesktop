@@ -200,23 +200,23 @@ PayloadFileState CheckPayloadFile(const std::filesystem::path& path,
     return PayloadFileState::Invalid;
 }
 
-class ExclusiveFile final
+class FileHandle final
 {
 public:
-    ExclusiveFile() = default;
-    explicit ExclusiveFile(HANDLE value) noexcept : value_(value) {}
-    ~ExclusiveFile() noexcept
+    FileHandle() = default;
+    explicit FileHandle(HANDLE value) noexcept : value_(value) {}
+    ~FileHandle() noexcept
     {
         if (value_ != INVALID_HANDLE_VALUE)
             CloseHandle(value_);
     }
-    ExclusiveFile(const ExclusiveFile&) = delete;
-    ExclusiveFile& operator=(const ExclusiveFile&) = delete;
-    ExclusiveFile(ExclusiveFile&& other) noexcept : value_(other.value_)
+    FileHandle(const FileHandle&) = delete;
+    FileHandle& operator=(const FileHandle&) = delete;
+    FileHandle(FileHandle&& other) noexcept : value_(other.value_)
     {
         other.value_ = INVALID_HANDLE_VALUE;
     }
-    ExclusiveFile& operator=(ExclusiveFile&& other) noexcept
+    FileHandle& operator=(FileHandle&& other) noexcept
     {
         if (this == &other)
             return *this;
@@ -230,6 +230,7 @@ public:
     {
         return value_ != INVALID_HANDLE_VALUE;
     }
+    [[nodiscard]] HANDLE get() const noexcept { return value_; }
 
 private:
     HANDLE value_ = INVALID_HANDLE_VALUE;
@@ -363,30 +364,39 @@ std::optional<std::string> Sha256(const std::filesystem::path& path,
         return std::nullopt;
     }
 
-    std::ifstream stream(path, std::ios::binary);
-    if (!stream)
+    // Request large sequential reads directly so cold runtime verification
+    // can use filesystem read-ahead without the C runtime's stream buffer.
+    const FileHandle file(CreateFileW(path.c_str(), GENERIC_READ,
+        FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
+        FILE_FLAG_SEQUENTIAL_SCAN, nullptr));
+    if (!file.valid())
     {
         cleanup();
         error = "cannot hash file: " + path.string();
         return std::nullopt;
     }
     // Keep the hashing buffer off the launcher's default 1 MiB thread stack.
-    std::vector<char> buffer(1024 * 1024);
-    while (stream)
+    constexpr DWORD readSize = 1024 * 1024;
+    std::vector<UCHAR> buffer(readSize);
+    for (;;)
     {
-        stream.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
-        const std::streamsize count = stream.gcount();
-        if (count > 0 && BCryptHashData(hash,
-                reinterpret_cast<PUCHAR>(buffer.data()),
-                static_cast<ULONG>(count), 0) < 0)
+        DWORD count = 0;
+        if (!::ReadFile(file.get(), buffer.data(), readSize, &count, nullptr))
+        {
+            cleanup();
+            error = "cannot read file for SHA-256: " + path.string();
+            return std::nullopt;
+        }
+        if (count == 0)
+            break;
+        if (BCryptHashData(hash, buffer.data(), count, 0) < 0)
         {
             cleanup();
             error = "cannot update SHA-256 for: " + path.string();
             return std::nullopt;
         }
     }
-    if (!stream.eof() || BCryptFinishHash(
-            hash, digest.data(), hashSize, 0) < 0)
+    if (BCryptFinishHash(hash, digest.data(), hashSize, 0) < 0)
     {
         cleanup();
         error = "cannot finish SHA-256 for: " + path.string();
@@ -1513,7 +1523,7 @@ bool CleanupAbandonedStagingDirectories(
     return error.empty();
 }
 
-ExclusiveFile AcquireUpdateLock(const std::filesystem::path& lockPath,
+FileHandle AcquireUpdateLock(const std::filesystem::path& lockPath,
     std::string& error)
 {
     const auto deadline = std::chrono::steady_clock::now() +
@@ -1544,7 +1554,7 @@ ExclusiveFile AcquireUpdateLock(const std::filesystem::path& lockPath,
             }
             else
             {
-                return ExclusiveFile(value);
+                return FileHandle(value);
             }
             CloseHandle(value);
             return {};
@@ -1747,7 +1757,7 @@ ApplyResult ApplyDistributionWithPolicy(const std::filesystem::path& installRoot
     std::error_code fileError;
 
     std::string lockError;
-    ExclusiveFile lock = AcquireUpdateLock(
+    FileHandle lock = AcquireUpdateLock(
         stateRoot / kUpdateLockFilename, lockError);
     if (!lock.valid())
     {
@@ -2318,7 +2328,7 @@ PruneResult PruneInactiveRuntimes(
     }
 
     std::string lockError;
-    ExclusiveFile lock = AcquireUpdateLock(
+    FileHandle lock = AcquireUpdateLock(
         stateRoot / kUpdateLockFilename, lockError);
     if (!lock.valid())
     {
