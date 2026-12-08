@@ -17,6 +17,8 @@
 #include "navigation/quick_navigation_attraction_renderer.h"
 #include "ui/render/smooth_corner_geometry.h"
 
+#include <algorithm>
+
 // Quick-navigation DirectWrite and DirectComposition rendering resources.
 
 bool snowdesktop::quick_navigation::State::PublishPrecomposedFrame(
@@ -1147,29 +1149,37 @@ void DesktopApp::DrawQuickNavigationSurface(ID2D1DeviceContext* context, QuickNa
         }
 
         // 桌面项直接走 D2D（ctx 为 ID2D1DeviceContext，与桌面共享 d2dDevice_ 缓存）
-        const auto& favoritePress = quickNavigation_->favoritePress;
-        const bool reordering = favoritePress && favoritePress->dragging;
-        for (size_t i = 0; i < entries.size(); ++i)
+        const auto& press = quickNavigation_->itemPress;
+        size_t source = entries.size();
+        std::optional<size_t> landing;
+        const auto& favorites = navigationSettings_.favorites;
+        if (press && press->dragging && press->favorite && press->item.favoriteIndex &&
+            *press->item.favoriteIndex < favorites.size() &&
+            favorites[*press->item.favoriteIndex] == *press->favorite &&
+            PtInRect(&contentApp, contentMousePoint))
         {
-            const RECT itemRectApp = itemRects[i];
+            const auto item = std::ranges::find(entries,
+                press->item.favoriteIndex, &QuickNavigationEntry::favoriteIndex);
+            if (item != entries.end())
+            {
+                source = static_cast<size_t>(item - entries.begin());
+                landing = GetQuickNavigationFavoriteDropTarget(
+                    overlay, contentModel, itemRects, contentMousePoint);
+            }
+        }
+
+        const auto drawItem = [&](size_t i, RECT itemRectApp, bool floating) {
             if (itemRectApp.bottom <= contentApp.top ||
                 itemRectApp.top >= contentApp.bottom)
-                continue;
-
-            registerClippedHoverRegion(
-                itemRectApp, contentApp,
-                QuickNavigationPointerTargetKind::Item,
-                i);
+                return;
 
             const QuickNavigationEntry& entry = entries[i];
             const bool selected = IsQuickNavigationKeyboardTarget(QuickNavigationKeyboardTargetKind::Item, i);
-            const bool hovered = PtInRect(&itemRectApp, contentMousePoint) != FALSE;
-            const bool dragSource = reordering && entry.favoriteIndex == favoritePress->index;
-            const bool highlighted = selected || dragSource;
+            const bool hovered = source == entries.size() && PtInRect(&itemRectApp, contentMousePoint);
             DrawD2DRoundedRectangle(ctx.Get(), itemRectApp,
                 static_cast<float>(QuickNavScale(navigationSettings_.layout.itemRadius)),
-                ToD2DColor(highlighted ? t.selectedFill : hovered ? t.itemHoverFill : t.resultFill),
-                ToD2DColor(highlighted ? t.selectedBorder : hovered ? t.itemHoverStroke : t.resultBorder));
+                ToD2DColor(floating ? t.tabDragFloatFill : selected ? t.selectedFill : hovered ? t.itemHoverFill : t.resultFill),
+                ToD2DColor(floating ? t.tabDragFloatStroke : selected ? t.selectedBorder : hovered ? t.itemHoverStroke : t.resultBorder));
             DrawD2DRoundedRectangle(ctx.Get(), GetQuickNavItemIconRect(itemRectApp),
                 static_cast<float>(QuickNavScale(navigationSettings_.layout.itemRadius)),
                 ToD2DColor(t.iconPlateFill),
@@ -1234,15 +1244,34 @@ void DesktopApp::DrawQuickNavigationSurface(ID2D1DeviceContext* context, QuickNa
                         QuickNavigationKeyboardTargetKind::Item, i),
                     quickNavigation_->lightTheme);
             }
-            if (reordering && hovered && entry.favoriteIndex && !dragSource)
-            {
-                const int width = std::max(1, QuickNavScale(3));
-                const LONG left = *entry.favoriteIndex < favoritePress->index
-                    ? itemRectApp.left : itemRectApp.right - width;
-                DrawD2DSeparator(ctx.Get(),
-                    MakeRect(left, itemRectApp.top, left + width, itemRectApp.bottom),
-                    ToD2DColor(t.selectedBorder));
-            }
+        };
+
+        // Hit testing stays in the original slots while the neighboring tiles make room.
+        for (size_t i = 0; i < entries.size(); ++i)
+        {
+            registerClippedHoverRegion(itemRects[i], contentApp,
+                QuickNavigationPointerTargetKind::Item, i);
+            if (i == source)
+                continue;
+
+            size_t slot = i;
+            if (landing && source < i && i <= *landing)
+                --slot;
+            if (landing && *landing <= i && i < source)
+                ++slot;
+            drawItem(i, itemRects[slot], false);
+        }
+        if (source < entries.size())
+        {
+            const RECT slot = itemRects[landing.value_or(source)];
+            RECT floating = itemRects[source];
+            OffsetRect(&floating, contentMousePoint.x - press->start.x,
+                contentMousePoint.y - press->start.y);
+            drawItem(source, floating, true);
+            DrawD2DRoundedRectangle(ctx.Get(), slot,
+                static_cast<float>(QuickNavScale(navigationSettings_.layout.itemRadius)),
+                ToD2DColor(t.tabDragIndicator, 0.08f), ToD2DColor(t.tabDragIndicator, 1.0f),
+                static_cast<float>(QuickNavScale(3)));
         }
 
         if (searching)

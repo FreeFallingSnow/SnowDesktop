@@ -2562,6 +2562,8 @@ private:
      * @return COM 数据对象
      */
     static ComPtr<IDataObject> CreateFileDropDataObject(const std::vector<std::wstring>& paths);
+    static ComPtr<IDataObject> CreateShellItemDragData(
+        const std::wstring& path, PCIDLIST_ABSOLUTE shellId = nullptr);
     /**
      * @brief 为指定项列表创建拖拽数据对象。
      * @param sourceItems 源项指针列表
@@ -3656,11 +3658,14 @@ private:
             POINT point) const;
     /** @brief 处理快速导航面板的点击事件。 @param point 点击坐标 @return 是否已处理 */
     bool HandleQuickNavigationClick(POINT point);
-    std::optional<size_t> GetQuickNavigationFavoriteAtPoint(POINT point) const;
-    bool BeginQuickNavigationFavoritePress(POINT point);
-    bool UpdateQuickNavigationFavoritePress(POINT point);
-    bool EndQuickNavigationFavoritePress(POINT point);
-    bool CancelQuickNavigationFavoritePress();
+    std::optional<snowdesktop::quick_navigation::ItemTarget> GetQuickNavigationItemAtPoint(POINT point) const;
+    std::optional<size_t> GetQuickNavigationFavoriteDropTarget(
+        const RECT& overlay, const QuickNavigationContentModel& model,
+        const std::vector<RECT>& rects, POINT point) const;
+    bool BeginQuickNavigationItemPress(POINT point);
+    bool UpdateQuickNavigationItemPress(POINT point, bool primaryHeld);
+    bool EndQuickNavigationItemPress(POINT point);
+    bool CancelQuickNavigationItemPress();
     bool HandleQuickNavigationRightClick(POINT point, POINT screenPoint);
     bool TryGetQuickNavigationEverythingEntryAtPoint(POINT point, QuickNavigationEverythingEntry& outEntry) const;
     void ShowQuickNavigationEverythingContextMenu(const QuickNavigationEverythingEntry& entry, POINT screenPoint);

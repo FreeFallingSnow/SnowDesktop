@@ -8,6 +8,7 @@
 #include "layout/selected_desktop_move.h"
 #include "desktop_request.h"
 
+#include <shlobj.h>
 #include <wrl/implements.h>
 
 // OLE data-object construction and desktop landing bookkeeping.
@@ -250,6 +251,23 @@ ComPtr<IDataObject> DesktopApp::CreateFileDropDataObject(const std::vector<std::
 
     if (FAILED(hr)) return nullptr;
     return dataObject;
+}
+
+ComPtr<IDataObject> DesktopApp::CreateShellItemDragData(
+    const std::wstring& path, PCIDLIST_ABSOLUTE shellId)
+{
+    ComPtr<IShellItem> item;
+    ComPtr<IShellItemArray> items;
+    ComPtr<IDataObject> data;
+    if (shellId)
+        (void)SHCreateItemFromIDList(shellId, IID_PPV_ARGS(&item));
+    if (!item && !path.empty())
+        (void)SHCreateItemFromParsingName(path.c_str(), nullptr, IID_PPV_ARGS(&item));
+    if (!item ||
+        FAILED(SHCreateShellItemArrayFromShellItem(item.Get(), IID_PPV_ARGS(&items))) ||
+        FAILED(items->BindToHandler(nullptr, BHID_DataObject, IID_PPV_ARGS(&data))))
+        return nullptr;
+    return data;
 }
 
 /**

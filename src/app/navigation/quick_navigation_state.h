@@ -34,12 +34,14 @@ namespace snowdesktop::quick_navigation
 // caches. It shares no DesktopApp layout and contains no application pointer.
 struct State
 {
-    struct FavoritePress
+    struct ItemPress
     {
-        size_t index;
-        QuickNavigationFavorite favorite;
+        ItemTarget item;
+        std::optional<QuickNavigationFavorite> favorite;
         POINT start;
         bool dragging = false;
+        bool previewVisible = false;
+        bool exportAttempted = false;
     };
 
     snowdesktop::UiScheduleToken animationFrameToken = 0;
@@ -163,7 +165,7 @@ struct State
     int tabDragDeltaX = 0;
     POINT tabDragStartPoint{};
     bool tabDragging = false;
-    std::optional<FavoritePress> favoritePress;
+    std::optional<ItemPress> itemPress;
     bool scrollbarDragging = false;
     snowdesktop::touch_input::Contact touchContact;
     int touchStartScroll = 0;

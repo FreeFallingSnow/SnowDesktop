@@ -6,6 +6,7 @@
 #include "common/utils.h"
 #include "ui/input/text_input_window.h"
 #include "desktop/desktop_source.h"
+#include "layout/logical_slot_picker_rules.h"
 #include "app/dock/persistent_dock_host.h"
 #include "shell/shell_call_diagnostics.h"
 
@@ -15,8 +16,10 @@
 #include "quick_navigation_helpers.h"
 #include "navigation/quick_navigation_rules.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include <filesystem>
+#include <shlobj.h>
 #include <utility>
 
 namespace shellCalls = snowdesktop::shell_call_diagnostics;
@@ -25,7 +28,7 @@ namespace shellCalls = snowdesktop::shell_call_diagnostics;
 
 namespace
 {
-bool FavoriteDragExceededThreshold(POINT start, POINT point)
+bool ItemDragExceededThreshold(POINT start, POINT point)
 {
     return std::abs(point.x - start.x) >= std::max(1, GetSystemMetrics(SM_CXDRAG)) ||
         std::abs(point.y - start.y) >= std::max(1, GetSystemMetrics(SM_CYDRAG));
@@ -208,100 +211,234 @@ bool DesktopApp::ActivateQuickNavigationTab(size_t tab)
     return true;
 }
 
-std::optional<size_t> DesktopApp::GetQuickNavigationFavoriteAtPoint(POINT point) const
+std::optional<snowdesktop::quick_navigation::ItemTarget>
+DesktopApp::GetQuickNavigationItemAtPoint(POINT point) const
 {
+    using ItemTarget = snowdesktop::quick_navigation::ItemTarget;
+    using Kind = ItemTarget::Kind;
     const auto& navigation = *quickNavigation_;
-    if (!navigation.open || navigation.initialJumpOpen || navigationSettings_.favorites.empty() ||
-        navigation.menu != QuickNavigationMenu::None ||
-        !snowdesktop::quick_navigation_rules::ShowFavorites(
-            navigationSettings_, navigation.activeWidgetIndex == static_cast<size_t>(-1),
-            !GetQuickNavigationEffectiveSearchText().empty(), IsLuaLogicalSlotPickerOpen(),
-            UseQuickNavigationList()))
+    if (!navigation.open || navigation.initialJumpOpen || navigation.menu != QuickNavigationMenu::None)
         return std::nullopt;
 
     const RECT content = GetQuickNavigationContentRect(navigation.rect);
     if (!PtInRect(&content, point))
         return std::nullopt;
 
+    const auto appTarget = [](const QuickNavigationAppEntry& entry, std::optional<size_t> favorite = {}) {
+        return ItemTarget{Kind::Application, entry.name, entry.parsingName, favorite,
+            Pidl(entry.absolutePidl.get() ? ILCloneFull(entry.absolutePidl.get()) : nullptr)};
+    };
+    const auto itemTarget = [&](const QuickNavigationEntry& entry) {
+        if (entry.kind == QuickNavigationEntry::Kind::ApplicationFavorite)
+        {
+            if (const auto* app = FindQuickNavigationAppEntryByParsingName(entry.path))
+                return appTarget(*app, entry.favoriteIndex);
+        }
+        if (entry.kind == QuickNavigationEntry::Kind::DesktopItem && entry.itemIndex < items_.size())
+        {
+            const auto& item = items_[entry.itemIndex];
+            return ItemTarget{Kind::ShellItem, item.layoutKey, entry.path, entry.favoriteIndex,
+                Pidl(item.absolutePidl.get() ? ILCloneFull(item.absolutePidl.get()) : nullptr)};
+        }
+        return ItemTarget{Kind::ShellItem, entry.path, entry.path, entry.favoriteIndex};
+    };
+
+    if (UseQuickNavigationList())
+    {
+        using RowKind = QuickNavigationListRow::Kind;
+        LONG top = content.top - navigation.scrollOffset;
+        for (const auto& row : BuildQuickNavigationListRows())
+        {
+            const LONG bottom = top + QuickNavigationListRowHeight(row);
+            const RECT bounds = QuickNavigationResultRowRect(
+                MakeRect(content.left, top, content.right, bottom), QuickNavScale(2));
+            top = bottom;
+            if (!row.enabled || !PtInRect(&bounds, point))
+                continue;
+
+            if (row.kind == RowKind::Item)
+            {
+                const auto model = BuildQuickNavigationContentModel();
+                if (row.index < model.entries.size())
+                    return itemTarget(model.entries[row.index]);
+                return std::nullopt;
+            }
+            if (row.kind == RowKind::App)
+            {
+                if (row.index >= navigation.appResultIndices.size())
+                    return std::nullopt;
+                const size_t appIndex = navigation.appResultIndices[row.index];
+                if (appIndex < navigation.appEntries.size())
+                    return appTarget(navigation.appEntries[appIndex]);
+                return std::nullopt;
+            }
+            if (row.kind == RowKind::Everything)
+                return ItemTarget{Kind::ShellItem, row.detail, row.detail};
+
+            const auto identity = std::to_wstring(static_cast<int>(row.kind)) + L"\n" +
+                row.title + L"\n" + row.detail + L"\n" + row.value;
+            return ItemTarget{Kind::Action, identity, {}};
+        }
+        return std::nullopt;
+    }
+
+    const QuickNavigationAppEntry* appEntry = nullptr;
+    if (TryGetQuickNavigationAppEntryAtPoint(point, appEntry) && appEntry)
+        return appTarget(*appEntry);
+
+    QuickNavigationEverythingEntry everything;
+    if (TryGetQuickNavigationEverythingEntryAtPoint(point, everything))
+        return ItemTarget{Kind::ShellItem, everything.path, everything.path};
+
     const auto model = BuildQuickNavigationContentModel();
     const auto rects = GetQuickNavigationItemRects(navigation.rect, model);
     for (size_t i = 0; i < model.entries.size(); ++i)
     {
-        if (model.entries[i].favoriteIndex && PtInRect(&rects[i], point))
-            return model.entries[i].favoriteIndex;
+        if (PtInRect(&rects[i], point))
+            return itemTarget(model.entries[i]);
     }
     return std::nullopt;
 }
 
-bool DesktopApp::BeginQuickNavigationFavoritePress(POINT point)
+std::optional<size_t> DesktopApp::GetQuickNavigationFavoriteDropTarget(
+    const RECT& overlay, const QuickNavigationContentModel& model,
+    const std::vector<RECT>& rects, POINT point) const
 {
-    const auto index = GetQuickNavigationFavoriteAtPoint(point);
-    if (!index)
+    const RECT content = GetQuickNavigationContentRect(overlay);
+    const auto section = std::ranges::find_if(model.sections,
+        &QuickNavigationSection::favoriteSection);
+    if (section == model.sections.end() || !PtInRect(&content, point))
+        return std::nullopt;
+
+    const int gap = std::max(0, GetQuickNavigationGap(overlay));
+    const size_t end = section->firstEntryIndex + section->entryCount;
+    for (size_t i = section->firstEntryIndex; i < end; ++i)
+    {
+        RECT target = rects[i];
+        target.left -= gap / 2;
+        target.right = i + 1 == end ? content.right : target.right + gap - gap / 2;
+        if (PtInRect(&target, point))
+            return i;
+    }
+    return std::nullopt;
+}
+
+bool DesktopApp::BeginQuickNavigationItemPress(POINT point)
+{
+    auto item = GetQuickNavigationItemAtPoint(point);
+    if (!item)
         return false;
 
     auto& navigation = *quickNavigation_;
-    navigation.favoritePress.emplace(
-        *index, navigationSettings_.favorites[*index], point);
+    std::optional<QuickNavigationFavorite> favorite;
+    if (item->favoriteIndex)
+        favorite = navigationSettings_.favorites[*item->favoriteIndex];
+    navigation.itemPress.emplace(std::move(*item), std::move(favorite), point);
     navigation.lastMousePoint = point;
     snowdesktop::private_pointer::SetPointerCapture(navigation.hwnd);
     return true;
 }
 
-bool DesktopApp::UpdateQuickNavigationFavoritePress(POINT point)
+bool DesktopApp::UpdateQuickNavigationItemPress(POINT point, bool primaryHeld)
 {
     auto& navigation = *quickNavigation_;
-    if (!navigation.favoritePress)
+    if (!navigation.itemPress)
         return false;
 
-    auto& press = *navigation.favoritePress;
+    auto& press = *navigation.itemPress;
     const bool wasDragging = press.dragging;
-    press.dragging = wasDragging || FavoriteDragExceededThreshold(press.start, point);
-    if (press.dragging)
+    press.dragging = wasDragging || ItemDragExceededThreshold(press.start, point);
+    if (!press.dragging)
+        return true;
+
+    const bool outsidePanel = !PtInRect(&navigation.rect, point);
+    if (primaryHeld && !press.exportAttempted && (press.item.shellId.get() || !press.item.path.empty()) &&
+        (!press.favorite || outsidePanel) && !IsLuaLogicalSlotPickerOpen() &&
+        !snowdesktop::private_pointer::Active())
     {
-        const auto target = HitTestQuickNavigationPointerTarget(point);
-        const bool targetChanged = navigation.pointerTarget != target;
-        navigation.pointerTarget = target;
-        if (!wasDragging || targetChanged)
-            InvalidateQuickNavigationWindow(true);
+        const int primaryButton = GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON;
+        if (GetAsyncKeyState(primaryButton) & 0x8000)
+        {
+            press.exportAttempted = true;
+            const bool application = press.item.kind ==
+                snowdesktop::quick_navigation::ItemTarget::Kind::Application;
+            const auto path = application
+                ? snowdesktop::logical_slot_picker_rules::NormalizeApplicationLaunchTarget(press.item.path)
+                : press.item.path;
+            Pidl shellId = std::move(press.item.shellId);
+            const auto data = CreateShellItemDragData(path, shellId.get());
+            if (data && navigation.itemPress && navigation.open &&
+                (GetAsyncKeyState(primaryButton) & 0x8000))
+            {
+                CloseQuickNavigation(false);
+                const DWORD allowed = application ? DROPEFFECT_LINK : (DROPEFFECT_COPY | DROPEFFECT_LINK);
+                DWORD effect = DROPEFFECT_NONE;
+                SHDoDragDrop(hwnd_, data.Get(), nullptr, allowed, &effect);
+                return true;
+            }
+        }
     }
+
+    const auto target = HitTestQuickNavigationPointerTarget(point);
+    const bool targetChanged = navigation.pointerTarget != target;
+    navigation.pointerTarget = target;
+    if (!navigation.itemPress)
+        return true;
+    auto& activePress = *navigation.itemPress;
+    const RECT content = GetQuickNavigationContentRect(navigation.rect);
+    const bool previewVisible = activePress.favorite && PtInRect(&content, point);
+    const bool clearPreview = activePress.previewVisible && !previewVisible;
+    activePress.previewVisible = previewVisible;
+    if (!wasDragging || targetChanged || previewVisible || clearPreview)
+        InvalidateQuickNavigationWindow(true);
     return true;
 }
 
-bool DesktopApp::EndQuickNavigationFavoritePress(POINT point)
+bool DesktopApp::EndQuickNavigationItemPress(POINT point)
 {
     auto& navigation = *quickNavigation_;
-    auto press = std::exchange(navigation.favoritePress, std::nullopt);
+    auto press = std::exchange(navigation.itemPress, std::nullopt);
     if (!press)
         return false;
 
     if (snowdesktop::private_pointer::Capture() == navigation.hwnd)
         snowdesktop::private_pointer::ReleasePointerCapture();
     navigation.lastMousePoint = point;
-    InvalidateQuickNavigationWindow(true);
+    InvalidateQuickNavigationWindow();
 
-    const auto& favorites = navigationSettings_.favorites;
-    if (press->index >= favorites.size() || favorites[press->index] != press->favorite)
-        return true;
-
-    const auto target = GetQuickNavigationFavoriteAtPoint(point);
-    if (!target)
-        return true;
-    if (press->dragging || FavoriteDragExceededThreshold(press->start, point))
+    if (press->dragging || ItemDragExceededThreshold(press->start, point))
     {
-        if (*target != press->index && !ReorderQuickNavigationFavorite(press->index, *target))
+        if (!press->favorite || !navigation.open || navigation.initialJumpOpen ||
+            navigation.menu != QuickNavigationMenu::None)
+            return true;
+        const size_t source = *press->item.favoriteIndex;
+        const auto& favorites = navigationSettings_.favorites;
+        if (source >= favorites.size() || favorites[source] != *press->favorite)
+            return true;
+        const auto model = BuildQuickNavigationContentModel();
+        const auto rects = GetQuickNavigationItemRects(navigation.rect, model);
+        const auto target = GetQuickNavigationFavoriteDropTarget(navigation.rect, model, rects, point);
+        if (!target)
+            return true;
+        const size_t destination = *model.entries[*target].favoriteIndex;
+        if (source != destination && !ReorderQuickNavigationFavorite(source, destination))
             MessageBeep(MB_ICONWARNING);
     }
-    else if (*target == press->index)
-        HandleQuickNavigationClick(point);
+    else
+    {
+        const auto item = GetQuickNavigationItemAtPoint(point);
+        if (item && item->Matches(press->item))
+            HandleQuickNavigationClick(point);
+    }
     return true;
 }
 
-bool DesktopApp::CancelQuickNavigationFavoritePress()
+bool DesktopApp::CancelQuickNavigationItemPress()
 {
     auto& navigation = *quickNavigation_;
-    if (!navigation.favoritePress)
+    if (!navigation.itemPress)
         return false;
-    navigation.favoritePress.reset();
+    navigation.itemPress.reset();
     if (snowdesktop::private_pointer::Capture() == navigation.hwnd)
         snowdesktop::private_pointer::ReleasePointerCapture();
     InvalidateQuickNavigationWindow(true);

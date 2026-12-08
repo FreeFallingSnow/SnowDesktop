@@ -7,7 +7,6 @@
 #include "widget/runtime/widget_engine.h"
 
 #include <shlobj.h>
-#include <wrl/client.h>
 #include <algorithm>
 
 namespace
@@ -15,25 +14,6 @@ namespace
 using snowdesktop::widget_runtime::LogicalSlotItem;
 constexpr UINT kAdd = 1, kReorder = 2, kExport = 3, kContext = 4;
 constexpr UINT kFirstMember = 100;
-
-bool ExportCollectionReference(HWND owner, const LogicalSlotItem& item)
-{
-    if (snowdesktop::private_pointer::Active() ||
-        !(GetAsyncKeyState(VK_LBUTTON) & 0x8000)) return false;
-    auto target = Utf8ToWide(item.target);
-    if (item.kind == "app.reference")
-        target = snowdesktop::logical_slot_picker_rules::NormalizeApplicationLaunchTarget(target);
-    Microsoft::WRL::ComPtr<IShellItem> shellItem;
-    Microsoft::WRL::ComPtr<IShellItemArray> items;
-    Microsoft::WRL::ComPtr<IDataObject> data;
-    if (target.empty() || FAILED(SHCreateItemFromParsingName(target.c_str(), nullptr, IID_PPV_ARGS(&shellItem))) ||
-        FAILED(SHCreateShellItemArrayFromShellItem(shellItem.Get(), IID_PPV_ARGS(&items))) ||
-        FAILED(items->BindToHandler(nullptr, BHID_DataObject, IID_PPV_ARGS(&data)))) return false;
-    DWORD effect = DROPEFFECT_NONE;
-    const DWORD allowed = item.kind == "app.reference" ? DROPEFFECT_LINK : (DROPEFFECT_COPY | DROPEFFECT_LINK);
-    const HRESULT result = SHDoDragDrop(owner, data.Get(), nullptr, allowed, &effect);
-    return SUCCEEDED(result);
-}
 
 std::wstring LiteralMenuLabel(const std::string& title)
 {
@@ -50,6 +30,19 @@ std::wstring LiteralMenuLabel(const std::string& title)
 void DesktopApp::ShowLogicalCollectionPopup(const LogicalSlotPickerRequest& request, POINT anchor)
 {
     using snowdesktop::widget_runtime::LogicalSlotKind;
+    const auto exportReference = [this](const LogicalSlotItem& item) {
+        if (snowdesktop::private_pointer::Active() ||
+            !(GetAsyncKeyState(VK_LBUTTON) & 0x8000)) return false;
+        auto target = Utf8ToWide(item.target);
+        const bool application = item.kind == "app.reference";
+        if (application)
+            target = snowdesktop::logical_slot_picker_rules::NormalizeApplicationLaunchTarget(target);
+        const auto data = CreateShellItemDragData(target);
+        if (!data) return false;
+        DWORD effect = DROPEFFECT_NONE;
+        const DWORD allowed = application ? DROPEFFECT_LINK : (DROPEFFECT_COPY | DROPEFFECT_LINK);
+        return SUCCEEDED(SHDoDragDrop(hwnd_, data.Get(), nullptr, allowed, &effect));
+    };
     const auto snapshot = [&] {
         return widgetEngine_->RuntimeLogicalSlotSnapshot(request.widgetId, request.ownerToken,
             request.slotId, LogicalSlotKind::Collection);
@@ -131,7 +124,7 @@ void DesktopApp::ShowLogicalCollectionPopup(const LogicalSlotPickerRequest& requ
                 true, static_cast<size_t>(item - current->items.begin()), current->items.size(), true);
             return;
         }
-        if (!item->available || !(selected == kExport ? ExportCollectionReference(hwnd_, *item) :
+        if (!item->available || !(selected == kExport ? exportReference(*item) :
                 widgetEngine_->ActivateHostCollectionItem(request.widgetId, request.ownerToken, *item)))
             MessageBeep(MB_ICONWARNING);
         return;

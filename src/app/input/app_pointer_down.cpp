@@ -425,7 +425,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
 
     const bool quickNavigationWasOpen =
         quickNavigation_->open;
-    if (HandleQuickNavigationClick(pt))
+    if (BeginQuickNavigationItemPress(pt) || HandleQuickNavigationClick(pt))
     {
         mouseDown_ = false;
         return;

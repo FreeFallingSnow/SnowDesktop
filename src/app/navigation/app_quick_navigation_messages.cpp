@@ -238,7 +238,7 @@ LRESULT DesktopApp::HandleQuickNavigationMessage(HWND hwnd, UINT msg, WPARAM wp,
             msg, wp, lp, shellMenuResult))
         return shellMenuResult;
 
-    if (!quickNavigation_->animation.IsAnimating() &&
+    if (!navigation.itemPress && !quickNavigation_->animation.IsAnimating() &&
         snowdesktop::text_input::RoutePointer(quickNavigation_->searchEdit, msg, wp,
             {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)}))
         return 0;
@@ -325,6 +325,7 @@ LRESULT DesktopApp::HandleQuickNavigationMessage(HWND hwnd, UINT msg, WPARAM wp,
         }
         break;
     case WM_LBUTTONDOWN:
+    case WM_LBUTTONDBLCLK:
     {
         CancelQuickNavigationTabHover();
         ResetQuickNavigationKeyboardTarget();
@@ -412,14 +413,14 @@ LRESULT DesktopApp::HandleQuickNavigationMessage(HWND hwnd, UINT msg, WPARAM wp,
             }
         }
 
-        if (!BeginQuickNavigationFavoritePress(appPoint))
+        if (!BeginQuickNavigationItemPress(appPoint))
             HandleQuickNavigationClick(appPoint);
         return 0;
     }
     case WM_RBUTTONDOWN:
     case WM_RBUTTONDBLCLK:
         CancelQuickNavigationTabHover();
-        CancelQuickNavigationFavoritePress();
+        CancelQuickNavigationItemPress();
         OnRightButtonDown(nullptr);
         return 0;
     case WM_RBUTTONUP:
@@ -467,7 +468,7 @@ LRESULT DesktopApp::HandleQuickNavigationMessage(HWND hwnd, UINT msg, WPARAM wp,
     }
     case WM_MOUSEMOVE:
     {
-        if (touched && !navigation.scrollbarDragging && !navigation.favoritePress &&
+        if (touched && !navigation.scrollbarDragging && !navigation.itemPress &&
             navigation.tabDragIndex == static_cast<size_t>(-1)) return 0;
         POINT pt{ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
         POINT appPoint{
@@ -490,7 +491,7 @@ LRESULT DesktopApp::HandleQuickNavigationMessage(HWND hwnd, UINT msg, WPARAM wp,
         mouseTrack.hwndTrack = hwnd;
         snowdesktop::private_pointer::TrackLeave(&mouseTrack);
 
-        if (UpdateQuickNavigationFavoritePress(appPoint))
+        if (UpdateQuickNavigationItemPress(appPoint, (wp & MK_LBUTTON) != 0))
             return 0;
 
         auto queuePointerFrame = [&]() {
@@ -573,7 +574,7 @@ LRESULT DesktopApp::HandleQuickNavigationMessage(HWND hwnd, UINT msg, WPARAM wp,
     }
     case WM_LBUTTONUP:
     {
-        if (EndQuickNavigationFavoritePress({
+        if (EndQuickNavigationItemPress({
                 GET_X_LPARAM(lp) + navigation.hostRect.left,
                 GET_Y_LPARAM(lp) + navigation.hostRect.top}))
             return 0;
@@ -640,11 +641,11 @@ LRESULT DesktopApp::HandleQuickNavigationMessage(HWND hwnd, UINT msg, WPARAM wp,
         if (msg == WM_CANCELMODE && snowdesktop::private_pointer::Capture() == hwnd)
             snowdesktop::private_pointer::ReleasePointerCapture();
         if (msg == WM_CANCELMODE || (reinterpret_cast<HWND>(lp) != hwnd &&
-            (navigation.scrollbarDragging || navigation.favoritePress ||
+            (navigation.scrollbarDragging || navigation.itemPress ||
                 navigation.tabDragIndex != static_cast<size_t>(-1))))
         {
             navigation.scrollbarDragging = false;
-            navigation.favoritePress.reset();
+            navigation.itemPress.reset();
             navigation.tabDragIndex = static_cast<size_t>(-1);
             navigation.tabDragDeltaX = 0;
             navigation.tabDragging = false;
@@ -663,6 +664,7 @@ LRESULT DesktopApp::HandleQuickNavigationMessage(HWND hwnd, UINT msg, WPARAM wp,
         }
         if (reinterpret_cast<HWND>(lp) == quickNavigation_->searchEdit && HIWORD(wp) == EN_CHANGE)
         {
+            CancelQuickNavigationItemPress();
             RefreshQuickNavigationSearchText();
             quickNavigation_->scrollOffset = 0;
             InvalidateQuickNavigationWindow();
@@ -673,7 +675,7 @@ LRESULT DesktopApp::HandleQuickNavigationMessage(HWND hwnd, UINT msg, WPARAM wp,
         CancelQuickNavigationTabHover();
         if (snowdesktop::text_input::IsComposing(quickNavigation_->searchEdit) || !quickNavigation_->searchCompositionText.empty()) break;
         if (wp == VK_ESCAPE && (lp & (LPARAM{1} << 30))) return 0;
-        if (wp == VK_ESCAPE && CancelQuickNavigationFavoritePress()) return 0;
+        if (navigation.itemPress && wp == VK_ESCAPE && CancelQuickNavigationItemPress()) return 0;
         if (HandleQuickNavigationSearchKey(wp)) return 0;
         if (HandleQuickNavigationKeyboardInput(wp))
             return 0;
@@ -742,7 +744,7 @@ LRESULT DesktopApp::HandleQuickNavigationMessage(HWND hwnd, UINT msg, WPARAM wp,
         return 0;
     case WM_DESTROY:
         CancelQuickNavigationTabHover();
-        navigation.favoritePress.reset();
+        navigation.itemPress.reset();
         if (quickNavigation_->hwnd == hwnd)
             quickNavigation_->hwnd = nullptr;
         return 0;
@@ -840,7 +842,7 @@ LRESULT CALLBACK DesktopApp::QuickNavigationSearchSubclassProc(
 
     if (message == WM_KEYDOWN && wParam == VK_ESCAPE && (lParam & (LPARAM{1} << 30))) return 0;
     if (message == WM_KEYDOWN && wParam == VK_ESCAPE && !snowdesktop::text_input::IsComposing(hwnd) &&
-        app->quickNavigation_->searchCompositionText.empty() && app->CancelQuickNavigationFavoritePress()) return 0;
+        app->quickNavigation_->searchCompositionText.empty() && app->CancelQuickNavigationItemPress()) return 0;
     if (message == WM_KEYDOWN && !snowdesktop::text_input::IsComposing(hwnd) &&
         app->quickNavigation_->searchCompositionText.empty() && app->HandleQuickNavigationSearchKey(wParam)) return 0;
 

@@ -971,7 +971,7 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 
         if (quickNavigation_->open)
         {
-            if (HandleQuickNavigationClick(pt))
+            if (BeginQuickNavigationItemPress(pt) || HandleQuickNavigationClick(pt))
                 return 0;
         }
 

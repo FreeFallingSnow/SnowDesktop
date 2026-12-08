@@ -74,6 +74,25 @@ struct ContentModel
     }
 };
 
+struct ItemTarget
+{
+    enum class Kind { ShellItem, Application, Action };
+
+    Kind kind;
+    std::wstring identity;
+    std::wstring path;
+    std::optional<size_t> favoriteIndex{};
+    Pidl shellId{};
+
+    bool Matches(const ItemTarget& other) const
+    {
+        if (kind != other.kind || identity != other.identity ||
+            path != other.path || favoriteIndex != other.favoriteIndex)
+            return false;
+        return !shellId.get() || !other.shellId.get() || ILIsEqual(shellId.get(), other.shellId.get());
+    }
+};
+
 struct EverythingEntry
 {
     std::wstring name;
