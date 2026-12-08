@@ -236,6 +236,7 @@ struct WidgetAgentSkillTargetSnapshot
     unsigned int bundledRevision = 0;
     bool selected = false;
     bool installed = false;
+    bool installedBasicEdition = false;
 
     bool operator==(const WidgetAgentSkillTargetSnapshot&) const = default;
 };
@@ -426,6 +427,7 @@ struct WidgetsPageSnapshot
     std::vector<InstalledWidgetPackageSnapshot> installed;
     std::vector<WidgetAgentSkillTargetSnapshot> agentSkills;
     int agentSkillTargetMask = 0;
+    bool agentSkillBasicEdition = false;
     std::wstring agentSkillStatusError;
     std::wstring developerActionStatus;
     std::vector<WidgetAgentSkillTargetSnapshot> controlAgentSkills;
@@ -480,6 +482,7 @@ enum class WidgetsPageCommand : std::uint8_t
     RefreshControlAgentSkills,
     ApplyControlAgentSkillSelection,
     SetControlAgentSkillTargetSelection,
+    SetAgentSkillEdition,
 };
 
 /** Strongly typed payload emitted for all package/source operations. */

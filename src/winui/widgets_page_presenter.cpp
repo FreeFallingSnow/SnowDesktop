@@ -380,6 +380,8 @@ struct WidgetsPagePresenter::Impl
     muxc::StackPanel installedRows{nullptr};
     muxc::StackPanel developerOverrideRows{nullptr};
     presenter_controls::SettingRow agentSkillActionsRow;
+    presenter_controls::SettingRow agentSkillEditionRow;
+    muxc::ComboBox agentSkillEditionSelector{nullptr};
     muxc::StackPanel agentSkillActions{nullptr};
     muxc::Button agentSkillApplyButton{nullptr};
     muxc::Button agentSkillRefreshButton{nullptr};
@@ -438,6 +440,7 @@ struct WidgetsPagePresenter::Impl
     std::wstring developerActionStatus;
     std::wstring agentSkillStatusError;
     int agentSkillTargetMask = 0;
+    bool agentSkillBasicEdition = false;
     bool workshopAvailable = false;
     bool developerPublisherAvailable = false;
     bool developerOverridesVisible = false;
@@ -474,6 +477,7 @@ struct WidgetsPagePresenter::Impl
     winrt::event_token developerRefreshToken{};
     winrt::event_token agentSkillApplyToken{};
     winrt::event_token agentSkillRefreshToken{};
+    winrt::event_token agentSkillEditionToken{};
     winrt::event_token openDevelopmentFolderToken{};
     winrt::event_token publishWorkspaceToken{};
     winrt::event_token copyAllErrorsToken{};
@@ -883,6 +887,10 @@ struct WidgetsPagePresenter::Impl
         InitializeCard(developerOverridesCard, cardStyle, developerRoot);
         developerOverridesCard.root.IsTabStop(true);
         developerOverridesCard.root.UseSystemFocusVisuals(true);
+        agentSkillEditionSelector = muxc::ComboBox{};
+        agentSkillEditionSelector.UseSystemFocusVisuals(true);
+        agentSkillEditionRow.Initialize(agentSkillEditionSelector);
+        developerOverridesCard.content.Children().Append(agentSkillEditionRow.root);
         agentSkillActions = muxc::StackPanel{};
         agentSkillActions.Orientation(muxc::Orientation::Horizontal);
         agentSkillActions.Spacing(8.0);
@@ -1189,6 +1197,18 @@ struct WidgetsPagePresenter::Impl
                 Emit(std::move(request));
             });
 
+        agentSkillEditionToken = agentSkillEditionSelector.SelectionChanged(
+            [this](const auto&, const auto&) {
+                const int selected = agentSkillEditionSelector.SelectedIndex();
+                const bool basic = selected == 1;
+                if (updatingControls || closed || !active || selected < 0 ||
+                    basic == agentSkillBasicEdition)
+                    return;
+                WidgetsPageRequest request;
+                request.command = WidgetsPageCommand::SetAgentSkillEdition;
+                request.enabled = basic;
+                Emit(std::move(request));
+            });
         agentSkillApplyToken = agentSkillApplyButton.Click(
             [this](const winrt::Windows::Foundation::IInspectable&,
                 const mux::RoutedEventArgs&) {
@@ -2042,6 +2062,12 @@ struct WidgetsPagePresenter::Impl
         rows.Children().Append(disclosure);
     }
 
+    std::wstring AgentSkillEditionLabel(bool basic) const
+    {
+        return basic ? L("app.settings.widgets_skill_edition_basic", L"Basic")
+                     : L("app.settings.widgets_skill_edition_full", L"Full");
+    }
+
     void RenderAgentSkillRows(bool control)
     {
         auto& skills = control ? controlAgentSkills : agentSkills;
@@ -2059,7 +2085,7 @@ struct WidgetsPagePresenter::Impl
         int pendingTargets = 0;
         int updateTargets = 0;
         std::wstring targetsToRemove;
-        bool skillScopeChanged = false;
+        bool selectionChanges = false;
         bool selectedTargetUnavailable = false;
         unsigned int latestRevision = 0;
         for (const auto& skill : skills)
@@ -2079,9 +2105,11 @@ struct WidgetsPagePresenter::Impl
                     WidgetAgentSkillInstallState::UpdateAvailable)
             {
                 ++updateTargets;
+                selectionChanges |= !control && skill.installedRevision != 0 &&
+                    skill.installedBasicEdition != agentSkillBasicEdition;
             }
             if (skill.selected != skill.installed)
-                skillScopeChanged = true;
+                selectionChanges = true;
             if (!skill.selected && skill.installed)
             {
                 if (!targetsToRemove.empty()) targetsToRemove += L", ";
@@ -2096,7 +2124,7 @@ struct WidgetsPagePresenter::Impl
         const bool selectionApplied = !skills.empty() &&
             pendingTargets == 0 && !selectedTargetUnavailable;
         const bool updateOnly = updateTargets > 0 &&
-            !skillScopeChanged && !selectedTargetUnavailable;
+            !selectionChanges && !selectedTargetUnavailable;
         const std::wstring applyLabel = pendingTargets > 0
             ? updateOnly
                 ? L("app.settings.widgets_update", L"Update")
@@ -2138,9 +2166,20 @@ struct WidgetsPagePresenter::Impl
                 version = FormatValues(L(
                     "app.settings.widgets_skill_installed_version",
                     L"Installed version %s"), {std::to_wstring(skill.installedRevision)});
+                if (!control)
+                {
+                    version = JoinMetadata(
+                        {AgentSkillEditionLabel(skill.installedBasicEdition), version});
+                }
             }
+            const bool switchingEdition = !control && skill.selected &&
+                skill.installedRevision != 0 &&
+                skill.installedBasicEdition != agentSkillBasicEdition &&
+                skill.state == WidgetAgentSkillInstallState::UpdateAvailable;
             const std::wstring stateAndPath = JoinMetadata(
-                {AgentSkillStateLabel(skill.state), version,
+                {switchingEdition
+                     ? L("app.settings.widgets_skill_edition_change", L"Edition change pending")
+                     : AgentSkillStateLabel(skill.state), version,
                  skill.targetPath});
             SetAutomation(selected, label, stateAndPath);
             HookClick(selected,
@@ -3467,6 +3506,7 @@ struct WidgetsPagePresenter::Impl
             installedPresentationChanged ||
             agentSkills != snapshot.agentSkills ||
             agentSkillTargetMask != snapshot.agentSkillTargetMask ||
+            agentSkillBasicEdition != snapshot.agentSkillBasicEdition ||
             agentSkillStatusError != snapshot.agentSkillStatusError ||
             developerActionStatus != snapshot.developerActionStatus ||
             developmentWorkspace != snapshot.developmentWorkspace ||
@@ -3491,6 +3531,9 @@ struct WidgetsPagePresenter::Impl
         packages = snapshot.installed;
         agentSkills = snapshot.agentSkills;
         agentSkillTargetMask = snapshot.agentSkillTargetMask;
+        agentSkillBasicEdition = snapshot.agentSkillBasicEdition;
+        if (agentSkillEditionSelector.Items().Size() != 0)
+            agentSkillEditionSelector.SelectedIndex(agentSkillBasicEdition ? 1 : 0);
         agentSkillStatusError = snapshot.agentSkillStatusError;
         developerActionStatus = snapshot.developerActionStatus;
         developmentWorkspace = snapshot.developmentWorkspace;
@@ -3629,6 +3672,14 @@ struct WidgetsPagePresenter::Impl
             "settings.progress.cancel", L"Cancel")));
         developerRefreshButton.Content(winrt::box_value(L(
             "app.menu.refresh", L"Refresh")));
+        const auto editionLabel = L("app.settings.widgets_skill_edition", L"Skill edition");
+        agentSkillEditionRow.SetText(editionLabel);
+        SetAutomation(agentSkillEditionSelector, editionLabel);
+        agentSkillEditionSelector.Items().Clear();
+        agentSkillEditionSelector.Items().Append(winrt::box_value(AgentSkillEditionLabel(false)));
+        agentSkillEditionSelector.Items().Append(winrt::box_value(AgentSkillEditionLabel(true)));
+        agentSkillEditionSelector.SelectedIndex(agentSkillBasicEdition ? 1 : 0);
+        agentSkillEditionSelector.IsEnabled(static_cast<bool>(actions.invoke));
         agentSkillApplyButton.Content(winrt::box_value(L(
             "app.settings.widgets_skill_sync_all", L"Apply Selection")));
         agentSkillRefreshButton.Content(winrt::box_value(L(
@@ -3890,6 +3941,7 @@ struct WidgetsPagePresenter::Impl
             controlSkillRefreshButton.Click(controlSkillRefreshToken);
             agentSkillApplyButton.Click(agentSkillApplyToken);
             agentSkillRefreshButton.Click(agentSkillRefreshToken);
+            agentSkillEditionSelector.SelectionChanged(agentSkillEditionToken);
             openDevelopmentFolderButton.Click(openDevelopmentFolderToken);
             publishWorkspaceButton.Click(publishWorkspaceToken);
             copyAllErrorsButton.Click(copyAllErrorsToken);

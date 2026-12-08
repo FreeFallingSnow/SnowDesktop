@@ -59,7 +59,7 @@ SD_IPC_FIELDS(winui::WidgetRuntimeDiagnosticSnapshot,
     v.desktopViewNodes, v.auxiliaryViewNodes);
 SD_IPC_FIELDS(winui::WidgetAgentSkillTargetSnapshot,
     v.kind, v.id, v.targetPath, v.state,
-    v.installedRevision, v.bundledRevision, v.selected, v.installed);
+    v.installedRevision, v.bundledRevision, v.selected, v.installed, v.installedBasicEdition);
 SD_IPC_FIELDS(winui::WidgetNativeHelperSnapshot,
     v.id, v.path, v.sha256, v.purpose, v.operations, v.reason, v.denied);
 SD_IPC_FIELDS(winui::InstalledWidgetPackageSnapshot,
@@ -96,7 +96,7 @@ SD_IPC_FIELDS(winui::WidgetsPageFeedbackSnapshot,
     v.severity, v.titleKey, v.title, v.message, v.managementOnly);
 SD_IPC_FIELDS(winui::WidgetsPageSnapshot,
     v.generation, v.revision, v.searchRevision, v.searchQuery,
-    v.installed, v.agentSkills, v.agentSkillTargetMask, v.agentSkillStatusError,
+    v.installed, v.agentSkills, v.agentSkillTargetMask, v.agentSkillBasicEdition, v.agentSkillStatusError,
     v.developerActionStatus, v.developmentWorkspace, v.componentCliPath, v.workshopAvailable,
     v.developerPublisherAvailable, v.errors, v.diagnostics, v.sources,
     v.task, v.feedback, v.developerOverridesVisible,

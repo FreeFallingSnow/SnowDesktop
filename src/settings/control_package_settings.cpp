@@ -21,13 +21,17 @@ const InstalledWidgetPackageSnapshot& Package(const Target& target, const Widget
 Value Identity(const WidgetsPageSnapshot& snapshot)
 {
     return Object({{"generation", String(std::to_string(snapshot.generation))},
-        {"installed", ToValue(snapshot.installed)}, {"agentSkills", ToValue(snapshot.agentSkills)}, {"agentSkillTargetMask", Number(snapshot.agentSkillTargetMask)}});
+        {"installed", ToValue(snapshot.installed)}, {"agentSkills", ToValue(snapshot.agentSkills)},
+        {"agentSkillTargetMask", Number(snapshot.agentSkillTargetMask)},
+        {"agentSkillBasicEdition", Boolean(snapshot.agentSkillBasicEdition)}});
 }
 Value Values(const Target& target, const WidgetsPageSnapshot& snapshot, const Value& params)
 {
     if (target.kind == "package") return ToValue(Package(target, snapshot));
     if (target.kind == "agent-skills") return Object({{"targets", ToValue(snapshot.agentSkills)},
-        {"selectedMask", Number(snapshot.agentSkillTargetMask)}, {"error", String(values_detail::Utf8(snapshot.agentSkillStatusError))}});
+        {"selectedMask", Number(snapshot.agentSkillTargetMask)},
+        {"edition", String(snapshot.agentSkillBasicEdition ? "basic" : "full")},
+        {"error", String(values_detail::Utf8(snapshot.agentSkillStatusError))}});
     const auto offset = params.Find("offset") ? Integer(params, "offset", 0, 1000000) : 0;
     const auto limit = params.Find("limit") ? Integer(params, "limit", 1, 64) : 32;
     auto entries = Array();
@@ -112,8 +116,13 @@ Value DescribePackageSettingsFields(bool canEnable, bool canUseDevelopmentOverri
 Value DescribeAgentSkillSettingsFields()
 {
     using namespace control;
-    return Object({{"selectedMask", Object({{"type", String("integer")}, {"minimum", Number(0)}, {"maximum", Number(63)},
-        {"description", String("Selects installation targets for the development Skill. apply-selection installs or removes the selected user Skill files.")}})}});
+    auto editions = Array();
+    editions.array = {String("full"), String("basic")};
+    return Object({
+        {"selectedMask", Object({{"type", String("integer")}, {"minimum", Number(0)}, {"maximum", Number(63)},
+            {"description", String("Selects installation targets for the development Skill. apply-selection installs or replaces the chosen edition for checked targets and uninstalls it from unchecked targets.")}})},
+        {"edition", Object({{"type", String("string")}, {"enum", std::move(editions)},
+            {"description", String("Chooses the edition for all checked targets. Full includes extended authoring guidance. Basic includes the package workflow and host contracts. The initial choice is full unless every installed target uses basic. Changing this value only changes the pending selection. Call the confirmed apply-selection action to replace user Skill files.")}})}});
 }
 
 Value HandlePackageSettings(std::string_view method, const Value& params,
@@ -145,7 +154,7 @@ Value HandlePackageSettings(std::string_view method, const Value& params,
             else if (target.kind == "agent-skills")
             {
                 fields = DescribeAgentSkillSettingsFields();
-                for (const auto* name : {"refresh", "apply-selection"}) actions.array.push_back(Object({{"name", String(name)}, {"effect", String(name == std::string_view("apply-selection") ? "installs selected user skill files" : "refreshes installed skill state")}}));
+                for (const auto* name : {"refresh", "apply-selection"}) actions.array.push_back(Object({{"name", String(name)}, {"effect", String(name == std::string_view("apply-selection") ? "applies the selected edition and installation targets" : "refreshes installed skill state")}}));
             }
             else actions.array.push_back(Object({{"name", String("refresh")}}));
             response.object.emplace("fields", std::move(fields)); response.object.emplace("actions", std::move(actions));
@@ -177,6 +186,14 @@ Value HandlePackageSettings(std::string_view method, const Value& params,
         }
         else if (target.kind == "agent-skills" && changes->Find("selectedMask"))
         { request.command = WidgetsPageCommand::SetAgentSkillTargetSelection; request.agentSkillTargetMask = Integer(*changes, "selectedMask", 0, 63); }
+        else if (target.kind == "agent-skills" && changes->Find("edition"))
+        {
+            const auto edition = Text(*changes, "edition");
+            if (edition != "full" && edition != "basic")
+                throw Error("invalid_params", "edition must be full or basic", -32602);
+            request.command = WidgetsPageCommand::SetAgentSkillEdition;
+            request.enabled = edition == "basic";
+        }
         else throw Error("invalid_params", "Unknown or read-only package preference", -32602);
     }
     else if (method == "settings.action")

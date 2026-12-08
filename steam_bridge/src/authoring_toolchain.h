@@ -4,6 +4,7 @@
 #pragma once
 
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -46,6 +47,8 @@ struct SkillInstallStatus
     std::filesystem::path target;
     unsigned int bundledRevision = 0;
     unsigned int installedRevision = 0;
+    bool basicEdition = false;
+    bool installedBasicEdition = false;
 };
 
 std::vector<AgentSkillTarget> DefaultAgentSkillTargets();
@@ -54,7 +57,8 @@ SkillInstallStatus InspectAgentSkill(
     const std::filesystem::path& bundledCli,
     AgentSkillTarget target,
     std::string& error,
-    AgentSkillPackage package = AgentSkillPackage::LuaWidget);
+    AgentSkillPackage package = AgentSkillPackage::LuaWidget,
+    std::optional<bool> basicEdition = std::nullopt);
 bool InstallOrUpdateAgentSkill(const SkillInstallStatus& status,
     std::string& error);
 bool UninstallAgentSkill(const SkillInstallStatus& status,
