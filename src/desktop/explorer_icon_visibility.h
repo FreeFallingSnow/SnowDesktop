@@ -20,6 +20,7 @@ public:
     };
 
     void Hide(HWND listView) noexcept;
+    void CancelUnmodifiedLabelEdit(HWND listView) const noexcept;
 
     void RequestRestore(bool force = false) noexcept
     {

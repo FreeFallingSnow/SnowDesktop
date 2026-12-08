@@ -113,6 +113,8 @@ void DesktopApp::ShowItemContextMenu(
     std::optional<RendererRenameAnchor> rendererAnchor)
 {
     if (itemIndex < 0 || static_cast<size_t>(itemIndex) >= items_.size()) return;
+    if (!snowdesktop::private_pointer::Active())
+        explorerIconVisibility_.CancelUnmodifiedLabelEdit(desktopWindows_.listView);
     if (snowdesktop::private_pointer::KeyState(VK_SHIFT) & 0x8000)
     {
         ShowShellContextMenu(screenPoint, itemIndex, keepQuickNavigationOpen, dockRenameAnchor, dockMappingEntryIndex,

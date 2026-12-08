@@ -1,5 +1,6 @@
 #include "explorer_icon_visibility.h"
 
+#include <commctrl.h>
 #include <shlobj.h>
 
 #include "common/constants.h"
@@ -20,6 +21,35 @@ void ExplorerIconVisibility::Hide(HWND listView) noexcept
         return;
     hiddenByUs_ = true;
     ShowWindow(listView, SW_HIDE);
+}
+
+void ExplorerIconVisibility::CancelUnmodifiedLabelEdit(HWND listView) const noexcept
+{
+    if (restorePending_ || !listView || IsWindowVisible(listView) ||
+        !GetPropW(listView, kHiddenBySnowDesktopProp))
+        return;
+
+    GUITHREADINFO input{sizeof(input)};
+    const DWORD thread = GetWindowThreadProcessId(listView, nullptr);
+    if (!thread || !GetGUIThreadInfo(thread, &input) ||
+        !input.hwndFocus || !IsChild(listView, input.hwndFocus))
+        return;
+
+    constexpr UINT flags = SMTO_ABORTIFHUNG | SMTO_BLOCK | SMTO_ERRORONEXIT;
+    constexpr UINT timeoutMs = 50;
+    DWORD_PTR editor = 0;
+    if (!SendMessageTimeoutW(listView, LVM_GETEDITCONTROL, 0, 0, flags, timeoutMs, &editor) ||
+        reinterpret_cast<HWND>(editor) != input.hwndFocus)
+        return;
+
+    DWORD_PTR modified = 0;
+    if (!SendMessageTimeoutW(input.hwndFocus, EM_GETMODIFY, 0, 0, flags, timeoutMs, &modified) ||
+        modified)
+        return;
+
+    // New+ can leave the hidden desktop editing a label. Finish the untouched
+    // edit before activation of the menu so Explorer cannot take focus back.
+    SendMessageTimeoutW(listView, LVM_CANCELEDITLABEL, 0, 0, flags, timeoutMs, nullptr);
 }
 
 ExplorerIconVisibility::RestoreResult ExplorerIconVisibility::TryRestore(HWND listView) noexcept
