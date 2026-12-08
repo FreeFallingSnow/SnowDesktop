@@ -3173,5 +3173,12 @@
   "app.settings.widgets_skill_edition_basic": "基本版",
   "app.settings.widgets_skill_edition_change": "エディション変更待ち",
   "settings.bars.centerWidth": "中央コンテンツの幅の倍率",
-  "settings.bars.centerWidth.description": "既定の最大幅（100%）を基準に50～200の範囲で設定できます。バーの両側にはそれぞれ全幅の1割以上が残ります。"
+  "settings.bars.centerWidth.description": "既定の最大幅（100%）を基準に50～200の範囲で設定できます。バーの両側にはそれぞれ全幅の1割以上が残ります。",
+  "app.settings.auto_start_priority": "自動起動の優先度",
+  "app.settings.auto_start_priority_description": "次回のサインイン時に自動起動するときに適用されます。リアルタイム優先度はシステムの応答性に影響する場合があります。",
+  "app.settings.auto_start_priority_low": "低",
+  "app.settings.auto_start_priority_high": "高",
+  "app.settings.auto_start_priority_realtime": "リアルタイム",
+  "app.settings.auto_start_priority_custom": "カスタム",
+  "app.settings.auto_start_priority_failed": "自動起動の優先度を変更できませんでした。"
 }

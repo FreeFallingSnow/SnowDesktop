@@ -3173,5 +3173,12 @@
   "app.settings.widgets_skill_edition_basic": "Basic",
   "app.settings.widgets_skill_edition_change": "Edition change pending",
   "settings.bars.centerWidth": "Center content width scale",
-  "settings.bars.centerWidth.description": "Scale from the default maximum width (100%). Choose a value between 50 and 200. The bar reserves a tenth of its width on each side."
+  "settings.bars.centerWidth.description": "Scale from the default maximum width (100%). Choose a value between 50 and 200. The bar reserves a tenth of its width on each side.",
+  "app.settings.auto_start_priority": "Auto-start priority",
+  "app.settings.auto_start_priority_description": "Takes effect the next time the app starts at sign-in. Realtime priority may affect system responsiveness.",
+  "app.settings.auto_start_priority_low": "Low",
+  "app.settings.auto_start_priority_high": "High",
+  "app.settings.auto_start_priority_realtime": "Realtime",
+  "app.settings.auto_start_priority_custom": "Custom",
+  "app.settings.auto_start_priority_failed": "Could not change the auto-start priority."
 }

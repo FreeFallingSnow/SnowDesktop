@@ -3173,5 +3173,12 @@
   "app.settings.widgets_skill_edition_basic": "基础版",
   "app.settings.widgets_skill_edition_change": "待切换版本",
   "settings.bars.centerWidth": "中间内容宽度缩放",
-  "settings.bars.centerWidth.description": "以默认最大宽度为基准（100%），调节范围为 50%–200%。融合栏两侧各至少留出一成宽度。"
+  "settings.bars.centerWidth.description": "以默认最大宽度为基准（100%），调节范围为 50%–200%。融合栏两侧各至少留出一成宽度。",
+  "app.settings.auto_start_priority": "自启优先级",
+  "app.settings.auto_start_priority_description": "下次登录自动启动时生效。实时优先级可能影响系统响应。",
+  "app.settings.auto_start_priority_low": "低",
+  "app.settings.auto_start_priority_high": "高",
+  "app.settings.auto_start_priority_realtime": "实时",
+  "app.settings.auto_start_priority_custom": "自定义",
+  "app.settings.auto_start_priority_failed": "无法更改自启优先级。"
 }

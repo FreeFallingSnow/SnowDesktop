@@ -3173,5 +3173,12 @@
   "app.settings.widgets_skill_edition_basic": "Básica",
   "app.settings.widgets_skill_edition_change": "Cambio de edición pendiente",
   "settings.bars.centerWidth": "Escala del ancho del contenido central",
-  "settings.bars.centerWidth.description": "Ajusta el ancho máximo predeterminado (100 %). Elige un valor entre 50 y 200. La barra reserva una décima parte de su ancho a cada lado."
+  "settings.bars.centerWidth.description": "Ajusta el ancho máximo predeterminado (100 %). Elige un valor entre 50 y 200. La barra reserva una décima parte de su ancho a cada lado.",
+  "app.settings.auto_start_priority": "Prioridad de inicio automático",
+  "app.settings.auto_start_priority_description": "Se aplica la próxima vez que la aplicación se inicie automáticamente al iniciar sesión. La prioridad en tiempo real puede afectar la capacidad de respuesta del sistema.",
+  "app.settings.auto_start_priority_low": "Baja",
+  "app.settings.auto_start_priority_high": "Alta",
+  "app.settings.auto_start_priority_realtime": "Tiempo real",
+  "app.settings.auto_start_priority_custom": "Personalizada",
+  "app.settings.auto_start_priority_failed": "No se pudo cambiar la prioridad de inicio automático."
 }

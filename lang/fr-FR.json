@@ -3173,5 +3173,12 @@
   "app.settings.widgets_skill_edition_basic": "De base",
   "app.settings.widgets_skill_edition_change": "Changement d’édition en attente",
   "settings.bars.centerWidth": "Échelle de largeur du contenu central",
-  "settings.bars.centerWidth.description": "Ajustez la largeur maximale par défaut (100 %). Choisissez une valeur entre 50 et 200. La barre réserve un dixième de sa largeur de chaque côté."
+  "settings.bars.centerWidth.description": "Ajustez la largeur maximale par défaut (100 %). Choisissez une valeur entre 50 et 200. La barre réserve un dixième de sa largeur de chaque côté.",
+  "app.settings.auto_start_priority": "Priorité du démarrage automatique",
+  "app.settings.auto_start_priority_description": "S’applique au prochain démarrage automatique à l’ouverture de session. La priorité en temps réel peut réduire la réactivité du système.",
+  "app.settings.auto_start_priority_low": "Basse",
+  "app.settings.auto_start_priority_high": "Haute",
+  "app.settings.auto_start_priority_realtime": "Temps réel",
+  "app.settings.auto_start_priority_custom": "Personnalisée",
+  "app.settings.auto_start_priority_failed": "Impossible de modifier la priorité du démarrage automatique."
 }

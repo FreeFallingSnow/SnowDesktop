@@ -3173,5 +3173,12 @@
   "app.settings.widgets_skill_edition_basic": "Basisversion",
   "app.settings.widgets_skill_edition_change": "Ausgabenwechsel ausstehend",
   "settings.bars.centerWidth": "Breitenskalierung des mittleren Inhalts",
-  "settings.bars.centerWidth.description": "Skaliert die standardmäßige Maximalbreite (100 %). Wählen Sie einen Wert zwischen 50 und 200. Auf jeder Seite bleibt ein Zehntel der Leistenbreite frei."
+  "settings.bars.centerWidth.description": "Skaliert die standardmäßige Maximalbreite (100 %). Wählen Sie einen Wert zwischen 50 und 200. Auf jeder Seite bleibt ein Zehntel der Leistenbreite frei.",
+  "app.settings.auto_start_priority": "Autostart-Priorität",
+  "app.settings.auto_start_priority_description": "Wird beim nächsten automatischen Start nach der Anmeldung wirksam. Die Echtzeitpriorität kann die Reaktionsfähigkeit des Systems beeinträchtigen.",
+  "app.settings.auto_start_priority_low": "Niedrig",
+  "app.settings.auto_start_priority_high": "Hoch",
+  "app.settings.auto_start_priority_realtime": "Echtzeit",
+  "app.settings.auto_start_priority_custom": "Benutzerdefiniert",
+  "app.settings.auto_start_priority_failed": "Die Autostart-Priorität konnte nicht geändert werden."
 }

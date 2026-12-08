@@ -3173,5 +3173,12 @@
   "app.settings.widgets_skill_edition_basic": "Básica",
   "app.settings.widgets_skill_edition_change": "Mudança de edição pendente",
   "settings.bars.centerWidth": "Escala da largura do conteúdo central",
-  "settings.bars.centerWidth.description": "Ajuste a largura máxima padrão (100%). Escolha um valor entre 50 e 200. A barra reserva um décimo da largura de cada lado."
+  "settings.bars.centerWidth.description": "Ajuste a largura máxima padrão (100%). Escolha um valor entre 50 e 200. A barra reserva um décimo da largura de cada lado.",
+  "app.settings.auto_start_priority": "Prioridade da inicialização automática",
+  "app.settings.auto_start_priority_description": "Entra em vigor na próxima vez que o aplicativo for iniciado automaticamente ao entrar no Windows. A prioridade em tempo real pode afetar a capacidade de resposta do sistema.",
+  "app.settings.auto_start_priority_low": "Baixa",
+  "app.settings.auto_start_priority_high": "Alta",
+  "app.settings.auto_start_priority_realtime": "Tempo real",
+  "app.settings.auto_start_priority_custom": "Personalizada",
+  "app.settings.auto_start_priority_failed": "Não foi possível alterar a prioridade da inicialização automática."
 }
