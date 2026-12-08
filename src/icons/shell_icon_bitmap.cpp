@@ -7,6 +7,9 @@
 #include "shell/shortcut_application_rules.h"
 
 #include <commoncontrols.h>
+#include <knownfolders.h>
+#include <memory>
+#include <propkey.h>
 #include <shellapi.h>
 #include <shlwapi.h>
 #include <string>
@@ -85,6 +88,43 @@ HBITMAP ExtractIconResourceBitmap(const std::wstring& resourcePath,
     return bitmap;
 }
 
+HBITMAP ExtractAppsFolderExecutableIcon(IShellLinkW* link, int sourceSize,
+    SIZE& bitmapSize)
+{
+    PIDLIST_ABSOLUTE rawTarget = nullptr;
+    const HRESULT targetResult = link->GetIDList(&rawTarget);
+    const std::unique_ptr<ITEMIDLIST_ABSOLUTE, decltype(&CoTaskMemFree)>
+        target(rawTarget, CoTaskMemFree);
+    if (FAILED(targetResult) || !target)
+        return nullptr;
+
+    PIDLIST_ABSOLUTE rawAppsFolder = nullptr;
+    const HRESULT folderResult = SHGetKnownFolderIDList(FOLDERID_AppsFolder,
+        0, nullptr, &rawAppsFolder);
+    const std::unique_ptr<ITEMIDLIST_ABSOLUTE, decltype(&ILFree)>
+        appsFolder(rawAppsFolder, ILFree);
+    if (FAILED(folderResult) || !appsFolder ||
+        !ILIsParent(appsFolder.get(), target.get(), TRUE))
+        return nullptr;
+
+    ComPtr<IShellItem2> application;
+    if (FAILED(SHCreateItemFromIDList(target.get(), IID_PPV_ARGS(&application))))
+        return nullptr;
+
+    // Start menu drags can save only an AppsFolder ID list. The parsing path
+    // on that target item can identify the executable even when GetPath cannot.
+    PWSTR rawExecutable = nullptr;
+    const HRESULT pathResult = application->GetString(PKEY_Link_TargetParsingPath,
+        &rawExecutable);
+    const std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)>
+        executable(rawExecutable, CoTaskMemFree);
+    if (FAILED(pathResult) || !executable ||
+        !snowdesktop::shortcut_application_rules::HasExtension(executable.get(), L".exe"))
+        return nullptr;
+
+    return GetLocalIconResourceBitmap(executable.get(), bitmapSize, sourceSize);
+}
+
 HBITMAP ExtractShellLinkSourceIcon(std::wstring_view sourcePath,
     int sourceSize, SIZE& bitmapSize)
 {
@@ -148,7 +188,9 @@ HBITMAP ExtractShellLinkSourceIcon(std::wstring_view sourcePath,
             return bitmap;
     }
 
-    return nullptr;
+    return shellCalls::Call(L"Link.AppsFolderExecutableIcon", [&] {
+        return ExtractAppsFolderExecutableIcon(shellLink.Get(), sourceSize, bitmapSize);
+    });
 }
 
 HBITMAP ExtractInternetShortcutSourceIcon(std::wstring_view sourcePath,
