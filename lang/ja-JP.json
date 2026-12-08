@@ -3181,5 +3181,6 @@
   "app.settings.auto_start_priority_realtime": "リアルタイム",
   "app.settings.auto_start_priority_custom": "カスタム",
   "app.settings.auto_start_priority_failed": "自動起動の優先度を変更できませんでした。",
-  "app.settings.widgets_skill_claude_separate": "Claude Code（個別にインストール）"
+  "app.settings.widgets_skill_claude_separate": "Claude Code（個別にインストール）",
+  "app.nav.external_drag_cancel": "Esc キーでドラッグをキャンセル"
 }

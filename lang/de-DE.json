@@ -3181,5 +3181,6 @@
   "app.settings.auto_start_priority_realtime": "Echtzeit",
   "app.settings.auto_start_priority_custom": "Benutzerdefiniert",
   "app.settings.auto_start_priority_failed": "Die Autostart-Priorität konnte nicht geändert werden.",
-  "app.settings.widgets_skill_claude_separate": "Claude Code (separat installieren)"
+  "app.settings.widgets_skill_claude_separate": "Claude Code (separat installieren)",
+  "app.nav.external_drag_cancel": "Esc drücken, um den Ziehvorgang abzubrechen"
 }

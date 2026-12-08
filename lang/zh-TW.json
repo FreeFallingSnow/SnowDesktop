@@ -3181,5 +3181,6 @@
   "app.settings.auto_start_priority_realtime": "即時",
   "app.settings.auto_start_priority_custom": "自訂",
   "app.settings.auto_start_priority_failed": "無法變更自動啟動優先順序。",
-  "app.settings.widgets_skill_claude_separate": "Claude Code（需另行安裝）"
+  "app.settings.widgets_skill_claude_separate": "Claude Code（需另行安裝）",
+  "app.nav.external_drag_cancel": "按 Esc 取消拖曳"
 }
