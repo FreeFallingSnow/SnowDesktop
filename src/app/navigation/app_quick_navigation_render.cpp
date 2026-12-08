@@ -904,14 +904,15 @@ void DesktopApp::DrawQuickNavigationSurface(ID2D1DeviceContext* context, QuickNa
         if (!floating && (itemRectApp.bottom <= contentApp.top || itemRectApp.top >= contentApp.bottom))
             return;
 
-        DrawD2DRoundedRectangle(ctx.Get(), itemRectApp,
-            static_cast<float>(QuickNavScale(navigationSettings_.layout.itemRadius)),
-            ToD2DColor(floating ? t.tabDragFloatFill : selected ? t.selectedFill : hovered ? t.itemHoverFill : t.resultFill),
-            ToD2DColor(floating ? t.tabDragFloatStroke : selected ? t.selectedBorder : hovered ? t.itemHoverStroke : t.resultBorder));
-        DrawD2DRoundedRectangle(ctx.Get(), GetQuickNavItemIconRect(itemRectApp),
-            static_cast<float>(QuickNavScale(navigationSettings_.layout.itemRadius)),
-            ToD2DColor(t.iconPlateFill),
-            ToD2DColor(t.iconPlateBorder));
+        if (!floating)
+        {
+            const float radius = static_cast<float>(QuickNavScale(navigationSettings_.layout.itemRadius));
+            DrawD2DRoundedRectangle(ctx.Get(), itemRectApp, radius,
+                ToD2DColor(selected ? t.selectedFill : hovered ? t.itemHoverFill : t.resultFill),
+                ToD2DColor(selected ? t.selectedBorder : hovered ? t.itemHoverStroke : t.resultBorder));
+            DrawD2DRoundedRectangle(ctx.Get(), GetQuickNavItemIconRect(itemRectApp), radius,
+                ToD2DColor(t.iconPlateFill), ToD2DColor(t.iconPlateBorder));
+        }
         // 图标本体复用桌面绘制，标题由快捷导航自绘，避免桌面标题布局和字重互相影响。
         if (entry.kind == QuickNavigationEntry::Kind::DesktopItem)
         {
@@ -924,7 +925,7 @@ void DesktopApp::DrawQuickNavigationSurface(ID2D1DeviceContext* context, QuickNa
             DesktopIcon icon(&items_[itemIndex], nullptr, this);
             icon.Draw(ctx.Get(), itemRectApp, 0,
                 quickNavigation_->lightTheme, false, true, demoCollection);
-            if (!IsRenamingItem(&items_[itemIndex]))
+            if (!floating && !IsRenamingItem(&items_[itemIndex]))
                 DrawQuickNavItemText(ctx.Get(), itemRectApp, entry.name,
                     selected, quickNavigation_->lightTheme);
         }
@@ -936,7 +937,7 @@ void DesktopApp::DrawQuickNavigationSurface(ID2D1DeviceContext* context, QuickNa
                 widgets_[entry.widgetIndex].folderEntries[entry.folderEntryIndex];
             FolderEntryIcon icon(&folderEntry, nullptr, this);
             icon.Draw(ctx.Get(), itemRectApp, 0, quickNavigation_->lightTheme, false, true);
-            if (!IsRenamingItem(&folderEntry))
+            if (!floating && !IsRenamingItem(&folderEntry))
                 DrawQuickNavItemText(ctx.Get(), itemRectApp, folderEntry.name,
                     selected, quickNavigation_->lightTheme);
         }
@@ -954,10 +955,8 @@ void DesktopApp::DrawQuickNavigationSurface(ID2D1DeviceContext* context, QuickNa
                         entry.isDirectory ? L"folder" : L"file",
                         entry.isDirectory),
                     iconRect);
-            DrawQuickNavItemText(
-                ctx.Get(), itemRectApp, entry.name,
-                selected,
-                quickNavigation_->lightTheme);
+            if (!floating)
+                DrawQuickNavItemText(ctx.Get(), itemRectApp, entry.name, selected, quickNavigation_->lightTheme);
         }
         else if (entry.kind == QuickNavigationEntry::Kind::ApplicationFavorite)
         {
@@ -973,10 +972,8 @@ void DesktopApp::DrawQuickNavigationSurface(ID2D1DeviceContext* context, QuickNa
                 DrawQuickNavAppIcon(
                     ctx.Get(), *appEntry,
                     GetQuickNavItemIconRect(itemRectApp));
-            DrawQuickNavItemText(
-                ctx.Get(), itemRectApp, entry.name,
-                selected,
-                quickNavigation_->lightTheme);
+            if (!floating)
+                DrawQuickNavItemText(ctx.Get(), itemRectApp, entry.name, selected, quickNavigation_->lightTheme);
         }
     };
 
