@@ -109,6 +109,7 @@ struct State
     // A native file/folder picker owns activation while it is open. The panel
     // must stay open across that temporary deactivation.
     bool externalDialogActive = false;
+    bool externalItemDragActive = false;
     LogicalSlotPickerRequest slotPickerRequest{};
     bool topmost = true;
     snowdesktop::quick_navigation_animation_rules::State
@@ -142,6 +143,7 @@ struct State
     RECT WindowFence(bool expanded) const;
     bool windowRegionExpanded = false;
     std::wstring searchText;
+    std::wstring lastSearchText;
     std::wstring effectiveSearchText;
     std::wstring searchCompositionText;
     std::vector<EverythingEntry> everythingResults;

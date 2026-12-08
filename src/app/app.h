@@ -3664,6 +3664,7 @@ private:
         const std::vector<RECT>& rects, POINT point) const;
     bool BeginQuickNavigationItemPress(POINT point);
     bool UpdateQuickNavigationItemPress(POINT point, bool primaryHeld);
+    void RunQuickNavigationExternalDrag(IDataObject* data, DWORD allowed);
     bool EndQuickNavigationItemPress(POINT point);
     bool CancelQuickNavigationItemPress();
     bool HandleQuickNavigationRightClick(POINT point, POINT screenPoint);

@@ -5,6 +5,8 @@
 #include "common/l10n.h"
 #include "common/utils.h"
 #include "ui/input/text_input_window.h"
+#include "ui/render/native_tooltip.h"
+#include "ui/render/native_tooltip_preferences.h"
 #include "desktop/desktop_source.h"
 #include "layout/logical_slot_picker_rules.h"
 #include "app/dock/persistent_dock_host.h"
@@ -33,6 +35,7 @@ bool ItemDragExceededThreshold(POINT start, POINT point)
     return std::abs(point.x - start.x) >= std::max(1, GetSystemMetrics(SM_CXDRAG)) ||
         std::abs(point.y - start.y) >= std::max(1, GetSystemMetrics(SM_CYDRAG));
 }
+
 }
 
 void DesktopApp::BeginQuickNavigationItemRename(
@@ -352,8 +355,8 @@ bool DesktopApp::UpdateQuickNavigationItemPress(POINT point, bool primaryHeld)
         return true;
 
     const bool outsidePanel = !PtInRect(&navigation.rect, point);
-    if (primaryHeld && !press.exportAttempted && (press.item.shellId.get() || !press.item.path.empty()) &&
-        (!press.favorite || outsidePanel) && !IsLuaLogicalSlotPickerOpen() &&
+    if (outsidePanel && primaryHeld && !press.exportAttempted &&
+        (press.item.shellId.get() || !press.item.path.empty()) && !IsLuaLogicalSlotPickerOpen() &&
         !snowdesktop::private_pointer::Active())
     {
         const int primaryButton = GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON;
@@ -371,10 +374,8 @@ bool DesktopApp::UpdateQuickNavigationItemPress(POINT point, bool primaryHeld)
             if (data && navigation.itemPress && navigation.open &&
                 (GetAsyncKeyState(primaryButton) & 0x8000))
             {
-                CloseQuickNavigation(false);
                 const DWORD allowed = application ? DROPEFFECT_LINK : (DROPEFFECT_COPY | DROPEFFECT_LINK);
-                DWORD effect = DROPEFFECT_NONE;
-                SHDoDragDrop(hwnd_, data.Get(), nullptr, allowed, &effect);
+                RunQuickNavigationExternalDrag(data.Get(), allowed);
                 return true;
             }
         }
@@ -393,6 +394,45 @@ bool DesktopApp::UpdateQuickNavigationItemPress(POINT point, bool primaryHeld)
     if (!wasDragging || targetChanged || previewVisible || clearPreview)
         InvalidateQuickNavigationWindow(true);
     return true;
+}
+
+void DesktopApp::RunQuickNavigationExternalDrag(IDataObject* data, DWORD allowed)
+{
+    auto& navigation = *quickNavigation_;
+    const HWND panel = navigation.hwnd;
+    navigation.itemPress.reset();
+    navigation.externalItemDragActive = true;
+    if (navigation.searchEdit)
+        ShowWindow(navigation.searchEdit, SW_HIDE);
+    navigation.backdropCompositor.HidePopupWindowPair(panel);
+
+    const LONG hintX = (navigation.rect.left + navigation.rect.right) / 2 + virtualLeft_;
+    const LONG hintY = navigation.rect.top + virtualTop_;
+    snowdesktop::NativeTooltip cancelHint;
+    cancelHint.SetDragFeedback(true);
+    cancelHint.Configure(hwnd_, dcompDevice_.Get(), dwriteFactory_.Get(),
+        snowdesktop::NativeTooltipAppearance());
+    cancelHint.SetTarget("quick-navigation-drag", _LW("app.nav.external_drag_cancel"),
+        {hintX, hintY, hintX + 1, hintY + 1}, snowdesktop::NativeTooltipPlacement::Above, true);
+
+    DWORD effect = DROPEFFECT_NONE;
+    const HRESULT result = SHDoDragDrop(hwnd_, data, nullptr, allowed, &effect);
+    cancelHint.Close();
+    if (result == DRAGDROP_S_DROP && (effect & allowed) && navigation.hwnd == panel)
+        CloseQuickNavigation(false);
+    navigation.externalItemDragActive = false;
+    if (!navigation.open || navigation.hwnd != panel)
+        return;
+
+    navigation.lastMousePoint = {LONG_MIN, LONG_MIN};
+    PositionQuickNavigationWindow();
+    if (navigation.searchEdit)
+    {
+        ShowWindow(navigation.searchEdit, SW_SHOWNOACTIVATE);
+        (void)FocusKeyboardWindow(
+            navigation.searchEdit, true, L"Quick navigation search edit", true);
+    }
+    InvalidateQuickNavigationWindow(true);
 }
 
 bool DesktopApp::EndQuickNavigationItemPress(POINT point)

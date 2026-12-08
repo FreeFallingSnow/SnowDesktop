@@ -1121,6 +1121,21 @@ bool DesktopApp::ActivateQuickNavigationListRow(size_t index)
 bool DesktopApp::HandleQuickNavigationSearchKey(WPARAM key)
 {
     if (!quickNavigation_->open || snowdesktop::text_input::IsComposing(quickNavigation_->searchEdit) || !quickNavigation_->searchCompositionText.empty()) return false;
+    if (key == VK_TAB && !IsLuaLogicalSlotPickerOpen() &&
+        quickNavigation_->menu == QuickNavigationMenu::None &&
+        quickNavigation_->searchEdit && snowdesktop::private_pointer::FocusWindow() == quickNavigation_->searchEdit &&
+        quickNavigation_->searchText.empty() && !quickNavigation_->lastSearchText.empty() &&
+        !((snowdesktop::private_pointer::KeyState(VK_SHIFT) |
+            snowdesktop::private_pointer::KeyState(VK_CONTROL) |
+            snowdesktop::private_pointer::KeyState(VK_MENU)) & 0x8000))
+    {
+        const auto text = quickNavigation_->lastSearchText;
+        if (SetWindowTextW(quickNavigation_->searchEdit, text.c_str()))
+        {
+            SendMessageW(quickNavigation_->searchEdit, EM_SETSEL, text.size(), text.size());
+            return true;
+        }
+    }
     if (key == 'E' && (snowdesktop::private_pointer::KeyState(VK_CONTROL) & 0x8000)) { ToggleQuickNavigationCollapsed(); return true; }
     if (key == VK_ESCAPE)
     {

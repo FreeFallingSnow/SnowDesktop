@@ -675,7 +675,7 @@ LRESULT DesktopApp::HandleQuickNavigationMessage(HWND hwnd, UINT msg, WPARAM wp,
         CancelQuickNavigationTabHover();
         if (snowdesktop::text_input::IsComposing(quickNavigation_->searchEdit) || !quickNavigation_->searchCompositionText.empty()) break;
         if (wp == VK_ESCAPE && (lp & (LPARAM{1} << 30))) return 0;
-        if (navigation.itemPress && wp == VK_ESCAPE && CancelQuickNavigationItemPress()) return 0;
+        if (wp == VK_ESCAPE && (navigation.externalItemDragActive || CancelQuickNavigationItemPress())) return 0;
         if (HandleQuickNavigationSearchKey(wp)) return 0;
         if (HandleQuickNavigationKeyboardInput(wp))
             return 0;
@@ -707,7 +707,7 @@ LRESULT DesktopApp::HandleQuickNavigationMessage(HWND hwnd, UINT msg, WPARAM wp,
         {
             const HWND activatedWindow = reinterpret_cast<HWND>(lp);
             const bool retainedInteraction =
-                quickNavigation_->externalDialogActive ||
+                quickNavigation_->externalDialogActive || quickNavigation_->externalItemDragActive ||
                 activatedWindow == quickNavigation_->searchEdit ||
                 (renameController_.
                     IsQuickNavigationPresentation() &&
@@ -820,7 +820,7 @@ LRESULT CALLBACK DesktopApp::QuickNavigationSearchSubclassProc(
             return DefSubclassProc(hwnd,message,wParam,lParam);
         const HWND activatedWindow = reinterpret_cast<HWND>(lParam);
         const bool retainedInteraction =
-            app->quickNavigation_->externalDialogActive ||
+            app->quickNavigation_->externalDialogActive || app->quickNavigation_->externalItemDragActive ||
             activatedWindow == app->quickNavigation_->hwnd ||
             app->quickNavigation_->backdropCompositor.IsBackdropWindow(
                 activatedWindow) ||
@@ -842,7 +842,8 @@ LRESULT CALLBACK DesktopApp::QuickNavigationSearchSubclassProc(
 
     if (message == WM_KEYDOWN && wParam == VK_ESCAPE && (lParam & (LPARAM{1} << 30))) return 0;
     if (message == WM_KEYDOWN && wParam == VK_ESCAPE && !snowdesktop::text_input::IsComposing(hwnd) &&
-        app->quickNavigation_->searchCompositionText.empty() && app->CancelQuickNavigationItemPress()) return 0;
+        app->quickNavigation_->searchCompositionText.empty() &&
+        (app->quickNavigation_->externalItemDragActive || app->CancelQuickNavigationItemPress())) return 0;
     if (message == WM_KEYDOWN && !snowdesktop::text_input::IsComposing(hwnd) &&
         app->quickNavigation_->searchCompositionText.empty() && app->HandleQuickNavigationSearchKey(wParam)) return 0;
 
