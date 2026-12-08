@@ -5,6 +5,7 @@
 #include <commctrl.h>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -50,6 +51,7 @@ struct Entry
     std::wstring path;           /**< 完整路径 */
     std::wstring source;         /**< 来源标识 */
     bool isDirectory = false;    /**< 路径收藏是否为目录 */
+    std::optional<size_t> favoriteIndex; /**< 在收藏设置中的位置（仅收藏栏条目） */
 };
 
 struct Section

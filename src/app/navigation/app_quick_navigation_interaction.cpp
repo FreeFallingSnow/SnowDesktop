@@ -15,11 +15,22 @@
 #include "quick_navigation_helpers.h"
 #include "navigation/quick_navigation_rules.h"
 
+#include <cstdlib>
 #include <filesystem>
+#include <utility>
 
 namespace shellCalls = snowdesktop::shell_call_diagnostics;
 
 // Quick-navigation rename, click handling, shortcuts and context menus.
+
+namespace
+{
+bool FavoriteDragExceededThreshold(POINT start, POINT point)
+{
+    return std::abs(point.x - start.x) >= std::max(1, GetSystemMetrics(SM_CXDRAG)) ||
+        std::abs(point.y - start.y) >= std::max(1, GetSystemMetrics(SM_CYDRAG));
+}
+}
 
 void DesktopApp::BeginQuickNavigationItemRename(
     const std::wstring& name, const std::wstring& filePath, bool isDirectory)
@@ -194,6 +205,106 @@ bool DesktopApp::ActivateQuickNavigationTab(size_t tab)
     quickNavigation_->initialJumpOpen = false;
     ResetQuickNavigationKeyboardTarget();
     InvalidateQuickNavigationWindow();
+    return true;
+}
+
+std::optional<size_t> DesktopApp::GetQuickNavigationFavoriteAtPoint(POINT point) const
+{
+    const auto& navigation = *quickNavigation_;
+    if (!navigation.open || navigation.initialJumpOpen || navigationSettings_.favorites.empty() ||
+        navigation.menu != QuickNavigationMenu::None ||
+        !snowdesktop::quick_navigation_rules::ShowFavorites(
+            navigationSettings_, navigation.activeWidgetIndex == static_cast<size_t>(-1),
+            !GetQuickNavigationEffectiveSearchText().empty(), IsLuaLogicalSlotPickerOpen(),
+            UseQuickNavigationList()))
+        return std::nullopt;
+
+    const RECT content = GetQuickNavigationContentRect(navigation.rect);
+    if (!PtInRect(&content, point))
+        return std::nullopt;
+
+    const auto model = BuildQuickNavigationContentModel();
+    const auto rects = GetQuickNavigationItemRects(navigation.rect, model);
+    for (size_t i = 0; i < model.entries.size(); ++i)
+    {
+        if (model.entries[i].favoriteIndex && PtInRect(&rects[i], point))
+            return model.entries[i].favoriteIndex;
+    }
+    return std::nullopt;
+}
+
+bool DesktopApp::BeginQuickNavigationFavoritePress(POINT point)
+{
+    const auto index = GetQuickNavigationFavoriteAtPoint(point);
+    if (!index)
+        return false;
+
+    auto& navigation = *quickNavigation_;
+    navigation.favoritePress.emplace(
+        *index, navigationSettings_.favorites[*index], point);
+    navigation.lastMousePoint = point;
+    snowdesktop::private_pointer::SetPointerCapture(navigation.hwnd);
+    return true;
+}
+
+bool DesktopApp::UpdateQuickNavigationFavoritePress(POINT point)
+{
+    auto& navigation = *quickNavigation_;
+    if (!navigation.favoritePress)
+        return false;
+
+    auto& press = *navigation.favoritePress;
+    const bool wasDragging = press.dragging;
+    press.dragging = wasDragging || FavoriteDragExceededThreshold(press.start, point);
+    if (press.dragging)
+    {
+        const auto target = HitTestQuickNavigationPointerTarget(point);
+        const bool targetChanged = navigation.pointerTarget != target;
+        navigation.pointerTarget = target;
+        if (!wasDragging || targetChanged)
+            InvalidateQuickNavigationWindow(true);
+    }
+    return true;
+}
+
+bool DesktopApp::EndQuickNavigationFavoritePress(POINT point)
+{
+    auto& navigation = *quickNavigation_;
+    auto press = std::exchange(navigation.favoritePress, std::nullopt);
+    if (!press)
+        return false;
+
+    if (snowdesktop::private_pointer::Capture() == navigation.hwnd)
+        snowdesktop::private_pointer::ReleasePointerCapture();
+    navigation.lastMousePoint = point;
+    InvalidateQuickNavigationWindow(true);
+
+    const auto& favorites = navigationSettings_.favorites;
+    if (press->index >= favorites.size() || favorites[press->index] != press->favorite)
+        return true;
+
+    const auto target = GetQuickNavigationFavoriteAtPoint(point);
+    if (!target)
+        return true;
+    if (press->dragging || FavoriteDragExceededThreshold(press->start, point))
+    {
+        if (*target != press->index && !ReorderQuickNavigationFavorite(press->index, *target))
+            MessageBeep(MB_ICONWARNING);
+    }
+    else if (*target == press->index)
+        HandleQuickNavigationClick(point);
+    return true;
+}
+
+bool DesktopApp::CancelQuickNavigationFavoritePress()
+{
+    auto& navigation = *quickNavigation_;
+    if (!navigation.favoritePress)
+        return false;
+    navigation.favoritePress.reset();
+    if (snowdesktop::private_pointer::Capture() == navigation.hwnd)
+        snowdesktop::private_pointer::ReleasePointerCapture();
+    InvalidateQuickNavigationWindow(true);
     return true;
 }
 

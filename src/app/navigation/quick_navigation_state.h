@@ -23,6 +23,7 @@
 #include <climits>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -33,6 +34,14 @@ namespace snowdesktop::quick_navigation
 // caches. It shares no DesktopApp layout and contains no application pointer.
 struct State
 {
+    struct FavoritePress
+    {
+        size_t index;
+        QuickNavigationFavorite favorite;
+        POINT start;
+        bool dragging = false;
+    };
+
     snowdesktop::UiScheduleToken animationFrameToken = 0;
     bool compositionCommitPending = false;
     bool collapsed = false;
@@ -154,6 +163,7 @@ struct State
     int tabDragDeltaX = 0;
     POINT tabDragStartPoint{};
     bool tabDragging = false;
+    std::optional<FavoritePress> favoritePress;
     bool scrollbarDragging = false;
     snowdesktop::touch_input::Contact touchContact;
     int touchStartScroll = 0;

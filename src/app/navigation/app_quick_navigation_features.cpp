@@ -19,6 +19,7 @@
 #include "shell/shell_launch_process.h"
 #include "ui/menu/menu_fluent_glyphs.h"
 #include "ui/render/smooth_corner_geometry.h"
+#include <algorithm>
 #include <wincodec.h>
 #include <shobjidl.h>
 
@@ -217,6 +218,30 @@ void DesktopApp::NotifyQuickNavigationFavoritesChanged()
     SaveNavigationSettings(
         GetNavigationSettingsPath().c_str(),
         navigationSettings_);
+    RefreshQuickNavigationFavorites();
+}
+
+bool DesktopApp::ReorderQuickNavigationFavorite(size_t from, size_t to)
+{
+    if (from >= navigationSettings_.favorites.size() || to >= navigationSettings_.favorites.size())
+        return false;
+
+    auto updated = navigationSettings_;
+    auto& favorites = updated.favorites;
+    if (from < to)
+        std::rotate(favorites.begin() + from, favorites.begin() + from + 1, favorites.begin() + to + 1);
+    else
+        std::rotate(favorites.begin() + to, favorites.begin() + from, favorites.begin() + from + 1);
+
+    if (!SaveNavigationSettings(GetNavigationSettingsPath().c_str(), updated))
+        return false;
+    navigationSettings_.favorites = std::move(favorites);
+    RefreshQuickNavigationFavorites();
+    return true;
+}
+
+void DesktopApp::RefreshQuickNavigationFavorites()
+{
     if (settingsController_)
         (void)settingsController_->SynchronizeNavigation(
             navigationSettings_);

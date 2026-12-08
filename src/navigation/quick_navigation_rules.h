@@ -102,8 +102,7 @@ inline bool ShowFavorites(const NavigationSettings& settings,
     bool desktopPage, bool searching, bool picking, bool listView)
 {
     return settings.favoritesEnabled && desktopPage && !searching &&
-        !picking && !listView &&
-        settings.desktopViewMode != QuickNavigationDesktopViewMode::Frequency;
+        !picking && !listView;
 }
 
 inline RECT PlacePanel(RECT work, int width, int height, int margin,

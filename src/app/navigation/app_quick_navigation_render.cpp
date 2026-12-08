@@ -1147,6 +1147,8 @@ void DesktopApp::DrawQuickNavigationSurface(ID2D1DeviceContext* context, QuickNa
         }
 
         // 桌面项直接走 D2D（ctx 为 ID2D1DeviceContext，与桌面共享 d2dDevice_ 缓存）
+        const auto& favoritePress = quickNavigation_->favoritePress;
+        const bool reordering = favoritePress && favoritePress->dragging;
         for (size_t i = 0; i < entries.size(); ++i)
         {
             const RECT itemRectApp = itemRects[i];
@@ -1162,10 +1164,12 @@ void DesktopApp::DrawQuickNavigationSurface(ID2D1DeviceContext* context, QuickNa
             const QuickNavigationEntry& entry = entries[i];
             const bool selected = IsQuickNavigationKeyboardTarget(QuickNavigationKeyboardTargetKind::Item, i);
             const bool hovered = PtInRect(&itemRectApp, contentMousePoint) != FALSE;
+            const bool dragSource = reordering && entry.favoriteIndex == favoritePress->index;
+            const bool highlighted = selected || dragSource;
             DrawD2DRoundedRectangle(ctx.Get(), itemRectApp,
                 static_cast<float>(QuickNavScale(navigationSettings_.layout.itemRadius)),
-                ToD2DColor(selected ? t.selectedFill : hovered ? t.itemHoverFill : t.resultFill),
-                ToD2DColor(selected ? t.selectedBorder : hovered ? t.itemHoverStroke : t.resultBorder));
+                ToD2DColor(highlighted ? t.selectedFill : hovered ? t.itemHoverFill : t.resultFill),
+                ToD2DColor(highlighted ? t.selectedBorder : hovered ? t.itemHoverStroke : t.resultBorder));
             DrawD2DRoundedRectangle(ctx.Get(), GetQuickNavItemIconRect(itemRectApp),
                 static_cast<float>(QuickNavScale(navigationSettings_.layout.itemRadius)),
                 ToD2DColor(t.iconPlateFill),
@@ -1229,6 +1233,15 @@ void DesktopApp::DrawQuickNavigationSurface(ID2D1DeviceContext* context, QuickNa
                     IsQuickNavigationKeyboardTarget(
                         QuickNavigationKeyboardTargetKind::Item, i),
                     quickNavigation_->lightTheme);
+            }
+            if (reordering && hovered && entry.favoriteIndex && !dragSource)
+            {
+                const int width = std::max(1, QuickNavScale(3));
+                const LONG left = *entry.favoriteIndex < favoritePress->index
+                    ? itemRectApp.left : itemRectApp.right - width;
+                DrawD2DSeparator(ctx.Get(),
+                    MakeRect(left, itemRectApp.top, left + width, itemRectApp.bottom),
+                    ToD2DColor(t.selectedBorder));
             }
         }
 

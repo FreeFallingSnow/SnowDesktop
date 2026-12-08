@@ -1449,6 +1449,7 @@ void DesktopApp::CloseQuickNavigation(bool restoreDesktopFocus, bool returnKeybo
 {
     snowdesktop::performance::Scope trace("navigation", "close.request");
     quickNavigation_->externalDialogActive = false;
+    quickNavigation_->favoritePress.reset();
     if (quickNavigation_->hwnd) RemovePropW(quickNavigation_->hwnd, kQuickNavigationOutsidePress);
     const HWND captured = snowdesktop::private_pointer::Capture();
     if (captured && (captured == quickNavigation_->hwnd || captured == quickNavigation_->searchEdit ||

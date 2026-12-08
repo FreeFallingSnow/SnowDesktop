@@ -565,12 +565,6 @@ DesktopApp::BuildQuickNavigationContentModel(const RECT* overlay) const
                 launchCounts.push_back(IsDockUsageEligibleItem(item) && record != dockUsageStats_.end()
                     ? record->second.launchCount : 0);
             }
-            if (mode == QuickNavigationDesktopViewMode::Frequency)
-            {
-                for (size_t index : snowdesktop::quick_navigation_rules::LaunchFrequencyOrder(launchCounts))
-                    model.entries.push_back(std::move(tileEntries[index]));
-                return model;
-            }
             const auto finishDesktop = [&](QuickNavigationContentModel content) {
                 std::vector<QuickNavigationEntry> prefixEntries;
                 std::vector<QuickNavigationSection> prefixSections;
@@ -593,10 +587,12 @@ DesktopApp::BuildQuickNavigationContentModel(const RECT* overlay) const
                 {
                     const size_t first = prefixEntries.size();
                     const std::wstring favoriteLabel = _LW("app.nav.favorites");
-                    for (const auto& favorite : navigationSettings_.favorites)
+                    for (size_t i = 0; i < navigationSettings_.favorites.size(); ++i)
                     {
+                        const auto& favorite = navigationSettings_.favorites[i];
                         QuickNavigationEntry entry;
                         entry.source = favoriteLabel;
+                        entry.favoriteIndex = i;
                         const std::wstring target = Utf8ToWide(favorite.target);
                         switch (favorite.type)
                         {
@@ -690,6 +686,12 @@ DesktopApp::BuildQuickNavigationContentModel(const RECT* overlay) const
                 content.sections = std::move(prefixSections);
                 return content;
             };
+            if (mode == QuickNavigationDesktopViewMode::Frequency)
+            {
+                for (size_t index : snowdesktop::quick_navigation_rules::LaunchFrequencyOrder(launchCounts))
+                    model.entries.push_back(std::move(tileEntries[index]));
+                return finishDesktop(std::move(model));
+            }
             if (navigationSettings_.desktopViewMode ==
                 QuickNavigationDesktopViewMode::Source)
             {

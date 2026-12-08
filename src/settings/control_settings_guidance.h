@@ -448,7 +448,7 @@ inline constexpr auto Fields<NavigationSettings> = std::to_array<Description>({
     {"mappingViewMode", "Selects presentation for mapped folders. 0 is tiles, 1 source order, and 2 initials."},
     {"widgetSortByInitial", "Stores per-component Quick Navigation alphabetical ordering using stable component IDs. Missing or false uses the original order."},
     {"appSuggestionsEnabled", "Shows eligible application suggestions in Quick Navigation."},
-    {"favoritesEnabled", "Enables the Quick Navigation favorites section."},
+    {"favoritesEnabled", "Shows the favorites section in the expanded Quick Navigation desktop tab in every view mode when the search is empty. Drag an item onto another favorite to save a new order."},
     {"favorites", "Stores ordered Quick Navigation shortcuts to files, folders, desktop items and applications."},
 });
 

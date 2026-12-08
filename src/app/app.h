@@ -1639,7 +1639,9 @@ private:
     bool IsQuickNavigationFavorite(const std::wstring& target) const;
     bool AddQuickNavigationFavorite(QuickNavigationFavorite favorite);
     bool ToggleQuickNavigationFavorite(QuickNavigationFavorite favorite);
+    bool ReorderQuickNavigationFavorite(size_t from, size_t to);
     void NotifyQuickNavigationFavoritesChanged();
+    void RefreshQuickNavigationFavorites();
     void AppendQuickNavigationFavoriteMenuItem(
         HMENU menu, const QuickNavigationFavorite& favorite);
     void ShowQuickNavigationFavoriteAddMenu(POINT screenPoint);
@@ -3654,6 +3656,11 @@ private:
             POINT point) const;
     /** @brief 处理快速导航面板的点击事件。 @param point 点击坐标 @return 是否已处理 */
     bool HandleQuickNavigationClick(POINT point);
+    std::optional<size_t> GetQuickNavigationFavoriteAtPoint(POINT point) const;
+    bool BeginQuickNavigationFavoritePress(POINT point);
+    bool UpdateQuickNavigationFavoritePress(POINT point);
+    bool EndQuickNavigationFavoritePress(POINT point);
+    bool CancelQuickNavigationFavoritePress();
     bool HandleQuickNavigationRightClick(POINT point, POINT screenPoint);
     bool TryGetQuickNavigationEverythingEntryAtPoint(POINT point, QuickNavigationEverythingEntry& outEntry) const;
     void ShowQuickNavigationEverythingContextMenu(const QuickNavigationEverythingEntry& entry, POINT screenPoint);
