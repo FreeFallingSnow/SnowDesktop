@@ -322,16 +322,17 @@ std::vector<snowdesktop::modern_menu::Item> BuildAddWidgetMenuItems(
         items.push_back(std::move(workshop));
 
         Item filters{ kContextOfficialWorkshopFilters,
-            _LW("app.menu.workshop_official_filters"),
-            snowdesktop::menu_fluent_glyphs::kChevronRight };
+            _LW("app.menu.workshop_official_filters") };
         filters.inlineAction = true;
         filters.inlineGroup = inlineGroup;
         filters.compactInlineAction = true;
         filters.measureInlineAction = true;
         filters.fitInlineActionToContent = true;
         filters.children = {
-            { kContextOfficialWorkshopWidgets, _LW("app.menu.workshop_view_official_widgets") },
-            { kContextRecommendedWorkshopWidgets, _LW("app.menu.workshop_view_recommended_widgets") },
+            { kContextOfficialWorkshopWidgets, _LW("app.menu.workshop_view_official_widgets"),
+                snowdesktop::menu_fluent_glyphs::kCompactGrid },
+            { kContextRecommendedWorkshopWidgets, _LW("app.menu.workshop_view_recommended_widgets"),
+                L"\uF70F" }, // star_20_regular
         };
         items.push_back(std::move(filters));
     };
