@@ -88,21 +88,25 @@ HBITMAP ExtractIconResourceBitmap(const std::wstring& resourcePath,
     return bitmap;
 }
 
+struct FreePidl
+{
+    using pointer = PIDLIST_ABSOLUTE;
+    void operator()(pointer value) const { ILFree(value); }
+};
+
 HBITMAP ExtractAppsFolderExecutableIcon(IShellLinkW* link, int sourceSize,
     SIZE& bitmapSize)
 {
     PIDLIST_ABSOLUTE rawTarget = nullptr;
     const HRESULT targetResult = link->GetIDList(&rawTarget);
-    const std::unique_ptr<ITEMIDLIST_ABSOLUTE, decltype(&CoTaskMemFree)>
-        target(rawTarget, CoTaskMemFree);
+    const std::unique_ptr<ITEMIDLIST, FreePidl> target(rawTarget);
     if (FAILED(targetResult) || !target)
         return nullptr;
 
     PIDLIST_ABSOLUTE rawAppsFolder = nullptr;
     const HRESULT folderResult = SHGetKnownFolderIDList(FOLDERID_AppsFolder,
         0, nullptr, &rawAppsFolder);
-    const std::unique_ptr<ITEMIDLIST_ABSOLUTE, decltype(&ILFree)>
-        appsFolder(rawAppsFolder, ILFree);
+    const std::unique_ptr<ITEMIDLIST, FreePidl> appsFolder(rawAppsFolder);
     if (FAILED(folderResult) || !appsFolder ||
         !ILIsParent(appsFolder.get(), target.get(), TRUE))
         return nullptr;
