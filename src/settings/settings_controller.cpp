@@ -159,6 +159,12 @@ SettingsActionResult SettingsController::Reload(SettingsReloadPolicy policy)
     if (!LoadProducedUsableSnapshot(loadResult))
         return loadResult;
 
+    // Dock enablement belongs to the layout. If a General edit is being
+    // discarded, use the last enablement applied to the desktop instead.
+    const bool dockEnabled = HasSettingsDomain(state_->dirtyDomains_, SettingsDomain::General)
+        ? state_->values_.desktop.dockEnabled : state_->values_.general.dockEnabled;
+    loaded.general.dockEnabled = dockEnabled;
+    loaded.desktop.dockEnabled = dockEnabled;
     state_->values_ = std::move(loaded);
     diagnostics::SetLogModules(state_->values_.general.diagnosticLogModules);
     NormalizeDockSettings(state_->values_.dock);
