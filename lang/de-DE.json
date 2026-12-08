@@ -3171,5 +3171,7 @@
   "app.settings.widgets_skill_edition": "Skill-Ausgabe",
   "app.settings.widgets_skill_edition_full": "Vollversion",
   "app.settings.widgets_skill_edition_basic": "Basisversion",
-  "app.settings.widgets_skill_edition_change": "Ausgabenwechsel ausstehend"
+  "app.settings.widgets_skill_edition_change": "Ausgabenwechsel ausstehend",
+  "settings.bars.centerWidth": "Breitenskalierung des mittleren Inhalts",
+  "settings.bars.centerWidth.description": "Skaliert die standardmäßige Maximalbreite (100 %). Wählen Sie einen Wert zwischen 50 und 200. Auf jeder Seite bleibt ein Zehntel der Leistenbreite frei."
 }

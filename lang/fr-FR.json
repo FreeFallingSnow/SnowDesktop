@@ -3171,5 +3171,7 @@
   "app.settings.widgets_skill_edition": "Édition de la compétence",
   "app.settings.widgets_skill_edition_full": "Complète",
   "app.settings.widgets_skill_edition_basic": "De base",
-  "app.settings.widgets_skill_edition_change": "Changement d’édition en attente"
+  "app.settings.widgets_skill_edition_change": "Changement d’édition en attente",
+  "settings.bars.centerWidth": "Échelle de largeur du contenu central",
+  "settings.bars.centerWidth.description": "Ajustez la largeur maximale par défaut (100 %). Choisissez une valeur entre 50 et 200. La barre réserve un dixième de sa largeur de chaque côté."
 }

@@ -3171,5 +3171,7 @@
   "app.settings.widgets_skill_edition": "Edición de la habilidad",
   "app.settings.widgets_skill_edition_full": "Completa",
   "app.settings.widgets_skill_edition_basic": "Básica",
-  "app.settings.widgets_skill_edition_change": "Cambio de edición pendiente"
+  "app.settings.widgets_skill_edition_change": "Cambio de edición pendiente",
+  "settings.bars.centerWidth": "Escala de la anchura del contenido central",
+  "settings.bars.centerWidth.description": "Ajusta la anchura máxima predeterminada (100 %). Elige un valor entre 50 y 200. La barra reserva una décima parte de su anchura a cada lado."
 }

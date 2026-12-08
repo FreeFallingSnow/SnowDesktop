@@ -3171,5 +3171,7 @@
   "app.settings.widgets_skill_edition": "スキルのエディション",
   "app.settings.widgets_skill_edition_full": "完全版",
   "app.settings.widgets_skill_edition_basic": "基本版",
-  "app.settings.widgets_skill_edition_change": "エディション変更待ち"
+  "app.settings.widgets_skill_edition_change": "エディション変更待ち",
+  "settings.bars.centerWidth": "中央コンテンツの幅の倍率",
+  "settings.bars.centerWidth.description": "既定の最大幅（100%）を基準に50～200の範囲で設定できます。バーの両側にはそれぞれ全幅の1割以上が残ります。"
 }

@@ -3171,5 +3171,7 @@
   "app.settings.widgets_skill_edition": "Skill edition",
   "app.settings.widgets_skill_edition_full": "Full",
   "app.settings.widgets_skill_edition_basic": "Basic",
-  "app.settings.widgets_skill_edition_change": "Edition change pending"
+  "app.settings.widgets_skill_edition_change": "Edition change pending",
+  "settings.bars.centerWidth": "Center content width scale",
+  "settings.bars.centerWidth.description": "Scale from the default maximum width (100%). Choose a value between 50 and 200. The bar reserves a tenth of its width on each side."
 }

@@ -3171,5 +3171,7 @@
   "app.settings.widgets_skill_edition": "Edição da habilidade",
   "app.settings.widgets_skill_edition_full": "Completa",
   "app.settings.widgets_skill_edition_basic": "Básica",
-  "app.settings.widgets_skill_edition_change": "Mudança de edição pendente"
+  "app.settings.widgets_skill_edition_change": "Mudança de edição pendente",
+  "settings.bars.centerWidth": "Escala da largura do conteúdo central",
+  "settings.bars.centerWidth.description": "Ajuste a largura máxima padrão (100%). Escolha um valor entre 50 e 200. A barra reserva um décimo da largura de cada lado."
 }

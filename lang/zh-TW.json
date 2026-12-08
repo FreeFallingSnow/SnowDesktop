@@ -3171,5 +3171,7 @@
   "app.settings.widgets_skill_edition": "Skill 版本",
   "app.settings.widgets_skill_edition_full": "完整版",
   "app.settings.widgets_skill_edition_basic": "基礎版",
-  "app.settings.widgets_skill_edition_change": "等待切換版本"
+  "app.settings.widgets_skill_edition_change": "等待切換版本",
+  "settings.bars.centerWidth": "中間內容寬度縮放",
+  "settings.bars.centerWidth.description": "以預設最大寬度為基準（100%），調整範圍為 50%–200%。融合欄兩側各至少保留一成寬度。"
 }
