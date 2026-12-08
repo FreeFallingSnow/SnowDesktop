@@ -53,6 +53,20 @@ export function stateAt(root){
  if(state.schemaVersion!==1||path.resolve(state.repositoryRoot).toLowerCase()!==root.toLowerCase())throw new Error('Coordinator root/version mismatch');
  return state;
 }
+function fullTask(root,task){
+ if(!task.archiveId)return task;
+ if(!/^[a-f0-9]{32}$/.test(task.archiveId))throw new Error('Invalid task archive identity');
+ const directory=path.join(root,'.build/collaboration/task-archives');
+ const file=path.join(directory,task.archiveId+'.json');
+ if(!fs.lstatSync(directory).isDirectory()||!fs.lstatSync(file).isFile())throw new Error('Task archive must remain in this checkout');
+ const bytes=fs.readFileSync(file);
+ if(createHash('sha256').update(bytes).digest('hex').slice(0,32)!==task.archiveId)throw new Error('Task archive content does not match its identity');
+ const archive=JSON.parse(bytes.toString('utf8'));
+ if(archive.schemaVersion!==1||path.resolve(archive.repositoryRoot).toLowerCase()!==root.toLowerCase())throw new Error('Task archive root/version mismatch');
+ const records=archive.tasks.filter(record=>record.id===task.id&&record.revision===task.revision&&closed(record));
+ if(records.length!==1)throw new Error('Archived task record does not match the active index');
+ return records[0];
+}
 export function grantFor(state,id,files){
  const batch=state.current,entry=batch?.participants?.find(x=>x.id===id);
  if(!batch||batch.phase!=='editing'||!entry||entry.state!=='editing')throw new Error('Use snow_collaboration begin and claim before writing; no active editing authority.');
@@ -112,7 +126,7 @@ export class CollaborationBridge{
   const previous=state.taskLedger?.tasks?.find(task=>task.id===id);
   if(closed(previous)){
    this.grants.delete(id);
-   if(!title)return {task:previous,status:'closed',editingAuthority:false,next:'Use open with text to register the next task in this session.'};
+   if(!title)return {task:fullTask(this.root,previous),status:'closed',editingAuthority:false,next:'Use open with text to register the next task in this session.'};
    const next=await this.call('task-new',id,['-TaskName',title,...(hostParticipation?['-HostParticipation',hostParticipation]:[])]);
    id=next.task.id;
   }
@@ -178,7 +192,7 @@ export class CollaborationBridge{
   if(action==='close'){
    const task=this.state().taskLedger?.tasks?.find(task=>task.id===id);
    if(!task)throw new Error('Open a task first.');
-   if(closed(task))return {status:'closed',task,editingAuthority:false};
+   if(closed(task))return {status:'closed',task:fullTask(this.root,task),editingAuthority:false};
    const result=await this.call('task-close',id,['-TaskRevision',String(task.revision),'-TaskPhase','completed','-Progress',args.text||'',...(args.deferBatchResult?['-DeferBatchResult']:[])]);
    this.grants.delete(id);return result;
   }
