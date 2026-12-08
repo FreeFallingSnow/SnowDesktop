@@ -11,6 +11,8 @@
 #include <chrono>
 #include <condition_variable>
 #include <mutex>
+#include <optional>
+#include <stop_token>
 #include <thread>
 
 namespace snowdesktop
@@ -65,7 +67,7 @@ struct LauncherClient
         if (FAILED(apartment.result)) return apartment.result;
         try
         {
-            process.Start(channel, start_menu::kHelperCommand);
+            if (!process.Running()) process.Start(channel, start_menu::kHelperCommand);
             return State(visible, 1500);
         }
         catch (...) { healthy = false; return HRESULT_FROM_WIN32(ERROR_PROCESS_ABORTED); }
@@ -162,6 +164,8 @@ struct NativeStartMenu::Impl
     std::jthread worker;
     std::mutex waitMutex;
     std::condition_variable_any wake;
+    std::stop_source sessionStop{std::nostopstate};
+    std::optional<std::stop_token> queuedSession;
     mutable std::mutex boundsMutex;
     RECT bounds{};
 
@@ -180,7 +184,7 @@ struct NativeStartMenu::Impl
         return !stop.stop_requested();
     }
 
-    void Run(std::stop_token stop) noexcept
+    void Run(std::stop_token stop, std::unique_ptr<LauncherClient>& client) noexcept
     {
         using namespace start_menu;
         const runtime_modules::Activity activity{runtime_modules::Module::StartMenu};
@@ -193,11 +197,20 @@ struct NativeStartMenu::Impl
         WindowDiscovery discovery;
         try
         {
-            LauncherClient launcher;
-            const HRESULT connected = stop.stop_requested() ? E_ABORT : launcher.Start(closingExisting);
-            if (FAILED(connected)) failure = static_cast<DWORD>(connected);
+            const HRESULT connected = [&] {
+                if (stop.stop_requested()) return E_ABORT;
+                if (!client || !client->healthy || !client->process.Running())
+                    client = std::make_unique<LauncherClient>();
+                return client->Start(closingExisting);
+            }();
+            if (FAILED(connected))
+            {
+                failure = static_cast<DWORD>(connected);
+                client.reset();
+            }
             else if (!stop.stop_requested())
             {
+                auto& launcher = *client;
                 // Establish the taskbar cloak before sending Win. Attachment
                 // may still be finishing; only this worker waits for it.
                 do
@@ -283,13 +296,34 @@ struct NativeStartMenu::Impl
         invocation.Complete(!attempted && !stop.stop_requested(),
             !stop.stop_requested() && ((!attempted && !closingExisting) || result == Dismissal::Closed));
     }
+
+    void Serve(std::stop_token stop)
+    {
+        // Channel binds to its creating thread. Keep the connection on this
+        // worker across sessions, including rapid reopen after dismissal.
+        std::unique_ptr<LauncherClient> client;
+        for (;;)
+        {
+            std::unique_lock lock(waitMutex);
+            if (!wake.wait(lock, stop, [&] { return queuedSession.has_value(); })) return;
+            const auto session = *queuedSession;
+            queuedSession.reset();
+            lock.unlock();
+            Run(session, client);
+        }
+    }
 };
 
 NativeStartMenu::NativeStartMenu() : impl_(std::make_unique<Impl>()) {}
 NativeStartMenu::~NativeStartMenu()
 {
     Cancel();
-    if (impl_->worker.joinable()) impl_->worker.join();
+    if (impl_->worker.joinable())
+    {
+        impl_->worker.request_stop();
+        impl_->wake.notify_all();
+        impl_->worker.join();
+    }
 }
 
 bool NativeStartMenu::Open(HMONITOR monitor)
@@ -297,28 +331,32 @@ bool NativeStartMenu::Open(HMONITOR monitor)
     if (!runtime_modules::Allowed(runtime_modules::Module::StartMenu) ||
         !runtime_modules::Allowed(runtime_modules::Module::Taskbar) ||
         Active() || !monitor || !impl_->invocation.Begin()) return false;
-    if (impl_->worker.joinable()) impl_->worker.join();
     impl_->monitor.store(monitor);
     impl_->close.Reset();
     impl_->pointer.Reset();
     impl_->cancelReason.store(CancelReason::Requested);
     try
     {
-        impl_->worker = std::jthread([state = impl_.get()](std::stop_token stop) { state->Run(stop); });
+        impl_->sessionStop = std::stop_source{};
+        if (!impl_->worker.joinable())
+            impl_->worker = std::jthread([state = impl_.get()](std::stop_token stop) { state->Serve(stop); });
+        std::lock_guard lock(impl_->waitMutex);
+        impl_->queuedSession = impl_->sessionStop.get_token();
     }
     catch (...) { impl_->invocation.AbortBegin(); return false; }
+    impl_->wake.notify_all();
     return true;
 }
 void NativeStartMenu::Cancel(bool dismiss, CancelReason reason) noexcept
 {
     impl_->invocation.Cancel();
-    if (!impl_->worker.get_stop_token().stop_requested())
+    if (!impl_->sessionStop.stop_requested())
         impl_->cancelReason.store(dismiss ? CancelReason::Dismissed : reason);
     if (dismiss) impl_->close.Request(GetTickCount64());
     else
     {
         impl_->invocation.DiscardContinuation();
-        impl_->worker.request_stop();
+        impl_->sessionStop.request_stop();
     }
     impl_->wake.notify_all();
 }

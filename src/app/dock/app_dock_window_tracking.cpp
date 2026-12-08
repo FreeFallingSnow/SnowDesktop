@@ -109,7 +109,7 @@ bool IsDockWindowActivationForeground(
             activationTarget, foreground);
 }
 
-bool ActivateDockWindowForeground(HWND target, HWND activationTarget)
+bool ActivateDockWindowForeground(HWND target, HWND activationTarget, bool& rejected)
 {
     if (!target || !IsWindow(target) ||
         !activationTarget || !IsWindow(activationTarget))
@@ -120,8 +120,8 @@ bool ActivateDockWindowForeground(HWND target, HWND activationTarget)
                 return IsDockWindowActivationForeground(
                     target, activationTarget);
             },
-            [activationTarget]() {
-                SetForegroundWindow(activationTarget);
+            [activationTarget, &rejected]() {
+                rejected = SetForegroundWindow(activationTarget) == FALSE;
             });
 }
 
@@ -187,11 +187,40 @@ DesktopApp::ActivateDockWindowAfterShow(
                 !ShouldSkipSynchronousWindowActivation(target),
                 !ShouldSkipSynchronousWindowActivation(
                     activationTarget));
+    bool foregroundRejected = false;
     if (snowdesktop::dock_window_rules::
             ShouldSwitchDockWindowAfterShow(
                 wasMinimized, outcome.restored))
     {
-        outcome.foreground = ActivateDockWindowForeground(target, activationTarget);
+        outcome.foreground = ActivateDockWindowForeground(target, activationTarget, foregroundRejected);
+    }
+    if (!wasMinimized && outcome.responsive && foregroundRejected && !outcome.foreground)
+    {
+        namespace protocol = window_support::protocol;
+        const auto identity = protocol::Capture(activationTarget);
+        const HWND previous = GetForegroundWindow();
+        const auto queuedAt = GetTickCount64();
+        LASTINPUTINFO input{sizeof(input)};
+        if (identity.process && GetLastInputInfo(&input))
+        {
+            // Match the user's current switch request. A later input or
+            // foreground change takes priority over this one-shot fallback.
+            const auto key = L"dock-foreground-switch:" + std::to_wstring(identity.window);
+            const bool queued = shellModelWork_.Submit(key,
+                [identity, previous, requestInput = input.dwTime, queuedAt] {
+                    LASTINPUTINFO currentInput{sizeof(currentInput)};
+                    const HWND window = protocol::Window(identity);
+                    if (GetTickCount64() - queuedAt > 250 || GetForegroundWindow() != previous ||
+                        !GetLastInputInfo(&currentInput) || currentInput.dwTime != requestInput ||
+                        !protocol::Current(identity) || !IsWindowVisible(window) || IsIconic(window) ||
+                        ShouldSkipSynchronousWindowActivation(window)) return false;
+                    LogDockWindowActivation(window, L"foreground-switch-request");
+                    SwitchToThisWindow(window, FALSE);
+                    LogDockWindowActivation(window, L"foreground-switch-returned");
+                    return true;
+                }, [](bool) {}, hwnd_, kBackgroundShellReadyMessage);
+            LogDockWindowActivation(target, queued ? L"foreground-switch-queued" : L"foreground-switch-unavailable");
+        }
     }
     return outcome;
 }
