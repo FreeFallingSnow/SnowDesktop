@@ -3182,5 +3182,6 @@
   "app.settings.auto_start_priority_custom": "Personnalisée",
   "app.settings.auto_start_priority_failed": "Impossible de modifier la priorité du démarrage automatique.",
   "app.settings.widgets_skill_claude_separate": "Claude Code (à installer séparément)",
-  "app.nav.external_drag_cancel": "Appuyez sur Échap pour annuler le glisser-déposer"
+  "app.nav.external_drag_cancel": "Appuyez sur Échap pour annuler le glisser-déposer",
+  "app.nav.drag_out_hint": "Glissez hors du panneau pour déposer dans une autre fenêtre"
 }

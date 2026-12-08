@@ -3182,5 +3182,6 @@
   "app.settings.auto_start_priority_custom": "사용자 지정",
   "app.settings.auto_start_priority_failed": "자동 시작 우선순위를 변경할 수 없습니다.",
   "app.settings.widgets_skill_claude_separate": "Claude Code(별도 설치 필요)",
-  "app.nav.external_drag_cancel": "Esc 키를 눌러 드래그 취소"
+  "app.nav.external_drag_cancel": "Esc 키를 눌러 드래그 취소",
+  "app.nav.drag_out_hint": "패널 밖으로 드래그하면 다른 창에 놓을 수 있습니다"
 }

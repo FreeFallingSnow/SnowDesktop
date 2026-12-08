@@ -3182,5 +3182,6 @@
   "app.settings.auto_start_priority_custom": "Benutzerdefiniert",
   "app.settings.auto_start_priority_failed": "Die Autostart-Priorität konnte nicht geändert werden.",
   "app.settings.widgets_skill_claude_separate": "Claude Code (separat installieren)",
-  "app.nav.external_drag_cancel": "Esc drücken, um den Ziehvorgang abzubrechen"
+  "app.nav.external_drag_cancel": "Esc drücken, um den Ziehvorgang abzubrechen",
+  "app.nav.drag_out_hint": "Zum Ablegen in einem anderen Fenster aus dem Bereich ziehen"
 }

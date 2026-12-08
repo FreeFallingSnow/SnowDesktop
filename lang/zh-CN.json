@@ -3182,5 +3182,6 @@
   "app.settings.auto_start_priority_custom": "自定义",
   "app.settings.auto_start_priority_failed": "无法更改自启优先级。",
   "app.settings.widgets_skill_claude_separate": "Claude Code（需单独安装）",
-  "app.nav.external_drag_cancel": "按 Esc 取消拖拽"
+  "app.nav.external_drag_cancel": "按 Esc 取消拖拽",
+  "app.nav.drag_out_hint": "拖出面板可放到其他窗口"
 }
