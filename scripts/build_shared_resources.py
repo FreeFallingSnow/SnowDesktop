@@ -191,13 +191,13 @@ def remove_keys(text, positions, values):
         text = text[:start] + text[end:]
     return text
 
-def patch_bytes(raw, text, values):
+def patch_bytes(raw, text, values, key_order=()):
     positions, closing = spans(text)
     if any(value is None for value in values.values()):
         text = remove_keys(text, positions, values)
         positions, closing = spans(text)
     updates = []
-    additions = []
+    additions = {}
     for key, value in values.items():
         if value is None:
             continue
@@ -206,13 +206,24 @@ def patch_bytes(raw, text, values):
             _, start, end = positions[key]
             updates.append((start, end, encoded))
         else:
-            additions.append(json.dumps(key, ensure_ascii=False)+': '+encoded)
+            additions[key] = json.dumps(key, ensure_ascii=False)+': '+encoded
     if additions:
         newline = '\r\n' if '\r\n' in text else '\n'
         indent = re.search(r'\n([ \t]*)"', text)
         indent = indent.group(1) if indent else '  '
-        insertion = max(end for _, _, end in positions.values()) if positions else closing
-        updates.append((insertion, insertion, (',' if positions else '')+newline+indent+(','+newline+indent).join(additions)))
+        separator = ','+newline+indent
+        pending = []
+        for key in key_order:
+            if key in additions:
+                pending.append(additions.pop(key))
+            elif pending and key in positions:
+                insertion = positions[key][0]
+                updates.append((insertion, insertion, separator.join(pending)+separator))
+                pending.clear()
+        pending.extend(additions.values())
+        if pending:
+            insertion = max(end for _, _, end in positions.values()) if positions else closing
+            updates.append((insertion, insertion, (',' if positions else '')+newline+indent+separator.join(pending)))
     for start, end, value in sorted(updates, reverse=True):
         text = text[:start]+value+text[end:]
     strict_json(text)
