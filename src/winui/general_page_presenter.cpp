@@ -823,6 +823,7 @@ struct GeneralPagePresenter::Impl
             presenter_controls::StyleSettingsSubrow(row, false, 16.0);
         // Match the native disclosure's 68 DIP header, including the card border.
         autoStartRow.root.MinHeight(66.0);
+        autoStartPriorityRow.root.MinHeight(autoStartRow.root.MinHeight());
         languageRow.root.MinHeight(66.0);
         startupOwnershipNotice.Margin({16, 0, 16, 8});
     }
