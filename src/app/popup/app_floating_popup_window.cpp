@@ -1362,8 +1362,7 @@ void DesktopApp::UpdateCollectionPopupBackdrop(bool submit)
         }
     }
     if (luaGlass)
-        addPanel(GetLuaWidgetPanelRect(), kLuaWidgetPanelCornerRadius * luaWidgetPanelRequest_.LayoutScale(),
-            &luaWidgetPanelAnimation_);
+        addPanel(GetLuaWidgetPanelRect(), kLuaWidgetPanelCornerRadius, &luaWidgetPanelAnimation_);
     if (stackGlass)
     {
         addPanel(luaStackIndicator_.bounds,
@@ -1556,7 +1555,7 @@ void DesktopApp::UpdateFloatingPopupWindowBounds(
             18.f * GetCollectionPopupLayoutMetrics(*popup).scale : 18.f);
         appendRegion(
             floatingPopupLuaPanelRegion_,
-            floatingPopupModalRegion_ ? 0.f : kLuaWidgetPanelCornerRadius * luaWidgetPanelRequest_.LayoutScale());
+            floatingPopupModalRegion_ ? 0.f : kLuaWidgetPanelCornerRadius);
         if (!IsRectEmpty(&floatingStackIndicatorRegion_))
             appendRegion(floatingStackIndicatorRegion_,
                 static_cast<float>(ScaleWidgetCu(12.0f, luaStackIndicator_.scale)));

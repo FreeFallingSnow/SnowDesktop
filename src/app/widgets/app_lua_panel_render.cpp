@@ -421,7 +421,7 @@ void DesktopApp::DrawLuaWidgetPanel(
     const auto foreground = (collectionPopupLightTheme_ ? kQuickNavLight : kQuickNavDark).popupTitle;
     const float scale = luaWidgetPanelRequest_.LayoutScale();
     const auto pixels = [this](int value) { return luaWidgetPanelRequest_.LayoutPixels(value); };
-    DrawWidgetPanelBackground(ctx, luaWidgetPanelRect_, kLuaWidgetPanelCornerRadius * scale,
+    DrawWidgetPanelBackground(ctx, luaWidgetPanelRect_, kLuaWidgetPanelCornerRadius,
         D2D1::ColorF(appearance.widgetBgR, appearance.widgetBgG, appearance.widgetBgB,
             std::clamp(appearance.widgetAlpha, 0.0f, 1.0f)),
         D2D1::ColorF(appearance.widgetBorderR, appearance.widgetBorderG, appearance.widgetBorderB,
