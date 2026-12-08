@@ -76,8 +76,22 @@ export function grantFor(state,id,files){
  return {batchId:batch.id,revision:entry.editRevision??0};
 }
 export function powershellPath(){
- const candidates=[process.env.SNOWDESKTOP_ENTRY_POWERSHELL,path.join(process.env.ProgramFiles||'C:/Program Files','PowerShell/7/pwsh.exe'),path.join(process.env.SystemRoot||'C:/Windows','System32/WindowsPowerShell/v1.0/powershell.exe')];
- const found=candidates.find(file=>file&&path.isAbsolute(file)&&/^(pwsh|powershell)\.exe$/i.test(path.basename(file))&&fs.existsSync(file));
+ const programFolders=[process.env.ProgramFiles||'C:/Program Files',process.env.ProgramW6432].filter(Boolean);
+ const searchPath=(process.env.PATH||'').split(path.delimiter).map(folder=>folder.trim().replace(/^"(.*)"$/,'$1')).filter(path.isAbsolute);
+ const storeAlias=process.env.LOCALAPPDATA&&path.join(process.env.LOCALAPPDATA,'Microsoft/WindowsApps/pwsh.exe');
+ const candidates=[process.env.SNOWDESKTOP_ENTRY_POWERSHELL,
+  ...programFolders.map(folder=>path.join(folder,'PowerShell/7/pwsh.exe')),
+  ...searchPath.map(folder=>path.join(folder,'pwsh.exe')),
+  path.join(process.env.SystemRoot||'C:/Windows','System32/WindowsPowerShell/v1.0/powershell.exe')];
+ const found=candidates.find(file=>{
+  if(!file||!path.isAbsolute(file)||!/^(pwsh|powershell)\.exe$/i.test(path.basename(file)))return false;
+  if(fs.existsSync(file))return true;
+  // The Microsoft Store execution alias can be spawned even when stat cannot follow it.
+  if(storeAlias&&path.relative(storeAlias,file)===''){
+   try{return fs.lstatSync(file).isSymbolicLink();}catch{return false;}
+  }
+  return false;
+ });
  if(!found)throw new Error('A supported PowerShell runtime is required');return found;
 }
 export class CollaborationBridge{

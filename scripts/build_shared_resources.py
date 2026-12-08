@@ -266,7 +266,7 @@ def refresh_ready(root, state, batch, actor, file):
         if module.owner_state(entry.get('waiter')) != 'alive':
             child=subprocess.Popen([powershell_executable(),'-NoProfile','-File',str(root/'scripts/build_waiter.ps1'),'-Participant',entry['id'],'-Batch',batch['id'],'-Revision',str(entry['editRevision'])],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=subprocess.CREATE_NO_WINDOW)
             entry['waiter']={**process_owner(child.pid),'editRevision':entry['editRevision']}
-    atomic(root/'.build/collaboration/state.json',state)
+    atomic(root/'.build/collaboration/state.json', state, compact=True)
 
 def structural_guard(batch, actor, file, whitelist):
     for entry in batch['participants']:

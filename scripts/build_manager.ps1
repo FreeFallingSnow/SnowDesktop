@@ -91,7 +91,8 @@ $observedRevision = $null
 function Write-AtomicJson($Value, [string]$Path) {
     $temporary = $Path + '.' + [Guid]::NewGuid().ToString('N') + '.tmp'
     try {
-        $bytes = $utf8.GetBytes((ConvertTo-Json -InputObject $Value -Depth 20))
+        # The DSH reader budgets the raw state bytes. PS 5.1 and 7 indent differently.
+        $bytes = $utf8.GetBytes((ConvertTo-Json -InputObject $Value -Depth 20 -Compress:($Path -eq $statePath)))
         $stream = [IO.File]::Open($temporary, 'CreateNew', 'Write', 'None')
         try { $stream.Write($bytes, 0, $bytes.Length); $stream.Flush($true) }
         finally { $stream.Dispose() }
