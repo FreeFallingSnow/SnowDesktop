@@ -114,7 +114,7 @@ SD_IPC_FIELDS(GameModeSettings,
     v.maskDockWidgets, v.maskStatusInformation, v.games, v.fullscreenExclusions, v.reclaimResources);
 SD_IPC_FIELDS(GeneralSettings,
     v.showAdvancedSettings, v.agentOperationsEnabled, v.steamShowRunningStatus, v.steamRoomVisible, v.runtimeModules,
-    v.diagnosticLogModules, v.autoStartEnabled, v.softwareDesktopEnabled, v.demoModeEnabled, v.doubleClickHideDesktop,
+    v.diagnosticLogModules, v.autoStartEnabled, v.autoStartPriority, v.softwareDesktopEnabled, v.demoModeEnabled, v.doubleClickHideDesktop,
     v.desktopIdleHideEnabled, v.desktopIdleHideDelaySeconds, v.desktopIdleHidePauseWithWindows,
     v.screenTimeEnabled,
     v.softwareDesktopHotkeyEnabled, v.softwareDesktopHotkeyModifiers, v.softwareDesktopHotkeyVirtualKey,

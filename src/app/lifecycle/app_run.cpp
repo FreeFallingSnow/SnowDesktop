@@ -1137,16 +1137,22 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
         // platform state. Never lend a worker the application or controller.
         if (settingsExternalRefresh->Request(std::move(complete)))
         {
+            const auto mutationRevision = settingsAutoStartMutationRevision_;
             const bool submitted = shellModelWork_.Submit(L"settings-auto-start",
                 [] { return QueryAutoStartState(); },
-                [this, settingsExternalRefresh](snowdesktop::AutoStartQueryResult state) {
+                [this, settingsExternalRefresh, mutationRevision](snowdesktop::AutoStartQueryResult state) {
+                    if (mutationRevision != settingsAutoStartMutationRevision_)
+                    {
+                        settingsExternalRefresh->Complete();
+                        return;
+                    }
                     settingsAutoStartState_ = std::move(state);
                     if (settingsController_ && settingsAutoStartState_.stateKnown)
                     {
-                        GeneralSettings general = generalSettings_;
-                        general.autoStartEnabled = settingsAutoStartState_.enabled;
-                        if (settingsController_->SynchronizeGeneral(general))
-                            generalSettings_.autoStartEnabled = general.autoStartEnabled;
+                        generalSettings_.autoStartEnabled = settingsAutoStartState_.enabled;
+                        generalSettings_.autoStartPriority = settingsAutoStartState_.priority;
+                        settingsController_->SynchronizeAutoStart(
+                            generalSettings_.autoStartEnabled, generalSettings_.autoStartPriority);
                     }
                     settingsExternalRefresh->Complete();
                 }, controlHwnd_ ? controlHwnd_ : hwnd_, kBackgroundShellReadyMessage);

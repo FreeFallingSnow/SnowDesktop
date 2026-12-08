@@ -37,6 +37,7 @@ struct GeneralPageActions
     /** Auto-start is a Windows/MSIX projection, not a GeneralSettings edit. */
     std::function<void(std::uint64_t generation, bool enabled)>
         setAutoStart;
+    std::function<bool(std::uint64_t generation, int priority)> setAutoStartPriority;
     std::function<GeneralStartupConflict()> queryStartupConflict;
     std::function<window_support::SupportStatus()> queryWindowSupport;
     std::function<void(bool)> configureWindowSupport;

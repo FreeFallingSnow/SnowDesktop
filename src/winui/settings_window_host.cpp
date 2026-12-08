@@ -2038,6 +2038,21 @@ struct SettingsWindowHost::Impl
                 state->owner->controller->InvokeHostAction(request);
             state->owner->ShowActionError(result);
         };
+        general.setAutoStartPriority = [weak](std::uint64_t generation, int priority) {
+            const auto state = weak.lock();
+            if (!state || !state->alive.load() || !state->owner ||
+                !state->owner->controller ||
+                !state->owner->controller->IsGenerationCurrent(generation))
+            {
+                return false;
+            }
+            SettingsHostActions::Request request;
+            request.action = SettingsHostActions::Action::SetAutoStartPriority;
+            request.value = std::to_wstring(priority);
+            const SettingsActionResult result = state->owner->controller->InvokeHostAction(request);
+            state->owner->ShowActionError(result);
+            return result.Succeeded();
+        };
         general.queryStartupConflict = [weak]() {
             const auto state = weak.lock();
             if (!state || !state->alive.load() || !state->owner ||

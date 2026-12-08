@@ -15,7 +15,7 @@ namespace snowdesktop::auto_start
 namespace
 {
 constexpr wchar_t kArgument[] = L"--snowdesktop-startup-elevated=";
-constexpr wchar_t kMappingPrefix[] = L"Local\\SnowDesktop.StartupElevation.v1.";
+constexpr wchar_t kMappingPrefix[] = L"Local\\SnowDesktop.StartupElevation.v2.";
 constexpr DWORD kMagic = 0x53444145;
 struct Request
 {
@@ -25,6 +25,7 @@ struct Request
     LONG completed = 0;
     DWORD success = 0;
     DWORD enabled = 0;
+    int priority = kUnavailableAutoStartPriority;
     UnifiedAutoStartOwner owner = UnifiedAutoStartOwner::Unknown;
     wchar_t executable[32768]{};
     wchar_t arguments[1024]{};
@@ -92,9 +93,8 @@ std::wstring ExceptionError()
     catch (const std::bad_alloc&) { return DescribeError(L"AutoStart.ElevationAllocation", E_OUTOFMEMORY); }
     catch (...) { return DescribeError(L"AutoStart.ElevationException", E_UNEXPECTED); }
 }
-}
 
-bool ConfigureElevated(const Target& target, bool enabled, std::wstring* error) noexcept
+bool RunElevated(const Target& target, bool enabled, int priority, std::wstring* error) noexcept
 {
     if (error) error->clear();
     try
@@ -124,6 +124,7 @@ bool ConfigureElevated(const Target& target, bool enabled, std::wstring* error) 
         *view.value = Request{};
         view.value->processId = GetCurrentProcessId();
         view.value->enabled = enabled ? 1 : 0;
+        view.value->priority = priority;
         view.value->owner = target.owner;
         Copy(view.value->executable, target.executable);
         Copy(view.value->arguments, target.arguments);
@@ -158,6 +159,17 @@ bool ConfigureElevated(const Target& target, bool enabled, std::wstring* error) 
         if (error) *error = message;
         return false;
     }
+}
+} // namespace
+
+bool ConfigureElevated(const Target& target, bool enabled, std::wstring* error) noexcept
+{
+    return RunElevated(target, enabled, kUnavailableAutoStartPriority, error);
+}
+
+bool SetPriorityElevated(int priority, std::wstring* error) noexcept
+{
+    return RunElevated({}, false, priority, error);
 }
 
 std::optional<int> TryRunElevationCommand() noexcept
@@ -195,10 +207,12 @@ std::optional<int> TryRunElevationCommand() noexcept
         bool success = false;
         try
         {
+            const bool updatePriority = IsAutoStartPriorityChoice(request.priority);
             Check(request.magic == kMagic && request.size == sizeof(Request) && request.completed == 0 &&
                 request.enabled <= 1 && token.starts_with(std::to_wstring(request.processId) + L".") &&
-                (request.owner == UnifiedAutoStartOwner::Portable || request.owner == UnifiedAutoStartOwner::Steam ||
-                    request.owner == UnifiedAutoStartOwner::Packaged) &&
+                (updatePriority || (request.priority == kUnavailableAutoStartPriority &&
+                    (request.owner == UnifiedAutoStartOwner::Portable || request.owner == UnifiedAutoStartOwner::Steam ||
+                        request.owner == UnifiedAutoStartOwner::Packaged))) &&
                 Terminated(request.executable) && Terminated(request.arguments) && Terminated(request.directory),
                 L"AutoStart.ElevationRequest", ERROR_INVALID_DATA);
             Handle parent{OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, FALSE, request.processId)};
@@ -212,9 +226,15 @@ std::optional<int> TryRunElevationCommand() noexcept
             const HRESULT initialized = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
             if (FAILED(initialized)) throw Failure{DescribeError(L"CoInitializeEx(startup elevation)", initialized)};
             struct Apartment { ~Apartment() { CoUninitialize(); } } apartment;
-            Target target{request.owner, request.executable, request.arguments, request.directory, {}};
-            success = TaskStore(L"\\SnowDesktop", sid).Configure(target, request.enabled != 0,
-                L"Starts the selected SnowDesktop deployment when this user signs in.", &error);
+            const TaskStore store(L"\\SnowDesktop", sid);
+            if (updatePriority)
+                success = store.SetPriority(request.priority, &error);
+            else
+            {
+                Target target{request.owner, request.executable, request.arguments, request.directory, {}};
+                success = store.Configure(target, request.enabled != 0,
+                    L"Starts the selected SnowDesktop deployment when this user signs in.", &error);
+            }
         }
         catch (...) { error = ExceptionError(); }
         // Bound the response even if an underlying Windows message is unusually long.

@@ -37,7 +37,6 @@ constexpr wchar_t kMigrationDisableDescription[] =
 constexpr wchar_t kTriggerId[] = L"SnowDesktopLogon";
 constexpr wchar_t kPortableArgument[] = L"--snowdesktop-autostart-owner=portable";
 constexpr wchar_t kPackagedArgument[] = L"--snowdesktop-autostart-owner=packaged";
-constexpr wchar_t kSteamArgument[] = L"--snowdesktop-autostart-owner=steam";
 constexpr wchar_t kPackagedExecutionAlias[] = L"SnowDesktopStore.exe";
 
 std::wstring FormatError(std::wstring_view operation, HRESULT result)
@@ -223,7 +222,7 @@ UnifiedAutoStartOwner OwnerFromArguments(std::wstring_view arguments)
         const std::wstring_view value(values[index]);
         if (value == kPortableArgument) owner = UnifiedAutoStartOwner::Portable;
         else if (value == kPackagedArgument) owner = UnifiedAutoStartOwner::Packaged;
-        else if (value == kSteamArgument) owner = UnifiedAutoStartOwner::Steam;
+        else if (value == snowdesktop::kAutoStartSteamArgument) owner = UnifiedAutoStartOwner::Steam;
     }
     LocalFree(values);
     return owner;
@@ -299,6 +298,13 @@ State QueryRegisteredTask(IRegisteredTask* task, const std::wstring& folder)
         state.target.owner = OwnerFromArguments(state.target.arguments);
         Check(!state.target.executable.empty() && state.target.owner != UnifiedAutoStartOwner::Unknown
             ? S_OK : HRESULT_FROM_WIN32(ERROR_INVALID_DATA), L"AutoStart.TaskTarget(" + state.target.arguments + L")");
+        ComPtr<ITaskSettings> settings;
+        int priority = 0;
+        if (SUCCEEDED(definition->get_Settings(&settings)) && settings &&
+            SUCCEEDED(settings->get_Priority(&priority)) && priority >= 0 && priority <= 10)
+        {
+            state.priority = priority;
+        }
         state.status = enabled == VARIANT_FALSE ? UnifiedAutoStartTaskState::Disabled : UnifiedAutoStartTaskState::Enabled;
     }
     catch (...) { state.error = ExceptionMessage(); }
@@ -306,10 +312,8 @@ State QueryRegisteredTask(IRegisteredTask* task, const std::wstring& folder)
 }
 
 ComPtr<ITaskDefinition> ReadRecoverableTask(
-    ITaskFolder* folder, BSTR name, const std::wstring& path, const std::wstring& userSid)
+    IRegisteredTask* task, const std::wstring& path, const std::wstring& userSid)
 {
-    ComPtr<IRegisteredTask> task;
-    Check(folder->GetTask(name, &task), L"ITaskFolder::GetTask(" + path + L")");
     ComPtr<ITaskDefinition> definition;
     Check(task->get_Definition(&definition), L"IRegisteredTask::get_Definition");
     ComPtr<IRegistrationInfo> registration;
@@ -349,7 +353,9 @@ void RecreateTask(ITaskFolder* folder, BSTR name, const std::wstring& path,
     const std::wstring& userSid, VARIANT security, ITaskDefinition* replacement,
     ComPtr<IRegisteredTask>& registered)
 {
-    const auto previous = ReadRecoverableTask(folder, name, path, userSid);
+    ComPtr<IRegisteredTask> current;
+    Check(folder->GetTask(name, &current), L"ITaskFolder::GetTask(" + path + L")");
+    const auto previous = ReadRecoverableTask(current.Get(), path, userSid);
     constexpr LONG flags = TASK_CREATE | TASK_DONT_ADD_PRINCIPAL_ACE | TASK_IGNORE_REGISTRATION_TRIGGERS;
     const auto create = [&](BSTR taskName, ITaskDefinition* definition, LONG extraFlags) {
         VARIANT empty{};
@@ -383,7 +389,7 @@ void RecreateTask(ITaskFolder* folder, BSTR name, const std::wstring& path,
 }
 
 void ConfigureDefinition(ITaskDefinition* definition, const Target& target,
-    bool enabled, std::wstring_view description, const std::wstring& folder,
+    bool enabled, int priority, std::wstring_view description, const std::wstring& folder,
     const std::wstring& userSid)
 {
     const ScopedBstr sid(userSid);
@@ -407,6 +413,7 @@ void ConfigureDefinition(ITaskDefinition* definition, const Target& target,
     const ScopedBstr noLimit(L"PT0S");
     Check(definition->get_Settings(&settings), L"ITaskDefinition::get_Settings");
     Check(settings->put_Enabled(enabled ? VARIANT_TRUE : VARIANT_FALSE), L"ITaskSettings::put_Enabled");
+    Check(settings->put_Priority(priority), L"ITaskSettings::put_Priority");
     Check(settings->put_StartWhenAvailable(VARIANT_TRUE), L"ITaskSettings::put_StartWhenAvailable");
     Check(settings->put_DisallowStartIfOnBatteries(VARIANT_FALSE), L"ITaskSettings::put_DisallowStartIfOnBatteries");
     Check(settings->put_StopIfGoingOnBatteries(VARIANT_FALSE), L"ITaskSettings::put_StopIfGoingOnBatteries");
@@ -671,7 +678,7 @@ Target CurrentDeploymentTarget() noexcept
         Target target;
         target.owner = UnifiedAutoStartOwner::Steam;
         target.executable = context.launcher.wstring();
-        target.arguments = kSteamArgument;
+        target.arguments = kAutoStartSteamArgument;
         target.workingDirectory = context.installRoot.wstring();
         return target;
     }
@@ -757,9 +764,22 @@ bool TaskStore::Configure(const Target& target, bool enabled,
         const auto service = ConnectTaskService();
         const auto folder = EnsureTaskFolder(service.Get(), folder_);
         const std::wstring sid = userSid_.empty() ? CurrentUserSid() : userSid_;
+        int priority = kAutoStartPriorityChoices.front();
+        try
+        {
+            if (const auto existing = OpenRegisteredTask(service.Get(), folder_))
+            {
+                const State before = QueryRegisteredTask(existing.Get(), folder_);
+                if (before.priority != kUnavailableAutoStartPriority)
+                {
+                    priority = before.priority;
+                }
+            }
+        }
+        catch (...) { /* A stale registration must not veto an explicit enable or disable. */ }
         ComPtr<ITaskDefinition> definition;
         Check(service->NewTask(0, &definition), L"ITaskService::NewTask");
-        ConfigureDefinition(definition.Get(), target, enabled, description, folder_, sid);
+        ConfigureDefinition(definition.Get(), target, enabled, priority, description, folder_, sid);
         const ScopedBstr name(kTaskName);
         VARIANT empty{};
         // WindowSupport secures the shared parent directory. The login task
@@ -781,7 +801,7 @@ bool TaskStore::Configure(const Target& target, bool enabled,
         if (!after.error.empty()) throw TaskFailure{after.error};
         const auto expected = enabled ? UnifiedAutoStartTaskState::Enabled : UnifiedAutoStartTaskState::Disabled;
         const bool pending = description == kMigrationEnableDescription || description == kMigrationDisableDescription;
-        Check(after.status == expected && SameTarget(after.target, target) &&
+        Check(after.status == expected && after.priority == priority && SameTarget(after.target, target) &&
             after.target.arguments == target.arguments &&
             after.migrationPending == pending && (!pending ||
                 after.enableAfterMigration == (description == kMigrationEnableDescription))
@@ -816,6 +836,59 @@ bool TaskStore::SetEnabled(bool enabled, std::wstring* error) const noexcept
         return true;
     }
     catch (...) { return ReportFailure(ExceptionMessage(), error); }
+}
+
+bool TaskStore::SetPriority(int priority, std::wstring* error, std::int32_t* failureCode) const noexcept
+{
+    if (error) error->clear();
+    if (failureCode) *failureCode = S_OK;
+    try
+    {
+        Check(IsAutoStartPriorityChoice(priority) ? S_OK : E_INVALIDARG, L"AutoStart.Priority");
+        const auto service = ConnectTaskService();
+        const auto task = OpenRegisteredTask(service.Get(), folder_);
+        Check(task ? S_OK : HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND), L"ITaskFolder::GetTask(Startup)");
+        const auto before = QueryRegisteredTask(task.Get(), folder_);
+        Check(before.status == UnifiedAutoStartTaskState::Enabled && !before.migrationPending &&
+            before.priority != kUnavailableAutoStartPriority ? S_OK : HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED),
+            L"AutoStart.PriorityRequiresEnabledTask");
+        const std::wstring sid = userSid_.empty() ? CurrentUserSid() : userSid_;
+        const auto definition = ReadRecoverableTask(task.Get(), folder_ + L"\\Startup", sid);
+        if (before.priority == priority) return true;
+
+        ComPtr<ITaskSettings> settings;
+        Check(definition->get_Settings(&settings), L"ITaskDefinition::get_Settings");
+        Check(settings->put_Priority(priority), L"ITaskSettings::put_Priority");
+        struct TaskAcl { BSTR value = nullptr; ~TaskAcl() { SysFreeString(value); } } acl;
+        Check(task->GetSecurityDescriptor(DACL_SECURITY_INFORMATION, &acl.value), L"IRegisteredTask::GetSecurityDescriptor");
+        VARIANT security{};
+        security.vt = VT_BSTR;
+        security.bstrVal = acl.value;
+        VARIANT empty{};
+        const ScopedBstr folderPath(folder_);
+        const ScopedBstr name(kTaskName);
+        ComPtr<ITaskFolder> folder;
+        Check(service->GetFolder(folderPath.get(), &folder), L"ITaskService::GetFolder");
+        ComPtr<IRegisteredTask> registered;
+        Check(folder->RegisterTaskDefinition(name.get(), definition.Get(),
+            TASK_UPDATE | TASK_DONT_ADD_PRINCIPAL_ACE | TASK_IGNORE_REGISTRATION_TRIGGERS,
+            empty, empty, TASK_LOGON_INTERACTIVE_TOKEN, security, &registered), L"AutoStart.UpdatePriority");
+        const State after = QueryRegisteredTask(registered.Get(), folder_);
+        Check(after.status == before.status && after.priority == priority &&
+            SameTarget(after.target, before.target) && after.target.arguments == before.target.arguments
+            ? S_OK : HRESULT_FROM_WIN32(ERROR_INVALID_DATA), L"AutoStart.VerifyTaskPriority");
+        return true;
+    }
+    catch (const TaskFailure& failure)
+    {
+        if (failureCode) *failureCode = failure.result;
+        return ReportFailure(failure.message, error);
+    }
+    catch (...)
+    {
+        if (failureCode) *failureCode = E_UNEXPECTED;
+        return ReportFailure(ExceptionMessage(), error);
+    }
 }
 
 bool TaskStore::Delete(std::wstring* error) const noexcept
@@ -854,6 +927,18 @@ bool ConfigureMigration(const Target& target, bool enabled, std::wstring* error)
 bool SetEnabled(bool enabled, std::wstring* error) noexcept
 {
     return TaskStore{}.SetEnabled(enabled, error);
+}
+bool SetPriority(int priority, std::wstring* error) noexcept
+{
+    if (RunStore{}.Query().status == UnifiedAutoStartTaskState::Enabled)
+        return ReportFailure(FormatError(L"AutoStart.PriorityRequiresEnabledTask", HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED)), error);
+    std::int32_t failureCode = S_OK;
+    if (TaskStore{}.SetPriority(priority, error, &failureCode)) return true;
+    if (IsAutoStartPriorityChoice(priority) && (failureCode == E_ACCESSDENIED ||
+        failureCode == HRESULT_FROM_WIN32(ERROR_PRIVILEGE_NOT_HELD) ||
+        failureCode == HRESULT_FROM_WIN32(ERROR_ELEVATION_REQUIRED)))
+        return SetPriorityElevated(priority, error);
+    return false;
 }
 bool Delete(std::wstring* error) noexcept { return TaskStore{}.Delete(error); }
 bool IsCurrentDeploymentTarget(const Target& target) noexcept

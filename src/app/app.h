@@ -4625,6 +4625,7 @@ private:
         settingsWindowOpenRequest_;
     bool settingsWindowOpening_ = false;
     snowdesktop::AutoStartQueryResult settingsAutoStartState_;
+    std::uint64_t settingsAutoStartMutationRevision_ = 0;
     bool customDesktopVisible_ = true;
     static constexpr wchar_t kNativeDesktopArrangeWorkKey[] = L"arrange-native-desktop";
     HWND nativeDesktopArrangeMenu_ = nullptr;

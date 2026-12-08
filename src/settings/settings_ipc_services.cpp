@@ -65,7 +65,8 @@ public:
         // The startup action may be waiting for the user's UAC consent. Keep
         // the response tied to that action instead of disconnecting after 30s;
         // peer exit/disconnection still ends the wait in Channel::Request.
-        return ActionWithTimeout(request.action == SettingsHostActions::Action::SetAutoStartEnabled
+        return ActionWithTimeout(request.action == SettingsHostActions::Action::SetAutoStartEnabled ||
+            request.action == SettingsHostActions::Action::SetAutoStartPriority
             ? INFINITE : 30000, "InvokeHostAction", request);
     }
     void SetSnapshotChangedCallback(SnapshotChangedCallback callback) override { changed_ = std::move(callback); }

@@ -12,6 +12,7 @@ struct AutoStartQueryResult
     bool stateKnown = false;
     bool enabled = false;
     bool taskOwnedByCurrentDeployment = false;
+    int priority = kUnavailableAutoStartPriority;
     UnifiedAutoStartTaskState taskStatus =
         UnifiedAutoStartTaskState::Unavailable;
     UnifiedAutoStartOwner taskOwner = UnifiedAutoStartOwner::Unknown;

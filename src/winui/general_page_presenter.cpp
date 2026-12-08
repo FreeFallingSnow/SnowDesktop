@@ -206,6 +206,10 @@ struct GeneralPagePresenter::Impl
     SettingsCard desktopPassthroughCard;
 
     muxc::ToggleSwitch autoStartToggle{nullptr};
+    muxc::ComboBox autoStartPriorityCombo{nullptr};
+    SettingRow autoStartPriorityRow;
+    winrt::event_token autoStartPriorityToken{};
+    int autoStartPriority = kUnavailableAutoStartPriority;
     muxc::ToggleSwitch steamPresenceToggle{nullptr};
     SettingRow steamPresenceRow;
     winrt::event_token steamPresenceToken{};
@@ -348,6 +352,12 @@ struct GeneralPagePresenter::Impl
         autoStartRow.Initialize(autoStartToggle);
         autoStartRow.SetControlAlignment(mux::HorizontalAlignment::Right);
         startupCard.content.Children().Append(autoStartRow.root);
+        autoStartPriorityCombo = muxc::ComboBox{};
+        autoStartPriorityCombo.MinWidth(140.0);
+        autoStartPriorityCombo.IsEnabled(false);
+        autoStartPriorityRow.Initialize(autoStartPriorityCombo);
+        autoStartPriorityRow.SetControlAlignment(mux::HorizontalAlignment::Right);
+        startupCard.content.Children().Append(autoStartPriorityRow.root);
         steamPresenceToggle = muxc::ToggleSwitch{};
         steamPresenceRow.Initialize(steamPresenceToggle);
         steamPresenceRow.SetControlAlignment(mux::HorizontalAlignment::Right);
@@ -870,6 +880,19 @@ struct GeneralPagePresenter::Impl
                 const bool enabled = autoStartToggle.IsOn();
                 actions.setAutoStart(generation, enabled);
             });
+        autoStartPriorityToken = autoStartPriorityCombo.SelectionChanged(
+            [this](const auto&, const auto&) {
+                if (closed || updatingControls || !active || !hasSnapshot ||
+                    !autoStartPriorityCombo.IsEnabled() || !actions.setAutoStartPriority)
+                    return;
+                const int index = autoStartPriorityCombo.SelectedIndex();
+                if (index < 0 || static_cast<std::size_t>(index) >= kAutoStartPriorityChoices.size()) return;
+                const int requested = kAutoStartPriorityChoices[static_cast<std::size_t>(index)];
+                if (requested == autoStartPriority || actions.setAutoStartPriority(generation, requested)) return;
+                const bool wasUpdating = std::exchange(updatingControls, true);
+                SelectAutoStartPriority();
+                updatingControls = wasUpdating;
+            });
         steamPresenceToken = steamPresenceToggle.Toggled([this](const auto&, const auto&) {
             const bool enabled = steamPresenceToggle.IsOn();
             CommitGeneral([enabled](GeneralSettings& settings) { settings.steamShowRunningStatus = enabled; });
@@ -1104,9 +1127,21 @@ struct GeneralPagePresenter::Impl
             });
     }
 
+    void SelectAutoStartPriority()
+    {
+        const auto& choices = kAutoStartPriorityChoices;
+        const auto selected = std::find(choices.begin(), choices.end(), autoStartPriority);
+        autoStartPriorityCombo.SelectedIndex(selected == choices.end()
+            ? -1 : static_cast<int>(selected - choices.begin()));
+        autoStartPriorityCombo.PlaceholderText(autoStartPriority == kUnavailableAutoStartPriority
+            ? L"\u2014" : L("app.settings.auto_start_priority_custom"));
+    }
+
     void PatchGeneral(const GeneralSettings& settings)
     {
         autoStartToggle.IsOn(settings.autoStartEnabled);
+        autoStartPriority = settings.autoStartPriority;
+        SelectAutoStartPriority();
         steamPresenceToggle.IsOn(settings.steamShowRunningStatus);
         if (steamRoomVisible != settings.steamRoomVisible)
         {
@@ -1174,6 +1209,7 @@ struct GeneralPagePresenter::Impl
 
     void UpdateDependentEnabledStates()
     {
+        autoStartPriorityCombo.IsEnabled(active && hasSnapshot && autoStartPriority != kUnavailableAutoStartPriority);
         idleHideDelay.IsEnabled(idleHideToggle.IsOn());
         idleHideDelayRow.SetEnabled(idleHideToggle.IsOn());
         idleHidePauseToggle.IsEnabled(idleHideToggle.IsOn());
@@ -1343,6 +1379,14 @@ struct GeneralPagePresenter::Impl
             "settings.desktop.passthrough");
 
         autoStartRow.SetText(L("app.settings.auto_start"));
+        autoStartPriorityRow.SetText(L("app.settings.auto_start_priority"),
+            L("app.settings.auto_start_priority_description"));
+        autoStartPriorityCombo.Items().Clear();
+        for (const char* key : {"app.settings.auto_start_priority_low", "app.settings.auto_start_priority_high",
+                 "app.settings.auto_start_priority_realtime"})
+            autoStartPriorityCombo.Items().Append(winrt::box_value(L(key)));
+        SelectAutoStartPriority();
+        muxa::AutomationProperties::SetName(autoStartPriorityCombo, autoStartPriorityRow.label.Text());
         steamPresenceRow.SetText(L("settings.general.steamRunningStatus"));
         muxa::AutomationProperties::SetName(steamPresenceToggle, L("settings.general.steamRunningStatus"));
         advancedFeatureRow.SetText(L("settings.general.advancedFeatures"));
@@ -1855,6 +1899,7 @@ struct GeneralPagePresenter::Impl
             onboarding->Close();
             root.ActualThemeChanged(themeToken);
             autoStartToggle.Toggled(autoStartToken);
+            autoStartPriorityCombo.SelectionChanged(autoStartPriorityToken);
             steamPresenceToggle.Toggled(steamPresenceToken);
             steamRoomToggle.Click(steamRoomToggleToken);
             steamRoomPrimary.Click(steamRoomPrimaryToken);
@@ -1975,6 +2020,7 @@ void GeneralPagePresenter::RegisterFocusTargets(
 
     registerAliases(impl_->autoStartToggle,
         {"general.startup", "general.autoStart"});
+    registerAliases(impl_->autoStartPriorityCombo, {"general.autoStartPriority"});
     registerAliases(impl_->steamPresenceToggle, {"general.steamRunningStatus"});
     registerAliases(impl_->steamRoomRow.root, {"general.steamRoom"});
     registerAliases(impl_->steamRoomToggle, {"general.steamRoom.toggle"});

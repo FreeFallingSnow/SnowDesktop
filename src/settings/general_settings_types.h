@@ -2,6 +2,7 @@
 
 #include <windows.h>
 #include "platform/runtime_module_types.h"
+#include "platform/auto_start_rules.h"
 #include "desktop/desktop_idle_hide_preferences.h"
 
 #include <string>
@@ -37,9 +38,9 @@ struct GameModeSettings
 struct GeneralSettings
 {
     // Runtime projection of SnowDesktop's unified per-user logon task. The
-    // scheduled task remains the source of truth; this field is deliberately
-    // not serialized into SnowDesktop.general.json.
+    // scheduled task remains the source of truth for both fields.
     bool autoStartEnabled = false;
+    int autoStartPriority = snowdesktop::kUnavailableAutoStartPriority;
     bool showAdvancedSettings = false;
     bool agentOperationsEnabled = false;
     bool steamShowRunningStatus = false;

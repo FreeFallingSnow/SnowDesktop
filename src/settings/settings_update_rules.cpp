@@ -49,6 +49,7 @@ bool IsGeneralShortcutOnlyCommit(
         before.steamRoomVisible == after.steamRoomVisible &&
         before.runtimeModules == after.runtimeModules &&
         before.autoStartEnabled == after.autoStartEnabled &&
+        before.autoStartPriority == after.autoStartPriority &&
         before.softwareDesktopEnabled == after.softwareDesktopEnabled &&
         before.nativeDesktopArrangeByRows == after.nativeDesktopArrangeByRows &&
         before.nativeDesktopArrangeSplitRows == after.nativeDesktopArrangeSplitRows &&
@@ -102,6 +103,7 @@ bool IsGeneralLoggingOnlyCommit(const GeneralSettings& before,
         before.steamRoomVisible == after.steamRoomVisible &&
         before.runtimeModules == after.runtimeModules &&
         before.autoStartEnabled == after.autoStartEnabled &&
+        before.autoStartPriority == after.autoStartPriority &&
         before.softwareDesktopEnabled == after.softwareDesktopEnabled &&
         before.nativeDesktopArrangeByRows == after.nativeDesktopArrangeByRows &&
         before.nativeDesktopArrangeSplitRows == after.nativeDesktopArrangeSplitRows &&

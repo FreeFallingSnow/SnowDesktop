@@ -479,27 +479,60 @@ ReconciledAutoStart ReconcileAutoStart() noexcept
         result.task.status == UnifiedAutoStartTaskState::Disabled;
     return result;
 }
+snowdesktop::AutoStartQueryResult ProjectAutoStartState(
+    const snowdesktop::auto_start::State& task, bool known)
+{
+    snowdesktop::AutoStartQueryResult result;
+    result.packaged = snowdesktop::deployment::IsPackaged();
+    result.stateKnown = known;
+    result.taskStatus = task.status;
+    result.taskOwner = task.target.owner;
+    result.taskOwnedByCurrentDeployment = result.stateKnown &&
+        snowdesktop::auto_start::IsCurrentDeploymentTarget(
+            task.target);
+    result.enabled = result.taskOwnedByCurrentDeployment &&
+        result.taskStatus ==
+            snowdesktop::UnifiedAutoStartTaskState::Enabled;
+    if (known && task.status == snowdesktop::UnifiedAutoStartTaskState::Enabled && !task.migrationPending)
+        result.priority = task.priority;
+    result.ownerCommand = task.target.executable;
+    return result;
+}
+
+bool IsKnownAutoStartRegistration(const snowdesktop::auto_start::State& task) noexcept
+{
+    return task.status == snowdesktop::UnifiedAutoStartTaskState::Enabled ||
+        task.status == snowdesktop::UnifiedAutoStartTaskState::Disabled;
+}
+
+snowdesktop::AutoStartApplyResult ApplyAutoStartPriority(std::wstring_view value)
+{
+    const auto& choices = snowdesktop::kAutoStartPriorityChoices;
+    const auto selected = std::find_if(choices.begin(), choices.end(), [value](int priority) {
+        return std::to_wstring(priority) == value;
+    });
+    std::wstring error;
+    const bool applied = selected != choices.end() && snowdesktop::auto_start::SetPriority(*selected, &error);
+    const auto task = snowdesktop::auto_start::Query();
+    snowdesktop::AutoStartApplyResult result;
+    result.state = ProjectAutoStartState(task, IsKnownAutoStartRegistration(task));
+    if (applied && result.state.priority == *selected)
+        result.status = snowdesktop::AutoStartApplyStatus::Applied;
+    else
+    {
+        result.message = _LW("app.settings.auto_start_priority_failed");
+        if (!error.empty()) result.message += L"\n" + error;
+    }
+    return result;
+}
 } // namespace
 
 // Settings application, desktop passthrough and retained-surface visibility.
 
-snowdesktop::AutoStartQueryResult DesktopApp::QueryAutoStartState()
-    noexcept
+snowdesktop::AutoStartQueryResult DesktopApp::QueryAutoStartState() noexcept
 {
-    snowdesktop::AutoStartQueryResult result;
-    result.packaged = snowdesktop::deployment::IsPackaged();
     const ReconciledAutoStart reconciled = ReconcileAutoStart();
-    result.stateKnown = reconciled.known;
-    result.taskStatus = reconciled.task.status;
-    result.taskOwner = reconciled.task.target.owner;
-    result.taskOwnedByCurrentDeployment = result.stateKnown &&
-        snowdesktop::auto_start::IsCurrentDeploymentTarget(
-            reconciled.task.target);
-    result.enabled = result.taskOwnedByCurrentDeployment &&
-        result.taskStatus ==
-            snowdesktop::UnifiedAutoStartTaskState::Enabled;
-    result.ownerCommand = reconciled.task.target.executable;
-    return result;
+    return ProjectAutoStartState(reconciled.task, reconciled.known);
 }
 
 snowdesktop::AutoStartApplyResult DesktopApp::ApplyAutoStartEnabled(
@@ -516,17 +549,7 @@ snowdesktop::AutoStartApplyResult DesktopApp::ApplyAutoStartEnabled(
     const bool applied = snowdesktop::auto_start::Apply(
         snowdesktop::auto_start::CurrentDeploymentTarget(), enabled, &error);
     const auto task = snowdesktop::auto_start::Query();
-    result.state.packaged = snowdesktop::deployment::IsPackaged();
-    result.state.stateKnown = task.status == snowdesktop::UnifiedAutoStartTaskState::Enabled ||
-        task.status == snowdesktop::UnifiedAutoStartTaskState::Disabled;
-    result.state.taskStatus = task.status;
-    result.state.taskOwner = task.target.owner;
-    result.state.taskOwnedByCurrentDeployment = result.state.stateKnown &&
-        snowdesktop::auto_start::IsCurrentDeploymentTarget(task.target);
-    result.state.enabled = result.state.taskOwnedByCurrentDeployment &&
-        task.status == snowdesktop::UnifiedAutoStartTaskState::Enabled;
-    result.state.ownerCommand = task.target.executable;
-    settingsAutoStartState_ = result.state;
+    result.state = ProjectAutoStartState(task, IsKnownAutoStartRegistration(task));
     if (applied && result.state.stateKnown && result.state.enabled == enabled &&
         result.state.taskOwnedByCurrentDeployment)
     {
@@ -1695,9 +1718,12 @@ public:
             break;
         }
         case Action::SetAutoStartEnabled:
+        case Action::SetAutoStartPriority:
         {
-            const snowdesktop::AutoStartApplyResult result =
-                app_.ApplyAutoStartEnabled(request.boolValue);
+            ++app_.settingsAutoStartMutationRevision_;
+            const snowdesktop::AutoStartApplyResult result = request.action == Action::SetAutoStartEnabled
+                ? app_.ApplyAutoStartEnabled(request.boolValue) : ApplyAutoStartPriority(request.value);
+            app_.settingsAutoStartState_ = result.state;
 
             // The unified per-user logon task is authoritative. Publish the
             // actual state even when Windows rejected the requested value so
@@ -1705,10 +1731,11 @@ public:
             // General JSON domain never becomes dirty for a runtime setting.
             app_.generalSettings_.autoStartEnabled =
                 result.state.stateKnown && result.state.enabled;
+            app_.generalSettings_.autoStartPriority = result.state.priority;
             if (app_.settingsController_)
             {
-                (void)app_.settingsController_->SynchronizeGeneral(
-                    app_.generalSettings_);
+                app_.settingsController_->SynchronizeAutoStart(
+                    app_.generalSettings_.autoStartEnabled, app_.generalSettings_.autoStartPriority);
             }
             if (!result.Succeeded())
             {
@@ -2407,11 +2434,9 @@ void DesktopApp::ApplyDesktopPassthroughHotkey()
 
 void DesktopApp::LoadGeneralSettingsAndApply()
 {
-    // autoStartEnabled is a runtime projection of Windows state and is not
-    // serialized. Preserve the authoritative value populated by
-    // InitializeSettingsController instead of replacing it with the default
-    // from a freshly constructed GeneralSettings instance.
+    // Keep the latest Windows task projection across settings file reloads.
     const bool autoStartEnabled = generalSettings_.autoStartEnabled;
+    const int autoStartPriority = generalSettings_.autoStartPriority;
     const bool dockEnabled = generalSettings_.dockEnabled;
     const bool demoModeEnabled = generalSettings_.demoModeEnabled;
     GeneralSettings settings;
@@ -2429,6 +2454,7 @@ void DesktopApp::LoadGeneralSettingsAndApply()
     if (widgetEngine_) widgetEngine_->SetCalendarDisplayPreferences(generalSettings_.calendarDisplay);
     ApplyAnimationPreferences();
     generalSettings_.autoStartEnabled = autoStartEnabled;
+    generalSettings_.autoStartPriority = autoStartPriority;
     if (std::strcmp(generalSettings_.language, "system") != 0 &&
         !Locale::Instance().HasLanguage(generalSettings_.language))
     {

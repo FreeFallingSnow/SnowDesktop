@@ -121,6 +121,7 @@ inline constexpr auto Fields<GeneralSettings> = std::to_array<Description>({
     {"runtimeModules", "Controls which optional runtime modules may load. Use runtime-services for their actual state."},
     {"diagnosticLogModules", "Selects which diagnostic modules emit detailed logs. Unknown flag bits are rejected."},
     {"autoStartEnabled", "Reports the Windows logon-task state. Use the set-auto-start action to change it."},
+    {"autoStartPriority", "Reports the enabled shared Windows logon task priority from 0 to 10, or -1 when unavailable. Use set-auto-start-priority to select 7 (Low), 1 (High), or 0 (Realtime). The task keeps its priority when the selected installation changes. The change takes effect on the next logon launch. Realtime can reduce system responsiveness."},
     {"softwareDesktopEnabled", "Enables SnowDesktop's desktop presentation. Turning it off restores normal Windows desktop operation."},
     {"demoModeEnabled", "Uses synthetic presentation data for demos. This setting changes what the desktop can display."},
     {"doubleClickHideDesktop", "Lets a double-click on free desktop space toggle desktop item visibility. A placement drag temporarily shows hidden items and restores manual hiding when the drag ends."},
@@ -381,7 +382,7 @@ inline constexpr auto Fields<DockSettings> = std::to_array<Description>({
     {"lastMonitorThemes", "Overrides the default and two window-scene themes for the last screen. A status bar merged with the Dock on this screen shares its appearance. Adding overrides requires Advanced Features."},
     {"otherMonitorThemes", "Overrides the default and two window-scene themes for screens between the first and last. Each screen matches window scenes independently. Adding overrides requires Advanced Features."},
     {"runningAreaCurrentMonitorOnly", "Filters the running area of every Dock by the monitor containing each window. False lists windows from all monitors. True lists windows from the Dock's own monitor and routes windows from monitors without a running area to the primary monitor's Dock when available. Per-monitor showRunningArea overrides still control whether an area is visible. Fixed launchers keep their normal behavior."},
-    {"mergedCenterWidthScalePercent", "Scales the central Dock content's maximum width from 50 to 150 percent of the automatic width on each monitor where the bars are merged. 100 preserves automatic sizing based on width and DPI. The center uses up to 80 percent of the full bar so room remains on both sides."},
+    {"mergedCenterWidthScalePercent", "Scales the central Dock content's maximum width from 50 to 200 percent of the automatic width on each monitor where the bars are merged. 100 preserves automatic sizing based on width and DPI. The center uses up to 80 percent of the full bar so room remains on both sides."},
 });
 
 template<>

@@ -78,6 +78,7 @@ public:
         SetDockMonitorVisibility,
         SetStatusBarMonitorVisibility,
         GetGameModeRunningApplications,
+        SetAutoStartPriority,
     };
 
     struct Request

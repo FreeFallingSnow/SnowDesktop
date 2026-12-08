@@ -322,6 +322,9 @@ void SettingsController::UpdateGeneral(
     SettingsUpdateMode mode)
 {
     if (state_->externalReplacementPending_) return;
+    // General edits carry a snapshot, but the logon task owns these values.
+    settings.autoStartEnabled = state_->values_.general.autoStartEnabled;
+    settings.autoStartPriority = state_->values_.general.autoStartPriority;
     NormalizeGeneralAnimationSettings(settings);
     NormalizeGameModeSettings(settings.gameMode);
     settings.desktopIdleHideDelaySeconds = desktop_idle_hide::NormalizeDelay(settings.desktopIdleHideDelaySeconds);
@@ -705,6 +708,18 @@ bool SettingsController::SynchronizeGeneral(GeneralSettings settings)
             diagnostics::SetLogModules(settings.diagnosticLogModules);
             state_->values_.general = std::move(settings);
         });
+}
+
+void SettingsController::SynchronizeAutoStart(bool enabled, int priority)
+{
+    if (state_->externalReplacementPending_) return;
+    auto& general = state_->values_.general;
+    general.autoStartEnabled = enabled;
+    general.autoStartPriority = priority;
+    // Publish on owner changes too, including between two other installations.
+    ++state_->revision_;
+    state_->domainRevisions_[DomainIndex(SettingsDomain::General)] = state_->revision_;
+    PublishSnapshot();
 }
 
 bool SettingsController::SynchronizeCategory(CategorySettings settings)
