@@ -578,6 +578,10 @@ async function poll(){
  if(inflight){refreshRequested=true;return;}inflight=true;const revision=navigationRevision;
  try{
   const data=await request("/api/status");if(revision!==navigationRevision){refreshRequested=true;return;}workspaceSnapshot=data;if(data.current)batchCache.set(data.current.id,data.current);
+  const archive=data.taskArchive;
+  const archiveWarning=archive?.status==="failed"?"任务归档失败 · "+archive.error:
+   archive?.status==="deferred"?"在线账本已达 6 MiB，正在等待可归档的旧任务。":"";
+  text("taskArchiveWarning",archiveWarning);$("taskArchiveWarning").hidden=!archiveWarning;
   if(workView.batch&&!batchCache.has(workView.batch)){const record=await request("/api/batches/"+workView.batch);batchCache.set(record.id,record);}
   workItems=makeWorkItems(data);let group=workItems.find(item=>item.key===workView.key||item.batches.some(batch=>batch.id===workView.batch));
   if(!group){group=workItems.find(item=>item.batches.some(batch=>batch.id===data.current?.id))||workItems[0];if(group)workView.key=group.key;workView.batch=null;}

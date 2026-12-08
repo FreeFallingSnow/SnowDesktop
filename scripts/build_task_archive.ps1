@@ -43,14 +43,17 @@ function Get-FullTaskHistory($State) {
 }
 
 function Archive-ClosedTaskLedger($State, [string]$StatePath) {
-    $file=[IO.FileInfo]::new($StatePath)
-    if(-not $file.Exists -or $file.Length -lt 4MB){return}
     $ledger=Get-Field $State 'taskLedger'
+    $file=[IO.FileInfo]::new($StatePath)
+    if(-not $file.Exists -or $file.Length -lt 4MB){
+        $ledger.PSObject.Properties.Remove('archiveStatus')
+        return
+    }
+    $underPressure=$file.Length -ge 6MB
     $tasks=@(Get-Field $ledger 'tasks' @())
     # Preserve the recent 200 full entries displayed by the dashboard. Group
     # older tasks so steady-state closures do not create one file per task.
-    $eligibleCount=$tasks.Count-200
-    if($eligibleCount -lt 64){return}
+    $olderCount=$tasks.Count-200
     $protected=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     foreach($batch in @($State.current)+@(Get-Field $State 'activeCandidates' @())){
         foreach($member in @(Get-Field $batch 'participants' @())){[void]$protected.Add($member.id)}
@@ -58,12 +61,18 @@ function Archive-ClosedTaskLedger($State, [string]$StatePath) {
     foreach($acceptance in @(Get-Field $ledger 'acceptances' @())){
         if($acceptance.status -eq 'running'){[void]$protected.Add($acceptance.task)}
     }
-    $closed=@(for($i=0;$i -lt $eligibleCount;$i++){
+    $closed=@(for($i=0;$i -lt $olderCount;$i++){
         $task=$tasks[$i]
         if($task.phase -in 'completed','cancelled' -and $task.closedUtc -and -not (Get-Field $task 'archiveId') -and
             -not $protected.Contains($task.id) -and -not @(Get-Field (Get-Field $task 'sourceChanges') 'pending' @()).Count){$task}
     })
-    if($closed.Count -lt 64){return}
+    if(-not $underPressure -and $closed.Count -lt 64){
+        $ledger.PSObject.Properties.Remove('archiveStatus')
+        return
+    }
+    $status=[pscustomobject]@{status='deferred';stateBytes=$file.Length;eligibleCount=$closed.Count;archivedCount=0;error=''}
+    Set-Field $ledger 'archiveStatus' $status
+    if(-not $closed.Count){return}
 
     $json=ConvertTo-Json -InputObject ([pscustomobject]@{schemaVersion=1;repositoryRoot=$State.repositoryRoot;tasks=$closed}) -Depth 20 -Compress
     $archiveId=(Get-VerificationTextDigest $json).Substring(0,32)
@@ -94,4 +103,6 @@ function Archive-ClosedTaskLedger($State, [string]$StatePath) {
         }
         [pscustomobject]$entry
     })
+    $status.status='archived'
+    $status.archivedCount=$closed.Count
 }

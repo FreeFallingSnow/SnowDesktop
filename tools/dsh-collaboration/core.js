@@ -48,8 +48,7 @@ export function canonicalTarget(file){
 export function stateAt(root){
  const file=path.join(root,'.build/collaboration/state.json');
  if(!fs.existsSync(file))return {schemaVersion:1,repositoryRoot:root,current:null};
- const bytes=fs.readFileSync(file);if(bytes.length>6*1024*1024)throw new Error('Coordinator metadata exceeds byte budget');
- const state=JSON.parse(bytes.toString('utf8').replace(/^\uFEFF/,''));
+ const state=JSON.parse(fs.readFileSync(file,'utf8').replace(/^\uFEFF/,''));
  if(state.schemaVersion!==1||path.resolve(state.repositoryRoot).toLowerCase()!==root.toLowerCase())throw new Error('Coordinator root/version mismatch');
  return state;
 }

@@ -91,7 +91,7 @@ $observedRevision = $null
 function Write-AtomicJson($Value, [string]$Path) {
     $temporary = $Path + '.' + [Guid]::NewGuid().ToString('N') + '.tmp'
     try {
-        # The DSH reader budgets the raw state bytes. PS 5.1 and 7 indent differently.
+        # Keep the shared state compact across PowerShell versions.
         $bytes = $utf8.GetBytes((ConvertTo-Json -InputObject $Value -Depth 20 -Compress:($Path -eq $statePath)))
         $stream = [IO.File]::Open($temporary, 'CreateNew', 'Write', 'None')
         try { $stream.Write($bytes, 0, $bytes.Length); $stream.Flush($true) }
@@ -639,9 +639,19 @@ try {
                     $events=@(Get-TaskEvents $ledger $Participant $AfterSequence | Select-Object -First 100)
                     if($events.Count -or ($WaitSeconds -gt 0 -and $clock.Elapsed.TotalSeconds -ge $WaitSeconds)){[pscustomobject]@{events=$events;sequence=$ledger.sequence;timedOut=($events.Count -eq 0);delivery='No automatic agent acknowledgement or host wake.'}|ConvertTo-Json -Depth 20;exit 0}
                 } else {
-                    if($Command -eq 'task-new' -or ($Command -eq 'task-open' -and -not $existingTask)){
+                    if($Command -in 'task-new','task-close' -or ($Command -eq 'task-open' -and -not $existingTask)){
                         try{Archive-ClosedTaskLedger $state $statePath}
-                        catch{[Console]::Error.WriteLine('Task archive deferred; existing records retained: '+$_.Exception.Message)}
+                        catch{
+                            $failure=$_.Exception.Message
+                            $archiveStatus=Get-Field $ledger 'archiveStatus'
+                            if(-not $archiveStatus){
+                                $archiveStatus=[pscustomobject]@{status='failed';stateBytes=$null;eligibleCount=$null;archivedCount=0;error=''}
+                                Set-Field $ledger 'archiveStatus' $archiveStatus
+                            }
+                            $archiveStatus.status='failed'
+                            $archiveStatus.error=$failure.Substring(0,[Math]::Min(500,$failure.Length))
+                            [Console]::Error.WriteLine('Task archive deferred; existing records retained: '+$archiveStatus.error)
+                        }
                     }
                     Write-AtomicJson $state $statePath
                     $response=[pscustomobject]@{task=$task;editingAuthority=$false;next=@('task-stage','begin then claim before writing');observation='Task presence does not join the edit barrier.'}

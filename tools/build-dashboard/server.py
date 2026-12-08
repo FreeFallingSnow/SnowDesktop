@@ -162,6 +162,8 @@ def read_metadata(root, name):
     for attempt in range(4):
         try:
             with shared_open(safe_path(root, name)) as stream:
+                if name == "state.json":
+                    return stream.read()
                 data = stream.read(MAX_METADATA_BYTES + 1)
             if len(data) > MAX_METADATA_BYTES:
                 raise ValueError("Metadata exceeds 8 MiB")
@@ -1075,6 +1077,10 @@ class Store:
                           "events": events, "eventTotal": len(ledger.get("events") or []), "runs": self.runs(),
                           "acceptances": acceptance_view(ledger),
                           "limitation": "Only registered cooperating tasks are visible. Stale age never completes an editor. Run task intervals and compiler counts come from producer observations; unobserved phases remain unknown."}
+            archive = ledger.get("archiveStatus")
+            if isinstance(archive, dict) and archive.get("status") in ("deferred", "failed"):
+                self.cache["taskArchive"] = {key: archive.get(key) for key in ("status", "stateBytes", "eligibleCount")}
+                self.cache["taskArchive"]["error"] = redact(archive.get("error") or "")
             self.cache_time = time.monotonic()
             return self.cache
 
