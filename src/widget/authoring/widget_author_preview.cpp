@@ -805,6 +805,7 @@ PreviewRenderResult RenderWidgetPreview(
         context->SetTarget(nullptr);
         return result;
     }
+    const UINT panelLayoutDpi = panel ? request.dpi : 0;
     if (!desktop)
     {
         const auto presentation = engine.GetBarPresentation(kPreviewWidgetId);
@@ -824,8 +825,10 @@ PreviewRenderResult RenderWidgetPreview(
         }
         else if (statusPanel)
         {
-            result.componentWidth = presentation->panelWidth;
-            result.componentHeight = presentation->panelHeight;
+            result.componentWidth = MulDiv(presentation->panelWidth,
+                static_cast<int>(panelLayoutDpi), USER_DEFAULT_SCREEN_DPI);
+            result.componentHeight = MulDiv(presentation->panelHeight,
+                static_cast<int>(panelLayoutDpi), USER_DEFAULT_SCREEN_DPI);
         }
         else
         {
@@ -909,7 +912,7 @@ PreviewRenderResult RenderWidgetPreview(
             else if (panel)
                 rendered = engine.RenderWidgetPanel(kPreviewWidgetId, context.Get(),
                     componentBounds, statusPanel ? "popover" : "panel", nullptr, statusPanel,
-                    nullptr, request.dpi);
+                    nullptr, request.dpi, panelLayoutDpi);
             else
                 rendered = engine.RenderWidgetDock(kPreviewWidgetId, context.Get(),
                     componentBounds, nullptr, request.dpi, vertical, result.contentTheme);

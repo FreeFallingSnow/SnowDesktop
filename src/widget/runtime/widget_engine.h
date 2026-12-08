@@ -573,7 +573,8 @@ public:
         ID2D1DeviceContext* context, RECT bounds,
         std::string_view surface = "panel",
         const RECT* scrollbarBounds = nullptr, bool statusBarPanel = false,
-        HMONITOR statusBarMonitor = nullptr, UINT statusBarDpi = 0);
+        HMONITOR statusBarMonitor = nullptr, UINT statusBarDpi = 0,
+        UINT panelLayoutDpi = 0);
     std::optional<WidgetBarPresentation> GetBarPresentation(
         const std::wstring& widgetId) const;
     void SetWidgetBarVisible(const std::wstring& widgetId, bool visible);

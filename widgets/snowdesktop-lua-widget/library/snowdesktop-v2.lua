@@ -677,8 +677,8 @@
 ---@field size? fun(context: SnowWidgetContext, model: any): number Desired width of the custom status bar foreground in logical pixels. Glyph-only entries use the native button width.
 ---@field render? fun(context: SnowWidgetContext, model: any) Draws foreground content on the host's status bar material within the assigned slot.
 ---@field panel? fun(context: SnowWidgetContext, model: any): SnowViewNode? Draws the panel opened from the status bar entry. Omission requires widget.statusBar.optionalPanel.
----@field panelWidth? integer 200–720. Defaults to 360.
----@field panelHeight? integer 120–720. Defaults to 200.
+---@field panelWidth? integer 200–720 logical pixels. Defaults to 360. The host scales this by the opener display's DPI.
+---@field panelHeight? integer 120–720. Defaults to 200. Uses the same units as panelWidth.
 ---@field panelOptions? SnowWidgetPanelOptions Declare and probe widget.panel.options. Width and height override panelWidth and panelHeight, with the same limits.
 
 ---@class SnowWidgetDock
@@ -937,10 +937,10 @@
 
 ---@class SnowWidgetPanelOptions
 ---@field title? string
----@field width? integer
----@field height? integer
+---@field width? integer Logical pixels for bar-anchored panels. Physical pixels for other panels.
+---@field height? integer Uses the same units as width.
 ---@field showHeader? boolean Declare and probe widget.panel.options. False uses a component-drawn header.
----@field padding? integer|SnowWidgetPanelPadding Declare and probe widget.panel.options. Omitted edges inherit host insets. A single integer sets all four.
+---@field padding? integer|SnowWidgetPanelPadding Declare and probe widget.panel.options. Uses the same units as width. A single integer sets all four edges.
 ---@field dismissOnOutside? boolean Defaults to true for nonmodal panels. Probe widget.panel.options for openPanel and statusBar.panelOptions.
 ---@field dismissOnEscape? boolean Defaults to true. Probe widget.panel.options for openPanel and statusBar.panelOptions.
 

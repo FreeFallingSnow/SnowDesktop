@@ -296,6 +296,7 @@ region 绑定的 hover、pressed、click、doubleClick、wheel 和菜单选择�
   `panelWidth` 默认 360，允许 200–720。`panelHeight` 默认 200，允许 120–720。
   声明并探测 `widget.panel.options` 后，`panelOptions` 可传入下文的共用面板选项。里面的 `width`
   和 `height` 优先于 `panelWidth` 和 `panelHeight`，范围相同。默认标题是组件名称。
+  状态栏面板的宽高使用逻辑像素，由宿主按入口所在屏幕的 DPI 换算。
   自绘关闭按钮调用 `widget.closePopover()`。
   右键点击单字形时，宿主向 `menu(context, model, request)` 投递组件菜单请求 `component.menu`。
   自定义前景通过 `interaction.region` 声明自己的组件菜单请求。
@@ -370,6 +371,10 @@ Dock 条目仍使用 `"dock"`。状态栏独立弹窗使用专用的 `statusBar.
 - `title`、`width`、`height` 可覆盖各面板的默认值。普通面板默认 520×620，dialog 默认 520×420，
   宽度限于 320–900、高度限于 280–900 像素。桌面 popover 默认 360×280，宽度限于 200–720、
   高度限于 120–720 像素。最终尺寸还受屏幕可用空间约束。
+- Dock 或状态栏入口直接调用 `widget.openPanel()` 时，宽高和 `padding` 使用逻辑像素。
+  状态栏声明的面板使用相同单位。宿主先校验数值范围，再按入口所在屏幕的 DPI 换算并限制在可用空间内。
+  标题栏与渲染时的 `ui.metrics().layoutRowHeight` 使用同一 DPI。组件绘图、输入和布局坐标使用物理像素，
+  可从行高派生字号、间距和图标尺寸。此前在栏上入口手动换算 DPI 的组件应直接传未换算的尺寸。
 - 在 `optionalFeatures` 声明并用 `widget.hasFeature("widget.panel.options")` 探测共用面板选项。
   `openPanel`、`openDialog`、`openPopover` 与 `statusBar.panelOptions` 都支持 `showHeader`、
   `padding`、`dismissOnOutside` 和 `dismissOnEscape`。省略某个值时沿用该入口的默认值。

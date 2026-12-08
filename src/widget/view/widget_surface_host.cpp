@@ -2423,7 +2423,7 @@ bool WidgetEngine::RenderWidgetPanel(
     const std::wstring& widgetId,
     ID2D1DeviceContext* context, RECT bounds,
     std::string_view surface, const RECT* scrollbarBounds, bool statusBarPanel,
-    HMONITOR statusBarMonitor, UINT statusBarDpi)
+    HMONITOR statusBarMonitor, UINT statusBarDpi, UINT panelLayoutDpi)
 {
     snowdesktop::performance::Scope performanceScope("widget.render", surface, widgetId);
     snowdesktop::performance::DrawLink(surface, widgetId, true);
@@ -2449,6 +2449,10 @@ bool WidgetEngine::RenderWidgetPanel(
     WidgetExecutionContextGuard contextGuard(d2dState_, widgetId);
     WidgetSurfaceScope surfaceScope(
         d2dState_, normalizedSurface.c_str());
+    // Bar panels lay out in destination pixels, using the opener's DPI for
+    // their row metrics. The execution guard restores the desktop metrics.
+    if (panelLayoutDpi)
+        d2dState_->semanticCuScale = static_cast<float>(panelLayoutDpi) / USER_DEFAULT_SCREEN_DPI;
     BeginImageFrame(d2dState_);
     snowdesktop::lua_runtime::StackGuard stackGuard(state);
 
