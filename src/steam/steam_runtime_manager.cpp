@@ -1629,7 +1629,7 @@ bool WriteLaunchHistory(const std::filesystem::path& stateRoot,
 std::optional<ApplyResult> ReadNamedRuntime(
     const std::filesystem::path& runtimeRoot, const std::string& directoryId,
     std::string& validationError, std::string_view excludedManifest = {},
-    PayloadCheck* check = nullptr)
+    PayloadCheck* check = nullptr, bool verifyPayloadHashes = true)
 {
     const std::filesystem::path runtime = runtimeRoot /
         Utf8ToWide(directoryId);
@@ -1646,7 +1646,7 @@ std::optional<ApplyResult> ReadNamedRuntime(
         }
     }
     auto manifest = ValidatePublishedRuntime(
-        runtime, nullptr, validationError, true, check);
+        runtime, nullptr, validationError, verifyPayloadHashes, check);
     if (!manifest)
         return std::nullopt;
     if (!DirectoryIdMatchesManifest(directoryId, *manifest))
@@ -1760,8 +1760,28 @@ ApplyResult ApplyDistributionLocked(const std::filesystem::path& installRoot,
             stateRoot / kFailedManifestFilename, "failed launch record", failureRecordError) &&
         ReadFile(stateRoot / kFailedManifestFilename, 256, failureRecordError) == manifest->digest + "\n")
     {
-        auto fallback = fail(
-            "the distribution previously failed before data access; using the preserved runtime", manifest->digest);
+        const std::string fallbackReason =
+            "the distribution previously failed before data access; using the preserved runtime";
+        // A completed rollback selects the last-launched runtime. Resume it
+        // as a normal startup once its publication and file metadata agree.
+        if (!check.allowMissingOptional)
+        {
+            std::string reuseError;
+            const auto current = ReadSelection(stateRoot / kCurrentRuntimeFilename, reuseError);
+            reuseError.clear();
+            const auto history = ReadLaunchHistory(stateRoot, reuseError);
+            if (current && history && *current == history->runtime)
+            {
+                auto reused = ReadNamedRuntime(runtimeRoot, *current, reuseError,
+                    manifest->digest, &check, false);
+                if (reused)
+                {
+                    reused->error = fallbackReason;
+                    return *reused;
+                }
+            }
+        }
+        auto fallback = fail(fallbackReason, manifest->digest);
         if (fallback.ok && fallback.missingOptionalFiles.empty())
         {
             // A crash after persisting rejection but before restoring the
