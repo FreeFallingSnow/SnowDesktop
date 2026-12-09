@@ -693,7 +693,8 @@ WidgetSettingBackendReadResult WidgetEngineSettingsBackend::ReadOrdinary(
         if (marker != storage.end())
         {
             if (marker->second != TypedStorageMarker ||
-                !widget_settings_backend_detail::DecodePreviousDurationStorage(current.schema, stored->second, value, error))
+                !widget_settings_backend_detail::DecodeTypedStorageForLegacySetting(
+                    current.schema, stored->second, value, error))
                 return { BackendResult(WidgetSettingsBackendStatus::PersistenceFailed,
                     "unexpectedTypedStorageMarker", std::move(error)), false, {} };
         }

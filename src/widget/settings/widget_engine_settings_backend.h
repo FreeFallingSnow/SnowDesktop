@@ -129,15 +129,16 @@ struct EncodedOrdinaryWrite
     bool typedMarker = false;
 };
 
-// A range-to-duration adoption keeps an existing numeric typed value readable.
-// The next ordinary write removes its old marker through the standard writer.
-inline bool DecodePreviousDurationStorage(const WidgetSettingFieldSchema& schema,
+// Lua can write typed booleans directly. A duration can also retain a typed
+// number from an earlier range declaration. An ordinary write removes the marker.
+inline bool DecodeTypedStorageForLegacySetting(const WidgetSettingFieldSchema& schema,
     std::string_view encoded, InteractionValue& value, std::string& error)
 {
-    InteractionValue previous;
-    return schema.Kind() == WidgetSettingKind::Duration &&
-        DecodeTypedStorageValue(encoded, previous, error) &&
-        NormalizeWidgetSettingValue(schema, previous, value, error);
+    const auto kind = schema.Kind();
+    InteractionValue decoded;
+    return (kind == WidgetSettingKind::Boolean || kind == WidgetSettingKind::Duration) &&
+        DecodeTypedStorageValue(encoded, decoded, error) &&
+        NormalizeWidgetSettingValue(schema, decoded, value, error);
 }
 
 inline bool EncodeOrdinaryWrite(
