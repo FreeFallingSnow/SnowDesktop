@@ -350,6 +350,8 @@
 
 ### CF-013 共享资源的键级编辑与提交粒度不闭合
 
+- **飞书刷新译文提交续证（2026-12-09）**。Task `task-a63e26b17bdc4c2d89eee4d28589773d` 在批次 `90043a316af04801957d86ccf566471e` 修订 2、Run `cb4dd7b7534949bb88331291673086bb` 构建成功并执行定向检查期间，对十三份语言请求执行 `commit -ResourceRequests`，多次返回 `[Errno 32] Collaboration lease is occupied`，均指向 `state.lock`。源码先保存在 `d02830d8d`，原语言回执保留。等既有验证退出后用同一请求重试，未为键级提交另起构建。
+
 - **语言键提交锁争用续证（2026-12-09）**。Task `widget-source-switch-banner` 在批次 `4bb482453bf94a1cb26aa9378d469a43` 修订 0 对同一组十三份回执执行 `commit -ResourceRequests`，收到 `[Errno 32] Collaboration lease is occupied`，路径为 `state.lock`。有界重试原请求后提交 `7a2549621`，回执确认索引其他条目与工作区语言文件均保持原样。复用原构建和本地化结果。
 
 - **逆序提交的语言键顺序（2026-12-08）**。Task `locale-key-commit-order-20261208` 在批次 `c1f5927600794f71ad16ad1a0a509c35` 修订 0 处理发布后十份语言文件仅因排序继续显示修改的问题。临时 Git 仓用旧入口复现两任务交错写入、逆序提交后仍有排序差异。新版按已核实的工作区位置落新增键，逆序提交后与工作区逐字节一致。已有暂存差异、未归属值变化和旧键手工顺序仍按原逻辑处理。六项临时检查通过，记录在 `.codex-probes/locale-key-commit-order-20261208/results.txt`，无需宿主构建。此次覆盖后续键级提交，历史顺序差异按现有整文件规则处理。
