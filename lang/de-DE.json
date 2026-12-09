@@ -3187,5 +3187,8 @@
   "app.menu.workshop_view_official_widgets": "Offizielle Community-Widgets ansehen",
   "app.menu.workshop_view_recommended_widgets": "Offiziell empfohlene Widgets ansehen",
   "settings.desktop.idleHide.autoRestore.description": "Nach dem Ausblenden wegen Inaktivität werden die Elemente bei einer Mausbewegung auf dem Desktop wieder angezeigt.",
-  "settings.desktop.idleHide.autoRestore": "Automatisch wieder anzeigen"
+  "settings.desktop.idleHide.autoRestore": "Automatisch wieder anzeigen",
+  "app.settings.widgets_switch_to_development_ok": "Zur Entwicklungsversion gewechselt.",
+  "app.settings.widgets_switch_to_installed_ok": "Zur installierten Version gewechselt.",
+  "app.settings.widgets_switch_to_builtin_ok": "Zur integrierten Version gewechselt."
 }

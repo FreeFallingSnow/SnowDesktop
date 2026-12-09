@@ -3187,5 +3187,8 @@
   "app.menu.workshop_view_official_widgets": "공식 커뮤니티 위젯 보기",
   "app.menu.workshop_view_recommended_widgets": "공식 추천 위젯 보기",
   "settings.desktop.idleHide.autoRestore.description": "바탕 화면에서 마우스를 움직이면 일정 시간 입력이 없어 숨겨진 항목이 다시 표시됩니다.",
-  "settings.desktop.idleHide.autoRestore": "자동 복원"
+  "settings.desktop.idleHide.autoRestore": "자동 복원",
+  "app.settings.widgets_switch_to_development_ok": "개발 버전으로 전환했습니다.",
+  "app.settings.widgets_switch_to_installed_ok": "설치 버전으로 전환했습니다.",
+  "app.settings.widgets_switch_to_builtin_ok": "기본 제공 버전으로 전환했습니다."
 }

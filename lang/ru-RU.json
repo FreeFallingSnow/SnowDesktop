@@ -3187,5 +3187,8 @@
   "app.menu.workshop_view_official_widgets": "Посмотреть официальные виджеты сообщества",
   "app.menu.workshop_view_recommended_widgets": "Посмотреть официально рекомендованные виджеты",
   "settings.desktop.idleHide.autoRestore.description": "Подвигайте мышью на рабочем столе, чтобы снова показать элементы, скрытые из-за бездействия.",
-  "settings.desktop.idleHide.autoRestore": "Восстанавливать автоматически"
+  "settings.desktop.idleHide.autoRestore": "Восстанавливать автоматически",
+  "app.settings.widgets_switch_to_development_ok": "Выполнено переключение на версию для разработки.",
+  "app.settings.widgets_switch_to_installed_ok": "Выполнено переключение на установленную версию.",
+  "app.settings.widgets_switch_to_builtin_ok": "Выполнено переключение на встроенную версию."
 }

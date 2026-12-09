@@ -3187,5 +3187,8 @@
   "app.menu.workshop_view_official_widgets": "Zobacz oficjalne widżety społeczności",
   "app.menu.workshop_view_recommended_widgets": "Zobacz oficjalnie polecane widżety",
   "settings.desktop.idleHide.autoRestore.description": "Porusz myszą na pulpicie, aby ponownie pokazać elementy ukryte z powodu bezczynności.",
-  "settings.desktop.idleHide.autoRestore": "Przywracaj automatycznie"
+  "settings.desktop.idleHide.autoRestore": "Przywracaj automatycznie",
+  "app.settings.widgets_switch_to_development_ok": "Przełączono na wersję deweloperską.",
+  "app.settings.widgets_switch_to_installed_ok": "Przełączono na zainstalowaną wersję.",
+  "app.settings.widgets_switch_to_builtin_ok": "Przełączono na wbudowaną wersję."
 }

@@ -3187,5 +3187,8 @@
   "app.menu.workshop_view_official_widgets": "查看官方社群元件",
   "app.menu.workshop_view_recommended_widgets": "查看官方推薦元件",
   "settings.desktop.idleHide.autoRestore.description": "在桌面移動滑鼠，重新顯示因無操作而隱藏的項目。",
-  "settings.desktop.idleHide.autoRestore": "自動恢復"
+  "settings.desktop.idleHide.autoRestore": "自動恢復",
+  "app.settings.widgets_switch_to_development_ok": "已切換至開發版。",
+  "app.settings.widgets_switch_to_installed_ok": "已切換至已安裝版。",
+  "app.settings.widgets_switch_to_builtin_ok": "已切換至內建版本。"
 }

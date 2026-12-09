@@ -3187,5 +3187,8 @@
   "app.menu.workshop_view_official_widgets": "Ver widgets oficiais da comunidade",
   "app.menu.workshop_view_recommended_widgets": "Ver widgets recomendados oficialmente",
   "settings.desktop.idleHide.autoRestore.description": "Mova o mouse sobre a área de trabalho para voltar a mostrar os itens ocultados por inatividade.",
-  "settings.desktop.idleHide.autoRestore": "Restaurar automaticamente"
+  "settings.desktop.idleHide.autoRestore": "Restaurar automaticamente",
+  "app.settings.widgets_switch_to_development_ok": "A versão de desenvolvimento foi selecionada.",
+  "app.settings.widgets_switch_to_installed_ok": "A versão instalada foi selecionada.",
+  "app.settings.widgets_switch_to_builtin_ok": "A versão integrada foi selecionada."
 }

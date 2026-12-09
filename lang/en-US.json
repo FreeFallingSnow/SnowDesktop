@@ -3187,5 +3187,8 @@
   "app.menu.workshop_view_official_widgets": "View Official Community Widgets",
   "app.menu.workshop_view_recommended_widgets": "View Officially Recommended Widgets",
   "settings.desktop.idleHide.autoRestore.description": "Move the mouse over the desktop to show items hidden by inactivity.",
-  "settings.desktop.idleHide.autoRestore": "Auto-restore"
+  "settings.desktop.idleHide.autoRestore": "Auto-restore",
+  "app.settings.widgets_switch_to_development_ok": "Switched to the development version.",
+  "app.settings.widgets_switch_to_installed_ok": "Switched to the installed version.",
+  "app.settings.widgets_switch_to_builtin_ok": "Switched to the built-in version."
 }

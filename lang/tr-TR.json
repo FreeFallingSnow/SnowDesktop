@@ -3187,5 +3187,8 @@
   "app.menu.workshop_view_official_widgets": "Resmî topluluk bileşenlerini görüntüle",
   "app.menu.workshop_view_recommended_widgets": "Resmî olarak önerilen bileşenleri görüntüle",
   "settings.desktop.idleHide.autoRestore.description": "Hareketsizlik nedeniyle gizlenen öğeleri yeniden göstermek için fareyi masaüstünde hareket ettirin.",
-  "settings.desktop.idleHide.autoRestore": "Otomatik geri yükle"
+  "settings.desktop.idleHide.autoRestore": "Otomatik geri yükle",
+  "app.settings.widgets_switch_to_development_ok": "Geliştirme sürümüne geçildi.",
+  "app.settings.widgets_switch_to_installed_ok": "Yüklü sürüme geçildi.",
+  "app.settings.widgets_switch_to_builtin_ok": "Yerleşik sürüme geçildi."
 }

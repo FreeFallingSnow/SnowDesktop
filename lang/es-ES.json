@@ -3187,5 +3187,8 @@
   "app.menu.workshop_view_official_widgets": "Ver componentes oficiales de la comunidad",
   "app.menu.workshop_view_recommended_widgets": "Ver componentes recomendados oficialmente",
   "settings.desktop.idleHide.autoRestore.description": "Mueve el ratón sobre el escritorio para volver a mostrar los elementos ocultos por inactividad.",
-  "settings.desktop.idleHide.autoRestore": "Restaurar automáticamente"
+  "settings.desktop.idleHide.autoRestore": "Restaurar automáticamente",
+  "app.settings.widgets_switch_to_development_ok": "Se ha cambiado a la versión de desarrollo.",
+  "app.settings.widgets_switch_to_installed_ok": "Se ha cambiado a la versión instalada.",
+  "app.settings.widgets_switch_to_builtin_ok": "Se ha cambiado a la versión incluida."
 }
