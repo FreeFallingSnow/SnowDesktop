@@ -1055,10 +1055,10 @@ void FeishuCalendar::RequestEvents(const std::string& from, const std::string& t
     const auto start = Day(from);
     const auto end = Day(to);
     if (!start || !end || *end < *start) return;
-    const year_month_day first{sys_days{start->time_since_epoch()}};
-    const year_month_day last{sys_days{end->time_since_epoch()}};
-    const auto lastMonth = last.year() / last.month();
-    auto month = first.year() / first.month();
+    const year_month_day firstDate{sys_days{start->time_since_epoch()}};
+    const year_month_day lastDate{sys_days{end->time_since_epoch()}};
+    const auto lastMonth = lastDate.year() / lastDate.month();
+    auto month = firstDate.year() / firstDate.month();
     // Keep bounded demand for the adjacent months in a normal month or agenda view.
     if (lastMonth - month >= months{static_cast<int>(CachedMonths)}) return;
     const auto now = steady_clock::now();
