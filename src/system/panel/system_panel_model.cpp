@@ -28,6 +28,9 @@ namespace ui = native_ui;
 namespace wr = widget_runtime;
 namespace
 {
+constexpr wchar_t CloudCalendarGlyph[] = L"\uF2E4"; // cloud_20_regular
+constexpr wchar_t LinkedCalendarGlyph[] = L"\uF4E4"; // link_20_regular
+
 std::wstring CloudCalendarLabel(calendar::FeishuRegion region, const std::wstring& name = {})
 {
     std::wstring label = region == calendar::FeishuRegion::Lark ? L"Lark" : _LW("settings.calendar.feishuBrand");
@@ -1739,26 +1742,24 @@ void SystemPanelModel::Calendar()
             {
                 const auto& binding = *e.feishuBinding;
                 label = CloudCalendarLabel(binding.region, Wide(binding.calendarName));
-                n.trailingGlyph = L"\uE71B";
+                n.trailingGlyph = LinkedCalendarGlyph;
             }
             else if (!e.remoteEventId.empty())
             {
                 label = CloudCalendarLabel(calendarFeishu_.region, e.subscriptionName);
-                n.trailingGlyph = L"\uE753";
+                n.trailingGlyph = CloudCalendarGlyph;
             }
             else if (!e.subscriptionId.empty() || subscribed)
             {
                 label = e.subscriptionName.empty() ? _LW("settings.calendar.subscriptions") : e.subscriptionName;
-                n.trailingGlyph = L"\uE774";
+                n.trailingGlyph = CloudCalendarGlyph;
             }
-            else
+            if (!label.empty())
             {
-                label = _LW("settings.calendar.events");
-                n.trailingGlyph = L"\uE7F4";
+                const auto source = _LFW("statusBar.calendarSubscriptionSource", label);
+                n.tooltip += L"\n" + source;
+                n.accessibilityLabel += L" · " + source;
             }
-            const auto source = _LFW("statusBar.calendarSubscriptionSource", label);
-            n.tooltip += L"\n" + source;
-            n.accessibilityLabel += L" · " + source;
             constexpr std::string_view whitespace=" \t\r\n\v\f";
             const std::string_view notes=e.notes;
             const auto firstNote=notes.find_first_not_of(whitespace);
@@ -2312,6 +2313,8 @@ float SystemPanelModel::CalendarEditor(float viewportWidth)
     const auto editor=calendarEditor_;if(!editor)return 0;
     if(calendarPicker_)return CalendarPicker(viewportWidth);
     scene_.width=viewportWidth;
+    auto deleteLabel = std::wstring(_LW("app.settings.delete"));
+    if (calendarRemotePending_) deleteLabel += L"…";
     if(calendarConfirmDelete_&&calendarDeleteOrigin_==CalendarDeleteOrigin::ContextMenu)
     {
         const float width=scene_.width-32;
@@ -2324,13 +2327,19 @@ float SystemPanelModel::CalendarEditor(float viewportWidth)
         float y=212;
         if(!editor->error.empty())
         {
-            const auto key=editor->error=="conflict"||editor->error=="not_found"?"settings.calendar.conflict":"settings.calendar.failed";
+            const auto& error=editor->error;
+            const auto key=error=="conflict"||error=="not_found"?"settings.calendar.conflict":
+                error=="feishu_partial"?"settings.calendar.feishuPartial":
+                error=="feishu_local_retained"?"settings.calendar.feishuLocalRetained":
+                error=="feishu_failed"?"settings.calendar.feishuPermissionError":"settings.calendar.failed";
             auto& message=Add("calendar.edit.error",ui::Role::Text,Rect(16,y,width,48),_LW(key));message.wrap=true;y+=56;
         }
         const float button=(width-12)/2;
-        Add("calendar.edit.cancelDelete",ui::Role::Button,Rect(16,y,button,36),_LW("settings.dialog.cancel")).centered=true;
+        auto& cancel=Add("calendar.edit.cancelDelete",ui::Role::Button,Rect(16,y,button,36),_LW("settings.dialog.cancel"));
+        cancel.centered=true;cancel.enabled=!calendarRemotePending_;
         Command("calendar.edit.cancelDelete",[this]{CalendarBack();});
-        auto& confirm=Add("calendar.edit.confirmDelete",ui::Role::Button,Rect(28+button,y,button,36),_LW("app.settings.delete"));confirm.centered=confirm.accent=true;
+        auto& confirm=Add("calendar.edit.confirmDelete",ui::Role::Button,Rect(28+button,y,button,36),deleteLabel);
+        confirm.centered=confirm.accent=true;confirm.enabled=!calendarRemotePending_;
         Command("calendar.edit.confirmDelete",[this]{RemoveCalendar();});return y+36;
     }
     Add("calendar.edit.back",ui::Role::Icon,Rect(16,10,36,36),L"",L"\uE76B").tooltip=_LW("settings.shell.back");
@@ -2489,9 +2498,11 @@ float SystemPanelModel::CalendarEditor(float viewportWidth)
         auto& question=Add("calendar.edit.confirmation",ui::Role::Text,Rect(16,footer,width,36),_LW(editor->original.feishuBinding?
             "settings.calendar.feishuDeleteBound":calendarScopeSeries_?"settings.calendar.deleteSeries":"settings.calendar.confirmDelete"));question.wrap=true;footer+=44;
         const float buttonWidth=(width-12)/2;
-        Add("calendar.edit.cancelDelete",ui::Role::Button,Rect(16,footer,buttonWidth,36),_LW("settings.dialog.cancel")).centered=true;
+        auto& cancel=Add("calendar.edit.cancelDelete",ui::Role::Button,Rect(16,footer,buttonWidth,36),_LW("settings.dialog.cancel"));
+        cancel.centered=true;cancel.enabled=!calendarRemotePending_;
         Command("calendar.edit.cancelDelete",[this]{CalendarBack();});
-        Add("calendar.edit.confirmDelete",ui::Role::Button,Rect(28+buttonWidth,footer,buttonWidth,36),_LW("app.settings.delete")).centered=true;
+        auto& confirm=Add("calendar.edit.confirmDelete",ui::Role::Button,Rect(28+buttonWidth,footer,buttonWidth,36),deleteLabel);
+        confirm.centered=confirm.accent=true;confirm.enabled=!calendarRemotePending_;
         Command("calendar.edit.confirmDelete",[this]{RemoveCalendar();});
     }
     else

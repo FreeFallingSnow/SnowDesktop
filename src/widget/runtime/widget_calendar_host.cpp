@@ -189,7 +189,8 @@ std::optional<snowdesktop::calendar::MutationResult> WidgetEngine::RuntimeStartF
     using namespace snowdesktop::calendar;
     const auto state = RuntimeFeishuCalendar();
     if (!state || !state->connected) return MutationResult{false, id, 0, "remoteUnavailable"};
-    if (state->busy || feishuCalendarTask_) return MutationResult{false, id, 0, "remoteBusy"};
+    if (feishuCalendarTask_ || (state->busy && action != FeishuAction::Remove))
+        return MutationResult{false, id, 0, "remoteBusy"};
     FeishuCommand command;
     command.action = action;
     command.bindLocal = bindLocal;

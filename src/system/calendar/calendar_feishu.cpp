@@ -61,6 +61,7 @@ struct Data
     };
     Account account;
     FeishuSnapshot view;
+    bool calendarsLoaded = false;
     std::vector<std::pair<std::string, std::shared_ptr<const std::vector<FeishuEvent>>>> monthEvents;
     std::optional<FeishuBinding> createdBinding;
     std::optional<PendingDates> pendingDates;
@@ -483,6 +484,7 @@ bool LoadCalendars(Client& client, Data& data)
             if (!data.account.selectionSet && !result.empty() &&
                 !client.SaveCalendarSelection({primary.empty() ? result.front().id : primary})) return false;
             data.view.calendars = std::move(result);
+            data.calendarsLoaded = true;
             return true;
         }
         auto token = Field(*payload, "page_token");
@@ -863,6 +865,7 @@ void UpdateConnectedView(Data& data)
     data.view.selected = data.account.selected;
     data.view.extra = {};
     data.view.extra.tasksEnabled = data.account.tasksAuthorized;
+    data.calendarsLoaded = false;
     data.pendingDates.reset();
 }
 
@@ -958,6 +961,7 @@ Data Run(Data data, FeishuCommand command,
         {
             data.account = {};
             data.view = {};
+            data.calendarsLoaded = false;
             data.pendingDates.reset();
         }
         return data;
@@ -1081,6 +1085,8 @@ struct FeishuCalendar::State
     std::jthread worker;
     std::string activeRequest;
     std::string activeMonth;
+    bool loadingEvents = false;
+    std::optional<FeishuCommand> deferredDelete;
     std::deque<std::string> requestedMonths;
     std::map<std::string, steady_clock::time_point> monthRetry;
     steady_clock::time_point nextRefresh{};
@@ -1090,6 +1096,7 @@ struct FeishuCalendar::State
     {
         activeRequest = command.requestId;
         const bool device = command.action == FeishuAction::BeginDevice;
+        const bool load = command.action == FeishuAction::Refresh || command.action == FeishuAction::LoadMonth;
         try
         {
             std::packaged_task<Data(std::stop_token)> task(
@@ -1114,11 +1121,13 @@ struct FeishuCalendar::State
         }
         catch (const std::system_error&)
         {
+            activeRequest.clear();
             return FeishuResult::Unavailable;
         }
         if (!activeRequest.empty() && data.view.completedRequest == activeRequest)
             data.view.completedRequest.clear();
         data.view.busy = true;
+        loadingEvents = load;
         if (device)
         {
             data.view.deviceStep = FeishuDeviceStep::Preparing;
@@ -1138,6 +1147,7 @@ void FeishuCalendar::Load()
     state_->data.account = ReadAccount(state_->path);
     auto& view = state_->data.view;
     view.connected = !state_->data.account.access.empty();
+    if (view.connected) view.result = FeishuResult::Busy;
     view.region = state_->data.account.region;
     view.extra.tasksEnabled = state_->data.account.tasksAuthorized;
     view.selected = state_->data.account.selected;
@@ -1156,7 +1166,18 @@ FeishuResult FeishuCalendar::Apply(FeishuCommand command)
         if (view.deviceStep != FeishuDeviceStep::None) state.worker.request_stop();
         return FeishuResult::Ready;
     }
-    if (view.busy) return FeishuResult::Busy;
+    if (view.busy)
+    {
+        if (command.action == FeishuAction::Remove && !command.requestId.empty() &&
+            state.loadingEvents && !state.deferredDelete)
+        {
+            if (view.completedRequest == command.requestId) view.completedRequest.clear();
+            state.deferredDelete = std::move(command);
+            ++view.revision;
+            return FeishuResult::Ready;
+        }
+        return FeishuResult::Busy;
+    }
     if (command.action == FeishuAction::BeginDevice)
     {
         if (command.region != FeishuRegion::Feishu && command.region != FeishuRegion::Lark)
@@ -1242,6 +1263,7 @@ bool FeishuCalendar::Tick()
             }
         }
         state.activeRequest.clear();
+        state.loadingEvents = false;
         if (!state.activeMonth.empty())
         {
             if (view.result != FeishuResult::Ready)
@@ -1252,9 +1274,25 @@ bool FeishuCalendar::Tick()
         view.deviceStep = FeishuDeviceStep::None;
         view.authorizationUrl.clear();
         view.revision = revision;
-        state.nextRefresh = steady_clock::now() + minutes{5};
+        state.nextRefresh = steady_clock::now() +
+            (state.data.calendarsLoaded ? seconds{300} : seconds{30});
     }
-    if (view.connected && !view.busy && !state.data.account.selected.empty())
+    if (!view.busy && state.deferredDelete)
+    {
+        auto command = std::exchange(state.deferredDelete, std::nullopt);
+        const auto request = command->requestId;
+        if (state.Start(std::move(*command)) != FeishuResult::Ready)
+        {
+            view.result = view.completedResult = FeishuResult::Unavailable;
+            view.errorCode = 0;
+            view.completedRequest = request;
+            view.completedEventId.clear();
+            view.completedEventRevision = 0;
+            ++view.revision;
+            changed = true;
+        }
+    }
+    if (view.connected && !view.busy && state.data.calendarsLoaded && !state.data.account.selected.empty())
     {
         while (!state.requestedMonths.empty())
         {

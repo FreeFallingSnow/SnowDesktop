@@ -344,6 +344,7 @@ struct FeishuCalendarPresenter::Impl
     void Localize()
     {
         mux::Automation::AutomationProperties::SetName(choices, L("settings.calendar.feishuCalendars"));
+        mux::Automation::AutomationProperties::SetHelpText(choices, L("settings.calendar.feishuCalendarPick"));
         calendarStatus.Text(L("settings.calendar.feishuCalendarEmpty"));
         connect.Content(winrt::box_value(L("controlCenter.connect")));
         deviceDescription.Text(L("settings.calendar.feishuDeviceSetup"));
@@ -355,11 +356,10 @@ struct FeishuCalendarPresenter::Impl
         reconnect.Text(L("settings.calendar.feishuSwitchAccount"));
         disconnect.Text(L("controlCenter.disconnect"));
         apply.Content(winrt::box_value(L("settings.calendar.feishuSaveCalendars")));
-        for (const auto& [button, key] : std::array{
-            std::pair{refresh, "settings.calendar.feishuRefreshCalendars"},
-            std::pair{accountMenu, "settings.contextMenu.more"}})
+        for (const auto& [button, label] : std::array{
+            std::pair{refresh, L("settings.calendar.feishuRefreshCalendars")},
+            std::pair{accountMenu, L("settings.contextMenu.more")}})
         {
-            const auto label = L(key);
             mux::Automation::AutomationProperties::SetName(button, label);
             muxc::ToolTipService::SetToolTip(button, winrt::box_value(label));
         }

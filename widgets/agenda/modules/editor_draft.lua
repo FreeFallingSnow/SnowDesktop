@@ -258,6 +258,7 @@ function draft.buildSaveRequest(editor)
         arguments.expectedRevision = nil
     elseif taskName == "calendar.update" and editor.occurrenceItem and editor.occurrenceItem.calendarId then
         arguments.setReminder = editor.reminderEdited == true
+        if not arguments.setReminder then arguments.reminderMinutes = -1 end
     end
     if rule then
         arguments.kind = rule.kind
