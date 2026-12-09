@@ -93,18 +93,18 @@ std::optional<Element> ReadMultistatus(const std::string& body)
     return std::move(document.children.front());
 }
 
-bool OkStatus(const Element* status)
+bool StatusIs(const Element* status, std::wstring_view code)
 {
     if (!status) return false;
     const auto split = status->text.find(L' ');
-    return split != std::wstring::npos && status->text.substr(split + 1, 3) == L"200";
+    return split != std::wstring::npos && status->text.compare(split + 1, 3, code) == 0;
 }
 
 const Element* Property(const Element& response, std::wstring_view ns, std::wstring_view local)
 {
     for (const auto& child : response.children)
     {
-        if (!child.Is(Dav, L"propstat") || !OkStatus(child.Find(Dav, L"status"))) continue;
+        if (!child.Is(Dav, L"propstat") || !StatusIs(child.Find(Dav, L"status"), L"200")) continue;
         const auto* props = child.Find(Dav, L"prop");
         if (const auto* value = props ? props->Find(ns, local) : nullptr) return value;
     }
@@ -136,6 +136,23 @@ std::wstring_view DirectChildName(std::wstring_view directory, std::wstring_view
     auto name = target.substr(directory.size());
     if (name.ends_with(L'/')) name.remove_suffix(1);
     return name.find_first_of(L"/?") == name.npos ? name : std::wstring_view{};
+}
+
+void AppendXmlHref(std::string& xml, const std::wstring& objectUrl)
+{
+    const auto path = objectUrl.substr(objectUrl.find(L'/', HttpsPrefix.size()));
+    xml += "<d:href>";
+    for (const char ch : WideToUtf8(path))
+    {
+        switch (ch)
+        {
+        case '&': xml += "&amp;"; break;
+        case '<': xml += "&lt;"; break;
+        case '>': xml += "&gt;"; break;
+        default: xml += ch; break;
+        }
+    }
+    xml += "</d:href>";
 }
 
 std::wstring Resolve(const std::wstring& origin, const std::wstring& base, std::wstring_view path)
@@ -248,14 +265,6 @@ public:
         return url;
     }
 
-    std::optional<std::string> GetFeishuEvent(const std::wstring& url) const
-    {
-        auto response = Send(url, L"GET", {}, {});
-        if (!response.error.empty() || response.status != 200 || response.body.empty())
-            return std::nullopt;
-        return std::move(response.body);
-    }
-
     std::nullopt_t Failed(const wchar_t* phase) const
     {
         if (!token_.stop_requested())
@@ -325,6 +334,48 @@ std::string DavDate(std::string date)
     std::erase(date, '-');
     return date + "T000000Z";
 }
+
+template <typename AppendObject>
+bool ReadFeishuEventBodies(const Client& client, const std::wstring& directory,
+    const std::set<std::wstring>& objects, AppendObject append)
+{
+    constexpr std::size_t BatchSize = 32;
+    auto object = objects.begin();
+    bool receivedData = false;
+    while (object != objects.end())
+    {
+        std::string body = "<c:calendar-multiget xmlns:d=\"DAV:\" xmlns:c=\"urn:ietf:params:xml:ns:caldav\">"
+            "<d:prop><c:calendar-data/></d:prop>";
+        std::set<std::wstring> expected;
+        for (; object != objects.end() && expected.size() < BatchSize; ++object)
+        {
+            AppendXmlHref(body, *object);
+            expected.insert(*object);
+        }
+        body += "</c:calendar-multiget>";
+        const auto reply = client.Request(directory, L"REPORT", L"1", body);
+        if (!reply) return false;
+        for (const auto& entry : reply->xml.children)
+        {
+            if (!entry.Is(Dav, L"response")) continue;
+            const auto returned = client.FeishuEventUrl(reply->base, entry);
+            if (expected.erase(returned) == 0) continue;
+            const auto* data = Property(entry, CalDav, L"calendar-data");
+            if (data && !data->text.empty())
+            {
+                if (!append(WideToUtf8(data->text))) return false;
+                receivedData = true;
+            }
+            else
+            {
+                const auto* status = entry.Find(Dav, L"status");
+                if (!StatusIs(status, L"404") && !StatusIs(status, L"410")) return false;
+            }
+        }
+        if (!expected.empty()) return false;
+    }
+    return receivedData;
+}
 }
 
 bool NormalizeCalDavUrl(std::wstring& url)
@@ -385,31 +436,33 @@ std::optional<std::string> DownloadCalDav(const std::wstring& url,
         if (directoryRead) reply = client.Request(calendar, L"PROPFIND", L"1", {});
         if (!reply) return client.Failed(L"querying calendar objects");
         const auto identity = WideToUtf8(calendar);
-        std::set<std::wstring> visited;
+        const auto append = [&](const std::string& text) {
+            cache << std::quoted(identity) << ' ' << std::quoted(text) << '\n';
+            return cache && cache.tellp() <= static_cast<std::streamoff>(limit);
+        };
+        std::set<std::wstring> objectsWithoutData;
         for (const auto& child : reply->xml.children)
         {
             if (!child.Is(Dav, L"response")) continue;
             const auto* data = Property(child, CalDav, L"calendar-data");
-            std::string text;
             if (data && !data->text.empty())
-                text = WideToUtf8(data->text);
+            {
+                if (!append(WideToUtf8(data->text)))
+                    return client.Failed(L"assembling the bounded calendar cache");
+            }
             else
             {
-                const auto url = feishu ? client.FeishuEventUrl(reply->base, child) : std::wstring{};
-                if (url.empty())
+                auto objectUrl = feishu ? client.FeishuEventUrl(reply->base, child) : std::wstring{};
+                if (objectUrl.empty())
                 {
                     if (directoryRead) continue;
                     return client.Failed(L"reading a calendar object in the response");
                 }
-                if (!visited.insert(url).second) continue;
-                auto object = client.GetFeishuEvent(url);
-                if (!object) return client.Failed(L"downloading a calendar object");
-                text = std::move(*object);
+                objectsWithoutData.insert(std::move(objectUrl));
             }
-            cache << std::quoted(identity) << ' ' << std::quoted(text) << '\n';
-            if (!cache || cache.tellp() > static_cast<std::streamoff>(limit))
-                return client.Failed(L"assembling the bounded calendar cache");
         }
+        if (!objectsWithoutData.empty() && !ReadFeishuEventBodies(client, reply->base, objectsWithoutData, append))
+            return client.Failed(L"reading Feishu calendar objects in batches");
     }
     return std::move(cache).str();
 }
