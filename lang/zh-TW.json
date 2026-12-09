@@ -3201,7 +3201,7 @@
   "settings.calendar.caldavUrlError": "請輸入 HTTPS CalDAV 伺服器網址。",
   "settings.calendar.caldavCredentialsError": "請輸入有效的 CalDAV 使用者名稱和裝置專用密碼。",
   "settings.calendar.feishu": "飛書行事曆",
-  "settings.calendar.feishuSetup": "請在飛書應用程式中啟用行事曆讀寫權限（calendar:calendar）和 offline_access，並登記 HTTPS 重新導向網址。開啟授權頁面並完成授權後，將完整的重新導向網址貼到這裡。",
+  "settings.calendar.feishuSetup": "建立或選擇企業自建應用程式，在「憑證與基本資訊」複製 App ID 和 App Secret 並填到下方。",
   "settings.calendar.feishuRedirect": "已登記的重新導向網址",
   "settings.calendar.feishuCallback": "重新導向後的完整網址",
   "settings.calendar.feishuAuthorize": "產生授權連結",
@@ -3231,5 +3231,11 @@
   "settings.calendar.feishuAccept": "接受",
   "settings.calendar.feishuTentative": "暫定",
   "settings.calendar.feishuDecline": "拒絕",
-  "settings.calendar.feishuMyTasks": "我負責的任務"
+  "settings.calendar.feishuMyTasks": "我負責的任務",
+  "settings.calendar.feishuConsoleLink": "開啟飛書開發者後台",
+  "settings.calendar.feishuPermissionsLink": "查看權限開通教學",
+  "settings.calendar.feishuSetupPermissions": "在「權限管理」開通行事曆讀寫權限（calendar:calendar）和 offline_access，並發佈應用程式以套用權限。",
+  "settings.calendar.feishuRedirectLink": "查看回呼網址設定教學",
+  "settings.calendar.feishuSetupRedirect": "在「安全性設定」登記 HTTPS 重新導向網址，並將相同網址填到下方。在瀏覽器完成授權後，貼上網址列中的完整網址。",
+  "settings.calendar.feishuSetupError": "請輸入以 cli_ 開頭的 App ID、App Secret，以及在飛書後台登記的 HTTPS 回呼網址。"
 }

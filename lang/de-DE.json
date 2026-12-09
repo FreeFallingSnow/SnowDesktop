@@ -3201,7 +3201,7 @@
   "settings.calendar.caldavUrlError": "Geben Sie eine HTTPS-URL für den CalDAV-Server ein.",
   "settings.calendar.caldavCredentialsError": "Geben Sie einen gültigen CalDAV-Benutzernamen und ein Gerätepasswort ein.",
   "settings.calendar.feishu": "Feishu-Kalender",
-  "settings.calendar.feishuSetup": "Aktivieren Sie in Ihrer Feishu-App den Lese- und Schreibzugriff auf den Kalender (calendar:calendar) sowie offline_access. Registrieren Sie eine HTTPS-Weiterleitungs-URL. Autorisieren Sie den Zugriff und fügen Sie anschließend die vollständige Ziel-URL ein.",
+  "settings.calendar.feishuSetup": "Erstellen oder wählen Sie eine unternehmenseigene App. Kopieren Sie die App-ID und das App-Geheimnis aus „Anmeldedaten und Basisinformationen“ in die folgenden Felder.",
   "settings.calendar.feishuRedirect": "Registrierte Weiterleitungs-URL",
   "settings.calendar.feishuCallback": "Vollständige Ziel-URL",
   "settings.calendar.feishuAuthorize": "Autorisierung vorbereiten",
@@ -3231,5 +3231,11 @@
   "settings.calendar.feishuAccept": "Zusagen",
   "settings.calendar.feishuTentative": "Vorläufig zusagen",
   "settings.calendar.feishuDecline": "Absagen",
-  "settings.calendar.feishuMyTasks": "Meine Aufgaben"
+  "settings.calendar.feishuMyTasks": "Meine Aufgaben",
+  "settings.calendar.feishuConsoleLink": "Feishu-Entwicklerkonsole öffnen",
+  "settings.calendar.feishuPermissionsLink": "Anleitung für Berechtigungen ansehen",
+  "settings.calendar.feishuSetupPermissions": "Aktivieren Sie in der Berechtigungsverwaltung den Lese- und Schreibzugriff auf den Kalender (calendar:calendar) und offline_access. Veröffentlichen Sie die App, um die Berechtigungen anzuwenden.",
+  "settings.calendar.feishuRedirectLink": "Anleitung für die Weiterleitungs-URL ansehen",
+  "settings.calendar.feishuSetupRedirect": "Registrieren Sie in den Sicherheitseinstellungen eine HTTPS-Weiterleitungs-URL und tragen Sie diese unten ein. Fügen Sie nach der Autorisierung die vollständige URL aus der Adressleiste Ihres Browsers ein.",
+  "settings.calendar.feishuSetupError": "Geben Sie die mit cli_ beginnende App-ID, das App-Geheimnis und die in Feishu registrierte HTTPS-Weiterleitungs-URL ein."
 }

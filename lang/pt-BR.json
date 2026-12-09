@@ -3201,7 +3201,7 @@
   "settings.calendar.caldavUrlError": "Digite uma URL HTTPS para o servidor CalDAV.",
   "settings.calendar.caldavCredentialsError": "Digite um nome de usuário e uma senha de dispositivo CalDAV válidos.",
   "settings.calendar.feishu": "Calendário do Feishu",
-  "settings.calendar.feishuSetup": "No aplicativo Feishu, ative a leitura e gravação do calendário (calendar:calendar) e offline_access. Cadastre uma URL de redirecionamento HTTPS, conclua a autorização e cole aqui a URL completa após o redirecionamento.",
+  "settings.calendar.feishuSetup": "Crie ou selecione um aplicativo interno. Copie o App ID e o App Secret de “Credenciais e informações básicas” para os campos abaixo.",
   "settings.calendar.feishuRedirect": "URL de redirecionamento cadastrada",
   "settings.calendar.feishuCallback": "URL completa após o redirecionamento",
   "settings.calendar.feishuAuthorize": "Preparar autorização",
@@ -3231,5 +3231,11 @@
   "settings.calendar.feishuAccept": "Aceitar",
   "settings.calendar.feishuTentative": "Provisório",
   "settings.calendar.feishuDecline": "Recusar",
-  "settings.calendar.feishuMyTasks": "Minhas tarefas"
+  "settings.calendar.feishuMyTasks": "Minhas tarefas",
+  "settings.calendar.feishuConsoleLink": "Abrir o console de desenvolvedores do Feishu",
+  "settings.calendar.feishuPermissionsLink": "Ver o guia de permissões",
+  "settings.calendar.feishuSetupPermissions": "No gerenciamento de permissões, ative a leitura e a gravação do calendário (calendar:calendar) e offline_access. Publique o aplicativo para aplicar as permissões.",
+  "settings.calendar.feishuRedirectLink": "Ver o guia de URL de redirecionamento",
+  "settings.calendar.feishuSetupRedirect": "Cadastre uma URL de redirecionamento HTTPS nas configurações de segurança e informe a mesma URL abaixo. Depois de autorizar no navegador, cole a URL completa da barra de endereços.",
+  "settings.calendar.feishuSetupError": "Informe o App ID que começa com cli_, o App Secret e a URL de redirecionamento HTTPS cadastrada no Feishu."
 }

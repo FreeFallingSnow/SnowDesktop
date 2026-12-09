@@ -3201,7 +3201,7 @@
   "settings.calendar.caldavUrlError": "Introduce una URL HTTPS para el servidor CalDAV.",
   "settings.calendar.caldavCredentialsError": "Introduce un nombre de usuario y una contraseña de dispositivo CalDAV válidos.",
   "settings.calendar.feishu": "Calendario de Feishu",
-  "settings.calendar.feishuSetup": "En tu aplicación de Feishu, habilita el acceso de lectura y escritura al calendario (calendar:calendar) y offline_access. Registra una URL de redirección HTTPS, completa la autorización y pega aquí la URL completa tras la redirección.",
+  "settings.calendar.feishuSetup": "Crea o selecciona una aplicación interna. Copia el App ID y el App Secret de «Credenciales e información básica» en los campos de abajo.",
   "settings.calendar.feishuRedirect": "URL de redirección registrada",
   "settings.calendar.feishuCallback": "URL completa tras la redirección",
   "settings.calendar.feishuAuthorize": "Preparar autorización",
@@ -3231,5 +3231,11 @@
   "settings.calendar.feishuAccept": "Aceptar",
   "settings.calendar.feishuTentative": "Provisional",
   "settings.calendar.feishuDecline": "Rechazar",
-  "settings.calendar.feishuMyTasks": "Mis tareas"
+  "settings.calendar.feishuMyTasks": "Mis tareas",
+  "settings.calendar.feishuConsoleLink": "Abrir la consola de desarrolladores de Feishu",
+  "settings.calendar.feishuPermissionsLink": "Ver la guía de permisos",
+  "settings.calendar.feishuSetupPermissions": "En «Gestión de permisos», habilita la lectura y escritura del calendario (calendar:calendar) y offline_access. Publica la aplicación para aplicar los permisos.",
+  "settings.calendar.feishuRedirectLink": "Ver la guía de URL de redirección",
+  "settings.calendar.feishuSetupRedirect": "Registra una URL de redirección HTTPS en «Configuración de seguridad» e introduce esa misma URL abajo. Tras autorizar en el navegador, pega la URL completa de la barra de direcciones.",
+  "settings.calendar.feishuSetupError": "Introduce el App ID que empieza por cli_, el App Secret y la URL de redirección HTTPS registrada en Feishu."
 }

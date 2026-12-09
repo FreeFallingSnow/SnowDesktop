@@ -3201,7 +3201,7 @@
   "settings.calendar.caldavUrlError": "Enter an HTTPS CalDAV server URL.",
   "settings.calendar.caldavCredentialsError": "Enter a valid CalDAV username and device password.",
   "settings.calendar.feishu": "Feishu Calendar",
-  "settings.calendar.feishuSetup": "In your Feishu app, enable calendar read and write access (calendar:calendar) and offline_access. Register an HTTPS redirect URL, open the authorization page, then paste the full redirected URL here.",
+  "settings.calendar.feishuSetup": "Create or select a custom app. Copy its App ID and App Secret from Credentials & Basic Info into the fields below.",
   "settings.calendar.feishuRedirect": "Registered redirect URL",
   "settings.calendar.feishuCallback": "Redirected URL",
   "settings.calendar.feishuAuthorize": "Prepare authorization",
@@ -3231,5 +3231,11 @@
   "settings.calendar.feishuAccept": "Accept",
   "settings.calendar.feishuTentative": "Tentative",
   "settings.calendar.feishuDecline": "Decline",
-  "settings.calendar.feishuMyTasks": "My tasks"
+  "settings.calendar.feishuMyTasks": "My tasks",
+  "settings.calendar.feishuConsoleLink": "Open Feishu Developer Console",
+  "settings.calendar.feishuPermissionsLink": "View the permission guide",
+  "settings.calendar.feishuSetupPermissions": "Under Permissions & Scopes, enable calendar read and write access (calendar:calendar) and offline_access. Publish the app to apply the permissions.",
+  "settings.calendar.feishuRedirectLink": "View the redirect URL guide",
+  "settings.calendar.feishuSetupRedirect": "Register an HTTPS redirect URL in Security Settings and enter that same URL below. After authorizing in your browser, paste the full URL from the address bar.",
+  "settings.calendar.feishuSetupError": "Enter the App ID starting with cli_, the App Secret, and the HTTPS redirect URL registered in Feishu."
 }

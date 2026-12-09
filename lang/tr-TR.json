@@ -3201,7 +3201,7 @@
   "settings.calendar.caldavUrlError": "Bir HTTPS CalDAV sunucu URL’si girin.",
   "settings.calendar.caldavCredentialsError": "Geçerli bir CalDAV kullanıcı adı ve cihaz parolası girin.",
   "settings.calendar.feishu": "Feishu Takvimi",
-  "settings.calendar.feishuSetup": "Feishu uygulamanızda takvimi okuma ve yazma iznini (calendar:calendar) ve offline_access iznini etkinleştirin. Bir HTTPS yönlendirme URL’si kaydedin, yetkilendirmeyi tamamlayın ve yönlendirilen tam URL’yi buraya yapıştırın.",
+  "settings.calendar.feishuSetup": "Kurum içi bir uygulama oluşturun veya seçin. Kimlik Bilgileri ve Temel Bilgiler bölümündeki App ID ve App Secret değerlerini aşağıdaki alanlara kopyalayın.",
   "settings.calendar.feishuRedirect": "Kayıtlı yönlendirme URL’si",
   "settings.calendar.feishuCallback": "Yönlendirilen tam URL",
   "settings.calendar.feishuAuthorize": "Yetkilendirmeyi hazırla",
@@ -3231,5 +3231,11 @@
   "settings.calendar.feishuAccept": "Kabul et",
   "settings.calendar.feishuTentative": "Kararsız",
   "settings.calendar.feishuDecline": "Reddet",
-  "settings.calendar.feishuMyTasks": "Görevlerim"
+  "settings.calendar.feishuMyTasks": "Görevlerim",
+  "settings.calendar.feishuConsoleLink": "Feishu Geliştirici Konsolunu aç",
+  "settings.calendar.feishuPermissionsLink": "İzin kılavuzunu aç",
+  "settings.calendar.feishuSetupPermissions": "İzin Yönetimi bölümünde takvim okuma ve yazma iznini (calendar:calendar) ve offline_access iznini etkinleştirin. İzinleri uygulamak için uygulamayı yayımlayın.",
+  "settings.calendar.feishuRedirectLink": "Yönlendirme URL’si kılavuzunu aç",
+  "settings.calendar.feishuSetupRedirect": "Güvenlik Ayarları bölümünde bir HTTPS yönlendirme URL’si kaydedin ve aynı URL’yi aşağıya girin. Tarayıcıda yetki verdikten sonra adres çubuğundaki tam URL’yi yapıştırın.",
+  "settings.calendar.feishuSetupError": "cli_ ile başlayan App ID’yi, App Secret’ı ve Feishu’da kayıtlı HTTPS yönlendirme URL’sini girin."
 }

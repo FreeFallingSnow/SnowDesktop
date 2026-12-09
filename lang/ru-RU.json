@@ -3201,7 +3201,7 @@
   "settings.calendar.caldavUrlError": "Введите HTTPS-адрес сервера CalDAV.",
   "settings.calendar.caldavCredentialsError": "Введите действительные имя пользователя и пароль устройства CalDAV.",
   "settings.calendar.feishu": "Календарь Feishu",
-  "settings.calendar.feishuSetup": "В приложении Feishu включите чтение и запись календаря (calendar:calendar) и offline_access. Зарегистрируйте HTTPS-адрес перенаправления, пройдите авторизацию и вставьте сюда полный адрес после перенаправления.",
+  "settings.calendar.feishuSetup": "Создайте или выберите внутреннее приложение. Скопируйте App ID и App Secret из раздела учётных данных и основной информации в поля ниже.",
   "settings.calendar.feishuRedirect": "Зарегистрированный адрес перенаправления",
   "settings.calendar.feishuCallback": "Полный адрес после перенаправления",
   "settings.calendar.feishuAuthorize": "Подготовить авторизацию",
@@ -3231,5 +3231,11 @@
   "settings.calendar.feishuAccept": "Принять",
   "settings.calendar.feishuTentative": "Предварительно принять",
   "settings.calendar.feishuDecline": "Отклонить",
-  "settings.calendar.feishuMyTasks": "Мои задачи"
+  "settings.calendar.feishuMyTasks": "Мои задачи",
+  "settings.calendar.feishuConsoleLink": "Открыть консоль разработчика Feishu",
+  "settings.calendar.feishuPermissionsLink": "Посмотреть руководство по настройке разрешений",
+  "settings.calendar.feishuSetupPermissions": "В разделе управления разрешениями включите чтение и запись календаря (calendar:calendar) и offline_access. Опубликуйте приложение, чтобы применить разрешения.",
+  "settings.calendar.feishuRedirectLink": "Посмотреть руководство по настройке URL перенаправления",
+  "settings.calendar.feishuSetupRedirect": "В настройках безопасности зарегистрируйте HTTPS-адрес перенаправления и укажите этот же адрес ниже. После авторизации в браузере вставьте полный URL из адресной строки.",
+  "settings.calendar.feishuSetupError": "Укажите App ID, начинающийся с cli_, App Secret и HTTPS-адрес перенаправления, зарегистрированный в Feishu."
 }

@@ -3201,7 +3201,7 @@
   "settings.calendar.caldavUrlError": "请输入 HTTPS CalDAV 服务器地址。",
   "settings.calendar.caldavCredentialsError": "请输入有效的 CalDAV 用户名和设备专用密码。",
   "settings.calendar.feishu": "飞书日历",
-  "settings.calendar.feishuSetup": "请在飞书应用中开通日历读写权限（calendar:calendar）和 offline_access，并登记 HTTPS 回调地址。打开授权页完成授权后，将浏览器跳转后的完整地址粘贴到这里。",
+  "settings.calendar.feishuSetup": "创建或选择一个企业自建应用，在「凭证与基础信息」复制 App ID 和 App Secret，填入下方。",
   "settings.calendar.feishuRedirect": "已登记的回调地址",
   "settings.calendar.feishuCallback": "跳转后的完整地址",
   "settings.calendar.feishuAuthorize": "生成授权链接",
@@ -3231,5 +3231,11 @@
   "settings.calendar.feishuAccept": "接受",
   "settings.calendar.feishuTentative": "待定",
   "settings.calendar.feishuDecline": "拒绝",
-  "settings.calendar.feishuMyTasks": "我负责的任务"
+  "settings.calendar.feishuMyTasks": "我负责的任务",
+  "settings.calendar.feishuConsoleLink": "打开飞书开发者后台",
+  "settings.calendar.feishuPermissionsLink": "查看权限开通教程",
+  "settings.calendar.feishuSetupPermissions": "在「权限管理」开通日历读写权限（calendar:calendar）和 offline_access，并发布应用使权限生效。",
+  "settings.calendar.feishuRedirectLink": "查看回调地址配置教程",
+  "settings.calendar.feishuSetupRedirect": "在「安全设置」登记 HTTPS 重定向 URL，并把同一个地址填到下方。完成浏览器授权后，粘贴地址栏里的完整地址。",
+  "settings.calendar.feishuSetupError": "请输入以 cli_ 开头的 App ID、App Secret，以及在飞书后台登记的 HTTPS 回调地址。"
 }

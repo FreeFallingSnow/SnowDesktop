@@ -3201,7 +3201,7 @@
   "settings.calendar.caldavUrlError": "Wpisz adres HTTPS serwera CalDAV.",
   "settings.calendar.caldavCredentialsError": "Wpisz prawidłową nazwę użytkownika i hasło urządzenia CalDAV.",
   "settings.calendar.feishu": "Kalendarz Feishu",
-  "settings.calendar.feishuSetup": "W aplikacji Feishu włącz uprawnienia do odczytu i zapisu kalendarza (calendar:calendar) oraz offline_access. Zarejestruj adres przekierowania HTTPS, udziel zgody, a następnie wklej tutaj pełny adres po przekierowaniu.",
+  "settings.calendar.feishuSetup": "Utwórz lub wybierz aplikację wewnętrzną. Skopiuj App ID i App Secret z sekcji danych uwierzytelniających i informacji podstawowych do poniższych pól.",
   "settings.calendar.feishuRedirect": "Zarejestrowany adres przekierowania",
   "settings.calendar.feishuCallback": "Pełny adres po przekierowaniu",
   "settings.calendar.feishuAuthorize": "Przygotuj autoryzację",
@@ -3231,5 +3231,11 @@
   "settings.calendar.feishuAccept": "Zaakceptuj",
   "settings.calendar.feishuTentative": "Wstępnie zaakceptuj",
   "settings.calendar.feishuDecline": "Odrzuć",
-  "settings.calendar.feishuMyTasks": "Moje zadania"
+  "settings.calendar.feishuMyTasks": "Moje zadania",
+  "settings.calendar.feishuConsoleLink": "Otwórz konsolę deweloperską Feishu",
+  "settings.calendar.feishuPermissionsLink": "Wyświetl instrukcję nadawania uprawnień",
+  "settings.calendar.feishuSetupPermissions": "W ustawieniach uprawnień włącz odczyt i zapis kalendarza (calendar:calendar) oraz offline_access. Opublikuj aplikację, aby zastosować uprawnienia.",
+  "settings.calendar.feishuRedirectLink": "Wyświetl instrukcję konfiguracji przekierowania",
+  "settings.calendar.feishuSetupRedirect": "Zarejestruj adres HTTPS przekierowania w ustawieniach zabezpieczeń i wpisz ten sam adres poniżej. Po autoryzacji w przeglądarce wklej pełny adres z paska adresu.",
+  "settings.calendar.feishuSetupError": "Wpisz App ID zaczynający się od cli_, App Secret i adres HTTPS przekierowania zarejestrowany w Feishu."
 }

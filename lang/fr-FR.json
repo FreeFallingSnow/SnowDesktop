@@ -3201,7 +3201,7 @@
   "settings.calendar.caldavUrlError": "Saisissez l’URL HTTPS du serveur CalDAV.",
   "settings.calendar.caldavCredentialsError": "Saisissez un nom d’utilisateur et un mot de passe d’appareil CalDAV valides.",
   "settings.calendar.feishu": "Calendrier Feishu",
-  "settings.calendar.feishuSetup": "Dans l’application Feishu, activez l’accès en lecture et écriture au calendrier (calendar:calendar) ainsi que offline_access. Enregistrez une URL de redirection HTTPS, autorisez l’accès, puis collez ici l’URL complète obtenue après la redirection.",
+  "settings.calendar.feishuSetup": "Créez ou sélectionnez une application interne. Copiez l’App ID et l’App Secret depuis « Identifiants et informations de base » dans les champs ci-dessous.",
   "settings.calendar.feishuRedirect": "URL de redirection enregistrée",
   "settings.calendar.feishuCallback": "URL complète après redirection",
   "settings.calendar.feishuAuthorize": "Préparer l’autorisation",
@@ -3231,5 +3231,11 @@
   "settings.calendar.feishuAccept": "Accepter",
   "settings.calendar.feishuTentative": "Provisoire",
   "settings.calendar.feishuDecline": "Refuser",
-  "settings.calendar.feishuMyTasks": "Mes tâches"
+  "settings.calendar.feishuMyTasks": "Mes tâches",
+  "settings.calendar.feishuConsoleLink": "Ouvrir la console développeur Feishu",
+  "settings.calendar.feishuPermissionsLink": "Consulter le guide des autorisations",
+  "settings.calendar.feishuSetupPermissions": "Dans la gestion des autorisations, activez la lecture et l’écriture du calendrier (calendar:calendar) ainsi que offline_access. Publiez l’application pour appliquer ces autorisations.",
+  "settings.calendar.feishuRedirectLink": "Consulter le guide de l’URL de redirection",
+  "settings.calendar.feishuSetupRedirect": "Enregistrez une URL de redirection HTTPS dans les paramètres de sécurité et saisissez cette même URL ci-dessous. Après avoir donné votre accord dans le navigateur, collez l’URL complète affichée dans la barre d’adresse.",
+  "settings.calendar.feishuSetupError": "Saisissez l’App ID commençant par cli_, l’App Secret et l’URL de redirection HTTPS enregistrée dans Feishu."
 }

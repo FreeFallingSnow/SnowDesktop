@@ -3201,7 +3201,7 @@
   "settings.calendar.caldavUrlError": "HTTPS の CalDAV サーバー URL を入力してください。",
   "settings.calendar.caldavCredentialsError": "有効な CalDAV ユーザー名とデバイス専用パスワードを入力してください。",
   "settings.calendar.feishu": "Feishu カレンダー",
-  "settings.calendar.feishuSetup": "Feishu アプリでカレンダーの読み書き権限（calendar:calendar）と offline_access を有効にし、HTTPS リダイレクト URL を登録します。認可ページで許可した後、遷移先の完全な URL を貼り付けてください。",
+  "settings.calendar.feishuSetup": "社内アプリを作成または選択します。「認証情報と基本情報」にある App ID と App Secret をコピーし、下の欄に入力します。",
   "settings.calendar.feishuRedirect": "登録済みリダイレクト URL",
   "settings.calendar.feishuCallback": "遷移先の完全な URL",
   "settings.calendar.feishuAuthorize": "認可リンクを作成",
@@ -3231,5 +3231,11 @@
   "settings.calendar.feishuAccept": "参加する",
   "settings.calendar.feishuTentative": "未定",
   "settings.calendar.feishuDecline": "辞退する",
-  "settings.calendar.feishuMyTasks": "担当タスク"
+  "settings.calendar.feishuMyTasks": "担当タスク",
+  "settings.calendar.feishuConsoleLink": "Feishu 開発者コンソールを開く",
+  "settings.calendar.feishuPermissionsLink": "権限設定のガイドを見る",
+  "settings.calendar.feishuSetupPermissions": "「権限管理」でカレンダーの読み書き権限（calendar:calendar）と offline_access を有効にします。アプリを公開して権限を反映します。",
+  "settings.calendar.feishuRedirectLink": "リダイレクト URL の設定ガイドを見る",
+  "settings.calendar.feishuSetupRedirect": "「セキュリティ設定」で HTTPS リダイレクト URL を登録し、下の欄に同じ URL を入力します。ブラウザーで認可した後、アドレスバーに表示された URL 全体を貼り付けます。",
+  "settings.calendar.feishuSetupError": "cli_ で始まる App ID、App Secret、Feishu に登録した HTTPS リダイレクト URL を入力してください。"
 }
