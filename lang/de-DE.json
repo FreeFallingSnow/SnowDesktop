@@ -3250,5 +3250,7 @@
   "settings.calendar.feishuPartial": "Einige Cloud-Termine wurden verarbeitet. Mit denselben Einstellungen erneut versuchen.",
   "settings.calendar.feishuDeleteBound": "Lokalen Termin und Cloud-Termin löschen?",
   "settings.calendar.feishuBrand": "Feishu",
-  "settings.calendar.feishuLinkLocal": "Mit lokalem Kalender verknüpfen"
+  "settings.calendar.feishuLinkLocal": "Mit lokalem Kalender verknüpfen",
+  "settings.calendar.feishuBusy": "Cloud-Termin wird verarbeitet…",
+  "settings.calendar.feishuRefreshFailedCalendars": "Diese Kalender konnten nicht aktualisiert werden"
 }

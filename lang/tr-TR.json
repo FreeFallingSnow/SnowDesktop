@@ -3250,5 +3250,7 @@
   "settings.calendar.feishuPartial": "Bazı bulut etkinlikleri işlendi. Devam etmek için aynı ayarlarla yeniden deneyin.",
   "settings.calendar.feishuDeleteBound": "Yerel ve bulut etkinlikleri birlikte silinsin mi?",
   "settings.calendar.feishuBrand": "Feishu",
-  "settings.calendar.feishuLinkLocal": "Yerel takvime bağla"
+  "settings.calendar.feishuLinkLocal": "Yerel takvime bağla",
+  "settings.calendar.feishuBusy": "Bulut etkinliği işleniyor…",
+  "settings.calendar.feishuRefreshFailedCalendars": "Şu takvimler yenilenemedi"
 }

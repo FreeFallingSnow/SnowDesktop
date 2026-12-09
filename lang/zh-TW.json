@@ -3250,5 +3250,7 @@
   "settings.calendar.feishuPartial": "部分雲端行程已處理。使用相同設定重試即可繼續。",
   "settings.calendar.feishuDeleteBound": "同時刪除本機與雲端行程？",
   "settings.calendar.feishuBrand": "飛書",
-  "settings.calendar.feishuLinkLocal": "綁定至本機"
+  "settings.calendar.feishuLinkLocal": "綁定至本機",
+  "settings.calendar.feishuBusy": "正在處理雲端行程…",
+  "settings.calendar.feishuRefreshFailedCalendars": "以下行事曆重新整理失敗"
 }

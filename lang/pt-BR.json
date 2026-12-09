@@ -3250,5 +3250,7 @@
   "settings.calendar.feishuPartial": "Alguns eventos na nuvem foram processados. Tente novamente com as mesmas configurações.",
   "settings.calendar.feishuDeleteBound": "Excluir o evento local e o evento na nuvem?",
   "settings.calendar.feishuBrand": "Feishu",
-  "settings.calendar.feishuLinkLocal": "Vincular à agenda local"
+  "settings.calendar.feishuLinkLocal": "Vincular à agenda local",
+  "settings.calendar.feishuBusy": "Processando o evento na nuvem…",
+  "settings.calendar.feishuRefreshFailedCalendars": "Não foi possível atualizar estes calendários"
 }

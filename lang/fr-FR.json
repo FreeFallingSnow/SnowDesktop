@@ -3250,5 +3250,7 @@
   "settings.calendar.feishuPartial": "Certains événements en ligne ont été traités. Réessayez avec les mêmes paramètres pour continuer.",
   "settings.calendar.feishuDeleteBound": "Supprimer les événements local et en ligne ?",
   "settings.calendar.feishuBrand": "Feishu",
-  "settings.calendar.feishuLinkLocal": "Lier à l’agenda local"
+  "settings.calendar.feishuLinkLocal": "Lier à l’agenda local",
+  "settings.calendar.feishuBusy": "Traitement de l’événement dans le cloud…",
+  "settings.calendar.feishuRefreshFailedCalendars": "Impossible d’actualiser ces calendriers"
 }

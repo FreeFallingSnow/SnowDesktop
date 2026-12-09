@@ -3250,5 +3250,7 @@
   "settings.calendar.feishuPartial": "一部のクラウドの予定を処理しました。同じ設定で再試行すると続行できます。",
   "settings.calendar.feishuDeleteBound": "ローカルとクラウドの両方の予定を削除しますか？",
   "settings.calendar.feishuBrand": "Feishu",
-  "settings.calendar.feishuLinkLocal": "ローカルカレンダーにリンク"
+  "settings.calendar.feishuLinkLocal": "ローカルカレンダーにリンク",
+  "settings.calendar.feishuBusy": "クラウドの予定を処理中…",
+  "settings.calendar.feishuRefreshFailedCalendars": "次のカレンダーを更新できませんでした"
 }

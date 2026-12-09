@@ -3250,5 +3250,7 @@
   "settings.calendar.feishuPartial": "Часть облачных событий обработана. Повторите попытку с теми же настройками.",
   "settings.calendar.feishuDeleteBound": "Удалить и локальное, и облачное событие?",
   "settings.calendar.feishuBrand": "Feishu",
-  "settings.calendar.feishuLinkLocal": "Связать с локальным календарём"
+  "settings.calendar.feishuLinkLocal": "Связать с локальным календарём",
+  "settings.calendar.feishuBusy": "Обработка события в облаке…",
+  "settings.calendar.feishuRefreshFailedCalendars": "Не удалось обновить следующие календари"
 }

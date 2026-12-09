@@ -3250,5 +3250,7 @@
   "settings.calendar.feishuPartial": "Przetworzono część wydarzeń w chmurze. Ponów próbę z tymi samymi ustawieniami.",
   "settings.calendar.feishuDeleteBound": "Usunąć wydarzenie lokalne i wydarzenie w chmurze?",
   "settings.calendar.feishuBrand": "Feishu",
-  "settings.calendar.feishuLinkLocal": "Połącz z lokalnym kalendarzem"
+  "settings.calendar.feishuLinkLocal": "Połącz z lokalnym kalendarzem",
+  "settings.calendar.feishuBusy": "Przetwarzanie wydarzenia w chmurze…",
+  "settings.calendar.feishuRefreshFailedCalendars": "Nie udało się odświeżyć tych kalendarzy"
 }
