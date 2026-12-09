@@ -2634,7 +2634,6 @@
   "settings.general.windowSupport.update": "Mettre à jour",
   "settings.general.windowSupport.updateAvailable": "Une mise à jour des composants auxiliaires est disponible.",
   "settings.desktop.idleHide": "Masquer automatiquement le bureau en cas d’inactivité",
-  "settings.desktop.idleHide.description": "Déplacez la souris sur le bureau pour l’afficher à nouveau.",
   "settings.desktop.idleHide.delay": "Durée d’inactivité (secondes)",
   "settings.desktop.idleHide.pauseWithWindows": "Désactiver lorsque des fenêtres d’application sont visibles",
   "widget.search.everything_results": "Résultats Everything",
@@ -3186,5 +3185,7 @@
   "app.nav.drag_out_hint": "Glissez hors du panneau pour déposer dans une autre application",
   "app.menu.workshop_official_filters": "Officiel",
   "app.menu.workshop_view_official_widgets": "Voir les widgets communautaires officiels",
-  "app.menu.workshop_view_recommended_widgets": "Voir les widgets recommandés officiellement"
+  "app.menu.workshop_view_recommended_widgets": "Voir les widgets recommandés officiellement",
+  "settings.desktop.idleHide.autoRestore.description": "Déplacez la souris sur le bureau pour réafficher les éléments masqués pour cause d’inactivité.",
+  "settings.desktop.idleHide.autoRestore": "Réafficher automatiquement"
 }

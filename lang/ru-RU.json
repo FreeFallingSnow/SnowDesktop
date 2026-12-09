@@ -2634,7 +2634,6 @@
   "settings.general.windowSupport.update": "Актуализация",
   "settings.general.windowSupport.updateAvailable": "Обновление доступно для вспомогательных компонентов.",
   "settings.desktop.idleHide": "Автоматически скрывать рабочий стол, когда он простаивает",
-  "settings.desktop.idleHide.description": "Переместите мышь на рабочий стол, чтобы снова показать ее.",
   "settings.desktop.idleHide.delay": "Время простоя (секунды)",
   "settings.desktop.idleHide.pauseWithWindows": "Исключить, пока окна приложений видны",
   "widget.search.everything_results": "Everything результатов",
@@ -3186,5 +3185,7 @@
   "app.nav.drag_out_hint": "Вытягивать за пределы панели, чтобы выйти в другую приложение",
   "app.menu.workshop_official_filters": "Официальные",
   "app.menu.workshop_view_official_widgets": "Посмотреть официальные виджеты сообщества",
-  "app.menu.workshop_view_recommended_widgets": "Посмотреть официально рекомендованные виджеты"
+  "app.menu.workshop_view_recommended_widgets": "Посмотреть официально рекомендованные виджеты",
+  "settings.desktop.idleHide.autoRestore.description": "Подвигайте мышью на рабочем столе, чтобы снова показать элементы, скрытые из-за бездействия.",
+  "settings.desktop.idleHide.autoRestore": "Восстанавливать автоматически"
 }

@@ -2634,7 +2634,6 @@
   "settings.general.windowSupport.update": "Güncelle",
   "settings.general.windowSupport.updateAvailable": "Yardımcı bileşenler için bir güncelleme mevcuttur.",
   "settings.desktop.idleHide": "Boştayken masaüstünü otomatik olarak gizle",
-  "settings.desktop.idleHide.description": "Tekrar göstermek için fareyi masaüstüne taşıyın.",
   "settings.desktop.idleHide.delay": "Boş zaman (saniye)",
   "settings.desktop.idleHide.pauseWithWindows": "Uygulama pencereleri görünürken devre dışı bırak",
   "widget.search.everything_results": "Everything sonuç",
@@ -3186,5 +3185,7 @@
   "app.nav.drag_out_hint": "Başka bir uygulamada düşmek için panelin dışına sürükleyin",
   "app.menu.workshop_official_filters": "Resmî",
   "app.menu.workshop_view_official_widgets": "Resmî topluluk bileşenlerini görüntüle",
-  "app.menu.workshop_view_recommended_widgets": "Resmî olarak önerilen bileşenleri görüntüle"
+  "app.menu.workshop_view_recommended_widgets": "Resmî olarak önerilen bileşenleri görüntüle",
+  "settings.desktop.idleHide.autoRestore.description": "Hareketsizlik nedeniyle gizlenen öğeleri yeniden göstermek için fareyi masaüstünde hareket ettirin.",
+  "settings.desktop.idleHide.autoRestore": "Otomatik geri yükle"
 }

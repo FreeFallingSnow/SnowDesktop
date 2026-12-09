@@ -2634,7 +2634,6 @@
   "settings.general.windowSupport.update": "更新",
   "settings.general.windowSupport.updateAvailable": "辅助组件有可用更新。",
   "settings.desktop.idleHide": "无操作时自动隐藏桌面",
-  "settings.desktop.idleHide.description": "在桌面移动鼠标即可重新显示。",
   "settings.desktop.idleHide.delay": "无操作时长（秒）",
   "settings.desktop.idleHide.pauseWithWindows": "有可见应用窗口时停用",
   "widget.search.everything_results": "Everything 结果",
@@ -3186,5 +3185,7 @@
   "app.nav.drag_out_hint": "拖出面板可拖到其他应用",
   "app.menu.workshop_official_filters": "官方",
   "app.menu.workshop_view_official_widgets": "查看官方社区组件",
-  "app.menu.workshop_view_recommended_widgets": "查看官方推荐组件"
+  "app.menu.workshop_view_recommended_widgets": "查看官方推荐组件",
+  "settings.desktop.idleHide.autoRestore.description": "在桌面移动鼠标，重新显示因无操作而隐藏的项目。",
+  "settings.desktop.idleHide.autoRestore": "自动恢复"
 }

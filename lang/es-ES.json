@@ -2634,7 +2634,6 @@
   "settings.general.windowSupport.update": "Actualizar",
   "settings.general.windowSupport.updateAvailable": "Hay una actualización disponible para los componentes auxiliares.",
   "settings.desktop.idleHide": "Ocultar automáticamente el escritorio al estar inactivo",
-  "settings.desktop.idleHide.description": "Mueve el ratón sobre el escritorio para volver a mostrarlo.",
   "settings.desktop.idleHide.delay": "Tiempo de inactividad (segundos)",
   "settings.desktop.idleHide.pauseWithWindows": "Desactivar mientras haya ventanas de aplicaciones visibles",
   "widget.search.everything_results": "Resultados de Everything",
@@ -3186,5 +3185,7 @@
   "app.nav.drag_out_hint": "Arrastra fuera del panel para soltar en otra aplicación",
   "app.menu.workshop_official_filters": "Oficial",
   "app.menu.workshop_view_official_widgets": "Ver componentes oficiales de la comunidad",
-  "app.menu.workshop_view_recommended_widgets": "Ver componentes recomendados oficialmente"
+  "app.menu.workshop_view_recommended_widgets": "Ver componentes recomendados oficialmente",
+  "settings.desktop.idleHide.autoRestore.description": "Mueve el ratón sobre el escritorio para volver a mostrar los elementos ocultos por inactividad.",
+  "settings.desktop.idleHide.autoRestore": "Restaurar automáticamente"
 }

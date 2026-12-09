@@ -2634,7 +2634,6 @@
   "settings.general.windowSupport.update": "更新",
   "settings.general.windowSupport.updateAvailable": "補助コンポーネントの更新があります。",
   "settings.desktop.idleHide": "操作していないときにデスクトップを自動的に隠す",
-  "settings.desktop.idleHide.description": "デスクトップ上でマウスを動かすと再表示します。",
   "settings.desktop.idleHide.delay": "操作なしの時間（秒）",
   "settings.desktop.idleHide.pauseWithWindows": "アプリのウィンドウが表示されている間は無効にする",
   "widget.search.everything_results": "Everything の結果",
@@ -3186,5 +3185,7 @@
   "app.nav.drag_out_hint": "パネルの外へドラッグすると別のアプリにドロップできます",
   "app.menu.workshop_official_filters": "公式",
   "app.menu.workshop_view_official_widgets": "公式コミュニティウィジェットを見る",
-  "app.menu.workshop_view_recommended_widgets": "公式おすすめウィジェットを見る"
+  "app.menu.workshop_view_recommended_widgets": "公式おすすめウィジェットを見る",
+  "settings.desktop.idleHide.autoRestore.description": "デスクトップ上でマウスを動かすと、無操作で非表示になった項目が再表示されます。",
+  "settings.desktop.idleHide.autoRestore": "自動で再表示"
 }

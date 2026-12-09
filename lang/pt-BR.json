@@ -2634,7 +2634,6 @@
   "settings.general.windowSupport.update": "Atualizar",
   "settings.general.windowSupport.updateAvailable": "Há uma atualização disponível para os componentes auxiliares.",
   "settings.desktop.idleHide": "Ocultar a área de trabalho automaticamente quando inativa",
-  "settings.desktop.idleHide.description": "Mova o mouse sobre a área de trabalho para exibi-la novamente.",
   "settings.desktop.idleHide.delay": "Tempo de inatividade (segundos)",
   "settings.desktop.idleHide.pauseWithWindows": "Desativar enquanto houver janelas de aplicativos visíveis",
   "widget.search.everything_results": "Resultados do Everything",
@@ -3186,5 +3185,7 @@
   "app.nav.drag_out_hint": "Arraste para fora do painel para soltar em outro aplicativo",
   "app.menu.workshop_official_filters": "Oficial",
   "app.menu.workshop_view_official_widgets": "Ver widgets oficiais da comunidade",
-  "app.menu.workshop_view_recommended_widgets": "Ver widgets recomendados oficialmente"
+  "app.menu.workshop_view_recommended_widgets": "Ver widgets recomendados oficialmente",
+  "settings.desktop.idleHide.autoRestore.description": "Mova o mouse sobre a área de trabalho para voltar a mostrar os itens ocultados por inatividade.",
+  "settings.desktop.idleHide.autoRestore": "Restaurar automaticamente"
 }

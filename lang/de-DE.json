@@ -2634,7 +2634,6 @@
   "settings.general.windowSupport.update": "Aktualisieren",
   "settings.general.windowSupport.updateAvailable": "Für die Hilfskomponenten ist ein Update verfügbar.",
   "settings.desktop.idleHide": "Desktop bei Inaktivität automatisch ausblenden",
-  "settings.desktop.idleHide.description": "Bewegen Sie die Maus auf dem Desktop, um ihn wieder anzuzeigen.",
   "settings.desktop.idleHide.delay": "Inaktivitätsdauer (Sekunden)",
   "settings.desktop.idleHide.pauseWithWindows": "Bei sichtbaren Anwendungsfenstern deaktivieren",
   "widget.search.everything_results": "Everything-Ergebnisse",
@@ -3186,5 +3185,7 @@
   "app.nav.drag_out_hint": "Zum Ablegen in einer anderen App aus dem Bereich ziehen",
   "app.menu.workshop_official_filters": "Offiziell",
   "app.menu.workshop_view_official_widgets": "Offizielle Community-Widgets ansehen",
-  "app.menu.workshop_view_recommended_widgets": "Offiziell empfohlene Widgets ansehen"
+  "app.menu.workshop_view_recommended_widgets": "Offiziell empfohlene Widgets ansehen",
+  "settings.desktop.idleHide.autoRestore.description": "Nach dem Ausblenden wegen Inaktivität werden die Elemente bei einer Mausbewegung auf dem Desktop wieder angezeigt.",
+  "settings.desktop.idleHide.autoRestore": "Automatisch wieder anzeigen"
 }

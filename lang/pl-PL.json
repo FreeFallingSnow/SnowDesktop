@@ -2634,7 +2634,6 @@
   "settings.general.windowSupport.update": "Aktualizacja",
   "settings.general.windowSupport.updateAvailable": "Dostępna jest aktualizacja dla komponentów pomocniczych.",
   "settings.desktop.idleHide": "Automatycznie ukryj pulpit na biegu jałowym",
-  "settings.desktop.idleHide.description": "Przenieś myszkę na pulpicie, aby ją znowu pokazać.",
   "settings.desktop.idleHide.delay": "Czas bezczynności (sekundy)",
   "settings.desktop.idleHide.pauseWithWindows": "Wyłącz, gdy okna aplikacji są widoczne",
   "widget.search.everything_results": "Everything wyniki",
@@ -3186,5 +3185,7 @@
   "app.nav.drag_out_hint": "Wyciągnij z panelu, aby spadnąć w innej aplikacji",
   "app.menu.workshop_official_filters": "Oficjalne",
   "app.menu.workshop_view_official_widgets": "Zobacz oficjalne widżety społeczności",
-  "app.menu.workshop_view_recommended_widgets": "Zobacz oficjalnie polecane widżety"
+  "app.menu.workshop_view_recommended_widgets": "Zobacz oficjalnie polecane widżety",
+  "settings.desktop.idleHide.autoRestore.description": "Porusz myszą na pulpicie, aby ponownie pokazać elementy ukryte z powodu bezczynności.",
+  "settings.desktop.idleHide.autoRestore": "Przywracaj automatycznie"
 }
