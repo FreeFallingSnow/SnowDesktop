@@ -17,6 +17,13 @@
 
 namespace snowdesktop::widget
 {
+enum class ArchiveInstallRetry
+{
+    Delayed,
+    PackageChanged,
+    InstalledStateChanged,
+};
+
 namespace detail { class CatalogRefresh; }
 class IWidgetPackageSource;
 
@@ -80,7 +87,8 @@ public:
         const PackageSourceRef& sourceRef, bool allowSourceChange,
         InstalledPackage& installed, ValidationReport& report,
         std::string& error, bool allowPermissionExpansion = false,
-        const PackageManifest* expectedManifest = nullptr);
+        const PackageManifest* expectedManifest = nullptr,
+        ArchiveInstallRetry* retry = nullptr);
     bool InstallFromSource(IWidgetPackageSource& source,
         const std::string& externalItemId, const std::string& version,
         bool allowSourceChange, InstalledPackage& installed,
@@ -174,7 +182,7 @@ private:
         const PackageManifest& manifest, const PackageSourceRef& sourceRef,
         bool allowSourceChange, bool allowPermissionExpansion,
         InstalledPackage& installed,
-        std::string& error);
+        std::string& error, ArchiveInstallRetry* retry = nullptr);
     std::filesystem::path CreateStagingPath(const char* purpose) const;
 
     PackagePaths paths_;

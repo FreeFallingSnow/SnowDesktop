@@ -19,6 +19,7 @@
 #include "widget/storage/widget_storage_runtime.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <memory>
@@ -140,6 +141,10 @@ struct SteamWorkshopPackageAssociationCache
     {
         std::string digest;
         std::string error;
+        widget::ArchiveInstallRetry retry = widget::ArchiveInstallRetry::Delayed;
+        std::weak_ptr<const std::vector<widget::InstalledPackage>> installed;
+        std::size_t delayStep = 0;
+        ULONGLONG retryAt = 0;
     };
     std::mutex mutex;
     snowdesktop::widget::SteamWorkshopPackageMetadata metadata;
@@ -157,7 +162,7 @@ GetSteamWorkshopPackageAssociationCache()
 
 static std::optional<std::string> RejectedSteamWorkshopArchive(
     const snowdesktop::widget::SteamWorkshopSubscriptionSnapshot& snapshot,
-    const std::string& item)
+    const std::string& item, const std::vector<widget::InstalledPackage>& installed)
 {
     const auto digest = snapshot.archiveDigests.find(item);
     if (digest == snapshot.archiveDigests.end() || digest->second.empty())
@@ -167,18 +172,37 @@ static std::optional<std::string> RejectedSteamWorkshopArchive(
     const auto rejected = cache.rejectedArchives.find(item);
     if (rejected == cache.rejectedArchives.end() || rejected->second.digest != digest->second)
         return std::nullopt;
-    return rejected->second.error;
+    const auto& failure = rejected->second;
+    if (failure.retry == widget::ArchiveInstallRetry::Delayed && GetTickCount64() >= failure.retryAt)
+        return std::nullopt;
+    if (failure.retry == widget::ArchiveInstallRetry::InstalledStateChanged &&
+        failure.installed.lock().get() != &installed)
+        return std::nullopt;
+    return failure.error;
 }
 
 static void RememberRejectedSteamWorkshopArchive(const std::string& item,
-    std::string digest, std::string error)
+    std::string digest, std::string error, widget::ArchiveInstallRetry retry,
+    const widget::InstalledPackageCatalog& installed)
 {
     if (digest.empty()) return;
     auto& cache = GetSteamWorkshopPackageAssociationCache();
     std::lock_guard lock(cache.mutex);
     if (cache.rejectedArchives.size() >= 256 && !cache.rejectedArchives.contains(item))
         cache.rejectedArchives.erase(cache.rejectedArchives.begin());
-    cache.rejectedArchives[item] = {std::move(digest), std::move(error)};
+    auto& failure = cache.rejectedArchives[item];
+    constexpr std::array<ULONGLONG, 3> delayMinutes{5, 30, 120};
+    std::size_t delayStep = 0;
+    ULONGLONG retryAt = 0;
+    if (retry == widget::ArchiveInstallRetry::Delayed)
+    {
+        if (failure.digest == digest && failure.retry == retry)
+            delayStep = std::min(failure.delayStep + 1, delayMinutes.size() - 1);
+        retryAt = GetTickCount64() + delayMinutes[delayStep] * 60 * 1000;
+    }
+    failure = {std::move(digest), std::move(error), retry, {}, delayStep, retryAt};
+    if (retry == widget::ArchiveInstallRetry::InstalledStateChanged)
+        failure.installed = installed;
 }
 
 static void ForgetRejectedSteamWorkshopArchive(const std::string& item)
@@ -771,8 +795,6 @@ snowdesktop::widget::SteamWorkshopSyncPlan WidgetEngine::PrepareSteamWorkshopSub
             continue;
         const std::string publishedFileId = snowdesktop::widget::
             SteamPublishedFileId(action.externalItemId);
-        if (RejectedSteamWorkshopArchive(snapshot, publishedFileId))
-            continue;
         const auto artifact =
             snapshot.localArtifacts.find(publishedFileId);
         if (artifact == snapshot.localArtifacts.end())
@@ -781,6 +803,17 @@ snowdesktop::widget::SteamWorkshopSyncPlan WidgetEngine::PrepareSteamWorkshopSub
                 ": detected Workshop package has no local artifact");
             continue;
         }
+        auto& digest = snapshot.archiveDigests[publishedFileId];
+        if (digest.empty())
+            digest = snowdesktop::widget::WidgetPackageManager::Sha256File(artifact->second);
+        if (digest.empty())
+        {
+            snapshot.preparationErrors.push_back(action.packageId +
+                ": cannot read the local Workshop archive");
+            continue;
+        }
+        if (RejectedSteamWorkshopArchive(snapshot, publishedFileId, installed))
+            continue;
         const auto destination = stagingRoot /
             Utf8ToWide("workshop-" + action.packageId + "-" +
                 snowdesktop::widget::WidgetPackageManager::GenerateUuid() +
@@ -799,9 +832,7 @@ snowdesktop::widget::SteamWorkshopSyncPlan WidgetEngine::PrepareSteamWorkshopSub
                 " result=failed error=" + filesystemError.message());
             continue;
         }
-        const auto digest = snapshot.archiveDigests.find(publishedFileId);
-        if (digest != snapshot.archiveDigests.end() && !digest->second.empty() &&
-            snowdesktop::widget::WidgetPackageManager::Sha256File(destination) != digest->second)
+        if (snowdesktop::widget::WidgetPackageManager::Sha256File(destination) != digest)
         {
             std::filesystem::remove(destination, filesystemError);
             snapshot.preparationErrors.push_back(action.packageId +
@@ -946,7 +977,8 @@ WidgetEngine::ApplySteamWorkshopSubscriptions(
         const bool restoring = manager.OfflineSteamUninstalls().contains(publishedFileId);
         if (restoring && !isCurrentAccount())
             continue;
-        if (const auto rejected = RejectedSteamWorkshopArchive(snapshot, publishedFileId))
+        if (const auto rejected = RejectedSteamWorkshopArchive(
+                snapshot, publishedFileId, *manager.CatalogSnapshot()))
         {
             result.errors.push_back(action.packageId + ": " + *rejected);
             recordInstallFailure(*rejected);
@@ -970,12 +1002,13 @@ WidgetEngine::ApplySteamWorkshopSubscriptions(
         snowdesktop::widget::InstalledPackage installed;
         snowdesktop::widget::ValidationReport report;
         std::string installError;
+        snowdesktop::widget::ArchiveInstallRetry installRetry{};
         const snowdesktop::widget::PackageSourceRef sourceRef{
             "steam-workshop", action.externalItemId };
         trace("phase=install.begin item=" + action.externalItemId + " package=" + action.packageId);
         const bool installedOk = manager.InstallArchive(prepared->second,
             sourceRef, false, installed, report, installError, false,
-            &action.expectedManifest);
+            &action.expectedManifest, &installRetry);
         trace("phase=install.end item=" + action.externalItemId + " package=" + action.packageId +
             " result=" + (installedOk ? "ok" : "failed") + " error=" + installError);
         std::error_code cleanupError;
@@ -1022,12 +1055,11 @@ WidgetEngine::ApplySteamWorkshopSubscriptions(
             const std::string fullError = WideToUtf8(error);
             if (displayError.empty()) displayError = fullError;
             if (deterministicFailure)
-            {
-                const auto digest = snapshot.archiveDigests.find(publishedFileId);
-                if (digest != snapshot.archiveDigests.end())
-                    RememberRejectedSteamWorkshopArchive(
-                        publishedFileId, digest->second, displayError);
-            }
+                installRetry = snowdesktop::widget::ArchiveInstallRetry::PackageChanged;
+            const auto digest = snapshot.archiveDigests.find(publishedFileId);
+            if (digest != snapshot.archiveDigests.end())
+                RememberRejectedSteamWorkshopArchive(publishedFileId, digest->second,
+                    displayError, installRetry, manager.CatalogSnapshot());
             result.errors.push_back(action.packageId + ": " + fullError);
             recordInstallFailure(std::move(displayError));
         }
