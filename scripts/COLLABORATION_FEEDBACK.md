@@ -167,6 +167,8 @@
 
 ### CF-010 等待结束回执过大
 
+- **无参状态查询续证（2026-12-09）**。Task `widget-source-switch-banner` 运行 `scripts/build.bat status` 核对共同候选，回执展开历史 Task 账本并被截断。当时共同编辑窗口为 `4bb482453bf94a1cb26aa9378d469a43`，活动候选为 `ffd57adcb1b3480580132d9aefb5eb8b`。后续沿用 `begin` 返回的批次和定向回执。无参状态默认精简仍待处理，未为反馈追加构建。
+
 - **无参状态查询续证（2026-12-06）**。Task `widget-stack-menu-reorder` 用 `scripts/build.bat status` 核对共同候选，回执包含历史任务账本并被截断。随后沿用 `begin` 返回的批次 `2e407521536b46feb9ea823ec38ec469` 和定向协作回执。无参状态默认精简仍待处理，本条不追加构建。
 
 - **无参状态查询续证（2026-12-06）**。Task `task-429e8fe02d32433abf73124e190fb0ad` 运行 `scripts/build.bat status` 核对共享候选，回执展开历史任务账本并被截断（chunk `c3add4`）。后续沿用 `begin` 返回的批次 `a463ef514aa84a2ab9dc0dfe5edc0ad9` 和限定 Task 的精简查询。无参状态默认精简仍待处理，本条未增加构建。
@@ -300,6 +302,8 @@
 - **本次等待证据**：Task `remove-tool-tests-20261104` 的 `begin` 等待已封闭批次 `c2e847c94366496eb443eef167f37cf5`，当时编辑者为 `task-d5e30970e8544fdca7461e632368ad5b`。原生工具测试删除不需要产品编译，仍需等待编辑窗口；其两处待删测试源码也有该任务的在编修改，须等归属闭合后接手。沿用原等待 session，不创建候选或重复提交，不估填等待成本。
 
 ### CF-012 观察等待默认超时导致模型轮询
+
+- **候选取得编译槽顺序续证（2026-12-09）**。Task `widget-source-switch-banner` 的版本文案批次 `4bb482453bf94a1cb26aa9378d469a43` 先登记 Run `f50a87d54e8c44f2b4b74bc1d535db12`；用户追加同类排查后，批次 `03518b6e3a994bfab4c8a7184c640cf4` 再登记 Run `7a5109ff34c44d0386f35ec35f1a9e03`。前序占用者结束后，定向 `run status` 确认后者已进入编译、前者仍报告 `Candidate slot is busy; existing materialization/executor retains its files.`。后者随后构建并激活成功。先登记的候选还承担共享测试，保留原会话，未取消或重提候选。可在编译槽回执中说明候选取得顺序与可复用的检查。
 
 - **续修等待回执（2026-12-05）**。游戏模式 Task `task-2ded1b50e21f49e5bdde85f83b063b85` 在批次 `e4f9cdbc57484c1c8e192d4750fa1935` 的 Run `65e9d8d968a34029a554d96853621f21` 归档 C2338 后，首次 `repair` 返回 `Repair attempt is frozen. Observe it; no edit permission granted.`。该来源尚无续修映射。一次精简状态读取显示另一个候选 `6b2368a1bb1d4f31afa986d074095582` 正在构建，随后沿同一失败来源建立续修 `f020a018d4da4d09ba7fc6e585fd82e6`。源码确认该提示也用于当前批次封口导致的拒绝。后续可在回执中列出实际阻挡批次及等待入口。未为反馈另起构建。
 
