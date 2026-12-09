@@ -68,6 +68,7 @@ struct GeneralSettings
     bool nativeWindowSlideAnimationEnabled = kDefaultNativeWindowSlideAnimationEnabled;
     bool desktopIdleHideEnabled = false;
     int desktopIdleHideDelaySeconds = snowdesktop::desktop_idle_hide::kDefaultDelaySeconds;
+    bool desktopIdleHideAutoRestore = true;
     bool desktopIdleHidePauseWithWindows = false;
     // Missing values stay enabled so an upgrade starts collecting. The
     // settings page can turn collection off without deleting history.

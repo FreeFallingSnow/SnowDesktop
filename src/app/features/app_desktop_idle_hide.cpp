@@ -33,17 +33,19 @@ void DesktopApp::RestoreDesktopIconsAfterDrag()
 
 void DesktopApp::UpdateDesktopIdleHide()
 {
-    if (!generalSettings_.desktopIdleHideEnabled && !desktopIdleHide_.AutoHidden())
-    {
-        desktopIdleHide_.Reset(GetTickCount64());
-        return;
-    }
-
     using namespace snowdesktop::desktop_idle_hide;
     Sample sample;
     sample.enabled = generalSettings_.desktopIdleHideEnabled;
+    sample.autoRestore = generalSettings_.desktopIdleHideAutoRestore;
     sample.delaySeconds = generalSettings_.desktopIdleHideDelaySeconds;
     sample.desktopHidden = desktopIconsHidden_;
+    if (!sample.enabled)
+    {
+        sample.now = GetTickCount64();
+        if (desktopIdleHide_.Update(sample) == Action::Show)
+            ToggleDesktopIconsVisibility(true);
+        return;
+    }
     sample.suspended = !customDesktopVisible_ || desktopPassthroughActive_ ||
         reloading_ || !desktopItemsReady_ || !hwnd_ || !IsWindow(hwnd_);
     sample.interactionBusy = mouseDown_ || IsDesktopPlacementDragActive() ||
@@ -51,11 +53,10 @@ void DesktopApp::UpdateDesktopIdleHide()
         middleButtonWidgetMove_ || detailColumnResizeActive_ ||
         widgetScrollbarDragging_ || popupScrollbarDragging_ || renameController_.IsActive() ||
         HasActiveContextMenuSession() || shellPopupMenuLayerDepth_ > 0 ||
-        quickNavigation_->open || IsCollectionPopupInteractive() ||
+        quickNavigation_->open || popupAnimation_.IsAnimating() ||
         !luaWidgetPanelRequest_.widgetId.empty();
 
-    if (sample.enabled && !sample.suspended &&
-        generalSettings_.desktopIdleHidePauseWithWindows)
+    if (!sample.suspended && generalSettings_.desktopIdleHidePauseWithWindows)
     {
         sample.suspended = observedMonitorWindows_.empty() ||
             std::any_of(observedMonitorWindows_.begin(),
@@ -67,7 +68,7 @@ void DesktopApp::UpdateDesktopIdleHide()
     sample.pointerValid = snowdesktop::private_pointer::CursorPosition(&pointer) != FALSE;
     sample.pointerX = pointer.x;
     sample.pointerY = pointer.y;
-    sample.pointerOnDesktop = sample.desktopHidden && desktopIdleHide_.AutoHidden() &&
+    sample.pointerOnDesktop = sample.autoRestore && sample.desktopHidden && desktopIdleHide_.AutoHidden() &&
         !sample.suspended && !sample.interactionBusy && sample.pointerValid &&
         IsBaseDesktopHoverSurfaceWindow(snowdesktop::private_pointer::WindowAtPoint(pointer));
     LASTINPUTINFO input{sizeof(input)};

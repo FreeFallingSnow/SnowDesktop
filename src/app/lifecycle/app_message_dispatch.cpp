@@ -625,7 +625,8 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         if (HandleUsageGuidePointerMove(pt)) return 0;
         // Check for movement over empty wallpaper before filtering hidden
         // content or passive hover on the paired render surfaces.
-        if (desktopIconsHidden_ && desktopIdleHide_.AutoHidden())
+        if (generalSettings_.desktopIdleHideAutoRestore &&
+            desktopIconsHidden_ && desktopIdleHide_.AutoHidden())
             UpdateDesktopIdleHide();
         const bool nativeDragActive =
             snowdesktop::drag_input_rules::IsNativeDragActive(

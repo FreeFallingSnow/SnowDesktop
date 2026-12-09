@@ -180,10 +180,12 @@ bool LoadGeneralSettings(const wchar_t* path, GeneralSettings& settings)
     ReadBoolField(text, "nativeWindowSlideAnimationEnabled", settings.nativeWindowSlideAnimationEnabled);
     settings.desktopIdleHideEnabled = false;
     settings.desktopIdleHideDelaySeconds = snowdesktop::desktop_idle_hide::kDefaultDelaySeconds;
+    settings.desktopIdleHideAutoRestore = true;
     settings.desktopIdleHidePauseWithWindows = false;
     ReadBoolField(text, "desktopIdleHideEnabled", settings.desktopIdleHideEnabled);
     ReadIntField(text, "desktopIdleHideDelaySeconds", settings.desktopIdleHideDelaySeconds);
     settings.desktopIdleHideDelaySeconds = snowdesktop::desktop_idle_hide::NormalizeDelay(settings.desktopIdleHideDelaySeconds);
+    ReadBoolField(text, "desktopIdleHideAutoRestore", settings.desktopIdleHideAutoRestore);
     ReadBoolField(text, "desktopIdleHidePauseWithWindows", settings.desktopIdleHidePauseWithWindows);
     settings.screenTimeEnabled = true;
     ReadBoolField(text, "screenTimeEnabled", settings.screenTimeEnabled);
@@ -477,6 +479,7 @@ bool SaveGeneralSettings(const wchar_t* path, const GeneralSettings& settings)
     file << "  \"nativeWindowSlideAnimationEnabled\": " << (settings.nativeWindowSlideAnimationEnabled ? "true" : "false") << ",\n";
     file << "  \"desktopIdleHideEnabled\": " << (settings.desktopIdleHideEnabled ? "true" : "false") << ",\n";
     file << "  \"desktopIdleHideDelaySeconds\": " << snowdesktop::desktop_idle_hide::NormalizeDelay(settings.desktopIdleHideDelaySeconds) << ",\n";
+    file << "  \"desktopIdleHideAutoRestore\": " << (settings.desktopIdleHideAutoRestore ? "true" : "false") << ",\n";
     file << "  \"desktopIdleHidePauseWithWindows\": " << (settings.desktopIdleHidePauseWithWindows ? "true" : "false") << ",\n";
     file << "  \"screenTimeEnabled\": " << (settings.screenTimeEnabled ? "true" : "false") << ",\n";
     file << "  \"desktopPassthroughHotkeyEnabled\": "

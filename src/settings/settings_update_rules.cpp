@@ -62,6 +62,7 @@ bool IsGeneralShortcutOnlyCommit(
         before.nativeWindowSlideAnimationEnabled == after.nativeWindowSlideAnimationEnabled &&
         before.desktopIdleHideEnabled == after.desktopIdleHideEnabled &&
         before.desktopIdleHideDelaySeconds == after.desktopIdleHideDelaySeconds &&
+        before.desktopIdleHideAutoRestore == after.desktopIdleHideAutoRestore &&
         before.desktopIdleHidePauseWithWindows == after.desktopIdleHidePauseWithWindows &&
         before.screenTimeEnabled == after.screenTimeEnabled &&
         before.contextMenuExpandQuickActions == after.contextMenuExpandQuickActions &&
@@ -123,6 +124,7 @@ bool IsGeneralLoggingOnlyCommit(const GeneralSettings& before,
         before.nativeWindowSlideAnimationEnabled == after.nativeWindowSlideAnimationEnabled &&
         before.desktopIdleHideEnabled == after.desktopIdleHideEnabled &&
         before.desktopIdleHideDelaySeconds == after.desktopIdleHideDelaySeconds &&
+        before.desktopIdleHideAutoRestore == after.desktopIdleHideAutoRestore &&
         before.desktopIdleHidePauseWithWindows == after.desktopIdleHidePauseWithWindows &&
         before.screenTimeEnabled == after.screenTimeEnabled &&
         before.desktopPassthroughHotkeyEnabled == after.desktopPassthroughHotkeyEnabled &&

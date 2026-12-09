@@ -241,6 +241,7 @@ struct GeneralPagePresenter::Impl
     muxc::ToggleSwitch doubleClickHideToggle{nullptr};
     muxc::ToggleSwitch showDesktopOnWallpaperClickToggle{nullptr};
     muxc::ToggleSwitch idleHideToggle{nullptr};
+    muxc::ToggleSwitch idleHideAutoRestoreToggle{nullptr};
     muxc::ToggleSwitch idleHidePauseToggle{nullptr};
     muxc::NumberBox idleHideDelay{nullptr};
     muxc::ComboBox languageCombo{nullptr};
@@ -269,7 +270,7 @@ struct GeneralPagePresenter::Impl
     HotkeySettingRow softwareDesktopHotkeyRow;
     SettingRow doubleClickHideRow;
     SettingRow showDesktopOnWallpaperClickRow;
-    SettingRow idleHideRow, idleHideDelayRow, idleHidePauseRow;
+    SettingRow idleHideRow, idleHideDelayRow, idleHideAutoRestoreRow, idleHidePauseRow;
     SettingRow languageRow;
     SettingRow quickNavigationToggleRow;
     HotkeySettingRow quickNavigationHotkeyRow;
@@ -307,7 +308,7 @@ struct GeneralPagePresenter::Impl
     winrt::event_token softwareDesktopHotkeyToken{};
     winrt::event_token doubleClickHideToken{};
     winrt::event_token showDesktopOnWallpaperClickToken{};
-    winrt::event_token idleHideToken{}, idleHideDelayToken{}, idleHidePauseToken{};
+    winrt::event_token idleHideToken{}, idleHideDelayToken{}, idleHideAutoRestoreToken{}, idleHidePauseToken{};
     winrt::event_token languageSelectionToken{};
     winrt::event_token quickNavigationToken{};
     winrt::event_token pageNavigationToken{};
@@ -684,6 +685,10 @@ struct GeneralPagePresenter::Impl
         idleHideDelayRow.Initialize(idleHideDelay);
         idleHideDelayRow.SetControlAlignment(mux::HorizontalAlignment::Right);
         desktopItemsVisibilityCard.content.Children().Append(idleHideDelayRow.root);
+        idleHideAutoRestoreToggle = muxc::ToggleSwitch{};
+        idleHideAutoRestoreRow.Initialize(idleHideAutoRestoreToggle);
+        idleHideAutoRestoreRow.SetControlAlignment(mux::HorizontalAlignment::Right);
+        desktopItemsVisibilityCard.content.Children().Append(idleHideAutoRestoreRow.root);
         idleHidePauseToggle = muxc::ToggleSwitch{};
         idleHidePauseRow.Initialize(idleHidePauseToggle);
         idleHidePauseRow.SetControlAlignment(mux::HorizontalAlignment::Right);
@@ -949,6 +954,12 @@ struct GeneralPagePresenter::Impl
                 settings.desktopIdleHideDelaySeconds = seconds;
             });
         });
+        idleHideAutoRestoreToken = idleHideAutoRestoreToggle.Toggled([this](const auto&, const auto&) {
+            const bool enabled = idleHideAutoRestoreToggle.IsOn();
+            CommitGeneral([enabled](GeneralSettings& settings) {
+                settings.desktopIdleHideAutoRestore = enabled;
+            });
+        });
         idleHidePauseToken = idleHidePauseToggle.Toggled([this](const auto&, const auto&) {
             const bool enabled = idleHidePauseToggle.IsOn();
             CommitGeneral([enabled](GeneralSettings& settings) {
@@ -1159,6 +1170,7 @@ struct GeneralPagePresenter::Impl
         const double idleSeconds = snowdesktop::desktop_idle_hide::NormalizeDelay(settings.desktopIdleHideDelaySeconds);
         if (number_box_update_rules::ShouldWriteValue(idleHideDelay.Value(), idleSeconds))
             idleHideDelay.Value(idleSeconds);
+        idleHideAutoRestoreToggle.IsOn(settings.desktopIdleHideAutoRestore);
         idleHidePauseToggle.IsOn(settings.desktopIdleHidePauseWithWindows);
         pageNavigationToggle.IsOn(
             settings.pageNavigationKeyboardEnabled);
@@ -1213,6 +1225,8 @@ struct GeneralPagePresenter::Impl
         autoStartPriorityCombo.IsEnabled(active && hasSnapshot && autoStartPriority != kUnavailableAutoStartPriority);
         idleHideDelay.IsEnabled(idleHideToggle.IsOn());
         idleHideDelayRow.SetEnabled(idleHideToggle.IsOn());
+        idleHideAutoRestoreToggle.IsEnabled(idleHideToggle.IsOn());
+        idleHideAutoRestoreRow.SetEnabled(idleHideToggle.IsOn());
         idleHidePauseToggle.IsEnabled(idleHideToggle.IsOn());
         idleHidePauseRow.SetEnabled(idleHideToggle.IsOn());
         UpdateConditionalHintVisibility();
@@ -1425,11 +1439,14 @@ struct GeneralPagePresenter::Impl
         doubleClickHideRow.SetText(L("app.settings.double_click_hide"));
         showDesktopOnWallpaperClickRow.SetText(L("settings.desktop.showDesktopOnWallpaperClick"));
         muxa::AutomationProperties::SetName(showDesktopOnWallpaperClickToggle, showDesktopOnWallpaperClickRow.label.Text());
-        idleHideRow.SetText(L("settings.desktop.idleHide"), L("settings.desktop.idleHide.description"));
+        idleHideRow.SetText(L("settings.desktop.idleHide"));
         idleHideDelayRow.SetText(L("settings.desktop.idleHide.delay"));
+        idleHideAutoRestoreRow.SetText(L("settings.desktop.idleHide.autoRestore"),
+            L("settings.desktop.idleHide.autoRestore.description"));
         idleHidePauseRow.SetText(L("settings.desktop.idleHide.pauseWithWindows"));
         muxa::AutomationProperties::SetName(idleHideToggle, idleHideRow.label.Text());
         muxa::AutomationProperties::SetName(idleHideDelay, idleHideDelayRow.label.Text());
+        muxa::AutomationProperties::SetName(idleHideAutoRestoreToggle, idleHideAutoRestoreRow.label.Text());
         muxa::AutomationProperties::SetName(idleHidePauseToggle, idleHidePauseRow.label.Text());
         languageRow.SetText(L("app.settings.language"));
         quickNavigationToggleRow.SetText(
@@ -1918,6 +1935,7 @@ struct GeneralPagePresenter::Impl
             showDesktopOnWallpaperClickToggle.Toggled(showDesktopOnWallpaperClickToken);
             idleHideToggle.Toggled(idleHideToken);
             idleHideDelay.ValueChanged(idleHideDelayToken);
+            idleHideAutoRestoreToggle.Toggled(idleHideAutoRestoreToken);
             idleHidePauseToggle.Toggled(idleHidePauseToken);
             languageCombo.SelectionChanged(languageSelectionToken);
             quickNavigationToggle.Toggled(quickNavigationToken);
@@ -2067,6 +2085,7 @@ void GeneralPagePresenter::RegisterFocusTargets(
     registerAliases(impl_->showDesktopOnWallpaperClickToggle, {"desktop.showDesktopOnWallpaperClick"});
     registerAliases(impl_->idleHideToggle, {"desktop.idleHide"});
     registerAliases(impl_->idleHideDelay, {"desktop.idleHide.delay"});
+    registerAliases(impl_->idleHideAutoRestoreToggle, {"desktop.idleHide.autoRestore"});
     registerAliases(impl_->idleHidePauseToggle, {"desktop.idleHide.pauseWithWindows"});
 }
 
@@ -2075,7 +2094,8 @@ mux::FrameworkElement GeneralPagePresenter::FocusTarget(std::string_view focusId
 {
     if (prerequisite) *prerequisite = {};
     if (!impl_ || impl_->closed) return nullptr;
-    if ((focusId == "desktop.idleHide.delay" || focusId == "desktop.idleHide.pauseWithWindows") &&
+    if ((focusId == "desktop.idleHide.delay" || focusId == "desktop.idleHide.autoRestore" ||
+         focusId == "desktop.idleHide.pauseWithWindows") &&
         !impl_->idleHideToggle.IsOn())
     {
         if (prerequisite)

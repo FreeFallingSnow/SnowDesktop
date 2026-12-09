@@ -697,10 +697,6 @@ void DesktopApp::OnTimer(WPARAM timerId)
             snowdesktop::performance::Scope trace("shared.maintenance", "screen_time.observe");
             ObserveScreenTime();
         }
-        {
-            snowdesktop::performance::Scope trace("shared.maintenance", "desktop.idle_hide");
-            UpdateDesktopIdleHide();
-        }
         // This periodic sample may restore hover after a missed mouse message,
         // but its reconcile mode still enforces the foreground-settle delay in
         // case the free-running timer lands inside the WindowFromPoint race.
@@ -856,6 +852,13 @@ void DesktopApp::OnTimer(WPARAM timerId)
             (windowStateRefreshDue || windowObservationTick_ == 0 ||
                 now - windowObservationTick_ >= 1000))
             RefreshWindowObservations();
+        // Sample the idle deadline with the window-visibility protections up
+        // to date, on this 100 ms timer instead of the one-second maintenance tick.
+        if (generalSettings_.desktopIdleHideEnabled)
+        {
+            snowdesktop::performance::Scope trace("shared.maintenance", "desktop.idle_hide");
+            UpdateDesktopIdleHide();
+        }
         const bool foregroundSettling = foregroundTick != 0 &&
             now - foregroundTick <= 400 &&
             now - systemTaskbarBackdropRefreshTick_ >= 100;

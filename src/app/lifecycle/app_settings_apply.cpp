@@ -1289,6 +1289,8 @@ public:
 
         const bool dockEnabledChanged = generalCommitted &&
             app_.generalSettings_.dockEnabled != snapshot.values.general.dockEnabled;
+        const bool keepIdleHidden = app_.desktopIconsHidden_ && app_.desktopIdleHide_.AutoHidden() &&
+            app_.generalSettings_.softwareDesktopEnabled == snapshot.values.general.softwareDesktopEnabled;
         const auto& oldBar = app_.generalSettings_.statusBar;
         const auto& newBar = snapshot.values.general.statusBar;
         const bool statusBarVisibilityChanged = generalCommitted &&
@@ -1393,8 +1395,11 @@ public:
             app_.ApplyAnimationPreferences();
             if (app_.widgetEngine_)
                 app_.widgetEngine_->SetCalendarDisplayPreferences(app_.generalSettings_.calendarDisplay);
-            app_.SetSoftwareDesktopEnabled(
-                app_.generalSettings_.softwareDesktopEnabled, false);
+            // Reapplying desktop presentation reveals its items. Keep an
+            // automatic hide in place while applying the idle preferences.
+            if (!keepIdleHidden)
+                app_.SetSoftwareDesktopEnabled(
+                    app_.generalSettings_.softwareDesktopEnabled, false);
             app_.UpdateDesktopIdleHide();
             snowdesktop::EmergencyRestartHotkey().Apply(app_.generalSettings_.forceRestartHotkeyEnabled,
                 app_.generalSettings_.forceRestartHotkeyModifiers, app_.generalSettings_.forceRestartHotkeyVirtualKey);
