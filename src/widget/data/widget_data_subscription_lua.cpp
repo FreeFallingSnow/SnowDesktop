@@ -263,6 +263,8 @@ static void PushCalendarDataEventValue(lua_State* state,
         lua_setfield(state, -2, "calendarId");
         lua_pushboolean(state, event.remoteWritable);
         lua_setfield(state, -2, "writable");
+        lua_pushboolean(state, event.remoteLinkable);
+        lua_setfield(state, -2, "canLinkLocal");
     }
     if (event.feishuBinding)
     {

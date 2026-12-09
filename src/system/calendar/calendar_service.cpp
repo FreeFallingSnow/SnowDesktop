@@ -3,6 +3,7 @@
 #include "calendar_feishu.h"
 
 #include "common/json_value.h"
+#include "common/utils.h"
 
 #include <windows.h>
 #include <objbase.h>
@@ -15,6 +16,7 @@
 #include <iomanip>
 #include <limits>
 #include <sstream>
+#include <tuple>
 #include <unordered_set>
 
 namespace snowdesktop::calendar
@@ -269,6 +271,17 @@ bool IsAllowedReminder(int minutes)
     };
     return std::find(values.begin(), values.end(), minutes) !=
         values.end();
+}
+
+void ApplyFeishuFields(CalendarEvent& event, const FeishuEvent& cloud)
+{
+    event.title = cloud.title;
+    event.date = cloud.startDate;
+    event.notes = cloud.notes;
+    event.allDay = cloud.allDay;
+    event.startMinutes = cloud.startMinutes;
+    event.endMinutes = cloud.endMinutes;
+    if (IsAllowedReminder(cloud.reminderMinutes)) event.reminderMinutes = cloud.reminderMinutes;
 }
 
 bool EventLess(
@@ -676,20 +689,7 @@ std::vector<CalendarEvent> CalendarService::Events(
     {
         subscriptions_->AppendEvents(result, fromDate, toDate);
         feishu_->RequestEvents(fromDate, toDate);
-        std::map<std::string, std::set<std::string>> boundIds;
-        const auto account = feishu_->AccountKey();
-        const auto addBinding = [&](const CalendarEvent& event) {
-            if (!event.feishuBinding || event.feishuBinding->account != account) return;
-            const auto& binding = *event.feishuBinding;
-            for (const auto& target : binding.eventIds)
-                boundIds[binding.calendarId].insert(target.second);
-        };
-        if (!account.empty())
-        {
-            for (const auto& event : events_) addBinding(event);
-            for (const auto& series : series_) addBinding(series.event);
-        }
-        feishu_->AppendEvents(result, fromDate, toDate, boundIds);
+        feishu_->AppendEvents(result, fromDate, toDate, BoundFeishuIds(feishu_->AccountKey()));
     }
     std::sort(result.begin(), result.end(), EventLess);
     return result;
@@ -722,6 +722,9 @@ std::optional<FeishuSnapshot> CalendarService::FeishuState(std::uint64_t previou
 
 FeishuResult CalendarService::ApplyFeishu(FeishuCommand command)
 {
+    if (command.action == FeishuAction::LinkLocal)
+        return LinkFeishuEvent(command.localId, command.localRevision).ok ?
+            FeishuResult::Ready : FeishuResult::Failed;
     command.boundTargets.clear();
     if (command.bindLocal || !command.localId.empty())
         return StartFeishuLocalMutation(std::move(command));
@@ -795,7 +798,9 @@ FeishuResult CalendarService::StartFeishuLocalMutation(FeishuCommand command)
         command.event.title = event.title;
         command.event.startMinutes = event.startMinutes;
         command.event.endMinutes = event.endMinutes;
-        command.reminderMinutes = event.reminderMinutes;
+        if (creating || event.reminderMinutes != original->reminderMinutes)
+            command.reminderMinutes = event.reminderMinutes;
+        else command.reminderMinutes.reset();
     }
 
     if (!creating)
@@ -888,6 +893,94 @@ bool CalendarService::FeishuOwns(const std::string& id) const
     if (single != events_.end()) return single->feishuBinding.has_value();
     const auto series = std::ranges::find(series_, rootId, &CalendarSeries::id);
     return series != series_.end() && series->event.feishuBinding.has_value();
+}
+
+std::map<std::string, std::set<std::string>> CalendarService::BoundFeishuIds(std::string_view account) const
+{
+    std::map<std::string, std::set<std::string>> ids;
+    if (account.empty()) return ids;
+    const auto add = [&](const CalendarEvent& event) {
+        if (!event.feishuBinding || event.feishuBinding->account != account) return;
+        const auto& binding = *event.feishuBinding;
+        for (const auto& target : binding.eventIds)
+            ids[binding.calendarId].insert(target.second);
+    };
+    for (const auto& event : events_) add(event);
+    for (const auto& series : series_) add(series.event);
+    return ids;
+}
+
+MutationResult CalendarService::LinkFeishuEvent(const std::string& id, int expectedRevision)
+{
+    const auto row = feishu_->EventById(id);
+    if (!row || !row->remoteLinkable) return {false, id, 0, "readOnly"};
+    if (row->revision != expectedRevision) return {false, id, row->revision, "conflict"};
+    const auto account = feishu_->AccountKey();
+    const auto state = feishu_->Snapshot(0);
+    if (account.empty() || !state || !state->connected)
+        return {false, id, 0, "remoteUnavailable"};
+    const auto cloud = std::ranges::find_if(state->events, [&](const FeishuEvent& event) {
+        return event.calendarId == row->remoteCalendarId && event.id == row->remoteEventId;
+    });
+    if (cloud == state->events.end()) return {false, id, 0, "notFound"};
+    for (const auto& event : events_)
+    {
+        if (!event.feishuBinding || event.feishuBinding->account != account ||
+            event.feishuBinding->calendarId != cloud->calendarId)
+            continue;
+        const auto bound = event.feishuBinding->eventIds.find("");
+        if (bound != event.feishuBinding->eventIds.end() && bound->second == cloud->id)
+            return {true, event.id, event.revision, {}};
+    }
+    std::vector<CalendarEvent> unbound;
+    feishu_->AppendEvents(unbound, row->date, row->date, BoundFeishuIds(account));
+    if (std::ranges::find(unbound, id, &CalendarEvent::id) == unbound.end())
+        return {false, id, 0, "alreadyBound"};
+
+    CalendarEvent event;
+    ApplyFeishuFields(event, *cloud);
+    event.feishuBinding = FeishuBinding{account, cloud->calendarId, WideToUtf8(row->subscriptionName),
+        state->region, {{"", cloud->id}}};
+    return Create(std::move(event));
+}
+
+void CalendarService::SyncFeishuSingleEvents()
+{
+    const auto account = feishu_->AccountKey();
+    const auto state = feishu_->Snapshot(0);
+    if (account.empty() || !state || !state->connected || state->result != FeishuResult::Ready)
+        return;
+
+    std::map<std::pair<std::string_view, std::string_view>, const FeishuEvent*> known;
+    for (const auto& event : state->events)
+        if (event.startDate == event.endDate)
+            known.try_emplace(std::pair{std::string_view(event.calendarId), std::string_view(event.id)}, &event);
+    std::vector<std::pair<std::size_t, CalendarEvent>> previous;
+    for (std::size_t index = 0; index < events_.size(); ++index)
+    {
+        auto& event = events_[index];
+        if (!event.feishuBinding || event.feishuBinding->account != account) continue;
+        const auto target = event.feishuBinding->eventIds.find("");
+        if (target == event.feishuBinding->eventIds.end()) continue;
+        const auto remote = known.find({event.feishuBinding->calendarId, target->second});
+        if (remote == known.end()) continue;
+        auto updated = event;
+        ApplyFeishuFields(updated, *remote->second);
+        std::string error;
+        if (!ValidateAndNormalize(updated, error)) continue;
+        const auto timing = [](const CalendarEvent& item) {
+            return std::tie(item.date, item.allDay, item.startMinutes, item.endMinutes, item.reminderMinutes);
+        };
+        const bool scheduleChanged = timing(event) != timing(updated);
+        if (!scheduleChanged && event.title == updated.title && event.notes == updated.notes) continue;
+        if (event.revision == (std::numeric_limits<int>::max)()) continue;
+        if (scheduleChanged) updated.notifiedTrigger.clear();
+        ++updated.revision;
+        previous.emplace_back(index, std::move(event));
+        event = std::move(updated);
+    }
+    if (!previous.empty() && !Save())
+        for (auto& [index, event] : previous) events_[index] = std::move(event);
 }
 
 std::vector<CalendarEvent> CalendarService::SingleEvents() const
@@ -1480,6 +1573,7 @@ void CalendarService::Tick()
     const bool subscriptionsChanged = subscriptions_->Tick();
     const bool feishuChanged = feishu_->Tick();
     FinishFeishuLocalMutation();
+    if (feishuChanged && !feishuMutation_) SyncFeishuSingleEvents();
     if ((subscriptionsChanged || feishuChanged) && changedCallback_)
         changedCallback_("events");
     const auto steadyNow =

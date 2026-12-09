@@ -949,6 +949,7 @@ void WidgetEngine::ApplyWidgetTaskBrokerActions()
         if (action.name == "calendar.create" ||
             action.name == "calendar.update" ||
             action.name == "calendar.remove" ||
+            action.name == "calendar.linkLocal" ||
             action.name == "calendar.series.create" ||
             action.name == "calendar.series.update" ||
             action.name == "calendar.series.remove")
@@ -975,6 +976,14 @@ void WidgetEngine::ApplyWidgetTaskBrokerActions()
             if (action.preview)
             {
                 result.error = "previewReadOnly";
+            }
+            else if (action.name == "calendar.linkLocal")
+            {
+                const auto id = argument("id");
+                int expectedRevision = 0;
+                if (id.empty() || !parseInteger(argument("expectedRevision"), expectedRevision) || expectedRevision <= 0)
+                    result.error = "invalidArguments";
+                else result = RuntimeLinkFeishuEvent(id, expectedRevision);
             }
             else if (action.name == "calendar.remove" ||
                 action.name == "calendar.series.remove")
@@ -2327,6 +2336,7 @@ void WidgetEngine::ApplyWidgetTaskBrokerActions()
             completion.name == "calendar.create" ||
             completion.name == "calendar.update" ||
             completion.name == "calendar.remove" ||
+            completion.name == "calendar.linkLocal" ||
             completion.name == "calendar.series.create" ||
             completion.name == "calendar.series.update" ||
             completion.name == "calendar.series.remove";

@@ -9,7 +9,9 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace snowdesktop::calendar
@@ -56,6 +58,7 @@ struct CalendarEvent
     std::string remoteCalendarId{};
     std::string remoteEventId{};
     bool remoteWritable = false;
+    bool remoteLinkable = false;
     std::optional<FeishuBinding> feishuBinding;
 };
 
@@ -120,6 +123,7 @@ public:
     SubscriptionResult ApplySubscription(SubscriptionCommand command);
     std::optional<FeishuSnapshot> FeishuState(std::uint64_t previous = 0) const;
     FeishuResult ApplyFeishu(FeishuCommand command);
+    MutationResult LinkFeishuEvent(const std::string& id, int expectedRevision);
     std::optional<CalendarSeries> SeriesById(const std::string& id) const;
     const std::vector<CalendarSeries>& Series() const { return series_; }
     static bool MatchesRule(const CalendarSeriesRule& rule, const std::string& date);
@@ -160,6 +164,8 @@ private:
     FeishuResult StartFeishuLocalMutation(FeishuCommand command);
     void FinishFeishuLocalMutation();
     bool FeishuOwns(const std::string& id) const;
+    std::map<std::string, std::set<std::string>> BoundFeishuIds(std::string_view account) const;
+    void SyncFeishuSingleEvents();
     bool Save() const;
     bool LoadSeries();
     bool SaveSeries() const;

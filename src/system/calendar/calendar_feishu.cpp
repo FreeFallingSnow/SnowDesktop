@@ -574,6 +574,8 @@ std::optional<FeishuEvent> ReadEvent(const JsonValue& item, const FeishuCalendar
     const auto organizer = Field(item, "organizer_calendar_id");
     result.writable = calendar.writable && !result.title.empty() &&
         (organizer.empty() || organizer == calendar.id);
+    result.linkable = result.writable && result.startDate == result.endDate &&
+        (!result.id.ends_with("_0") || Field(item, "recurrence").empty());
     const auto prefix = region == FeishuRegion::Lark ? "lark\n" : "";
     result.rowKey = Challenge(prefix + result.calendarId + "\n" + result.id);
     if (result.rowKey.empty()) return std::nullopt;
@@ -1028,6 +1030,7 @@ CalendarEvent Row(const FeishuEvent& event, const std::string& date, const std::
     result.remoteCalendarId = event.calendarId;
     result.remoteEventId = event.id;
     result.remoteWritable = event.writable;
+    result.remoteLinkable = event.linkable;
     result.revision = event.revision;
     return result;
 }

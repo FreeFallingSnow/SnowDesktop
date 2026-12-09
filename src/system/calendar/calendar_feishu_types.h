@@ -17,7 +17,7 @@ enum class FeishuDeviceStep : std::uint8_t { None, Preparing, Register, Authoriz
 enum class FeishuAction : std::uint8_t
 {
     Disconnect, SelectCalendars, Refresh, Create, Update, Remove, Extra,
-    BeginDevice, CancelDevice, LoadMonth
+    BeginDevice, CancelDevice, LoadMonth, LinkLocal
 };
 
 enum class FeishuResult : std::uint8_t
@@ -45,6 +45,7 @@ struct FeishuEvent
     bool writable = false;
     int reminderMinutes = -1;
     std::string recurringEventId;
+    bool linkable = false;
     bool operator==(const FeishuEvent&) const = default;
 };
 

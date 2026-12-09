@@ -26,7 +26,7 @@ SD_IPC_FIELDS(calendar::SubscriptionInfo, v.id, v.name, v.status, v.hasCache, v.
 SD_IPC_FIELDS(calendar::SubscriptionDetails, v.name, v.url, v.managementUrl, v.username);
 SD_IPC_FIELDS(calendar::SubscriptionCommand, v.action, v.id, v.name, v.url, v.managementUrl, v.protocol, v.username, v.password);
 SD_IPC_FIELDS(calendar::FeishuCalendarInfo, v.id, v.name, v.writable);
-SD_IPC_FIELDS(calendar::FeishuEvent, v.calendarId, v.id, v.title, v.notes, v.startDate, v.endDate, v.rowKey, v.revision, v.startMinutes, v.endMinutes, v.allDay, v.writable, v.reminderMinutes, v.recurringEventId);
+SD_IPC_FIELDS(calendar::FeishuEvent, v.calendarId, v.id, v.title, v.notes, v.startDate, v.endDate, v.rowKey, v.revision, v.startMinutes, v.endMinutes, v.allDay, v.writable, v.reminderMinutes, v.recurringEventId, v.linkable);
 SD_IPC_FIELDS(calendar::FeishuExtraCommand, v.action, v.id, v.calendarId, v.parentTask, v.taskList, v.title, v.notes, v.value, v.completed);
 SD_IPC_FIELDS(calendar::FeishuTaskItem, v.id, v.title, v.notes, v.due, v.completed);
 SD_IPC_FIELDS(calendar::FeishuNamedItem, v.id, v.name, v.status);

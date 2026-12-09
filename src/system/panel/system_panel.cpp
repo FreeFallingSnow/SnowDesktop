@@ -1457,6 +1457,7 @@ struct SystemPanel::Impl
         const auto kind=subscription?(model->CalendarSubscriptionManagementUrl(id).empty()?
             CalendarMenuKind::Subscription:CalendarMenuKind::ManagedSubscription):
             model->CalendarEventIsSeries(id)?CalendarMenuKind::Series:
+            model->CanLinkCalendarEvent(id)?CalendarMenuKind::BindableCloud:
             model->CanConvertCalendarEvent(id)?CalendarMenuKind::Convertible:CalendarMenuKind::Local;
         StopPointerHover();input.Cancel();modal=menuOpen=true;
         UINT command=0;
@@ -1483,6 +1484,7 @@ struct SystemPanel::Impl
         else
         {
             if(command==5&&kind==CalendarMenuKind::Convertible)active->ConvertCalendarEvent(id);
+            else if(command==6&&kind==CalendarMenuKind::BindableCloud)active->LinkCalendarEvent(id);
             else
             {
                 if(command<1||command>4)return;

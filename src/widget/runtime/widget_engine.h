@@ -977,6 +977,7 @@ public:
         RuntimeCalendarSingleEvents() const;
     std::optional<snowdesktop::calendar::CalendarEvent>
         RuntimeCalendarEventById(const std::string& id, bool includeSubscriptions = false) const;
+    snowdesktop::calendar::MutationResult RuntimeLinkFeishuEvent(const std::string& id, int expectedRevision);
     std::optional<snowdesktop::calendar::MutationResult> RuntimeStartFeishuCalendarTask(
         std::uint64_t taskId, snowdesktop::calendar::FeishuAction action,
         const std::string& id, int revision, const snowdesktop::calendar::CalendarEvent& draft,

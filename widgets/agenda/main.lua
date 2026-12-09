@@ -358,6 +358,13 @@ local function editorErrorText(error)
     return nil
 end
 
+local function showLinkFailure(model, reason)
+    if model.panelOpen then return end
+    model.linkFailure = reason or "saveFailed"
+    widget.openPanel({title = l10n.tr("lua_widget.agenda.link_local"), width = 400, height = 220})
+    model.panelOpen = true
+end
+
 local function registerRegion(key, shape, eventsValue, label, enabled, viewport)
     if viewport then
         local left, top = math.max(shape.x, viewport.x), math.max(shape.y, viewport.y)
@@ -609,7 +616,11 @@ local function panel(context, model)
             accessibility={label=label}})
     end
     local details = model.details
-    if model.confirmDelete then
+    if model.linkFailure then
+        children[#children+1] = view.text({key="agenda.link.failure",text=editorErrorText(model.linkFailure),
+            height=row*2,fontSize=row*0.46,textWrap="wrap"})
+        children[#children+1] = button("closeLinkError",l10n.tr("lua_widget.agenda.close"))
+    elseif model.confirmDelete then
         local busyDelete = model.pendingDeleteTask ~= nil
         children[#children+1] = view.text({key="agenda.delete.warning",
             text=l10n.tr("lua_widget.agenda.delete_bound"),height=row*2,
@@ -821,7 +832,7 @@ local function panel(context, model)
             button("save",model.destination and l10n.tr("lua_widget.agenda.upload") or l10n.tr("lua_widget.agenda.save"),
                 not busy and not titleError and not dateError and not timeError and widget.hasPermission("calendar.write"))}})
     end
-    local page=model.confirmDelete and "delete" or details and "details" or model.timePicker and "time"
+    local page=model.linkFailure and "link" or model.confirmDelete and "delete" or details and "details" or model.timePicker and "time"
         or model.datePicker and "date" or "editor"
     return view.scroll({key="agenda.panel.scroll."..page,width="fill",height="fill",
         edgeFade=VIEW_EDGE_FADE and row * 0.5 or nil,children={
@@ -910,6 +921,10 @@ local function handlePanelAction(model, id)
 end
 
 local function event(_context, model, value)
+    if model.linkFailure and value.kind == "action" and value.surface == "panel" then
+        if value.value == "closeLinkError" then widget.closePanel() end
+        return
+    end
     if model.confirmDelete and value.kind == "action" and value.surface == "panel" then
         if value.value == "confirmDelete" then
             deleteEvent(model, model.confirmDelete.item, model.confirmDelete.wholeSeries)
@@ -1030,7 +1045,9 @@ local function event(_context, model, value)
             model.panelOpen = true
         elseif value.action == "closed" then
             model.panelOpen = false
-            if model.confirmDelete then
+            if model.linkFailure then
+                model.linkFailure = nil
+            elseif model.confirmDelete then
                 model.confirmDelete = nil
             elseif model.details then
                 model.details = nil
@@ -1058,6 +1075,14 @@ local function event(_context, model, value)
                 widget.closePanel()
             else
                 model.editorError = value.error or "saveFailed"
+            end
+        elseif value.taskId == model.pendingLinkTask then
+            model.pendingLinkTask = nil
+            if value.ok and value.value then
+                storage.set(SELECTED_ID, value.value.id)
+                widget.invalidate()
+            else
+                showLinkFailure(model, value.error)
             end
         elseif value.taskId == model.pendingDeleteTask then
             model.pendingDeleteTask = nil
@@ -1100,6 +1125,13 @@ local function event(_context, model, value)
         startEdit(model, model.eventsById[id])
     elseif value.id == "agenda.upload" and id then
         startEdit(model, model.eventsById[id], false, true)
+    elseif value.id == "agenda.linkLocal" and id then
+        local item = model.eventsById[id]
+        if item and item.canLinkLocal and not model.pendingLinkTask then
+            local taskId, reason = task.start("calendar.linkLocal", {id=item.id,expectedRevision=item.revision})
+            if taskId then model.pendingLinkTask = taskId
+            else showLinkFailure(model, reason) end
+        end
     elseif value.id == "agenda.editSeries" and id then
         storage.set(SELECTED_ID,id)
         startEdit(model,model.eventsById[id],true)
@@ -1148,6 +1180,10 @@ local function menu(_context, model, request)
             #writableCalendars() > 0 then
             table.insert(actions, 2, {id="agenda.upload",label=l10n.tr("lua_widget.agenda.upload"),
                 icon=fluent.upload,iconFont="fluent"})
+        end
+        if canWrite and item.canLinkLocal and widget.hasFeature("calendar.feishu.linkLocal") then
+            table.insert(actions, 2, {id="agenda.linkLocal",label=l10n.tr("lua_widget.agenda.link_local"),
+                icon=fluent.upload,iconFont="fluent",enabled=not model.pendingLinkTask})
         end
         return ui.menu(actions)
     end

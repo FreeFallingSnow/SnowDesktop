@@ -10,11 +10,12 @@
   "license": "GPL-3.0-only",
   "name": "Schedule",
   "nameKey": "lua_widget.agenda.name",
-  "version": "2.1.3",
+  "version": "2.1.4",
   "description": "A local schedule linked with the month calendar, including notes and reminders.",
   "descriptionKey": "lua_widget.agenda.description",
   "locales": {
     "zh-CN": {
+      "lua_widget.agenda.link_local": "绑定到本地",
       "lua_widget.agenda.upload": "上传并绑定",
       "lua_widget.agenda.upload_hint": "上传成功后保留本地日程，并与所选日历中的日程关联。",
       "lua_widget.agenda.local_save_failed": "云端已更新，本地写入失败。",
@@ -99,6 +100,7 @@
       "lua_widget.agenda.delete_series": "删除整个系列"
     },
     "en-US": {
+      "lua_widget.agenda.link_local": "Link to local calendar",
       "lua_widget.agenda.upload": "Upload and link",
       "lua_widget.agenda.upload_hint": "After upload, keep the local event linked to the event in the selected calendar.",
       "lua_widget.agenda.local_save_failed": "The cloud calendar was updated, but the local save failed.",
@@ -183,6 +185,7 @@
       "lua_widget.agenda.delete_series": "Delete entire series"
     },
     "zh-TW": {
+      "lua_widget.agenda.link_local": "綁定至本機",
       "lua_widget.agenda.upload": "上傳並綁定",
       "lua_widget.agenda.upload_hint": "上傳成功後保留本機行程，並與所選行事曆中的行程連結。",
       "lua_widget.agenda.local_save_failed": "雲端已更新，本機寫入失敗。",
@@ -267,6 +270,7 @@
       "lua_widget.agenda.delete_series": "刪除整個系列"
     },
     "ja-JP": {
+      "lua_widget.agenda.link_local": "ローカルカレンダーにリンク",
       "lua_widget.agenda.upload": "アップロードしてリンク",
       "lua_widget.agenda.upload_hint": "アップロード後もローカルの予定を保持し、選択したカレンダーの予定とリンクします。",
       "lua_widget.agenda.local_save_failed": "クラウドのカレンダーは更新されましたが、ローカルへの保存に失敗しました。",
@@ -351,6 +355,7 @@
       "lua_widget.agenda.delete_series": "シリーズ全体を削除"
     },
     "ko-KR": {
+      "lua_widget.agenda.link_local": "로컬 캘린더에 연결",
       "lua_widget.agenda.upload": "업로드 및 연결",
       "lua_widget.agenda.upload_hint": "업로드 후 로컬 일정을 유지하고 선택한 캘린더의 일정에 연결합니다.",
       "lua_widget.agenda.local_save_failed": "클라우드 캘린더가 업데이트되었지만 로컬 저장에 실패했습니다.",
@@ -435,6 +440,7 @@
       "lua_widget.agenda.delete_series": "전체 일정 삭제"
     },
     "de-DE": {
+      "lua_widget.agenda.link_local": "Mit lokalem Kalender verknüpfen",
       "lua_widget.agenda.upload": "Hochladen und verknüpfen",
       "lua_widget.agenda.upload_hint": "Nach dem Hochladen bleibt der lokale Termin mit dem Termin im ausgewählten Kalender verknüpft.",
       "lua_widget.agenda.local_save_failed": "Der Cloud-Kalender wurde aktualisiert, aber das lokale Speichern ist fehlgeschlagen.",
@@ -519,6 +525,7 @@
       "lua_widget.agenda.delete_series": "Serie löschen"
     },
     "fr-FR": {
+      "lua_widget.agenda.link_local": "Lier à l’agenda local",
       "lua_widget.agenda.upload": "Téléverser et lier",
       "lua_widget.agenda.upload_hint": "Après le téléversement, l’événement local reste lié à celui de l’agenda sélectionné.",
       "lua_widget.agenda.local_save_failed": "L’agenda en ligne a été mis à jour, mais l’enregistrement local a échoué.",
@@ -603,6 +610,7 @@
       "lua_widget.agenda.delete_series": "Supprimer la série"
     },
     "es-ES": {
+      "lua_widget.agenda.link_local": "Vincular al calendario local",
       "lua_widget.agenda.upload": "Subir y vincular",
       "lua_widget.agenda.upload_hint": "Tras la subida, el evento local queda vinculado al evento del calendario seleccionado.",
       "lua_widget.agenda.local_save_failed": "El calendario en la nube se ha actualizado, pero el guardado local ha fallado.",
@@ -687,6 +695,7 @@
       "lua_widget.agenda.delete_series": "Eliminar toda la serie"
     },
     "es-419": {
+      "lua_widget.agenda.link_local": "Vincular al calendario local",
       "lua_widget.agenda.upload": "Subir y vincular",
       "lua_widget.agenda.upload_hint": "Después de subirlo, el evento local queda vinculado al evento del calendario seleccionado.",
       "lua_widget.agenda.local_save_failed": "Se actualizó el calendario en la nube, pero no se pudo guardar el evento local.",
@@ -771,6 +780,7 @@
       "lua_widget.agenda.delete_series": "Eliminar toda la serie"
     },
     "pt-BR": {
+      "lua_widget.agenda.link_local": "Vincular à agenda local",
       "lua_widget.agenda.upload": "Enviar e vincular",
       "lua_widget.agenda.upload_hint": "Após o envio, o evento local fica vinculado ao evento na agenda selecionada.",
       "lua_widget.agenda.local_save_failed": "A agenda na nuvem foi atualizada, mas não foi possível salvar localmente.",
@@ -855,6 +865,7 @@
       "lua_widget.agenda.delete_series": "Excluir série inteira"
     },
     "ru-RU": {
+      "lua_widget.agenda.link_local": "Связать с локальным календарём",
       "lua_widget.agenda.upload": "Загрузить и связать",
       "lua_widget.agenda.upload_hint": "После загрузки локальное событие останется связанным с событием в выбранном календаре.",
       "lua_widget.agenda.local_save_failed": "Облачный календарь обновлён, но сохранить событие локально не удалось.",
@@ -939,6 +950,7 @@
       "lua_widget.agenda.delete_series": "Изъять целую серию"
     },
     "pl-PL": {
+      "lua_widget.agenda.link_local": "Połącz z lokalnym kalendarzem",
       "lua_widget.agenda.upload": "Prześlij i połącz",
       "lua_widget.agenda.upload_hint": "Po przesłaniu lokalne wydarzenie pozostanie połączone z wydarzeniem w wybranym kalendarzu.",
       "lua_widget.agenda.local_save_failed": "Kalendarz w chmurze został zaktualizowany, ale zapis lokalny się nie powiódł.",
@@ -1023,6 +1035,7 @@
       "lua_widget.agenda.delete_series": "Usuń całą serię"
     },
     "tr-TR": {
+      "lua_widget.agenda.link_local": "Yerel takvime bağla",
       "lua_widget.agenda.upload": "Yükle ve bağla",
       "lua_widget.agenda.upload_hint": "Yüklemeden sonra yerel etkinlik, seçilen takvimdeki etkinliğe bağlı kalır.",
       "lua_widget.agenda.local_save_failed": "Bulut takvimi güncellendi ancak yerel kayıt başarısız oldu.",
@@ -1159,6 +1172,7 @@
     "draw.clip.edgeFade", "view.scroll.edgeFade",
     "calendar.series",
     "calendar.feishu.binding",
+    "calendar.feishu.linkLocal",
     "task.calendar.series",
     "ui.datePicker.multiple"
   ],

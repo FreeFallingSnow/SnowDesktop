@@ -180,6 +180,14 @@ WidgetEngine::RuntimeCalendarEventById(const std::string& id, bool includeSubscr
     return calendarService_ ? calendarService_->EventById(id, includeSubscriptions) : std::nullopt;
 }
 
+snowdesktop::calendar::MutationResult WidgetEngine::RuntimeLinkFeishuEvent(const std::string& id, int expectedRevision)
+{
+    if (snowdesktop::widget_runtime::IsDryLoad()) return {false, id, 0, "previewReadOnly"};
+    return calendarService_ && calendarServiceLoaded_ ?
+        calendarService_->LinkFeishuEvent(id, expectedRevision) :
+        snowdesktop::calendar::MutationResult{false, id, 0, "unavailable"};
+}
+
 std::optional<snowdesktop::calendar::MutationResult> WidgetEngine::RuntimeStartFeishuCalendarTask(
     std::uint64_t taskId, snowdesktop::calendar::FeishuAction action,
     const std::string& id, int revision, const snowdesktop::calendar::CalendarEvent& draft,

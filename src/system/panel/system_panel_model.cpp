@@ -1544,7 +1544,8 @@ void SystemPanelModel::Calendar()
     const bool hasToggle=calendarDetails_.contains(monthStart);
     const auto monthText=calendarDisplaySecondary_&&!calendarDetails_.at(monthStart).monthHeading.empty()?Wide(calendarDetails_.at(monthStart).monthHeading):
         std::to_wstring(month->year)+L" / "+std::to_wstring(month->month);
-    auto& monthLabel=Add("calendar.month",ui::Role::Text,Rect(monthLeft,monthTop,toolbar>36?monthWidth:monthWidth-(hasToggle?224.f:150.f),32),monthText);monthLabel.bold=true;monthLabel.fontSize=16;monthLabel.tooltip=monthText;
+    auto& monthLabel=Add("calendar.month",ui::Role::Text,Rect(monthLeft,monthTop,toolbar>36?monthWidth:monthWidth-(hasToggle?224.f:150.f),32),monthText);
+    monthLabel.bold=true;monthLabel.fontSize=16;monthLabel.tooltip.clear();
     if(hasToggle)
     {
         const auto target=calendarDisplaySecondary_?_LW("statusBar.calendarGregorianShort"):
@@ -1660,7 +1661,7 @@ void SystemPanelModel::Calendar()
     const float reservedWidth = separateToolbar ? 0.f : showRefresh ? 116.f : 80.f;
     auto& selectedHeading=Add("calendar.selected",ui::Role::Text,
         Rect(agendaLeft,y,agendaWidth-reservedWidth,headingHeight),selectedText);
-    selectedHeading.bold=true;selectedHeading.wrap=calendarDisplaySecondary_;selectedHeading.tooltip=selectedText;
+    selectedHeading.bold=true;selectedHeading.wrap=calendarDisplaySecondary_;selectedHeading.tooltip.clear();
     if (showRefresh)
     {
         const bool pending = (hasFeishu && calendarFeishu_.busy) || std::ranges::any_of(sources, [](const auto& source) {
@@ -1689,12 +1690,16 @@ void SystemPanelModel::Calendar()
     if(calendarDisplaySecondary_)
     {
         auto& n=Add("calendar.selectedSecondary",ui::Role::Text,Rect(agendaLeft,y-16,agendaWidth,36),Wide(date_));
-        n.fontSize=12;n.secondary=true;y+=26;
+        n.fontSize=12;n.secondary=true;n.tooltip.clear();y+=26;
     }
     else if(const auto selected=calendarAnnotations_.find(date_);selected!=calendarAnnotations_.end())
     {
         const auto text=Wide(selected->second);
-        if(!text.empty()){auto& n=Add("calendar.selectedSecondary",ui::Role::Text,Rect(agendaLeft,y-16,agendaWidth,36),text);n.fontSize=12;n.secondary=n.wrap=true;y+=26;}
+        if(!text.empty())
+        {
+            auto& n=Add("calendar.selectedSecondary",ui::Role::Text,Rect(agendaLeft,y-16,agendaWidth,36),text);
+            n.fontSize=12;n.secondary=n.wrap=true;n.tooltip.clear();y+=26;
+        }
     }
     if(!calendarNotice_.empty())
     {
@@ -2093,6 +2098,24 @@ bool SystemPanelModel::CanConvertCalendarEvent(std::string_view nodeId) const
     const auto found=calendarEvents_.find(std::string(nodeId));
     return found!=calendarEvents_.end()&&found->second.seriesId.empty()&&
         !found->second.feishuBinding&&found->second.remoteEventId.empty()&&!WritableFeishuCalendars().empty();
+}
+bool SystemPanelModel::CanLinkCalendarEvent(std::string_view nodeId) const
+{
+    const auto found = calendarEvents_.find(std::string(nodeId));
+    return source_.calendar.feishuCommand && found != calendarEvents_.end() && found->second.remoteLinkable;
+}
+bool SystemPanelModel::LinkCalendarEvent(std::string_view nodeId)
+{
+    if (closed_ || CalendarEditing() || !CanLinkCalendarEvent(nodeId)) return false;
+    const auto event = calendarEvents_.at(std::string(nodeId));
+    calendar::FeishuCommand command;
+    command.action = calendar::FeishuAction::LinkLocal;
+    command.localId = event.id;
+    command.localRevision = event.revision;
+    const bool linked = source_.calendar.feishuCommand(std::move(command)) == calendar::FeishuResult::Ready;
+    calendarNotice_ = linked ? "" : "settings.calendar.failed";
+    Refresh(available_);
+    return linked;
 }
 bool SystemPanelModel::ConvertCalendarEvent(std::string_view nodeId)
 {

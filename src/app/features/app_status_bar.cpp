@@ -399,6 +399,8 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
                     if (series) append(3, _LW("settings.calendar.editSeries"), L"\uF3DD");
                     if (kind == snowdesktop::CalendarMenuKind::Convertible)
                         append(5, _LW("settings.calendar.feishuConvert"), snowdesktop::menu_fluent_glyphs::kLinkAdd);
+                    if (kind == snowdesktop::CalendarMenuKind::BindableCloud)
+                        append(6, _LW("settings.calendar.feishuLinkLocal"), snowdesktop::menu_fluent_glyphs::kLinkAdd);
                     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
                     append(2, _LW(series ? "settings.calendar.deleteOccurrence" : "app.settings.delete"), L"\uF34C");
                     if (series) append(4, _LW("settings.calendar.deleteSeries"), L"\uF34C");

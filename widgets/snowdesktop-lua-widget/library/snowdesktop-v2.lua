@@ -1823,6 +1823,7 @@ function animation.cancelFrame(id) end
 ---@field calendarId? string Selected Feishu calendar that owns the event.
 ---@field boundCalendarId? string Feishu or Lark calendar linked to this local event.
 ---@field writable? boolean Whether the Feishu event can be edited by this account.
+---@field canLinkLocal? boolean Whether this cloud event can be linked to a local entry.
 ---@field id string
 ---@field revision integer
 ---@field title string
@@ -2260,6 +2261,10 @@ function data.subscribe(topic, options) end
 ---@class SnowCalendarRemoveArguments
 ---@field id string Host-issued event ID.
 
+---@class SnowCalendarLinkLocalArguments
+---@field id string Host-issued Feishu or Lark event ID from calendar.events.
+---@field expectedRevision integer Positive revision from calendar.events.
+
 ---@class SnowCalendarSeriesRule
 ---@field kind 'dates'|'weekly'|'monthly'
 ---@field dates string[] Sorted unique ISO dates, 1-366 for dates; empty otherwise.
@@ -2496,6 +2501,7 @@ task = {}
 ---@overload fun(name: 'calendar.create', arguments: SnowCalendarCreateArguments): taskId: integer?, error: string?
 ---@overload fun(name: 'calendar.update', arguments: SnowCalendarUpdateArguments): taskId: integer?, error: string?
 ---@overload fun(name: 'calendar.remove', arguments: SnowCalendarRemoveArguments): taskId: integer?, error: string?
+---@overload fun(name: 'calendar.linkLocal', arguments: SnowCalendarLinkLocalArguments): taskId: integer?, error: string?
 ---@overload fun(name: 'calendar.series.create', arguments: SnowCalendarSeriesCreateArguments): taskId: integer?, error: string?
 ---@overload fun(name: 'calendar.series.update', arguments: SnowCalendarSeriesUpdateArguments): taskId: integer?, error: string?
 ---@overload fun(name: 'calendar.series.remove', arguments: SnowCalendarSeriesRemoveArguments): taskId: integer?, error: string?

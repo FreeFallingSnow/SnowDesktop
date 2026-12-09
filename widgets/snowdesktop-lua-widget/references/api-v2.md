@@ -3029,6 +3029,12 @@ update 另需宿主事件 `id` 和正整数 `expectedRevision`，remove 只接�
 `calendar.feishuCalendars()` 的 `provider` 字段为 `feishu` 或 `lark`，
 可与 `name` 一起显示。旧宿主缺少绑定能力时，组件可继续提供本地日程。
 
+`calendar.feishu.linkLocal` 启用从云端绑定到本地。组件对 `calendar.events` 中
+`canLinkLocal = true` 的日程调用 `calendar.linkLocal`，参数为 `id` 和
+`expectedRevision`，需要 `calendar.write`。宿主保留原云端 ID，返回新建或已有的
+本地条目。可绑定的范围包括可编辑的单日事件和单日重复实例。
+刷新时会把云端的标题、备注、日期、时间和可支持的提醒更新到对应的本地单次日程。
+
 系列任务为 `calendar.series.create`、`calendar.series.update`、
 `calendar.series.remove`，要求 `calendar.write` 和
 `task.calendar.series` capability。create/update 使用上述事件字段，另需平铺的

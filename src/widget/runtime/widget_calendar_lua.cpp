@@ -49,6 +49,8 @@ static void PushCalendarEvent(
         lua_setfield(L, -2, "calendarId");
         lua_pushboolean(L, event.remoteWritable);
         lua_setfield(L, -2, "writable");
+        lua_pushboolean(L, event.remoteLinkable);
+        lua_setfield(L, -2, "canLinkLocal");
     }
     if (event.feishuBinding)
     {

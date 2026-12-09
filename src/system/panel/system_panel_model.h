@@ -135,6 +135,8 @@ public:
     bool CalendarEventCommand(std::string_view nodeId, bool remove, bool wholeSeries=false);
     bool CalendarEventIsSeries(std::string_view nodeId) const;
     bool CanConvertCalendarEvent(std::string_view nodeId) const;
+    bool CanLinkCalendarEvent(std::string_view nodeId) const;
+    bool LinkCalendarEvent(std::string_view nodeId);
     bool ConvertCalendarEvent(std::string_view nodeId);
     bool CalendarCanRefreshSubscription(std::string_view nodeId) const;
     std::wstring CalendarSubscriptionManagementUrl(std::string_view nodeId) const;

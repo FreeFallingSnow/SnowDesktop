@@ -9,7 +9,7 @@ namespace snowdesktop
 struct SystemCalendarActions;
 struct SystemPanelInputMethodActions;
 enum class SystemPanelShortcut;
-enum class CalendarMenuKind { Local, Series, Subscription, ManagedSubscription, Convertible };
+enum class CalendarMenuKind { Local, Series, Subscription, ManagedSubscription, Convertible, BindableCloud };
 class SystemPanel
 {
 public:
