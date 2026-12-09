@@ -242,6 +242,8 @@
 
 ### CF-011 独立检查等待共享编辑屏障
 
+- **跨批次语言键阻止文档计划拆分（2026-12-09）**。Task `widget-source-switch-banner` 在批次 `1c40c1406d5240dab069955bb9728c29` 修订 0 登记 `docs/none -Independent`，轻量检查通过，仍随同行候选等待 Run `4223d22df8a341718095749468e6b1f7`。冻结时该 Task 的语言键仍待在前序批次 `4bb482453bf94a1cb26aa9378d469a43` 提交。`Get-IndependentSplitBlocker` 会因同 Task 的待提交语言键保留共同屏障，建议核对该限制能否根据当前计划的输入范围判定。本任务未为文档请求产品构建。
+
 - **开始菜单拖入 Dock 错过共同批次（2026-12-07）**：Task `start-menu-dock-drop` 的 `begin` 返回 `Waiting for batch d41ab8c0ebe54b25a7426f6182ec56c6: editing phase; editing peers collection-last-row-title-overflow`。沿用原前台会话，在等待期间核对外部 OLE 路由和 Dock 固定流程，随后进入批次 `6a2ee9e3c4474e438454d802f3e739e3`。前批次仍持有未提交的 `src/core/dock.cpp`，本任务在现有的 Dock 拖入路由中处理落点。未为等待另行配置或编译，封口行为维持现状。
 
 - **联合毛玻璃续修等待封闭批次（2026-12-02）**：Task `task-3fcaf2f75309417197b67efa82bcd410` 的 `begin` 返回 `Waiting for batch 650c8f82d3fd49efa16a33a4965c3e1e: editing phase; editing peers collection-widget-storage-dec02.`。源码确认协议 v4 已封闭成员，先在任务忽略目录准备补丁并核对合成 API，原等待进程随后进入批次 `bd07227421644e79825e2c76773f380c`。本任务的 `scripts/test.bat list` 同样提示检出缺少 `BUILD_TESTING` 清单，改用既有回执与 CMake 声明确认测试。沿用共同批次完成后续验证，未为等待或清单另行配置、编译或重复提交。
@@ -343,6 +345,8 @@
 - **证据与边界**：已核对本机DSH的 `dsh-tool-call-timeout-policy`：未声明工具 `timeoutMs` 时不设置该层截止。进程内持续观察不调用模型；传输yield续接同一session。测试内部故障兜底仍有界。默认/0、事件到达、显式超时、取消与编辑权不变已通过既有通用/适配器驱动，实际SDK也验证工具注册后没有外层截止。真实用户Host的长期连接及重载仍需安装环境回验。
 
 ### CF-013 共享资源的键级编辑与提交粒度不闭合
+
+- **语言键提交锁争用续证（2026-12-09）**。Task `widget-source-switch-banner` 在批次 `4bb482453bf94a1cb26aa9378d469a43` 修订 0 对同一组十三份回执执行 `commit -ResourceRequests`，收到 `[Errno 32] Collaboration lease is occupied`，路径为 `state.lock`。有界重试原请求后提交 `7a2549621`，回执确认索引其他条目与工作区语言文件均保持原样。复用原构建和本地化结果。
 
 - **逆序提交的语言键顺序（2026-12-08）**。Task `locale-key-commit-order-20261208` 在批次 `c1f5927600794f71ad16ad1a0a509c35` 修订 0 处理发布后十份语言文件仅因排序继续显示修改的问题。临时 Git 仓用旧入口复现两任务交错写入、逆序提交后仍有排序差异。新版按已核实的工作区位置落新增键，逆序提交后与工作区逐字节一致。已有暂存差异、未归属值变化和旧键手工顺序仍按原逻辑处理。六项临时检查通过，记录在 `.codex-probes/locale-key-commit-order-20261208/results.txt`，无需宿主构建。此次覆盖后续键级提交，历史顺序差异按现有整文件规则处理。
 
