@@ -229,8 +229,9 @@ $env:SNOWDESKTOP_SIGNING_ENABLED = '1'
 .\scripts\release.bat signing-status
 ```
 
-需要后续终端和发布菜单自动继承时，可将指纹和开关保存为本机用户环境变量。
-把 `SNOWDESKTOP_SIGNING_ENABLED` 设为 `0` 即可暂停自动签名，指纹配置可以保留。
+可将指纹和开关保存为本机用户环境变量。进程环境中的显式值优先，
+缺少进程值时，脚本直接读取当前 Windows 用户的设置。
+把对应范围的 `SNOWDESKTOP_SIGNING_ENABLED` 设为 `0` 即可暂停自动签名，指纹配置可以保留。
 续签或换证后用新指纹更新配置。从配置已生效的终端运行 `package`、`prepare`、
 `package-steam` 或会重新打包的 SteamPipe 命令。使用已有构建时传入
 `-ArtifactRun <runId>`。PIN 和登录由 Certum 客户端或令牌交互处理。

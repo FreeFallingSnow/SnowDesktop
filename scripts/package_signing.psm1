@@ -3,11 +3,19 @@ Import-Module (Join-Path $PSScriptRoot 'deployment_payload.psm1')
 
 $timestampServer = 'http://time.certum.pl'
 
+function Get-SnowDesktopSigningSetting([string]$Name) {
+    $value = [Environment]::GetEnvironmentVariable($Name, 'Process')
+    if ($null -eq $value) {
+        $value = [Environment]::GetEnvironmentVariable($Name, 'User')
+    }
+    return $value
+}
+
 function Get-SnowDesktopPayloadSigner {
-    if ($env:SNOWDESKTOP_SIGNING_ENABLED -ne '1') {
+    if ((Get-SnowDesktopSigningSetting 'SNOWDESKTOP_SIGNING_ENABLED') -ne '1') {
         return
     }
-    $configuredThumbprint = [string]$env:SNOWDESKTOP_SIGNING_THUMBPRINT
+    $configuredThumbprint = [string](Get-SnowDesktopSigningSetting 'SNOWDESKTOP_SIGNING_THUMBPRINT')
     $thumbprint = ($configuredThumbprint -replace '\s', '').ToUpperInvariant()
     if ($thumbprint -notmatch '^[0-9A-F]{40}$') {
         throw 'SNOWDESKTOP_SIGNING_THUMBPRINT must be a 40-digit SHA-1 certificate thumbprint.'
@@ -29,7 +37,7 @@ function Get-SnowDesktopPayloadSigner {
 }
 
 function Get-SnowDesktopSigningStatus {
-    $enabled = $env:SNOWDESKTOP_SIGNING_ENABLED -eq '1'
+    $enabled = (Get-SnowDesktopSigningSetting 'SNOWDESKTOP_SIGNING_ENABLED') -eq '1'
     $state = 'Payload signing is disabled.'
     try {
         $signer = Get-SnowDesktopPayloadSigner
