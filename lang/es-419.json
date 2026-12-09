@@ -3191,6 +3191,8 @@
   "app.settings.widgets_switch_to_development_ok": "Se cambió a la versión de desarrollo.",
   "app.settings.widgets_switch_to_installed_ok": "Se cambió a la versión instalada.",
   "app.settings.widgets_switch_to_builtin_ok": "Se cambió a la versión incluida.",
+  "settings.general.nativeDesktopNotice": "Estás usando el escritorio nativo. Te recomendamos habilitar el escritorio de SnowDesktop.",
+  "settings.general.enableSoftwareDesktop": "Habilitar el escritorio de SnowDesktop",
   "settings.calendar.subscriptionProtocol": "Protocolo",
   "settings.calendar.caldavServer": "URL del servidor CalDAV",
   "settings.calendar.caldavUsername": "Nombre de usuario",

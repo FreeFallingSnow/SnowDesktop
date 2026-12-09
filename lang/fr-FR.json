@@ -3191,6 +3191,8 @@
   "app.settings.widgets_switch_to_development_ok": "La version de développement a été sélectionnée.",
   "app.settings.widgets_switch_to_installed_ok": "La version installée a été sélectionnée.",
   "app.settings.widgets_switch_to_builtin_ok": "La version intégrée a été sélectionnée.",
+  "settings.general.nativeDesktopNotice": "Vous utilisez le bureau natif. Nous vous recommandons d’activer le bureau logiciel.",
+  "settings.general.enableSoftwareDesktop": "Activer le bureau logiciel",
   "settings.calendar.subscriptionProtocol": "Protocole",
   "settings.calendar.caldavServer": "URL du serveur CalDAV",
   "settings.calendar.caldavUsername": "Nom d’utilisateur",

@@ -3191,6 +3191,8 @@
   "app.settings.widgets_switch_to_development_ok": "Switched to the development version.",
   "app.settings.widgets_switch_to_installed_ok": "Switched to the installed version.",
   "app.settings.widgets_switch_to_builtin_ok": "Switched to the built-in version.",
+  "settings.general.nativeDesktopNotice": "You’re using the native desktop. We recommend enabling Software Desktop.",
+  "settings.general.enableSoftwareDesktop": "Enable Software Desktop",
   "settings.calendar.subscriptionProtocol": "Protocol",
   "settings.calendar.caldavServer": "CalDAV server URL",
   "settings.calendar.caldavUsername": "Username",

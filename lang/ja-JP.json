@@ -3191,6 +3191,8 @@
   "app.settings.widgets_switch_to_development_ok": "開発版に切り替えました。",
   "app.settings.widgets_switch_to_installed_ok": "インストール版に切り替えました。",
   "app.settings.widgets_switch_to_builtin_ok": "付属版に切り替えました。",
+  "settings.general.nativeDesktopNotice": "現在、ネイティブ デスクトップを使用しています。ソフトウェア デスクトップを有効にすることをおすすめします。",
+  "settings.general.enableSoftwareDesktop": "ソフトウェア デスクトップを有効にする",
   "settings.calendar.subscriptionProtocol": "プロトコル",
   "settings.calendar.caldavServer": "CalDAV サーバー URL",
   "settings.calendar.caldavUsername": "ユーザー名",

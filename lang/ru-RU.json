@@ -3191,6 +3191,8 @@
   "app.settings.widgets_switch_to_development_ok": "Выполнено переключение на версию для разработки.",
   "app.settings.widgets_switch_to_installed_ok": "Выполнено переключение на установленную версию.",
   "app.settings.widgets_switch_to_builtin_ok": "Выполнено переключение на встроенную версию.",
+  "settings.general.nativeDesktopNotice": "Сейчас используется стандартный рабочий стол Windows. Рекомендуем включить рабочий стол SnowDesktop.",
+  "settings.general.enableSoftwareDesktop": "Включить рабочий стол SnowDesktop",
   "settings.calendar.subscriptionProtocol": "Протокол",
   "settings.calendar.caldavServer": "URL сервера CalDAV",
   "settings.calendar.caldavUsername": "Имя пользователя",

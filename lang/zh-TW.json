@@ -3191,6 +3191,8 @@
   "app.settings.widgets_switch_to_development_ok": "已切換至開發版。",
   "app.settings.widgets_switch_to_installed_ok": "已切換至已安裝版。",
   "app.settings.widgets_switch_to_builtin_ok": "已切換至內建版本。",
+  "settings.general.nativeDesktopNotice": "目前正在使用原生桌面，建議啟用軟體桌面。",
+  "settings.general.enableSoftwareDesktop": "啟用軟體桌面",
   "settings.calendar.subscriptionProtocol": "通訊協定",
   "settings.calendar.caldavServer": "CalDAV 伺服器網址",
   "settings.calendar.caldavUsername": "使用者名稱",

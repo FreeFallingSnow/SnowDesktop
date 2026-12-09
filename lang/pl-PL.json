@@ -3191,6 +3191,8 @@
   "app.settings.widgets_switch_to_development_ok": "Przełączono na wersję deweloperską.",
   "app.settings.widgets_switch_to_installed_ok": "Przełączono na zainstalowaną wersję.",
   "app.settings.widgets_switch_to_builtin_ok": "Przełączono na wbudowaną wersję.",
+  "settings.general.nativeDesktopNotice": "Korzystasz z natywnego pulpitu systemu Windows. Zalecamy włączenie pulpitu SnowDesktop.",
+  "settings.general.enableSoftwareDesktop": "Włącz pulpit SnowDesktop",
   "settings.calendar.subscriptionProtocol": "Protokół",
   "settings.calendar.caldavServer": "Adres URL serwera CalDAV",
   "settings.calendar.caldavUsername": "Nazwa użytkownika",

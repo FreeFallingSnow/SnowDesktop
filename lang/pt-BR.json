@@ -3191,6 +3191,8 @@
   "app.settings.widgets_switch_to_development_ok": "A versão de desenvolvimento foi selecionada.",
   "app.settings.widgets_switch_to_installed_ok": "A versão instalada foi selecionada.",
   "app.settings.widgets_switch_to_builtin_ok": "A versão integrada foi selecionada.",
+  "settings.general.nativeDesktopNotice": "Você está usando a área de trabalho nativa. Recomendamos ativar a área de trabalho de software.",
+  "settings.general.enableSoftwareDesktop": "Ativar a área de trabalho de software",
   "settings.calendar.subscriptionProtocol": "Protocolo",
   "settings.calendar.caldavServer": "URL do servidor CalDAV",
   "settings.calendar.caldavUsername": "Nome de usuário",

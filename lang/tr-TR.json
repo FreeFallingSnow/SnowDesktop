@@ -3191,6 +3191,8 @@
   "app.settings.widgets_switch_to_development_ok": "Geliştirme sürümüne geçildi.",
   "app.settings.widgets_switch_to_installed_ok": "Yüklü sürüme geçildi.",
   "app.settings.widgets_switch_to_builtin_ok": "Yerleşik sürüme geçildi.",
+  "settings.general.nativeDesktopNotice": "Şu anda Windows’un yerleşik masaüstünü kullanıyorsunuz. SnowDesktop masaüstünü etkinleştirmenizi öneririz.",
+  "settings.general.enableSoftwareDesktop": "SnowDesktop masaüstünü etkinleştir",
   "settings.calendar.subscriptionProtocol": "Protokol",
   "settings.calendar.caldavServer": "CalDAV sunucu URL’si",
   "settings.calendar.caldavUsername": "Kullanıcı adı",
