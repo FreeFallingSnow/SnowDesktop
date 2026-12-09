@@ -73,6 +73,11 @@ local function soundEnabled()
     return value == true or value == 1 or value == "1" or value == "true"
 end
 
+local function storeSoundEnabled(enabled)
+    -- Older host settings readers expect a string for boolean fields.
+    storage.set("soundEnabled", enabled and "1" or "0")
+end
+
 local function playSound()
     if soundEnabled() and widget.hasFeature("task.audio.playback") and widget.hasPermission("audio.playback") then
         local id, err = task.start("audio.play", { source = sound, volume = 0.65 })
@@ -154,6 +159,10 @@ local function rollToday(model)
 end
 
 local function setup()
+    local storedSound = storage.get("soundEnabled")
+    if type(storedSound) == "boolean" then
+        storeSoundEnabled(storedSound)
+    end
     local currentDate = todayKey()
     local storedDate = storage.get("todayDate")
     local model = {
@@ -372,7 +381,7 @@ local function event(_context, model, value)
     end
 
     if value.kind == "action" and value.id == "wooden-fish.sound" then
-        storage.set("soundEnabled", not soundEnabled())
+        storeSoundEnabled(not soundEnabled())
         widget.invalidate()
         return
     end
