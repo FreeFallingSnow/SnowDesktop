@@ -3249,5 +3249,6 @@
   "settings.calendar.feishuTasksLoad": "点击「刷新任务」加载清单。",
   "settings.calendar.feishuPartial": "部分云端日程已处理。使用相同设置重试可继续。",
   "settings.calendar.feishuDeleteBound": "同时删除本地和云端日程？",
-  "settings.calendar.feishuBrand": "飞书"
+  "settings.calendar.feishuBrand": "飞书",
+  "settings.calendar.feishuLinkLocal": "绑定到本地"
 }

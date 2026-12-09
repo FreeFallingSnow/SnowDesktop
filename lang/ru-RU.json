@@ -3249,5 +3249,6 @@
   "settings.calendar.feishuTasksLoad": "Нажмите «Обновить задачи», чтобы загрузить список.",
   "settings.calendar.feishuPartial": "Часть облачных событий обработана. Повторите попытку с теми же настройками.",
   "settings.calendar.feishuDeleteBound": "Удалить и локальное, и облачное событие?",
-  "settings.calendar.feishuBrand": "Feishu"
+  "settings.calendar.feishuBrand": "Feishu",
+  "settings.calendar.feishuLinkLocal": "Связать с локальным календарём"
 }

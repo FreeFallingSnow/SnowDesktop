@@ -3249,5 +3249,6 @@
   "settings.calendar.feishuTasksLoad": "Listeyi yüklemek için Görevleri yenile’yi seçin.",
   "settings.calendar.feishuPartial": "Bazı bulut etkinlikleri işlendi. Devam etmek için aynı ayarlarla yeniden deneyin.",
   "settings.calendar.feishuDeleteBound": "Yerel ve bulut etkinlikleri birlikte silinsin mi?",
-  "settings.calendar.feishuBrand": "Feishu"
+  "settings.calendar.feishuBrand": "Feishu",
+  "settings.calendar.feishuLinkLocal": "Yerel takvime bağla"
 }

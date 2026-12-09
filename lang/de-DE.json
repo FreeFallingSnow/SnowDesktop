@@ -3249,5 +3249,6 @@
   "settings.calendar.feishuTasksLoad": "Wählen Sie „Aufgaben aktualisieren“, um die Liste zu laden.",
   "settings.calendar.feishuPartial": "Einige Cloud-Termine wurden verarbeitet. Mit denselben Einstellungen erneut versuchen.",
   "settings.calendar.feishuDeleteBound": "Lokalen Termin und Cloud-Termin löschen?",
-  "settings.calendar.feishuBrand": "Feishu"
+  "settings.calendar.feishuBrand": "Feishu",
+  "settings.calendar.feishuLinkLocal": "Mit lokalem Kalender verknüpfen"
 }

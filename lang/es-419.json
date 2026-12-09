@@ -3249,5 +3249,6 @@
   "settings.calendar.feishuTasksLoad": "Selecciona «Actualizar tareas» para cargar la lista.",
   "settings.calendar.feishuPartial": "Ya se procesaron algunos eventos en la nube. Vuelve a intentarlo con la misma configuración.",
   "settings.calendar.feishuDeleteBound": "¿Eliminar el evento local y el de la nube?",
-  "settings.calendar.feishuBrand": "Feishu"
+  "settings.calendar.feishuBrand": "Feishu",
+  "settings.calendar.feishuLinkLocal": "Vincular al calendario local"
 }

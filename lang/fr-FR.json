@@ -3249,5 +3249,6 @@
   "settings.calendar.feishuTasksLoad": "Sélectionnez « Actualiser les tâches » pour charger la liste.",
   "settings.calendar.feishuPartial": "Certains événements en ligne ont été traités. Réessayez avec les mêmes paramètres pour continuer.",
   "settings.calendar.feishuDeleteBound": "Supprimer les événements local et en ligne ?",
-  "settings.calendar.feishuBrand": "Feishu"
+  "settings.calendar.feishuBrand": "Feishu",
+  "settings.calendar.feishuLinkLocal": "Lier à l’agenda local"
 }
