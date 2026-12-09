@@ -3205,9 +3205,9 @@
   "settings.calendar.feishuConnect": "连接飞书",
   "settings.calendar.feishuPermissionError": "飞书请求失败，请检查连接和日历权限。",
   "settings.calendar.feishuDestination": "保存到",
-  "settings.calendar.feishuConvert": "转换为飞书日程",
-  "settings.calendar.feishuConvertHint": "飞书创建成功后，SnowDesktop 将移除本地原日程。本地提醒不会一并转移。",
-  "settings.calendar.feishuLocalRetained": "飞书已创建日程，本地原日程仍保留。",
+  "settings.calendar.feishuConvert": "上传并绑定",
+  "settings.calendar.feishuConvertHint": "上传成功后保留本地日程，并与所选日历中的日程关联。",
+  "settings.calendar.feishuLocalRetained": "云端已更新，本地写入失败。",
   "settings.calendar.feishuTasks": "远程任务",
   "settings.calendar.feishuAttendees": "日程参会人",
   "settings.calendar.feishuTaskLists": "任务清单",
@@ -3246,5 +3246,8 @@
   "settings.calendar.feishuRefreshTasks": "刷新任务",
   "settings.calendar.feishuRefreshAttendees": "刷新参会人",
   "settings.calendar.feishuTasksEmpty": "这份清单暂无任务。",
-  "settings.calendar.feishuTasksLoad": "点击「刷新任务」加载清单。"
+  "settings.calendar.feishuTasksLoad": "点击「刷新任务」加载清单。",
+  "settings.calendar.feishuPartial": "部分云端日程已处理。使用相同设置重试可继续。",
+  "settings.calendar.feishuDeleteBound": "同时删除本地和云端日程？",
+  "settings.calendar.feishuBrand": "飞书"
 }

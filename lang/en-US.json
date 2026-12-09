@@ -3205,9 +3205,9 @@
   "settings.calendar.feishuConnect": "Connect Feishu",
   "settings.calendar.feishuPermissionError": "Feishu could not complete the request. Check the connection and calendar permissions.",
   "settings.calendar.feishuDestination": "Save to",
-  "settings.calendar.feishuConvert": "Move to Feishu Calendar",
-  "settings.calendar.feishuConvertHint": "SnowDesktop removes this local event after Feishu creates it. Local reminders do not move with it.",
-  "settings.calendar.feishuLocalRetained": "Feishu created the event. The local event was retained.",
+  "settings.calendar.feishuConvert": "Upload and link",
+  "settings.calendar.feishuConvertHint": "After upload, keep the local event linked to the event in the selected calendar.",
+  "settings.calendar.feishuLocalRetained": "The cloud calendar was updated, but the local save failed.",
   "settings.calendar.feishuTasks": "Remote tasks",
   "settings.calendar.feishuAttendees": "Event attendees",
   "settings.calendar.feishuTaskLists": "Task list",
@@ -3246,5 +3246,8 @@
   "settings.calendar.feishuRefreshTasks": "Refresh tasks",
   "settings.calendar.feishuRefreshAttendees": "Refresh attendees",
   "settings.calendar.feishuTasksEmpty": "This list has no tasks.",
-  "settings.calendar.feishuTasksLoad": "Select Refresh tasks to load the list."
+  "settings.calendar.feishuTasksLoad": "Select Refresh tasks to load the list.",
+  "settings.calendar.feishuPartial": "Some cloud events were processed. Retry with the same settings to continue.",
+  "settings.calendar.feishuDeleteBound": "Delete both the local and cloud events?",
+  "settings.calendar.feishuBrand": "Feishu"
 }

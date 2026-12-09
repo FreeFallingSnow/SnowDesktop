@@ -3205,9 +3205,9 @@
   "settings.calendar.feishuConnect": "連線至飛書",
   "settings.calendar.feishuPermissionError": "飛書無法完成要求。請檢查連線和行事曆權限。",
   "settings.calendar.feishuDestination": "儲存至",
-  "settings.calendar.feishuConvert": "移至飛書行事曆",
-  "settings.calendar.feishuConvertHint": "飛書建立行程後，SnowDesktop 會移除本機原行程。本機提醒不會一併移轉。",
-  "settings.calendar.feishuLocalRetained": "飛書已建立行程，本機原行程仍保留。",
+  "settings.calendar.feishuConvert": "上傳並綁定",
+  "settings.calendar.feishuConvertHint": "上傳成功後保留本機行程，並與所選行事曆中的行程連結。",
+  "settings.calendar.feishuLocalRetained": "雲端已更新，本機寫入失敗。",
   "settings.calendar.feishuTasks": "遠端工作",
   "settings.calendar.feishuAttendees": "日程參與者",
   "settings.calendar.feishuTaskLists": "任務清單",
@@ -3246,5 +3246,8 @@
   "settings.calendar.feishuRefreshTasks": "重新整理工作",
   "settings.calendar.feishuRefreshAttendees": "重新整理參與者",
   "settings.calendar.feishuTasksEmpty": "此清單目前沒有工作。",
-  "settings.calendar.feishuTasksLoad": "點選「重新整理工作」以載入清單。"
+  "settings.calendar.feishuTasksLoad": "點選「重新整理工作」以載入清單。",
+  "settings.calendar.feishuPartial": "部分雲端行程已處理。使用相同設定重試即可繼續。",
+  "settings.calendar.feishuDeleteBound": "同時刪除本機與雲端行程？",
+  "settings.calendar.feishuBrand": "飛書"
 }

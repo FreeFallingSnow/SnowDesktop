@@ -3205,9 +3205,9 @@
   "settings.calendar.feishuConnect": "Feishu’yu bağla",
   "settings.calendar.feishuPermissionError": "Feishu isteği tamamlayamadı. Bağlantıyı ve takvim izinlerini kontrol edin.",
   "settings.calendar.feishuDestination": "Kaydetme konumu",
-  "settings.calendar.feishuConvert": "Feishu Takvimi’ne taşı",
-  "settings.calendar.feishuConvertHint": "Feishu etkinliği oluşturduktan sonra SnowDesktop yerel etkinliği kaldırır. Yerel hatırlatıcılar taşınmaz.",
-  "settings.calendar.feishuLocalRetained": "Feishu etkinliği oluşturdu. Yerel etkinlik korundu.",
+  "settings.calendar.feishuConvert": "Yükle ve bağla",
+  "settings.calendar.feishuConvertHint": "Yüklemeden sonra yerel etkinlik, seçilen takvimdeki etkinliğe bağlı kalır.",
+  "settings.calendar.feishuLocalRetained": "Bulut takvimi güncellendi ancak yerel kayıt başarısız oldu.",
   "settings.calendar.feishuTasks": "Çevrimiçi görevler",
   "settings.calendar.feishuAttendees": "Etkinlik katılımcıları",
   "settings.calendar.feishuTaskLists": "Görev listesi",
@@ -3246,5 +3246,8 @@
   "settings.calendar.feishuRefreshTasks": "Görevleri yenile",
   "settings.calendar.feishuRefreshAttendees": "Katılımcıları yenile",
   "settings.calendar.feishuTasksEmpty": "Bu listede görev yok.",
-  "settings.calendar.feishuTasksLoad": "Listeyi yüklemek için Görevleri yenile’yi seçin."
+  "settings.calendar.feishuTasksLoad": "Listeyi yüklemek için Görevleri yenile’yi seçin.",
+  "settings.calendar.feishuPartial": "Bazı bulut etkinlikleri işlendi. Devam etmek için aynı ayarlarla yeniden deneyin.",
+  "settings.calendar.feishuDeleteBound": "Yerel ve bulut etkinlikleri birlikte silinsin mi?",
+  "settings.calendar.feishuBrand": "Feishu"
 }

@@ -3205,9 +3205,9 @@
   "settings.calendar.feishuConnect": "Connecter Feishu",
   "settings.calendar.feishuPermissionError": "Feishu n’a pas pu traiter la demande. Vérifiez la connexion et les autorisations du calendrier.",
   "settings.calendar.feishuDestination": "Enregistrer dans",
-  "settings.calendar.feishuConvert": "Déplacer vers le calendrier Feishu",
-  "settings.calendar.feishuConvertHint": "SnowDesktop supprime l’événement local après sa création dans Feishu. Les rappels locaux ne sont pas transférés.",
-  "settings.calendar.feishuLocalRetained": "Feishu a créé l’événement. L’événement local est conservé.",
+  "settings.calendar.feishuConvert": "Téléverser et lier",
+  "settings.calendar.feishuConvertHint": "Après le téléversement, l’événement local reste lié à celui de l’agenda sélectionné.",
+  "settings.calendar.feishuLocalRetained": "L’agenda en ligne a été mis à jour, mais l’enregistrement local a échoué.",
   "settings.calendar.feishuTasks": "Tâches en ligne",
   "settings.calendar.feishuAttendees": "Participants à l’événement",
   "settings.calendar.feishuTaskLists": "Liste de tâches",
@@ -3246,5 +3246,8 @@
   "settings.calendar.feishuRefreshTasks": "Actualiser les tâches",
   "settings.calendar.feishuRefreshAttendees": "Actualiser les participants",
   "settings.calendar.feishuTasksEmpty": "Cette liste ne contient aucune tâche.",
-  "settings.calendar.feishuTasksLoad": "Sélectionnez « Actualiser les tâches » pour charger la liste."
+  "settings.calendar.feishuTasksLoad": "Sélectionnez « Actualiser les tâches » pour charger la liste.",
+  "settings.calendar.feishuPartial": "Certains événements en ligne ont été traités. Réessayez avec les mêmes paramètres pour continuer.",
+  "settings.calendar.feishuDeleteBound": "Supprimer les événements local et en ligne ?",
+  "settings.calendar.feishuBrand": "Feishu"
 }

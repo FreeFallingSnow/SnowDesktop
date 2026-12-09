@@ -3205,9 +3205,9 @@
   "settings.calendar.feishuConnect": "Feishu verbinden",
   "settings.calendar.feishuPermissionError": "Feishu konnte die Anfrage nicht abschließen. Prüfen Sie die Verbindung und die Kalenderberechtigungen.",
   "settings.calendar.feishuDestination": "Speichern in",
-  "settings.calendar.feishuConvert": "In den Feishu-Kalender verschieben",
-  "settings.calendar.feishuConvertHint": "SnowDesktop entfernt den lokalen Termin, sobald Feishu ihn erstellt hat. Lokale Erinnerungen werden nicht übernommen.",
-  "settings.calendar.feishuLocalRetained": "Feishu hat den Termin erstellt. Der lokale Termin bleibt erhalten.",
+  "settings.calendar.feishuConvert": "Hochladen und verknüpfen",
+  "settings.calendar.feishuConvertHint": "Nach dem Hochladen bleibt der lokale Termin mit dem Termin im ausgewählten Kalender verknüpft.",
+  "settings.calendar.feishuLocalRetained": "Der Cloud-Kalender wurde aktualisiert, aber das lokale Speichern ist fehlgeschlagen.",
   "settings.calendar.feishuTasks": "Onlineaufgaben",
   "settings.calendar.feishuAttendees": "Termin-Teilnehmer",
   "settings.calendar.feishuTaskLists": "Aufgabenliste",
@@ -3246,5 +3246,8 @@
   "settings.calendar.feishuRefreshTasks": "Aufgaben aktualisieren",
   "settings.calendar.feishuRefreshAttendees": "Teilnehmer aktualisieren",
   "settings.calendar.feishuTasksEmpty": "Diese Liste enthält keine Aufgaben.",
-  "settings.calendar.feishuTasksLoad": "Wählen Sie „Aufgaben aktualisieren“, um die Liste zu laden."
+  "settings.calendar.feishuTasksLoad": "Wählen Sie „Aufgaben aktualisieren“, um die Liste zu laden.",
+  "settings.calendar.feishuPartial": "Einige Cloud-Termine wurden verarbeitet. Mit denselben Einstellungen erneut versuchen.",
+  "settings.calendar.feishuDeleteBound": "Lokalen Termin und Cloud-Termin löschen?",
+  "settings.calendar.feishuBrand": "Feishu"
 }

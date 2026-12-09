@@ -3205,9 +3205,9 @@
   "settings.calendar.feishuConnect": "Połącz z Feishu",
   "settings.calendar.feishuPermissionError": "Feishu nie udało się wykonać żądania. Sprawdź połączenie i uprawnienia kalendarza.",
   "settings.calendar.feishuDestination": "Zapisz w",
-  "settings.calendar.feishuConvert": "Przenieś do kalendarza Feishu",
-  "settings.calendar.feishuConvertHint": "SnowDesktop usunie lokalne wydarzenie po jego utworzeniu w Feishu. Lokalne przypomnienia nie zostaną przeniesione.",
-  "settings.calendar.feishuLocalRetained": "Feishu utworzył wydarzenie. Lokalne wydarzenie zostało zachowane.",
+  "settings.calendar.feishuConvert": "Prześlij i połącz",
+  "settings.calendar.feishuConvertHint": "Po przesłaniu lokalne wydarzenie pozostanie połączone z wydarzeniem w wybranym kalendarzu.",
+  "settings.calendar.feishuLocalRetained": "Kalendarz w chmurze został zaktualizowany, ale zapis lokalny się nie powiódł.",
   "settings.calendar.feishuTasks": "Zadania online",
   "settings.calendar.feishuAttendees": "Uczestnicy wydarzenia",
   "settings.calendar.feishuTaskLists": "Lista zadań",
@@ -3246,5 +3246,8 @@
   "settings.calendar.feishuRefreshTasks": "Odśwież zadania",
   "settings.calendar.feishuRefreshAttendees": "Odśwież uczestników",
   "settings.calendar.feishuTasksEmpty": "Na tej liście nie ma zadań.",
-  "settings.calendar.feishuTasksLoad": "Wybierz „Odśwież zadania”, aby wczytać listę."
+  "settings.calendar.feishuTasksLoad": "Wybierz „Odśwież zadania”, aby wczytać listę.",
+  "settings.calendar.feishuPartial": "Przetworzono część wydarzeń w chmurze. Ponów próbę z tymi samymi ustawieniami.",
+  "settings.calendar.feishuDeleteBound": "Usunąć wydarzenie lokalne i wydarzenie w chmurze?",
+  "settings.calendar.feishuBrand": "Feishu"
 }

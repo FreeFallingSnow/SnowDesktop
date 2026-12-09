@@ -3205,9 +3205,9 @@
   "settings.calendar.feishuConnect": "Подключить Feishu",
   "settings.calendar.feishuPermissionError": "Feishu не удалось выполнить запрос. Проверьте подключение и права доступа к календарю.",
   "settings.calendar.feishuDestination": "Сохранить в",
-  "settings.calendar.feishuConvert": "Переместить в календарь Feishu",
-  "settings.calendar.feishuConvertHint": "SnowDesktop удалит локальное событие после того, как Feishu его создаст. Локальные напоминания не переносятся.",
-  "settings.calendar.feishuLocalRetained": "Feishu создал событие. Локальное событие сохранено.",
+  "settings.calendar.feishuConvert": "Загрузить и связать",
+  "settings.calendar.feishuConvertHint": "После загрузки локальное событие останется связанным с событием в выбранном календаре.",
+  "settings.calendar.feishuLocalRetained": "Облачный календарь обновлён, но сохранить событие локально не удалось.",
   "settings.calendar.feishuTasks": "Задачи в облаке",
   "settings.calendar.feishuAttendees": "Участники события",
   "settings.calendar.feishuTaskLists": "Список задач",
@@ -3246,5 +3246,8 @@
   "settings.calendar.feishuRefreshTasks": "Обновить задачи",
   "settings.calendar.feishuRefreshAttendees": "Обновить участников",
   "settings.calendar.feishuTasksEmpty": "В этом списке нет задач.",
-  "settings.calendar.feishuTasksLoad": "Нажмите «Обновить задачи», чтобы загрузить список."
+  "settings.calendar.feishuTasksLoad": "Нажмите «Обновить задачи», чтобы загрузить список.",
+  "settings.calendar.feishuPartial": "Часть облачных событий обработана. Повторите попытку с теми же настройками.",
+  "settings.calendar.feishuDeleteBound": "Удалить и локальное, и облачное событие?",
+  "settings.calendar.feishuBrand": "Feishu"
 }

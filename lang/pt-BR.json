@@ -3205,9 +3205,9 @@
   "settings.calendar.feishuConnect": "Conectar ao Feishu",
   "settings.calendar.feishuPermissionError": "O Feishu não conseguiu concluir a solicitação. Verifique a conexão e as permissões do calendário.",
   "settings.calendar.feishuDestination": "Salvar em",
-  "settings.calendar.feishuConvert": "Mover para o calendário do Feishu",
-  "settings.calendar.feishuConvertHint": "O SnowDesktop remove o evento local após a criação no Feishu. Os lembretes locais não são transferidos.",
-  "settings.calendar.feishuLocalRetained": "O Feishu criou o evento. O evento local foi mantido.",
+  "settings.calendar.feishuConvert": "Enviar e vincular",
+  "settings.calendar.feishuConvertHint": "Após o envio, o evento local fica vinculado ao evento na agenda selecionada.",
+  "settings.calendar.feishuLocalRetained": "A agenda na nuvem foi atualizada, mas não foi possível salvar localmente.",
   "settings.calendar.feishuTasks": "Tarefas online",
   "settings.calendar.feishuAttendees": "Participantes do evento",
   "settings.calendar.feishuTaskLists": "Lista de tarefas",
@@ -3246,5 +3246,8 @@
   "settings.calendar.feishuRefreshTasks": "Atualizar tarefas",
   "settings.calendar.feishuRefreshAttendees": "Atualizar participantes",
   "settings.calendar.feishuTasksEmpty": "Esta lista não tem tarefas.",
-  "settings.calendar.feishuTasksLoad": "Selecione “Atualizar tarefas” para carregar a lista."
+  "settings.calendar.feishuTasksLoad": "Selecione “Atualizar tarefas” para carregar a lista.",
+  "settings.calendar.feishuPartial": "Alguns eventos na nuvem foram processados. Tente novamente com as mesmas configurações.",
+  "settings.calendar.feishuDeleteBound": "Excluir o evento local e o evento na nuvem?",
+  "settings.calendar.feishuBrand": "Feishu"
 }

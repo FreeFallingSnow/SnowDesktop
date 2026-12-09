@@ -3205,9 +3205,9 @@
   "settings.calendar.feishuConnect": "Feishu に接続",
   "settings.calendar.feishuPermissionError": "Feishu への要求を完了できませんでした。接続とカレンダーの権限を確認してください。",
   "settings.calendar.feishuDestination": "保存先",
-  "settings.calendar.feishuConvert": "Feishu カレンダーに移動",
-  "settings.calendar.feishuConvertHint": "Feishu で予定が作成されると、SnowDesktop はローカルの予定を削除します。ローカルの通知は移行されません。",
-  "settings.calendar.feishuLocalRetained": "Feishu に予定を作成しました。ローカルの予定は残っています。",
+  "settings.calendar.feishuConvert": "アップロードしてリンク",
+  "settings.calendar.feishuConvertHint": "アップロード後もローカルの予定を保持し、選択したカレンダーの予定とリンクします。",
+  "settings.calendar.feishuLocalRetained": "クラウドのカレンダーは更新されましたが、ローカルへの保存に失敗しました。",
   "settings.calendar.feishuTasks": "オンラインタスク",
   "settings.calendar.feishuAttendees": "予定の出席者",
   "settings.calendar.feishuTaskLists": "タスクリスト",
@@ -3246,5 +3246,8 @@
   "settings.calendar.feishuRefreshTasks": "タスクを更新",
   "settings.calendar.feishuRefreshAttendees": "出席者を更新",
   "settings.calendar.feishuTasksEmpty": "このリストにタスクはありません。",
-  "settings.calendar.feishuTasksLoad": "「タスクを更新」を選択してリストを読み込みます。"
+  "settings.calendar.feishuTasksLoad": "「タスクを更新」を選択してリストを読み込みます。",
+  "settings.calendar.feishuPartial": "一部のクラウドの予定を処理しました。同じ設定で再試行すると続行できます。",
+  "settings.calendar.feishuDeleteBound": "ローカルとクラウドの両方の予定を削除しますか？",
+  "settings.calendar.feishuBrand": "Feishu"
 }

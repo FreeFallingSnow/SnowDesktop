@@ -3205,9 +3205,9 @@
   "settings.calendar.feishuConnect": "Conectar Feishu",
   "settings.calendar.feishuPermissionError": "Feishu no ha podido completar la solicitud. Comprueba la conexión y los permisos del calendario.",
   "settings.calendar.feishuDestination": "Guardar en",
-  "settings.calendar.feishuConvert": "Mover al calendario de Feishu",
-  "settings.calendar.feishuConvertHint": "SnowDesktop elimina el evento local cuando Feishu lo crea. Los recordatorios locales no se transfieren.",
-  "settings.calendar.feishuLocalRetained": "Feishu ha creado el evento. Se conserva el evento local.",
+  "settings.calendar.feishuConvert": "Subir y vincular",
+  "settings.calendar.feishuConvertHint": "Tras la subida, el evento local queda vinculado al evento del calendario seleccionado.",
+  "settings.calendar.feishuLocalRetained": "El calendario en la nube se ha actualizado, pero el guardado local ha fallado.",
   "settings.calendar.feishuTasks": "Tareas en línea",
   "settings.calendar.feishuAttendees": "Asistentes del evento",
   "settings.calendar.feishuTaskLists": "Lista de tareas",
@@ -3246,5 +3246,8 @@
   "settings.calendar.feishuRefreshTasks": "Actualizar tareas",
   "settings.calendar.feishuRefreshAttendees": "Actualizar asistentes",
   "settings.calendar.feishuTasksEmpty": "Esta lista no contiene tareas.",
-  "settings.calendar.feishuTasksLoad": "Selecciona «Actualizar tareas» para cargar la lista."
+  "settings.calendar.feishuTasksLoad": "Selecciona «Actualizar tareas» para cargar la lista.",
+  "settings.calendar.feishuPartial": "Se han procesado algunos eventos en la nube. Reinténtalo con los mismos ajustes para continuar.",
+  "settings.calendar.feishuDeleteBound": "¿Eliminar el evento local y el de la nube?",
+  "settings.calendar.feishuBrand": "Feishu"
 }
