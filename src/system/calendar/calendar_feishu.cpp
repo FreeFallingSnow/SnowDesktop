@@ -694,7 +694,7 @@ bool LoadEvents(Client& client, Data& data, const std::string& date, bool setDat
     const auto first = DateString(firstDay);
     const auto nextMonth = current.year() / current.month() + months{1};
     const local_days endDay{nextMonth / 1};
-    const auto last = DateString(endDay - days{1});
+    const auto lastDate = DateString(endDay - days{1});
     const auto cached = std::ranges::find(data.monthEvents, first, &Data::CachedMonth::date);
     const bool retryMissing = supplement && cached != data.monthEvents.end() && !cached->missingCalendars.empty();
     const auto needsCalendar = [&](const std::string& id) {
@@ -750,7 +750,7 @@ bool LoadEvents(Client& client, Data& data, const std::string& date, bool setDat
         if (!retryMissing && failed.size() == calendars.size()) return client.Fail(firstFailure, firstErrorCode);
         for (const auto& calendar : failed) missingCalendars.push_back(calendar.id);
         for (const auto& event : data.view.events)
-            if (events.size() < MaxMonthEvents && event.startDate <= last && event.endDate >= first &&
+            if (events.size() < MaxMonthEvents && event.startDate <= lastDate && event.endDate >= first &&
                 std::ranges::find(failed, event.calendarId, &FeishuCalendarInfo::id) != failed.end())
                 events.push_back(event);
         data.view.result = FeishuResult::Partial;
