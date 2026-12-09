@@ -174,6 +174,8 @@ struct GeneralPagePresenter::Impl
     muxc::StackPanel pageNavigationRoot{nullptr};
     muxc::StackPanel dockShortcutRoot{nullptr};
 
+    muxc::InfoBar nativeDesktopNotice{nullptr};
+    muxc::Button enableSoftwareDesktopButton{nullptr};
     SettingsCard startupCard;
     SettingsCard windowSupportCard;
     SettingRow windowSupportRow;
@@ -304,6 +306,7 @@ struct GeneralPagePresenter::Impl
     winrt::event_token registerAdvancedFeaturesToken{};
     winrt::event_token retryAdvancedFeaturesToken{};
     winrt::event_token themeToken{};
+    winrt::event_token enableSoftwareDesktopToken{};
     winrt::event_token softwareDesktopToken{};
     winrt::event_token softwareDesktopHotkeyToken{};
     winrt::event_token doubleClickHideToken{};
@@ -332,6 +335,17 @@ struct GeneralPagePresenter::Impl
         pageNavigationRoot.Spacing(24.0);
         dockShortcutRoot = muxc::StackPanel{};
         dockShortcutRoot.Spacing(0.0);
+
+        nativeDesktopNotice = muxc::InfoBar{};
+        nativeDesktopNotice.Severity(muxc::InfoBarSeverity::Informational);
+        nativeDesktopNotice.IsClosable(false);
+        nativeDesktopNotice.IsOpen(false);
+        presenter_controls::BindInfoBarVisibility(nativeDesktopNotice);
+        enableSoftwareDesktopButton = muxc::Button{};
+        enableSoftwareDesktopButton.UseSystemFocusVisuals(true);
+        enableSoftwareDesktopButton.HorizontalAlignment(mux::HorizontalAlignment::Right);
+        nativeDesktopNotice.ActionButton(enableSoftwareDesktopButton);
+        root.Children().Append(nativeDesktopNotice);
 
         onboarding = std::make_unique<StartPagePresenter>(localize, cardStyle, navigationCardStyle);
         root.Children().Append(onboarding->Content());
@@ -844,6 +858,13 @@ struct GeneralPagePresenter::Impl
         }
     }
 
+    void CommitSoftwareDesktopEnabled(bool enabled)
+    {
+        CommitGeneral([enabled](GeneralSettings& settings) {
+            settings.softwareDesktopEnabled = enabled;
+        });
+    }
+
     template <typename Edit>
     void CommitNavigation(Edit edit)
     {
@@ -917,12 +938,13 @@ struct GeneralPagePresenter::Impl
             };
         registerAdvancedFeaturesToken = registerAdvancedFeaturesButton.Click(registerClick);
         retryAdvancedFeaturesToken = retryAdvancedFeaturesButton.Click(registerClick);
+        enableSoftwareDesktopToken = enableSoftwareDesktopButton.Click(
+            [this](const auto&, const auto&) {
+                CommitSoftwareDesktopEnabled(true);
+            });
         softwareDesktopToken = softwareDesktopToggle.Toggled(
             [this](const auto&, const auto&) {
-                const bool enabled = softwareDesktopToggle.IsOn();
-                CommitGeneral([enabled](GeneralSettings& settings) {
-                    settings.softwareDesktopEnabled = enabled;
-                });
+                CommitSoftwareDesktopEnabled(softwareDesktopToggle.IsOn());
             });
         doubleClickHideToken = doubleClickHideToggle.Toggled(
             [this](const auto&, const auto&) {
@@ -1161,6 +1183,7 @@ struct GeneralPagePresenter::Impl
             ApplySteamRoom(steamRoomState);
         }
         softwareDesktopToggle.IsOn(settings.softwareDesktopEnabled);
+        nativeDesktopNotice.IsOpen(!settings.softwareDesktopEnabled);
         softwareDesktopHotkeyToggle.IsOn(settings.softwareDesktopHotkeyEnabled);
         softwareDesktopHotkey.SetValue(Chord(settings.softwareDesktopHotkeyModifiers,
             settings.softwareDesktopHotkeyVirtualKey), generation);
@@ -1374,6 +1397,8 @@ struct GeneralPagePresenter::Impl
         const bool wasUpdating = updatingControls;
         updatingControls = true;
 
+        nativeDesktopNotice.Message(L("settings.general.nativeDesktopNotice"));
+        enableSoftwareDesktopButton.Content(winrt::box_value(L("settings.general.enableSoftwareDesktop")));
         onboarding->RefreshLocalizedText();
         quickOptions->RefreshText();
         SetCardText(startupCard, "settings.general.startup");
@@ -1929,6 +1954,7 @@ struct GeneralPagePresenter::Impl
             retryAdvancedFeaturesButton.Click(retryAdvancedFeaturesToken);
             advancedFeatureInfoFlyout.Hide();
             advancedFeatureUpdateFlyout.Hide();
+            enableSoftwareDesktopButton.Click(enableSoftwareDesktopToken);
             softwareDesktopToggle.Toggled(softwareDesktopToken);
             softwareDesktopHotkeyToggle.Toggled(softwareDesktopHotkeyToken);
             doubleClickHideToggle.Toggled(doubleClickHideToken);
