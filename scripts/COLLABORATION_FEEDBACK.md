@@ -165,6 +165,8 @@
 - **实测**：19 项工具检查默认申请 18 CPU 槽 / 3072 MiB；准入记录显示余量要求 4027 MiB、可用物理内存约 4.6 GiB，等待原因为 `memory-headroom`。随后可用内存曾降至约 3.3 GiB。任务显式取消后保留 cancelled 结果，未完成编译/测试；之后系统可用内存恢复至约 10 GiB。
 - **本轮修复**：小范围工具计划在 plan 阶段冻结独占默认工具额度，最多 2 GiB 内存，低内存可降至 1 GiB，并保持单编译进程。CPU 保留既有默认以兼容 CTest 的 `PROCESSORS`，可按测试需要显式降低。回执显示实际资源申报、可用余量及内存等待判断；产品预算、显式覆盖、共享批次按最大真实需求合并和安全余量保留。当前机器的工具默认为 18 CPU / 2048 MiB / 1 编译进程；`build_resource_budget` 已验证合成低余量工具准入、原产品预算、共享容量与取消边界。
 
+- **显式 CPU 额度预检续证（2026-12-09）**：Task `task-0e2ddd0974784934ae547ab16aeb93b5`，批次 `eeb4d9e1b5e74607bfc0ce4ef8630e0c` 修订 0，Run `d8f1e5a927874253b61ddeed11b9b828`。CLI `plan` 接受 `-ResourceCpuSlots 2`，随后 Release 构建、激活及测试目标编译成功。`behavior_settings-host` 启动前报 `Weighted CPU budget is below or incompatible with the declared CTest PROCESSORS for behavior_settings-host; no test execution started.`，同候选的 Release CTest 清单声明 `PROCESSORS=3`。改以 3 槽无编译补验 `5c030617742a42309e523d84e729b018`，但同行 Run `7daf5326bc16477cae3cd14664a4b94b` 更新候选槽后返回 `Verification candidate slot changed; use a matching new baseline.`。保留标准构建和前一候选的定向通过记录。本轮未为反馈重新构建。P2，已确认。后续在 `plan` 或冻结时按已知 CTest 权重反馈最低 CPU 槽数，权重不可用时尽早标明预检缺口。
+
 ### CF-010 等待结束回执过大
 
 - **无参状态查询续证（2026-12-09）**。Task `widget-source-switch-banner` 运行 `scripts/build.bat status` 核对共同候选，回执展开历史 Task 账本并被截断。当时共同编辑窗口为 `4bb482453bf94a1cb26aa9378d469a43`，活动候选为 `ffd57adcb1b3480580132d9aefb5eb8b`。后续沿用 `begin` 返回的批次和定向回执。无参状态默认精简仍待处理，未为反馈追加构建。
