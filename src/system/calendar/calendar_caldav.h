@@ -6,7 +6,7 @@
 
 namespace snowdesktop::calendar
 {
-bool IsCalDavUrl(const std::wstring& url);
+bool NormalizeCalDavUrl(std::wstring& url);
 bool IsCalDavCredentials(const std::wstring& username, const std::wstring& password);
 std::optional<std::string> DownloadCalDav(const std::wstring& url,
     const std::wstring& username, const std::wstring& password, const std::string& today,

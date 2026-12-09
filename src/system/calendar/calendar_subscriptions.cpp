@@ -272,7 +272,7 @@ void CalendarSubscriptions::Load()
             }
         }
         const bool validUrl = source.info.protocol == SubscriptionProtocol::CalDav
-            ? IsCalDavUrl(source.url) && IsCalDavCredentials(source.username, source.password)
+            ? NormalizeCalDavUrl(source.url) && IsCalDavCredentials(source.username, source.password)
             : NormalizeLink(source.url);
         if (source.info.name.empty() || source.info.name.size() > MaxNameLength || !validUrl ||
             !NormalizeManagementLink(source.managementUrl) ||
@@ -369,7 +369,7 @@ SubscriptionResult CalendarSubscriptions::Apply(SubscriptionCommand command)
         {
             command.url = Trim(std::move(command.url));
             command.username = Trim(std::move(command.username));
-            if (!IsCalDavUrl(command.url)) return SubscriptionResult::InvalidCalDavUrl;
+            if (!NormalizeCalDavUrl(command.url)) return SubscriptionResult::InvalidCalDavUrl;
             if (!adding && command.password.empty() && source->url == command.url &&
                 source->username == command.username)
                 command.password = source->password;

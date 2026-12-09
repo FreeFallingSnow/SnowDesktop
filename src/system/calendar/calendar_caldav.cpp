@@ -2,6 +2,7 @@
 
 #include "calendar_ics.h"
 #include "common/utils.h"
+#include "diagnostics/diagnostic_log.h"
 #include "platform/http_runtime.h"
 
 #include <windows.h>
@@ -22,6 +23,8 @@ namespace
 {
 constexpr std::wstring_view Dav = L"DAV:";
 constexpr std::wstring_view CalDav = L"urn:ietf:params:xml:ns:caldav";
+constexpr std::wstring_view HttpsPrefix = L"https://";
+constexpr wchar_t FeishuOrigin[] = L"https://caldav.feishu.cn";
 constexpr auto Properties =
     "<d:propfind xmlns:d=\"DAV:\" xmlns:c=\"urn:ietf:params:xml:ns:caldav\"><d:prop>"
     "<d:resourcetype/><d:current-user-principal/><c:calendar-home-set/>"
@@ -113,6 +116,28 @@ const Element* Href(const Element* element)
     return element ? element->Find(Dav, L"href") : nullptr;
 }
 
+bool HasHttpsPrefix(std::wstring_view url)
+{
+    constexpr auto length = static_cast<int>(HttpsPrefix.size());
+    return url.size() >= HttpsPrefix.size() &&
+        CompareStringOrdinal(url.data(), length, HttpsPrefix.data(), length, TRUE) == CSTR_EQUAL;
+}
+
+bool IsCalDavUrl(const std::wstring& url)
+{
+    return url.size() <= 4096 && HasHttpsPrefix(url) &&
+        std::ranges::none_of(url, [](wchar_t ch) { return ch <= L' ' || ch == L'\\' || ch == L'#'; }) &&
+        http_security::IsAllowedHttpOrHttpsUrl(url);
+}
+
+std::wstring_view DirectChildName(std::wstring_view directory, std::wstring_view target)
+{
+    if (!target.starts_with(directory)) return {};
+    auto name = target.substr(directory.size());
+    if (name.ends_with(L'/')) name.remove_suffix(1);
+    return name.find_first_of(L"/?") == name.npos ? name : std::wstring_view{};
+}
+
 std::wstring Resolve(const std::wstring& origin, const std::wstring& base, std::wstring_view path)
 {
     const auto first = path.find_first_not_of(L" \r\n\t");
@@ -160,18 +185,8 @@ public:
     std::optional<Reply> Request(const std::wstring& url, const wchar_t* method,
         const wchar_t* depth, std::string_view body) const
     {
-        if (token_.stop_requested() || url.empty() || auth_.empty()) return std::nullopt;
-        HttpRequestOptions options;
-        options.url = url;
-        options.method = method;
-        options.headers = auth_ + L"Content-Type: application/xml; charset=utf-8\r\nDepth: " +
-            depth + L"\r\n";
-        options.body = body;
-        options.timeoutMs = 5000;
-        options.maximumResponseBytes = HttpRequestOptions::MaximumResponseBytes;
-        options.allowAnyHttpOrHttpsUrl = true;
-        options.sameOriginRedirectsOnly = true;
-        const auto response = AsyncHttpService::Send(options, token_);
+        const auto response = Send(url, method,
+            std::wstring(L"Content-Type: application/xml; charset=utf-8\r\nDepth: ") + depth + L"\r\n", body);
         if (!response.error.empty() || response.status != 207) return std::nullopt;
         auto xml = ReadMultistatus(response.body);
         if (!xml) return std::nullopt;
@@ -180,6 +195,8 @@ public:
 
     std::optional<std::set<std::wstring>> Calendars() const
     {
+        if (IsFeishu()) return FeishuCalendars();
+
         auto entry = Request(origin_, L"PROPFIND", L"0", Properties);
         if (!entry)
             entry = Request(Resolve(origin_, origin_, L"/.well-known/caldav"), L"PROPFIND", L"0", Properties);
@@ -217,10 +234,90 @@ public:
         return calendars;
     }
 
+    bool IsFeishu() const
+    {
+        return http_security::HaveSameOrigin(FeishuOrigin, origin_);
+    }
+
+    std::wstring FeishuEventUrl(const std::wstring& directory, const Element& entry) const
+    {
+        const auto* href = Href(&entry);
+        if (!href) return {};
+        auto url = Resolve(origin_, directory, href->text);
+        if (!DirectChildName(directory, url).ends_with(L".ics")) return {};
+        return url;
+    }
+
+    std::optional<std::string> GetFeishuEvent(const std::wstring& url) const
+    {
+        auto response = Send(url, L"GET", {}, {});
+        if (!response.error.empty() || response.status != 200 || response.body.empty())
+            return std::nullopt;
+        return std::move(response.body);
+    }
+
+    std::nullopt_t Failed(const wchar_t* phase) const
+    {
+        if (!token_.stop_requested())
+        {
+            auto message = std::wstring(L"CalDAV refresh failed while ") + phase;
+            if (lastStatus_ != 0) message += L" (HTTP " + std::to_wstring(lastStatus_) + L")";
+            WriteModuleDiagnosticLogEntry(DiagnosticLogModule::System, message.c_str(), DiagnosticLogLevel::Warning);
+        }
+        return std::nullopt;
+    }
+
 private:
+    HttpResponse Send(const std::wstring& url, const wchar_t* method, const std::wstring& headers,
+        std::string_view body) const
+    {
+        if (token_.stop_requested() || auth_.empty() || !IsCalDavUrl(url) ||
+            !http_security::HaveSameOrigin(origin_, url))
+            return {};
+        HttpRequestOptions options;
+        options.url = url;
+        options.method = method;
+        options.headers = auth_ + headers;
+        options.body = body;
+        options.timeoutMs = 5000;
+        options.maximumResponseBytes = HttpRequestOptions::MaximumResponseBytes;
+        options.allowAnyHttpOrHttpsUrl = true;
+        options.sameOriginRedirectsOnly = true;
+        auto response = AsyncHttpService::Send(options, token_);
+        lastStatus_ = response.status;
+        return response;
+    }
+
+    std::optional<std::set<std::wstring>> FeishuCalendars() const
+    {
+        // Feishu exposes hrefs in this directory even when discovery properties are absent.
+        const auto home = Resolve(origin_, origin_, L"/calendars/");
+        if (home.empty()) return std::nullopt;
+        const auto direct = DirectChildName(home, origin_);
+        if (!direct.empty() && !direct.ends_with(L".ics"))
+            return std::set<std::wstring>{home + std::wstring(direct) + L"/"};
+        const auto reply = Request(home, L"PROPFIND", L"1", {});
+        if (!reply) return std::nullopt;
+        std::set<std::wstring> calendars;
+        for (const auto& response : reply->xml.children)
+        {
+            if (!response.Is(Dav, L"response")) continue;
+            const auto* href = Href(&response);
+            if (!href) continue;
+            const auto target = Resolve(origin_, reply->base, href->text);
+            const auto name = DirectChildName(reply->base, target);
+            if (!name.empty() && !name.ends_with(L".ics"))
+                calendars.insert(reply->base + std::wstring(name) + L"/");
+            if (calendars.size() > 16) return std::nullopt;
+        }
+        if (calendars.empty()) return std::nullopt;
+        return calendars;
+    }
+
     const std::wstring& origin_;
     std::wstring auth_;
     std::stop_token token_;
+    mutable int lastStatus_ = 0;
 };
 
 std::string DavDate(std::string date)
@@ -230,11 +327,27 @@ std::string DavDate(std::string date)
 }
 }
 
-bool IsCalDavUrl(const std::wstring& url)
+bool NormalizeCalDavUrl(std::wstring& url)
 {
-    return url.size() <= 4096 && url.starts_with(L"https://") &&
-        std::ranges::none_of(url, [](wchar_t ch) { return ch <= L' ' || ch == L'\\' || ch == L'#'; }) &&
-        http_security::IsAllowedHttpOrHttpsUrl(url);
+    if (HasHttpsPrefix(url))
+        url.replace(0, HttpsPrefix.size(), HttpsPrefix);
+    else
+    {
+        const auto authority = std::wstring_view(url).substr(0, url.find_first_of(L"/?"));
+        if (authority.empty()) return false;
+        if (authority.front() != L'[')
+        {
+            const auto separator = authority.find(L':');
+            if (separator != authority.npos)
+            {
+                const auto port = authority.substr(separator + 1);
+                if (port.empty() || !std::ranges::all_of(port, [](wchar_t ch) { return ch >= L'0' && ch <= L'9'; }))
+                    return false;
+            }
+        }
+        url.insert(0, HttpsPrefix);
+    }
+    return IsCalDavUrl(url);
 }
 
 bool IsCalDavCredentials(const std::wstring& username, const std::wstring& password)
@@ -256,7 +369,8 @@ std::optional<std::string> DownloadCalDav(const std::wstring& url,
     if (!start || !end) return std::nullopt;
     const Client client(url, BasicAuth(username, password), token);
     const auto calendars = client.Calendars();
-    if (!calendars) return std::nullopt;
+    if (!calendars) return client.Failed(L"discovering calendars");
+    const bool feishu = client.IsFeishu();
     const std::string query =
         "<c:calendar-query xmlns:d=\"DAV:\" xmlns:c=\"urn:ietf:params:xml:ns:caldav\">"
         "<d:prop><c:calendar-data/></d:prop><c:filter><c:comp-filter name=\"VCALENDAR\">"
@@ -266,16 +380,35 @@ std::optional<std::string> DownloadCalDav(const std::wstring& url,
     cache << "CalDAV1\n";
     for (const auto& calendar : *calendars)
     {
-        const auto reply = client.Request(calendar, L"REPORT", L"1", query);
-        if (!reply) return std::nullopt;
+        auto reply = client.Request(calendar, L"REPORT", L"1", query);
+        const bool directoryRead = !reply && feishu;
+        if (directoryRead) reply = client.Request(calendar, L"PROPFIND", L"1", {});
+        if (!reply) return client.Failed(L"querying calendar objects");
         const auto identity = WideToUtf8(calendar);
+        std::set<std::wstring> visited;
         for (const auto& child : reply->xml.children)
         {
             if (!child.Is(Dav, L"response")) continue;
             const auto* data = Property(child, CalDav, L"calendar-data");
-            if (!data || data->text.empty()) return std::nullopt;
-            cache << std::quoted(identity) << ' ' << std::quoted(WideToUtf8(data->text)) << '\n';
-            if (!cache || cache.tellp() > static_cast<std::streamoff>(limit)) return std::nullopt;
+            std::string text;
+            if (data && !data->text.empty())
+                text = WideToUtf8(data->text);
+            else
+            {
+                const auto url = feishu ? client.FeishuEventUrl(reply->base, child) : std::wstring{};
+                if (url.empty())
+                {
+                    if (directoryRead) continue;
+                    return client.Failed(L"reading a calendar object in the response");
+                }
+                if (!visited.insert(url).second) continue;
+                auto object = client.GetFeishuEvent(url);
+                if (!object) return client.Failed(L"downloading a calendar object");
+                text = std::move(*object);
+            }
+            cache << std::quoted(identity) << ' ' << std::quoted(text) << '\n';
+            if (!cache || cache.tellp() > static_cast<std::streamoff>(limit))
+                return client.Failed(L"assembling the bounded calendar cache");
         }
     }
     return std::move(cache).str();

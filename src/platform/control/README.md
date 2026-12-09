@@ -371,7 +371,8 @@ or configuration-file path as a settings dispatcher.
 | `calendar`, `calendar-event`, `calendar-series` | Existing calendar store, single events, series and occurrence identities |
 
 The Calendar settings page accepts a CalDAV HTTPS server, username, and
-device password for a read-only subscription. The Feishu Calendar section
+device password for a read-only subscription. It adds HTTPS to addresses entered
+without a scheme. The Feishu Calendar section
 connects a Feishu application with user authorization, then lets the user
 select which calendars appear in the desktop calendar. Creating a Feishu
 event requires a selected writable calendar. Converting a local one-off event
