@@ -6,6 +6,7 @@
 #include "desktop/window_edge_reveal.h"
 #include "explorer_recovery_overlay.h"
 #include "app/navigation/quick_navigation_state.h"
+#include "dock/dock_minimize_protocol.h"
 #include "dock/dock_window_preview.h"
 #include "dock/dock_window_transition.h"
 #include "common/l10n.h"
@@ -1106,6 +1107,30 @@ void DesktopApp::RecoverDesktopHostAfterExplorerRestart(const DesktopWindows* co
             hwnd_ && IsWindowVisible(hwnd_));
         WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Rendering, message, DiagnosticLogLevel::Debug);
     };
+
+    if (confirmedDesktop && candidateReady())
+    {
+        // The watcher confirmed the same live desktop view and renderer.
+        // Explorer may already have moved the child. Keep its presentation,
+        // input proxy, and Shell subscriptions while synchronizing the pair.
+        const RECT bounds{ virtualLeft_, virtualTop_,
+            virtualLeft_ + virtualWidth_, virtualTop_ + virtualHeight_ };
+        if (layer::SyncOverlayHost(previousRender, current.host, bounds))
+        {
+            desktopBackdropCompositor_.Reattach(previousRender);
+            if (exitRequested_ || !customDesktopVisible_ || hwnd_ != previousRender ||
+                !candidateReady() || !layer::IsOverlayVisibleOnHost(hwnd_, current.host))
+            {
+                report(L"host-sync-pending", false);
+                return;
+            }
+            desktopWindows_ = current;
+            report(previousParent == current.host ? L"retained-host" : L"moved-live-host", true);
+            return;
+        }
+        report(L"host-sync-failed", false);
+    }
+
     const auto restorePreviousHost = [&] {
         if (!exitRequested_ && customDesktopVisible_ && !desktopPassthroughActive_ &&
             canKeepPreviousHost() && hwnd_ && IsWindow(hwnd_) &&
@@ -1300,20 +1325,26 @@ void DesktopApp::WatchDesktopHost(HWND settledHost)
         inputMissing || overlayHidden || explorerChanged;
     if (needsImmediateRecovery || hostChanged || parentDetached)
     {
-        // Show Desktop can move the same DefView between two live Explorer
-        // windows. Keep presenting on the current parent until the new
-        // parent persists, so a temporary move does not reattach the scene.
-        const bool canWaitForHost = !needsImmediateRecovery && !ExplorerRecoveryActive() &&
+        const bool canSyncLiveHost = !needsImmediateRecovery && !ExplorerRecoveryActive() &&
             !desktopPassthroughActive_ && current.defView && current.defView == desktopWindows_.defView &&
             currentExplorerPid == desktopHostExplorerProcessId_ &&
             layer::IsVisibleHost(parent, currentExplorerPid);
-        if (canWaitForHost && currentHost != settledHost)
+        namespace minimize = snowdesktop::dock_minimize;
+        const DWORD showDesktopAction = canSyncLiveHost && parentDetached
+            ? minimize::CurrentShowDesktopAction(controlHwnd_) : 0;
+        // Give a manual move time to settle and let Explorer finish its most
+        // recent Show Desktop action. An already moved child only needs sync.
+        if (canSyncLiveHost && parentDetached && (currentHost != settledHost || showDesktopAction))
         {
             if (desktopHostSettleCheck_.host != currentHost)
             {
                 cancelHostSettleCheck();
                 constexpr UINT kDesktopHostSettleMs = 400;
-                const auto token = uiAnimationScheduler_.ScheduleOnce(kDesktopHostSettleMs,
+                const UINT settleDelay = currentHost == settledHost ? USER_TIMER_MINIMUM : kDesktopHostSettleMs;
+                const DWORD actionRemaining = showDesktopAction ? showDesktopAction - GetTickCount() : 0;
+                const UINT delay = actionRemaining <= minimize::kShowDesktopActionTimeoutMs
+                    ? std::max(settleDelay, static_cast<UINT>(actionRemaining)) : settleDelay;
+                const auto token = uiAnimationScheduler_.ScheduleOnce(delay,
                     [this, currentHost](snowdesktop::UiScheduleToken) {
                         desktopHostSettleCheck_ = {};
                         WatchDesktopHost(currentHost);
@@ -1321,15 +1352,19 @@ void DesktopApp::WatchDesktopHost(HWND settledHost)
                 if (token)
                     desktopHostSettleCheck_ = {currentHost, token};
             }
-            if (desktopHostSettleCheck_.token)
+            if (desktopHostSettleCheck_.token || showDesktopAction)
                 return;
         }
-        // Keep the confirmed snapshot through the recovery's readiness
-        // checks, even if Explorer moves DefView again before the attach.
-        const DesktopWindows* confirmedDesktop = canWaitForHost && settledHost == currentHost ? &current : nullptr;
-        RecoverDesktopHostAfterExplorerRestart(confirmedDesktop);
-        TryFinishExplorerRecovery();
-        return;
+        if (!canSyncLiveHost)
+        {
+            RecoverDesktopHostAfterExplorerRestart();
+            TryFinishExplorerRecovery();
+            return;
+        }
+        RecoverDesktopHostAfterExplorerRestart(&current);
+        if (desktopWindows_.host != currentHost || !layer::IsOverlayVisibleOnHost(hwnd_, currentHost))
+            return;
+        // Continue with the normal relative Z-order and input checks.
     }
     cancelHostSettleCheck();
 

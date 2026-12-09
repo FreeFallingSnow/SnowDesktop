@@ -48,6 +48,24 @@ inline bool IsOverlayVisibleOnHost(HWND render, HWND host) noexcept
         IsWindowVisible(render);
 }
 
+// Synchronize an existing visible child without reapplying its styles or Z order.
+inline bool SyncOverlayHost(HWND render, HWND host, const RECT& bounds) noexcept
+{
+    if (GetAncestor(render, GA_PARENT) != host && !SetParent(render, host))
+        return false;
+    RECT current{};
+    if (!IsOverlayVisibleOnHost(render, host) || !GetWindowRect(render, &current))
+        return false;
+    if (EqualRect(&current, &bounds))
+        return true;
+
+    POINT origin{bounds.left, bounds.top};
+    return ScreenToClient(host, &origin) &&
+        SetWindowPos(render, nullptr, origin.x, origin.y,
+            bounds.right - bounds.left, bounds.bottom - bounds.top,
+            SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER);
+}
+
 inline bool CancelHiddenDesktopListCapture(HWND desktopView, HWND listView) noexcept
 {
     if (!desktopView || !listView || GetParent(listView) != desktopView || IsWindowVisible(listView))
