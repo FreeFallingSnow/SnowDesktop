@@ -1491,17 +1491,38 @@ void SystemPanelModel::Calendar()
     const auto dates=ui::DateTimePicker::MonthDates(monthStart);
     const auto first=**std::find_if(dates.begin(),dates.end(),[](const auto& date){return date.has_value();});
     const auto last=**std::find_if(dates.rbegin(),dates.rend(),[](const auto& date){return date.has_value();});
+    const bool hasFeishu = calendarFeishu_.connected && source_.calendar.feishuCommand;
+    if (hasFeishu)
+    {
+        calendar::FeishuCommand command;
+        command.action = calendar::FeishuAction::LoadMonth;
+        command.date = monthStart;
+        source_.calendar.feishuCommand(std::move(command));
+    }
     std::set<std::string> requestedDates;
     for(const auto& date:dates)if(date)requestedDates.insert(*date);
-    for(int i=0;i<3;++i)if(const auto date=calendar::CalendarService::AddDays(date_,i))requestedDates.insert(*date);
-    std::map<std::string,std::vector<calendar::CalendarEvent>> eventsByDate;
-    if(source_.calendar.eventsInRange&&!requestedDates.empty())
+    std::string agendaFirst, agendaLast;
+    for (int offset = 0; offset < 3; ++offset)
     {
-        // The live callback filters CalendarService's memory snapshot once;
-        // month dots and the selected/nearby agenda observe the same revision.
-        const auto events=source_.calendar.eventsInRange(*requestedDates.begin(),*requestedDates.rbegin());
-        if(closed_)return;
-        for(const auto& event:events)if(requestedDates.contains(event.date))eventsByDate[event.date].push_back(event);
+        const auto date = calendar::CalendarService::AddDays(date_, offset);
+        if (!date) break;
+        requestedDates.insert(*date);
+        if (*date >= first && *date <= last) continue;
+        if (agendaFirst.empty()) agendaFirst = *date;
+        agendaLast = *date;
+    }
+    std::map<std::string,std::vector<calendar::CalendarEvent>> eventsByDate;
+    if (source_.calendar.eventsInRange)
+    {
+        const auto readRange = [&](const std::string& from, const std::string& to) {
+            for (auto& event : source_.calendar.eventsInRange(from, to))
+                if (requestedDates.contains(event.date))
+                    eventsByDate[event.date].push_back(std::move(event));
+        };
+        // A selected day outside the grid must not pull in the intervening months.
+        readRange(first, last);
+        if (!closed_ && !agendaFirst.empty()) readRange(agendaFirst, agendaLast);
+        if (closed_) return;
     }
     else if(source_.calendar.events)
         for(const auto& date:requestedDates)eventsByDate[date]=source_.calendar.events(date);
@@ -1653,7 +1674,6 @@ void SystemPanelModel::Calendar()
         Wide(calendarDetails_.at(date_).fullDate):Wide(date_);
     auto sources = source_.calendar.subscriptions && source_.calendar.refreshSubscription ?
         source_.calendar.subscriptions() : std::vector<calendar::SubscriptionInfo>{};
-    const bool hasFeishu = calendarFeishu_.connected && source_.calendar.feishuCommand;
     const bool showRefresh = !sources.empty() || hasFeishu;
     const float headingHeight = calendarDisplaySecondary_ ? 48.f : 32.f;
     const bool separateToolbar = showRefresh && agendaWidth < 212.f;
@@ -1681,14 +1701,13 @@ void SystemPanelModel::Calendar()
                 refresh.tooltip += Wide(calendar.name);
             }
         }
-        Command(refresh.id, [this, sources = std::move(sources), hasFeishu] {
+        Command(refresh.id, [this, sources = std::move(sources), hasFeishu, monthStart] {
             for (const auto& source : sources) source_.calendar.refreshSubscription(source.id);
             if (hasFeishu)
             {
                 calendar::FeishuCommand command;
-                command.date = date_;
-                if (source_.calendar.feishuCommand(std::move(command)) == calendar::FeishuResult::Ready)
-                    calendarMonthRequest_ = date_.substr(0, 7);
+                command.date = monthStart;
+                source_.calendar.feishuCommand(std::move(command));
             }
         });
     }
@@ -2151,15 +2170,6 @@ void SystemPanelModel::RefreshFeishuCalendar()
                     "feishu_failed":"unavailable";
         }
     }
-    if(CalendarEditing()||!calendarFeishu_.connected||calendarFeishu_.busy||!source_.calendar.feishuCommand||
-        date_.size()!=10||
-        std::ranges::find(calendarFeishu_.loadedMonths,date_.substr(0,7)+"-01")!=calendarFeishu_.loadedMonths.end()||
-        calendarMonthRequest_==date_.substr(0,7))
-        return;
-    FeishuCommand command;
-    command.date=date_;
-    if(source_.calendar.feishuCommand(std::move(command))==FeishuResult::Ready)
-        calendarMonthRequest_=date_.substr(0,7);
 }
 void SystemPanelModel::SubmitFeishuEvent(const calendar::CalendarEvent& candidate, bool remove,
     std::optional<calendar::CalendarSeriesRule> rule)

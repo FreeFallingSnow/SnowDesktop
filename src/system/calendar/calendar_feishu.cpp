@@ -42,6 +42,7 @@ constexpr std::size_t CachedMonths = 6;
 constexpr std::size_t ConcurrentCalendarReads = 4;
 constexpr std::size_t MaxMonthEvents = 3000;
 constexpr int RequestTimeoutMs = 5000;
+using MonthWindow = std::array<std::string, 3>;
 
 struct Account
 {
@@ -61,6 +62,7 @@ struct Data
         std::string date;
         std::shared_ptr<const std::vector<FeishuEvent>> events;
         bool complete;
+        std::vector<std::string> missingCalendars;
     };
     struct PendingDates
     {
@@ -73,6 +75,7 @@ struct Data
     FeishuSnapshot view;
     bool calendarsLoaded = false;
     std::vector<CachedMonth> monthEvents;
+    MonthWindow cacheWindow;
     std::optional<FeishuBinding> createdBinding;
     std::optional<PendingDates> pendingDates;
 };
@@ -542,12 +545,31 @@ std::optional<local_days> Day(const std::string& date)
     return local_days{year{value->year} / static_cast<unsigned>(value->month) / static_cast<unsigned>(value->day)};
 }
 
+MonthWindow MonthsAround(const std::string& date)
+{
+    const auto day = Day(date);
+    if (!day) return {};
+    const year_month_day current{sys_days{day->time_since_epoch()}};
+    const auto center = current.year() / current.month();
+    MonthWindow result;
+    const std::array neighbors{center, center - months{1}, center + months{1}};
+    for (std::size_t index = 0; index < neighbors.size(); ++index)
+        if (neighbors[index].year() >= year{1} && neighbors[index].year() <= year{9999})
+            result[index] = DateString(local_days{neighbors[index] / 1});
+    return result;
+}
+
+std::string Timestamp(local_days date, int minute)
+{
+    return std::to_string(current_zone()->to_sys(local_seconds{date} + minutes{minute},
+        choose::earliest).time_since_epoch().count());
+}
+
 std::optional<std::string> Timestamp(const std::string& date, int minute)
 {
     const auto day = Day(date);
     if (!day || minute < 0 || minute >= 1440) return std::nullopt;
-    return std::to_string(current_zone()->to_sys(local_seconds{*day} + minutes{minute},
-        choose::earliest).time_since_epoch().count());
+    return Timestamp(*day, minute);
 }
 
 bool ReadTime(const JsonValue* value, bool allDay, std::string& date, int& minute)
@@ -633,27 +655,66 @@ const FeishuCalendarInfo* SelectedCalendar(const Data& data, const std::string& 
     return found == data.view.calendars.end() ? nullptr : &*found;
 }
 
-bool LoadEvents(Client& client, Data& data, const std::string& date, bool setDate)
+void StoreMonth(Data& data, Data::CachedMonth month)
+{
+    std::erase_if(data.monthEvents, [&](const auto& cached) { return cached.date == month.date; });
+    if (data.monthEvents.size() == CachedMonths)
+    {
+        const auto oldestUnprotected = std::ranges::find_if(data.monthEvents, [&](const auto& cached) {
+            return std::ranges::find(data.cacheWindow, cached.date) == data.cacheWindow.end();
+        });
+        data.monthEvents.erase(oldestUnprotected);
+    }
+    data.monthEvents.push_back(std::move(month));
+}
+
+void RebuildMonthView(Data& data)
+{
+    data.view.loadedMonths.clear();
+    data.view.events.clear();
+    std::unordered_set<std::string> seen;
+    for (auto month = data.monthEvents.rbegin(); month != data.monthEvents.rend(); ++month)
+    {
+        if (month->complete) data.view.loadedMonths.push_back(month->date);
+        for (const auto& event : *month->events)
+            if (seen.insert(event.rowKey).second) data.view.events.push_back(event);
+    }
+    std::ranges::sort(data.view.events, [](const auto& left, const auto& right) {
+        return std::tie(left.startDate, left.startMinutes, left.calendarId, left.id) <
+            std::tie(right.startDate, right.startMinutes, right.calendarId, right.id);
+    });
+}
+
+bool LoadEvents(Client& client, Data& data, const std::string& date, bool setDate, bool supplement)
 {
     const auto day = Day(date);
     if (!day) return client.Fail(FeishuResult::InvalidInput);
     const year_month_day current{sys_days{day->time_since_epoch()}};
-    const auto first = DateString(local_days{current.year() / current.month() / 1});
+    const local_days firstDay{current.year() / current.month() / 1};
+    const auto first = DateString(firstDay);
     const auto nextMonth = current.year() / current.month() + months{1};
-    const auto end = DateString(local_days{nextMonth / 1});
-    const auto beginTime = Timestamp(first, 0);
-    const auto endTime = Timestamp(end, 0);
-    if (!beginTime || !endTime) return client.Fail(FeishuResult::InvalidInput);
+    const local_days endDay{nextMonth / 1};
+    const auto last = DateString(endDay - days{1});
+    const auto cached = std::ranges::find(data.monthEvents, first, &Data::CachedMonth::date);
+    const bool retryMissing = supplement && cached != data.monthEvents.end() && !cached->missingCalendars.empty();
+    const auto needsCalendar = [&](const std::string& id) {
+        return !retryMissing || std::ranges::find(cached->missingCalendars, id) != cached->missingCalendars.end();
+    };
     std::vector<const FeishuCalendarInfo*> calendars;
     for (const auto& id : data.account.selected)
-        if (const auto* calendar = SelectedCalendar(data, id)) calendars.push_back(calendar);
+        if (needsCalendar(id))
+            if (const auto* calendar = SelectedCalendar(data, id)) calendars.push_back(calendar);
     if (!calendars.empty() && !client.EnsureUserAccess()) return false;
 
-    const auto query = "/events/instance_view?start_time=" + *beginTime + "&end_time=" + *endTime;
+    const auto query = "/events/instance_view?start_time=" + Timestamp(firstDay, 0) +
+        "&end_time=" + Timestamp(endDay, 0);
     const auto read = [&](const FeishuCalendarInfo* calendar) {
         return client.ReadCalendarEvents(CalendarPath(calendar->id) + query);
     };
     std::vector<FeishuEvent> events;
+    if (retryMissing)
+        for (const auto& event : *cached->events)
+            if (!needsCalendar(event.calendarId)) events.push_back(event);
     auto& failed = data.view.failedCalendars;
     FeishuResult firstFailure = FeishuResult::Ready;
     int firstErrorCode = 0;
@@ -683,33 +744,22 @@ bool LoadEvents(Client& client, Data& data, const std::string& date, bool setDat
             append(reads[index - 1].get(), *calendars[offset + index]);
         if (events.size() > MaxMonthEvents) return client.Fail(FeishuResult::Failed);
     }
+    std::vector<std::string> missingCalendars;
     if (!failed.empty())
     {
-        if (failed.size() == calendars.size()) return client.Fail(firstFailure, firstErrorCode);
+        if (!retryMissing && failed.size() == calendars.size()) return client.Fail(firstFailure, firstErrorCode);
+        for (const auto& calendar : failed) missingCalendars.push_back(calendar.id);
         for (const auto& event : data.view.events)
-            if (events.size() < MaxMonthEvents && event.startDate < end && event.endDate >= first &&
+            if (events.size() < MaxMonthEvents && event.startDate <= last && event.endDate >= first &&
                 std::ranges::find(failed, event.calendarId, &FeishuCalendarInfo::id) != failed.end())
                 events.push_back(event);
         data.view.result = FeishuResult::Partial;
         data.view.errorCode = firstErrorCode;
     }
 
-    std::erase_if(data.monthEvents, [&](const auto& month) { return month.date == first; });
-    if (data.monthEvents.size() == CachedMonths) data.monthEvents.erase(data.monthEvents.begin());
-    data.monthEvents.push_back({first, std::make_shared<const std::vector<FeishuEvent>>(std::move(events)), failed.empty()});
-    data.view.loadedMonths.clear();
-    data.view.events.clear();
-    std::unordered_set<std::string> seen;
-    for (auto month = data.monthEvents.rbegin(); month != data.monthEvents.rend(); ++month)
-    {
-        if (month->complete) data.view.loadedMonths.push_back(month->date);
-        for (const auto& event : *month->events)
-            if (seen.insert(event.rowKey).second) data.view.events.push_back(event);
-    }
-    std::ranges::sort(data.view.events, [](const auto& left, const auto& right) {
-        return std::tie(left.startDate, left.startMinutes, left.calendarId, left.id) <
-            std::tie(right.startDate, right.startMinutes, right.calendarId, right.id);
-    });
+    StoreMonth(data, {first, std::make_shared<const std::vector<FeishuEvent>>(std::move(events)),
+        failed.empty(), std::move(missingCalendars)});
+    RebuildMonthView(data);
     if (setDate) data.view.date = first;
     return true;
 }
@@ -930,6 +980,48 @@ void Mutate(Client& client, Data& data, const FeishuCommand& command)
     }
 }
 
+using EventDateRanges = std::vector<std::pair<std::string, std::string>>;
+
+EventDateRanges AffectedEventDates(const Data& data, const FeishuCommand& command)
+{
+    // A recurrence change without explicit dates can affect the entire cache.
+    if (!command.recurrence.empty() || (command.wholeSeries && command.dates.empty())) return {};
+    EventDateRanges dates;
+    for (const auto& date : command.dates) dates.emplace_back(date, date);
+    if (command.dates.empty() && command.action != FeishuAction::Remove)
+        dates.emplace_back(command.event.startDate, command.event.endDate);
+    if (command.action != FeishuAction::Create)
+        for (const auto& event : data.view.events)
+            if (event.calendarId == command.event.calendarId &&
+                (event.id == command.event.id ||
+                    std::ranges::find(command.boundTargets, event.id) != command.boundTargets.end()))
+                dates.emplace_back(event.startDate, event.endDate);
+    return dates;
+}
+
+void InvalidateEventMonths(Data& data, const EventDateRanges& dates)
+{
+    const auto overlaps = [](std::string_view month, const std::string& from, const std::string& to) {
+        return std::string_view{from}.substr(0, 7) <= month && month <= std::string_view{to}.substr(0, 7);
+    };
+    for (auto& cached : data.monthEvents)
+    {
+        const auto month = std::string_view{cached.date}.substr(0, 7);
+        if (!dates.empty() && std::ranges::none_of(dates, [&](const auto& range) {
+            return overlaps(month, range.first, range.second);
+        })) continue;
+
+        cached.complete = false;
+        cached.missingCalendars.clear();
+        std::erase(data.view.loadedMonths, cached.date);
+        std::vector<FeishuEvent> events;
+        for (const auto& event : data.view.events)
+            if (overlaps(month, event.startDate, event.endDate))
+                events.push_back(event);
+        cached.events = std::make_shared<const std::vector<FeishuEvent>>(std::move(events));
+    }
+}
+
 void UpdateConnectedView(Data& data)
 {
     data.view.connected = true;
@@ -1000,7 +1092,8 @@ bool ConnectDevice(Client& client, Data& data, const FeishuCommand& command,
 }
 
 Data Run(Data data, FeishuCommand command,
-    const std::filesystem::path& path, const FeishuDevicePrompt& prompt, std::stop_token token)
+    const std::filesystem::path& path, const FeishuDevicePrompt& prompt, std::stop_token token,
+    bool reloadMonth)
 {
     data.view.result = FeishuResult::Ready;
     data.view.errorCode = 0;
@@ -1055,12 +1148,10 @@ Data Run(Data data, FeishuCommand command,
     if (command.action == FeishuAction::Create || command.action == FeishuAction::Update ||
         command.action == FeishuAction::Remove)
     {
+        const auto dates = AffectedEventDates(data, command);
         Mutate(client, data, command);
         if (data.view.result == FeishuResult::Ready || data.view.result == FeishuResult::Partial)
-        {
-            data.monthEvents.clear();
-            data.view.loadedMonths.clear();
-        }
+            InvalidateEventMonths(data, dates);
         return data;
     }
     if (command.action == FeishuAction::Extra)
@@ -1081,7 +1172,8 @@ Data Run(Data data, FeishuCommand command,
         !LoadCalendars(client, data))
         return data;
     const auto date = command.date.empty() ? CalendarService::CurrentLocalNow().date : command.date;
-    LoadEvents(client, data, date, command.action != FeishuAction::LoadMonth);
+    const bool loadMonth = command.action == FeishuAction::LoadMonth;
+    LoadEvents(client, data, date, !loadMonth, loadMonth && !reloadMonth);
     return data;
 }
 
@@ -1155,6 +1247,12 @@ struct FeishuCalendar::State
 {
     explicit State(std::filesystem::path file) : path(std::move(file)) {}
 
+    struct WindowRequest
+    {
+        std::string date;
+        bool reload = false;
+    };
+
     std::filesystem::path path;
     Data data;
     std::mutex deviceMutex;
@@ -1165,12 +1263,39 @@ struct FeishuCalendar::State
     std::string activeMonth;
     bool loadingEvents = false;
     std::optional<FeishuCommand> deferredMutation;
+    MonthWindow window;
+    std::deque<WindowRequest> windowRequests;
     std::deque<std::string> requestedMonths;
     std::map<std::string, steady_clock::time_point> monthRetry;
     steady_clock::time_point nextRefresh{};
     bool loaded = false;
 
-    FeishuResult Start(FeishuCommand command)
+    bool HasMonth(const std::string& month) const
+    {
+        return std::ranges::find(data.view.loadedMonths, month) != data.view.loadedMonths.end();
+    }
+
+    bool CoolingDown(const std::string& month) const
+    {
+        const auto retry = monthRetry.find(month);
+        return retry != monthRetry.end() && retry->second > steady_clock::now();
+    }
+
+    void RequestWindow(MonthWindow months, bool reload)
+    {
+        auto previous = std::exchange(windowRequests, {});
+        window = std::move(months);
+        for (const auto& month : window)
+        {
+            if (month.empty() || month == activeMonth) continue;
+            const auto queued = std::ranges::find(previous, month, &WindowRequest::date);
+            const bool force = reload || (queued != previous.end() && queued->reload);
+            if (force || (!HasMonth(month) && !CoolingDown(month)))
+                windowRequests.push_back({month, force});
+        }
+    }
+
+    FeishuResult Start(FeishuCommand command, bool reloadMonth = false)
     {
         activeRequest = command.requestId;
         const bool device = command.action == FeishuAction::BeginDevice;
@@ -1178,14 +1303,15 @@ struct FeishuCalendar::State
         try
         {
             std::packaged_task<Data(std::stop_token)> task(
-                [this, copy = data, path = path, command = std::move(command)]
+                [this, copy = data, protectedMonths = window, path = path, command = std::move(command), reloadMonth]
                 (std::stop_token token) mutable {
+                    copy.cacheWindow = std::move(protectedMonths);
                     const auto request = command.requestId;
                     auto finished = Run(std::move(copy), std::move(command), path,
                         [this](FeishuDeviceStep step, std::wstring url) {
                             const std::lock_guard lock(deviceMutex);
                             devicePrompt.emplace(step, std::move(url));
-                        }, token);
+                        }, token, reloadMonth);
                     if (!request.empty())
                     {
                         finished.view.completedRequest = request;
@@ -1239,6 +1365,16 @@ FeishuResult FeishuCalendar::Apply(FeishuCommand command)
     auto& state = *state_;
     auto& view = state.data.view;
     if (!state.loaded) return FeishuResult::Unavailable;
+    if (command.action == FeishuAction::LoadMonth)
+    {
+        // The panel supplies its visible month. Internal workers still read one
+        // calendar month at a time through Start.
+        if (!view.connected) return FeishuResult::Unauthorized;
+        auto window = MonthsAround(command.date);
+        if (window.front().empty()) return FeishuResult::InvalidInput;
+        state.RequestWindow(std::move(window), false);
+        return FeishuResult::Ready;
+    }
     if (command.action == FeishuAction::CancelDevice)
     {
         if (view.deviceStep != FeishuDeviceStep::None) state.worker.request_stop();
@@ -1263,9 +1399,21 @@ FeishuResult FeishuCalendar::Apply(FeishuCommand command)
             return FeishuResult::InvalidInput;
         return state.Start(std::move(command));
     }
-    if (command.action == FeishuAction::LoadMonth) return FeishuResult::InvalidInput;
     if (command.action == FeishuAction::Disconnect) return state.Start(std::move(command));
     if (!view.connected) return FeishuResult::Unauthorized;
+    if (command.action == FeishuAction::Refresh)
+    {
+        if (command.date.empty()) command.date = CalendarService::CurrentLocalNow().date;
+        auto window = MonthsAround(command.date);
+        if (window.front().empty()) return FeishuResult::InvalidInput;
+        const auto result = state.Start(std::move(command));
+        if (result == FeishuResult::Ready)
+        {
+            state.activeMonth = window.front();
+            state.RequestWindow(std::move(window), true);
+        }
+        return result;
+    }
     if (command.action == FeishuAction::Extra)
     {
         const auto kind = command.extra.action;
@@ -1329,7 +1477,28 @@ bool FeishuCalendar::Tick()
                 result.account.region != state.data.account.region)
             {
                 state.requestedMonths.clear();
+                state.windowRequests.clear();
+                state.window = {};
                 state.monthRetry.clear();
+            }
+            else if (state.loadingEvents && result.cacheWindow != state.window)
+            {
+                // A page can change while WinHTTP is loading the old one. Keep
+                // the new page's already cached months through that handoff.
+                result.cacheWindow = state.window;
+                bool restored = false;
+                for (const auto& month : state.window)
+                {
+                    const auto cached = std::ranges::find(state.data.monthEvents, month, &Data::CachedMonth::date);
+                    if (cached != state.data.monthEvents.end() &&
+                        std::ranges::find(result.monthEvents, month, &Data::CachedMonth::date) == result.monthEvents.end())
+                    {
+                        StoreMonth(result, *cached);
+                        std::rotate(result.monthEvents.begin(), result.monthEvents.end() - 1, result.monthEvents.end());
+                        restored = true;
+                    }
+                }
+                if (restored) RebuildMonthView(result);
             }
             changed = result.view.events != view.events || result.view.calendars != view.calendars ||
                 result.view.selected != view.selected || result.view.connected != view.connected ||
@@ -1383,26 +1552,38 @@ bool FeishuCalendar::Tick()
     }
     if (view.connected && !view.busy && state.data.calendarsLoaded && !state.data.account.selected.empty())
     {
-        while (!state.requestedMonths.empty())
+        while (!state.windowRequests.empty() || !state.requestedMonths.empty())
         {
-            auto month = std::move(state.requestedMonths.front());
-            state.requestedMonths.pop_front();
-            if (std::ranges::find(view.loadedMonths, month) != view.loadedMonths.end()) continue;
+            State::WindowRequest request;
+            if (!state.windowRequests.empty())
+            {
+                request = std::move(state.windowRequests.front());
+                state.windowRequests.pop_front();
+            }
+            else
+            {
+                request = {std::move(state.requestedMonths.front()), false};
+                state.requestedMonths.pop_front();
+            }
+            if (!request.reload && (state.HasMonth(request.date) || state.CoolingDown(request.date))) continue;
             FeishuCommand command;
             command.action = FeishuAction::LoadMonth;
-            command.date = month;
-            if (state.Start(std::move(command)) == FeishuResult::Ready)
-                state.activeMonth = std::move(month);
+            command.date = request.date;
+            if (state.Start(std::move(command), request.reload) == FeishuResult::Ready)
+                state.activeMonth = std::move(request.date);
             else
-                state.monthRetry[month] = steady_clock::now() + seconds{30};
+                state.monthRetry[request.date] = steady_clock::now() + seconds{30};
             break;
         }
     }
     if (view.connected && !view.busy && steady_clock::now() >= state.nextRefresh)
     {
         FeishuCommand command;
-        command.date = view.date;
-        if (state.Start(std::move(command)) != FeishuResult::Ready)
+        command.date = state.window.front().empty() ? view.date : state.window.front();
+        auto month = MonthsAround(command.date);
+        if (state.Start(std::move(command)) == FeishuResult::Ready)
+            state.activeMonth = std::move(month.front());
+        else
             state.nextRefresh = steady_clock::now() + minutes{1};
     }
     return changed;
@@ -1423,16 +1604,18 @@ void FeishuCalendar::RequestEvents(const std::string& from, const std::string& t
     if (lastMonth - month >= months{static_cast<int>(CachedMonths)}) return;
     const auto now = steady_clock::now();
     std::erase_if(state.monthRetry, [&](const auto& entry) { return entry.second <= now; });
-    for (; month <= lastMonth; month += months{1})
-    {
-        const auto date = DateString(local_days{month / 1});
+    const auto queue = [&](year_month wanted) {
+        const auto date = DateString(local_days{wanted / 1});
         if (date == state.activeMonth || state.monthRetry.contains(date) ||
-            std::ranges::find(state.data.view.loadedMonths, date) != state.data.view.loadedMonths.end() ||
+            state.HasMonth(date) ||
+            std::ranges::find(state.windowRequests, date, &State::WindowRequest::date) != state.windowRequests.end() ||
             std::ranges::find(state.requestedMonths, date) != state.requestedMonths.end())
-            continue;
+            return;
         if (state.requestedMonths.size() == CachedMonths) state.requestedMonths.pop_front();
         state.requestedMonths.push_back(date);
-    }
+    };
+    if (lastMonth - month == months{2}) queue(month + months{1});
+    for (; month <= lastMonth; month += months{1}) queue(month);
 }
 
 std::optional<FeishuSnapshot> FeishuCalendar::Snapshot(std::uint64_t previous) const

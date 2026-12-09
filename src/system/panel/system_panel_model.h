@@ -166,7 +166,7 @@ private:
     std::shared_ptr<SystemCalendarEditorState> calendarEditor_;
     calendar::FeishuSnapshot calendarFeishu_{};
     std::optional<calendar::FeishuEvent> calendarFeishuOriginal_;
-    std::string calendarDestination_, calendarRemoteRequest_, calendarMonthRequest_;
+    std::string calendarDestination_, calendarRemoteRequest_;
     bool calendarConverting_ = false, calendarRemotePending_ = false, calendarReminderEdited_ = false;
     std::optional<calendar::CalendarSeries> calendarSeriesOriginal_;
     calendar::CalendarSeriesRule calendarRule_;
