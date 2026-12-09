@@ -1,18 +1,23 @@
 #include "widget_package_manager.h"
 #include "widget_package_limits.h"
+#include "widget_package_maintenance.h"
 #include "widget_package_read.h"
 
+#include <windows.h>
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
+#include <memory>
+#include <string_view>
 #include <system_error>
 #include <utility>
+#include <vector>
 
 namespace snowdesktop::widget
 {
 namespace
 {
-using detail::HasReparsePoint;
 using detail::PathContainsReparsePoint;
 using detail::PathUtf8;
 using detail::Timestamp;
@@ -25,28 +30,109 @@ void RecordCleanupError(std::string& error, const std::filesystem::path& path,
         error = "cannot clean component version " + PathUtf8(path) + ": " + detail;
 }
 
-bool IsSafeRemovalTree(const std::filesystem::path& root, std::error_code& ec)
+bool RemoveQuarantinedEntry(const std::filesystem::path& path, DWORD attributes,
+    std::string& error)
 {
-    if (HasReparsePoint(root))
-        return false;
-    for (std::filesystem::recursive_directory_iterator it(root, ec), end;
-        !ec && it != end; it.increment(ec))
+    const BOOL removed = (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0
+        ? RemoveDirectoryW(path.c_str()) : DeleteFileW(path.c_str());
+    if (removed) return true;
+    const DWORD code = GetLastError();
+    if (code == ERROR_FILE_NOT_FOUND || code == ERROR_PATH_NOT_FOUND) return true;
+    if (code == ERROR_ACCESS_DENIED && (attributes & FILE_ATTRIBUTE_READONLY) != 0)
     {
-        if (HasReparsePoint(it->path()))
-            return false;
+        // The standard library handles read-only files without changing
+        // attributes on the ordinary deletion path.
+        std::error_code ec;
+        std::filesystem::remove(path, ec);
+        if (!ec) return true;
+        RecordCleanupError(error, path, ec.message());
+        return false;
     }
-    return !ec;
+    RecordCleanupError(error, path, std::system_category().message(static_cast<int>(code)));
+    return false;
 }
 
-void RemoveRetiredVersions(const std::filesystem::path& root, std::string& error)
+bool RemoveQuarantinedDirectory(const std::filesystem::path& path, std::string& error)
+{
+    const DWORD attributes = GetFileAttributesW(path.c_str());
+    constexpr DWORD directoryAttributes = FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT;
+    if (attributes == INVALID_FILE_ATTRIBUTES ||
+        (attributes & directoryAttributes) != FILE_ATTRIBUTE_DIRECTORY)
+    {
+        RecordCleanupError(error, path, "cannot verify a regular directory");
+        return false;
+    }
+
+    WIN32_FIND_DATAW entry{};
+    const auto pattern = path / L"*";
+    HANDLE handle = FindFirstFileExW(pattern.c_str(), FindExInfoBasic, &entry,
+        FindExSearchNameMatch, nullptr, FIND_FIRST_EX_LARGE_FETCH);
+    if (handle == INVALID_HANDLE_VALUE)
+    {
+        const DWORD code = GetLastError();
+        if (code == ERROR_INVALID_PARAMETER || code == ERROR_NOT_SUPPORTED)
+            handle = FindFirstFileExW(pattern.c_str(), FindExInfoBasic, &entry,
+                FindExSearchNameMatch, nullptr, 0);
+    }
+    if (handle != INVALID_HANDLE_VALUE)
+    {
+        const std::unique_ptr<void, decltype(&FindClose)> search(handle, FindClose);
+        bool removedChildren = true;
+        do
+        {
+            const std::wstring_view name(entry.cFileName);
+            if (name == L"." || name == L"..") continue;
+            const auto child = path / name;
+            if ((entry.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
+            {
+                RecordCleanupError(error, child, "reparse point left in quarantine");
+                removedChildren = false;
+            }
+            else if ((entry.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0)
+            {
+                if (!RemoveQuarantinedDirectory(child, error)) removedChildren = false;
+            }
+            else if (!RemoveQuarantinedEntry(child, entry.dwFileAttributes, error))
+            {
+                removedChildren = false;
+            }
+        } while (FindNextFileW(search.get(), &entry));
+        if (const DWORD code = GetLastError(); code != ERROR_NO_MORE_FILES)
+        {
+            RecordCleanupError(error, path, std::system_category().message(static_cast<int>(code)));
+            return false;
+        }
+        if (!removedChildren) return false;
+    }
+    else if (const DWORD code = GetLastError(); code != ERROR_FILE_NOT_FOUND)
+    {
+        RecordCleanupError(error, path, std::system_category().message(static_cast<int>(code)));
+        return false;
+    }
+
+    return RemoveQuarantinedEntry(path, attributes, error);
+}
+
+bool RemoveQuarantinedTree(const std::filesystem::path& path, std::string& error)
+{
+    if (PathContainsReparsePoint(path))
+    {
+        RecordCleanupError(error, path, "directory contains a reparse point");
+        return false;
+    }
+    return RemoveQuarantinedDirectory(path, error);
+}
+
+std::size_t RemoveRetiredVersions(const std::filesystem::path& root, std::string& error)
 {
     if (PathContainsReparsePoint(root))
     {
         RecordCleanupError(error, root, "cleanup directory contains a reparse point");
-        return;
+        return 0;
     }
     std::vector<std::filesystem::path> tickets;
     std::error_code ec;
+    if (!std::filesystem::exists(root, ec) && !ec) return 0;
     for (std::filesystem::directory_iterator it(root, ec), end;
         !ec && it != end; it.increment(ec))
     {
@@ -55,17 +141,75 @@ void RemoveRetiredVersions(const std::filesystem::path& root, std::string& error
             tickets.push_back(path);
     }
     if (ec) RecordCleanupError(error, root, ec.message());
+    std::size_t removed = 0;
     for (const auto& ticket : tickets)
+        if (RemoveQuarantinedTree(ticket, error)) ++removed;
+    return removed;
+}
+
+constexpr std::size_t kTimestampLength = 19; // YYYYMMDD-HHMMSS-mmm
+constexpr std::size_t kUuidLength = 36;
+constexpr std::uint64_t kQuarantineGrace = 24ull * 60 * 60 * 10'000'000; // FILETIME ticks
+
+bool IsTimestamp(std::string_view text)
+{
+    if (text.size() != kTimestampLength) return false;
+    for (std::size_t index = 0; index < text.size(); ++index)
     {
-        ec.clear();
-        if (!IsSafeRemovalTree(ticket, ec))
-        {
-            RecordCleanupError(error, ticket, ec ? ec.message() : "directory contains a reparse point");
-            continue;
-        }
-        std::filesystem::remove_all(ticket, ec);
-        if (ec) RecordCleanupError(error, ticket, ec.message());
+        const char character = text[index];
+        if ((index == 8 || index == 15) ? character != '-' : (character < '0' || character > '9'))
+            return false;
     }
+    return true;
+}
+
+bool IsDisposableQuarantineName(std::string_view name)
+{
+    // Staged copies and successful uninstall entries share the timestamp suffix.
+    if (name.size() > kTimestampLength + 1 &&
+        name[name.size() - kTimestampLength - 1] == '-' &&
+        IsTimestamp(name.substr(name.size() - kTimestampLength)))
+        return true;
+
+    if (name.size() <= kUuidLength ||
+        !WidgetPackageValidator::IsUuid(name.substr(name.size() - kUuidLength)))
+        return false;
+
+    const auto prefix = name.substr(0, name.size() - kUuidLength);
+    constexpr std::string_view provider = "provider-";
+    if (prefix.size() == provider.size() + kTimestampLength + 1 &&
+        prefix.starts_with(provider) && prefix.ends_with('-'))
+        return IsTimestamp(prefix.substr(provider.size(), prefix.size() - provider.size() - 1));
+
+    // Committed install failures and rejected inactive versions use a ticket.
+    // A preserved unregistered package has a different marker.
+    for (const std::string_view marker : {"-failed-", "-rejected-"})
+    {
+        if (prefix.size() > kUuidLength + 1 + marker.size() && prefix.ends_with(marker) &&
+            prefix[kUuidLength] == '-' && WidgetPackageValidator::IsUuid(prefix.substr(0, kUuidLength)))
+        {
+            return WidgetPackageValidator::IsSemVer(prefix.substr(kUuidLength + 1,
+                prefix.size() - kUuidLength - 1 - marker.size()));
+        }
+    }
+    return false;
+}
+
+bool IsOldQuarantineDirectory(const std::filesystem::path& path, std::uint64_t cutoff)
+{
+    const HANDLE handle = CreateFileW(path.c_str(), FILE_READ_ATTRIBUTES,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+        OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    if (handle == INVALID_HANDLE_VALUE) return false;
+    FILE_BASIC_INFO info{};
+    const bool read = GetFileInformationByHandleEx(handle, FileBasicInfo, &info, sizeof(info)) != FALSE;
+    CloseHandle(handle);
+    // ChangeTime tracks a rename into quarantine even when old package contents
+    // and directory write times are preserved by the move.
+    constexpr DWORD directoryAttributes = FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT;
+    return read && (info.FileAttributes & directoryAttributes) == FILE_ATTRIBUTE_DIRECTORY &&
+        info.ChangeTime.QuadPart > 0 && info.LastWriteTime.QuadPart > 0 &&
+        static_cast<std::uint64_t>(std::max(info.ChangeTime.QuadPart, info.LastWriteTime.QuadPart)) < cutoff;
 }
 
 void RestorePackageDirectory(const std::filesystem::path& quarantine,
@@ -76,6 +220,40 @@ void RestorePackageDirectory(const std::filesystem::path& quarantine,
     if (restoreError)
         error += "; cannot restore package directory: " + restoreError.message();
 }
+}
+
+std::size_t CleanWidgetPackageQuarantine(const std::filesystem::path& quarantine,
+    std::string& error)
+{
+    error.clear();
+    std::error_code ec;
+    const auto root = std::filesystem::absolute(quarantine, ec).lexically_normal();
+    if (ec || root.filename() != L"quarantine" || root.parent_path().filename() != L"widgets" ||
+        PathContainsReparsePoint(root))
+    {
+        RecordCleanupError(error, quarantine, "unsafe quarantine directory");
+        return 0;
+    }
+    if (!std::filesystem::exists(root, ec) && !ec) return 0;
+
+    auto removed = RemoveRetiredVersions(root / L"expired-installed-versions", error);
+    FILETIME now{};
+    GetSystemTimeAsFileTime(&now);
+    const auto ticks = (static_cast<std::uint64_t>(now.dwHighDateTime) << 32) | now.dwLowDateTime;
+    if (ticks <= kQuarantineGrace) return removed;
+    const auto cutoff = ticks - kQuarantineGrace;
+    std::vector<std::filesystem::path> expired;
+    for (std::filesystem::directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec))
+    {
+        const auto& path = it->path();
+        if (path.parent_path() == root && IsDisposableQuarantineName(PathUtf8(path.filename())) &&
+            IsOldQuarantineDirectory(path, cutoff))
+            expired.push_back(path);
+    }
+    if (ec) RecordCleanupError(error, root, ec.message());
+    for (const auto& path : expired)
+        if (IsOldQuarantineDirectory(path, cutoff) && RemoveQuarantinedTree(path, error)) ++removed;
+    return removed;
 }
 
 bool WidgetPackageManager::TrimInstalledVersions(std::string& error, std::string_view packageId)
@@ -169,7 +347,6 @@ bool WidgetPackageManager::TrimInstalledVersions(std::string& error, std::string
         packages_ = std::move(remaining);
         catalogueRevision_.reset();
     }
-    RemoveRetiredVersions(retiredRoot, error);
     return error.empty();
 }
 

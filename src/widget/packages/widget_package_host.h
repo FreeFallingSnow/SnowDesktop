@@ -13,6 +13,7 @@ namespace snowdesktop::widget_runtime
 {
 void TrimWidgetPackageHistory(widget::WidgetPackageManager& manager,
     std::string_view packageId = {});
+void QueueWidgetPackageQuarantineCleanup() noexcept;
 widget::WidgetPackageManager& GetWidgetPackageManager();
 std::wstring ResolveWidgetPath(const std::wstring& packageId);
 bool RecoverWidgetPackage(const std::string& packageId,

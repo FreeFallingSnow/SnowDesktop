@@ -15,6 +15,7 @@
 #include "icons/icon_library.h"
 #include "ui/render/app_font.h"
 #include "diagnostics/diagnostic_log.h"
+#include "widget/packages/widget_package_host.h"
 #include "widget/runtime/widget_engine.h"
 #include "platform/single_instance.h"
 #include "settings/settings_snapshot.h"
@@ -2009,6 +2010,11 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
     });
     logStartupStage(L"desktop handoff complete");
     snowdesktop::steam_runtime::startup::Ready();
+    const auto reclaimWidgetQuarantine = [](snowdesktop::UiScheduleToken) {
+        snowdesktop::widget_runtime::QueueWidgetPackageQuarantineCleanup();
+    };
+    uiAnimationScheduler_.ScheduleOnce(30'000u, reclaimWidgetQuarantine);
+    uiAnimationScheduler_.ScheduleInterval(60u * 60 * 1000, reclaimWidgetQuarantine);
     snowdesktop::InputDiagnostics inputDiagnostics(controlHwnd_);
     ShowUsageGuideWelcome();
     TryShowPendingSettingsWindow();

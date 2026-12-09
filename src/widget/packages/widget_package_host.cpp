@@ -1,6 +1,7 @@
 #include "widget_package_host.h"
 #include "platform/application_version.h"
 #include "widget_package_manager.h"
+#include "widget_package_maintenance.h"
 #include "widget_package_sources.h"
 
 #include "common/utils.h"
@@ -18,12 +19,73 @@
 #include "widget/storage/widget_storage_runtime.h"
 
 #include <algorithm>
+#include <atomic>
+#include <cstdint>
+#include <memory>
 #include <mutex>
 #include <unordered_map>
 #include <utility>
 
 namespace snowdesktop::widget_runtime
 {
+namespace
+{
+std::atomic_bool quarantineCleanupQueued = false;
+
+std::uint64_t QuarantineCleanupCpuTicks(HANDLE thread) noexcept
+{
+    FILETIME started{}, ended{}, kernel{}, user{};
+    if (!GetThreadTimes(thread, &started, &ended, &kernel, &user)) return 0;
+    const auto ticks = [](const FILETIME& time) {
+        return (static_cast<std::uint64_t>(time.dwHighDateTime) << 32) | time.dwLowDateTime;
+    };
+    return ticks(kernel) + ticks(user);
+}
+
+void CALLBACK RunWidgetPackageQuarantineCleanup(PTP_CALLBACK_INSTANCE, void* context) noexcept
+{
+    const std::unique_ptr<std::filesystem::path> directory(
+        static_cast<std::filesystem::path*>(context));
+    const HANDLE thread = GetCurrentThread();
+    const bool background = SetThreadPriority(thread, THREAD_MODE_BACKGROUND_BEGIN) != FALSE;
+    try
+    {
+        const auto started = GetTickCount64();
+        const auto cpuStarted = QuarantineCleanupCpuTicks(thread);
+        std::string error;
+        const auto removed = widget::CleanWidgetPackageQuarantine(*directory, error);
+        if (removed != 0)
+        {
+            const auto cpuEnded = QuarantineCleanupCpuTicks(thread);
+            const auto elapsed = GetTickCount64() - started;
+            const auto cpuMilliseconds = cpuEnded >= cpuStarted ? (cpuEnded - cpuStarted) / 10'000 : 0;
+            const auto message = L"Component package quarantine cleanup: removed=" + std::to_wstring(removed) +
+                L" elapsed_ms=" + std::to_wstring(elapsed) + L" cpu_ms=" + std::to_wstring(cpuMilliseconds) +
+                L" background=" + std::to_wstring(background ? 1 : 0);
+            WriteDiagnosticLogEntry(message.c_str());
+        }
+        if (!error.empty())
+            WriteDiagnosticLogEntry(Utf8ToWide(error).c_str(), DiagnosticLogLevel::Warning);
+    }
+    catch (...) {} // Cleanup is retried on the next scheduled pass.
+    if (background) SetThreadPriority(thread, THREAD_MODE_BACKGROUND_END);
+    quarantineCleanupQueued.store(false);
+}
+}
+
+void QueueWidgetPackageQuarantineCleanup() noexcept
+{
+    if (quarantineCleanupQueued.exchange(true)) return;
+    try
+    {
+        auto* directory = new std::filesystem::path(widget::PackagePaths::ForCurrentDeployment().quarantine);
+        if (TrySubmitThreadpoolCallback(RunWidgetPackageQuarantineCleanup, directory, nullptr)) return;
+        delete directory;
+    }
+    catch (...) {}
+    quarantineCleanupQueued.store(false);
+}
+
 void TrimWidgetPackageHistory(snowdesktop::widget::WidgetPackageManager& manager,
     std::string_view packageId)
 {
