@@ -11,7 +11,6 @@ enum class Action { None, Hide, Show };
 struct Sample
 {
     std::uint64_t now = 0;
-    std::uint64_t inputIdleMs = 0;
     int pointerX = 0;
     int pointerY = 0;
     bool pointerValid = false;
@@ -21,7 +20,6 @@ struct Sample
     bool suspended = false;
     bool interactionBusy = false;
     bool desktopHidden = false;
-    bool inputKnown = false;
     int delaySeconds = kDefaultDelaySeconds;
 };
 
@@ -31,6 +29,17 @@ class State
 public:
     bool AutoHidden() const noexcept { return autoHidden_; }
 
+    bool IsLastPointerPosition(int x, int y) const noexcept
+    {
+        return pointerKnown_ && pointerX_ == x && pointerY_ == y;
+    }
+
+    void ObserveActivity(std::uint64_t at) noexcept
+    {
+        if (idleFloor_ && *idleFloor_ < at)
+            idleFloor_ = at;
+    }
+
     void Reset(std::uint64_t now) noexcept
     {
         autoHidden_ = false;
@@ -39,10 +48,10 @@ public:
 
     Action Update(const Sample& sample) noexcept
     {
-        const auto elapsedSinceSample = sample.now - lastSampleAt_;
+        const auto previousSampleAt = lastSampleAt_;
         lastSampleAt_ = sample.now;
         const bool moved = sample.pointerValid && pointerKnown_ &&
-            (sample.pointerX != pointerX_ || sample.pointerY != pointerY_);
+            !IsLastPointerPosition(sample.pointerX, sample.pointerY);
         pointerKnown_ = sample.pointerValid;
         if (pointerKnown_)
         {
@@ -77,18 +86,10 @@ public:
             }
             return Action::None;
         }
-        if (!sample.pointerValid || !sample.inputKnown)
-        {
-            idleFloor_.reset();
-            return Action::None;
-        }
-        // Use the Windows input time for physical movement. Cursor changes
-        // without a recent input event still count at the time we observe them.
-        if (!idleFloor_ || (moved && sample.inputIdleMs > elapsedSinceSample))
+        // Fall back to live desktop movement when the host did not receive
+        // input (for example, over an Explorer-owned wallpaper surface).
+        if (!idleFloor_ || (moved && sample.pointerOnDesktop && *idleFloor_ <= previousSampleAt))
             idleFloor_ = sample.now;
-        // A Windows input timestamp can regress. Keep the newest activity seen.
-        if (sample.inputIdleMs < sample.now - *idleFloor_)
-            idleFloor_ = sample.now - sample.inputIdleMs;
         const auto delay = static_cast<std::uint64_t>(NormalizeDelay(sample.delaySeconds)) * 1000;
         if (sample.now - *idleFloor_ >= delay)
         {

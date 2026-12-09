@@ -2147,6 +2147,8 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
             const bool systemPanelMessageHandled = !settingsMessageHandled && systemPanel_ && systemPanel_->PreTranslateMessage(&msg);
             if (!settingsMessageHandled && !systemPanelMessageHandled)
             {
+                if (generalSettings_.desktopIdleHideEnabled)
+                    ObserveDesktopIdleHideInput(msg);
                 bool gridPreviewHandled = false;
                 if ((msg.hwnd == inputHwnd_ || msg.hwnd == hwnd_) &&
                     (msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN ||

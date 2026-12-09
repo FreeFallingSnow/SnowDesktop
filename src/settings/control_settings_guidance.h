@@ -126,7 +126,7 @@ inline constexpr auto Fields<GeneralSettings> = std::to_array<Description>({
     {"demoModeEnabled", "Uses synthetic presentation data for demos. This setting changes what the desktop can display."},
     {"doubleClickHideDesktop", "Lets a double-click on free desktop space toggle desktop item visibility. A placement drag temporarily shows hidden items and restores manual hiding when the drag ends."},
     {"desktopIdleHideEnabled", "Hides desktop items after the configured idle delay. Turning this off shows items hidden by inactivity. Placement drags show hidden items and restart the idle countdown after the drag."},
-    {"desktopIdleHideDelaySeconds", "Sets how many seconds without mouse or keyboard input must elapse before desktop items are hidden. Pauses and active desktop interactions restart the countdown when they end."},
+    {"desktopIdleHideDelaySeconds", "Sets how many seconds without input on the SnowDesktop desktop and its panels must elapse before desktop items are hidden. Input in other applications leaves the countdown running. Pauses and active desktop interactions restart the countdown when they end."},
     {"desktopIdleHideAutoRestore", "Defaults to on. Shows items hidden by inactivity when the pointer moves over the desktop or when idle hiding is paused. When off, double-click an empty spot to show them manually. Placement drags can still reveal items."},
     {"desktopIdleHidePauseWithWindows", "Pauses desktop idle hiding while qualifying windows are present. Applies only when idle hiding is enabled."},
     {"screenTimeEnabled", "Collects local screen-time statistics. Turning it off stops collection and preserves history."},

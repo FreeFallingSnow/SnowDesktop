@@ -1457,6 +1457,7 @@ private:
     bool IsDesktopPlacementDragActive() const;
     void RevealDesktopIconsForDrag();
     void RestoreDesktopIconsAfterDrag();
+    void ObserveDesktopIdleHideInput(const MSG& message);
     void UpdateDesktopIdleHide();
     /** @brief 判断隐藏桌面时该点是否位于保留元素（组件/Dock）上。 */
     bool IsPointOnRetainedElement(POINT pt) const;
