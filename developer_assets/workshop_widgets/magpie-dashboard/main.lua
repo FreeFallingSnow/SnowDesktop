@@ -367,7 +367,7 @@ local function action(context, model, event)
         widget.invalidate()
     elseif id == "bar.hideName" and model.barSelectionCount == 1 then
         model.barHideName = event.checked == true
-        storage.set("barHideName", model.barHideName)
+        storage.set("barHideName", model.barHideName and "1" or "0")
         widget.invalidate()
     elseif id == "details.close" then
         if context.surface == "popover" then widget.closePopover()
