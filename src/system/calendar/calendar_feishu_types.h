@@ -23,7 +23,7 @@ enum class FeishuAction : std::uint8_t
 enum class FeishuResult : std::uint8_t
 {
     Ready, Busy, InvalidInput, Unavailable, Unauthorized, Failed, SaveFailed,
-    LocalRetained, DeviceFailed, DeviceDenied, DeviceExpired, DeviceCancelled, Partial
+    LocalRetained, DeviceFailed, DeviceDenied, DeviceExpired, DeviceCancelled, Partial, Conflict
 };
 
 struct FeishuCalendarInfo
@@ -98,6 +98,7 @@ struct FeishuSnapshot
     std::vector<std::string> selected;
     std::vector<FeishuEvent> events;
     std::vector<std::string> loadedMonths;
+    std::vector<FeishuCalendarInfo> failedCalendars;
     FeishuExtras extra;
 };
 }

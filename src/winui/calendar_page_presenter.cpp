@@ -887,7 +887,7 @@ struct CalendarPagePresenter::Impl : std::enable_shared_from_this<Impl>
     {
         const bool pending = !cloudRequest.empty();
         const auto selectionValid = destinationId.empty() || destination.SelectedIndex() > 0;
-        save.Content(winrt::box_value(L(pending ? "settings.calendar.subscriptionPending" :
+        save.Content(winrt::box_value(L(pending ? "settings.calendar.feishuBusy" :
             destinationId.empty() ? "settings.calendar.save" : "settings.calendar.feishuConvert")));
         save.IsEnabled(!pending && selectionValid);
         remove.IsEnabled(!pending && (!editing.id.empty() || !editingSeries.id.empty()));
@@ -963,9 +963,11 @@ struct CalendarPagePresenter::Impl : std::enable_shared_from_this<Impl>
             if (cloudRequest.empty() || snapshot.completedRequest != cloudRequest) return;
             cloudRequest.clear();
             if (snapshot.completedResult == calendar::FeishuResult::Ready) CompleteSave();
-            else SetError(L(snapshot.completedResult == calendar::FeishuResult::LocalRetained ?
+            else SetError(L(snapshot.completedResult == calendar::FeishuResult::Conflict ?
+                "settings.calendar.conflict" : snapshot.completedResult == calendar::FeishuResult::LocalRetained ?
                 "settings.calendar.feishuLocalRetained" : snapshot.completedResult == calendar::FeishuResult::Partial ?
-                    "settings.calendar.feishuPartial" : "settings.calendar.feishuPermissionError"));
+                    "settings.calendar.feishuPartial" : snapshot.completedResult == calendar::FeishuResult::Unauthorized ?
+                        "settings.calendar.feishuPermissionError" : "settings.calendar.failed"));
             UpdateCloudButtons();
         }
         catch (...) { SetError(L("settings.calendar.feishuPermissionError")); }
@@ -999,8 +1001,10 @@ struct CalendarPagePresenter::Impl : std::enable_shared_from_this<Impl>
         const auto result = actions.feishuCommand(generation, std::move(command));
         if (result != calendar::FeishuResult::Ready)
         {
-            SetError(L(result == calendar::FeishuResult::InvalidInput ?
-                "settings.calendar.invalid" : "settings.calendar.feishuPermissionError"));
+            SetError(L(result == calendar::FeishuResult::Busy ? "settings.calendar.feishuBusy" :
+                result == calendar::FeishuResult::InvalidInput ? "settings.calendar.invalid" :
+                result == calendar::FeishuResult::Unauthorized ? "settings.calendar.feishuPermissionError" :
+                    "settings.calendar.failed"));
             return;
         }
         cloudRequest = request;

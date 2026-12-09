@@ -40,6 +40,7 @@ constexpr std::size_t MaxCalendars = 250;
 constexpr std::size_t MaxSelected = 16;
 constexpr std::size_t CachedMonths = 6;
 constexpr std::size_t ConcurrentCalendarReads = 4;
+constexpr std::size_t MaxMonthEvents = 3000;
 constexpr int RequestTimeoutMs = 5000;
 
 struct Account
@@ -55,6 +56,12 @@ struct Account
 
 struct Data
 {
+    struct CachedMonth
+    {
+        std::string date;
+        std::shared_ptr<const std::vector<FeishuEvent>> events;
+        bool complete;
+    };
     struct PendingDates
     {
         std::string calendarId, requestId;
@@ -65,7 +72,7 @@ struct Data
     Account account;
     FeishuSnapshot view;
     bool calendarsLoaded = false;
-    std::vector<std::pair<std::string, std::shared_ptr<const std::vector<FeishuEvent>>>> monthEvents;
+    std::vector<CachedMonth> monthEvents;
     std::optional<FeishuBinding> createdBinding;
     std::optional<PendingDates> pendingDates;
 };
@@ -647,12 +654,23 @@ bool LoadEvents(Client& client, Data& data, const std::string& date, bool setDat
         return client.ReadCalendarEvents(CalendarPath(calendar->id) + query);
     };
     std::vector<FeishuEvent> events;
+    auto& failed = data.view.failedCalendars;
+    FeishuResult firstFailure = FeishuResult::Ready;
+    int firstErrorCode = 0;
     const auto append = [&](ApiResponse response, const FeishuCalendarInfo& calendar) {
-        if (!response.payload) return client.Fail(response.result, response.errorCode);
-        if (const auto* items = Items(*response.payload))
+        if (!response.payload)
+        {
+            if (failed.empty())
+            {
+                firstFailure = response.result;
+                firstErrorCode = response.errorCode;
+            }
+            failed.push_back(calendar);
+        }
+        else if (const auto* items = Items(*response.payload))
             for (const auto& item : items->array)
-                if (auto event = ReadEvent(item, calendar, data.account.region)) events.push_back(std::move(*event));
-        return events.size() <= 3000 || client.Fail(FeishuResult::Failed);
+                if (auto event = ReadEvent(item, calendar, data.account.region))
+                    events.push_back(std::move(*event));
     };
     for (std::size_t offset = 0; offset < calendars.size(); offset += ConcurrentCalendarReads)
     {
@@ -660,20 +678,32 @@ bool LoadEvents(Client& client, Data& data, const std::string& date, bool setDat
         std::array<std::future<ApiResponse>, ConcurrentCalendarReads - 1> reads;
         for (std::size_t index = 1; index < count; ++index)
             reads[index - 1] = std::async(std::launch::async, read, calendars[offset + index]);
-        if (!append(read(calendars[offset]), *calendars[offset])) return false;
+        append(read(calendars[offset]), *calendars[offset]);
         for (std::size_t index = 1; index < count; ++index)
-            if (!append(reads[index - 1].get(), *calendars[offset + index])) return false;
+            append(reads[index - 1].get(), *calendars[offset + index]);
+        if (events.size() > MaxMonthEvents) return client.Fail(FeishuResult::Failed);
     }
-    std::erase_if(data.monthEvents, [&](const auto& month) { return month.first == first; });
+    if (!failed.empty())
+    {
+        if (failed.size() == calendars.size()) return client.Fail(firstFailure, firstErrorCode);
+        for (const auto& event : data.view.events)
+            if (events.size() < MaxMonthEvents && event.startDate < end && event.endDate >= first &&
+                std::ranges::find(failed, event.calendarId, &FeishuCalendarInfo::id) != failed.end())
+                events.push_back(event);
+        data.view.result = FeishuResult::Partial;
+        data.view.errorCode = firstErrorCode;
+    }
+
+    std::erase_if(data.monthEvents, [&](const auto& month) { return month.date == first; });
     if (data.monthEvents.size() == CachedMonths) data.monthEvents.erase(data.monthEvents.begin());
-    data.monthEvents.emplace_back(first, std::make_shared<const std::vector<FeishuEvent>>(std::move(events)));
+    data.monthEvents.push_back({first, std::make_shared<const std::vector<FeishuEvent>>(std::move(events)), failed.empty()});
     data.view.loadedMonths.clear();
     data.view.events.clear();
     std::unordered_set<std::string> seen;
     for (auto month = data.monthEvents.rbegin(); month != data.monthEvents.rend(); ++month)
     {
-        data.view.loadedMonths.push_back(month->first);
-        for (const auto& event : *month->second)
+        if (month->complete) data.view.loadedMonths.push_back(month->date);
+        for (const auto& event : *month->events)
             if (seen.insert(event.rowKey).second) data.view.events.push_back(event);
     }
     std::ranges::sort(data.view.events, [](const auto& left, const auto& right) {
@@ -851,6 +881,12 @@ void Mutate(Client& client, Data& data, const FeishuCommand& command)
         client.Fail(FeishuResult::Unauthorized);
         return;
     }
+    if (command.action == FeishuAction::Update && event.revision > 0 && found->revision != event.revision)
+    {
+        data.view.completedEventRevision = found->revision;
+        client.Fail(FeishuResult::Conflict);
+        return;
+    }
     if (creating && command.bindLocal && !client.EnsureBindingIdentity()) return;
     if (creating && !command.dates.empty())
     {
@@ -968,6 +1004,7 @@ Data Run(Data data, FeishuCommand command,
 {
     data.view.result = FeishuResult::Ready;
     data.view.errorCode = 0;
+    data.view.failedCalendars.clear();
     if (!command.requestId.empty())
     {
         data.view.completedEventId.clear();
@@ -1127,7 +1164,7 @@ struct FeishuCalendar::State
     std::string activeRequest;
     std::string activeMonth;
     bool loadingEvents = false;
-    std::optional<FeishuCommand> deferredDelete;
+    std::optional<FeishuCommand> deferredMutation;
     std::deque<std::string> requestedMonths;
     std::map<std::string, steady_clock::time_point> monthRetry;
     steady_clock::time_point nextRefresh{};
@@ -1209,11 +1246,12 @@ FeishuResult FeishuCalendar::Apply(FeishuCommand command)
     }
     if (view.busy)
     {
-        if (command.action == FeishuAction::Remove && !command.requestId.empty() &&
-            state.loadingEvents && !state.deferredDelete)
+        const bool writesEvent = command.action == FeishuAction::Create ||
+            command.action == FeishuAction::Update || command.action == FeishuAction::Remove;
+        if (writesEvent && !command.requestId.empty() && state.loadingEvents && !state.deferredMutation)
         {
             if (view.completedRequest == command.requestId) view.completedRequest.clear();
-            state.deferredDelete = std::move(command);
+            state.deferredMutation = std::move(command);
             ++view.revision;
             return FeishuResult::Ready;
         }
@@ -1278,6 +1316,15 @@ bool FeishuCalendar::Tick()
         try
         {
             auto result = state.result.get();
+            if (state.loadingEvents && state.activeRequest.empty())
+            {
+                // Local persistence can finish after the read worker copied Data.
+                result.view.completedRequest = view.completedRequest;
+                result.view.completedResult = view.completedResult;
+                result.view.completedEventId = view.completedEventId;
+                result.view.completedEventRevision = view.completedEventRevision;
+                result.createdBinding = std::move(state.data.createdBinding);
+            }
             if (result.account.id != state.data.account.id || result.account.userId != state.data.account.userId ||
                 result.account.region != state.data.account.region)
             {
@@ -1287,6 +1334,7 @@ bool FeishuCalendar::Tick()
             changed = result.view.events != view.events || result.view.calendars != view.calendars ||
                 result.view.selected != view.selected || result.view.connected != view.connected ||
                 result.view.region != view.region || result.view.loadedMonths != view.loadedMonths ||
+                result.view.failedCalendars != view.failedCalendars ||
                 result.view.completedRequest != view.completedRequest ||
                 result.view.completedResult != view.completedResult;
             state.data = std::move(result);
@@ -1318,9 +1366,9 @@ bool FeishuCalendar::Tick()
         state.nextRefresh = steady_clock::now() +
             (state.data.calendarsLoaded ? seconds{300} : seconds{30});
     }
-    if (!view.busy && state.deferredDelete)
+    if (!view.busy && state.deferredMutation)
     {
-        auto command = std::exchange(state.deferredDelete, std::nullopt);
+        auto command = std::exchange(state.deferredMutation, std::nullopt);
         const auto request = command->requestId;
         if (state.Start(std::move(*command)) != FeishuResult::Ready)
         {

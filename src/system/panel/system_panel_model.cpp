@@ -1671,6 +1671,16 @@ void SystemPanelModel::Calendar()
         refresh.enabled = !pending;
         refresh.accessibilityLabel = refresh.tooltip = _LW(pending ?
             "settings.calendar.subscriptionPending" : "settings.calendar.refresh");
+        if (hasFeishu && !pending && !calendarFeishu_.failedCalendars.empty())
+        {
+            refresh.tooltip += L'\n';
+            refresh.tooltip += _LW("settings.calendar.feishuRefreshFailedCalendars");
+            for (const auto& calendar : calendarFeishu_.failedCalendars)
+            {
+                refresh.tooltip += L'\n';
+                refresh.tooltip += Wide(calendar.name);
+            }
+        }
         Command(refresh.id, [this, sources = std::move(sources), hasFeishu] {
             for (const auto& source : sources) source_.calendar.refreshSubscription(source.id);
             if (hasFeishu)
@@ -2136,7 +2146,9 @@ void SystemPanelModel::RefreshFeishuCalendar()
             if(calendarFeishu_.completedResult==FeishuResult::Ready)LeaveCalendarEditor(!calendarConfirmDelete_);
             else calendarEditor_->error=calendarFeishu_.completedResult==FeishuResult::LocalRetained?
                 "feishu_local_retained":calendarFeishu_.completedResult==FeishuResult::Partial?
-                    "feishu_partial":"feishu_failed";
+                    "feishu_partial":calendarFeishu_.completedResult==FeishuResult::Conflict?
+                    "conflict":calendarFeishu_.completedResult==FeishuResult::Unauthorized?
+                    "feishu_failed":"unavailable";
         }
     }
     if(CalendarEditing()||!calendarFeishu_.connected||calendarFeishu_.busy||!source_.calendar.feishuCommand||
@@ -2191,7 +2203,8 @@ void SystemPanelModel::SubmitFeishuEvent(const calendar::CalendarEvent& candidat
     {
         editor.draft=candidate;editor.error.clear();calendarRemotePending_=true;
     }
-    else editor.error=result==FeishuResult::InvalidInput?"invalid_rule":"feishu_failed";
+    else editor.error=result==FeishuResult::Busy?"feishu_busy":result==FeishuResult::InvalidInput?
+        "invalid_rule":result==FeishuResult::Unauthorized?"feishu_failed":"unavailable";
 }
 bool SystemPanelModel::CalendarCanRefreshSubscription(std::string_view nodeId) const
 {
@@ -2352,6 +2365,7 @@ float SystemPanelModel::CalendarEditor(float viewportWidth)
         {
             const auto& error=editor->error;
             const auto key=error=="conflict"||error=="not_found"?"settings.calendar.conflict":
+                error=="feishu_busy"?"settings.calendar.feishuBusy":
                 error=="feishu_partial"?"settings.calendar.feishuPartial":
                 error=="feishu_local_retained"?"settings.calendar.feishuLocalRetained":
                 error=="feishu_failed"?"settings.calendar.feishuPermissionError":"settings.calendar.failed";
@@ -2509,6 +2523,7 @@ float SystemPanelModel::CalendarEditor(float viewportWidth)
     {
         const auto& error=editor->error;
         const char* key=error=="feishu_local_retained"?"settings.calendar.feishuLocalRetained":
+            error=="feishu_busy"?"settings.calendar.feishuBusy":
             error=="feishu_partial"?"settings.calendar.feishuPartial":
             error=="feishu_failed"?"settings.calendar.feishuPermissionError":
             error=="discard_exceptions"?"settings.calendar.confirmExceptions":
@@ -2542,7 +2557,7 @@ float SystemPanelModel::CalendarEditor(float viewportWidth)
         Command("calendar.edit.cancel",[this]{if(!calendarRemotePending_)LeaveCalendarEditor(false);});x+=buttonWidth+12;
         if(separateSave){x=16;footer+=44;}
         auto& save=Add("calendar.edit.save",ui::Role::Button,Rect(x,footer,separateSave?width:buttonWidth,36),
-            _LW(calendarRemotePending_?"settings.calendar.subscriptionPending":
+            _LW(calendarRemotePending_?"settings.calendar.feishuBusy":
                 calendarConverting_||!calendarDestination_.empty()?"settings.calendar.feishuConvert":"settings.calendar.save"));
         save.centered=save.accent=true;save.enabled=!calendarRemotePending_;
         Command(save.id,[this]{SaveCalendar();});

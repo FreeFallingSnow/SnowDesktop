@@ -948,12 +948,16 @@ void CalendarService::SyncFeishuSingleEvents()
 {
     const auto account = feishu_->AccountKey();
     const auto state = feishu_->Snapshot(0);
-    if (account.empty() || !state || !state->connected || state->result != FeishuResult::Ready)
+    if (account.empty() || !state || !state->connected ||
+        (state->result != FeishuResult::Ready &&
+            (state->result != FeishuResult::Partial || state->failedCalendars.empty())))
         return;
 
     std::map<std::pair<std::string_view, std::string_view>, const FeishuEvent*> known;
     for (const auto& event : state->events)
-        if (event.startDate == event.endDate)
+        if (event.startDate == event.endDate &&
+            std::ranges::find(state->failedCalendars, event.calendarId, &FeishuCalendarInfo::id) ==
+                state->failedCalendars.end())
             known.try_emplace(std::pair{std::string_view(event.calendarId), std::string_view(event.id)}, &event);
     std::vector<std::pair<std::size_t, CalendarEvent>> previous;
     for (std::size_t index = 0; index < events_.size(); ++index)

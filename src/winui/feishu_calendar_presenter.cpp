@@ -202,14 +202,15 @@ struct FeishuCalendarPresenter::Impl
         Send(std::move(command));
     }
 
-    void Feedback(FeishuResult result, int code)
+    void Feedback(FeishuResult result, int code, const std::vector<calendar::FeishuCalendarInfo>& failedCalendars = {})
     {
         if (result == FeishuResult::Ready || result == FeishuResult::DeviceCancelled)
         {
             feedback.IsOpen(false);
             return;
         }
-        const auto key = result == FeishuResult::Busy ? "settings.calendar.subscriptionPending" :
+        const auto key = !failedCalendars.empty() ? "settings.calendar.feishuRefreshFailedCalendars" :
+            result == FeishuResult::Busy ? "settings.calendar.subscriptionPending" :
             result == FeishuResult::DeviceFailed ? "settings.calendar.feishuDeviceFailed" :
             result == FeishuResult::DeviceDenied ? "settings.calendar.feishuDeviceDenied" :
             result == FeishuResult::DeviceExpired ? "settings.calendar.feishuDeviceExpired" :
@@ -218,7 +219,12 @@ struct FeishuCalendarPresenter::Impl
             "settings.calendar.failed";
         feedback.Severity(result == FeishuResult::Busy ? muxc::InfoBarSeverity::Informational :
             muxc::InfoBarSeverity::Warning);
-        feedback.Message(L(key) + (code > 0 ? L" (" + std::to_wstring(code) + L")" : L""));
+        auto message = L(key);
+        if (!failedCalendars.empty())
+            for (const auto& calendar : failedCalendars) message += L"\n" + Utf8ToWide(calendar.name);
+        else if (code > 0)
+            message += L" (" + std::to_wstring(code) + L")";
+        feedback.Message(message);
         feedback.IsOpen(true);
     }
 
@@ -256,7 +262,8 @@ struct FeishuCalendarPresenter::Impl
             if (!current) return;
             const bool rebuild = current->calendars != state.calendars || current->selected != state.selected;
             if ((current->connected && !state.connected) || (state.deviceStep != FeishuDeviceStep::None &&
-                !current->busy && current->result == FeishuResult::Ready))
+                !current->busy && (current->result == FeishuResult::Ready ||
+                    (current->connected && !current->failedCalendars.empty()))))
                 formOpen = false;
             state = std::move(*current);
             if (rebuild)
@@ -280,8 +287,9 @@ struct FeishuCalendarPresenter::Impl
             }
             Render();
             extras->Update(state);
-            Feedback(state.deviceStep != FeishuDeviceStep::None ? FeishuResult::Ready :
-                state.busy ? FeishuResult::Busy : state.result, state.busy ? 0 : state.errorCode);
+            if (state.deviceStep != FeishuDeviceStep::None) Feedback(FeishuResult::Ready, 0);
+            else if (state.busy) Feedback(FeishuResult::Busy, 0);
+            else Feedback(state.result, state.errorCode, state.failedCalendars);
         }
         catch (...)
         {

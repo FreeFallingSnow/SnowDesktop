@@ -3014,7 +3014,9 @@ update 另需宿主事件 `id` 和正整数 `expectedRevision`，remove 只接�
 `calendar.events` 数据中的飞书事件包含 `calendarId` 和 `writable`。新增飞书日程时，
 `calendar.create` 可指定一个已勾选且可写的 `calendarId`。更新和删除沿用已有事件 ID，
 由宿主定位飞书原日历。写入仍要求 `calendar.write`，删除仍要求可信手势。
-飞书 / Lark 请求在后台执行。可将 `reminderMinutes` 传给创建任务写入云端提醒。
+飞书 / Lark 请求在后台执行。宿主读取日程时可排队一笔写入，读取结束后执行并返回任务结果。
+已有写入排队或执行时，其他写入仍可能返回 `remoteBusy`。
+可将 `reminderMinutes` 传给创建任务写入云端提醒。
 编辑仅存在于云端的日程时，传入 `setReminder = true` 更新提醒值，省略时保留云端提醒。
 组件使用宿主连接的账号，无需单独申请飞书或 Lark 权限，宿主凭据不会传给组件。
 

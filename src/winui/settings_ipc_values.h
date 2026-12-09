@@ -32,7 +32,7 @@ SD_IPC_FIELDS(calendar::FeishuTaskItem, v.id, v.title, v.notes, v.due, v.complet
 SD_IPC_FIELDS(calendar::FeishuNamedItem, v.id, v.name, v.status);
 SD_IPC_FIELDS(calendar::FeishuExtras, v.tasksEnabled, v.taskList, v.parentTask, v.calendarId, v.eventId, v.tasks, v.lists, v.attendees);
 SD_IPC_FIELDS(calendar::FeishuCommand, v.action, v.date, v.requestId, v.localId, v.localRevision, v.newTenant, v.region, v.selected, v.event, v.extra, v.dates, v.recurrence, v.reminderMinutes, v.bindLocal, v.wholeSeries, v.rule, v.boundTargets);
-SD_IPC_FIELDS(calendar::FeishuSnapshot, v.revision, v.connected, v.busy, v.region, v.deviceStep, v.result, v.errorCode, v.authorizationUrl, v.date, v.completedRequest, v.completedResult, v.completedEventId, v.completedEventRevision, v.calendars, v.selected, v.events, v.loadedMonths, v.extra);
+SD_IPC_FIELDS(calendar::FeishuSnapshot, v.revision, v.connected, v.busy, v.region, v.deviceStep, v.result, v.errorCode, v.authorizationUrl, v.date, v.completedRequest, v.completedResult, v.completedEventId, v.completedEventRevision, v.calendars, v.selected, v.events, v.loadedMonths, v.failedCalendars, v.extra);
 SD_IPC_FIELDS(winui::WidgetPermissionSnapshot,
     v.id, v.labelKey, v.label, v.description,
     v.risk, v.required, v.requiresConsent, v.granted);
