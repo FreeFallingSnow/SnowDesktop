@@ -123,6 +123,8 @@ public:
     SubscriptionResult ApplySubscription(SubscriptionCommand command);
     std::optional<FeishuSnapshot> FeishuState(std::uint64_t previous = 0) const;
     FeishuResult ApplyFeishu(FeishuCommand command);
+    void SetFeishuWakeCallback(std::function<void()> wake);
+    bool FeishuWakePending() const;
     MutationResult LinkFeishuEvent(const std::string& id, int expectedRevision);
     std::optional<CalendarSeries> SeriesById(const std::string& id) const;
     const std::vector<CalendarSeries>& Series() const { return series_; }

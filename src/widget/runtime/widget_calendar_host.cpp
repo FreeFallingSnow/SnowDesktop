@@ -369,7 +369,10 @@ void WidgetEngine::TickWidgetCalendar()
         std::exchange(
             pendingCalendarSelectionChange_, false);
     if (eventsChanged)
+    {
         NotifyCalendarChanged("events");
+        if (calendarEventsChangedCallback_) calendarEventsChangedCallback_();
+    }
     if (selectionChanged)
     {
         NotifyCalendarChanged("selection");

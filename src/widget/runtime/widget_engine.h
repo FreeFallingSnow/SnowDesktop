@@ -477,6 +477,8 @@ public:
     /** @brief 设置音频分析线程发布新快照时的 UI 线程唤醒回调。 */
     void SetAudioAnalysisWakeCallback(AudioAnalysisWakeCallback callback);
     void SetTaskWakeCallback(TaskWakeCallback callback);
+    void SetCalendarEventsChangedCallback(std::function<void()> callback)
+    { calendarEventsChangedCallback_ = std::move(callback); }
     void ConfigureSteamMultiplayer(std::filesystem::path executable,
         std::function<int()> availability, std::function<void(bool)> openSettings,
         std::function<std::optional<std::size_t>(const std::vector<std::string>&)> chooseFriend,
@@ -1797,6 +1799,7 @@ private:
     std::vector<snowdesktop::calendar::DayAnnotation> calendarAnnotationCache_;
     bool pendingCalendarSelectionChange_ = false;
     bool pendingCalendarEventsChange_ = false;
+    std::function<void()> calendarEventsChangedCallback_;
     struct FeishuCalendarTask { std::uint64_t id; std::string request; };
     std::optional<FeishuCalendarTask> feishuCalendarTask_;
     bool systemSnapshotServiceStarted_ = false;

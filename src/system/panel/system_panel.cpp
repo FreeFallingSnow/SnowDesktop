@@ -46,6 +46,7 @@ constexpr UINT kFormInputChanged=WM_APP+212;
 constexpr UINT kPointerChanged=WM_APP+213;
 constexpr UINT kPowerMenu=WM_APP+214;
 constexpr UINT kTrayDropFinished=WM_APP+215;
+constexpr UINT kCalendarChanged=WM_APP+216;
 constexpr UINT_PTR kTrayMenuTimer=2;
 constexpr UINT_PTR kTrayPreviewFocusTimer=3;
 constexpr double kPanelResizeDurationMs = 230.0;
@@ -234,6 +235,7 @@ struct SystemPanel::Impl
     std::wstring lastBackdropError;
     bool controlInputRefreshPending=false;
     bool pointerRefreshPending=false;
+    bool calendarRefreshPending=false;
     bool releasingClickCapture=false;
     NativePointerHoverState pointerHover;
     tray::HoverPopup trayHoverPopup;
@@ -1689,6 +1691,19 @@ struct SystemPanel::Impl
             if(m==WM_WINDOWPOSCHANGED&&lp)
                 MaintainSystemPanelBackdropPlacement(self->backdrop,w,self->showing&&(self->Glass()||self->composedSlide));
             if(m==kPointerChanged){self->pointerRefreshPending=false;self->RefreshPointer();return 0;}
+            if (m == WM_NCDESTROY) self->calendarRefreshPending = false;
+            if (m == kCalendarChanged)
+            {
+                self->calendarRefreshPending = false;
+                if (self->model && self->showing && !self->closing && !self->modal &&
+                    self->current && self->current->action == StatusBarAction::Calendar &&
+                    self->input.Pressed().empty() && !self->scrollbarDragging)
+                {
+                    self->Arrange();
+                    if (self->paintDirty) self->Paint();
+                }
+                return 0;
+            }
             if (m == tray::HoverPopupChangedMessage())
             {
                 self->RefreshPointer();
@@ -2173,6 +2188,13 @@ void SystemPanel::UpdateSettings(const StatusBarSettings& settings)
     impl_->model->UpdateSettings(effective);
     impl_->paintDirty = true;
 }
+void SystemPanel::RequestCalendarRefresh()
+{
+    if (impl_->window && impl_->showing && !impl_->closing && !impl_->calendarRefreshPending &&
+        impl_->current && impl_->current->action == StatusBarAction::Calendar)
+        impl_->calendarRefreshPending = !!PostMessageW(impl_->window, kCalendarChanged, 0, 0);
+}
+
 void SystemPanel::SetAppearance(const PersonalizationSettings& appearance)
 {
     impl_->updatedAppearance = appearance;

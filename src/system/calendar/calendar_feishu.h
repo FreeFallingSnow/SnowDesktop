@@ -3,6 +3,7 @@
 #include "calendar_feishu_types.h"
 
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <set>
@@ -22,6 +23,9 @@ public:
     ~FeishuCalendar();
 
     void Load();
+    // The callback posts work to the owner thread and may be invoked by the worker.
+    void SetWakeCallback(std::function<void()> wake);
+    bool WakePending() const;
     bool Tick();
     std::optional<FeishuSnapshot> Snapshot(std::uint64_t previous) const;
     FeishuResult Apply(FeishuCommand command);

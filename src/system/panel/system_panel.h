@@ -39,6 +39,7 @@ public:
     std::optional<RECT> TrayRowAtPoint(POINT screen) const;
     bool RetainsExternalTouch(HWND target, POINT screen) const;
     void UpdateSettings(const StatusBarSettings&);
+    void RequestCalendarRefresh();
     void SetAppearance(const PersonalizationSettings&);
     bool PreTranslateMessage(MSG*);
     bool DropTrayIcon(std::string_view,POINT);

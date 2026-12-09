@@ -720,6 +720,16 @@ std::optional<FeishuSnapshot> CalendarService::FeishuState(std::uint64_t previou
     return feishu_->Snapshot(previous);
 }
 
+void CalendarService::SetFeishuWakeCallback(std::function<void()> wake)
+{
+    feishu_->SetWakeCallback(std::move(wake));
+}
+
+bool CalendarService::FeishuWakePending() const
+{
+    return feishu_->WakePending();
+}
+
 FeishuResult CalendarService::ApplyFeishu(FeishuCommand command)
 {
     if (command.action == FeishuAction::LinkLocal)

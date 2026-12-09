@@ -3157,6 +3157,7 @@ void WidgetEngine::OnNotificationAction(
 void WidgetEngine::SetTaskWakeCallback(TaskWakeCallback callback)
 {
     taskWakeCallback_ = std::move(callback);
+    if (calendarService_) calendarService_->SetFeishuWakeCallback(taskWakeCallback_);
     if (d2dState_) d2dState_->packageImageCache.SetReadyCallback(taskWakeCallback_);
     if (audioPlayback_) audioPlayback_->SetWakeCallback(taskWakeCallback_);
     if (nativeTaskExecutor_) nativeTaskExecutor_->SetCompletionCallback(taskWakeCallback_);
@@ -3167,6 +3168,8 @@ void WidgetEngine::SetTaskWakeCallback(TaskWakeCallback callback)
 
 void WidgetEngine::OnTaskWake()
 {
+    if (calendarService_ && calendarServiceLoaded_ && calendarService_->FeishuWakePending())
+        TickWidgetCalendar();
     DrainSharedWork();
     DrainPackageImageChanges();
     TickWidgetDataBroker();

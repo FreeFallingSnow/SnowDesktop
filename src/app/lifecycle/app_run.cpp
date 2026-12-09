@@ -1767,6 +1767,9 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
                     (void)PostMessageW(widgetAudioWakeWindow,
                         kWidgetTaskWakeMessage, 0, 0);
             });
+        widgetEngine_->SetCalendarEventsChangedCallback([this] {
+            if (systemPanel_) systemPanel_->RequestCalendarRefresh();
+        });
         ConfigureSteamWidgetMultiplayer(executableDirectory / L"SnowDesktopSteamBridge.exe");
         const auto steamWidgetLobby = pendingSteamWidgetLobby_ ? pendingSteamWidgetLobby_ :
             snowdesktop::single_instance::ParseSteamWidgetLobby(GetCommandLineW());

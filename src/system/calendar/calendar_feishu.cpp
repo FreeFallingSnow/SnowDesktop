@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <charconv>
 #include <chrono>
 #include <cmath>
@@ -1258,7 +1259,6 @@ struct FeishuCalendar::State
     std::mutex deviceMutex;
     std::optional<std::pair<FeishuDeviceStep, std::wstring>> devicePrompt;
     std::future<Data> result;
-    std::jthread worker;
     std::string activeRequest;
     std::string activeMonth;
     bool loadingEvents = false;
@@ -1269,6 +1269,24 @@ struct FeishuCalendar::State
     std::map<std::string, steady_clock::time_point> monthRetry;
     steady_clock::time_point nextRefresh{};
     bool loaded = false;
+    std::function<void()> wakeCallback;
+    std::atomic_bool wakePending = false;
+    // Join before destroying the state used by the worker.
+    std::jthread worker;
+
+    void SignalWake(const std::function<void()>& wake)
+    {
+        if (wake && !wakePending.exchange(true)) wake();
+    }
+
+    void WakeForQueuedMonths()
+    {
+        if (data.view.busy || !data.view.connected ||
+            (windowRequests.empty() && requestedMonths.empty()))
+            return;
+        if (data.calendarsLoaded ? !data.account.selected.empty() : steady_clock::now() >= nextRefresh)
+            SignalWake(wakeCallback);
+    }
 
     bool HasMonth(const std::string& month) const
     {
@@ -1293,6 +1311,7 @@ struct FeishuCalendar::State
             if (force || (!HasMonth(month) && !CoolingDown(month)))
                 windowRequests.push_back({month, force});
         }
+        WakeForQueuedMonths();
     }
 
     FeishuResult Start(FeishuCommand command, bool reloadMonth = false)
@@ -1320,7 +1339,10 @@ struct FeishuCalendar::State
                     return finished;
                 });
             auto pending = task.get_future();
-            worker = std::jthread([task = std::move(task)](std::stop_token token) mutable { task(token); });
+            worker = std::jthread([this, task = std::move(task), wake = wakeCallback](std::stop_token token) mutable {
+                task(token);
+                if (!token.stop_requested()) SignalWake(wake);
+            });
             result = std::move(pending);
         }
         catch (const std::system_error&)
@@ -1344,6 +1366,17 @@ struct FeishuCalendar::State
 
 FeishuCalendar::FeishuCalendar(std::filesystem::path file) : state_(std::make_unique<State>(std::move(file))) {}
 FeishuCalendar::~FeishuCalendar() = default;
+
+void FeishuCalendar::SetWakeCallback(std::function<void()> wake)
+{
+    state_->wakeCallback = std::move(wake);
+    state_->WakeForQueuedMonths();
+}
+
+bool FeishuCalendar::WakePending() const
+{
+    return state_->wakePending.load();
+}
 
 void FeishuCalendar::Load()
 {
@@ -1446,6 +1479,7 @@ FeishuResult FeishuCalendar::Apply(FeishuCommand command)
 bool FeishuCalendar::Tick()
 {
     auto& state = *state_;
+    state.wakePending.store(false);
     auto& view = state.data.view;
     bool changed = false;
     {
@@ -1616,6 +1650,7 @@ void FeishuCalendar::RequestEvents(const std::string& from, const std::string& t
     };
     if (lastMonth - month == months{2}) queue(month + months{1});
     for (; month <= lastMonth; month += months{1}) queue(month);
+    state.WakeForQueuedMonths();
 }
 
 std::optional<FeishuSnapshot> FeishuCalendar::Snapshot(std::uint64_t previous) const
