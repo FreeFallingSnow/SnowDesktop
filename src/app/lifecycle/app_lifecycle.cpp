@@ -1030,7 +1030,7 @@ bool DesktopApp::CreateDesktopOverlayWindow()
  * 恢复 OLE 拖放注册与 Shell 变更通知，隐藏桌面图标。
  * 若原有窗口已失效则重建覆盖层窗口，并根据当前状态决定是否重载桌面项。
  */
-void DesktopApp::RecoverDesktopHostAfterExplorerRestart()
+void DesktopApp::RecoverDesktopHostAfterExplorerRestart(const DesktopWindows* confirmedDesktop)
 {
     // Bootstrap owns initial attachment; Shell COM calls can dispatch this
     // callback while the main thread is intentionally detached from Explorer.
@@ -1044,6 +1044,8 @@ void DesktopApp::RecoverDesktopHostAfterExplorerRestart()
     // The independent control timer will retry as soon as this frame unwinds.
     if (compositionPaintInProgress_ || desktopHostRecoveryInProgress_)
         return;
+    uiAnimationScheduler_.Cancel(desktopHostSettleCheck_.token);
+    desktopHostSettleCheck_ = {};
     desktopHostRecoveryInProgress_ = true;
     struct ResetFlag
     {
@@ -1067,7 +1069,7 @@ void DesktopApp::RecoverDesktopHostAfterExplorerRestart()
     }
 
     namespace layer = snowdesktop::desktop_layer_recovery;
-    const DesktopWindows current = FindDesktopWindows();
+    const DesktopWindows current = confirmedDesktop ? *confirmedDesktop : FindDesktopWindows();
     const DesktopWindows previous = desktopWindows_;
     const HWND previousRender = hwnd_;
     const HWND previousParent = previousRender ? GetAncestor(previousRender, GA_PARENT) : nullptr;
@@ -1195,15 +1197,19 @@ void DesktopApp::RecoverDesktopHostAfterExplorerRestart()
 /**
  * @brief 定时监视桌面宿主窗口状态
  *
- * 检查主窗口的父窗口是否仍为正确的桌面宿主窗口，
- * 若检测到宿主丢失、ListView 消失或宿主发生变化，
- * 则调用 RecoverDesktopHostAfterExplorerRestart 进行恢复。
+ * 检查桌面窗口及其宿主，立即处理宿主失效和 Explorer 重启。
+ * 同一个 Explorer 移动桌面视图时，先确认新的宿主持续存在。
  */
-void DesktopApp::WatchDesktopHost()
+void DesktopApp::WatchDesktopHost(HWND settledHost)
 {
     if (exitRequested_ || desktopStartupPresentationPending_ || desktopHostRecoveryInProgress_)
         return;
     ObserveExplorerRecovery();
+
+    const auto cancelHostSettleCheck = [this] {
+        uiAnimationScheduler_.Cancel(desktopHostSettleCheck_.token);
+        desktopHostSettleCheck_ = {};
+    };
 
     // Low-cost fallback for display-driver paths that do not broadcast the
     // usual display messages. This also catches a desktop child window that
@@ -1212,6 +1218,7 @@ void DesktopApp::WatchDesktopHost()
 
     if (!customDesktopVisible_)
     {
+        cancelHostSettleCheck();
         if (explorerIconVisibility_.RestorePending())
             RestoreExplorerIcons();
         TryFinishExplorerRecovery();
@@ -1289,13 +1296,42 @@ void DesktopApp::WatchDesktopHost()
     const bool explorerChanged = currentExplorerPid && desktopHostExplorerProcessId_ &&
         currentExplorerPid != desktopHostExplorerProcessId_;
 
-    if (parentMissing || knownHostMissing || knownListViewMissing ||
-        hostChanged || parentDetached || inputMissing || overlayHidden || explorerChanged)
+    const bool needsImmediateRecovery = parentMissing || knownHostMissing || knownListViewMissing ||
+        inputMissing || overlayHidden || explorerChanged;
+    if (needsImmediateRecovery || hostChanged || parentDetached)
     {
-        RecoverDesktopHostAfterExplorerRestart();
+        // Show Desktop can move the same DefView between two live Explorer
+        // windows. Keep presenting on the current parent until the new
+        // parent persists, so a temporary move does not reattach the scene.
+        const bool canWaitForHost = !needsImmediateRecovery && !ExplorerRecoveryActive() &&
+            !desktopPassthroughActive_ && current.defView && current.defView == desktopWindows_.defView &&
+            currentExplorerPid == desktopHostExplorerProcessId_ &&
+            layer::IsVisibleHost(parent, currentExplorerPid);
+        if (canWaitForHost && currentHost != settledHost)
+        {
+            if (desktopHostSettleCheck_.host != currentHost)
+            {
+                cancelHostSettleCheck();
+                constexpr UINT kDesktopHostSettleMs = 400;
+                const auto token = uiAnimationScheduler_.ScheduleOnce(kDesktopHostSettleMs,
+                    [this, currentHost](snowdesktop::UiScheduleToken) {
+                        desktopHostSettleCheck_ = {};
+                        WatchDesktopHost(currentHost);
+                    });
+                if (token)
+                    desktopHostSettleCheck_ = {currentHost, token};
+            }
+            if (desktopHostSettleCheck_.token)
+                return;
+        }
+        // Keep the confirmed snapshot through the recovery's readiness
+        // checks, even if Explorer moves DefView again before the attach.
+        const DesktopWindows* confirmedDesktop = canWaitForHost && settledHost == currentHost ? &current : nullptr;
+        RecoverDesktopHostAfterExplorerRestart(confirmedDesktop);
         TryFinishExplorerRecovery();
         return;
     }
+    cancelHostSettleCheck();
 
     if (current.listView && IsWindow(current.listView) && IsWindowVisible(current.listView))
     {

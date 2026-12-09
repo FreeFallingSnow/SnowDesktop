@@ -518,9 +518,9 @@ private:
      * Explorer 崩溃或重启时会创建新的桌面宿主窗口，
      * 此方法重新查找并附加到新的宿主窗口。
      */
-    void RecoverDesktopHostAfterExplorerRestart();
+    void RecoverDesktopHostAfterExplorerRestart(const DesktopWindows* confirmedDesktop = nullptr);
     /** @brief 监听桌面宿主窗口状态，检测 Explorer 重启事件。 */
-    void WatchDesktopHost();
+    void WatchDesktopHost(HWND settledHost = nullptr);
     bool RestartExplorerWithRecovery(bool clearDesktopLayout = false);
     bool BeginExplorerRecovery(DWORD restartProcessId, bool clearDesktopLayout = false);
     void ObserveExplorerRecovery();
@@ -4624,6 +4624,11 @@ private:
     bool explorerDesktopRecreatePending_ = false;
     bool desktopHostRecoveryInProgress_ = false;
     DWORD desktopHostExplorerProcessId_ = 0;
+    struct DesktopHostSettleCheck
+    {
+        HWND host = nullptr;
+        snowdesktop::UiScheduleToken token = 0;
+    } desktopHostSettleCheck_;
     DWORD observedExplorerProcessId_ = 0;
     std::unique_ptr<snowdesktop::ExplorerRecoveryOverlay> explorerRecovery_;
     bool exitRequested_ = false;
