@@ -955,11 +955,8 @@ native_component_preview::Result ExportStatusBarPreview(const native_component_p
             }
             if (preset == "normal" || preset == "information" || preset == "scaled" || preset == "merged")
             {
-                // Icons retain geometric centering with a slight lift for
-                // the bell. Text follows a fixed font baseline;
-                // its changing glyph extents must not be recentered.
-                const auto centeredInk = [&](RECT bounds, std::string_view name, bool liftBell = false,
-                    bool fixedBaselineText = false) {
+                // Icons are centered. Text uses a fixed baseline as its glyph extents change.
+                const auto centeredInk = [&](RECT bounds, std::string_view name, bool fixedBaselineText = false) {
                     if (IsRectEmpty(&bounds)) return;
                     int minX = request.canvasWidth, minY = request.canvasHeight, maxX = -1, maxY = -1;
                     for (int py = top + bounds.top + 2; py < top + bounds.bottom - 2; ++py)
@@ -975,8 +972,7 @@ native_component_preview::Result ExportStatusBarPreview(const native_component_p
                     if (fixedBaselineText) return;
                     const float dx = static_cast<float>(minX + maxX + 1 - 2 * left - bounds.left - bounds.right) / 2.f;
                     const float dy = static_cast<float>(minY + maxY + 1 - 2 * top - bounds.top - bounds.bottom) / 2.f;
-                    const float expectedY = liftBell ? -scale : 0.f;
-                    if (std::abs(dx) > 1.f || std::abs(dy - expectedY) > 1.f)
+                    if (std::abs(dx) > 1.f || std::abs(dy) > 1.f)
                         throw std::runtime_error("status bar visible ink is not centered: " + std::string(name) +
                             " dx=" + std::to_string(dx) + " dy=" + std::to_string(dy));
                 };
@@ -984,7 +980,6 @@ native_component_preview::Result ExportStatusBarPreview(const native_component_p
                 {
                     if (item.icon || item.key == "controlCenter" || item.action == StatusBarAction::ShowDesktop) continue;
                     centeredInk(item.bounds, item.key,
-                        item.key == "notifications" && item.glyph != status_bar_glyphs::kUnknown,
                         item.key == "foregroundAppName" || item.key == "clock" || IsStatusBarMetric(item.action));
                 }
                 const auto& controls = Item(items, "controlCenter");

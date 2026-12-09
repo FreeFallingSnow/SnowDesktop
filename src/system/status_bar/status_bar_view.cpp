@@ -1742,9 +1742,6 @@ HRESULT DrawStatusBarContent(ID2D1DeviceContext* context, IDWriteFactory* text, 
                 else if (!item.glyph.empty() && iconFormat)
                 {
                     auto iconRect = rect;
-                    // Lift the bell ink slightly to align with the clock text.
-                    if (item.action == StatusBarAction::Notifications && item.glyph != status_bar_glyphs::kUnknown)
-                    { iconRect.top -= scale; iconRect.bottom -= scale; }
                     if (!item.text.empty()) { iconRect.right = iconRect.left + 28.f * scale; textRect.left += 22.f * scale; }
                     D2D1_MATRIX_3X2_F originalTransform{};
                     if (item.flipGlyph)
