@@ -25,7 +25,7 @@ struct FeishuCalendarPresenter::Impl
     Submit submit;
     calendar::FeishuSnapshot state;
     muxc::StackPanel root, form, choices, controls;
-    muxc::TextBlock heading, setup;
+    muxc::TextBlock heading{nullptr}, setup;
     muxc::TextBox appId, redirect;
     muxc::PasswordBox secret, callback;
     muxc::CheckBox taskAccess;
@@ -43,13 +43,19 @@ struct FeishuCalendarPresenter::Impl
         form.Spacing(8);
         choices.Spacing(2);
         controls.Spacing(8);
-        presenter_controls::StyleSettingsSectionHeading(heading);
         setup.TextWrapping(mux::TextWrapping::Wrap);
         appId.MaxLength(128);
         secret.MaxLength(512);
         redirect.MaxLength(1024);
         callback.MaxLength(8192);
         presenter_controls::ConfigureSettingsHeadingLink(connect);
+        presenter_controls::SettingRow headingRow;
+        headingRow.Initialize(connect, 0.0);
+        headingRow.SetCompactEditor();
+        headingRow.SetControlAlignment(mux::HorizontalAlignment::Right);
+        heading = headingRow.label;
+        presenter_controls::StyleSettingsSectionHeading(heading);
+        root.Children().Append(headingRow.root);
         feedback.IsClosable(false);
         presenter_controls::BindInfoBarVisibility(feedback);
         for (const mux::UIElement& item : std::array<mux::UIElement, 8>{
@@ -58,7 +64,7 @@ struct FeishuCalendarPresenter::Impl
         form.Children().Append(finish);
         for (const mux::UIElement& item : std::array<mux::UIElement, 3>{apply, refresh, disconnect})
             controls.Children().Append(item);
-        for (const mux::UIElement& item : std::array<mux::UIElement, 6>{heading, connect, form, choices, controls, feedback})
+        for (const mux::UIElement& item : std::array<mux::UIElement, 4>{form, choices, controls, feedback})
             root.Children().Append(item);
         extras = std::make_unique<FeishuExtrasPresenter>(localize, [this](calendar::FeishuExtraCommand command) {
             FeishuCommand request;
