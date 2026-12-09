@@ -41,13 +41,11 @@ inline void DrawColorTextLayout(ID2D1RenderTarget* target, D2D1_POINT_2F origin,
     D2D1_DRAW_TEXT_OPTIONS options = D2D1_DRAW_TEXT_OPTIONS_NONE)
 {
     color_text_detail::DrawWithOpacity(target, brush, [&] {
-        DWRITE_OVERHANG_METRICS ink{};
-        if (FAILED(layout->GetOverhangMetrics(&ink))) return D2D1::InfiniteRect();
-        // Allow for grid fitting and antialiasing outside the measured ink.
-        constexpr float padding = 2.0f;
-        return D2D1::RectF(origin.x - ink.left - padding, origin.y - ink.top - padding,
-            origin.x + layout->GetMaxWidth() + ink.right + padding,
-            origin.y + layout->GetMaxHeight() + ink.bottom + padding);
+        // Ink metrics exclude underlines and strikethroughs. Only an explicit
+        // layout clip should limit the layer beyond the target's current clip.
+        if ((options & D2D1_DRAW_TEXT_OPTIONS_CLIP) == 0) return D2D1::InfiniteRect();
+        return D2D1::RectF(origin.x, origin.y,
+            origin.x + layout->GetMaxWidth(), origin.y + layout->GetMaxHeight());
     }, [&] {
         target->DrawTextLayout(origin, layout, brush, options | D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
     });

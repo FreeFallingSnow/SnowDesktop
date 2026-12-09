@@ -491,6 +491,8 @@
 
 ### CF-016 候选回收与人工验收登记存在竞争
 
+- **彩色 Emoji 事后复审（2026-12-09）**。用户收到 `b2c455336` 对应的实测说明后回复「没问题了，你再审阅下」，未逐项报告测试范围。后继 Task `task-5e0dfd716efc4afa851d1fea0592a84c` 先确认 Run `39373e09ffa946949da952c750d6ef1c` 已保存的主程序与激活路径 SHA-256 一致，再对批次 `abd1f70d61a84967b47ddc904bc6fcd8` 修订 2 执行 `acceptance-record`，收到 `Saved runtime was retired by the retention policy`。在任务和本条记录用户反馈。续修候选声明验收保留期，旧候选的实测反馈仍归原候选。
+
 - **融合栏宽度快调事后复审（2026-12-08）**。用户收到 `7b15a94ac` 对应的实测说明后反馈「没问题了，你再审阅一下」。后继 Task `task-ab6feb20fe2248cd8dbd0c7229ebc312` 对批次 `a44cf64bc02540bba7d4c41e6e8e30ac` 修订 6 执行 `acceptance-record -SourceTask fusion-center-max-width`，返回 `Saved runtime was retired by the retention policy`。原 Run `a70208726ebf491a90c74ccdf4b02efe` 的清单、激活回执和下一次激活备份中的主程序 SHA-256 一致，`retention.json` 记录 `superseded-runtime`。用本次复审提交保留用户反馈与原验证结果。后续有待实测的共同计划应声明验收保留期。
 
 - **外露托盘鼠标双击的事后验收（2026-12-06）**。用户确认 `55664f96e` 的原场景，随后报告外露触屏双击仍失效。后继 Task `task-7d171d42703743619c9a85a638f91b6f` 对批次 `a463ef514aa84a2ab9dc0dfe5edc0ad9` 修订 0 执行 `acceptance-record`，返回 `Saved runtime was retired by the retention policy`。Run `7adb1ca7c4094d77a91719affad73ba3` 的激活回执仍可查，原路径的运行文件已更新。以 `d86fd4ec2` 保存用户对鼠标入口的反馈，未重建原候选。本轮触屏与溢出面板验证计划声明候选保留期。
