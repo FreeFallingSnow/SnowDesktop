@@ -27,6 +27,7 @@ $buildOutput = Join-Path $repositoryRoot ".build\Release"
 $artifactsRoot = Join-Path $repositoryRoot "artifacts"
 $runtimeDirectory = "SnowDesktop.Runtime"
 Import-Module (Join-Path $scriptDirectory "deployment_payload.psm1") -Force
+Import-Module (Join-Path $scriptDirectory "package_signing.psm1") -Force
 
 function Assert-ChildPath {
     param(
@@ -107,6 +108,7 @@ function Assert-NoDeveloperAssets {
 function Copy-Payload {
     param([Parameter(Mandatory = $true)][string]$Destination)
 
+    $signableFiles = [System.Collections.Generic.List[string]]::new()
     $requiredFiles = @(
         (Join-Path $buildOutput "SnowDesktop.exe"),
         (Join-Path $buildOutput "snowwidget.exe"),
@@ -120,6 +122,9 @@ function Copy-Payload {
             throw "Required package file was not found: $file"
         }
         Copy-Item -LiteralPath $file -Destination $Destination -Force
+        if ([IO.Path]::GetExtension($file) -eq '.exe') {
+            $signableFiles.Add((Join-Path $Destination ([IO.Path]::GetFileName($file))))
+        }
     }
 
     $runtimeDestination = Join-Path $Destination $runtimeDirectory
@@ -140,8 +145,9 @@ function Copy-Payload {
         if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
             throw "Required runtime file was not found: $file"
         }
-        Copy-Item -LiteralPath $file `
-            -Destination (Join-Path $runtimeDestination $name) -Force
+        $target = Join-Path $runtimeDestination $name
+        Copy-Item -LiteralPath $file -Destination $target -Force
+        $signableFiles.Add($target)
     }
 
     $licensesDestination = Join-Path $Destination "licenses"
@@ -181,7 +187,7 @@ function Copy-Payload {
         Version = $version
         RuntimeDirectory = $runtimeDirectory
     }
-    Enable-SnowDesktopPrivateRuntimeAssembly @privateAssemblyArguments
+    Enable-SnowDesktopPrivateRuntimeAssembly @privateAssemblyArguments | Out-Host
 
     $steamFiles = @(Get-ChildItem -LiteralPath $Destination -File -Recurse -Force |
         Where-Object {
@@ -191,6 +197,7 @@ function Copy-Payload {
         throw "Portable and MSIX payloads must not contain Steam bridge files: $($steamFiles.Name -join ', ')"
     }
     Assert-NoDeveloperAssets -Destination $Destination
+    return $signableFiles.ToArray()
 }
 
 function Write-Logo {
@@ -361,6 +368,7 @@ function Get-PackageLanguages {
 }
 
 . (Join-Path $scriptDirectory 'packaging_input.ps1')
+$payloadSigner = Get-SnowDesktopPayloadSigner
 $originalRepositoryRoot = $repositoryRoot
 if ($ArtifactRun) { $SkipBuild = $true }
 if (-not $SkipBuild) {
@@ -492,7 +500,19 @@ New-Item -ItemType Directory -Path $msixStage -Force | Out-Null
 New-Item -ItemType Directory -Path $symbolsStage -Force | Out-Null
 New-Item -ItemType Directory -Path $uploadStage -Force | Out-Null
 
-Copy-Payload -Destination $portableStage
+$signableFiles = Copy-Payload -Destination $portableStage
+if ($payloadSigner) {
+    Protect-SnowDesktopPackageExecutables -Signer $payloadSigner -Paths $signableFiles
+    # Distribute the same signed bytes from both CLI entry points.
+    Copy-Item -LiteralPath (Join-Path $portableStage 'snowwidget.exe') `
+        -Destination (Join-Path $portableStage 'widgets\snowdesktop-lua-widget\bin\snowwidget.exe') -Force
+}
+else {
+    Write-Host 'Payload signing is disabled.'
+}
+Get-ChildItem -LiteralPath $portableStage -Force |
+    Copy-Item -Destination $msixStage -Recurse -Force
+
 $portablePath = Join-Path $OutputDirectory `
     "SnowDesktop-portable-x64-$version.zip"
 Remove-OutputFile -Path $portablePath
@@ -501,7 +521,6 @@ Compress-Archive `
     -DestinationPath $portablePath `
     -CompressionLevel Optimal
 
-Copy-Payload -Destination $msixStage
 $assetsDirectory = Join-Path $msixStage "Assets"
 New-Item -ItemType Directory -Path $assetsDirectory -Force | Out-Null
 $sourceLogo = Join-Path $repositoryRoot "assets\icon\icon.png"
@@ -692,6 +711,7 @@ $packageInfo = [ordered]@{
     version = $version
     buildProvenance = $packagingContext.provenance
     generatedAt = (Get-Date).ToUniversalTime().ToString("o")
+    payloadSignerThumbprint = if ($payloadSigner) { $payloadSigner.Thumbprint }
     architecture = "x64"
     supportedLanguages = $packageLanguages
     developmentIdentity = [bool]$Development
@@ -751,6 +771,7 @@ $summaryLines = @(
     "- 工作区包含未提交修改：$gitDirty",
     "- 架构：x64",
     "- 支持语言：$($packageLanguages -join ', ')",
+    "- EXE 和 DLL 签名指纹：$(if ($payloadSigner) { $payloadSigner.Thumbprint } else { '未配置' })",
     "- MSIX 已签名：$signed",
     "",
     "## 发行文件",

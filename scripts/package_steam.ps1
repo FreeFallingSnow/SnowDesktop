@@ -46,6 +46,7 @@ $repositoryRoot = [System.IO.Path]::GetFullPath(
 $runtimeDirectory = "SnowDesktop.Runtime"
 Import-Module (Join-Path $scriptDirectory "deployment_payload.psm1") -Force
 Import-Module (Join-Path $scriptDirectory "steam_packaging_paths.psm1") -Force
+Import-Module (Join-Path $scriptDirectory "package_signing.psm1") -Force
 if ($ArtifactRun) {
     if ($ReloadShell) { throw '-ArtifactRun cannot be combined with -ReloadShell.' }
     $SkipBuild = $true
@@ -56,6 +57,7 @@ if ((Test-SnowDesktopFrozenPackagingSource -Path $repositoryRoot) -and (-not $Sk
 if ($SkipBuild -and $ReloadShell) { throw '-ReloadShell cannot be combined with -SkipBuild.' }
 if ($BuildOutputDirectory -and -not $ArtifactRun) { throw 'Explicit build input requires a matching -ArtifactRun.' }
 . (Join-Path $scriptDirectory 'packaging_input.ps1')
+$payloadSigner = Get-SnowDesktopPayloadSigner
 $originalRepositoryRoot = if ($ArtifactRepositoryRoot) { $ArtifactRepositoryRoot } else { $repositoryRoot }
 if (-not $SkipBuild) { $ArtifactRun = Invoke-SnowDesktopPackagingBuild $originalRepositoryRoot }
 $packagingContext = Get-SnowDesktopPackagingContext $originalRepositoryRoot $ArtifactRun
@@ -172,6 +174,7 @@ $distribution = Join-Path $payload "distribution"
 New-Item -ItemType Directory -Path $distribution -Force | Out-Null
 $runtimeRoot = Join-Path $distribution $runtimeDirectory
 New-Item -ItemType Directory -Path $runtimeRoot -Force | Out-Null
+$signableFiles = [System.Collections.Generic.List[string]]::new()
 foreach ($name in $required) {
     $destination = if ($runtimeFiles -contains $name) {
         Join-Path $runtimeRoot $name
@@ -187,6 +190,10 @@ foreach ($name in $required) {
     }
     Copy-Item -LiteralPath $source `
         -Destination $destination -Force
+    if ([IO.Path]::GetExtension($name) -in @('.exe', '.dll') -and
+        $name -ne 'steam_api64.dll') {
+        $signableFiles.Add((Join-Path $destination $name))
+    }
 }
 foreach ($name in @("LICENSE", "THIRD_PARTY_NOTICES.md", "README.md", "README.en.md")) {
     Copy-Item -LiteralPath (Join-Path $repositoryRoot $name) `
@@ -287,15 +294,25 @@ if ($steamDlls.Count -ne $expectedSteamDlls.Count -or
     }).Count -ne 0) {
     throw "The payload must contain only the two permitted steam_api64.dll runtime copies."
 }
+$launcher = Join-Path $payload 'SnowDesktopLauncher.exe'
+Copy-Item -LiteralPath $launcherSource -Destination $launcher -Force
+$signableFiles.Add($launcher)
+$signableFiles.Add($payloadSkillPublisher)
 $payloadSkillCli = Join-Path $distribution `
     "widgets\snowdesktop-lua-widget\bin\snowwidget.exe"
+if ($payloadSigner) {
+    Protect-SnowDesktopPackageExecutables -Signer $payloadSigner -Paths $signableFiles.ToArray()
+    Copy-Item -LiteralPath (Join-Path $distribution 'snowwidget.exe') `
+        -Destination $payloadSkillCli -Force
+}
+else {
+    Write-Host 'Payload signing is disabled.'
+}
 if (-not (Test-Path -LiteralPath $payloadSkillCli -PathType Leaf) -or
     (Get-Sha256 -Path $payloadSkillCli) -ne
         (Get-Sha256 -Path (Join-Path $distribution "snowwidget.exe"))) {
     throw "The Steam payload contains an unavailable or stale Agent Skill CLI."
 }
-Copy-Item -LiteralPath $launcherSource `
-    -Destination (Join-Path $payload "SnowDesktopLauncher.exe") -Force
 $distributionFileMetadata = @(Get-ChildItem -LiteralPath $distribution `
     -Recurse -File | ForEach-Object {
         [pscustomobject][ordered]@{
@@ -352,6 +369,7 @@ $manifest = [ordered]@{
     buildProvenance = $packagingContext.provenance
     version = $version
     generatedAt = (Get-Date).ToUniversalTime().ToString("o")
+    payloadSignerThumbprint = if ($payloadSigner) { $payloadSigner.Thumbprint }
     steamAppId = $steamAppId
     windowsDepotId = $windowsDepotId
     launchExecutable = "SnowDesktopLauncher.exe"

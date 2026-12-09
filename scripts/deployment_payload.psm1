@@ -695,6 +695,7 @@ function Copy-SnowDesktopRepositoryLicenses {
 }
 
 Export-ModuleMember -Function `
+    Find-SnowDesktopWindowsSdkTool, `
     Read-SnowDesktopDeploymentManifest, `
     Copy-SnowDesktopDeploymentPayload, `
     Get-SnowDesktopRepositoryLicenseMap, `

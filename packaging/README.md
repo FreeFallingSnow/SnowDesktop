@@ -214,6 +214,44 @@ Windows SDK `makepri.exe` 创建 `resources.pri`。16–48 像素使用简化图
 BCP-47 语言标签，例如 `en-US.json`、`zh-CN.json`。默认语言 `en-US`（如果
 存在）始终排在清单首位；Partner Center 会据此识别软件包支持的语言。
 
+## 发行文件的本地签名
+
+`scripts\release.bat signing-status` 检查 Windows SDK 工具、当前用户个人证书库
+和本机签名配置。也可加 `-Json` 读取机器可读结果。Certum 云证书下发后，在
+SimplySign Desktop 登录并连接证书。如使用实体令牌，接入令牌并让 Windows
+加载证书。运行检查，确认目标代码签名证书有私钥，然后把其指纹写入本次
+PowerShell 会话。自动签名默认关闭，证书确认就绪后再把开关设为 `1`。
+
+```powershell
+.\scripts\release.bat signing-status
+$env:SNOWDESKTOP_SIGNING_THUMBPRINT = '<代码签名证书的 40 位指纹>'
+$env:SNOWDESKTOP_SIGNING_ENABLED = '1'
+.\scripts\release.bat signing-status
+```
+
+需要后续终端和发布菜单自动继承时，可将指纹和开关保存为本机用户环境变量。
+把 `SNOWDESKTOP_SIGNING_ENABLED` 设为 `0` 即可暂停自动签名，指纹配置可以保留。
+续签或换证后用新指纹更新配置。从配置已生效的终端运行 `package`、`prepare`、
+`package-steam` 或会重新打包的 SteamPipe 命令。使用已有构建时传入
+`-ArtifactRun <runId>`。PIN 和登录由 Certum 客户端或令牌交互处理。
+
+- 便携版和 Microsoft Store 包共用同一份已签名载荷，包括主程序、`snowwidget.exe` 及其
+  组件技能副本、运行助手和 Hook DLL（含随包分发的 32 位版本）。
+- Steam 另签署启动器、Workshop Manager 和两种布局中的 Steam Bridge。
+- 签名在最后一次二进制资源改写之后、生成 Steam 内容清单及 ZIP/MSIX 之前执行。
+  Windows App SDK、VC 运行时、`steam_api64.dll` 等第三方依赖沿用原始文件。
+- SignTool 使用 SHA-256 和 Certum 的 RFC 3161 时间戳，并校验签名、证书指纹和时间戳。
+  开启签名后，指纹缺失、证书不可用或签名校验失败会中止打包。关闭时，脚本提示跳过签名。
+  `package-info.json` 和 Steam `manifest.json` 的 `payloadSignerThumbprint` 记录实际使用的指纹。
+
+首次使用正式证书时，复用一份已保存的候选，运行 `package` 和 `package-steam`。
+从 ZIP 中各解出 `SnowDesktop.exe` 和 `SnowDesktopLauncher.exe`，在文件属性的
+「数字签名」页核对签名有效、签发给目标主体且有时间戳，并从便携版正常启动程序。
+Steam 与商店渠道的安装、启动验证应使用各自的测试分支或测试包。
+
+参考 [Certum 的 SignTool 指南](https://files.certum.eu/documents/manual_en/CS-Code_Signing_in_the_Cloud_Signtool_jarsigner_signing.pdf#page=9)
+及 [Microsoft Store 的 MSIX 签名说明](https://learn.microsoft.com/en-us/windows/apps/publish/store-readiness-checklist#signing)。
+
 ## Microsoft Store 身份
 
 正式产品的公开身份保存在 `packaging\store-identity.json`。Partner Center
@@ -227,11 +265,11 @@ powershell -NoProfile -ExecutionPolicy Bypass `
   -File scripts/package_release.ps1 -Development
 ```
 
-开发包默认不签名，不能直接安装或提交。正式商店上传包无需使用本地测试
-证书；如需旁加载测试，证书主题必须与清单 Publisher 完全一致，并在测试机
-信任该证书。
+开发 MSIX 默认没有外层签名，供本地结构检查使用。正式商店上传包保留 Partner Center
+的 Publisher，商店负责外层 MSIX 签名。如需旁加载测试，显式为外层 MSIX 签名，证书
+主题须与清单 Publisher 完全一致，测试机也须信任该证书。
 
-推荐先通过 Windows 的安全证书导入界面将 PFX 导入个人证书库，再按指纹签名：
+以下参数只签外层 MSIX。可通过 Windows 的证书导入界面将测试 PFX 导入个人证书库，再按指纹签名：
 
 ```powershell
 .\scripts\release.bat package -CertificateThumbprint 0123456789ABCDEF0123456789ABCDEF01234567
