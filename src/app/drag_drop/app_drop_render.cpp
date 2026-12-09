@@ -202,7 +202,7 @@ void DesktopApp::DrawFileDropPlaceholders(ID2D1DeviceContext* context, const Des
     {
         for (const auto& request : pendingLandingCaches_)
         {
-            if (!request.visualId || request.dockMonitor) continue;
+            if (!request.waitingForFiles || !request.visualId || request.dockMonitor) continue;
             for (const auto& entry : request.entries)
             {
                 if (entry.kind != DropLandingKind::DesktopCell) continue;
