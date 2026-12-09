@@ -931,11 +931,11 @@ struct CalendarPagePresenter::Impl : std::enable_shared_from_this<Impl>
 
     void SetCloudPolling(bool pending)
     {
-        const auto interval = pending ? std::chrono::milliseconds(300) : std::chrono::milliseconds(3000);
-        if (cloudTimer.Interval() == interval) return;
+        const auto pollingInterval = pending ? std::chrono::milliseconds(300) : std::chrono::milliseconds(3000);
+        if (cloudTimer.Interval() == pollingInterval) return;
         const bool running = cloudTimer.IsEnabled();
         if (running) cloudTimer.Stop();
-        cloudTimer.Interval(interval);
+        cloudTimer.Interval(pollingInterval);
         if (running) cloudTimer.Start();
     }
 
