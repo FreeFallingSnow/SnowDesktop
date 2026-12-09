@@ -23,6 +23,7 @@ public:
     FeishuResult Apply(FeishuCommand command);
     std::optional<std::pair<std::string, int>> TakeConvertedLocalEvent();
     void SetLocalRetained();
+    void RequestEvents(const std::string& from, const std::string& to);
     void AppendEvents(std::vector<CalendarEvent>& output, const std::string& from, const std::string& to) const;
     std::optional<CalendarEvent> EventById(const std::string& id) const;
 

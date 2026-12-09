@@ -374,15 +374,16 @@ The Calendar settings page accepts a CalDAV HTTPS server, username, and
 device password for a read-only subscription. It adds HTTPS to addresses entered
 without a scheme. The Feishu and Lark Calendar section supports device
 authorization from the interactive settings UI. On first connection, the user
-confirms app creation and grants calendar access using two verification codes.
-The user then selects calendars to display. The selected account determines the
-service region for calendar and task requests. Creating a remote event requires
+confirms the app and grants calendar and task access. The personal calendar is
+selected initially. Users can change the selection and switch the account
+through a new authorization. Disconnecting clears the user session while
+retaining the protected app registration for reconnection.
+The connected account determines the service region. Creating a remote event requires
 a selected writable calendar. Converting a local one-off event removes the
 local record after the service confirms creation.
 The same connection can list event invitees, invite them by email, remove
-invitees and send an RSVP. Enabling task access during Feishu authorization
-adds the task and task-list permissions used by the separate Feishu Tasks
-section. The task section lists assigned tasks and authorized task lists, and
+invitees and send an RSVP. The task section appears when the account grants the
+required task scopes. It lists assigned tasks and authorized task lists, and
 supports creating, editing, completing, reopening and deleting tasks and
 subtasks.
 | `fonts` | Installed font choices, requested versus applied font, managed font import and explicit restart |

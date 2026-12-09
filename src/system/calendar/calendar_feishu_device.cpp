@@ -22,13 +22,11 @@ using namespace std::chrono;
 constexpr std::string_view RegistrationPath = "/oauth/v1/app/registration";
 constexpr std::string_view DeviceAuthorizationPath = "/oauth/v1/device_authorization";
 constexpr std::string_view TokenPath = "/oauth/v3/token";
-constexpr std::string_view CalendarScope = "calendar:calendar offline_access";
-constexpr std::string_view TasksScope = " task:task:write task:tasklist:read";
+constexpr std::string_view CalendarAndTasksScope =
+    "calendar:calendar offline_access task:task:write task:tasklist:read";
 
 // Official SDK launcher addons are gzip-compressed JSON encoded as base64url.
-// Both templates use preset:false and only the requested user scopes.
-constexpr std::string_view CalendarAddons =
-    "H4sIAAAAAAAC_zXGwQnAIBAEwF72bQXXSgjhuKwQEBXXvMTe88q8ZqEPihOWvYgJitYp2MIrDtiB8MJ6-7A_SGg5l6fy8ghKOPf-ABceqi5JAAAA";
+// The template uses preset:false and the four user scopes above.
 constexpr std::string_view CalendarAndTasksAddons =
     "H4sIAAAAAAAC_03IwQmAMBBE0V7mbAXbiogscQLBoLIT8SD2rgiCl8_nndiCYoNlr2IHpXWjYCd2MWA9klcuk4d9gw5rzrUsHD0lSg8012xvjiiNf6lFzYI-YbiuG3F8ED9wAAAA";
 
@@ -192,7 +190,7 @@ std::string_view FeishuApiHost(FeishuRegion region)
     return region == FeishuRegion::Lark ? "open.larksuite.com" : "open.feishu.cn";
 }
 
-FeishuResult RegisterFeishuDeviceApp(FeishuRegion region, bool tasks,
+FeishuResult RegisterFeishuDeviceApp(FeishuRegion region, bool newTenant,
     FeishuDeviceApp& app, const FeishuDevicePrompt& prompt, std::stop_token stop)
 {
     const auto begin = Request(region, RegistrationPath,
@@ -203,10 +201,10 @@ FeishuResult RegisterFeishuDeviceApp(FeishuRegion region, bool tasks,
     if (url.empty()) return FeishuResult::DeviceFailed;
     url += url.find(L'?') != url.npos ? L"&" : L"?";
     url += L"from=sdk&tp=sdk&source=snowdesktop&name=SnowDesktop&addons=";
-    url += Utf8ToWide(std::string(tasks ? CalendarAndTasksAddons : CalendarAddons));
-    if (app.id.empty())
+    url += Utf8ToWide(std::string(CalendarAndTasksAddons));
+    if (app.id.empty() && newTenant)
         url += L"&createOnly=true";
-    else
+    else if (!app.id.empty())
         url += L"&clientID=" + Utf8ToWide(Encode(app.id));
     prompt(FeishuDeviceStep::Register, std::move(url));
     return Poll(*begin, stop, 600, [&](const std::string& code) {
@@ -229,15 +227,13 @@ FeishuResult RegisterFeishuDeviceApp(FeishuRegion region, bool tasks,
     });
 }
 
-FeishuResult AuthorizeFeishuDeviceApp(FeishuRegion region, bool tasks, const FeishuDeviceApp& app,
+FeishuResult AuthorizeFeishuDeviceApp(FeishuRegion region, const FeishuDeviceApp& app,
     FeishuDeviceToken& token, const FeishuDevicePrompt& prompt, std::stop_token stop)
 {
     auto credentials = BasicAuth(app);
     if (credentials.empty()) return FeishuResult::DeviceFailed;
-    std::string scope(CalendarScope);
-    if (tasks) scope += TasksScope;
     const auto begin = Request(region, DeviceAuthorizationPath,
-        "client_id=" + Encode(app.id) + "&scope=" + Encode(scope), stop, std::move(credentials));
+        "client_id=" + Encode(app.id) + "&scope=" + Encode(CalendarAndTasksScope), stop, std::move(credentials));
     if (!begin) return FeishuResult::DeviceFailed;
     if (const auto error = Field(*begin, "error"); !error.empty()) return Reject(error);
     auto url = VerificationUrl(*begin, region);

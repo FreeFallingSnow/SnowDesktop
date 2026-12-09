@@ -5,9 +5,9 @@
 #include "common/utils.h"
 #include "settings_presenter_controls.h"
 
-#include <qrcodegen.hpp>
 #include <algorithm>
 #include <array>
+#include <qrcodegen.hpp>
 #include <winrt/Microsoft.UI.Xaml.Controls.h>
 #include <winrt/Microsoft.UI.Xaml.Media.Imaging.h>
 #include <winrt/Windows.Foundation.h>
@@ -24,21 +24,6 @@ using calendar::FeishuResult;
 
 namespace
 {
-struct SetupStep
-{
-    const wchar_t* url;
-    const char* link;
-    const char* description;
-};
-
-constexpr std::array FeishuSetupSteps{
-    SetupStep{L"https://open.feishu.cn/app", "settings.calendar.feishuConsoleLink", "settings.calendar.feishuSetup"},
-    SetupStep{L"https://open.feishu.cn/document/server-docs/application-scope/introduction",
-        "settings.calendar.feishuPermissionsLink", "settings.calendar.feishuSetupPermissions"},
-    SetupStep{L"https://open.feishu.cn/document/sso/web-application-end-user-consent/webapp-incremental-authorization-access-guide",
-        "settings.calendar.feishuRedirectLink", "settings.calendar.feishuSetupRedirect"},
-};
-
 mux::Media::Imaging::WriteableBitmap AuthorizationQr(const std::wstring& url)
 {
     const auto text = WideToUtf8(url);
@@ -62,6 +47,11 @@ mux::Media::Imaging::WriteableBitmap AuthorizationQr(const std::wstring& url)
     bitmap.Invalidate();
     return bitmap;
 }
+
+mux::Visibility Visible(bool value)
+{
+    return value ? mux::Visibility::Visible : mux::Visibility::Collapsed;
+}
 }
 
 struct FeishuCalendarPresenter::Impl
@@ -70,22 +60,15 @@ struct FeishuCalendarPresenter::Impl
     Snapshot snapshot;
     Submit submit;
     calendar::FeishuSnapshot state;
-    muxc::StackPanel root, form, choices, controls;
-    muxc::StackPanel serviceButtons, devicePanel, manualForm;
-    muxc::TextBlock heading{nullptr}, deviceDescription, deviceStatus;
-    muxc::Expander manual;
+    muxc::StackPanel root, form, calendarPanel, serviceButtons, devicePanel, choices;
+    muxc::TextBlock heading{nullptr}, calendarHeading{nullptr}, connectedService, calendarStatus, deviceDescription, deviceStatus;
+    muxc::CheckBox newTenant;
     muxc::Image deviceQr;
-    std::array<muxc::HyperlinkButton, FeishuSetupSteps.size()> setupLinks;
-    std::array<muxc::TextBlock, FeishuSetupSteps.size()> setupDescriptions;
-    muxc::TextBox appId, redirect;
-    muxc::PasswordBox secret, callback;
-    muxc::CheckBox taskAccess;
-    muxc::HyperlinkButton connect, authLink, deviceLink;
-    muxc::Button scanFeishu, scanLark, cancelDevice, authorize, finish, apply, refresh, disconnect;
+    muxc::HyperlinkButton connect, disconnect, refresh, deviceLink;
+    muxc::Button scanFeishu, scanLark, cancelDevice, apply;
     muxc::InfoBar feedback;
     std::vector<std::pair<std::string, muxc::CheckBox>> checks;
     bool formOpen = false;
-    bool manualConnecting = false;
     std::wstring qrUrl;
     std::unique_ptr<FeishuExtrasPresenter> extras;
 
@@ -94,45 +77,35 @@ struct FeishuCalendarPresenter::Impl
     {
         root.Spacing(8);
         form.Spacing(8);
-        manualForm.Spacing(8);
+        calendarPanel.Spacing(8);
+        choices.Spacing(2);
         devicePanel.Spacing(8);
         serviceButtons.Spacing(8);
-        choices.Spacing(2);
-        controls.Spacing(8);
+        serviceButtons.Orientation(muxc::Orientation::Horizontal);
         muxc::Border card;
         muxc::StackPanel cardContent;
-        cardContent.Spacing(8);
+        cardContent.Spacing(12);
         presenter_controls::InitializeSettingsGroup(card, nullptr, cardContent, style, true);
         root.Children().Append(card);
-        for (std::size_t index = 0; index < FeishuSetupSteps.size(); ++index)
-        {
-            muxc::StackPanel step;
-            const auto& link = setupLinks[index];
-            const auto& description = setupDescriptions[index];
-            link.NavigateUri(winrt::Windows::Foundation::Uri(FeishuSetupSteps[index].url));
-            link.Padding({0, 0, 0, 0});
-            link.MinHeight(28);
-            description.TextWrapping(mux::TextWrapping::Wrap);
-            step.Children().Append(link);
-            step.Children().Append(description);
-            manualForm.Children().Append(step);
-        }
-        appId.MaxLength(128);
-        secret.MaxLength(512);
-        redirect.MaxLength(1024);
-        callback.MaxLength(8192);
-        presenter_controls::ConfigureSettingsHeadingLink(connect);
+
+        muxc::StackPanel accountActions;
+        accountActions.Orientation(muxc::Orientation::Horizontal);
+        accountActions.Spacing(8);
+        for (const auto& link : {connect, disconnect, refresh})
+            presenter_controls::ConfigureSettingsHeadingLink(link);
+        accountActions.Children().Append(connect);
+        accountActions.Children().Append(disconnect);
         presenter_controls::SettingRow headingRow;
-        headingRow.Initialize(connect, 0.0);
+        headingRow.Initialize(accountActions, 0.0);
         headingRow.SetCompactEditor();
         headingRow.SetControlAlignment(mux::HorizontalAlignment::Right);
         heading = headingRow.label;
         presenter_controls::StyleSettingsSectionHeading(heading);
         cardContent.Children().Append(headingRow.root);
-        feedback.IsClosable(false);
-        presenter_controls::BindInfoBarVisibility(feedback);
-        deviceDescription.TextWrapping(mux::TextWrapping::Wrap);
-        deviceStatus.TextWrapping(mux::TextWrapping::Wrap);
+        cardContent.Children().Append(connectedService);
+
+        for (const auto& block : {calendarStatus, deviceDescription, deviceStatus})
+            block.TextWrapping(mux::TextWrapping::Wrap);
         deviceQr.Width(224);
         deviceQr.Height(224);
         deviceQr.HorizontalAlignment(mux::HorizontalAlignment::Left);
@@ -141,19 +114,26 @@ struct FeishuCalendarPresenter::Impl
         serviceButtons.Children().Append(scanLark);
         for (const mux::UIElement& item : std::array<mux::UIElement, 4>{deviceStatus, deviceQr, deviceLink, cancelDevice})
             devicePanel.Children().Append(item);
-        for (const mux::UIElement& item : std::array<mux::UIElement, 7>{
-            appId, secret, redirect, authorize, authLink, callback, finish})
-            manualForm.Children().Append(item);
-        manual.Content(manualForm);
-        manual.HorizontalAlignment(mux::HorizontalAlignment::Stretch);
-        presenter_controls::StyleInlineSettingsExpander(manual);
-        for (const mux::UIElement& item : std::array<mux::UIElement, 5>{
-            deviceDescription, taskAccess, serviceButtons, devicePanel, manual})
+        for (const mux::UIElement& item : std::array<mux::UIElement, 4>{deviceDescription, newTenant, serviceButtons, devicePanel})
             form.Children().Append(item);
-        for (const mux::UIElement& item : std::array<mux::UIElement, 3>{apply, refresh, disconnect})
-            controls.Children().Append(item);
-        for (const mux::UIElement& item : std::array<mux::UIElement, 4>{form, choices, controls, feedback})
-            cardContent.Children().Append(item);
+        cardContent.Children().Append(form);
+
+        presenter_controls::SettingRow calendarRow;
+        calendarRow.Initialize(refresh, 0.0);
+        calendarRow.SetCompactEditor();
+        calendarRow.SetControlAlignment(mux::HorizontalAlignment::Right);
+        calendarHeading = calendarRow.label;
+        presenter_controls::StyleSettingsSectionHeading(calendarHeading);
+        calendarPanel.Children().Append(calendarRow.root);
+        calendarPanel.Children().Append(calendarStatus);
+        calendarPanel.Children().Append(choices);
+        apply.HorizontalAlignment(mux::HorizontalAlignment::Right);
+        calendarPanel.Children().Append(apply);
+        cardContent.Children().Append(calendarPanel);
+        feedback.IsClosable(false);
+        presenter_controls::BindInfoBarVisibility(feedback);
+        cardContent.Children().Append(feedback);
+
         extras = std::make_unique<FeishuExtrasPresenter>(localize, [this](calendar::FeishuExtraCommand command) {
             FeishuCommand request;
             request.action = FeishuAction::Extra;
@@ -162,8 +142,10 @@ struct FeishuCalendarPresenter::Impl
         });
         root.Children().Append(extras->Content());
         extras->Update(state);
+
         connect.Click([this](const auto&, const auto&) {
             formOpen = !formOpen;
+            newTenant.IsChecked(false);
             Render();
         });
         scanFeishu.Click([this](const auto&, const auto&) { BeginDevice(FeishuRegion::Feishu); });
@@ -173,54 +155,45 @@ struct FeishuCalendarPresenter::Impl
             command.action = FeishuAction::CancelDevice;
             Send(std::move(command));
         });
-        authorize.Click([this](const auto&, const auto&) {
-            FeishuCommand command;
-            command.action = FeishuAction::Authorize;
-            command.appId = WideToUtf8(std::wstring(appId.Text()));
-            command.appSecret = WideToUtf8(std::wstring(secret.Password()));
-            command.redirectUri = WideToUtf8(std::wstring(redirect.Text()));
-            command.authorizeTasks = taskAccess.IsChecked() && taskAccess.IsChecked().Value();
-            if (Send(std::move(command))) secret.Password(L"");
-        });
-        finish.Click([this](const auto&, const auto&) {
-            FeishuCommand command;
-            command.action = FeishuAction::Connect;
-            command.callback = WideToUtf8(std::wstring(callback.Password()));
-            if (Send(std::move(command)))
-            {
-                manualConnecting = true;
-                callback.Password(L"");
-            }
-        });
         apply.Click([this](const auto&, const auto&) {
             FeishuCommand command;
             command.action = FeishuAction::SelectCalendars;
+            command.date = state.date;
             for (const auto& [id, box] : checks)
-                if (box.IsChecked() && box.IsChecked().Value()) command.selected.push_back(id);
+                if (Checked(box)) command.selected.push_back(id);
             Send(std::move(command));
         });
-        refresh.Click([this](const auto&, const auto&) { Send({}); });
+        refresh.Click([this](const auto&, const auto&) {
+            FeishuCommand command;
+            command.date = state.date;
+            Send(std::move(command));
+        });
         disconnect.Click([this](const auto&, const auto&) {
             FeishuCommand command;
             command.action = FeishuAction::Disconnect;
             Send(std::move(command));
         });
         Localize();
-        Render();
     }
 
     std::wstring L(std::string_view key) const { return localize(key); }
+
+    static bool Checked(const muxc::CheckBox& box)
+    {
+        const auto checked = box.IsChecked();
+        return checked && checked.Value();
+    }
 
     void BeginDevice(FeishuRegion region)
     {
         FeishuCommand command;
         command.action = FeishuAction::BeginDevice;
         command.region = region;
-        command.authorizeTasks = taskAccess.IsChecked() && taskAccess.IsChecked().Value();
-        if (Send(std::move(command))) manual.IsExpanded(false);
+        command.newTenant = Checked(newTenant);
+        Send(std::move(command));
     }
 
-    void Feedback(FeishuResult result, int code, bool authorizationInput = false)
+    void Feedback(FeishuResult result, int code)
     {
         if (result == FeishuResult::Ready || result == FeishuResult::DeviceCancelled)
         {
@@ -231,10 +204,7 @@ struct FeishuCalendarPresenter::Impl
             result == FeishuResult::DeviceFailed ? "settings.calendar.feishuDeviceFailed" :
             result == FeishuResult::DeviceDenied ? "settings.calendar.feishuDeviceDenied" :
             result == FeishuResult::DeviceExpired ? "settings.calendar.feishuDeviceExpired" :
-            result == FeishuResult::InvalidCallback ? "settings.calendar.feishuCallbackError" :
             result == FeishuResult::Unauthorized ? "settings.calendar.feishuPermissionError" :
-            result == FeishuResult::InvalidInput && authorizationInput ? "settings.calendar.feishuSetupError" :
-            result == FeishuResult::InvalidInput ? "settings.calendar.invalid" :
             result == FeishuResult::LocalRetained ? "settings.calendar.feishuLocalRetained" :
             "settings.calendar.failed";
         feedback.Severity(result == FeishuResult::Busy ? muxc::InfoBarSeverity::Informational :
@@ -247,9 +217,8 @@ struct FeishuCalendarPresenter::Impl
     {
         try
         {
-            const bool authorizationInput = command.action == FeishuAction::Authorize;
             const auto result = submit(std::move(command));
-            Feedback(result, 0, authorizationInput);
+            Feedback(result, 0);
             if (result != FeishuResult::Ready) return false;
             Refresh();
             return true;
@@ -261,6 +230,14 @@ struct FeishuCalendarPresenter::Impl
         }
     }
 
+    void UpdateSave()
+    {
+        apply.Visibility(Visible(!checks.empty()));
+        apply.IsEnabled(!state.busy && std::ranges::any_of(checks, [&](const auto& entry) {
+            return Checked(entry.second) != (std::ranges::find(state.selected, entry.first) != state.selected.end());
+        }));
+    }
+
     void Refresh()
     {
         try
@@ -268,11 +245,9 @@ struct FeishuCalendarPresenter::Impl
             auto current = snapshot(state.revision);
             if (!current) return;
             const bool rebuild = current->calendars != state.calendars || current->selected != state.selected;
-            const bool deviceConnecting = state.deviceStep != FeishuDeviceStep::None;
-            if (current->connected && (!state.connected || ((deviceConnecting || manualConnecting) &&
-                !current->busy && current->result == FeishuResult::Ready)))
+            if ((current->connected && !state.connected) || (state.deviceStep != FeishuDeviceStep::None &&
+                !current->busy && current->result == FeishuResult::Ready))
                 formOpen = false;
-            if (!current->busy) manualConnecting = false;
             state = std::move(*current);
             if (rebuild)
             {
@@ -283,6 +258,8 @@ struct FeishuCalendarPresenter::Impl
                     muxc::CheckBox box;
                     box.Content(winrt::box_value(Utf8ToWide(item.name)));
                     box.IsChecked(std::ranges::find(state.selected, item.id) != state.selected.end());
+                    box.Checked([this](const auto&, const auto&) { UpdateSave(); });
+                    box.Unchecked([this](const auto&, const auto&) { UpdateSave(); });
                     choices.Children().Append(box);
                     checks.emplace_back(item.id, box);
                 }
@@ -300,32 +277,29 @@ struct FeishuCalendarPresenter::Impl
 
     void Render()
     {
-        const auto visible = [](bool value) { return value ? mux::Visibility::Visible : mux::Visibility::Collapsed; };
-        const bool device = state.deviceStep != FeishuDeviceStep::None;
-        connect.Content(winrt::box_value(L(state.connected ?
-            "settings.calendar.feishuReconnect" : "controlCenter.connect")));
+        const auto device = state.deviceStep != FeishuDeviceStep::None;
+        connect.Content(winrt::box_value(L(state.connected ? "settings.calendar.feishuSwitchAccount" : "controlCenter.connect")));
         connect.IsEnabled(!state.busy);
-        form.Visibility(visible(formOpen || device));
-        taskAccess.IsEnabled(!state.busy);
-        serviceButtons.Visibility(visible(!device));
+        disconnect.Visibility(Visible(state.connected));
+        disconnect.IsEnabled(!state.busy);
+        connectedService.Visibility(Visible(state.connected));
+        connectedService.Text(L("controlCenter.connected") + L" · " +
+            (state.region == FeishuRegion::Lark ? L"Lark" : L("settings.calendar.feishu")));
+        form.Visibility(Visible(formOpen || device));
+        deviceDescription.Visibility(Visible(!device));
+        newTenant.Visibility(Visible(!device));
+        newTenant.IsEnabled(!state.busy);
+        serviceButtons.Visibility(Visible(!device));
         scanFeishu.IsEnabled(!state.busy);
         scanLark.IsEnabled(!state.busy);
-        manual.Visibility(visible(!device));
-        manual.IsHitTestVisible(!state.busy);
-        const bool hasLink = !device && !state.authorizationUrl.empty();
-        authLink.NavigateUri(hasLink ? winrt::Windows::Foundation::Uri(state.authorizationUrl) :
-            winrt::Windows::Foundation::Uri{nullptr});
-        authLink.Visibility(visible(hasLink));
-        finish.Visibility(visible(hasLink));
-        callback.Visibility(visible(hasLink));
-        choices.Visibility(visible(state.connected));
-        for (const auto& check : checks) check.second.IsEnabled(!state.busy);
-        controls.Visibility(visible(state.connected));
-        apply.IsEnabled(!state.busy && !checks.empty());
+        calendarPanel.Visibility(Visible(state.connected && !device));
         refresh.IsEnabled(!state.busy);
-        disconnect.IsEnabled(!state.busy);
-        authorize.IsEnabled(!state.busy);
-        finish.IsEnabled(!state.busy);
+        for (const auto& check : checks) check.second.IsEnabled(!state.busy);
+        const auto statusKey = !checks.empty() ? "settings.calendar.feishuCalendarPick" :
+            state.busy ? "settings.calendar.subscriptionPending" : state.result == FeishuResult::Ready ?
+            "settings.calendar.feishuCalendarEmpty" : "settings.calendar.failed";
+        calendarStatus.Text(L(statusKey));
+        UpdateSave();
         RenderDevice();
     }
 
@@ -333,7 +307,7 @@ struct FeishuCalendarPresenter::Impl
     {
         const auto step = state.deviceStep;
         const bool showPrompt = step == FeishuDeviceStep::Register || step == FeishuDeviceStep::Authorize;
-        devicePanel.Visibility(step == FeishuDeviceStep::None ? mux::Visibility::Collapsed : mux::Visibility::Visible);
+        devicePanel.Visibility(Visible(step != FeishuDeviceStep::None));
         deviceStatus.Text(L(step == FeishuDeviceStep::Register ? "settings.calendar.feishuDeviceRegister" :
             step == FeishuDeviceStep::Authorize ? "settings.calendar.feishuDeviceAuthorize" :
             "settings.calendar.feishuDevicePreparing"));
@@ -350,35 +324,23 @@ struct FeishuCalendarPresenter::Impl
                 catch (const qrcodegen::data_too_long&) {}
             }
         }
-        deviceQr.Visibility(deviceQr.Source() ? mux::Visibility::Visible : mux::Visibility::Collapsed);
-        deviceLink.Visibility(url.empty() ? mux::Visibility::Collapsed : mux::Visibility::Visible);
+        deviceQr.Visibility(Visible(deviceQr.Source() != nullptr));
+        deviceLink.Visibility(Visible(!url.empty()));
     }
 
     void Localize()
     {
         heading.Text(L("settings.calendar.feishuLark"));
+        calendarHeading.Text(L("settings.calendar.feishuCalendars"));
         deviceDescription.Text(L("settings.calendar.feishuDeviceSetup"));
+        newTenant.Content(winrt::box_value(L("settings.calendar.feishuNewTenant")));
         scanFeishu.Content(winrt::box_value(L("settings.calendar.feishuConnect")));
         scanLark.Content(winrt::box_value(L("settings.calendar.feishuConnectLark")));
         deviceLink.Content(winrt::box_value(L("settings.calendar.feishuOpenAuthorization")));
         cancelDevice.Content(winrt::box_value(L("settings.dialog.cancel")));
-        manual.Header(winrt::box_value(L("settings.calendar.feishuManualConnect")));
-        for (std::size_t index = 0; index < FeishuSetupSteps.size(); ++index)
-        {
-            setupLinks[index].Content(winrt::box_value(L(FeishuSetupSteps[index].link)));
-            setupDescriptions[index].Text(L(FeishuSetupSteps[index].description));
-        }
-        appId.Header(winrt::box_value(L"App ID"));
-        secret.Header(winrt::box_value(L"App Secret"));
-        redirect.Header(winrt::box_value(L("settings.calendar.feishuRedirect")));
-        taskAccess.Content(winrt::box_value(L("settings.calendar.feishuAuthorizeTasks")));
-        callback.Header(winrt::box_value(L("settings.calendar.feishuCallback")));
-        authorize.Content(winrt::box_value(L("settings.calendar.feishuAuthorize")));
-        authLink.Content(winrt::box_value(L("settings.calendar.feishuOpenAuthorization")));
-        finish.Content(winrt::box_value(L("settings.calendar.feishuFinish")));
-        disconnect.Content(winrt::box_value(L("settings.calendar.feishuDisconnect")));
-        apply.Content(winrt::box_value(L("app.settings.apply")));
-        refresh.Content(winrt::box_value(L("settings.calendar.refresh")));
+        disconnect.Content(winrt::box_value(L("controlCenter.disconnect")));
+        apply.Content(winrt::box_value(L("settings.calendar.feishuSaveCalendars")));
+        refresh.Content(winrt::box_value(L("settings.calendar.feishuRefreshCalendars")));
         extras->Localize();
         Render();
     }

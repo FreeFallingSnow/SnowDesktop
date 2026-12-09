@@ -83,9 +83,9 @@ local function eventTiming(item)
         (draft.formatTime(item.startMinutes) .. " – " .. draft.formatTime(item.endMinutes))
 end
 
-local function isSubscription(id)
-    -- The host uses this reserved prefix for ICS event IDs.
-    return type(id) == "string" and id:sub(1, 4) == "ics-"
+local function isReadOnly(item)
+    if type(item.calendarId) == "string" then return item.writable ~= true end
+    return type(item.id) == "string" and item.id:sub(1, 4) == "ics-"
 end
 
 local function rangeDays()
@@ -219,7 +219,7 @@ local function openEditor(model)
 end
 
 local function openDetails(model, item)
-    if model.panelOpen or not item or not isSubscription(item.id) then return end
+    if model.panelOpen or not item or not isReadOnly(item) then return end
     model.details = item
     widget.openPanel({
         title = l10n.tr("lua_widget.agenda.details"),
@@ -244,7 +244,7 @@ local function startNew(model)
 end
 
 local function startEdit(model, item, wholeSeries)
-    if not item or isSubscription(item.id) or not widget.hasPermission("calendar.write") then return end
+    if not item or isReadOnly(item) or not widget.hasPermission("calendar.write") then return end
     if model.panelOpen then
         widget.closePanel()
         return
@@ -284,7 +284,7 @@ local function saveDraft(model)
 end
 
 local function deleteEvent(model, item, wholeSeries)
-    if not item or isSubscription(item.id) or model.pendingDeleteTask then return end
+    if not item or isReadOnly(item) or model.pendingDeleteTask then return end
     local name="calendar.remove"
     local arguments={id=item.id}
     if wholeSeries and item.seriesId and supportsSeries() then
@@ -512,7 +512,7 @@ local function render(context, model)
         EDGE_FADE and { scroll = scroll, fadeLength = metrics.layoutRowHeight * 0.5 } or nil)
     for index = first, last do
         local item = items[index]
-        local subscribed = isSubscription(item.id)
+        local readOnly = isReadOnly(item)
         local y = listTop + (index - 1) * rowHeight - scroll.offset
         local key = "agenda.event." .. item.id
         local highlighted = context.selected and selectedId == item.id
@@ -529,8 +529,8 @@ local function render(context, model)
         registerRegion(key, { type = "roundedRect", x = pad, y = y,
             width = width - pad * 2, height = cardHeight,
             radius = metrics.controlRadius }, {
-            click = { id = subscribed and "agenda.details" or "agenda.select", value = item.id },
-            doubleClick = not subscribed and { id = "agenda.edit", value = item.id } or nil,
+            click = { id = readOnly and "agenda.details" or "agenda.select", value = item.id },
+            doubleClick = not readOnly and { id = "agenda.edit", value = item.id } or nil,
             contextMenu = { id = "agenda.menu", value = item.id },
         }, item.title or l10n.tr("lua_widget.agenda.untitled"), true, viewport)
 
@@ -1020,7 +1020,7 @@ local function menu(_context, model, request)
     local id = request.value and tostring(request.value) or
         storage.get(SELECTED_ID)
     local item = id and model.eventsById[id] or nil
-    if item and isSubscription(item.id) then
+    if item and isReadOnly(item) then
         return ui.menu({
             {id="agenda.details",label=l10n.tr("lua_widget.agenda.details"),
                 icon=fluent.details,iconFont="fluent"},

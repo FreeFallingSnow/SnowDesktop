@@ -2,6 +2,7 @@
 #include "feishu_extras_presenter.h"
 
 #include "common/utils.h"
+#include "settings_presenter_controls.h"
 
 #include <algorithm>
 #include <array>
@@ -29,6 +30,28 @@ std::wstring DueDate(const std::string& text)
     const auto day = floor<days>(current_zone()->to_local(sys_time<milliseconds>{milliseconds{ticks}}));
     return std::format(L"{:%F}", year_month_day{sys_days{day.time_since_epoch()}});
 }
+
+mux::Visibility Visible(bool value)
+{
+    return value ? mux::Visibility::Visible : mux::Visibility::Collapsed;
+}
+
+muxc::Grid Toolbar(const mux::FrameworkElement& field, const mux::FrameworkElement& actions)
+{
+    muxc::Grid row;
+    row.ColumnSpacing(8);
+    muxc::ColumnDefinition flexible, compact;
+    flexible.Width(mux::GridLengthHelper::FromValueAndType(1, mux::GridUnitType::Star));
+    compact.Width(mux::GridLengthHelper::Auto());
+    row.ColumnDefinitions().Append(flexible);
+    row.ColumnDefinitions().Append(compact);
+    field.HorizontalAlignment(mux::HorizontalAlignment::Stretch);
+    actions.VerticalAlignment(mux::VerticalAlignment::Bottom);
+    muxc::Grid::SetColumn(actions, 1);
+    row.Children().Append(field);
+    row.Children().Append(actions);
+    return row;
+}
 }
 
 struct FeishuExtrasPresenter::Impl : std::enable_shared_from_this<Impl>
@@ -36,15 +59,18 @@ struct FeishuExtrasPresenter::Impl : std::enable_shared_from_this<Impl>
     Localizer localize;
     Submit submit;
     calendar::FeishuSnapshot state;
-    muxc::StackPanel root, taskPanel, attendeePanel, taskToolbar, attendeeToolbar, buttons;
+    muxc::StackPanel root, taskPanel, attendeePanel, taskToolbar, attendeeActions, taskActions;
     muxc::Expander taskSection, attendeeSection;
     muxc::ComboBox taskLists, events, replies;
     muxc::ListView tasks, attendees;
     muxc::TextBox inviteEmail;
+    muxc::TextBlock taskEmpty, eventEmpty, attendeeEmpty;
+    muxc::Grid inviteRow{nullptr}, replyRow{nullptr};
     muxc::Button loadTasks, addTask, editTask, removeTask, completeTask, subtasks, parent,
         loadAttendees, invite, removeAttendee, reply;
     muxc::ContentDialog dialog{nullptr};
     bool updating = false;
+    bool tasksRequested = false;
 
     Impl(Localizer labels, Submit action) : localize(std::move(labels)), submit(std::move(action))
     {
@@ -52,32 +78,43 @@ struct FeishuExtrasPresenter::Impl : std::enable_shared_from_this<Impl>
         taskPanel.Spacing(8);
         attendeePanel.Spacing(8);
         taskToolbar.Spacing(8);
-        buttons.Spacing(8);
-        attendeeToolbar.Spacing(8);
+        taskToolbar.Orientation(muxc::Orientation::Horizontal);
+        taskActions.Spacing(8);
+        attendeeActions.Spacing(8);
+        attendeeActions.Orientation(muxc::Orientation::Horizontal);
         taskSection.HorizontalAlignment(mux::HorizontalAlignment::Stretch);
         attendeeSection.HorizontalAlignment(mux::HorizontalAlignment::Stretch);
+        taskSection.HorizontalContentAlignment(mux::HorizontalAlignment::Stretch);
+        attendeeSection.HorizontalContentAlignment(mux::HorizontalAlignment::Stretch);
+        taskSection.IsExpanded(false);
+        attendeeSection.IsExpanded(false);
         taskSection.Content(taskPanel);
         attendeeSection.Content(attendeePanel);
         root.Children().Append(taskSection);
         root.Children().Append(attendeeSection);
-        for (const mux::UIElement& item : std::array<mux::UIElement, 4>{
-            taskLists, taskToolbar, tasks, buttons}) taskPanel.Children().Append(item);
+        for (const auto& placeholder : {taskEmpty, eventEmpty, attendeeEmpty})
+            placeholder.TextWrapping(mux::TextWrapping::Wrap);
+        taskPanel.Children().Append(Toolbar(taskLists, taskToolbar));
+        taskPanel.Children().Append(taskEmpty);
+        taskPanel.Children().Append(tasks);
+        taskPanel.Children().Append(taskActions);
         for (const mux::UIElement& item : std::array<mux::UIElement, 3>{
             loadTasks, addTask, parent}) taskToolbar.Children().Append(item);
-        for (const mux::UIElement& item : std::array<mux::UIElement, 4>{
-            editTask, completeTask, subtasks, removeTask}) buttons.Children().Append(item);
+        taskActions.Children().Append(Toolbar(editTask, completeTask));
+        taskActions.Children().Append(Toolbar(subtasks, removeTask));
+        inviteRow = Toolbar(inviteEmail, invite);
+        replyRow = Toolbar(replies, reply);
+        attendeeActions.Children().Append(removeAttendee);
         for (const mux::UIElement& item : std::array<mux::UIElement, 7>{
-            events, loadAttendees, attendees, inviteEmail, attendeeToolbar, replies, reply})
+            Toolbar(events, loadAttendees), eventEmpty, attendeeEmpty, attendees, attendeeActions, inviteRow, replyRow})
             attendeePanel.Children().Append(item);
-        attendeeToolbar.Children().Append(invite);
-        attendeeToolbar.Children().Append(removeAttendee);
         tasks.MaxHeight(260);
         attendees.MaxHeight(180);
         inviteEmail.MaxLength(320);
         auto click = [](const muxc::Button& button, auto action) {
             button.Click([action](const auto&, const auto&) { action(); });
         };
-        click(loadTasks, [this] { Send(TaskRequest(FeishuExtraAction::TaskLists)); });
+        click(loadTasks, [this] { LoadTasks(); });
         click(addTask, [this] { EditTask(true); });
         click(editTask, [this] { EditTask(false); });
         click(removeTask, [this] {
@@ -143,12 +180,27 @@ struct FeishuExtrasPresenter::Impl : std::enable_shared_from_this<Impl>
         });
         tasks.SelectionChanged([this](const auto&, const auto&) { UpdateButtons(); });
         attendees.SelectionChanged([this](const auto&, const auto&) { UpdateButtons(); });
-        events.SelectionChanged([this](const auto&, const auto&) { UpdateButtons(); });
+        events.SelectionChanged([this](const auto&, const auto&) {
+            UpdateButtons();
+            if (!updating && !state.busy && SelectedEvent())
+                Send(EventRequest(FeishuExtraAction::Attendees));
+        });
+        inviteEmail.TextChanged([this](const auto&, const auto&) { UpdateButtons(); });
+        taskSection.Expanding([this](const auto&, const auto&) {
+            if (state.connected && state.extra.tasksEnabled && !state.busy && !tasksRequested) LoadTasks();
+        });
         Localize();
     }
 
     std::wstring L(std::string_view key) const { return localize(key); }
     bool Send(FeishuExtraCommand command) { return submit(std::move(command)); }
+
+    void LoadTasks()
+    {
+        tasksRequested = true;
+        if (!Send(TaskRequest(FeishuExtraAction::TaskLists))) tasksRequested = false;
+        UpdateButtons();
+    }
 
     const calendar::FeishuTaskItem* SelectedTask() const
     {
@@ -254,21 +306,35 @@ struct FeishuExtrasPresenter::Impl : std::enable_shared_from_this<Impl>
         const auto* event = SelectedEvent();
         const bool loaded = event && state.extra.calendarId == event->calendarId && state.extra.eventId == event->id;
         const bool ready = state.connected && !state.busy;
-        taskSection.Visibility(state.extra.tasksEnabled ? mux::Visibility::Visible : mux::Visibility::Collapsed);
-        attendeeSection.Visibility(state.connected ? mux::Visibility::Visible : mux::Visibility::Collapsed);
+        const bool inSubtasks = !state.extra.parentTask.empty();
+        taskSection.Visibility(Visible(state.connected && state.extra.tasksEnabled));
+        attendeeSection.Visibility(Visible(state.connected));
+        tasks.Visibility(Visible(!state.extra.tasks.empty()));
+        taskEmpty.Visibility(Visible(state.extra.tasks.empty()));
+        taskEmpty.Text(L(state.busy ? "settings.calendar.subscriptionPending" :
+            tasksRequested ? "settings.calendar.feishuTasksEmpty" : "settings.calendar.feishuTasksLoad"));
+        taskActions.Visibility(Visible(task != nullptr));
         taskLists.IsEnabled(ready);
         loadTasks.IsEnabled(ready);
         addTask.IsEnabled(ready);
-        parent.IsEnabled(ready && !state.extra.parentTask.empty());
+        parent.Visibility(Visible(inSubtasks));
+        parent.IsEnabled(ready && inSubtasks);
         editTask.IsEnabled(ready && task);
         completeTask.IsEnabled(ready && task);
         completeTask.Content(winrt::box_value(L(task && task->completed ?
             "settings.calendar.feishuReopenTask" : "settings.calendar.feishuCompleteTask")));
         subtasks.IsEnabled(ready && task);
         removeTask.IsEnabled(ready && task);
+        events.IsEnabled(ready && !state.events.empty());
+        eventEmpty.Visibility(Visible(state.events.empty()));
+        loadAttendees.Visibility(Visible(event != nullptr));
         loadAttendees.IsEnabled(ready && event);
-        attendees.Visibility(loaded ? mux::Visibility::Visible : mux::Visibility::Collapsed);
-        invite.IsEnabled(ready && event && event->writable);
+        attendeeEmpty.Visibility(Visible(loaded && state.extra.attendees.empty()));
+        attendees.Visibility(Visible(loaded && !state.extra.attendees.empty()));
+        attendeeActions.Visibility(Visible(loaded && attendees.SelectedIndex() >= 0 && event->writable));
+        inviteRow.Visibility(Visible(event && event->writable));
+        replyRow.Visibility(Visible(event != nullptr));
+        invite.IsEnabled(ready && event && event->writable && !inviteEmail.Text().empty());
         removeAttendee.IsEnabled(ready && loaded && attendees.SelectedIndex() >= 0 && event->writable);
         reply.IsEnabled(ready && event);
     }
@@ -281,7 +347,15 @@ struct FeishuExtrasPresenter::Impl : std::enable_shared_from_this<Impl>
         const bool tasksChanged = current.extra.tasks != state.extra.tasks;
         const bool listsChanged = current.extra.lists != state.extra.lists || current.extra.taskList != state.extra.taskList;
         const bool eventsChanged = current.events != state.events;
-        const bool attendeesChanged = current.extra.attendees != state.extra.attendees;
+        const bool attendeesChanged = current.extra.attendees != state.extra.attendees ||
+            current.extra.calendarId != state.extra.calendarId || current.extra.eventId != state.extra.eventId;
+        if (!current.connected || (state.deviceStep != calendar::FeishuDeviceStep::None && !current.busy &&
+            current.result == calendar::FeishuResult::Ready))
+        {
+            tasksRequested = false;
+            taskSection.IsExpanded(false);
+            attendeeSection.IsExpanded(false);
+        }
         updating = true;
         state = current;
         if (listsChanged || taskLists.Items().Size() == 0)
@@ -343,12 +417,14 @@ struct FeishuExtrasPresenter::Impl : std::enable_shared_from_this<Impl>
     {
         taskSection.Header(winrt::box_value(L("settings.calendar.feishuTasks")));
         attendeeSection.Header(winrt::box_value(L("settings.calendar.feishuAttendees")));
-        events.Header(winrt::box_value(L("settings.calendar.events")));
+        events.Header(winrt::box_value(L("settings.calendar.feishuRemoteEvents")));
+        eventEmpty.Text(L("settings.calendar.feishuRemoteEventsEmpty"));
+        attendeeEmpty.Text(L("settings.calendar.feishuAttendeesEmpty"));
         taskLists.Header(winrt::box_value(L("settings.calendar.feishuTaskLists")));
         inviteEmail.Header(winrt::box_value(L("settings.calendar.feishuAttendeeEmail")));
         const auto button = [&](const muxc::Button& target, const char* key) { target.Content(winrt::box_value(L(key))); };
-        button(loadTasks, "settings.calendar.refresh");
-        button(loadAttendees, "settings.calendar.refresh");
+        button(loadTasks, "settings.calendar.feishuRefreshTasks");
+        button(loadAttendees, "settings.calendar.feishuRefreshAttendees");
         button(addTask, "settings.calendar.feishuAddTask");
         button(editTask, "settings.calendar.feishuEditTask");
         button(parent, "settings.shell.back");

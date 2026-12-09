@@ -2082,7 +2082,8 @@ void SystemPanelModel::RefreshFeishuCalendar()
         }
     }
     if(CalendarEditing()||!calendarFeishu_.connected||calendarFeishu_.busy||!source_.calendar.feishuCommand||
-        date_.size()!=10||calendarFeishu_.date.starts_with(date_.substr(0,7))||
+        date_.size()!=10||
+        std::ranges::find(calendarFeishu_.loadedMonths,date_.substr(0,7)+"-01")!=calendarFeishu_.loadedMonths.end()||
         calendarMonthRequest_==date_.substr(0,7))
         return;
     FeishuCommand command;

@@ -626,6 +626,7 @@ std::vector<CalendarEvent> CalendarService::Events(
     if (includeSubscriptions)
     {
         subscriptions_->AppendEvents(result, fromDate, toDate);
+        feishu_->RequestEvents(fromDate, toDate);
         feishu_->AppendEvents(result, fromDate, toDate);
     }
     std::sort(result.begin(), result.end(), EventLess);

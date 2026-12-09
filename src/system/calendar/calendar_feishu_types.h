@@ -13,13 +13,13 @@ enum class FeishuDeviceStep : std::uint8_t { None, Preparing, Register, Authoriz
 
 enum class FeishuAction : std::uint8_t
 {
-    Authorize, Connect, Disconnect, SelectCalendars, Refresh, Create, Update, Remove, Extra,
-    BeginDevice, CancelDevice
+    Disconnect, SelectCalendars, Refresh, Create, Update, Remove, Extra,
+    BeginDevice, CancelDevice, LoadMonth
 };
 
 enum class FeishuResult : std::uint8_t
 {
-    Ready, Busy, InvalidInput, InvalidCallback, Unavailable, Unauthorized, Failed, SaveFailed,
+    Ready, Busy, InvalidInput, Unavailable, Unauthorized, Failed, SaveFailed,
     LocalRetained, DeviceFailed, DeviceDenied, DeviceExpired, DeviceCancelled
 };
 
@@ -46,10 +46,10 @@ struct FeishuEvent
 struct FeishuCommand
 {
     FeishuAction action = FeishuAction::Refresh;
-    std::string appId, appSecret, redirectUri, callback, date, requestId;
+    std::string date, requestId;
     std::string localId;
     int localRevision = 0;
-    bool authorizeTasks = false;
+    bool newTenant = false;
     FeishuRegion region = FeishuRegion::Feishu;
     std::vector<std::string> selected;
     FeishuEvent event;
@@ -74,6 +74,7 @@ struct FeishuSnapshot
     std::vector<FeishuCalendarInfo> calendars;
     std::vector<std::string> selected;
     std::vector<FeishuEvent> events;
+    std::vector<std::string> loadedMonths;
     FeishuExtras extra;
 };
 }

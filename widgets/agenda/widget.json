@@ -16,7 +16,7 @@
   "locales": {
     "zh-CN": {
       "lua_widget.agenda.details": "查看日程详情",
-      "lua_widget.agenda.subscription_read_only": "只读订阅",
+      "lua_widget.agenda.subscription_read_only": "只读日程",
       "lua_widget.agenda.close": "关闭",
       "lua_widget.agenda.name": "日程",
       "lua_widget.agenda.description": "与月历联动的本地日程，支持时间、备注与到点提醒。",
@@ -92,7 +92,7 @@
     },
     "en-US": {
       "lua_widget.agenda.details": "View Event Details",
-      "lua_widget.agenda.subscription_read_only": "Read-only subscription",
+      "lua_widget.agenda.subscription_read_only": "Read-only event",
       "lua_widget.agenda.close": "Close",
       "lua_widget.agenda.name": "Schedule",
       "lua_widget.agenda.description": "A local schedule linked with the month calendar, including notes and reminders.",
@@ -168,7 +168,7 @@
     },
     "zh-TW": {
       "lua_widget.agenda.details": "查看行程詳細資料",
-      "lua_widget.agenda.subscription_read_only": "唯讀訂閱",
+      "lua_widget.agenda.subscription_read_only": "唯讀日程",
       "lua_widget.agenda.close": "關閉",
       "lua_widget.agenda.name": "行程",
       "lua_widget.agenda.description": "與月曆連結的本地行程，支援時間、備註與到點提醒。",
@@ -244,7 +244,7 @@
     },
     "ja-JP": {
       "lua_widget.agenda.details": "予定の詳細を表示",
-      "lua_widget.agenda.subscription_read_only": "読み取り専用の購読",
+      "lua_widget.agenda.subscription_read_only": "読み取り専用の予定",
       "lua_widget.agenda.close": "閉じる",
       "lua_widget.agenda.name": "スケジュール",
       "lua_widget.agenda.description": "メモやリマインダーを含む、月のカレンダーにリンクされたローカル スケジュール。",
@@ -320,7 +320,7 @@
     },
     "ko-KR": {
       "lua_widget.agenda.details": "일정 세부 정보 보기",
-      "lua_widget.agenda.subscription_read_only": "읽기 전용 구독",
+      "lua_widget.agenda.subscription_read_only": "읽기 전용 일정",
       "lua_widget.agenda.close": "닫기",
       "lua_widget.agenda.name": "일정",
       "lua_widget.agenda.description": "메모 및 알림을 포함하여 월 달력과 연결된 로컬 일정입니다.",
@@ -396,7 +396,7 @@
     },
     "de-DE": {
       "lua_widget.agenda.details": "Termindetails anzeigen",
-      "lua_widget.agenda.subscription_read_only": "Schreibgeschütztes Abonnement",
+      "lua_widget.agenda.subscription_read_only": "Schreibgeschützter Termin",
       "lua_widget.agenda.close": "Schließen",
       "lua_widget.agenda.name": "Termine",
       "lua_widget.agenda.description": "Ein lokaler Zeitplan, der mit dem Monatskalender verknüpft ist, einschließlich Notizen und Erinnerungen.",
@@ -472,7 +472,7 @@
     },
     "fr-FR": {
       "lua_widget.agenda.details": "Afficher les détails de l’événement",
-      "lua_widget.agenda.subscription_read_only": "Abonnement en lecture seule",
+      "lua_widget.agenda.subscription_read_only": "Événement en lecture seule",
       "lua_widget.agenda.close": "Fermer",
       "lua_widget.agenda.name": "Agenda",
       "lua_widget.agenda.description": "Un agenda local lié au calendrier mensuel, avec des notes et des rappels.",
@@ -548,7 +548,7 @@
     },
     "es-ES": {
       "lua_widget.agenda.details": "Ver detalles del evento",
-      "lua_widget.agenda.subscription_read_only": "Suscripción de solo lectura",
+      "lua_widget.agenda.subscription_read_only": "Evento de solo lectura",
       "lua_widget.agenda.close": "Cerrar",
       "lua_widget.agenda.name": "Agenda",
       "lua_widget.agenda.description": "Un horario local vinculado con el calendario mensual, que incluye notas y recordatorios.",
@@ -624,7 +624,7 @@
     },
     "es-419": {
       "lua_widget.agenda.details": "Ver detalles del evento",
-      "lua_widget.agenda.subscription_read_only": "Suscripción de solo lectura",
+      "lua_widget.agenda.subscription_read_only": "Evento de solo lectura",
       "lua_widget.agenda.close": "Cerrar",
       "lua_widget.agenda.name": "Horario",
       "lua_widget.agenda.description": "Un horario local vinculado con el calendario mensual, que incluye notas y recordatorios.",
@@ -700,7 +700,7 @@
     },
     "pt-BR": {
       "lua_widget.agenda.details": "Ver detalhes do evento",
-      "lua_widget.agenda.subscription_read_only": "Assinatura somente leitura",
+      "lua_widget.agenda.subscription_read_only": "Evento somente leitura",
       "lua_widget.agenda.close": "Fechar",
       "lua_widget.agenda.name": "Agenda",
       "lua_widget.agenda.description": "Uma programação local vinculada ao calendário mensal, incluindo notas e lembretes.",
@@ -776,7 +776,7 @@
     },
     "ru-RU": {
       "lua_widget.agenda.details": "Смотреть Подробности событий",
-      "lua_widget.agenda.subscription_read_only": "Читать только подпись",
+      "lua_widget.agenda.subscription_read_only": "Событие только для чтения",
       "lua_widget.agenda.close": "Закрыть",
       "lua_widget.agenda.name": "Расписание",
       "lua_widget.agenda.description": "Локальное расписание связано с календарём на месяц и поддерживает заметки и напоминания.",
@@ -852,7 +852,7 @@
     },
     "pl-PL": {
       "lua_widget.agenda.details": "Zobacz szczegóły wydarzenia",
-      "lua_widget.agenda.subscription_read_only": "Czytanie tylko subskrypcja",
+      "lua_widget.agenda.subscription_read_only": "Wydarzenie tylko do odczytu",
       "lua_widget.agenda.close": "Zamknij",
       "lua_widget.agenda.name": "Harmonogram",
       "lua_widget.agenda.description": "Lokalny harmonogram połączony z kalendarzem miesięcznym, z notatkami i przypomnieniami.",
@@ -928,7 +928,7 @@
     },
     "tr-TR": {
       "lua_widget.agenda.details": "Olay Ayrıntılarını Göster",
-      "lua_widget.agenda.subscription_read_only": "Sadece okunabilen abonelik",
+      "lua_widget.agenda.subscription_read_only": "Salt okunur etkinlik",
       "lua_widget.agenda.close": "Kapat",
       "lua_widget.agenda.name": "Program",
       "lua_widget.agenda.description": "Notlar ve anımsatıcılar içeren, aylık takvime bağlı yerel program.",
