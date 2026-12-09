@@ -192,7 +192,7 @@ foreach ($name in $required) {
         -Destination $destination -Force
     if ([IO.Path]::GetExtension($name) -in @('.exe', '.dll') -and
         $name -ne 'steam_api64.dll') {
-        $signableFiles.Add((Join-Path $destination $name))
+        $signableFiles.Add($destination)
     }
 }
 foreach ($name in @("LICENSE", "THIRD_PARTY_NOTICES.md", "README.md", "README.en.md")) {
