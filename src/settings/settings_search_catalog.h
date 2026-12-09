@@ -213,7 +213,7 @@ constexpr StaticSearchDefinition kStaticSearchDefinitions[] = {
     {SettingsPage::Calendar, "calendar.secondary", "settings.calendar.showSecondary", "settings.calendar.pageDescription"},
     {SettingsPage::Calendar, "calendar.events", "settings.calendar.events", "settings.calendar.pageDescription"},
     {SettingsPage::Calendar, "calendar.subscriptions", "settings.calendar.subscriptions", "settings.calendar.subscriptionLink"},
-    {SettingsPage::Calendar, "calendar.feishu", "settings.calendar.feishu", "settings.calendar.feishuSetup"},
+    {SettingsPage::Calendar, "calendar.feishu", "settings.calendar.feishuLark", "settings.calendar.feishuDeviceSetup"},
     {SettingsPage::ScreenTime, "screenTime.enabled", "settings.screenTime.enabled", "settings.screenTime.enabledHint"},
     {SettingsPage::ScreenTime, "screenTime.clear", "settings.screenTime.clear", "settings.screenTime.enabledHint"},
     {SettingsPage::ScreenTime, "screenTime.report", "settings.screenTime.page", "settings.screenTime.enabledHint"},

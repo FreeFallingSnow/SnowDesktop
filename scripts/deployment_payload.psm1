@@ -671,6 +671,7 @@ function Get-SnowDesktopRepositoryLicenseMap {
         "third_party/intel-dptf/LICENSE.txt" = "Intel-DPTF-LICENSE.txt"
         "third_party/libical/LICENSES/MPL-2.0.txt" = "libical-LICENSE.txt"
         "third_party/libical/LICENSE.txt" = "libical-NOTICE.txt"
+        "third_party/qrcodegen/LICENSE.txt" = "qrcodegen-LICENSE.txt"
         "third_party/lua/LICENSE.txt" = "Lua-LICENSE.txt"
         "third_party/minhook/LICENSE.txt" = "MinHook-LICENSE.txt"
         "third_party/pinyin-data/LICENSE" = "PinyinData-LICENSE.txt"

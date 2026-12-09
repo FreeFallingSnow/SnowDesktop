@@ -35,7 +35,7 @@ struct CalendarPagePresenter::Impl : std::enable_shared_from_this<Impl>
     muxc::InfoBar scheduleFeedback;
     muxc::ListView list;
     muxc::StackPanel subscriptionsSection;
-    muxc::TextBlock subscriptionsHeading;
+    muxc::TextBlock subscriptionsHeading, connectedAppsHeading;
     muxc::InfoBar subscriptionsFeedback;
     muxc::ListView subscriptionList;
     muxc::HyperlinkButton addSubscription;
@@ -163,7 +163,7 @@ struct CalendarPagePresenter::Impl : std::enable_shared_from_this<Impl>
                     return calendar::FeishuResult::Unavailable;
                 return actions.feishuCommand(generation, std::move(command));
             });
-        root.Children().Append(feishu->Content());
+        root.Children().Append(presenter_controls::SettingsSection(connectedAppsHeading, feishu->Content()));
         editorCard.Padding({0, 0, 0, 0});
         editor.Spacing(0);
         title.MaxLength(512); notes.MaxLength(8192);
@@ -694,6 +694,7 @@ struct CalendarPagePresenter::Impl : std::enable_shared_from_this<Impl>
         listHeading.Text(L("settings.calendar.events"));
         schedulesEmpty.Text(L("settings.calendar.empty"));
         subscriptionsHeading.Text(L("settings.calendar.subscriptions"));
+        connectedAppsHeading.Text(L("settings.calendar.connectOtherApps"));
         subscriptionsEmpty.Text(L("settings.calendar.subscriptionEmpty"));
         addSubscription.Content(winrt::box_value(L("settings.calendar.subscriptionAdd")));
         RenderSubscriptions();

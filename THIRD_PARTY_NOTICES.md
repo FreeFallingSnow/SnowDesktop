@@ -71,6 +71,21 @@ Parses iCalendar data, embedded time zones, and recurrence rules in calendar sub
 
 The host statically links the libical core. The repository contains the core sources, upstream generator output, licenses, and Windows build integration. Release packages include the license and notice in `licenses/`.
 
+<a id="qrcodegen"></a>
+
+## QR Code generator
+
+| 项目 / Item | 内容 / Details |
+| --- | --- |
+| 上游 / Upstream | [nayuki/QR-Code-generator v1.8.0](https://github.com/nayuki/QR-Code-generator/tree/720f62bddb7226106071d4728c292cb1df519ceb) |
+| 许可证 / License | [MIT](third_party/qrcodegen/LICENSE.txt) |
+| 版权 / Copyright | Project Nayuki |
+| 用途 / Use | 本机生成飞书和 Lark 授权二维码 / Generate Feishu and Lark authorization QR codes locally |
+
+仓库保留上游 C++ 编码器源码，发行包在 `licenses/` 附带许可。
+
+The repository includes the upstream C++ encoder. Release packages include its license in `licenses/`.
+
 <a id="windows-app-sdk"></a>
 
 ## Microsoft Windows App SDK

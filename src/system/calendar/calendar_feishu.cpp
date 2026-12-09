@@ -1,4 +1,5 @@
 #include "calendar_feishu.h"
+#include "calendar_feishu_device.h"
 #include "calendar_feishu_extras.h"
 
 #include "calendar_protected_storage.h"
@@ -19,6 +20,7 @@
 #include <format>
 #include <future>
 #include <iomanip>
+#include <mutex>
 #include <sstream>
 #include <thread>
 #include <tuple>
@@ -40,6 +42,8 @@ struct Account
     std::int64_t expires = 0;
     std::vector<std::string> selected;
     bool tasksAuthorized = false;
+    FeishuRegion region = FeishuRegion::Feishu;
+    bool deviceFlow = false;
 };
 
 struct Authorization
@@ -162,9 +166,9 @@ std::optional<std::string> QueryValue(std::string_view query, std::string_view n
 bool SaveAccount(const std::filesystem::path& path, const Account& account)
 {
     std::ostringstream output;
-    output << "Feishu2\n" << std::quoted(account.id) << ' ' << std::quoted(account.secret) << ' '
+    output << "Feishu3\n" << std::quoted(account.id) << ' ' << std::quoted(account.secret) << ' '
         << std::quoted(account.access) << ' ' << std::quoted(account.refresh) << ' ' << account.expires <<
-        ' ' << account.tasksAuthorized << '\n';
+        ' ' << account.tasksAuthorized << ' ' << static_cast<int>(account.region) << ' ' << account.deviceFlow << '\n';
     for (const auto& id : account.selected) output << std::quoted(id) << '\n';
     auto text = std::move(output).str();
     const auto saved = SaveProtected(path, text);
@@ -179,11 +183,17 @@ Account ReadAccount(const std::filesystem::path& path)
     std::istringstream input(std::move(*content));
     Account account;
     std::string version;
-    if (!std::getline(input, version) || (version != "Feishu1" && version != "Feishu2") ||
+    if (!std::getline(input, version) || (version != "Feishu1" && version != "Feishu2" && version != "Feishu3") ||
         !(input >> std::quoted(account.id) >> std::quoted(account.secret) >> std::quoted(account.access) >>
             std::quoted(account.refresh) >> account.expires))
         return {};
-    if (version == "Feishu2" && !(input >> account.tasksAuthorized)) return {};
+    if (version != "Feishu1" && !(input >> account.tasksAuthorized)) return {};
+    if (version == "Feishu3")
+    {
+        int region = 0;
+        if (!(input >> region >> account.deviceFlow) || (region != 0 && region != 1)) return {};
+        account.region = static_cast<FeishuRegion>(region);
+    }
     if (!Safe(account.id, 128) || !Safe(account.secret, 512) || !Safe(account.access, 16000) ||
         !Safe(account.refresh, 16000))
         return {};
@@ -196,6 +206,41 @@ Account ReadAccount(const std::filesystem::path& path)
         account.selected.push_back(std::move(id));
     }
     return account;
+}
+
+struct PendingDeviceApp
+{
+    FeishuDeviceApp app;
+    bool tasks = false;
+};
+
+std::filesystem::path PendingDevicePath(const std::filesystem::path& account, FeishuRegion region)
+{
+    auto path = account;
+    path += region == FeishuRegion::Lark ? L".lark-device" : L".feishu-device";
+    return path;
+}
+
+PendingDeviceApp ReadPendingDevice(const std::filesystem::path& path)
+{
+    auto contents = LoadProtected(path, 4096);
+    if (!contents) return {};
+    std::istringstream input(std::move(*contents));
+    PendingDeviceApp device;
+    if (!(input >> std::quoted(device.app.id) >> std::quoted(device.app.secret) >> device.tasks) ||
+        !device.app.id.starts_with("cli_") || !Safe(device.app.id, 128) || !Safe(device.app.secret, 512))
+        return {};
+    return device;
+}
+
+bool SavePendingDevice(const std::filesystem::path& path, const PendingDeviceApp& device)
+{
+    std::ostringstream output;
+    output << std::quoted(device.app.id) << ' ' << std::quoted(device.app.secret) << ' ' << device.tasks;
+    auto text = std::move(output).str();
+    const auto saved = SaveProtected(path, text);
+    SecureZeroMemory(text.data(), text.size());
+    return saved;
 }
 
 std::string Field(const JsonValue& value, const char* key)
@@ -228,7 +273,7 @@ public:
     bool Exchange(const Account& app, const std::string& grant)
     {
         auto response = Request("/open-apis/authen/v2/oauth/token", L"POST", {},
-            "{\"client_id\":" + Quote(app.id) + ",\"client_secret\":" + Quote(app.secret) + grant + "}");
+            "{\"client_id\":" + Quote(app.id) + ",\"client_secret\":" + Quote(app.secret) + grant + "}", app.region);
         if (!response) return false;
         Account updated = app;
         updated.access = Field(*response, "access_token");
@@ -250,6 +295,23 @@ public:
         return true;
     }
 
+    bool AcceptDeviceToken(Account account, FeishuDeviceToken token)
+    {
+        account.access = std::move(token.access);
+        account.refresh = std::move(token.refresh);
+        account.expires = Now() + token.expiresIn;
+        if (!token.scopes.empty())
+        {
+            const auto granted = " " + token.scopes + " ";
+            account.tasksAuthorized = granted.find(" task:task:write ") != std::string::npos &&
+                granted.find(" task:tasklist:read ") != std::string::npos;
+        }
+        if (!SaveAccount(path_, account)) return Fail(FeishuResult::SaveFailed);
+        data_.view.extra.tasksEnabled = account.tasksAuthorized;
+        data_.account = std::move(account);
+        return true;
+    }
+
     std::optional<JsonValue> Api(const std::string& path, const wchar_t* method = L"GET",
         const std::string& body = {})
     {
@@ -261,8 +323,22 @@ public:
     {
         if (data_.account.expires <= Now() + 60)
         {
-            const auto grant = ",\"grant_type\":\"refresh_token\",\"refresh_token\":" + Quote(data_.account.refresh);
-            if (!Exchange(data_.account, grant)) return std::nullopt;
+            const auto& account = data_.account;
+            if (account.deviceFlow)
+            {
+                auto token = RefreshFeishuDeviceToken(account.region, {account.id, account.secret}, account.refresh, token_);
+                if (!token)
+                {
+                    Fail(FeishuResult::Unauthorized);
+                    return std::nullopt;
+                }
+                if (!AcceptDeviceToken(account, std::move(*token))) return std::nullopt;
+            }
+            else
+            {
+                const auto grant = ",\"grant_type\":\"refresh_token\",\"refresh_token\":" + Quote(account.refresh);
+                if (!Exchange(account, grant)) return std::nullopt;
+            }
         }
         return Request(path, method, data_.account.access, body);
     }
@@ -276,11 +352,12 @@ public:
 
 private:
     std::optional<JsonValue> Request(const std::string& path, const wchar_t* method,
-        const std::string& bearer, const std::string& body) const
+        const std::string& bearer, const std::string& body, std::optional<FeishuRegion> region = {}) const
     {
         HttpRequestOptions options;
-        options.url = L"https://open.feishu.cn" + Utf8ToWide(path);
-        options.allowedDomains = {"open.feishu.cn"};
+        const auto host = std::string(FeishuApiHost(region.value_or(data_.account.region)));
+        options.url = L"https://" + Utf8ToWide(host) + Utf8ToWide(path);
+        options.allowedDomains = {host};
         options.method = method;
         options.headers = L"Content-Type: application/json; charset=utf-8\r\n";
         if (!bearer.empty()) options.headers += L"Authorization: Bearer " + Utf8ToWide(bearer) + L"\r\n";
@@ -402,7 +479,7 @@ bool ReadTime(const JsonValue* value, bool allDay, std::string& date, int& minut
     return Day(date).has_value();
 }
 
-std::optional<FeishuEvent> ReadEvent(const JsonValue& item, const FeishuCalendarInfo& calendar)
+std::optional<FeishuEvent> ReadEvent(const JsonValue& item, const FeishuCalendarInfo& calendar, FeishuRegion region)
 {
     const auto status = Field(item, "status");
     if (status == "cancelled" || status == "canceled") return std::nullopt;
@@ -424,7 +501,8 @@ std::optional<FeishuEvent> ReadEvent(const JsonValue& item, const FeishuCalendar
     const auto organizer = Field(item, "organizer_calendar_id");
     result.writable = calendar.writable && !result.title.empty() &&
         (organizer.empty() || organizer == calendar.id);
-    result.rowKey = Challenge(result.calendarId + "\n" + result.id);
+    const auto prefix = region == FeishuRegion::Lark ? "lark\n" : "";
+    result.rowKey = Challenge(prefix + result.calendarId + "\n" + result.id);
     if (result.rowKey.empty()) return std::nullopt;
     unsigned hash = 2166136261u;
     const auto fields = result.title + '\n' + result.notes + '\n' + result.startDate + '\n' + result.endDate +
@@ -469,7 +547,7 @@ bool LoadEvents(Client& client, Data& data, const std::string& date)
         if (const auto* items = Items(*response))
         {
             for (const auto& item : items->array)
-                if (auto event = ReadEvent(item, *calendar)) events.push_back(std::move(*event));
+                if (auto event = ReadEvent(item, *calendar, data.account.region)) events.push_back(std::move(*event));
         }
         if (events.size() > 3000) return client.Fail(FeishuResult::Failed);
     }
@@ -548,7 +626,7 @@ void Mutate(Client& client, Data& data, const FeishuCommand& command)
         data.converted.emplace(command.localId, command.localRevision);
     const auto* payload = response->Find("data");
     const auto* remote = payload ? payload->Find("event") : nullptr;
-    auto updated = remote ? ReadEvent(*remote, *calendar) : std::nullopt;
+    auto updated = remote ? ReadEvent(*remote, *calendar, data.account.region) : std::nullopt;
     if (updated)
     {
         const auto row = Row(*updated, updated->startDate, {});
@@ -569,8 +647,52 @@ void Mutate(Client& client, Data& data, const FeishuCommand& command)
     if (updated && found != data.view.events.end()) *found = std::move(*updated);
 }
 
+void UpdateConnectedView(Data& data)
+{
+    data.view.connected = true;
+    data.view.region = data.account.region;
+    data.view.events.clear();
+    data.view.calendars.clear();
+    data.view.selected = data.account.selected;
+    data.view.extra = {};
+    data.view.extra.tasksEnabled = data.account.tasksAuthorized;
+}
+
+bool ConnectDevice(Client& client, Data& data, const FeishuCommand& command,
+    const std::filesystem::path& path, const FeishuDevicePrompt& prompt, std::stop_token stop)
+{
+    const auto pendingPath = PendingDevicePath(path, command.region);
+    auto pending = ReadPendingDevice(pendingPath);
+    if (pending.app.id.empty() && data.account.deviceFlow && data.account.region == command.region)
+        pending = {{data.account.id, data.account.secret}, data.account.tasksAuthorized};
+    if (pending.app.id.empty() || (command.authorizeTasks && !pending.tasks))
+    {
+        const auto result = RegisterFeishuDeviceApp(command.region, command.authorizeTasks, pending.app, prompt, stop);
+        if (result != FeishuResult::Ready) return client.Fail(result);
+        pending.tasks = command.authorizeTasks;
+        if (!SavePendingDevice(pendingPath, pending)) return client.Fail(FeishuResult::SaveFailed);
+    }
+    if (stop.stop_requested()) return client.Fail(FeishuResult::DeviceCancelled);
+    FeishuDeviceToken token;
+    const auto result = AuthorizeFeishuDeviceApp(command.region, command.authorizeTasks, pending.app, token, prompt, stop);
+    if (result != FeishuResult::Ready) return client.Fail(result);
+    if (stop.stop_requested()) return client.Fail(FeishuResult::DeviceCancelled);
+    Account account;
+    if (data.account.id == pending.app.id && data.account.region == command.region)
+        account.selected = data.account.selected;
+    account.id = std::move(pending.app.id);
+    account.secret = std::move(pending.app.secret);
+    account.region = command.region;
+    account.deviceFlow = true;
+    if (!client.AcceptDeviceToken(std::move(account), std::move(token))) return false;
+    std::error_code error;
+    std::filesystem::remove(pendingPath, error);
+    UpdateConnectedView(data);
+    return true;
+}
+
 Data Run(Data data, FeishuCommand command, std::optional<Authorization> auth,
-    const std::filesystem::path& path, std::stop_token token)
+    const std::filesystem::path& path, const FeishuDevicePrompt& prompt, std::stop_token token)
 {
     data.view.result = FeishuResult::Ready;
     data.view.errorCode = 0;
@@ -590,17 +712,21 @@ Data Run(Data data, FeishuCommand command, std::optional<Authorization> auth,
             Quote(*QueryValue(query, "code")) + ",\"redirect_uri\":" + Quote(auth->redirect) +
             ",\"code_verifier\":" + Quote(auth->verifier)))
             return data;
-        data.view.connected = true;
-        data.view.events.clear();
-        data.view.calendars.clear();
-        data.view.selected.clear();
-        data.view.extra = {};
-        data.view.extra.tasksEnabled = data.account.tasksAuthorized;
+        UpdateConnectedView(data);
+    }
+    if (command.action == FeishuAction::BeginDevice && !ConnectDevice(client, data, command, path, prompt, token))
+    {
+        return data;
     }
     if (command.action == FeishuAction::Disconnect)
     {
         std::error_code error;
-        std::filesystem::remove(path, error);
+        for (const auto region : {FeishuRegion::Feishu, FeishuRegion::Lark})
+        {
+            std::filesystem::remove(PendingDevicePath(path, region), error);
+            if (error) break;
+        }
+        if (!error) std::filesystem::remove(path, error);
         if (error)
             client.Fail(FeishuResult::SaveFailed);
         else
@@ -645,7 +771,8 @@ Data Run(Data data, FeishuCommand command, std::optional<Authorization> auth,
             client.Fail(FeishuResult::Ready);
         return data;
     }
-    if ((command.action == FeishuAction::Refresh || command.action == FeishuAction::Connect) &&
+    if ((command.action == FeishuAction::Refresh || command.action == FeishuAction::Connect ||
+        command.action == FeishuAction::BeginDevice) &&
         !LoadCalendars(client, data))
         return data;
     const auto date = command.date.empty() ? CalendarService::CurrentLocalNow().date : command.date;
@@ -684,6 +811,8 @@ struct FeishuCalendar::State
     std::filesystem::path path;
     Data data;
     std::optional<Authorization> authorization;
+    std::mutex deviceMutex;
+    std::optional<std::pair<FeishuDeviceStep, std::wstring>> devicePrompt;
     std::future<Data> result;
     std::jthread worker;
     std::string activeRequest;
@@ -693,13 +822,18 @@ struct FeishuCalendar::State
     FeishuResult Start(FeishuCommand command, std::optional<Authorization> auth = {})
     {
         activeRequest = command.requestId;
+        const bool device = command.action == FeishuAction::BeginDevice;
         try
         {
             std::packaged_task<Data(std::stop_token)> task(
-                [copy = data, path = path, command = std::move(command), auth = std::move(auth)]
+                [this, copy = data, path = path, command = std::move(command), auth = std::move(auth)]
                 (std::stop_token token) mutable {
                     const auto request = command.requestId;
-                    auto finished = Run(std::move(copy), std::move(command), std::move(auth), path, token);
+                    auto finished = Run(std::move(copy), std::move(command), std::move(auth), path,
+                        [this](FeishuDeviceStep step, std::wstring url) {
+                            const std::lock_guard lock(deviceMutex);
+                            devicePrompt.emplace(step, std::move(url));
+                        }, token);
                     if (!request.empty())
                     {
                         finished.view.completedRequest = request;
@@ -716,6 +850,11 @@ struct FeishuCalendar::State
             return FeishuResult::Unavailable;
         }
         data.view.busy = true;
+        if (device)
+        {
+            data.view.deviceStep = FeishuDeviceStep::Preparing;
+            data.view.authorizationUrl.clear();
+        }
         ++data.view.revision;
         return FeishuResult::Ready;
     }
@@ -730,6 +869,7 @@ void FeishuCalendar::Load()
     state_->data.account = ReadAccount(state_->path);
     auto& view = state_->data.view;
     view.connected = !state_->data.account.access.empty();
+    view.region = state_->data.account.region;
     view.extra.tasksEnabled = state_->data.account.tasksAuthorized;
     view.selected = state_->data.account.selected;
     view.date = CalendarService::CurrentLocalNow().date;
@@ -742,7 +882,20 @@ FeishuResult FeishuCalendar::Apply(FeishuCommand command)
     auto& state = *state_;
     auto& view = state.data.view;
     if (!state.loaded) return FeishuResult::Unavailable;
+    if (command.action == FeishuAction::CancelDevice)
+    {
+        if (view.deviceStep != FeishuDeviceStep::None) state.worker.request_stop();
+        return FeishuResult::Ready;
+    }
     if (view.busy) return FeishuResult::Busy;
+    if (command.action == FeishuAction::BeginDevice)
+    {
+        if (command.region != FeishuRegion::Feishu && command.region != FeishuRegion::Lark)
+            return FeishuResult::InvalidInput;
+        state.authorization.reset();
+        return state.Start(std::move(command));
+    }
+    if (command.action == FeishuAction::Disconnect) return state.Start(std::move(command));
     if (command.action == FeishuAction::Authorize)
     {
         if (!Safe(command.appId, 128) || !command.appId.starts_with("cli_") ||
@@ -813,6 +966,16 @@ bool FeishuCalendar::Tick()
     auto& state = *state_;
     auto& view = state.data.view;
     bool changed = false;
+    {
+        const std::lock_guard lock(state.deviceMutex);
+        if (state.devicePrompt)
+        {
+            view.deviceStep = state.devicePrompt->first;
+            view.authorizationUrl = std::move(state.devicePrompt->second);
+            state.devicePrompt.reset();
+            ++view.revision;
+        }
+    }
     if (state.authorization && state.authorization->expires <= steady_clock::now())
     {
         state.authorization.reset();
@@ -827,6 +990,7 @@ bool FeishuCalendar::Tick()
             auto result = state.result.get();
             changed = result.view.events != view.events || result.view.calendars != view.calendars ||
                 result.view.selected != view.selected || result.view.connected != view.connected ||
+                result.view.region != view.region ||
                 result.view.completedRequest != view.completedRequest ||
                 result.view.completedResult != view.completedResult;
             state.data = std::move(result);
@@ -845,6 +1009,7 @@ bool FeishuCalendar::Tick()
         }
         state.activeRequest.clear();
         view.busy = false;
+        view.deviceStep = FeishuDeviceStep::None;
         view.authorizationUrl.clear();
         view.revision = revision;
         state.nextRefresh = steady_clock::now() + minutes{5};

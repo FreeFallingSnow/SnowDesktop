@@ -372,12 +372,13 @@ or configuration-file path as a settings dispatcher.
 
 The Calendar settings page accepts a CalDAV HTTPS server, username, and
 device password for a read-only subscription. It adds HTTPS to addresses entered
-without a scheme. The Feishu Calendar section
-connects a Feishu application with user authorization, then lets the user
-select which calendars appear in the desktop calendar. Creating a Feishu
-event requires a selected writable calendar. Converting a local one-off event
-removes the local record after Feishu confirms creation. Account setup and
-credentials are available through the interactive settings UI.
+without a scheme. The Feishu and Lark Calendar section supports device
+authorization from the interactive settings UI. On first connection, the user
+confirms app creation and grants calendar access using two verification codes.
+The user then selects calendars to display. The selected account determines the
+service region for calendar and task requests. Creating a remote event requires
+a selected writable calendar. Converting a local one-off event removes the
+local record after the service confirms creation.
 The same connection can list event invitees, invite them by email, remove
 invitees and send an RSVP. Enabling task access during Feishu authorization
 adds the task and task-list permissions used by the separate Feishu Tasks

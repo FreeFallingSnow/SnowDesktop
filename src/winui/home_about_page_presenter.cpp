@@ -285,6 +285,7 @@ struct HomeAboutPagePresenter::Impl
             L"Apache-2.0", L"Copyright (c) 2013-2023 Intel Corporation");
         AddAttribution(thirdPartySection, Link::Html2Md, L"html2md", L"MIT", L"Copyright (c) 2022 Tim Gromeyer");
         AddAttribution(thirdPartySection, Link::Libical, L"libical", L"MPL-2.0", L"Eric Busboom and the libical contributors");
+        AddAttribution(thirdPartySection, Link::QrCodeGenerator, L"QR Code generator", L"MIT", L"Project Nayuki");
         AddAttribution(thirdPartySection, Link::WindowsAppSdk, L"Microsoft Windows App SDK",
             L"Microsoft Software License Terms", L"Copyright (c) Microsoft Corporation");
         AddAttribution(thirdPartySection, Link::WindowsMl, L"Microsoft Windows ML Runtime",

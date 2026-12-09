@@ -8,15 +8,19 @@
 
 namespace snowdesktop::calendar
 {
+enum class FeishuRegion : std::uint8_t { Feishu, Lark };
+enum class FeishuDeviceStep : std::uint8_t { None, Preparing, Register, Authorize };
+
 enum class FeishuAction : std::uint8_t
 {
-    Authorize, Connect, Disconnect, SelectCalendars, Refresh, Create, Update, Remove, Extra
+    Authorize, Connect, Disconnect, SelectCalendars, Refresh, Create, Update, Remove, Extra,
+    BeginDevice, CancelDevice
 };
 
 enum class FeishuResult : std::uint8_t
 {
     Ready, Busy, InvalidInput, InvalidCallback, Unavailable, Unauthorized, Failed, SaveFailed,
-    LocalRetained
+    LocalRetained, DeviceFailed, DeviceDenied, DeviceExpired, DeviceCancelled
 };
 
 struct FeishuCalendarInfo
@@ -46,6 +50,7 @@ struct FeishuCommand
     std::string localId;
     int localRevision = 0;
     bool authorizeTasks = false;
+    FeishuRegion region = FeishuRegion::Feishu;
     std::vector<std::string> selected;
     FeishuEvent event;
     FeishuExtraCommand extra;
@@ -56,6 +61,8 @@ struct FeishuSnapshot
     std::uint64_t revision = 0;
     bool connected = false;
     bool busy = false;
+    FeishuRegion region = FeishuRegion::Feishu;
+    FeishuDeviceStep deviceStep = FeishuDeviceStep::None;
     FeishuResult result = FeishuResult::Ready;
     int errorCode = 0;
     std::wstring authorizationUrl;

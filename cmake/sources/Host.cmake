@@ -404,6 +404,8 @@ set(SNOWDESKTOP_SOURCES
     src/system/calendar/calendar_ics.cpp
     src/system/calendar/calendar_caldav.cpp
     src/system/calendar/calendar_feishu.cpp
+    src/system/calendar/calendar_feishu_device.cpp
+    src/system/calendar/calendar_feishu_device.h
     src/system/calendar/calendar_feishu_extras.cpp
     src/system/calendar/calendar_protected_storage.cpp
     src/system/calendar/calendar_subscriptions.cpp
