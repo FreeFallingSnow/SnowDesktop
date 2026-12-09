@@ -955,10 +955,10 @@ native_component_preview::Result ExportStatusBarPreview(const native_component_p
             }
             if (preset == "normal" || preset == "information" || preset == "scaled" || preset == "merged")
             {
-                // Icons retain geometric centering with a small optical
-                // descent for the bell. Text follows a fixed font baseline;
+                // Icons retain geometric centering with a slight lift for
+                // the bell. Text follows a fixed font baseline;
                 // its changing glyph extents must not be recentered.
-                const auto centeredInk = [&](RECT bounds, std::string_view name, bool opticalDescent = false,
+                const auto centeredInk = [&](RECT bounds, std::string_view name, bool liftBell = false,
                     bool fixedBaselineText = false) {
                     if (IsRectEmpty(&bounds)) return;
                     int minX = request.canvasWidth, minY = request.canvasHeight, maxX = -1, maxY = -1;
@@ -975,7 +975,7 @@ native_component_preview::Result ExportStatusBarPreview(const native_component_p
                     if (fixedBaselineText) return;
                     const float dx = static_cast<float>(minX + maxX + 1 - 2 * left - bounds.left - bounds.right) / 2.f;
                     const float dy = static_cast<float>(minY + maxY + 1 - 2 * top - bounds.top - bounds.bottom) / 2.f;
-                    const float expectedY = opticalDescent ? scale : 0;
+                    const float expectedY = liftBell ? -scale : 0.f;
                     if (std::abs(dx) > 1.f || std::abs(dy - expectedY) > 1.f)
                         throw std::runtime_error("status bar visible ink is not centered: " + std::string(name) +
                             " dx=" + std::to_string(dx) + " dy=" + std::to_string(dy));
