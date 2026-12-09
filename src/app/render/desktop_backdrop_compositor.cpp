@@ -12,6 +12,7 @@
  * @brief Win32 DesktopWindowTarget + CompositionBackdropBrush 实现。
  */
 #include "desktop_backdrop_compositor.h"
+#include "ui/render/d2d_color_text.h"
 #include "layout/popup_motion_curve.h"
 #include "diagnostics/diagnostic_log.h"
 #include "diagnostics/performance_trace.h"
@@ -4232,7 +4233,8 @@ DesktopBackdropCompositor::PreparedMarquees DesktopBackdropCompositor::PrepareSr
                 const auto hr = target->CreateSolidColorBrush(color, inkBrush.put());
                 if (FAILED(hr)) return hr;
                 for (int repeat = 0; repeat != copies; ++repeat)
-                    target->DrawTextLayout({origin.x + guard + repeat * cycle, origin.y + marquee.originY - top},
+                    snowdesktop::DrawColorTextLayout(target,
+                        {origin.x + guard + repeat * cycle, origin.y + marquee.originY - top},
                         marquee.layout.Get(), inkBrush.get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
                 return S_OK;
             });

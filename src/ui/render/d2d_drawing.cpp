@@ -1,4 +1,5 @@
 #include "d2d_drawing.h"
+#include "d2d_color_text.h"
 
 #include "smooth_corner_geometry.h"
 
@@ -146,13 +147,13 @@ void D2DDrawing::DrawBasicText(ID2D1RenderTarget* target, IDWriteFactory* factor
                 format, width, height, &layout)) && layout)
         {
             layout->SetWordWrapping(wordWrapping);
-            target->DrawTextLayout(D2D1::Point2F(
+            DrawColorTextLayout(target, D2D1::Point2F(
                     static_cast<float>(rect.left), static_cast<float>(rect.top)),
                 layout.Get(), brush, D2D1_DRAW_TEXT_OPTIONS_CLIP);
             return;
         }
     }
-    target->DrawTextW(text.c_str(), static_cast<UINT32>(text.size()), format,
+    DrawColorText(target, text.c_str(), static_cast<UINT32>(text.size()), format,
         ToD2DRect(rect), brush, D2D1_DRAW_TEXT_OPTIONS_CLIP);
 }
 
@@ -170,7 +171,7 @@ void D2DDrawing::DrawTextEllipsis(ID2D1RenderTarget* target, IDWriteFactory* fac
         D2D1::Point2F(static_cast<float>(rect.left), static_cast<float>(rect.top));
     if (cachedLayout)
     {
-        target->DrawTextLayout(origin, cachedLayout, brush, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        DrawColorTextLayout(target, origin, cachedLayout, brush, D2D1_DRAW_TEXT_OPTIONS_CLIP);
         return;
     }
 
@@ -189,6 +190,6 @@ void D2DDrawing::DrawTextEllipsis(ID2D1RenderTarget* target, IDWriteFactory* fac
         if (SUCCEEDED(factory->CreateEllipsisTrimmingSign(format, &sign)) && sign)
             layout->SetTrimming(&trimming, sign.Get());
     }
-    target->DrawTextLayout(origin, layout.Get(), brush, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    DrawColorTextLayout(target, origin, layout.Get(), brush, D2D1_DRAW_TEXT_OPTIONS_CLIP);
 }
 }

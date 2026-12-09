@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "ui/render/d2d_color_text.h"
 #include "widgets/lua_stack.h"
 #include "widget/runtime/widget_visibility_rules.h"
 
@@ -234,13 +235,13 @@ bool DesktopApp::FlushPendingWidgetMarqueeComposition()
             {
                 const float textY = static_cast<float>(updateOffset.y) +
                     marquee.originY - marquee.viewport.top;
-                context->DrawTextLayout(D2D1::Point2F(
+                snowdesktop::DrawColorTextLayout(context.Get(), D2D1::Point2F(
                         static_cast<float>(updateOffset.x), textY),
                     marquee.layout.Get(), brush.Get(),
                     D2D1_DRAW_TEXT_OPTIONS_CLIP);
                 if (animate)
                 {
-                    context->DrawTextLayout(D2D1::Point2F(
+                    snowdesktop::DrawColorTextLayout(context.Get(), D2D1::Point2F(
                             static_cast<float>(updateOffset.x) + cycle,
                             textY),
                         marquee.layout.Get(), brush.Get(),

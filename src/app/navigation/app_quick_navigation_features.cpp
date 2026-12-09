@@ -1,4 +1,5 @@
 #include "ui/input/private_pointer.h"
+#include "ui/render/d2d_color_text.h"
 #include "app/app.h"
 #include "ui/render/rgba_color.h"
 #include "settings/settings_search_index.h"
@@ -856,7 +857,7 @@ void DesktopApp::DrawQuickNavigationCenteredText(ID2D1DeviceContext* context, co
     ComPtr<ID2D1SolidColorBrush> brush;
     if (FAILED(context->CreateSolidColorBrush(color, &brush))) return;
     context->PushAxisAlignedClip(ToD2DRect(bounds), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-    context->DrawTextLayout(D2D1::Point2F(static_cast<float>(bounds.left),
+    snowdesktop::DrawColorTextLayout(context, D2D1::Point2F(static_cast<float>(bounds.left),
         static_cast<float>(bounds.top) + offsetY), layout.Get(), brush.Get());
     context->PopAxisAlignedClip();
 }

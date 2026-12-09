@@ -2,6 +2,7 @@
 #include "dock.h"
 
 #include "app/app.h"
+#include "ui/render/d2d_color_text.h"
 #include "ui/render/game_mode_mask.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "app/dock/persistent_dock_host.h"
@@ -1092,7 +1093,6 @@ RECT DockContainer::DrawWindowTitleGroup(ID2D1DeviceContext* context, RECT base,
             titleMarqueeAnimating_ = false;
         }
         const float offset = std::fmod(travel, cycle);
-        brush->SetColor(color);
         const float left = bounds.left + textPadding;
         const float top = static_cast<float>(bounds.top);
         const float originY = top + (height - layout->GetMaxHeight()) * .5f;
@@ -1118,10 +1118,23 @@ RECT DockContainer::DrawWindowTitleGroup(ID2D1DeviceContext* context, RECT base,
         // Keep the measured line layout stable and let Direct2D position the
         // glyphs between pixels as the capsule grows.
         context->SetTransform(D2D1::Matrix3x2F::Translation(origin, originY) * transform);
-        ID2D1Brush* inkBrush = fade ? static_cast<ID2D1Brush*>(fade.Get()) : brush.Get();
-        context->DrawTextLayout(D2D1::Point2F(0.f, 0.f), layout, inkBrush, D2D1_DRAW_TEXT_OPTIONS_NO_SNAP);
+        auto textColor = color;
+        if (fade)
+        {
+            // Apply the edge fade to palette glyphs as well as ordinary text.
+            textColor.a = 1.0f;
+            const auto fadeBounds = D2D1::RectF(left - origin, top - originY,
+                left + width - origin, top + height - originY);
+            context->PushLayer(D2D1::LayerParameters(fadeBounds, nullptr,
+                D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::Matrix3x2F::Identity(), 1.0f, fade.Get()), nullptr);
+        }
+        brush->SetColor(textColor);
+        snowdesktop::DrawColorTextLayout(context, D2D1::Point2F(0.f, 0.f), layout, brush.Get(),
+            D2D1_DRAW_TEXT_OPTIONS_NO_SNAP);
         if (offset + width > cycle)
-            context->DrawTextLayout(D2D1::Point2F(cycle, 0.f), layout, inkBrush, D2D1_DRAW_TEXT_OPTIONS_NO_SNAP);
+            snowdesktop::DrawColorTextLayout(context, D2D1::Point2F(cycle, 0.f), layout, brush.Get(),
+                D2D1_DRAW_TEXT_OPTIONS_NO_SNAP);
+        if (fade) context->PopLayer();
         context->SetTransform(transform);
         context->PopAxisAlignedClip();
     }

@@ -1,4 +1,5 @@
 #include "item_title_renderer.h"
+#include "ui/render/d2d_color_text.h"
 
 #include "ui/render/app_font.h"
 #include "ui/render/rgba_color.h"
@@ -416,7 +417,7 @@ void snowdesktop::ItemTitleRenderer::DrawStyledLayout(ID2D1RenderTarget* context
     }
 
     if (textBrush)
-        context->DrawTextLayout(origin, layout, textBrush.Get(),
+        snowdesktop::DrawColorTextLayout(context, origin, layout, textBrush.Get(),
             D2D1_DRAW_TEXT_OPTIONS_CLIP);
 }
 
@@ -801,7 +802,7 @@ void DesktopApp::DrawQuickNavItemText(ID2D1RenderTarget* ctx, RECT bounds,
                 layout.Get(), shadowBrush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
     }
-    ctx->DrawTextLayout(origin, layout.Get(), textBrush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    snowdesktop::DrawColorTextLayout(ctx, origin, layout.Get(), textBrush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
 }
 
 void DesktopApp::DrawD2DText(ID2D1RenderTarget* ctx, const std::wstring& text,

@@ -1,4 +1,5 @@
 #include "ui/input/private_pointer.h"
+#include "ui/render/d2d_color_text.h"
 #include "ui/render/font_weight_rules.h"
 #include "ui/render/app_font.h"
 /**
@@ -2468,7 +2469,7 @@ void ScrollingItemWidget::DrawSearchBox(ID2D1DeviceContext* context)
             app_->drawing_.GetSolidBrush(context, showingPlaceholder
                 ? placeholder : foreground))
     {
-        context->DrawTextLayout(
+        snowdesktop::DrawColorTextLayout(context,
             D2D1::Point2F(
                 static_cast<float>(textRect.left),
                 static_cast<float>(textRect.top)),
@@ -3612,7 +3613,7 @@ void WidgetContainer::DrawChrome(ID2D1DeviceContext* context, POINT mousePt)
                         if (auto textBrush = app_->drawing_.GetSolidBrush(context, lightTheme
                             ? D2D1::ColorF(0.11f, 0.13f, 0.17f, 0.82f)
                             : D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.96f)))
-                            context->DrawTextLayout(
+                            snowdesktop::DrawColorTextLayout(context,
                                 D2D1::Point2F((float)titleRect.left, (float)titleRect.top),
                                 layout.Get(), textBrush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
                     }

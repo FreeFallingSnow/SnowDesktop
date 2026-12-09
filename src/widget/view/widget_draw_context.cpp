@@ -1,4 +1,5 @@
 #include "widget_draw_context.h"
+#include "ui/render/d2d_color_text.h"
 
 #include "common/utils.h"
 #include "ui/render/app_font.h"
@@ -344,7 +345,7 @@ void DrawHostText(WidgetDrawContext* state, const std::wstring& text,
         DWRITE_FONT_WEIGHT_SEMI_BOLD, true, DWRITE_WORD_WRAPPING_NO_WRAP);
     ID2D1SolidColorBrush* brush = GetCachedBrush(state, color);
     if (!format || !brush) return;
-    state->ctx->DrawTextW(text.c_str(), static_cast<UINT32>(text.size()), format,
+    DrawColorText(state->ctx, text.c_str(), static_cast<UINT32>(text.size()), format,
         D2D1::RectF(state->widgetRect.left + x, state->widgetRect.top + y,
             state->widgetRect.left + x + width, state->widgetRect.top + y + height),
         brush);

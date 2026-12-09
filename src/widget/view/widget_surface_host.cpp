@@ -1,4 +1,5 @@
 #include "widget_surface_host.h"
+#include "ui/render/d2d_color_text.h"
 
 #include "common/constants.h"
 #include "common/l10n.h"
@@ -1275,12 +1276,12 @@ static void DrawNativeMarqueeSurface(D2DState* state,
         const float offset = marquee.scrolling && !reducedMotion
             ? marquee.offset : 0.0f;
         const float firstX = marquee.originX - offset;
-        state->ctx->DrawTextLayout(D2D1::Point2F(
+        snowdesktop::DrawColorTextLayout(state->ctx, D2D1::Point2F(
                 firstX, marquee.originY),
             marquee.layout.Get(), brush, D2D1_DRAW_TEXT_OPTIONS_CLIP);
         if (marquee.scrolling && !reducedMotion && firstX + marquee.textWidth + marquee.gap < marquee.viewport.right)
         {
-            state->ctx->DrawTextLayout(D2D1::Point2F(
+            snowdesktop::DrawColorTextLayout(state->ctx, D2D1::Point2F(
                     firstX + marquee.textWidth + marquee.gap,
                     marquee.originY),
                 marquee.layout.Get(), brush,
@@ -2024,8 +2025,9 @@ void WidgetEngine::RenderWidget(const std::wstring& widgetId, const std::wstring
                         D2D1_RECT_F r = d2dState_->widgetRect;
                         r.left += 8; r.top += 8; r.right -= 8; r.bottom -= 8;
                         ComPtr<ID2D1SolidColorBrush> textBrush;
-                        d2dState_->ctx->CreateSolidColorBrush(D2D1::ColorF(1,1,1,1), &textBrush);
-                        d2dState_->ctx->DrawTextW(wmsg.c_str(), (UINT32)wmsg.size() - 1, format.Get(), &r, textBrush.Get());
+                        if (SUCCEEDED(d2dState_->ctx->CreateSolidColorBrush(D2D1::ColorF(1,1,1,1), &textBrush)))
+                            snowdesktop::DrawColorText(d2dState_->ctx, wmsg.c_str(), (UINT32)wmsg.size() - 1,
+                                format.Get(), r, textBrush.Get());
                     }
                 }
             }

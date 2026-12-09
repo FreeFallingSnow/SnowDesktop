@@ -1,4 +1,5 @@
 #include "ui/render/app_font.h"
+#include "ui/render/d2d_color_text.h"
 #include "ui/render/placement_preview.h"
 #include "ui/render/icon_backdrop_clip.h"
 #include "large_icon_renderer.h"
@@ -255,7 +256,8 @@ void DrawFrame(ID2D1RenderTarget* target, IDWriteFactory* fonts, const LargeIcon
             const float slide = view.animations ? (1 - view.hover) * 6 * view.scale : 0;
             const float x = frame.left + static_cast<float>(geometry.titleLeft) + (geometry.leftReveal ? slide : 0);
             const float y = frame.top + static_cast<float>(geometry.titleTop) + (geometry.upReveal ? slide : 0);
-            target->DrawTextLayout(D2D1::Point2F(x, y), title.layout.Get(), brush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            DrawColorTextLayout(target, D2D1::Point2F(x, y), title.layout.Get(),
+                brush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
     }
     DrawEdgeGlow(target, c, view, frame, radius);

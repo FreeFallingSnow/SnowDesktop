@@ -1,4 +1,5 @@
 #include "widget_control_lua.h"
+#include "ui/render/d2d_color_text.h"
 
 #include "common/utils.h"
 #include "widget/runtime/widget_engine.h"
@@ -167,7 +168,7 @@ int lua_UiTextInput(lua_State* L)
                 ? placeholderColor : textColor);
         if (textBrush && textLayout)
         {
-            s->ctx->DrawTextLayout(
+            DrawColorTextLayout(s->ctx,
                 D2D1::Point2F(
                     s->widgetRect.left + x + padding,
                     s->widgetRect.top + y),
@@ -505,7 +506,7 @@ int lua_UiTextArea(lua_State* L)
             textLayout.Get();
         if (textBrush && layoutToDraw)
         {
-            s->ctx->DrawTextLayout(
+            DrawColorTextLayout(s->ctx,
                 D2D1::Point2F(
                     s->widgetRect.left + x + padding,
                     s->widgetRect.top + y + padding -

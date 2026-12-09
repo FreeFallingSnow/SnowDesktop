@@ -1,4 +1,5 @@
 #include "ui/render/app_font.h"
+#include "ui/render/d2d_color_text.h"
 #include "ui/render/bar_widget_placement_frame.h"
 #include "ui/render/d2d_drawing.h"
 #include "ui/render/game_mode_mask.h"
@@ -185,7 +186,7 @@ HRESULT ApplyReadoutSpacing(IDWriteTextLayout* layout, std::wstring_view text, R
 }
 
 void DrawBarText(ID2D1RenderTarget* context, IDWriteFactory* factory, IDWriteTextFormat* format,
-    std::wstring_view value, D2D1_RECT_F bounds, ID2D1Brush* brush, bool fixedInformationBaseline = false,
+    std::wstring_view value, D2D1_RECT_F bounds, ID2D1SolidColorBrush* brush, bool fixedInformationBaseline = false,
     DWRITE_TEXT_ALIGNMENT alignment = DWRITE_TEXT_ALIGNMENT_CENTER,
     bool* frameReusable = nullptr, bool trim = false, ReadoutSpacing spacing = {})
 {
@@ -223,7 +224,7 @@ void DrawBarText(ID2D1RenderTarget* context, IDWriteFactory* factory, IDWriteTex
         else if (frameReusable) *frameReusable = false;
     }
     context->PushAxisAlignedClip(bounds, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-    context->DrawTextLayout(origin, layout.Get(), brush);
+    snowdesktop::DrawColorTextLayout(context, origin, layout.Get(), brush);
     context->PopAxisAlignedClip();
 }
 
@@ -262,7 +263,7 @@ ReadoutSpacing MeasureReadoutSpacing(IDWriteFactory* factory, IDWriteTextFormat*
 }
 
 void DrawStatusBarReadoutRows(ID2D1RenderTarget* context, IDWriteFactory* text, IDWriteTextFormat* format,
-    ID2D1Brush* brush, ReadoutSpacing spacing, const StatusBarItem& item,
+    ID2D1SolidColorBrush* brush, ReadoutSpacing spacing, const StatusBarItem& item,
     D2D1_RECT_F bounds, float scale, bool* frameReusable)
 {
     // Trailing alignment places spare width before the value and aligns the units.

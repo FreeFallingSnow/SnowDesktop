@@ -190,7 +190,8 @@ bool RenderCover(const icon_package::Package& package,const std::filesystem::pat
     if(FAILED(write->CreateTextLayout(name.c_str(),static_cast<UINT32>(name.size()),title.Get(),928,90,&heading))||
         FAILED(write->CreateEllipsisTrimmingSign(title.Get(),&ellipsis))){target->EndDraw();return fail();}
     const DWRITE_TRIMMING trim{DWRITE_TRIMMING_GRANULARITY_CHARACTER,0,0};heading->SetTrimming(&trim,ellipsis.Get());
-    target->DrawTextLayout(D2D1::Point2F(48,30),heading.Get(),brush.Get(),D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    target->DrawTextLayout(D2D1::Point2F(48,30),heading.Get(),brush.Get(),
+        D2D1_DRAW_TEXT_OPTIONS_CLIP | D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
     const auto shown=std::min<std::size_t>(package.images.size(),36);
     const auto count=std::to_wstring(shown)+L" / "+std::to_wstring(package.images.size());
     target->DrawTextW(count.c_str(),static_cast<UINT32>(count.size()),caption.Get(),D2D1::RectF(48,962,976,1000),brush.Get());

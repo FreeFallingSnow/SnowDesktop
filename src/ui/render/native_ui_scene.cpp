@@ -1,4 +1,5 @@
 #include "native_ui_scene.h"
+#include "d2d_color_text.h"
 #include "app_font.h"
 #include "common/utils.h"
 #include <d2d1_1helper.h>
@@ -298,7 +299,13 @@ HRESULT Draw(ID2D1DeviceContext* dc, IDWriteFactory* factory, const Scene& scene
         ComPtr<IDWriteInlineObject> ellipsis; factory->CreateEllipsisTrimmingSign(format.Get(), &ellipsis);
         DWRITE_TRIMMING trimming{DWRITE_TRIMMING_GRANULARITY_CHARACTER, 0, 0}; format->SetTrimming(&trimming, ellipsis.Get());
         }
-        color(ink); dc->DrawTextW(value.data(), static_cast<UINT32>(value.size()), format.Get(), r, brush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        color(ink);
+        if (glyph)
+            dc->DrawTextW(value.data(), static_cast<UINT32>(value.size()), format.Get(),
+                r, brush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        else
+            DrawColorText(dc, value.data(), static_cast<UINT32>(value.size()), format.Get(),
+                r, brush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
     };
     const auto* hoverNode=scene.Find(hovered);
     const auto* pressedNode=scene.Find(pressed);
