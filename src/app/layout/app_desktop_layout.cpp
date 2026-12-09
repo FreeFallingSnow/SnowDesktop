@@ -194,7 +194,9 @@ void DesktopApp::RebuildContainersAndItems()
 {
     CancelRenameClick();
     snowdesktop::startup_diagnostics::Scope startup(L"RebuildContainersAndItems");
-    SyncFolderChangeNotifications();
+    namespace startup_diagnostics = snowdesktop::startup_diagnostics;
+    startup_diagnostics::Call(L"Rebuild.SyncFolderChangeNotifications",
+        [&] { SyncFolderChangeNotifications(); });
     // Cover direct rebuild callers as well as LayoutItems. A nested paint must
     // not publish the temporary single-member group while its caller unwinds.
     if (std::any_of(widgets_.begin(), widgets_.end(),
@@ -248,7 +250,8 @@ void DesktopApp::RebuildContainersAndItems()
     const auto luaCount = std::ranges::count(widgets_, DesktopWidgetType::LuaScript, &DesktopWidget::type);
     widgets_.reserve(widgets_.size() + static_cast<size_t>(luaCount) *
         (snowdesktop::widget::CollectionDropCreation::MaxChildren + 1));
-    RefreshDesktopStackStorageProjection();
+    startup_diagnostics::Call(L"Rebuild.RefreshDesktopStackStorage",
+        [&] { RefreshDesktopStackStorageProjection(); });
 
     RefreshCollectedKeysCache();
     for (auto& item : items_)
@@ -266,6 +269,7 @@ void DesktopApp::RebuildContainersAndItems()
     containers_.push_back(std::move(grid));
 
     // DesktopIcon for each NON-collected DesktopItem
+    startup_diagnostics::Scope buildIcons(L"Rebuild.CreateDesktopIcons");
     for (auto& item : items_)
     {
         if (item.name.empty()) continue;
@@ -273,9 +277,11 @@ void DesktopApp::RebuildContainersAndItems()
         auto icon = std::make_unique<DesktopIcon>(&item, containers_.back().get(), this);
         items_oo_.push_back(std::move(icon));
     }
+    buildIcons.Finish();
 
-    SyncBarWidgetRuntime();
+    startup_diagnostics::Call(L"Rebuild.SyncBarWidgetRuntime", [&] { SyncBarWidgetRuntime(); });
     // Widgets
+    startup_diagnostics::Scope buildWidgets(L"Rebuild.CreateWidgetRuntime");
     for (auto& w : widgets_)
     {
         if (w.barPlacement.ReplacesDesktop())
@@ -358,7 +364,9 @@ void DesktopApp::RebuildContainersAndItems()
             }
         }
     }
+    buildWidgets.Finish();
 
+    startup_diagnostics::Scope buildDock(L"Rebuild.CreateDockContainers");
     if (generalSettings_.dockEnabled)
     {
         for (const RECT& dockArea : dockAreas_)
@@ -393,6 +401,7 @@ void DesktopApp::RebuildContainersAndItems()
             }
         }
     }
+    buildDock.Finish();
     // Every Dock is rendered by its display's persistent top-level Host.
     // Rebind after each runtime-tree rebuild because DockContainer pointers
     // are invalidated even though the HWND and composition resources remain.
@@ -424,7 +433,8 @@ void DesktopApp::RebuildContainersAndItems()
             const auto* dock = dynamic_cast<const DockContainer*>(container.get());
             return dock && dock->IsEntryRemovalAnimating();
         })) EnsureUiAnimationFrame();
-    ResumeInlineFolderPreview();
+    startup_diagnostics::Call(L"Rebuild.ResumeInlineFolderPreview",
+        [&] { ResumeInlineFolderPreview(); });
 }
 
 /**

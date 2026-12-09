@@ -754,6 +754,7 @@ set(SNOWDESKTOP_SOURCES
     src/diagnostics/performance_capture.cpp
     src/diagnostics/performance_process_resources.cpp
     src/diagnostics/performance_process_resources.h
+    src/diagnostics/startup_diagnostics.h
     src/app/render/app_resource_statistics.h
     src/diagnostics/performance_analysis.cpp
     src/diagnostics/performance_environment.cpp
@@ -764,6 +765,7 @@ set(SNOWDESKTOP_SOURCES
     src/widget/runtime/widget_lua_binding_context.cpp
     src/widget/runtime/widget_lua_binding_context.h
     src/widget/runtime/widget_engine.cpp
+    src/widget/runtime/widget_manifest_read_scope.h
     src/widget/runtime/widget_instance.h
     src/widget/runtime/widget_logical_slot_host.cpp
     src/widget/runtime/widget_calendar_host.cpp

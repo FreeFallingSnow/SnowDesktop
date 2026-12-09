@@ -8,6 +8,7 @@
 #include "common/l10n.h"
 #include "diagnostics/diagnostic_log.h"
 #include "widget/runtime/widget_engine.h"
+#include "widget/runtime/widget_manifest_read_scope.h"
 #include "common/utils.h"
 #include "dock/dock_folder_rules.h"
 #include "shell/shell_item_visibility.h"
@@ -22,6 +23,7 @@
 #include "icons/large_icon_backup.h"
 #include "icons/icon_appearance_codec.h"
 #include "platform/operation_recovery_dialog.h"
+#include <optional>
 #include <set>
 #include "layout/collection_titleless_rules.h"
 #include "ui/render/font_cu_rules.h"
@@ -404,6 +406,9 @@ void DesktopApp::LoadLayoutSlots()
 
     // Load widgets
     snowdesktop::startup_diagnostics::Scope restoreWidgets(L"Layout.RestoreWidgets");
+    std::optional<snowdesktop::widget_runtime::WidgetManifestReadScope> widgetManifests;
+    if (desktopStartupPresentationPending_ && initialShellReadPending_ && !document.widgets.empty())
+        widgetManifests.emplace();
     for (const auto& saved : document.widgets)
     {
         const std::string titleUtf8 = saved.title.value_or("");
@@ -713,6 +718,7 @@ void DesktopApp::LoadLayoutSlots()
     snowdesktop::lua_stack::Normalize(widgets_);
     snowdesktop::lua_stack::Dissolve(widgets_);
     for (auto& widget : widgets_) ConfigureWidgetGridLimits(widget);
+    widgetManifests.reset();
     restoreWidgets.Finish();
 
     // Ensure widget-owned items have layout records (they're not in the JSON items array)

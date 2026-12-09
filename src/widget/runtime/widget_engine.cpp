@@ -9,6 +9,7 @@
 #include "common/utils.h"
 #include "data/data_paths.h"
 #include "diagnostics/performance_trace.h"
+#include "diagnostics/startup_diagnostics.h"
 #include "system/system_snapshot.h"
 #include "widget/api/widget_api_registry.h"
 #include "widget/data/widget_system_control_data.h"
@@ -39,6 +40,7 @@
 #include "widget/view/widget_surface_host.h"
 #include "widget_calendar_provider.h"
 #include "widget_lua_binding_context.h"
+#include "widget_manifest_read_scope.h"
 #include "widget_menu_catalogue.h"
 #include "widget_module_lua.h"
 #include "widget_shared_work.h"
@@ -2070,12 +2072,13 @@ bool WidgetEngine::RuntimeNotifySettingsChanged(
         });
 }
 
-LuaWidgetManifest WidgetEngine::GetWidgetManifest(const std::wstring& filename)
+static LuaWidgetManifest ResolveWidgetManifest(
+    const std::wstring& filename, bool byPackageId, bool dryLoad)
 {
-    const bool byPackageId = PathIsRelativeW(filename.c_str()) != FALSE;
+    snowdesktop::startup_diagnostics::Scope startup(L"Widget.ResolveManifest");
     const auto path = byPackageId ? ResolveWidgetPath(filename) : filename;
     if (path.empty()) return {};
-    if (byPackageId && !snowdesktop::widget_runtime::IsDryLoad())
+    if (byPackageId && !dryLoad)
     {
         // ResolveWidgetPath has already validated this package's entry. A
         // layout query by ID need not resolve every other installed entry to
@@ -2088,6 +2091,22 @@ LuaWidgetManifest WidgetEngine::GetWidgetManifest(const std::wstring& filename)
     const auto package = ResolveWidgetEntryPackage(path);
     return snowdesktop::widget_runtime::ReadWidgetScriptManifest(path,
         package ? package->root : std::filesystem::path{});
+}
+
+LuaWidgetManifest WidgetEngine::GetWidgetManifest(const std::wstring& filename)
+{
+    const bool byPackageId = PathIsRelativeW(filename.c_str()) != FALSE;
+    const bool dryLoad = byPackageId && snowdesktop::widget_runtime::IsDryLoad();
+    auto* scope = snowdesktop::widget_runtime::WidgetManifestReadScope::current_;
+    if (!scope || !byPackageId || dryLoad)
+        return ResolveWidgetManifest(filename, byPackageId, dryLoad);
+
+    auto& manifests = scope->manifests_;
+    if (const auto cached = manifests.find(filename); cached != manifests.end())
+        return cached->second;
+
+    return manifests.emplace(filename,
+        ResolveWidgetManifest(filename, byPackageId, dryLoad)).first->second;
 }
 
 bool WidgetEngine::SetWidgetPermissionDecision(

@@ -7,6 +7,7 @@
 #include "data/data_paths.h"
 #include "diagnostics/diagnostic_log.h"
 #include "diagnostics/performance_trace.h"
+#include "diagnostics/startup_diagnostics.h"
 #include "steam/steam_entitlement.h"
 #include "steam/steam_workshop_cache.h"
 #include "steam/steam_workshop_diagnostics.h"
@@ -35,6 +36,7 @@ snowdesktop::widget::WidgetPackageManager& GetWidgetPackageManager()
 {
     static snowdesktop::widget::WidgetPackageManager manager;
     static const bool initialized = [] {
+        snowdesktop::startup_diagnostics::Scope startup(L"Widget.InitializePackageCatalog");
         std::string error;
         return manager.Initialize(error);
     }();
