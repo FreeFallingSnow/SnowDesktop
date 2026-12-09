@@ -2830,6 +2830,15 @@ struct WidgetsPageBackend::Impl final
             return false;
         }
 
+        auto successMessage = request.enabled
+            ? L("app.settings.widgets_switch_to_development_ok",
+                L"Switched to the development version.")
+            : snapshotPackage->hasInstalledVersion
+                ? L("app.settings.widgets_switch_to_installed_ok",
+                    L"Switched to the installed version.")
+                : L("app.settings.widgets_switch_to_builtin_ok",
+                    L"Switched to the built-in version.");
+
         std::vector<std::wstring> instances;
         for (const LuaWidget& widget : engine.GetWidgets())
             if (!widget.preview && widget.packageId == packageId)
@@ -2847,7 +2856,8 @@ struct WidgetsPageBackend::Impl final
         }
         if (!packageEnabled)
         {
-            FinishTask(WidgetsPageHostOperationResult::Success());
+            FinishTask(WidgetsPageHostOperationResult::Success(
+                true, std::move(successMessage)));
             return true;
         }
 
@@ -2871,7 +2881,8 @@ struct WidgetsPageBackend::Impl final
                 // treating a permission-blocked reload as toggle failure.
                 for (const std::wstring& instance : instances)
                     engine.UnloadWidget(instance);
-                FinishTask(WidgetsPageHostOperationResult::Success());
+                FinishTask(WidgetsPageHostOperationResult::Success(
+                    true, std::move(successMessage)));
                 return true;
             }
         }
@@ -2922,7 +2933,8 @@ struct WidgetsPageBackend::Impl final
                 std::move(message)));
             return false;
         }
-        FinishTask(WidgetsPageHostOperationResult::Success());
+        FinishTask(WidgetsPageHostOperationResult::Success(
+            true, std::move(successMessage)));
         return true;
     }
 
