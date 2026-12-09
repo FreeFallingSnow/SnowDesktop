@@ -953,6 +953,7 @@ void WidgetEngine::ApplyWidgetTaskBrokerActions()
             action.name == "calendar.series.update" ||
             action.name == "calendar.series.remove")
         {
+            using snowdesktop::calendar::FeishuAction;
             snowdesktop::calendar::MutationResult result;
             const bool seriesTask = action.name.starts_with("calendar.series.");
             const auto parseInteger = [](const std::string& text,
@@ -962,6 +963,15 @@ void WidgetEngine::ApplyWidgetTaskBrokerActions()
                 const auto parsed = std::from_chars(begin, finish, value);
                 return parsed.ec == std::errc{} && parsed.ptr == finish;
             };
+            const auto argument = [&](std::string_view key) -> std::string {
+                const auto found = action.arguments.find(std::string(key));
+                return found == action.arguments.end() ? std::string{} : found->second;
+            };
+            const auto target = argument("calendarId");
+            const bool binding = action.arguments.contains("bindLocal");
+            const auto sourceId = argument("sourceId");
+            int sourceRevision = 0;
+            if (!sourceId.empty()) parseInteger(argument("sourceRevision"), sourceRevision);
             if (action.preview)
             {
                 result.error = "previewReadOnly";
@@ -975,10 +985,17 @@ void WidgetEngine::ApplyWidgetTaskBrokerActions()
                 {
                     const auto revision = action.arguments.find("expectedRevision");
                     int expectedRevision = 0;
-                    result = revision != action.arguments.end() &&
-                        parseInteger(revision->second, expectedRevision)
-                        ? RuntimeCalendarSeriesRemove(id->second, expectedRevision)
-                        : snowdesktop::calendar::MutationResult{false, id->second, 0, "invalidArguments"};
+                    const auto series = RuntimeCalendarSeriesById(id->second);
+                    if (revision == action.arguments.end() || !parseInteger(revision->second, expectedRevision))
+                        result.error = "invalidArguments";
+                    else if (series && series->event.feishuBinding)
+                    {
+                        auto remote = RuntimeStartFeishuCalendarTask(action.id,
+                            FeishuAction::Remove, id->second, expectedRevision, {}, {}, true, true);
+                        if (!remote) continue;
+                        result = std::move(*remote);
+                    }
+                    else result = RuntimeCalendarSeriesRemove(id->second, expectedRevision);
                 }
                 else if (id->second.starts_with("ics-feishu-"))
                 {
@@ -987,7 +1004,18 @@ void WidgetEngine::ApplyWidgetTaskBrokerActions()
                     if (!remote) continue;
                     result = std::move(*remote);
                 }
-                else result = RuntimeCalendarRemove(id->second);
+                else
+                {
+                    const auto row = RuntimeCalendarEventById(id->second);
+                    if (row && row->feishuBinding)
+                    {
+                        auto remote = RuntimeStartFeishuCalendarTask(action.id,
+                            FeishuAction::Remove, row->id, row->revision, {}, {}, true);
+                        if (!remote) continue;
+                        result = std::move(*remote);
+                    }
+                    else result = RuntimeCalendarRemove(id->second);
+                }
             }
             else
             {
@@ -1071,24 +1099,40 @@ void WidgetEngine::ApplyWidgetTaskBrokerActions()
                     }
                     if (!valid) result.error = "invalidArguments";
                     else if (action.name == "calendar.series.create")
-                        result = RuntimeCalendarSeriesCreate(std::move(series));
+                    {
+                        if (binding)
+                        {
+                            auto remote = RuntimeStartFeishuCalendarTask(action.id, FeishuAction::Create,
+                                sourceId, sourceRevision, series.event, target, true, !sourceId.empty(),
+                                std::move(series.rule));
+                            if (!remote) continue;
+                            result = std::move(*remote);
+                        }
+                        else result = RuntimeCalendarSeriesCreate(std::move(series));
+                    }
                     else
                     {
                         const auto* id = get("id");
                         const auto* revision = get("expectedRevision");
                         int expectedRevision = 0;
-                        result = id && revision &&
-                            parseInteger(*revision, expectedRevision)
-                            ? RuntimeCalendarSeriesUpdate(*id, expectedRevision, std::move(series))
-                            : snowdesktop::calendar::MutationResult{false, {}, 0, "invalidArguments"};
+                        if (!id || !revision || !parseInteger(*revision, expectedRevision))
+                            result.error = "invalidArguments";
+                        else if (const auto original = RuntimeCalendarSeriesById(*id); original && original->event.feishuBinding)
+                        {
+                            auto remote = RuntimeStartFeishuCalendarTask(action.id, FeishuAction::Update,
+                                *id, expectedRevision, series.event, {}, true, true, std::move(series.rule));
+                            if (!remote) continue;
+                            result = std::move(*remote);
+                        }
+                        else result = RuntimeCalendarSeriesUpdate(*id, expectedRevision, std::move(series));
                     }
                 }
                 else if (action.name == "calendar.create")
                 {
-                    if (const auto target = action.arguments.find("calendarId"); target != action.arguments.end())
+                    if (!target.empty())
                     {
                         auto remote = RuntimeStartFeishuCalendarTask(action.id,
-                            snowdesktop::calendar::FeishuAction::Create, {}, 0, event, target->second);
+                            FeishuAction::Create, sourceId, sourceRevision, event, target, binding);
                         if (!remote) continue;
                         result = std::move(*remote);
                     }
@@ -1106,10 +1150,12 @@ void WidgetEngine::ApplyWidgetTaskBrokerActions()
                     {
                         result.error = "invalidArguments";
                     }
-                    else if (id->second.starts_with("ics-feishu-"))
+                    else if (const auto row = RuntimeCalendarEventById(id->second, true);
+                        row && (row->feishuBinding || !row->remoteEventId.empty()))
                     {
                         auto remote = RuntimeStartFeishuCalendarTask(action.id,
-                            snowdesktop::calendar::FeishuAction::Update, id->second, expectedRevision, event);
+                            FeishuAction::Update, id->second, expectedRevision, event, {},
+                            row->feishuBinding.has_value(), false, {}, action.arguments.contains("setReminder"));
                         if (!remote) continue;
                         result = std::move(*remote);
                     }

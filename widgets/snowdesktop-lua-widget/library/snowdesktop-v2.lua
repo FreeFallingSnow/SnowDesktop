@@ -1821,6 +1821,7 @@ function animation.cancelFrame(id) end
 
 ---@class SnowCalendarEventDataValue
 ---@field calendarId? string Selected Feishu calendar that owns the event.
+---@field boundCalendarId? string Feishu or Lark calendar linked to this local event.
 ---@field writable? boolean Whether the Feishu event can be edited by this account.
 ---@field id string
 ---@field revision integer
@@ -2237,7 +2238,6 @@ function data.subscribe(topic, options) end
 ---@field notificationId string Host-issued opaque notification ID returned by show and schedule.
 
 ---@class SnowCalendarEventArguments
----@field calendarId? string Target selected Feishu calendar for calendar.create.
 ---@field title string Valid UTF-8 containing 1 to 512 bytes.
 ---@field date string Valid YYYY-MM-DD date.
 ---@field allDay boolean
@@ -2246,9 +2246,16 @@ function data.subscribe(topic, options) end
 ---@field notes string Valid UTF-8 containing at most 8192 bytes.
 ---@field reminderMinutes -1|0|5|15|30|60|1440
 
+---@class SnowCalendarCreateArguments: SnowCalendarEventArguments
+---@field calendarId? string Selected writable Feishu or Lark calendar.
+---@field bindLocal? boolean Keep the local event linked to the cloud event. Requires calendar.feishu.binding.
+---@field sourceId? string Existing local event to upload. Requires bindLocal and sourceRevision.
+---@field sourceRevision? integer Revision of the existing local event.
+
 ---@class SnowCalendarUpdateArguments: SnowCalendarEventArguments
 ---@field id string Host-issued event ID.
 ---@field expectedRevision integer Positive revision from calendar.events.
+---@field setReminder? boolean Update the reminder on an event that exists only in the cloud.
 
 ---@class SnowCalendarRemoveArguments
 ---@field id string Host-issued event ID.
@@ -2270,6 +2277,12 @@ function data.subscribe(topic, options) end
 ---@field interval integer
 ---@field weekdays integer[]
 ---@field monthDay integer
+
+---@class SnowCalendarSeriesCreateArguments: SnowCalendarSeriesArguments
+---@field calendarId? string Selected writable Feishu or Lark calendar.
+---@field bindLocal? boolean Keep the local series linked to the cloud events. Requires calendar.feishu.binding.
+---@field sourceId? string Existing local series without occurrence exceptions. Requires bindLocal and sourceRevision.
+---@field sourceRevision? integer Revision of the existing local series.
 
 ---@class SnowCalendarSeriesUpdateArguments: SnowCalendarSeriesArguments
 ---@field id string Host-issued series ID.
@@ -2480,10 +2493,10 @@ task = {}
 ---@overload fun(name: 'notification.dismiss', arguments: SnowNotificationReferenceArguments): taskId: integer?, error: string?
 ---@overload fun(name: 'notification.schedule', arguments: SnowNotificationScheduleArguments): taskId: integer?, error: string?
 ---@overload fun(name: 'notification.cancel', arguments: SnowNotificationReferenceArguments): taskId: integer?, error: string?
----@overload fun(name: 'calendar.create', arguments: SnowCalendarEventArguments): taskId: integer?, error: string?
+---@overload fun(name: 'calendar.create', arguments: SnowCalendarCreateArguments): taskId: integer?, error: string?
 ---@overload fun(name: 'calendar.update', arguments: SnowCalendarUpdateArguments): taskId: integer?, error: string?
 ---@overload fun(name: 'calendar.remove', arguments: SnowCalendarRemoveArguments): taskId: integer?, error: string?
----@overload fun(name: 'calendar.series.create', arguments: SnowCalendarSeriesArguments): taskId: integer?, error: string?
+---@overload fun(name: 'calendar.series.create', arguments: SnowCalendarSeriesCreateArguments): taskId: integer?, error: string?
 ---@overload fun(name: 'calendar.series.update', arguments: SnowCalendarSeriesUpdateArguments): taskId: integer?, error: string?
 ---@overload fun(name: 'calendar.series.remove', arguments: SnowCalendarSeriesRemoveArguments): taskId: integer?, error: string?
 --- On hosts with multiplayer.room, legacy room tasks open General settings and return hostManaged.
@@ -2615,8 +2628,8 @@ function calendar.selectDate(date) end
 ---@return SnowCalendarSeriesValue?
 function calendar.seriesById(id) end
 
----Returns the Feishu calendars selected in SnowDesktop. Requires calendar.read.
----@return {id:string,name:string,writable:boolean}[]
+---Returns the Feishu or Lark calendars selected in SnowDesktop. Requires calendar.read.
+---@return {id:string,name:string,writable:boolean,provider?:'feishu'|'lark'}[]
 function calendar.feishuCalendars() end
 
 ---@class snow.l10n

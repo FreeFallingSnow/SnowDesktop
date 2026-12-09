@@ -1959,7 +1959,9 @@ __declspec(noinline) int StartTaskWithDeferredError(lua_State* state,
             const std::string_view key(
                 keyValue ? keyValue : "", keyLength);
             const bool known = key == "id" ||
-                (!seriesTask && create && key == "calendarId") ||
+                (create && (key == "calendarId" || key == "bindLocal" ||
+                    key == "sourceId" || key == "sourceRevision")) ||
+                (!seriesTask && update && key == "setReminder") ||
                 (seriesTask && remove && key == "expectedRevision") ||
                 (seriesTask && (key == "kind" || key == "dates" ||
                     key == "startDate" || key == "endDate" ||
@@ -2021,7 +2023,7 @@ __declspec(noinline) int StartTaskWithDeferredError(lua_State* state,
                     taskName.c_str());
             arguments.emplace("id", std::move(id));
         }
-        if (create && !seriesTask)
+        if (create)
         {
             lua_getfield(state, 2, "calendarId");
             const bool hasCalendar = !lua_isnil(state, -1);
@@ -2033,6 +2035,39 @@ __declspec(noinline) int StartTaskWithDeferredError(lua_State* state,
                     return PushTaskStartError(state, "task.start: calendarId must be valid UTF-8");
                 arguments.emplace("calendarId", std::move(calendarId));
             }
+            lua_getfield(state, 2, "bindLocal");
+            const bool binding = lua_isboolean(state, -1) && lua_toboolean(state, -1);
+            const bool validBinding = lua_isnil(state, -1) || lua_isboolean(state, -1);
+            lua_pop(state, 1);
+            lua_getfield(state, 2, "sourceId");
+            const bool hasSource = !lua_isnil(state, -1);
+            lua_pop(state, 1);
+            lua_getfield(state, 2, "sourceRevision");
+            const bool hasRevision = !lua_isnil(state, -1);
+            lua_pop(state, 1);
+            if (!validBinding || (binding && !hasCalendar) || (seriesTask && hasCalendar && !binding) ||
+                hasSource != hasRevision || (hasSource && !binding))
+                return PushTaskStartError(state, "task.start: invalid calendar binding arguments");
+            if (binding) arguments.emplace("bindLocal", "1");
+            if (hasSource)
+            {
+                std::string source;
+                lua_Integer revision = 0;
+                if (!readText("sourceId", 128, false, source) || !readInteger("sourceRevision", revision) ||
+                    revision <= 0 || revision > std::numeric_limits<int>::max())
+                    return PushTaskStartError(state, "task.start: invalid calendar binding source");
+                arguments.emplace("sourceId", std::move(source));
+                arguments.emplace("sourceRevision", std::to_string(revision));
+            }
+        }
+        if (update && !seriesTask)
+        {
+            lua_getfield(state, 2, "setReminder");
+            const bool valid = lua_isnil(state, -1) || lua_isboolean(state, -1);
+            const bool setReminder = lua_toboolean(state, -1);
+            lua_pop(state, 1);
+            if (!valid) return PushTaskStartError(state, "task.start: setReminder must be a boolean");
+            if (setReminder) arguments.emplace("setReminder", "1");
         }
         if (seriesTask)
         {

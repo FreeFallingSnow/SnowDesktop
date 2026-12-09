@@ -165,7 +165,7 @@ private:
     calendar::FeishuSnapshot calendarFeishu_{};
     std::optional<calendar::FeishuEvent> calendarFeishuOriginal_;
     std::string calendarDestination_, calendarRemoteRequest_, calendarMonthRequest_;
-    bool calendarConverting_ = false, calendarRemotePending_ = false;
+    bool calendarConverting_ = false, calendarRemotePending_ = false, calendarReminderEdited_ = false;
     std::optional<calendar::CalendarSeries> calendarSeriesOriginal_;
     calendar::CalendarSeriesRule calendarRule_;
     std::string calendarMode_="single";
@@ -265,7 +265,8 @@ private:
     void LeaveCalendarEditor(bool followSavedDate);
     std::vector<calendar::FeishuCalendarInfo> WritableFeishuCalendars() const;
     void RefreshFeishuCalendar();
-    void SubmitFeishuEvent(const calendar::CalendarEvent& candidate, bool remove);
+    void SubmitFeishuEvent(const calendar::CalendarEvent& candidate, bool remove,
+        std::optional<calendar::CalendarSeriesRule> rule = {});
     void Resources();
     void Tray();
     void InputMethod();

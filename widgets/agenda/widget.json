@@ -10,11 +10,19 @@
   "license": "GPL-3.0-only",
   "name": "Schedule",
   "nameKey": "lua_widget.agenda.name",
-  "version": "2.1.2",
+  "version": "2.1.3",
   "description": "A local schedule linked with the month calendar, including notes and reminders.",
   "descriptionKey": "lua_widget.agenda.description",
   "locales": {
     "zh-CN": {
+      "lua_widget.agenda.upload": "上传并绑定",
+      "lua_widget.agenda.upload_hint": "上传成功后保留本地日程，并与所选日历中的日程关联。",
+      "lua_widget.agenda.local_save_failed": "云端已更新，本地写入失败。",
+      "lua_widget.agenda.remote_partial": "部分云端日程已处理。使用相同设置重试可继续。",
+      "lua_widget.agenda.delete_bound": "同时删除本地和云端日程？",
+      "lua_widget.agenda.destination": "保存到",
+      "lua_widget.agenda.local_calendar": "本地日程",
+      "lua_widget.agenda.feishu": "飞书",
       "lua_widget.agenda.details": "查看日程详情",
       "lua_widget.agenda.subscription_read_only": "只读日程",
       "lua_widget.agenda.close": "关闭",
@@ -91,6 +99,14 @@
       "lua_widget.agenda.delete_series": "删除整个系列"
     },
     "en-US": {
+      "lua_widget.agenda.upload": "Upload and link",
+      "lua_widget.agenda.upload_hint": "After upload, keep the local event linked to the event in the selected calendar.",
+      "lua_widget.agenda.local_save_failed": "The cloud calendar was updated, but the local save failed.",
+      "lua_widget.agenda.remote_partial": "Some cloud events were processed. Retry with the same settings to continue.",
+      "lua_widget.agenda.delete_bound": "Delete both the local and cloud events?",
+      "lua_widget.agenda.destination": "Save to",
+      "lua_widget.agenda.local_calendar": "Local calendar",
+      "lua_widget.agenda.feishu": "Feishu",
       "lua_widget.agenda.details": "View Event Details",
       "lua_widget.agenda.subscription_read_only": "Read-only event",
       "lua_widget.agenda.close": "Close",
@@ -167,6 +183,14 @@
       "lua_widget.agenda.delete_series": "Delete entire series"
     },
     "zh-TW": {
+      "lua_widget.agenda.upload": "上傳並綁定",
+      "lua_widget.agenda.upload_hint": "上傳成功後保留本機行程，並與所選行事曆中的行程連結。",
+      "lua_widget.agenda.local_save_failed": "雲端已更新，本機寫入失敗。",
+      "lua_widget.agenda.remote_partial": "部分雲端行程已處理。使用相同設定重試即可繼續。",
+      "lua_widget.agenda.delete_bound": "同時刪除本機與雲端行程？",
+      "lua_widget.agenda.destination": "儲存至",
+      "lua_widget.agenda.local_calendar": "本機行程",
+      "lua_widget.agenda.feishu": "飛書",
       "lua_widget.agenda.details": "查看行程詳細資料",
       "lua_widget.agenda.subscription_read_only": "唯讀日程",
       "lua_widget.agenda.close": "關閉",
@@ -243,6 +267,14 @@
       "lua_widget.agenda.delete_series": "刪除整個系列"
     },
     "ja-JP": {
+      "lua_widget.agenda.upload": "アップロードしてリンク",
+      "lua_widget.agenda.upload_hint": "アップロード後もローカルの予定を保持し、選択したカレンダーの予定とリンクします。",
+      "lua_widget.agenda.local_save_failed": "クラウドのカレンダーは更新されましたが、ローカルへの保存に失敗しました。",
+      "lua_widget.agenda.remote_partial": "一部のクラウドの予定を処理しました。同じ設定で再試行すると続行できます。",
+      "lua_widget.agenda.delete_bound": "ローカルとクラウドの両方の予定を削除しますか？",
+      "lua_widget.agenda.destination": "保存先",
+      "lua_widget.agenda.local_calendar": "ローカルカレンダー",
+      "lua_widget.agenda.feishu": "Feishu",
       "lua_widget.agenda.details": "予定の詳細を表示",
       "lua_widget.agenda.subscription_read_only": "読み取り専用の予定",
       "lua_widget.agenda.close": "閉じる",
@@ -319,6 +351,14 @@
       "lua_widget.agenda.delete_series": "シリーズ全体を削除"
     },
     "ko-KR": {
+      "lua_widget.agenda.upload": "업로드 및 연결",
+      "lua_widget.agenda.upload_hint": "업로드 후 로컬 일정을 유지하고 선택한 캘린더의 일정에 연결합니다.",
+      "lua_widget.agenda.local_save_failed": "클라우드 캘린더가 업데이트되었지만 로컬 저장에 실패했습니다.",
+      "lua_widget.agenda.remote_partial": "일부 클라우드 일정이 처리되었습니다. 같은 설정으로 다시 시도하면 계속할 수 있습니다.",
+      "lua_widget.agenda.delete_bound": "로컬 일정과 클라우드 일정을 모두 삭제할까요?",
+      "lua_widget.agenda.destination": "저장 위치",
+      "lua_widget.agenda.local_calendar": "로컬 캘린더",
+      "lua_widget.agenda.feishu": "Feishu",
       "lua_widget.agenda.details": "일정 세부 정보 보기",
       "lua_widget.agenda.subscription_read_only": "읽기 전용 일정",
       "lua_widget.agenda.close": "닫기",
@@ -395,6 +435,14 @@
       "lua_widget.agenda.delete_series": "전체 일정 삭제"
     },
     "de-DE": {
+      "lua_widget.agenda.upload": "Hochladen und verknüpfen",
+      "lua_widget.agenda.upload_hint": "Nach dem Hochladen bleibt der lokale Termin mit dem Termin im ausgewählten Kalender verknüpft.",
+      "lua_widget.agenda.local_save_failed": "Der Cloud-Kalender wurde aktualisiert, aber das lokale Speichern ist fehlgeschlagen.",
+      "lua_widget.agenda.remote_partial": "Einige Cloud-Termine wurden verarbeitet. Mit denselben Einstellungen erneut versuchen.",
+      "lua_widget.agenda.delete_bound": "Lokalen Termin und Cloud-Termin löschen?",
+      "lua_widget.agenda.destination": "Speichern in",
+      "lua_widget.agenda.local_calendar": "Lokaler Kalender",
+      "lua_widget.agenda.feishu": "Feishu",
       "lua_widget.agenda.details": "Termindetails anzeigen",
       "lua_widget.agenda.subscription_read_only": "Schreibgeschützter Termin",
       "lua_widget.agenda.close": "Schließen",
@@ -471,6 +519,14 @@
       "lua_widget.agenda.delete_series": "Serie löschen"
     },
     "fr-FR": {
+      "lua_widget.agenda.upload": "Téléverser et lier",
+      "lua_widget.agenda.upload_hint": "Après le téléversement, l’événement local reste lié à celui de l’agenda sélectionné.",
+      "lua_widget.agenda.local_save_failed": "L’agenda en ligne a été mis à jour, mais l’enregistrement local a échoué.",
+      "lua_widget.agenda.remote_partial": "Certains événements en ligne ont été traités. Réessayez avec les mêmes paramètres pour continuer.",
+      "lua_widget.agenda.delete_bound": "Supprimer les événements local et en ligne ?",
+      "lua_widget.agenda.destination": "Enregistrer dans",
+      "lua_widget.agenda.local_calendar": "Agenda local",
+      "lua_widget.agenda.feishu": "Feishu",
       "lua_widget.agenda.details": "Afficher les détails de l’événement",
       "lua_widget.agenda.subscription_read_only": "Événement en lecture seule",
       "lua_widget.agenda.close": "Fermer",
@@ -547,6 +603,14 @@
       "lua_widget.agenda.delete_series": "Supprimer la série"
     },
     "es-ES": {
+      "lua_widget.agenda.upload": "Subir y vincular",
+      "lua_widget.agenda.upload_hint": "Tras la subida, el evento local queda vinculado al evento del calendario seleccionado.",
+      "lua_widget.agenda.local_save_failed": "El calendario en la nube se ha actualizado, pero el guardado local ha fallado.",
+      "lua_widget.agenda.remote_partial": "Se han procesado algunos eventos en la nube. Reinténtalo con los mismos ajustes para continuar.",
+      "lua_widget.agenda.delete_bound": "¿Eliminar el evento local y el de la nube?",
+      "lua_widget.agenda.destination": "Guardar en",
+      "lua_widget.agenda.local_calendar": "Calendario local",
+      "lua_widget.agenda.feishu": "Feishu",
       "lua_widget.agenda.details": "Ver detalles del evento",
       "lua_widget.agenda.subscription_read_only": "Evento de solo lectura",
       "lua_widget.agenda.close": "Cerrar",
@@ -623,6 +687,14 @@
       "lua_widget.agenda.delete_series": "Eliminar toda la serie"
     },
     "es-419": {
+      "lua_widget.agenda.upload": "Subir y vincular",
+      "lua_widget.agenda.upload_hint": "Después de subirlo, el evento local queda vinculado al evento del calendario seleccionado.",
+      "lua_widget.agenda.local_save_failed": "Se actualizó el calendario en la nube, pero no se pudo guardar el evento local.",
+      "lua_widget.agenda.remote_partial": "Ya se procesaron algunos eventos en la nube. Vuelve a intentarlo con la misma configuración.",
+      "lua_widget.agenda.delete_bound": "¿Eliminar el evento local y el de la nube?",
+      "lua_widget.agenda.destination": "Guardar en",
+      "lua_widget.agenda.local_calendar": "Calendario local",
+      "lua_widget.agenda.feishu": "Feishu",
       "lua_widget.agenda.details": "Ver detalles del evento",
       "lua_widget.agenda.subscription_read_only": "Evento de solo lectura",
       "lua_widget.agenda.close": "Cerrar",
@@ -699,6 +771,14 @@
       "lua_widget.agenda.delete_series": "Eliminar toda la serie"
     },
     "pt-BR": {
+      "lua_widget.agenda.upload": "Enviar e vincular",
+      "lua_widget.agenda.upload_hint": "Após o envio, o evento local fica vinculado ao evento na agenda selecionada.",
+      "lua_widget.agenda.local_save_failed": "A agenda na nuvem foi atualizada, mas não foi possível salvar localmente.",
+      "lua_widget.agenda.remote_partial": "Alguns eventos na nuvem foram processados. Tente novamente com as mesmas configurações.",
+      "lua_widget.agenda.delete_bound": "Excluir o evento local e o evento na nuvem?",
+      "lua_widget.agenda.destination": "Salvar em",
+      "lua_widget.agenda.local_calendar": "Agenda local",
+      "lua_widget.agenda.feishu": "Feishu",
       "lua_widget.agenda.details": "Ver detalhes do evento",
       "lua_widget.agenda.subscription_read_only": "Evento somente leitura",
       "lua_widget.agenda.close": "Fechar",
@@ -775,6 +855,14 @@
       "lua_widget.agenda.delete_series": "Excluir série inteira"
     },
     "ru-RU": {
+      "lua_widget.agenda.upload": "Загрузить и связать",
+      "lua_widget.agenda.upload_hint": "После загрузки локальное событие останется связанным с событием в выбранном календаре.",
+      "lua_widget.agenda.local_save_failed": "Облачный календарь обновлён, но сохранить событие локально не удалось.",
+      "lua_widget.agenda.remote_partial": "Часть облачных событий обработана. Повторите попытку с теми же настройками.",
+      "lua_widget.agenda.delete_bound": "Удалить и локальное, и облачное событие?",
+      "lua_widget.agenda.destination": "Сохранить в",
+      "lua_widget.agenda.local_calendar": "Локальный календарь",
+      "lua_widget.agenda.feishu": "Feishu",
       "lua_widget.agenda.details": "Смотреть Подробности событий",
       "lua_widget.agenda.subscription_read_only": "Событие только для чтения",
       "lua_widget.agenda.close": "Закрыть",
@@ -851,6 +939,14 @@
       "lua_widget.agenda.delete_series": "Изъять целую серию"
     },
     "pl-PL": {
+      "lua_widget.agenda.upload": "Prześlij i połącz",
+      "lua_widget.agenda.upload_hint": "Po przesłaniu lokalne wydarzenie pozostanie połączone z wydarzeniem w wybranym kalendarzu.",
+      "lua_widget.agenda.local_save_failed": "Kalendarz w chmurze został zaktualizowany, ale zapis lokalny się nie powiódł.",
+      "lua_widget.agenda.remote_partial": "Przetworzono część wydarzeń w chmurze. Ponów próbę z tymi samymi ustawieniami.",
+      "lua_widget.agenda.delete_bound": "Usunąć wydarzenie lokalne i wydarzenie w chmurze?",
+      "lua_widget.agenda.destination": "Zapisz w",
+      "lua_widget.agenda.local_calendar": "Kalendarz lokalny",
+      "lua_widget.agenda.feishu": "Feishu",
       "lua_widget.agenda.details": "Zobacz szczegóły wydarzenia",
       "lua_widget.agenda.subscription_read_only": "Wydarzenie tylko do odczytu",
       "lua_widget.agenda.close": "Zamknij",
@@ -927,6 +1023,14 @@
       "lua_widget.agenda.delete_series": "Usuń całą serię"
     },
     "tr-TR": {
+      "lua_widget.agenda.upload": "Yükle ve bağla",
+      "lua_widget.agenda.upload_hint": "Yüklemeden sonra yerel etkinlik, seçilen takvimdeki etkinliğe bağlı kalır.",
+      "lua_widget.agenda.local_save_failed": "Bulut takvimi güncellendi ancak yerel kayıt başarısız oldu.",
+      "lua_widget.agenda.remote_partial": "Bazı bulut etkinlikleri işlendi. Devam etmek için aynı ayarlarla yeniden deneyin.",
+      "lua_widget.agenda.delete_bound": "Yerel ve bulut etkinlikleri birlikte silinsin mi?",
+      "lua_widget.agenda.destination": "Kayıt yeri",
+      "lua_widget.agenda.local_calendar": "Yerel takvim",
+      "lua_widget.agenda.feishu": "Feishu",
       "lua_widget.agenda.details": "Olay Ayrıntılarını Göster",
       "lua_widget.agenda.subscription_read_only": "Salt okunur etkinlik",
       "lua_widget.agenda.close": "Kapat",
@@ -1054,6 +1158,7 @@
   "optionalFeatures": [
     "draw.clip.edgeFade", "view.scroll.edgeFade",
     "calendar.series",
+    "calendar.feishu.binding",
     "task.calendar.series",
     "ui.datePicker.multiple"
   ],

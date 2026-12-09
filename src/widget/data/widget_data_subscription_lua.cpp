@@ -264,6 +264,12 @@ static void PushCalendarDataEventValue(lua_State* state,
         lua_pushboolean(state, event.remoteWritable);
         lua_setfield(state, -2, "writable");
     }
+    if (event.feishuBinding)
+    {
+        const auto& binding = *event.feishuBinding;
+        lua_pushlstring(state, binding.calendarId.data(), binding.calendarId.size());
+        lua_setfield(state, -2, "boundCalendarId");
+    }
     if (!event.seriesId.empty())
     {
         lua_pushlstring(state, event.seriesId.data(), event.seriesId.size());

@@ -30,6 +30,7 @@ local fluent = {
     edit = utf8.char(0xE246),
     delete = utf8.char(0xF34C),
     details = utf8.char(0xE24B),
+    upload = utf8.char(0xE898),
     today = utf8.char(0xF23C),
     previous = utf8.char(0xF15B),
     next = utf8.char(0xF181),
@@ -37,6 +38,16 @@ local fluent = {
 
 local SELECTED_ID = "agenda_selected_id"
 local reminderValues = { -1, 0, 5, 15, 30, 60, 1440 }
+
+local function writableCalendars()
+    local targets = {}
+    if widget.hasFeature("calendar.feishu.binding") and type(calendar.feishuCalendars) == "function" then
+        for _, entry in ipairs(calendar.feishuCalendars() or {}) do
+            if entry.writable then targets[#targets + 1] = entry end
+        end
+    end
+    return targets
+end
 
 local function supportsSeries()
     return widget.hasFeature("calendar.series") and
@@ -202,11 +213,15 @@ local function clearDraft(model)
     model.occurrenceItem = nil
     model.scope = nil
     model.mode = nil
+    model.destination = nil
+    model.upload = nil
+    model.reminderEdited = false
     model.confirmSeriesChange = false
 end
 
 local function openEditor(model)
-    local title = storage.get(draftKeys.mode) == "edit" and
+    local title = model.upload and l10n.tr("lua_widget.agenda.upload") or
+        storage.get(draftKeys.mode) == "edit" and
         l10n.tr("lua_widget.agenda.edit") or
         l10n.tr("lua_widget.agenda.add")
     model.editorError = nil
@@ -240,10 +255,12 @@ local function startNew(model)
     model.rule=supportsSeries() and draft.defaultRule(date) or nil
     model.scope="single"
     model.mode="single"
+    model.targets = writableCalendars()
+    model.destination = nil
     openEditor(model)
 end
 
-local function startEdit(model, item, wholeSeries)
+local function startEdit(model, item, wholeSeries, upload)
     if not item or isReadOnly(item) or not widget.hasPermission("calendar.write") then return end
     if model.panelOpen then
         widget.closePanel()
@@ -258,6 +275,13 @@ local function startEdit(model, item, wholeSeries)
         model.rule=draft.copyRule(model.seriesDefinition.rule)
         if model.scope=="series" then draft.fillFromItem(model.seriesDefinition.event) end
     else model.rule=nil end
+    model.targets = writableCalendars()
+    model.upload = upload
+    model.destination = upload and model.targets[1] and model.targets[1].id or nil
+    if upload and not model.destination then
+        clearDraft(model)
+        return
+    end
     openEditor(model)
 end
 
@@ -296,9 +320,23 @@ local function deleteEvent(model, item, wholeSeries)
     local taskId, taskError = task.start(name, arguments)
     if taskId then
         model.pendingDeleteTask = taskId
+        model.editorError = nil
     else
+        model.editorError = "saveFailed"
         widget.log("warn", "calendar.remove rejected: " .. tostring(taskError))
     end
+end
+
+local function requestDelete(model, item, wholeSeries)
+    if not item or not item.boundCalendarId then
+        deleteEvent(model, item, wholeSeries)
+        return
+    end
+    if model.panelOpen or model.pendingDeleteTask then return end
+    model.confirmDelete = {item = item, wholeSeries = wholeSeries}
+    model.editorError = nil
+    widget.openPanel({title = l10n.tr("lua_widget.agenda.delete"), width = 400, height = 240})
+    model.panelOpen = true
 end
 
 local function editorErrorText(error)
@@ -310,6 +348,10 @@ local function editorErrorText(error)
         return l10n.tr("lua_widget.agenda.invalid_time")
     elseif error == "conflict" then
         return l10n.tr("lua_widget.agenda.conflict")
+    elseif error == "remotePartial" then
+        return l10n.tr("lua_widget.agenda.remote_partial")
+    elseif error == "localSaveFailed" then
+        return l10n.tr("lua_widget.agenda.local_save_failed")
     elseif error then
         return l10n.tr("lua_widget.agenda.save_failed")
     end
@@ -567,7 +609,18 @@ local function panel(context, model)
             accessibility={label=label}})
     end
     local details = model.details
-    if details then
+    if model.confirmDelete then
+        local busyDelete = model.pendingDeleteTask ~= nil
+        children[#children+1] = view.text({key="agenda.delete.warning",
+            text=l10n.tr("lua_widget.agenda.delete_bound"),height=row*2,
+            fontSize=row*0.46,textWrap="wrap"})
+        local err = editorErrorText(model.editorError)
+        if err then children[#children+1]=view.text({key="agenda.delete.error",text=err,height=row*2,
+            fontSize=row*0.43,textWrap="wrap"}) end
+        children[#children+1] = view.row({key="agenda.delete.actions",height=row,gap=row*0.3,children={
+            button("cancel",l10n.tr("lua_widget.agenda.cancel"),not busyDelete),
+            button("confirmDelete",l10n.tr("lua_widget.agenda.delete"),not busyDelete)}})
+    elseif details then
         local width = math.max(1, layout.contentWidth() - row * 0.8)
         local function detailText(key, value, fontSize, foreground)
             local measured = draw.measureText(value, fontSize, width)
@@ -618,6 +671,17 @@ local function panel(context, model)
             if err then children[#children+1]=view.text({key=key..".error",text=err,height=row,fontSize=row*0.42,style={foreground="textSecondary"}}) end
         end
         field(draftKeys.title,title,l10n.tr("lua_widget.agenda.title"),titleError)
+        if (storage.get(draftKeys.mode) == "new" or model.upload) and #model.targets > 0 then
+            local options = {}
+            if not model.upload then
+                options[1] = {key="local",value="local",label=l10n.tr("lua_widget.agenda.local_calendar")}
+            end
+            for _, target in ipairs(model.targets) do
+                local provider = target.provider == "lark" and "Lark" or l10n.tr("lua_widget.agenda.feishu")
+                options[#options + 1] = {key=target.id,value=target.id,label=provider .. " · " .. target.name}
+            end
+            selectField("destination",l10n.tr("lua_widget.agenda.destination"),model.destination or "local",options)
+        end
         if supportsSeries() and (storage.get(draftKeys.mode)=="new" or model.seriesDefinition) then
             if model.seriesDefinition then
                 selectField("scope",l10n.tr("lua_widget.agenda.scope"),model.scope,{
@@ -748,11 +812,16 @@ local function panel(context, model)
             children[#children+1]=view.text({key="agenda.series.confirm",text=l10n.tr("lua_widget.agenda.confirm_exceptions"),
                 height=row*2,fontSize=row*0.43,textWrap="wrap"})
         end
+        if model.upload then
+            children[#children+1]=view.text({key="agenda.upload.hint",text=l10n.tr("lua_widget.agenda.upload_hint"),
+                height=row*2,fontSize=row*0.43,textWrap="wrap"})
+        end
         children[#children+1]=view.row({key="agenda.actions",height=row,gap=row*0.3,children={
             button("cancel",l10n.tr("lua_widget.agenda.cancel"),not busy),
-            button("save",l10n.tr("lua_widget.agenda.save"),not busy and not titleError and not dateError and not timeError and widget.hasPermission("calendar.write"))}})
+            button("save",model.destination and l10n.tr("lua_widget.agenda.upload") or l10n.tr("lua_widget.agenda.save"),
+                not busy and not titleError and not dateError and not timeError and widget.hasPermission("calendar.write"))}})
     end
-    local page=details and "details" or model.timePicker and "time"
+    local page=model.confirmDelete and "delete" or details and "details" or model.timePicker and "time"
         or model.datePicker and "date" or "editor"
     return view.scroll({key="agenda.panel.scroll."..page,width="fill",height="fill",
         edgeFade=VIEW_EDGE_FADE and row * 0.5 or nil,children={
@@ -764,7 +833,7 @@ local function setup()
     local model = {
         selectedDate = todayDate(), eventsById = {},
         pendingPanelTask = nil, pendingDeleteTask = nil,
-        editorError = nil, datePicker = nil, panelOpen = false,
+        editorError = nil, datePicker = nil, panelOpen = false, targets = {},
     }
     model.selectedSubscription = data.subscribe("calendar.selectedDate", {
         whenHidden = "pause", maxAgeMs = 86400000,
@@ -841,6 +910,14 @@ local function handlePanelAction(model, id)
 end
 
 local function event(_context, model, value)
+    if model.confirmDelete and value.kind == "action" and value.surface == "panel" then
+        if value.value == "confirmDelete" then
+            deleteEvent(model, model.confirmDelete.item, model.confirmDelete.wholeSeries)
+        elseif value.value == "cancel" and not model.pendingDeleteTask then
+            widget.closePanel()
+        end
+        return
+    end
     if model.details and value.kind == "action" and value.surface == "panel" then
         if value.id == "agenda.panel" and value.value == "cancel" then
             widget.closePanel()
@@ -888,9 +965,18 @@ local function event(_context, model, value)
             if (model.rule.monthDay==0)~=(selection=="last") then handlePanelAction(model,"lastDay") end
         elseif field=="endType" and model.rule and (selection=="never" or selection=="date") then
             if (model.rule.endDate=="")~=(selection=="never") then handlePanelAction(model,"endType") end
+        elseif field=="destination" then
+            if selection=="local" and not model.upload then model.destination=nil end
+            for _,target in ipairs(model.targets) do
+                if selection==target.id then model.destination=selection;break end
+            end
         elseif field=="reminder" then
             for _,minutes in ipairs(reminderValues) do
-                if selection==tostring(minutes) then storage.set(draftKeys.reminder,selection);break end
+                if selection==tostring(minutes) then
+                    model.reminderEdited=true
+                    storage.set(draftKeys.reminder,selection)
+                    break
+                end
             end
         end
         widget.invalidate();return
@@ -944,7 +1030,9 @@ local function event(_context, model, value)
             model.panelOpen = true
         elseif value.action == "closed" then
             model.panelOpen = false
-            if model.details then
+            if model.confirmDelete then
+                model.confirmDelete = nil
+            elseif model.details then
                 model.details = nil
             else
                 clearDraft(model)
@@ -969,12 +1057,17 @@ local function event(_context, model, value)
                 model.selectedDate = date
                 widget.closePanel()
             else
-                model.editorError = value.error == "conflict" and
-                    "conflict" or "saveFailed"
+                model.editorError = value.error or "saveFailed"
             end
         elseif value.taskId == model.pendingDeleteTask then
             model.pendingDeleteTask = nil
-            if value.ok then storage.remove(SELECTED_ID) end
+            if value.ok then
+                storage.remove(SELECTED_ID)
+                if model.confirmDelete then widget.closePanel() end
+            elseif model.confirmDelete then
+                model.editorError = value.error or "saveFailed"
+                widget.invalidate()
+            end
         end
         return
     elseif value.kind ~= "action" then
@@ -1005,13 +1098,15 @@ local function event(_context, model, value)
     elseif value.id == "agenda.edit" and id then
         storage.set(SELECTED_ID, id)
         startEdit(model, model.eventsById[id])
+    elseif value.id == "agenda.upload" and id then
+        startEdit(model, model.eventsById[id], false, true)
     elseif value.id == "agenda.editSeries" and id then
         storage.set(SELECTED_ID,id)
         startEdit(model,model.eventsById[id],true)
     elseif value.id == "agenda.delete" and id then
-        deleteEvent(model, model.eventsById[id])
+        requestDelete(model, model.eventsById[id])
     elseif value.id == "agenda.deleteSeries" and id then
-        deleteEvent(model,model.eventsById[id],true)
+        requestDelete(model,model.eventsById[id],true)
     end
 end
 
@@ -1048,6 +1143,11 @@ local function menu(_context, model, request)
                 icon=fluent.edit,iconFont="fluent",enabled=canWrite}
             actions[#actions+1]={id="agenda.deleteSeries",label=l10n.tr("lua_widget.agenda.delete_series"),
                 icon=fluent.delete,iconFont="fluent",enabled=canWrite}
+        end
+        if canWrite and not item.calendarId and not item.boundCalendarId and not item.seriesId and
+            #writableCalendars() > 0 then
+            table.insert(actions, 2, {id="agenda.upload",label=l10n.tr("lua_widget.agenda.upload"),
+                icon=fluent.upload,iconFont="fluent"})
         end
         return ui.menu(actions)
     end

@@ -245,6 +245,20 @@ function draft.buildSaveRequest(editor)
             arguments.expectedRevision = tonumber(storage.get(keys.revision)) or 0
         end
     end
+    if editor.destination then
+        taskName = rule and "calendar.series.create" or "calendar.create"
+        arguments.calendarId = editor.destination
+        arguments.bindLocal = true
+        if editor.upload then
+            local source = editor.seriesDefinition or editor.occurrenceItem
+            arguments.sourceId = source.id
+            arguments.sourceRevision = source.revision
+        end
+        arguments.id = nil
+        arguments.expectedRevision = nil
+    elseif taskName == "calendar.update" and editor.occurrenceItem and editor.occurrenceItem.calendarId then
+        arguments.setReminder = editor.reminderEdited == true
+    end
     if rule then
         arguments.kind = rule.kind
         arguments.dates = rule.dates

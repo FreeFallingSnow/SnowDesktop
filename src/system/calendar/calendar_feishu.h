@@ -5,11 +5,15 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string_view>
 
 namespace snowdesktop::calendar
 {
 struct CalendarEvent;
+struct CalendarSeries;
+
+bool SetFeishuSeries(FeishuCommand& command, const CalendarSeries& series);
 
 class FeishuCalendar
 {
@@ -21,10 +25,13 @@ public:
     bool Tick();
     std::optional<FeishuSnapshot> Snapshot(std::uint64_t previous) const;
     FeishuResult Apply(FeishuCommand command);
-    std::optional<std::pair<std::string, int>> TakeConvertedLocalEvent();
-    void SetLocalRetained();
+    std::optional<FeishuBinding> TakeCreatedBinding();
+    std::string AccountKey() const;
+    std::optional<std::string> BoundOccurrence(const FeishuBinding& binding, const std::string& date) const;
+    void CompleteLocalMutation(const std::string& id, int revision, bool ok);
     void RequestEvents(const std::string& from, const std::string& to);
-    void AppendEvents(std::vector<CalendarEvent>& output, const std::string& from, const std::string& to) const;
+    void AppendEvents(std::vector<CalendarEvent>& output, const std::string& from, const std::string& to,
+        const std::map<std::string, std::set<std::string>>& boundIds) const;
     std::optional<CalendarEvent> EventById(const std::string& id) const;
 
 private:

@@ -1,8 +1,11 @@
 #pragma once
 
 #include "calendar_feishu_extra_types.h"
+#include "calendar_series_rule.h"
 
 #include <cstdint>
+#include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -20,7 +23,7 @@ enum class FeishuAction : std::uint8_t
 enum class FeishuResult : std::uint8_t
 {
     Ready, Busy, InvalidInput, Unavailable, Unauthorized, Failed, SaveFailed,
-    LocalRetained, DeviceFailed, DeviceDenied, DeviceExpired, DeviceCancelled
+    LocalRetained, DeviceFailed, DeviceDenied, DeviceExpired, DeviceCancelled, Partial
 };
 
 struct FeishuCalendarInfo
@@ -40,7 +43,19 @@ struct FeishuEvent
     int endMinutes = 0;
     bool allDay = false;
     bool writable = false;
+    int reminderMinutes = -1;
+    std::string recurringEventId;
     bool operator==(const FeishuEvent&) const = default;
+};
+
+struct FeishuBinding
+{
+    std::string account;
+    std::string calendarId;
+    std::string calendarName;
+    FeishuRegion region = FeishuRegion::Feishu;
+    // An empty date identifies a single event or the recurring master.
+    std::map<std::string, std::string> eventIds;
 };
 
 struct FeishuCommand
@@ -54,6 +69,13 @@ struct FeishuCommand
     std::vector<std::string> selected;
     FeishuEvent event;
     FeishuExtraCommand extra;
+    std::vector<std::string> dates;
+    std::string recurrence;
+    std::optional<int> reminderMinutes;
+    bool bindLocal = false;
+    bool wholeSeries = false;
+    std::optional<CalendarSeriesRule> rule;
+    std::vector<std::string> boundTargets;
 };
 
 struct FeishuSnapshot

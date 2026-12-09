@@ -3014,8 +3014,20 @@ update 另需宿主事件 `id` 和正整数 `expectedRevision`，remove 只接�
 `calendar.events` 数据中的飞书事件包含 `calendarId` 和 `writable`。新增飞书日程时，
 `calendar.create` 可指定一个已勾选且可写的 `calendarId`。更新和删除沿用已有事件 ID，
 由宿主定位飞书原日历。写入仍要求 `calendar.write`，删除仍要求可信手势。
-飞书请求在后台执行，任务完成结果以飞书响应为准。远程日程使用飞书的起止日期和时间，
-本地系统提醒字段应为 `-1`。组件无需单独申请飞书权限，也无法读取宿主飞书凭据。
+飞书 / Lark 请求在后台执行。可将 `reminderMinutes` 传给创建任务写入云端提醒。
+编辑仅存在于云端的日程时，传入 `setReminder = true` 更新提醒值，省略时保留云端提醒。
+组件使用宿主连接的账号，无需单独申请飞书或 Lark 权限，宿主凭据不会传给组件。
+
+`calendar.feishu.binding` 启用本地日程上传绑定。检测能力后，组件可以在
+`calendar.create` 或 `calendar.series.create` 传入 `calendarId` 和 `bindLocal = true`。
+要上传已存在的单次日程，或未修改过单次实例的系列，同时传入 `sourceId` 和
+`sourceRevision`。云端写入成功后，宿主保存本地日程和关联，并返回本地 ID。绑定
+日程的数据包含 `boundCalendarId`，同一日程在宿主查询结果中只出现一次。
+更新或删除绑定日程用原有日程 ID 和任务名。云端操作成功后才更新或删除本地记录。
+多选日期逐日写入。部分云端写入成功会返回 `remotePartial`，可用相同设置重试。
+整个多选日期系列可编辑共同字段，日期可逐条修改。周循环、月循环由云端重复规则表示。
+`calendar.feishuCalendars()` 的 `provider` 字段为 `feishu` 或 `lark`，
+可与 `name` 一起显示。旧宿主缺少绑定能力时，组件可继续提供本地日程。
 
 系列任务为 `calendar.series.create`、`calendar.series.update`、
 `calendar.series.remove`，要求 `calendar.write` 和

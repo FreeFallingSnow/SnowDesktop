@@ -980,7 +980,8 @@ public:
     std::optional<snowdesktop::calendar::MutationResult> RuntimeStartFeishuCalendarTask(
         std::uint64_t taskId, snowdesktop::calendar::FeishuAction action,
         const std::string& id, int revision, const snowdesktop::calendar::CalendarEvent& draft,
-        const std::string& calendarId = {});
+        const std::string& calendarId = {}, bool bindLocal = false, bool wholeSeries = false,
+        std::optional<snowdesktop::calendar::CalendarSeriesRule> rule = {}, bool setReminder = false);
     std::optional<snowdesktop::calendar::CalendarSeries>
         RuntimeCalendarSeriesById(const std::string& id) const;
     std::vector<snowdesktop::calendar::CalendarSeries>

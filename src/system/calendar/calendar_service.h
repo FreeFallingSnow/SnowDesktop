@@ -56,17 +56,7 @@ struct CalendarEvent
     std::string remoteCalendarId{};
     std::string remoteEventId{};
     bool remoteWritable = false;
-};
-
-struct CalendarSeriesRule
-{
-    std::string kind; // dates, weekly, monthly
-    std::vector<std::string> dates;
-    std::string startDate;
-    std::string endDate; // empty means no end
-    int interval = 1;
-    std::vector<int> weekdays; // 1 = Sunday
-    int monthDay = 0; // 0 = last day of month
+    std::optional<FeishuBinding> feishuBinding;
 };
 
 struct CalendarSeriesException
@@ -158,6 +148,18 @@ public:
         const CalendarNow& now, bool startupCatchUp);
 
 private:
+    struct FeishuLocalMutation
+    {
+        FeishuAction action;
+        std::string request, localId;
+        int revision;
+        bool wholeSeries;
+        CalendarEvent event;
+        std::optional<CalendarSeries> series;
+    };
+    FeishuResult StartFeishuLocalMutation(FeishuCommand command);
+    void FinishFeishuLocalMutation();
+    bool FeishuOwns(const std::string& id) const;
     bool Save() const;
     bool LoadSeries();
     bool SaveSeries() const;
@@ -179,6 +181,8 @@ private:
     std::string selectedDate_;
     std::vector<CalendarEvent> events_;
     std::vector<CalendarSeries> series_;
+    std::optional<FeishuLocalMutation> feishuMutation_;
+    bool applyingFeishuMutation_ = false;
     ChangedCallback changedCallback_;
     NotificationCallback notificationCallback_;
     bool startupCheckPending_ = true;

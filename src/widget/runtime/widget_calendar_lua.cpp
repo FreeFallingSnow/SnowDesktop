@@ -50,6 +50,12 @@ static void PushCalendarEvent(
         lua_pushboolean(L, event.remoteWritable);
         lua_setfield(L, -2, "writable");
     }
+    if (event.feishuBinding)
+    {
+        const auto& binding = *event.feishuBinding;
+        lua_pushlstring(L, binding.calendarId.data(), binding.calendarId.size());
+        lua_setfield(L, -2, "boundCalendarId");
+    }
     if (!event.seriesId.empty())
     {
         lua_pushlstring(L, event.seriesId.data(), event.seriesId.size());
@@ -102,7 +108,7 @@ static void PushCalendarSeries(lua_State* L,
     int index = 1;
     for (const auto& [date, exception] : series.exceptions)
     {
-        lua_createtable(L, 0, 3);
+        lua_createtable(L, 0, 4);
         lua_pushlstring(L, date.data(), date.size());
         lua_setfield(L, -2, "occurrenceDate");
         lua_pushboolean(L, exception.canceled);
@@ -387,6 +393,8 @@ int lua_CalendarFeishuCalendars(lua_State* L)
         lua_setfield(L, -2, "name");
         lua_pushboolean(L, entry.writable);
         lua_setfield(L, -2, "writable");
+        lua_pushstring(L, state->region == snowdesktop::calendar::FeishuRegion::Lark ? "lark" : "feishu");
+        lua_setfield(L, -2, "provider");
         lua_rawseti(L, -2, ++index);
     }
     return 1;
