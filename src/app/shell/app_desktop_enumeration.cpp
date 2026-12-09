@@ -348,23 +348,23 @@ bool snowdesktop::shell_refresh::ReadLocalDesktop(
     return complete;
 }
 
-void DesktopApp::LoadDesktopItems(snowdesktop::shell_refresh::Snapshot* snapshot,
-    bool reloadLayoutFromDisk)
+bool DesktopApp::LoadDesktopItems(snowdesktop::shell_refresh::Snapshot* snapshot,
+    bool reloadLayoutFromDisk, bool tryRetainItems)
 {
     if (snapshot && !snapshot->desktopComplete && !snapshot->desktopIncremental)
-        return; // Partial/failed reads must never become an authoritative empty model.
+        return false; // Partial/failed reads must never become an authoritative empty model.
     extern inline int SlotFromCell(const std::vector<GridPage>& pages, const GridCell& cell);
     // Menu COM interfaces belong to the UI STA and are never shared with reads.
     if (!desktopFolder_ && FAILED(SHGetDesktopFolder(&desktopFolder_)))
-        return;
+        return false;
     if (!desktopPidl_.get())
     {
         LPITEMIDLIST raw = nullptr;
         if (FAILED(SHGetSpecialFolderLocation(nullptr, CSIDL_DESKTOP, &raw)))
-            return;
+            return false;
         desktopPidl_.reset(raw);
     }
-    if (!snapshot) { RequestShellRefresh(); return; }
+    if (!snapshot) { RequestShellRefresh(); return false; }
     if (snapshot->desktopComplete && !snapshot->desktopIncremental)
     {
         std::unordered_set<std::wstring> observed;
@@ -384,6 +384,24 @@ void DesktopApp::LoadDesktopItems(snowdesktop::shell_refresh::Snapshot* snapshot
                     else if (FindItemIndexByKey(entry.reference) < items_.size()) dock->PrepareEntryRemoval(i);
                 }
         }
+    }
+    const auto queueIcon = [this](const DesktopItem& item) {
+        IconLoadTask task;
+        task.sourceStamp = snowdesktop::shell_icon_request::Stamp(item);
+        task.serial = iconLoadSerial_;
+        task.layoutKey = item.layoutKey;
+        task.absolutePidl.reset(ILCloneFull(item.absolutePidl.get()));
+        task.sysIconIndex = item.sysIconIndex;
+        task.parsingName = item.parsingName;
+        task.isDesktopItem = true;
+        task.phase = item.iconState == IconState::IconReady
+            ? IconLoadPhase::Phase2 : IconLoadPhase::Phase1;
+        EnqueueIconLoad(std::move(task));
+    };
+    if (tryRetainItems && snowdesktop::shell_refresh::ApplyDesktopContentRefresh(items_, *snapshot, queueIcon))
+    {
+        desktopItemsReady_ = true;
+        return true;
     }
     auto fresh = std::move(snapshot->desktopItems);
     auto previous = std::exchange(items_, std::move(fresh));
@@ -410,19 +428,7 @@ void DesktopApp::LoadDesktopItems(snowdesktop::shell_refresh::Snapshot* snapshot
         if (!snapshot)
             item.iconState = IconState::Loading;
         if (!item.iconBitmap || item.iconState != IconState::FullQuality)
-        {
-            IconLoadTask task;
-            task.sourceStamp = snowdesktop::shell_icon_request::Stamp(item);
-            task.serial = iconLoadSerial_;
-            task.layoutKey = item.layoutKey;
-            task.absolutePidl.reset(ILCloneFull(item.absolutePidl.get()));
-            task.sysIconIndex = item.sysIconIndex;
-            task.parsingName = item.parsingName;
-            task.isDesktopItem = true;
-            task.phase = item.iconState == IconState::IconReady
-                ? IconLoadPhase::Phase2 : IconLoadPhase::Phase1;
-            EnqueueIconLoad(std::move(task));
-        }
+            queueIcon(item);
     }
     if (snapshot && snapshot->desktopIncremental)
         snowdesktop::shell_refresh::AppendUnobservedItems(items_, previous);
@@ -431,6 +437,7 @@ void DesktopApp::LoadDesktopItems(snowdesktop::shell_refresh::Snapshot* snapshot
             EraseD2DIconCacheForBitmap(oldItem.iconBitmap);
     RefreshDesktopItemIndexCache();
     desktopItemsReady_ = !snapshot || snapshot->desktopComplete;
+    return false;
 }
 
 /**

@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "app/lifecycle/startup_diagnostics.h"
 #include "app/render/desktop_highlight_tiles.h"
 #include "common/utils.h"
 #include "diagnostics/diagnostic_log.h"
@@ -10,6 +11,7 @@
 // Desktop composition paint transaction.
 
 namespace highlight_tiles = snowdesktop::desktop_highlight_tiles;
+namespace startup = snowdesktop::startup_diagnostics;
 
 HRESULT DesktopApp::RenderDesktopOutputScene(
     bool foreground, const RECT* updateRect,
@@ -163,7 +165,9 @@ bool DesktopApp::OnPaint(const RECT* updateRect)
         ~PaintScope() { app.FinishDesktopCompositionPaint(); }
     } paintScope{ *this };
 
-    HRESULT hr = CreateOrResizeCompositionSurface();
+    HRESULT hr = startup::Call(L"Paint.PrepareSurfaces", [&] {
+        return CreateOrResizeCompositionSurface();
+    });
     if (FAILED(hr))
     {
         RecoverCompositionRenderFailure(
@@ -214,10 +218,12 @@ bool DesktopApp::OnPaint(const RECT* updateRect)
                     widgets_[mouseDownWidgetIndex_]));
         }
     };
-    hr = RenderDesktopOutputScene(false, dcompUpdate, [&](ID2D1DeviceContext* context) {
-        // A surface or command-list setup failure must leave the old glass in place.
-        beginBackdropFrame();
-        RenderFrame(context, forceCompleteGlassCollection ? nullptr : dcompUpdate, desktopIconsHidden_);
+    hr = startup::Call(L"Paint.Background", [&] {
+        return RenderDesktopOutputScene(false, dcompUpdate, [&](ID2D1DeviceContext* context) {
+            // A surface or command-list setup failure must leave the old glass in place.
+            beginBackdropFrame();
+            RenderFrame(context, forceCompleteGlassCollection ? nullptr : dcompUpdate, desktopIconsHidden_);
+        });
     });
     if (FAILED(hr))
     {
@@ -229,7 +235,7 @@ bool DesktopApp::OnPaint(const RECT* updateRect)
     // A dirty rectangle in a gap between physical outputs does not invoke the draw callback.
     if (!backdropFrameStarted) beginBackdropFrame();
 
-    if (!FlushPendingDesktopWidgetComposition(true) ||
+    if (!startup::Call(L"Paint.WidgetSurfaces", [&] { return FlushPendingDesktopWidgetComposition(true); }) ||
         desktopWidgetCompositionFailurePending_)
     {
         desktopWidgetCompositionFailurePending_ = false;
@@ -238,15 +244,17 @@ bool DesktopApp::OnPaint(const RECT* updateRect)
         return false;
     }
 
-    if (!RenderDesktopForegroundComposition(
-            forceCompleteGlassCollection ? nullptr : dcompUpdate,
-            desktopIconsHidden_))
+    if (!startup::Call(L"Paint.Foreground", [&] {
+            return RenderDesktopForegroundComposition(
+                forceCompleteGlassCollection ? nullptr : dcompUpdate, desktopIconsHidden_);
+        }))
     {
         RecoverCompositionRenderFailure(
             L"Desktop foreground composition", E_FAIL);
         return false;
     }
 
+    startup::Scope backdrop(L"Paint.Backdrop");
     KeepDesktopWidgetBackdropPanels();
     std::vector<RECT> dockBackdropFrames;
     if (generalSettings_.dockEnabled && dockSettings_.blurReservedSpace && dockAppBars_)
@@ -266,6 +274,7 @@ bool DesktopApp::OnPaint(const RECT* updateRect)
     constexpr float kDockReservedSpaceBlur = 5.0f;
     desktopBackdropCompositor_.SetBackgroundPanels(dockBackdropFrames, kDockReservedSpaceBlur);
     desktopBackdropCompositor_.EndFrame(false);
+    backdrop.Finish();
     if (forceCompleteGlassCollection)
         desktopBackdropFullCollectionPending_ = false;
     if (!nativeGlassPanelReadyLogged_ &&

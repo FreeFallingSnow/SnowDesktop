@@ -36,6 +36,7 @@
 #include "icons/large_icon_transform.h"
 #include "shell/directory_change_watch.h"
 
+#include <tuple>
 #include <wtsapi32.h>
 
 // SID 字符串格式化（S-1-5-21-...），直接按 SID 内存布局解析，
@@ -813,6 +814,92 @@ LRESULT DesktopApp::HandleControlMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
+namespace
+{
+// The full startup snapshot still runs placement, page and Dock reconciliation.
+// Reuse the runtime objects only when those operations kept their model intact.
+struct StartupDesktopLayout
+{
+    using Slot = std::tuple<std::wstring, int, int, int, int>;
+    using DockPlacement = std::tuple<DockEntryType, std::wstring, bool,
+        std::optional<size_t>, std::optional<DockEntrySection>>;
+
+    template<class Entry>
+    static auto SlotPlacement(const Entry& entry)
+    {
+        return std::tie(entry.gridCell.pageId, entry.gridCell.column, entry.gridCell.row,
+            entry.gridSpan.columns, entry.gridSpan.rows);
+    }
+
+    template<class Range>
+    static std::vector<Slot> Slots(const Range& entries)
+    {
+        std::vector<Slot> slots;
+        slots.reserve(entries.size());
+        for (const auto& entry : entries) slots.emplace_back(SlotPlacement(entry));
+        return slots;
+    }
+
+    template<class Range>
+    static bool SameSlots(const std::vector<Slot>& slots, const Range& entries)
+    {
+        return std::ranges::equal(slots, entries, [](const Slot& slot, const auto& entry) {
+            return slot == SlotPlacement(entry);
+        });
+    }
+
+    static auto DockPosition(const DockEntry& entry)
+    {
+        return std::tie(entry.type, entry.reference, entry.keepOnDesktop,
+            entry.userOrder, entry.freeOrderSection);
+    }
+
+    static std::vector<DockPlacement> DockPlacements(const std::vector<DockEntry>& entries)
+    {
+        std::vector<DockPlacement> placements;
+        placements.reserve(entries.size());
+        for (const auto& entry : entries) placements.emplace_back(DockPosition(entry));
+        return placements;
+    }
+
+    static bool SameGridPage(const GridPage& a, const GridPage& b)
+    {
+        const auto metrics = [](const GridPage& page) {
+            return std::tie(page.id, page.monitorId, page.isPrimary, page.dpiX, page.dpiY,
+                page.columns, page.rows, page.cellWidth, page.cellHeight,
+                page.itemPitchWidth, page.itemPitchHeight, page.gapX, page.gapY,
+                page.marginX, page.marginY, page.defaultDimensions.columns, page.defaultDimensions.rows);
+        };
+        return metrics(a) == metrics(b) && EqualRect(&a.bounds, &b.bounds) &&
+            EqualRect(&a.workArea, &b.workArea) && EqualRect(&a.visualWorkArea, &b.visualWorkArea) &&
+            EqualRect(&a.systemWorkArea, &b.systemWorkArea);
+    }
+
+    bool Matches(const std::vector<DesktopItem>& items, const std::vector<DesktopWidget>& widgets,
+        const std::vector<DockEntry>& dock, const std::vector<GridPage>& pages,
+        const std::vector<RECT>& areas, const std::vector<std::wstring>& pageIds) const
+    {
+        return itemStorage == items.data() && widgetStorage == widgets.data() &&
+            savedPageIds == pageIds && std::ranges::equal(gridPages, pages, SameGridPage) &&
+            std::ranges::equal(dockAreas, areas, [](const RECT& a, const RECT& b) {
+                return EqualRect(&a, &b) != FALSE;
+            }) && SameSlots(itemSlots, items) && SameSlots(widgetSlots, widgets) &&
+            std::ranges::equal(dockPlacements, dock, [](const DockPlacement& position, const DockEntry& entry) {
+                return position == DockPosition(entry);
+            });
+    }
+
+    const DesktopItem* itemStorage;
+    const DesktopWidget* widgetStorage;
+    std::vector<Slot> itemSlots;
+    std::vector<Slot> widgetSlots;
+    std::vector<DockPlacement> dockPlacements;
+    std::vector<GridPage> gridPages;
+    std::vector<RECT> dockAreas;
+    std::vector<std::wstring> savedPageIds;
+};
+}
+
 /**
  * @brief 重新加载桌面项，可选择是否重新从磁盘读取布局。
  * @param reloadLayoutFromDisk 是否重新加载布局文件。
@@ -902,8 +989,13 @@ void DesktopApp::ReloadItems(bool reloadLayoutFromDisk,
             }
         }
     }
-    snowdesktop::startup_diagnostics::Call(L"LoadDesktopItems", [&] {
-        LoadDesktopItems(snapshot, reloadLayoutFromDisk);
+    const bool tryRetainStartupItems = initialShellReadPending_ &&
+        !desktopStartupPresentationPending_ && !desktopItemsReady_ && snapshot->desktopComplete &&
+        !incremental && !reloadLayoutFromDisk && !layoutReload_.Pending() &&
+        !initializeGridFromWindows_ && !containers_.empty() && !items_.empty() &&
+        !HasPendingDesktopNewItems() && pendingLandingCaches_.empty();
+    const bool retainedItems = snowdesktop::startup_diagnostics::Call(L"LoadDesktopItems", [&] {
+        return LoadDesktopItems(snapshot, reloadLayoutFromDisk, tryRetainStartupItems);
     });
     if (!desktopItemsReady_ && !incremental)
     {
@@ -915,7 +1007,13 @@ void DesktopApp::ReloadItems(bool reloadLayoutFromDisk,
         RequestShellRefresh();
         return;
     }
-    snowdesktop::desktop_membership_recovery::Reconcile(widgets_, items_, dockEntries_,
+    std::optional<StartupDesktopLayout> startupLayout;
+    if (retainedItems)
+        startupLayout.emplace(StartupDesktopLayout{
+            items_.data(), widgets_.data(), StartupDesktopLayout::Slots(items_), StartupDesktopLayout::Slots(widgets_),
+            StartupDesktopLayout::DockPlacements(dockEntries_), gridPages_, dockAreas_, savedPageIds_});
+    const auto startingLayoutRevision = layoutPassRevision_;
+    bool ownershipChanged = snowdesktop::desktop_membership_recovery::Reconcile(widgets_, items_, dockEntries_,
         snowdesktop::desktop_membership_recovery::NowSeconds(), !incremental);
     snowdesktop::startup_diagnostics::Call(L"InitializeGridFromWindows", [&] { InitializeGridFromWindows(); });
     // Revalidate against the new snapshot without losing the last confirmed
@@ -938,7 +1036,7 @@ void DesktopApp::ReloadItems(bool reloadLayoutFromDisk,
     RefreshCollectedKeysCache();
     if (!incremental && !generalSettings_.dockEnabled && !dockEntries_.empty())
         RestoreDockEntriesToDesktop();
-    if (!incremental) ApplyAutoCollectFileCategoryWidgets();
+    if (!incremental) ownershipChanged |= ApplyAutoCollectFileCategoryWidgets();
     if (snapshot) snapshot->modelMs = GetTickCount64() - stageStarted;
     model.Finish();
     stageStarted = GetTickCount64();
@@ -1140,9 +1238,17 @@ void DesktopApp::ReloadItems(bool reloadLayoutFromDisk,
     // A member placement needs the refreshed widget containers for acceptance.
     const bool placedDesktopOutputs = desktopWasReady && !reloadLayoutFromDisk &&
         !layoutReload_.Pending() && !pendingLandingCaches_.empty() && applyPlacements(true);
-    LayoutItems();
+    const auto sameStartupLayout = [&] {
+        return startupLayout && !ownershipChanged && !layoutReload_.Pending() &&
+            startingLayoutRevision == layoutPassRevision_ &&
+            startupLayout->Matches(items_, widgets_, dockEntries_, gridPages_, dockAreas_, savedPageIds_);
+    };
+    bool retainedStartupContainers = !placedDesktopOutputs && sameStartupLayout();
+    if (!retainedStartupContainers)
+        LayoutItems();
     if (!placedDesktopOutputs && applyPlacements(false))
     {
+        retainedStartupContainers = false;
         LayoutItems();
         RequestLayoutSave();
     }
@@ -1163,7 +1269,23 @@ void DesktopApp::ReloadItems(bool reloadLayoutFromDisk,
     // post-save model change to rebuild for this startup refresh.
     const bool preparedPartialDesktop = incremental && desktopStartupPresentationPending_ &&
         !desktopItemsReady_ && !reloadLayoutFromDisk && !layoutReload_.Pending() && largeIconCopies.empty();
-    if (!placedDesktopOutputs && !preparedPartialDesktop)
+    if (retainedStartupContainers)
+    {
+        if (sameStartupLayout())
+            snowdesktop::startup_diagnostics::Call(L"ReloadItems.ReuseStartupContainers", [&] {
+                // Metadata changes can affect the cached sort and active search of a retained view.
+                for (auto& container : containers_)
+                {
+                    container->InvalidateSlots();
+                    if (auto* search = dynamic_cast<ScrollingItemWidget*>(container.get()))
+                        search->RefreshFolderSearch();
+                }
+                InvalidateDragStaticScene();
+            });
+        else
+            LayoutItems();
+    }
+    else if (!placedDesktopOutputs && !preparedPartialDesktop)
         RebuildContainersAndItems();
     if (snapshot) snapshot->rebuildMs = GetTickCount64() - stageStarted;
     reloading_ = false;

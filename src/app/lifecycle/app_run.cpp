@@ -1952,14 +1952,19 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
     // thread cannot hide native icons or attach an input queue to Explorer.
     if (!startupAnimation.BeginDesktopHandoff())
         return ERROR_CANCELLED;
+    startup::Scope prepareHandoff(L"PrepareDesktopHandoff", true);
     // Resolve the current host again after slow Shell/widget initialization.
     // Attach only once the full initial model and its first frame are ready.
-    desktopWindows_ = FindDesktopWindows();
-    parent = desktopWindows_.host ? desktopWindows_.host : GetDesktopWindow();
-    AttachWindowToDesktopHost(parent);
+    startup::Call(L"AttachDesktopHost", [&] {
+        desktopWindows_ = FindDesktopWindows();
+        parent = desktopWindows_.host ? desktopWindows_.host : GetDesktopWindow();
+        AttachWindowToDesktopHost(parent);
+    });
     if (customDesktopVisible_)
     {
-        if (desktopBackdropCompositor_.Initialize(hwnd_, false))
+        if (startup::Call(L"InitializeDesktopBackdrop", [&] {
+                return desktopBackdropCompositor_.Initialize(hwnd_, false);
+            }))
         {
             nativeGlassPanelReadyLogged_ = false;
             WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Runtime,
@@ -1976,7 +1981,8 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
         // all visible panels while both desktop windows are still hidden;
         // WM_PAINT after ShowWindow may cover only part of the virtual screen.
         // A successful submission does not certify the eventual DWM pixels.
-        if (!OnPaint() || !FlushPendingCompositionCommit())
+        if (!startup::Call(L"PaintDesktopWithBackdrop", [&] { return OnPaint(); }) ||
+            !startup::Call(L"FlushDesktopComposition", [&] { return FlushPendingCompositionCommit(); }))
         {
             LogDesktopWidgetBackdropState(L"prepare-failed");
             WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Runtime,
@@ -2008,6 +2014,7 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
             !HasActiveContextMenuSession())
             (void)WarmFloatingPopupResources();
     });
+    prepareHandoff.Finish();
     logStartupStage(L"desktop handoff complete");
     snowdesktop::steam_runtime::startup::Ready();
     const auto reclaimWidgetQuarantine = [](snowdesktop::UiScheduleToken) {
