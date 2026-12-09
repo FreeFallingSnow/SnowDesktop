@@ -6,6 +6,8 @@ namespace snowdesktop::desktop_layer_recovery
 {
 enum class Status { Unchanged, Deferred, Restored, Failed };
 
+inline constexpr wchar_t kClassicPresentationClass[] = L"SnowDesktopClassicPresentationHost";
+
 struct Conditions
 {
     bool customDesktopVisible = false;
@@ -46,6 +48,55 @@ inline bool IsOverlayVisibleOnHost(HWND render, HWND host) noexcept
 {
     return render && host && GetAncestor(render, GA_PARENT) == host &&
         IsWindowVisible(render);
+}
+
+inline HWND ClassicPresentationHost(HWND render) noexcept
+{
+    const HWND parent = render ? GetAncestor(render, GA_PARENT) : nullptr;
+    wchar_t name[64]{};
+    return parent && WindowProcessId(parent) == GetCurrentProcessId() &&
+        GetClassNameW(parent, name, 64) && lstrcmpW(name, kClassicPresentationClass) == 0
+        ? parent : nullptr;
+}
+
+inline HWND PresentationParent(HWND render, HWND shellHost) noexcept
+{
+    const HWND presentation = ClassicPresentationHost(render);
+    const DWORD shellProcess = WindowProcessId(shellHost);
+    return presentation && shellProcess && WindowProcessId(GetWindow(presentation, GW_OWNER)) == shellProcess
+        ? presentation : shellHost;
+}
+
+inline void ShowOverlay(HWND render, int command) noexcept
+{
+    const HWND presentation = ClassicPresentationHost(render);
+    if (command == SW_HIDE && presentation && IsWindowVisible(presentation))
+        ShowWindow(presentation, SW_HIDE);
+    ShowWindow(render, command);
+    if (command != SW_HIDE && presentation && !IsWindowVisible(presentation))
+        ShowWindow(presentation, SW_SHOWNOACTIVATE);
+}
+
+inline HWND FindClassicDesktopWorker(HWND shellHost, const RECT& bounds) noexcept
+{
+    const DWORD explorer = WindowProcessId(shellHost);
+    if (!explorer) return nullptr;
+
+    HWND match = nullptr;
+    for (HWND worker = nullptr; (worker = FindWindowExW(nullptr, worker, L"WorkerW", nullptr));)
+    {
+        if (WindowProcessId(worker) != explorer || GetWindow(worker, GW_OWNER) ||
+            !(GetWindowLongPtrW(worker, GWL_STYLE) & WS_POPUP) ||
+            !(GetWindowLongPtrW(worker, GWL_EXSTYLE) & WS_EX_TOOLWINDOW))
+            continue;
+        RECT area{};
+        if (!GetWindowRect(worker, &area) || !EqualRect(&area, &bounds)) continue;
+        // Several Explorer workers can coexist. Only a unique desktop-sized
+        // tool window identifies the classic layer, including while hidden.
+        if (match) return nullptr;
+        match = worker;
+    }
+    return match;
 }
 
 // Synchronize an existing visible child without reapplying its styles or Z order.

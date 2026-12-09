@@ -12,6 +12,7 @@
 #include "diagnostics/crashlog.h"
 #include "app/dock/persistent_dock_host.h"
 #include "desktop/desktop_hover_rules.h"
+#include "desktop/desktop_layer_recovery.h"
 #include "app/popup/popup_window_pair_z_order.h"
 #include "app/dock/dock_platform_helpers.h"
 #include "app/dock/dock_taskbar_diagnostics.h"
@@ -600,7 +601,9 @@ void DesktopApp::ApplyFloatingDockLayerPolicy(
         const auto isDockWindow = [this](HWND window) {
             return IsPersistentDockHostWindow(window) || IsPersistentDockBackdropWindow(window);
         };
-        const HWND desktopRoot = desktopHost ? GetAncestor(desktopHost, GA_ROOT) : nullptr;
+        const HWND presentation = snowdesktop::desktop_layer_recovery::ClassicPresentationHost(hwnd_);
+        const HWND desktopRoot = presentation && IsWindowVisible(presentation)
+            ? presentation : (desktopHost ? GetAncestor(desktopHost, GA_ROOT) : nullptr);
         // The desktop-layer contract permits other non-application windows
         // between the Dock and the lowest application. Requiring an exact
         // predecessor in that case needlessly restacks the backdrop against

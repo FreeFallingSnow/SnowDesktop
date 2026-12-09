@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "desktop/desktop_layer_recovery.h"
 #include "app/tray/desktop_icon_visibility_menu.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "dock/dock_window_transition.h"
@@ -790,6 +791,7 @@ void DesktopApp::SetSoftwareDesktopEnabled(bool enabled, bool persist)
 // publish a temporary reveal to settings. The ordinary toggle owns those steps.
 void DesktopApp::SetSoftwareDesktopPresentation(bool enabled)
 {
+    namespace layer = snowdesktop::desktop_layer_recovery;
     if (!enabled) EndDesktopPassthrough(false);
     customDesktopVisible_ = enabled;
 
@@ -800,7 +802,7 @@ void DesktopApp::SetSoftwareDesktopPresentation(bool enabled)
         HideDragHintWindow();
         desktopBackdropCompositor_.SetVisible(false);
         if (hwnd_ && IsWindow(hwnd_))
-            ShowWindow(hwnd_, SW_HIDE);
+            layer::ShowOverlay(hwnd_, SW_HIDE);
         if (inputHwnd_ && IsWindow(inputHwnd_))
             ShowWindow(inputHwnd_, SW_HIDE);
         RestoreExplorerIcons(true);
@@ -823,7 +825,15 @@ void DesktopApp::SetSoftwareDesktopPresentation(bool enabled)
     }
 
     HideExplorerIcons();
-    ShowWindow(hwnd_, SW_SHOWNA);
+    if (const HWND presentation = layer::ClassicPresentationHost(hwnd_))
+    {
+        const RECT bounds{virtualLeft_, virtualTop_,
+            virtualLeft_ + virtualWidth_, virtualTop_ + virtualHeight_};
+        RECT previous{};
+        if (!GetWindowRect(presentation, &previous) || !EqualRect(&previous, &bounds))
+            AttachWindowToDesktopHost(desktopWindows_.host);
+    }
+    layer::ShowOverlay(hwnd_, SW_SHOWNA);
     if (!desktopBackdropCompositor_.IsAvailable())
     {
         if (desktopBackdropCompositor_.Initialize(hwnd_))
