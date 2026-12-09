@@ -526,6 +526,8 @@
 
 ### CF-018 固定内存估算限制编译并行且缺少动态调整
 
+- **同任务修订遇到冻结申报（2026-12-09）**：Task `desktop-idle-auto-restore`、批次 `604e056f819f4685bd34f71b492cd4cb` 修订 0、Run `905bbb2e31984a24aa5405804246879f` 申请 18 CPU / 3072 MiB，系统余量要求 4027 MiB。准入回执显示队首无其他 Run 占用，曾观察到可用物理内存 6265344000 字节，原因为 `memory-headroom`。用户补充缺陷后确认只有本任务参与，Run 在资源准入前撤回，保留 `cancelled` 回执，未执行产品编译或测试。同 Task 已切到新批次，按实际宿主和定向测试需求显式申报。后续继续核对 `plan` 是否能在冻结前提示普通产品的默认最低申报与当前余量冲突。
+
 - **冻结队列的内存申报（2026-11-10）**：Task `calendar-ics-mixed-dns-20261110` 通过 `ready-and-wait` 提交批次 `a6e4c11a3bd047aca4319cdfbbf64449` 修订 0、Run `4fbc0fe964244421b9910adcd9f373b6`。产品仅改动一个 HTTP 实现文件。默认申报 18 CPU / 8704 MiB，Run 的 `resourceAdmission` 记录系统余量 4027 MiB、排队原因 `memory-headroom`。确认仅本任务参与且尚未开始编译后执行 `run cancel`，原回执保留 `cancelled`。对该回执执行 `repair` 返回 `Repair requires a failed/invalidated/interrupted saved attempt, never a live frozen batch.`。同 Task 通过 `begin` 在批次 `ac30398eb4534399b5ad96f79d9c910d` 修订 0 重新认领，按 2 CPU / 2048 MiB 申报。命令边界的动态并发尚未运行，冻结队列仍须通过初始预算准入。后续评估排队前能否依据实际变更预估更低预算，或明确文档化取消后重开流程。未为记录另启构建，额外耗时未单独测量。
 
 - **发现时间与来源**：2026-11-04，CLI / Codex；来源 Task、批次、Run 同CF-017，记录 Task `adaptive-build-parallelism-feedback-20261104`。用户在了解本轮资源配置后指出内存计算过于保守，并要求登记动态并行建议；与CF-009的小范围工具默认申报问题分别跟踪。
