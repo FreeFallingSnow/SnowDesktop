@@ -3216,7 +3216,7 @@
   "settings.calendar.feishuConvert": "Переместить в календарь Feishu",
   "settings.calendar.feishuConvertHint": "SnowDesktop удалит локальное событие после того, как Feishu его создаст. Локальные напоминания не переносятся.",
   "settings.calendar.feishuLocalRetained": "Feishu создал событие. Локальное событие сохранено.",
-  "settings.calendar.feishuAuthorizeTasks": "Также разрешить доступ к задачам (task:task:write и task:tasklist:read)",
+  "settings.calendar.feishuAuthorizeTasks": "Также разрешить доступ к задачам",
   "settings.calendar.feishuTasks": "Задачи Feishu",
   "settings.calendar.feishuAttendees": "Участники события Feishu",
   "settings.calendar.feishuTaskLists": "Список задач",
@@ -3237,5 +3237,16 @@
   "settings.calendar.feishuSetupPermissions": "В разделе управления разрешениями включите чтение и запись календаря (calendar:calendar) и offline_access. Опубликуйте приложение, чтобы применить разрешения.",
   "settings.calendar.feishuRedirectLink": "Посмотреть руководство по настройке URL перенаправления",
   "settings.calendar.feishuSetupRedirect": "В настройках безопасности зарегистрируйте HTTPS-адрес перенаправления и укажите этот же адрес ниже. После авторизации в браузере вставьте полный URL из адресной строки.",
-  "settings.calendar.feishuSetupError": "Укажите App ID, начинающийся с cli_, App Secret и HTTPS-адрес перенаправления, зарегистрированный в Feishu."
+  "settings.calendar.feishuSetupError": "Укажите App ID, начинающийся с cli_, App Secret и HTTPS-адрес перенаправления, зарегистрированный в Feishu.",
+  "settings.calendar.connectOtherApps": "Подключить другие приложения",
+  "settings.calendar.feishuLark": "Календарь Feishu / Lark",
+  "settings.calendar.feishuDeviceSetup": "Выберите сервис и отсканируйте код для авторизации. При первом подключении подтвердите создание приложения SnowDesktop.",
+  "settings.calendar.feishuConnectLark": "Подключить Lark",
+  "settings.calendar.feishuManualConnect": "Настроить приложение Feishu вручную",
+  "settings.calendar.feishuDeviceRegister": "Отсканируйте QR-код и подтвердите создание приложения SnowDesktop в Feishu или Lark.",
+  "settings.calendar.feishuDeviceAuthorize": "Отсканируйте QR-код, чтобы предоставить SnowDesktop доступ к календарю.",
+  "settings.calendar.feishuDevicePreparing": "Получение QR-кода…",
+  "settings.calendar.feishuDeviceFailed": "Не удалось подключиться по QR-коду. Попробуйте ещё раз.",
+  "settings.calendar.feishuDeviceDenied": "Доступ запрещён. Если организация ограничивает создание или авторизацию приложений, обратитесь к администратору.",
+  "settings.calendar.feishuDeviceExpired": "Срок действия QR-кода истёк. Начните подключение заново."
 }

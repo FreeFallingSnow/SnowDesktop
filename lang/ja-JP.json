@@ -3216,7 +3216,7 @@
   "settings.calendar.feishuConvert": "Feishu カレンダーに移動",
   "settings.calendar.feishuConvertHint": "Feishu で予定が作成されると、SnowDesktop はローカルの予定を削除します。ローカルの通知は移行されません。",
   "settings.calendar.feishuLocalRetained": "Feishu に予定を作成しました。ローカルの予定は残っています。",
-  "settings.calendar.feishuAuthorizeTasks": "タスクも認可する（task:task:write と task:tasklist:read）",
+  "settings.calendar.feishuAuthorizeTasks": "タスクへのアクセスも許可する",
   "settings.calendar.feishuTasks": "Feishu タスク",
   "settings.calendar.feishuAttendees": "Feishu 予定の招待者",
   "settings.calendar.feishuTaskLists": "タスクリスト",
@@ -3237,5 +3237,16 @@
   "settings.calendar.feishuSetupPermissions": "「権限管理」でカレンダーの読み書き権限（calendar:calendar）と offline_access を有効にします。アプリを公開して権限を反映します。",
   "settings.calendar.feishuRedirectLink": "リダイレクト URL の設定ガイドを見る",
   "settings.calendar.feishuSetupRedirect": "「セキュリティ設定」で HTTPS リダイレクト URL を登録し、下の欄に同じ URL を入力します。ブラウザーで認可した後、アドレスバーに表示された URL 全体を貼り付けます。",
-  "settings.calendar.feishuSetupError": "cli_ で始まる App ID、App Secret、Feishu に登録した HTTPS リダイレクト URL を入力してください。"
+  "settings.calendar.feishuSetupError": "cli_ で始まる App ID、App Secret、Feishu に登録した HTTPS リダイレクト URL を入力してください。",
+  "settings.calendar.connectOtherApps": "他のアプリを接続",
+  "settings.calendar.feishuLark": "Feishu / Lark カレンダー",
+  "settings.calendar.feishuDeviceSetup": "サービスを選び、QR コードを読み取って認可します。初回接続時は SnowDesktop アプリの作成を確認してください。",
+  "settings.calendar.feishuConnectLark": "Lark に接続",
+  "settings.calendar.feishuManualConnect": "Feishu アプリを手動で設定",
+  "settings.calendar.feishuDeviceRegister": "QR コードを読み取り、Feishu または Lark で SnowDesktop アプリの作成を確認してください。",
+  "settings.calendar.feishuDeviceAuthorize": "QR コードを読み取り、SnowDesktop にカレンダーへのアクセスを許可してください。",
+  "settings.calendar.feishuDevicePreparing": "QR コードを取得しています…",
+  "settings.calendar.feishuDeviceFailed": "QR コードによる接続に失敗しました。もう一度お試しください。",
+  "settings.calendar.feishuDeviceDenied": "アクセスが拒否されました。組織でアプリの作成や認可が制限されている場合は、管理者にお問い合わせください。",
+  "settings.calendar.feishuDeviceExpired": "QR コードの有効期限が切れました。接続をやり直してください。"
 }

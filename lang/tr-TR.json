@@ -3216,7 +3216,7 @@
   "settings.calendar.feishuConvert": "Feishu Takvimi’ne taşı",
   "settings.calendar.feishuConvertHint": "Feishu etkinliği oluşturduktan sonra SnowDesktop yerel etkinliği kaldırır. Yerel hatırlatıcılar taşınmaz.",
   "settings.calendar.feishuLocalRetained": "Feishu etkinliği oluşturdu. Yerel etkinlik korundu.",
-  "settings.calendar.feishuAuthorizeTasks": "Görevlere de yetki ver (task:task:write ve task:tasklist:read)",
+  "settings.calendar.feishuAuthorizeTasks": "Görevlere de erişim ver",
   "settings.calendar.feishuTasks": "Feishu Görevleri",
   "settings.calendar.feishuAttendees": "Feishu etkinliği davetlileri",
   "settings.calendar.feishuTaskLists": "Görev listesi",
@@ -3237,5 +3237,16 @@
   "settings.calendar.feishuSetupPermissions": "İzin Yönetimi bölümünde takvim okuma ve yazma iznini (calendar:calendar) ve offline_access iznini etkinleştirin. İzinleri uygulamak için uygulamayı yayımlayın.",
   "settings.calendar.feishuRedirectLink": "Yönlendirme URL’si kılavuzunu aç",
   "settings.calendar.feishuSetupRedirect": "Güvenlik Ayarları bölümünde bir HTTPS yönlendirme URL’si kaydedin ve aynı URL’yi aşağıya girin. Tarayıcıda yetki verdikten sonra adres çubuğundaki tam URL’yi yapıştırın.",
-  "settings.calendar.feishuSetupError": "cli_ ile başlayan App ID’yi, App Secret’ı ve Feishu’da kayıtlı HTTPS yönlendirme URL’sini girin."
+  "settings.calendar.feishuSetupError": "cli_ ile başlayan App ID’yi, App Secret’ı ve Feishu’da kayıtlı HTTPS yönlendirme URL’sini girin.",
+  "settings.calendar.connectOtherApps": "Diğer uygulamaları bağla",
+  "settings.calendar.feishuLark": "Feishu / Lark Takvimi",
+  "settings.calendar.feishuDeviceSetup": "Hizmeti seçin ve yetkilendirmek için kodu tarayın. İlk bağlantıda SnowDesktop uygulamasının oluşturulmasını onaylayın.",
+  "settings.calendar.feishuConnectLark": "Lark’a bağlan",
+  "settings.calendar.feishuManualConnect": "Feishu uygulamasını elle ayarla",
+  "settings.calendar.feishuDeviceRegister": "QR kodunu tarayın ve Feishu veya Lark’ta SnowDesktop uygulamasının oluşturulmasını onaylayın.",
+  "settings.calendar.feishuDeviceAuthorize": "SnowDesktop’a takvim erişimi vermek için QR kodunu tarayın.",
+  "settings.calendar.feishuDevicePreparing": "QR kodu alınıyor…",
+  "settings.calendar.feishuDeviceFailed": "QR koduyla bağlanılamadı. Yeniden deneyin.",
+  "settings.calendar.feishuDeviceDenied": "Erişim reddedildi. Kuruluşunuz uygulama oluşturmayı veya yetkilendirmeyi kısıtlıyorsa yöneticinize başvurun.",
+  "settings.calendar.feishuDeviceExpired": "QR kodunun süresi doldu. Yeni bir bağlantı başlatın."
 }

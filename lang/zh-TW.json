@@ -3216,7 +3216,7 @@
   "settings.calendar.feishuConvert": "移至飛書行事曆",
   "settings.calendar.feishuConvertHint": "飛書建立行程後，SnowDesktop 會移除本機原行程。本機提醒不會一併移轉。",
   "settings.calendar.feishuLocalRetained": "飛書已建立行程，本機原行程仍保留。",
-  "settings.calendar.feishuAuthorizeTasks": "同時授權飛書任務（task:task:write 和 task:tasklist:read）",
+  "settings.calendar.feishuAuthorizeTasks": "同時授權工作",
   "settings.calendar.feishuTasks": "飛書任務",
   "settings.calendar.feishuAttendees": "飛書行程參與者",
   "settings.calendar.feishuTaskLists": "任務清單",
@@ -3237,5 +3237,16 @@
   "settings.calendar.feishuSetupPermissions": "在「權限管理」開通行事曆讀寫權限（calendar:calendar）和 offline_access，並發佈應用程式以套用權限。",
   "settings.calendar.feishuRedirectLink": "查看回呼網址設定教學",
   "settings.calendar.feishuSetupRedirect": "在「安全性設定」登記 HTTPS 重新導向網址，並將相同網址填到下方。在瀏覽器完成授權後，貼上網址列中的完整網址。",
-  "settings.calendar.feishuSetupError": "請輸入以 cli_ 開頭的 App ID、App Secret，以及在飛書後台登記的 HTTPS 回呼網址。"
+  "settings.calendar.feishuSetupError": "請輸入以 cli_ 開頭的 App ID、App Secret，以及在飛書後台登記的 HTTPS 回呼網址。",
+  "settings.calendar.connectOtherApps": "連接其他應用程式",
+  "settings.calendar.feishuLark": "飛書 / Lark 行事曆",
+  "settings.calendar.feishuDeviceSetup": "選擇服務後掃碼授權。首次連接時，請先確認建立 SnowDesktop 應用程式。",
+  "settings.calendar.feishuConnectLark": "連接 Lark",
+  "settings.calendar.feishuManualConnect": "手動設定飛書應用程式",
+  "settings.calendar.feishuDeviceRegister": "掃描 QR 碼，在飛書或 Lark 中確認建立 SnowDesktop 應用程式。",
+  "settings.calendar.feishuDeviceAuthorize": "掃描 QR 碼，授權 SnowDesktop 存取行事曆。",
+  "settings.calendar.feishuDevicePreparing": "正在取得 QR 碼…",
+  "settings.calendar.feishuDeviceFailed": "掃碼連接失敗，請重試。",
+  "settings.calendar.feishuDeviceDenied": "未取得授權。如果企業限制建立應用程式或授權，請聯絡管理員。",
+  "settings.calendar.feishuDeviceExpired": "QR 碼已過期，請重新連接。"
 }
