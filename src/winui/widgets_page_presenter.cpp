@@ -2271,16 +2271,14 @@ struct WidgetsPagePresenter::Impl
             controls.Children().Append(copy);
             HookClick(copy,
                 [this, text = std::move(text)](
-                    const winrt::Windows::Foundation::IInspectable&,
+                    const winrt::Windows::Foundation::IInspectable& sender,
                     const mux::RoutedEventArgs&) {
-                    if (CopyText(text))
-                    {
-                        developerFeedbackBar.Severity(
-                            muxc::InfoBarSeverity::Success);
-                        developerFeedbackBar.Message(L(
-                            "app.settings.widgets_cli_copied", L"Copied."));
-                        developerFeedbackBar.IsOpen(true);
-                    }
+                    const auto button = sender.as<muxc::Button>();
+                    const auto label = CopyText(text)
+                        ? L("app.settings.widgets_cli_copied", L"Copied.")
+                        : L("quickNav.copyFailed", L"Copy failed; try again");
+                    button.Content(winrt::box_value(label));
+                    SetAutomation(button, label);
                 },
                 developerRevokers);
             presenter_controls::SettingRow row;
@@ -3434,19 +3432,23 @@ struct WidgetsPagePresenter::Impl
 
     void RenderFeedback()
     {
-        const bool visible = feedback.severity !=
-            WidgetsPageFeedbackSeverity::None;
         std::wstring title = feedback.title;
         if (!feedback.titleKey.empty())
             title = L(feedback.titleKey, title);
+        const bool hasFeedback = feedback.severity !=
+            WidgetsPageFeedbackSeverity::None &&
+            (!title.empty() || !feedback.message.empty());
+        const bool feedbackChanged = feedback != renderedFeedback;
         for (const muxc::InfoBar& bar : {
                  feedbackBar, developerFeedbackBar, debugFeedbackBar})
         {
+            const bool showBar = hasFeedback &&
+                (!feedback.managementOnly || bar == feedbackBar);
             bar.Severity(ToInfoBarSeverity(feedback.severity));
             bar.Title(title);
             bar.Message(feedback.message);
-            if (feedback != renderedFeedback)
-                bar.IsOpen(visible && (!feedback.managementOnly || bar == feedbackBar));
+            if (!showBar || feedbackChanged)
+                bar.IsOpen(showBar);
             SetAutomation(bar, title, feedback.message);
         }
         renderedFeedback = feedback;
