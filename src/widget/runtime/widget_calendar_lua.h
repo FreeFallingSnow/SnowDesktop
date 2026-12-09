@@ -14,6 +14,7 @@ int lua_CalendarDateInfo(lua_State* state);
 int lua_CalendarAddDays(lua_State* state);
 int lua_CalendarEvents(lua_State* state);
 int lua_CalendarSeriesById(lua_State* state);
+int lua_CalendarFeishuCalendars(lua_State* state);
 int lua_CalendarCreate(lua_State* state);
 int lua_CalendarUpdate(lua_State* state);
 int lua_CalendarRemove(lua_State* state);

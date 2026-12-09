@@ -140,6 +140,7 @@ SNOW_WIDGET_PUBLIC_FUNCTION("calendar", "displayOptions", lua_CalendarDisplayOpt
 SNOW_WIDGET_PUBLIC_FUNCTION("calendar", "dateInfo", lua_CalendarDateInfo, 1, nullptr, 0)
 SNOW_WIDGET_PUBLIC_FUNCTION("calendar", "addDays", lua_CalendarAddDays, 1, nullptr, 0)
 SNOW_WIDGET_PUBLIC_FUNCTION("calendar", "seriesById", lua_CalendarSeriesById, 2, "calendar.read", 0)
+SNOW_WIDGET_PUBLIC_FUNCTION("calendar", "feishuCalendars", lua_CalendarFeishuCalendars, 2, "calendar.read", 0)
 
 SNOW_WIDGET_PUBLIC_FUNCTION("layout", "width", lua_LayoutWidth, 1, nullptr, 0)
 SNOW_WIDGET_PUBLIC_FUNCTION("layout", "height", lua_LayoutHeight, 1, nullptr, 0)

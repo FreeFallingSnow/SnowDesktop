@@ -444,6 +444,20 @@ struct BackendServer::Impl
                     current->route.page != SettingsPage::Calendar) return calendar::SubscriptionResult::Unavailable;
                 return engine->RuntimeCalendarSubscription(std::move(command));
             });
+        TypedChannel{channel}.Bind<std::optional<calendar::FeishuSnapshot>, Token, std::uint64_t>("calendar.feishuState",
+            [this](Token generation, std::uint64_t previous) -> std::optional<calendar::FeishuSnapshot> {
+                const auto current = controller.Snapshot();
+                if (!engine || !current || !current->sessionActive || current->generation != generation ||
+                    current->route.page != SettingsPage::Calendar) return std::nullopt;
+                return engine->RuntimeFeishuCalendar(previous);
+            });
+        TypedChannel{channel}.Bind<calendar::FeishuResult, Token, calendar::FeishuCommand>("calendar.feishuCommand",
+            [this](Token generation, calendar::FeishuCommand command) {
+                const auto current = controller.Snapshot();
+                if (!engine || !current || !current->sessionActive || current->generation != generation ||
+                    current->route.page != SettingsPage::Calendar) return calendar::FeishuResult::Unavailable;
+                return engine->RuntimeApplyFeishuCalendar(std::move(command));
+            });
         TypedChannel{channel}.Bind<PageLayoutSnapshot>("pages.capture", [this] {
             return options.pageLayoutPage.capture ? options.pageLayoutPage.capture() : PageLayoutSnapshot{};
         });
@@ -656,6 +670,12 @@ SettingsWindowHostOptions CreateRemoteHostOptions(Channel& channel)
     };
     options.calendarPage.subscription = [&channel](Token generation, calendar::SubscriptionCommand command) {
         return TypedChannel{channel}.Call<calendar::SubscriptionResult>("calendar.subscription", generation, std::move(command));
+    };
+    options.calendarPage.feishuState = [&channel](Token generation, std::uint64_t previous) {
+        return TypedChannel{channel}.Call<std::optional<calendar::FeishuSnapshot>>("calendar.feishuState", generation, previous);
+    };
+    options.calendarPage.feishuCommand = [&channel](Token generation, calendar::FeishuCommand command) {
+        return TypedChannel{channel}.Call<calendar::FeishuResult>("calendar.feishuCommand", generation, std::move(command));
     };
     options.pageLayoutPage.capture = [&channel] { return TypedChannel{channel}.Call<PageLayoutSnapshot>("pages.capture"); };
     options.pageLayoutPage.analyzeRemoval = [&channel](const std::wstring& id) { return TypedChannel{channel}.Call<PageRemovalImpact>("pages.removal.analyze", id); };

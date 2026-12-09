@@ -402,6 +402,10 @@ set(SNOWDESKTOP_SOURCES
     src/steam/steam_presence.h
     src/system/calendar/calendar_service.cpp
     src/system/calendar/calendar_ics.cpp
+    src/system/calendar/calendar_caldav.cpp
+    src/system/calendar/calendar_feishu.cpp
+    src/system/calendar/calendar_feishu_extras.cpp
+    src/system/calendar/calendar_protected_storage.cpp
     src/system/calendar/calendar_subscriptions.cpp
     src/system/calendar/calendar_display.cpp
     src/data/full_data_backup.cpp
@@ -494,6 +498,8 @@ set(SNOWDESKTOP_SOURCES
     src/winui/status_bar_page_presenter.h
     src/winui/calendar_page_presenter.cpp
     src/winui/calendar_page_presenter.h
+    src/winui/feishu_calendar_presenter.cpp
+    src/winui/feishu_extras_presenter.cpp
     src/winui/screen_time_page_presenter.cpp
     src/winui/screen_time_page_presenter.h
     src/winui/screen_time_page_actions.h

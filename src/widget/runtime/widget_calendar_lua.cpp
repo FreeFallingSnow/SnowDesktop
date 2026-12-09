@@ -43,6 +43,13 @@ static void PushCalendarEvent(
     lua_setfield(L, -2, "notes");
     lua_pushinteger(L, event.reminderMinutes);
     lua_setfield(L, -2, "reminderMinutes");
+    if (!event.remoteCalendarId.empty())
+    {
+        lua_pushlstring(L, event.remoteCalendarId.data(), event.remoteCalendarId.size());
+        lua_setfield(L, -2, "calendarId");
+        lua_pushboolean(L, event.remoteWritable);
+        lua_setfield(L, -2, "writable");
+    }
     if (!event.seriesId.empty())
     {
         lua_pushlstring(L, event.seriesId.data(), event.seriesId.size());
@@ -347,7 +354,7 @@ int lua_CalendarEvents(lua_State* L)
     auto* host = BoundWidgetEngine(L);
     const auto events = host
         ? host->RuntimeCalendarEvents(
-            fromDate, toDate)
+            fromDate, toDate, true)
         : std::vector<
             snowdesktop::calendar::CalendarEvent>{};
     lua_createtable(
@@ -357,6 +364,30 @@ int lua_CalendarEvents(lua_State* L)
     {
         PushCalendarEvent(L, event);
         lua_rawseti(L, -2, index++);
+    }
+    return 1;
+}
+
+int lua_CalendarFeishuCalendars(lua_State* L)
+{
+    if (!RequirePermission(L, "calendar.read"))
+        return 0;
+    const auto* host = BoundWidgetEngine(L);
+    const auto state = host ? host->RuntimeFeishuCalendar() : std::nullopt;
+    lua_newtable(L);
+    if (!state || !state->connected || IsDryLoad()) return 1;
+    int index = 0;
+    for (const auto& entry : state->calendars)
+    {
+        if (std::ranges::find(state->selected, entry.id) == state->selected.end()) continue;
+        lua_createtable(L, 0, 3);
+        lua_pushlstring(L, entry.id.data(), entry.id.size());
+        lua_setfield(L, -2, "id");
+        lua_pushlstring(L, entry.name.data(), entry.name.size());
+        lua_setfield(L, -2, "name");
+        lua_pushboolean(L, entry.writable);
+        lua_setfield(L, -2, "writable");
+        lua_rawseti(L, -2, ++index);
     }
     return 1;
 }

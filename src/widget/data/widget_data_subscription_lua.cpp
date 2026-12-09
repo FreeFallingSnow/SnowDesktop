@@ -257,6 +257,13 @@ static void PushCalendarDataEventValue(lua_State* state,
     lua_setfield(state, -2, "notes");
     lua_pushinteger(state, event.reminderMinutes);
     lua_setfield(state, -2, "reminderMinutes");
+    if (!event.remoteCalendarId.empty())
+    {
+        lua_pushlstring(state, event.remoteCalendarId.data(), event.remoteCalendarId.size());
+        lua_setfield(state, -2, "calendarId");
+        lua_pushboolean(state, event.remoteWritable);
+        lua_setfield(state, -2, "writable");
+    }
     if (!event.seriesId.empty())
     {
         lua_pushlstring(state, event.seriesId.data(), event.seriesId.size());

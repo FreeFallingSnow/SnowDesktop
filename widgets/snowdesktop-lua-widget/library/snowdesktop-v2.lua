@@ -1820,6 +1820,8 @@ function animation.cancelFrame(id) end
 ---@field reason string Bounded host change reason.
 
 ---@class SnowCalendarEventDataValue
+---@field calendarId? string Selected Feishu calendar that owns the event.
+---@field writable? boolean Whether the Feishu event can be edited by this account.
 ---@field id string
 ---@field revision integer
 ---@field title string
@@ -2235,6 +2237,7 @@ function data.subscribe(topic, options) end
 ---@field notificationId string Host-issued opaque notification ID returned by show and schedule.
 
 ---@class SnowCalendarEventArguments
+---@field calendarId? string Target selected Feishu calendar for calendar.create.
 ---@field title string Valid UTF-8 containing 1 to 512 bytes.
 ---@field date string Valid YYYY-MM-DD date.
 ---@field allDay boolean
@@ -2611,6 +2614,10 @@ function calendar.selectDate(date) end
 ---@param id string
 ---@return SnowCalendarSeriesValue?
 function calendar.seriesById(id) end
+
+---Returns the Feishu calendars selected in SnowDesktop. Requires calendar.read.
+---@return {id:string,name:string,writable:boolean}[]
+function calendar.feishuCalendars() end
 
 ---@class snow.l10n
 l10n = {}

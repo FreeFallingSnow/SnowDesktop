@@ -1959,6 +1959,7 @@ __declspec(noinline) int StartTaskWithDeferredError(lua_State* state,
             const std::string_view key(
                 keyValue ? keyValue : "", keyLength);
             const bool known = key == "id" ||
+                (!seriesTask && create && key == "calendarId") ||
                 (seriesTask && remove && key == "expectedRevision") ||
                 (seriesTask && (key == "kind" || key == "dates" ||
                     key == "startDate" || key == "endDate" ||
@@ -2019,6 +2020,19 @@ __declspec(noinline) int StartTaskWithDeferredError(lua_State* state,
                     "task.start: %s id must contain 1 to 128 bytes of valid UTF-8",
                     taskName.c_str());
             arguments.emplace("id", std::move(id));
+        }
+        if (create && !seriesTask)
+        {
+            lua_getfield(state, 2, "calendarId");
+            const bool hasCalendar = !lua_isnil(state, -1);
+            lua_pop(state, 1);
+            if (hasCalendar)
+            {
+                std::string calendarId;
+                if (!readText("calendarId", 512, false, calendarId))
+                    return PushTaskStartError(state, "task.start: calendarId must be valid UTF-8");
+                arguments.emplace("calendarId", std::move(calendarId));
+            }
         }
         if (seriesTask)
         {

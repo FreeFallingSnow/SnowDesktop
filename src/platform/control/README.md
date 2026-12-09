@@ -369,6 +369,20 @@ or configuration-file path as a settings dispatcher.
 | `icon-appearance`, `large-icon`, `icon-library` | Existing icon targets, native appearance editor, large-icon configuration and local icon-library operations |
 | `themes`, `theme` | Native theme library, effective appearance bindings, saved themes and local import/export |
 | `calendar`, `calendar-event`, `calendar-series` | Existing calendar store, single events, series and occurrence identities |
+
+The Calendar settings page accepts a CalDAV HTTPS server, username, and
+device password for a read-only subscription. The Feishu Calendar section
+connects a Feishu application with user authorization, then lets the user
+select which calendars appear in the desktop calendar. Creating a Feishu
+event requires a selected writable calendar. Converting a local one-off event
+removes the local record after Feishu confirms creation. Account setup and
+credentials are available through the interactive settings UI.
+The same connection can list event invitees, invite them by email, remove
+invitees and send an RSVP. Enabling task access during Feishu authorization
+adds the task and task-list permissions used by the separate Feishu Tasks
+section. The task section lists assigned tasks and authorized task lists, and
+supports creating, editing, completing, reopening and deleting tasks and
+subtasks.
 | `fonts` | Installed font choices, requested versus applied font, managed font import and explicit restart |
 | `runtime-services` | Window-support authorization state, Steam advanced-feature verification and runtime/debug flags |
 

@@ -3009,6 +3009,14 @@ update 另需宿主事件 `id` 和正整数 `expectedRevision`，remove 只接�
 进入日历服务前完成边界检查。宿主对 ICS 订阅日程的更新和删除返回 `read_only`。
 新增和更新不要求手势；删除必须从直接指针动作或菜单命令的可信调用栈启动。
 
+`calendar.feishu` 标记远程日程支持。用户在设置的「飞书日历」连接账号并勾选日历后，
+`calendar.feishuCalendars()` 使用 `calendar.read` 返回这些日历的 `id`、`name`、`writable`。
+`calendar.events` 数据中的飞书事件包含 `calendarId` 和 `writable`。新增飞书日程时，
+`calendar.create` 可指定一个已勾选且可写的 `calendarId`。更新和删除沿用已有事件 ID，
+由宿主定位飞书原日历。写入仍要求 `calendar.write`，删除仍要求可信手势。
+飞书请求在后台执行，任务完成结果以飞书响应为准。远程日程使用飞书的起止日期和时间，
+本地系统提醒字段应为 `-1`。组件无需单独申请飞书权限，也无法读取宿主飞书凭据。
+
 系列任务为 `calendar.series.create`、`calendar.series.update`、
 `calendar.series.remove`，要求 `calendar.write` 和
 `task.calendar.series` capability。create/update 使用上述事件字段，另需平铺的

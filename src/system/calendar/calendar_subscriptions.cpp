@@ -1,17 +1,16 @@
 #include "calendar_subscriptions.h"
 
+#include "calendar_caldav.h"
 #include "calendar_ics.h"
+#include "calendar_protected_storage.h"
 #include "common/utils.h"
-#include "data/atomic_file.h"
 #include "platform/http_runtime.h"
 
 #include <Windows.h>
-#include <dpapi.h>
 #include <objbase.h>
 
 #include <algorithm>
 #include <chrono>
-#include <fstream>
 #include <future>
 #include <iomanip>
 #include <sstream>
@@ -31,57 +30,22 @@ constexpr std::size_t MaxLinkLength = 4096;
 constexpr std::size_t MaxNameLength = 100;
 constexpr std::size_t MaxConfigBytes = 512 * 1024;
 constexpr std::string_view LegacyConfigVersion = "SnowDesktopCalendarSubscriptions1";
-constexpr std::string_view ConfigVersion = "SnowDesktopCalendarSubscriptions2";
+constexpr std::string_view IcsConfigVersion = "SnowDesktopCalendarSubscriptions2";
+constexpr std::string_view ConfigVersion = "SnowDesktopCalendarSubscriptions3";
 
 struct Source
 {
     SubscriptionInfo info;
     std::wstring url;
     std::wstring managementUrl;
+    std::wstring username;
+    std::wstring password;
     // A feed change gets a new cache identity while keeping the subscription ID.
     std::string cacheId;
     std::vector<CalendarEvent> events;
     Clock::time_point nextRefresh{};
     bool loadCache = false;
 };
-
-std::optional<std::string> ReadFile(const std::filesystem::path& path, std::size_t limit)
-{
-    std::error_code error;
-    const auto size = std::filesystem::file_size(path, error);
-    if (error || size == 0 || size > limit) return std::nullopt;
-    std::ifstream file(path, std::ios::binary);
-    std::string data(static_cast<std::size_t>(size), '\0');
-    if (!file.read(data.data(), static_cast<std::streamsize>(size)) || file.peek() != EOF)
-        return std::nullopt;
-    return data;
-}
-
-std::optional<std::string> Protect(std::string& text, bool encrypt)
-{
-    DATA_BLOB input{static_cast<DWORD>(text.size()), reinterpret_cast<BYTE*>(text.data())};
-    DATA_BLOB output{};
-    const BOOL ok = encrypt
-        ? CryptProtectData(&input, L"SnowDesktop calendar subscriptions", nullptr, nullptr, nullptr,
-              CRYPTPROTECT_UI_FORBIDDEN, &output)
-        : CryptUnprotectData(&input, nullptr, nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &output);
-    const std::unique_ptr<BYTE, decltype(&LocalFree)> memory(output.pbData, LocalFree);
-    if (!ok) return std::nullopt;
-    return std::string(reinterpret_cast<const char*>(memory.get()), output.cbData);
-}
-
-bool SaveProtected(const std::filesystem::path& path, std::string& text)
-{
-    const auto data = Protect(text, true);
-    return data && atomic_file::WriteAll(path, *data);
-}
-
-std::optional<std::string> LoadProtected(const std::filesystem::path& path, std::size_t limit)
-{
-    auto encrypted = ReadFile(path, limit + 4096);
-    auto text = encrypted ? Protect(*encrypted, false) : std::nullopt;
-    return text && text->size() <= limit ? std::move(text) : std::nullopt;
-}
 
 std::wstring Trim(std::wstring value)
 {
@@ -134,14 +98,27 @@ struct WorkResult
     std::string body;
 };
 
-WorkResult ReadSource(const std::string& id, const std::wstring& url,
+WorkResult ReadSource(const std::string& id, SubscriptionProtocol protocol, const std::wstring& url,
+    const std::wstring& username, const std::wstring& password,
     const std::filesystem::path& cachePath, bool cache, std::stop_token token)
 {
     WorkResult result;
+    const auto today = CalendarService::CurrentLocalNow().date;
+    const bool calDav = protocol == SubscriptionProtocol::CalDav;
     if (cache)
     {
         if (const auto text = LoadProtected(cachePath, MaxFeedBytes))
-            result.events = ParseIcsEvents(*text, id, CalendarService::CurrentLocalNow().date, token);
+            result.events = calDav ? ParseCalDavCache(*text, id, today, token) :
+                ParseIcsEvents(*text, id, today, token);
+        return result;
+    }
+    if (calDav)
+    {
+        if (auto body = DownloadCalDav(url, username, password, today, MaxFeedBytes, token))
+        {
+            result.events = ParseCalDavCache(*body, id, today, token);
+            result.body = std::move(*body);
+        }
         return result;
     }
     http_stream::Options options;
@@ -157,7 +134,7 @@ WorkResult ReadSource(const std::string& id, const std::wstring& url,
             return true;
         });
     if (download.responseAccepted && download.error.empty() && !token.stop_requested())
-        result.events = ParseIcsEvents(result.body, id, CalendarService::CurrentLocalNow().date, token);
+        result.events = ParseIcsEvents(result.body, id, today, token);
     return result;
 }
 
@@ -192,12 +169,21 @@ struct CalendarSubscriptions::State
     bool Save(const Source* changed = nullptr, std::string_view removal = {}) const
     {
         std::ostringstream output;
-        output << ConfigVersion << '\n';
+        const bool hasCalDav = (changed && changed->info.protocol == SubscriptionProtocol::CalDav) ||
+            std::ranges::any_of(sources, [&](const Source& source) {
+                return source.info.id != removal && source.info.protocol == SubscriptionProtocol::CalDav;
+            });
+        output << (hasCalDav ? ConfigVersion : IcsConfigVersion) << '\n';
         const auto record = [&](const Source& source) {
             output << std::quoted(source.info.id) << ' ' << std::quoted(WideToUtf8(source.info.name))
                    << ' ' << std::quoted(WideToUtf8(source.url))
                    << ' ' << std::quoted(WideToUtf8(source.managementUrl))
-                   << ' ' << std::quoted(source.cacheId) << '\n';
+                   << ' ' << std::quoted(source.cacheId);
+            if (hasCalDav)
+                output << ' ' << (source.info.protocol == SubscriptionProtocol::CalDav ? 1 : 0)
+                       << ' ' << std::quoted(WideToUtf8(source.username))
+                       << ' ' << std::quoted(WideToUtf8(source.password));
+            output << '\n';
         };
         bool replaced = false;
         for (const auto& source : sources)
@@ -220,8 +206,9 @@ struct CalendarSubscriptions::State
         const auto& id = source.info.id;
         const auto path = CachePath(source.cacheId);
         std::packaged_task<WorkResult(std::stop_token)> work(
-            [id, url = source.url, path, cache](std::stop_token token) {
-                return ReadSource(id, url, path, cache, token);
+            [id, protocol = source.info.protocol, url = source.url, username = source.username,
+                password = source.password, path, cache](std::stop_token token) {
+                return ReadSource(id, protocol, url, username, password, path, cache, token);
             });
         auto future = work.get_future();
         job.emplace(Job{id, source.cacheId, cache, std::move(future), std::jthread(
@@ -252,7 +239,8 @@ void CalendarSubscriptions::Load()
     if (!text) return;
     std::istringstream input(*text);
     std::string version;
-    if (!std::getline(input, version) || (version != ConfigVersion && version != LegacyConfigVersion)) return;
+    if (!std::getline(input, version) ||
+        (version != ConfigVersion && version != IcsConfigVersion && version != LegacyConfigVersion)) return;
     std::vector<Source> sources;
     while (input >> std::ws && !input.eof())
     {
@@ -269,10 +257,29 @@ void CalendarSubscriptions::Load()
         source.info.name = Utf8ToWide(name);
         source.url = Utf8ToWide(url);
         source.managementUrl = Utf8ToWide(managementUrl);
-        if (source.info.name.empty() || source.info.name.size() > MaxNameLength || !NormalizeLink(source.url) ||
+        if (version == ConfigVersion)
+        {
+            int protocol = 0;
+            std::string username, password;
+            if (!(input >> protocol >> std::quoted(username) >> std::quoted(password)) ||
+                (protocol != 0 && protocol != 1))
+                return;
+            if (protocol == 1)
+            {
+                source.info.protocol = SubscriptionProtocol::CalDav;
+                source.username = Utf8ToWide(username);
+                source.password = Utf8ToWide(password);
+            }
+        }
+        const bool validUrl = source.info.protocol == SubscriptionProtocol::CalDav
+            ? IsCalDavUrl(source.url) && IsCalDavCredentials(source.username, source.password)
+            : NormalizeLink(source.url);
+        if (source.info.name.empty() || source.info.name.size() > MaxNameLength || !validUrl ||
             !NormalizeManagementLink(source.managementUrl) ||
             std::ranges::any_of(sources, [&](const Source& other) {
-                return other.info.id == source.info.id || other.url == source.url || other.cacheId == source.cacheId;
+                return other.info.id == source.info.id || other.cacheId == source.cacheId ||
+                    (other.info.protocol == source.info.protocol && other.url == source.url &&
+                        other.username == source.username);
             }))
             return;
         source.loadCache = true;
@@ -343,7 +350,7 @@ std::optional<SubscriptionDetails> CalendarSubscriptions::Details(const std::str
 {
     const auto source = std::ranges::find_if(state_->sources, [&](const Source& item) { return item.info.id == id; });
     if (source == state_->sources.end()) return std::nullopt;
-    return SubscriptionDetails{source->info.name, source->url, source->managementUrl};
+    return SubscriptionDetails{source->info.name, source->url, source->managementUrl, source->username};
 }
 
 SubscriptionResult CalendarSubscriptions::Apply(SubscriptionCommand command)
@@ -357,24 +364,42 @@ SubscriptionResult CalendarSubscriptions::Apply(SubscriptionCommand command)
     if (adding || command.action == SubscriptionAction::Edit)
     {
         if (adding && sources.size() >= MaxSubscriptions) return SubscriptionResult::Limit;
-        if (!NormalizeLink(command.url)) return SubscriptionResult::InvalidLink;
+        if (!adding && command.protocol != source->info.protocol) return SubscriptionResult::Unavailable;
+        if (command.protocol == SubscriptionProtocol::CalDav)
+        {
+            command.url = Trim(std::move(command.url));
+            command.username = Trim(std::move(command.username));
+            if (!IsCalDavUrl(command.url)) return SubscriptionResult::InvalidCalDavUrl;
+            if (!adding && command.password.empty() && source->url == command.url &&
+                source->username == command.username)
+                command.password = source->password;
+            if (!IsCalDavCredentials(command.username, command.password))
+                return SubscriptionResult::InvalidCredentials;
+        }
+        else if (command.protocol != SubscriptionProtocol::Ics || !NormalizeLink(command.url))
+            return SubscriptionResult::InvalidLink;
         if (!NormalizeManagementLink(command.managementUrl)) return SubscriptionResult::InvalidManagementLink;
         command.name = Trim(std::move(command.name));
         if (command.name.empty() || command.name.size() > MaxNameLength ||
             std::ranges::any_of(command.name, [](wchar_t ch) { return ch < L' '; }))
             return SubscriptionResult::InvalidName;
         if (std::ranges::any_of(sources, [&](const Source& item) {
-            return (adding || item.info.id != command.id) && item.url == command.url;
+            return (adding || item.info.id != command.id) && item.info.protocol == command.protocol &&
+                item.url == command.url && item.username == command.username;
         }))
             return SubscriptionResult::Duplicate;
-        const bool feedChanged = !adding && source->url != command.url;
+        const bool feedChanged = !adding && (source->url != command.url ||
+            source->username != command.username || source->password != command.password);
         if (!adding && !feedChanged && source->info.name == command.name &&
             source->managementUrl == command.managementUrl)
             return SubscriptionResult::Applied;
         Source updated;
         updated.info.id = adding ? NewSourceId() : source->info.id;
         updated.info.name = std::move(command.name);
+        updated.info.protocol = command.protocol;
         updated.url = std::move(command.url);
+        updated.username = std::move(command.username);
+        updated.password = std::move(command.password);
         updated.managementUrl = std::move(command.managementUrl);
         updated.cacheId = adding ? updated.info.id : feedChanged ? NewSourceId() : source->cacheId;
         if (updated.info.id.empty() || updated.cacheId.empty()) return SubscriptionResult::SaveFailed;

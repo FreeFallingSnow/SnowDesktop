@@ -980,6 +980,13 @@ void WidgetEngine::ApplyWidgetTaskBrokerActions()
                         ? RuntimeCalendarSeriesRemove(id->second, expectedRevision)
                         : snowdesktop::calendar::MutationResult{false, id->second, 0, "invalidArguments"};
                 }
+                else if (id->second.starts_with("ics-feishu-"))
+                {
+                    auto remote = RuntimeStartFeishuCalendarTask(action.id,
+                        snowdesktop::calendar::FeishuAction::Remove, id->second, 0, {});
+                    if (!remote) continue;
+                    result = std::move(*remote);
+                }
                 else result = RuntimeCalendarRemove(id->second);
             }
             else
@@ -1078,7 +1085,14 @@ void WidgetEngine::ApplyWidgetTaskBrokerActions()
                 }
                 else if (action.name == "calendar.create")
                 {
-                    result = RuntimeCalendarCreate(std::move(event));
+                    if (const auto target = action.arguments.find("calendarId"); target != action.arguments.end())
+                    {
+                        auto remote = RuntimeStartFeishuCalendarTask(action.id,
+                            snowdesktop::calendar::FeishuAction::Create, {}, 0, event, target->second);
+                        if (!remote) continue;
+                        result = std::move(*remote);
+                    }
+                    else result = RuntimeCalendarCreate(std::move(event));
                 }
                 else
                 {
@@ -1091,6 +1105,13 @@ void WidgetEngine::ApplyWidgetTaskBrokerActions()
                         !parseInteger(revision->second, expectedRevision))
                     {
                         result.error = "invalidArguments";
+                    }
+                    else if (id->second.starts_with("ics-feishu-"))
+                    {
+                        auto remote = RuntimeStartFeishuCalendarTask(action.id,
+                            snowdesktop::calendar::FeishuAction::Update, id->second, expectedRevision, event);
+                        if (!remote) continue;
+                        result = std::move(*remote);
                     }
                     else
                     {

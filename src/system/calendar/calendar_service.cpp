@@ -1,5 +1,6 @@
 #include "calendar_service.h"
 #include "calendar_subscriptions.h"
+#include "calendar_feishu.h"
 
 #include "common/json_value.h"
 
@@ -270,6 +271,7 @@ CalendarService::CalendarService(
     std::filesystem::path path, Clock clock)
     : path_(std::move(path)),
       subscriptions_(std::make_unique<CalendarSubscriptions>(path_.parent_path() / L"calendar-subscriptions")),
+      feishu_(std::make_unique<FeishuCalendar>(path_.parent_path() / L"calendar-feishu.dat")),
       clock_(clock ? std::move(clock) : CurrentLocalNow)
 {
 }
@@ -316,6 +318,7 @@ std::optional<std::string> CalendarService::AddDays(
 bool CalendarService::Load()
 {
     subscriptions_->Load();
+    feishu_->Load();
     events_.clear();
     series_.clear();
     selectedDate_ = clock_().date;
@@ -564,6 +567,8 @@ bool CalendarService::ValidateAndNormalize(
 
 std::optional<CalendarEvent> CalendarService::EventById(const std::string& id, bool includeSubscriptions) const
 {
+    if (includeSubscriptions && id.starts_with(FeishuEventPrefix))
+        return feishu_->EventById(id);
     if (includeSubscriptions && id.starts_with(SubscriptionEventIdPrefix))
         return subscriptions_->EventById(id);
     for (const auto& event : events_)
@@ -619,7 +624,10 @@ std::vector<CalendarEvent> CalendarService::Events(
         }
     }
     if (includeSubscriptions)
+    {
         subscriptions_->AppendEvents(result, fromDate, toDate);
+        feishu_->AppendEvents(result, fromDate, toDate);
+    }
     std::sort(result.begin(), result.end(), EventLess);
     return result;
 }
@@ -642,6 +650,23 @@ SubscriptionResult CalendarService::ApplySubscription(SubscriptionCommand comman
         result == SubscriptionResult::Applied && changedCallback_)
         changedCallback_("events");
     return result;
+}
+
+std::optional<FeishuSnapshot> CalendarService::FeishuState(std::uint64_t previous) const
+{
+    return feishu_->Snapshot(previous);
+}
+
+FeishuResult CalendarService::ApplyFeishu(FeishuCommand command)
+{
+    if (!command.localId.empty())
+    {
+        const auto local = std::ranges::find(events_, command.localId, &CalendarEvent::id);
+        if (command.action != FeishuAction::Create || local == events_.end() ||
+            local->revision != command.localRevision)
+            return FeishuResult::InvalidInput;
+    }
+    return feishu_->Apply(std::move(command));
 }
 
 std::vector<CalendarEvent> CalendarService::SingleEvents() const
@@ -1224,7 +1249,11 @@ std::string CalendarService::GenerateId()
 
 void CalendarService::Tick()
 {
-    if (subscriptions_->Tick() && changedCallback_)
+    const bool subscriptionsChanged = subscriptions_->Tick();
+    const bool feishuChanged = feishu_->Tick();
+    if (const auto converted = feishu_->TakeConvertedLocalEvent())
+        if (!Remove(converted->first, converted->second).ok) feishu_->SetLocalRetained();
+    if ((subscriptionsChanged || feishuChanged) && changedCallback_)
         changedCallback_("events");
     const auto steadyNow =
         std::chrono::steady_clock::now();

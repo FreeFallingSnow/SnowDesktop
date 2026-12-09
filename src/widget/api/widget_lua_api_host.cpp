@@ -261,6 +261,7 @@ void WidgetEngine::RegisterDrawAPI(lua_State* L)
     using snowdesktop::widget_runtime::lua_CalendarAddDays;
     using snowdesktop::widget_runtime::lua_CalendarEvents;
     using snowdesktop::widget_runtime::lua_CalendarSeriesById;
+    using snowdesktop::widget_runtime::lua_CalendarFeishuCalendars;
     using snowdesktop::widget_runtime::lua_CalendarCreate;
     using snowdesktop::widget_runtime::lua_CalendarUpdate;
     using snowdesktop::widget_runtime::lua_CalendarRemove;

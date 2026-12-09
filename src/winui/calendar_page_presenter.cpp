@@ -2,6 +2,7 @@
 #include <algorithm>
 #include "settings/settings_snapshot.h"
 #include "calendar_page_presenter.h"
+#include "feishu_calendar_presenter.h"
 #include "settings_presenter_controls.h"
 #include "common/l10n.h"
 #include "system/calendar/system_calendar_editor_state.h"
@@ -20,6 +21,7 @@ struct CalendarPagePresenter::Impl : std::enable_shared_from_this<Impl>
 {
     LocalizeCallback localize;
     CalendarPageActions actions;
+    std::unique_ptr<FeishuCalendarPresenter> feishu;
     muxc::StackPanel root, preferences, editor;
     muxc::Border editorCard{nullptr}, schedulesCard{nullptr}, subscriptionsCard{nullptr};
     muxc::ToggleSwitch calendarToggle;
@@ -151,6 +153,17 @@ struct CalendarPagePresenter::Impl : std::enable_shared_from_this<Impl>
         root.Children().RemoveAtEnd();
         schedulesSection.Children().Append(editorCard);
         BuildSubscriptions(style);
+        feishu = std::make_unique<FeishuCalendarPresenter>(localize,
+            [this](std::uint64_t previous) -> std::optional<calendar::FeishuSnapshot> {
+                if (!active || closed || !hasSnapshot || !actions.feishuState) return std::nullopt;
+                return actions.feishuState(generation, previous);
+            },
+            [this](calendar::FeishuCommand command) {
+                if (!active || closed || !hasSnapshot || !actions.feishuCommand)
+                    return calendar::FeishuResult::Unavailable;
+                return actions.feishuCommand(generation, std::move(command));
+            });
+        root.Children().Append(feishu->Content());
         editorCard.Padding({0, 0, 0, 0});
         editor.Spacing(0);
         title.MaxLength(512); notes.MaxLength(8192);
@@ -323,6 +336,7 @@ struct CalendarPagePresenter::Impl : std::enable_shared_from_this<Impl>
         auto tick = timer.Tick([this](const auto&, const auto&) {
             Refresh(false);
             RefreshSubscriptions();
+            feishu->Refresh();
         });
         revoke.push_back([c = timer, tick] { c.Tick(tick); });
         Localize();
@@ -482,6 +496,8 @@ struct CalendarPagePresenter::Impl : std::enable_shared_from_this<Impl>
         switch (result)
         {
         case calendar::SubscriptionResult::InvalidLink: return L("settings.calendar.subscriptionInvalidLink");
+        case calendar::SubscriptionResult::InvalidCalDavUrl: return L("settings.calendar.caldavUrlError");
+        case calendar::SubscriptionResult::InvalidCredentials: return L("settings.calendar.caldavCredentialsError");
         case calendar::SubscriptionResult::InvalidManagementLink: return L("settings.calendar.subscriptionInvalidManagementLink");
         case calendar::SubscriptionResult::InvalidName: return L("settings.calendar.subscriptionInvalidName");
         case calendar::SubscriptionResult::Duplicate: return L("settings.calendar.subscriptionDuplicate");
@@ -550,13 +566,43 @@ struct CalendarPagePresenter::Impl : std::enable_shared_from_this<Impl>
                 muxc::PasswordBox url;
                 url.Header(winrt::box_value(L("settings.calendar.subscriptionLink")));
                 url.MaxLength(4096);
+                muxc::ComboBox protocol;
+                protocol.Header(winrt::box_value(L("settings.calendar.subscriptionProtocol")));
+                protocol.Items().Append(winrt::box_value(L"iCalendar (ICS)"));
+                protocol.Items().Append(winrt::box_value(L"CalDAV"));
+                const bool calDav = target && target->protocol == calendar::SubscriptionProtocol::CalDav;
+                protocol.SelectedIndex(calDav ? 1 : 0);
+                protocol.IsEnabled(adding);
+                muxc::TextBox server, username;
+                server.Header(winrt::box_value(L("settings.calendar.caldavServer")));
+                server.MaxLength(4096);
+                username.Header(winrt::box_value(L("settings.calendar.caldavUsername")));
+                username.MaxLength(1024);
+                muxc::PasswordBox password;
+                password.Header(winrt::box_value(L("settings.calendar.caldavPassword")));
+                password.MaxLength(1024);
+                if (!adding) password.PlaceholderText(L("settings.calendar.caldavKeepPassword"));
+                const auto updateFields = [protocol, url, server, username, password] {
+                    const auto useDav = protocol.SelectedIndex() == 1;
+                    url.Visibility(useDav ? mux::Visibility::Collapsed : mux::Visibility::Visible);
+                    const auto visible = useDav ? mux::Visibility::Visible : mux::Visibility::Collapsed;
+                    server.Visibility(visible);
+                    username.Visibility(visible);
+                    password.Visibility(visible);
+                };
+                updateFields();
+                const auto protocolChanged = protocol.SelectionChanged([updateFields](const auto&, const auto&) {
+                    updateFields();
+                });
                 muxc::TextBox managementUrl;
                 managementUrl.Header(winrt::box_value(L("settings.calendar.subscriptionManagementLink")));
                 managementUrl.MaxLength(4096);
                 if (details)
                 {
                     name.Text(details->name);
-                    url.Password(details->url);
+                    if (calDav) server.Text(details->url);
+                    else url.Password(details->url);
+                    username.Text(details->username);
                     managementUrl.Text(details->managementUrl);
                 }
                 muxc::InfoBar error;
@@ -564,19 +610,33 @@ struct CalendarPagePresenter::Impl : std::enable_shared_from_this<Impl>
                 error.IsClosable(false);
                 presenter_controls::BindInfoBarVisibility(error);
                 form.Children().Append(name);
+                form.Children().Append(protocol);
                 form.Children().Append(url);
+                form.Children().Append(server);
+                form.Children().Append(username);
+                form.Children().Append(password);
                 form.Children().Append(managementUrl);
                 form.Children().Append(error);
-                editorDialog.Content(form);
+                muxc::ScrollViewer scroll;
+                scroll.MaxHeight(440);
+                scroll.Content(form);
+                editorDialog.Content(scroll);
+                editorDialog.Closed([protocol, protocolChanged](const auto&, const auto&) {
+                    protocol.SelectionChanged(protocolChanged);
+                });
                 editorDialog.PrimaryButtonClick([this, session, action, id = target ? target->id : std::string{},
-                    name, url, managementUrl, error](const auto&, const auto& args) {
+                    name, url, protocol, server, username, password, managementUrl, error](const auto&, const auto& args) {
                     if (closed || !active || generation != session || !actions.subscription) return;
                     auto result = calendar::SubscriptionResult::Unavailable;
                     try
                     {
-                        result = actions.subscription(session,
-                            {action, id, std::wstring{name.Text()}, std::wstring{url.Password()},
-                                std::wstring{managementUrl.Text()}});
+                        const bool useDav = protocol.SelectedIndex() == 1;
+                        result = actions.subscription(session, {action, id, std::wstring{name.Text()},
+                            useDav ? std::wstring{server.Text()} : std::wstring{url.Password()},
+                            std::wstring{managementUrl.Text()},
+                            useDav ? calendar::SubscriptionProtocol::CalDav : calendar::SubscriptionProtocol::Ics,
+                            useDav ? std::wstring{username.Text()} : std::wstring{},
+                            useDav ? std::wstring{password.Password()} : std::wstring{}});
                     }
                     catch (...) { }
                     if (result == calendar::SubscriptionResult::Applied) return;
@@ -637,6 +697,7 @@ struct CalendarPagePresenter::Impl : std::enable_shared_from_this<Impl>
         subscriptionsEmpty.Text(L("settings.calendar.subscriptionEmpty"));
         addSubscription.Content(winrt::box_value(L("settings.calendar.subscriptionAdd")));
         RenderSubscriptions();
+        if (feishu) feishu->Localize();
         titleRow.SetText(L("settings.calendar.title"));
         dateRow.SetText(L("settings.calendar.date"));
         multipleDatesRow.SetText(L("settings.calendar.chooseDates"));
@@ -1142,6 +1203,7 @@ void CalendarPagePresenter::Activate()
     impl_->active = true;
     impl_->Refresh(true);
     impl_->RefreshSubscriptions();
+    impl_->feishu->Refresh();
     impl_->timer.Start();
 }
 void CalendarPagePresenter::Deactivate() { impl_->Deactivate(); }
@@ -1152,5 +1214,6 @@ void CalendarPagePresenter::RegisterFocusTargets(const FocusRegistrar& registrar
     if (impl_->rows.empty()) registrar("calendar.events", impl_->add);
     else registrar("calendar.events", impl_->list);
     registrar("calendar.subscriptions", impl_->addSubscription);
+    registrar("calendar.feishu", impl_->feishu->FocusTarget());
 }
 }

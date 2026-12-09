@@ -1,6 +1,7 @@
 #pragma once
 
 #include "calendar_subscription_types.h"
+#include "calendar_feishu_types.h"
 
 #include <chrono>
 #include <filesystem>
@@ -15,6 +16,7 @@ namespace snowdesktop::calendar
 {
 
 class CalendarSubscriptions;
+class FeishuCalendar;
 
 struct CalendarNow
 {
@@ -51,6 +53,9 @@ struct CalendarEvent
     // Owning ICS subscription, populated on reads for native calendar UI.
     std::string subscriptionId{};
     std::wstring subscriptionName{};
+    std::string remoteCalendarId{};
+    std::string remoteEventId{};
+    bool remoteWritable = false;
 };
 
 struct CalendarSeriesRule
@@ -123,6 +128,8 @@ public:
     std::vector<SubscriptionInfo> Subscriptions() const;
     std::optional<SubscriptionDetails> SubscriptionDetailsById(const std::string& id) const;
     SubscriptionResult ApplySubscription(SubscriptionCommand command);
+    std::optional<FeishuSnapshot> FeishuState(std::uint64_t previous = 0) const;
+    FeishuResult ApplyFeishu(FeishuCommand command);
     std::optional<CalendarSeries> SeriesById(const std::string& id) const;
     const std::vector<CalendarSeries>& Series() const { return series_; }
     static bool MatchesRule(const CalendarSeriesRule& rule, const std::string& date);
@@ -167,6 +174,7 @@ private:
 
     std::filesystem::path path_;
     std::unique_ptr<CalendarSubscriptions> subscriptions_;
+    std::unique_ptr<FeishuCalendar> feishu_;
     Clock clock_;
     std::string selectedDate_;
     std::vector<CalendarEvent> events_;

@@ -1,0 +1,911 @@
+#include "calendar_feishu.h"
+#include "calendar_feishu_extras.h"
+
+#include "calendar_protected_storage.h"
+#include "calendar_service.h"
+#include "common/json_value.h"
+#include "common/utils.h"
+#include "platform/http_runtime.h"
+
+#include <windows.h>
+#include <bcrypt.h>
+#include <wincrypt.h>
+
+#include <algorithm>
+#include <array>
+#include <charconv>
+#include <chrono>
+#include <cmath>
+#include <format>
+#include <future>
+#include <iomanip>
+#include <sstream>
+#include <thread>
+#include <tuple>
+#include <utility>
+
+namespace snowdesktop::calendar
+{
+namespace
+{
+using namespace std::chrono;
+constexpr std::string_view Scope = "calendar:calendar offline_access";
+constexpr std::string_view TaskScope = "task:task:write task:tasklist:read";
+constexpr std::size_t MaxCalendars = 250;
+constexpr std::size_t MaxSelected = 16;
+
+struct Account
+{
+    std::string id, secret, access, refresh;
+    std::int64_t expires = 0;
+    std::vector<std::string> selected;
+    bool tasksAuthorized = false;
+};
+
+struct Authorization
+{
+    std::string id, secret, redirect, state, verifier, scopes;
+    steady_clock::time_point expires;
+};
+
+struct Data
+{
+    Account account;
+    FeishuSnapshot view;
+    std::optional<std::pair<std::string, int>> converted;
+};
+
+std::int64_t Now()
+{
+    return duration_cast<seconds>(system_clock::now().time_since_epoch()).count();
+}
+
+bool Safe(std::string_view value, std::size_t maximum = 4096)
+{
+    return !value.empty() && value.size() <= maximum &&
+        std::ranges::none_of(value, [](unsigned char ch) { return ch <= ' ' || ch == 127; });
+}
+
+std::string Quote(const std::string& input)
+{
+    return "\"" + JsonEscapeUtf8(Utf8ToWide(input)) + "\"";
+}
+
+std::string Encode(std::string_view text)
+{
+    constexpr std::string_view hex = "0123456789ABCDEF";
+    std::string result;
+    for (const unsigned char ch : text)
+    {
+        if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+            (ch >= '0' && ch <= '9') || ch == '-' || ch == '_' || ch == '.' || ch == '~')
+            result += static_cast<char>(ch);
+        else
+        {
+            result += '%';
+            result += hex[ch >> 4];
+            result += hex[ch & 15];
+        }
+    }
+    return result;
+}
+
+std::string Base64Url(const std::array<unsigned char, 32>& data)
+{
+    std::array<char, 48> output{};
+    DWORD size = static_cast<DWORD>(output.size());
+    if (!CryptBinaryToStringA(data.data(), static_cast<DWORD>(data.size()),
+        CRYPT_STRING_BASE64 | CRYPT_STRING_NOCRLF, output.data(), &size))
+        return {};
+    std::string result(output.data());
+    std::replace(result.begin(), result.end(), '+', '-');
+    std::replace(result.begin(), result.end(), '/', '_');
+    std::erase(result, '=');
+    return result;
+}
+
+std::string RandomToken()
+{
+    std::array<unsigned char, 32> bytes{};
+    if (BCryptGenRandom(nullptr, bytes.data(), static_cast<ULONG>(bytes.size()),
+        BCRYPT_USE_SYSTEM_PREFERRED_RNG) < 0)
+        return {};
+    return Base64Url(bytes);
+}
+
+std::string Challenge(std::string verifier)
+{
+    BCRYPT_ALG_HANDLE algorithm = nullptr;
+    if (BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_SHA256_ALGORITHM, nullptr, 0) < 0) return {};
+    std::array<unsigned char, 32> hash{};
+    const auto status = BCryptHash(algorithm, nullptr, 0,
+        reinterpret_cast<PUCHAR>(verifier.data()), static_cast<ULONG>(verifier.size()),
+        hash.data(), static_cast<ULONG>(hash.size()));
+    BCryptCloseAlgorithmProvider(algorithm, 0);
+    return status < 0 ? std::string{} : Base64Url(hash);
+}
+
+std::optional<std::string> QueryValue(std::string_view query, std::string_view name)
+{
+    std::optional<std::string> result;
+    while (!query.empty())
+    {
+        const auto separator = query.find('&');
+        const auto pair = query.substr(0, separator);
+        const auto equals = pair.find('=');
+        if (equals != pair.npos && pair.substr(0, equals) == name)
+        {
+            if (result) return std::nullopt;
+            result.emplace();
+            for (std::size_t i = equals + 1; i < pair.size(); ++i)
+            {
+                if (pair[i] != '%')
+                {
+                    result->push_back(pair[i] == '+' ? ' ' : pair[i]);
+                    continue;
+                }
+                if (i + 2 >= pair.size()) return std::nullopt;
+                unsigned value = 0;
+                const auto begin = pair.data() + i + 1;
+                const auto parsed = std::from_chars(begin, begin + 2, value, 16);
+                if (parsed.ec != std::errc{} || parsed.ptr != begin + 2) return std::nullopt;
+                result->push_back(static_cast<char>(value));
+                i += 2;
+            }
+        }
+        if (separator == query.npos) break;
+        query.remove_prefix(separator + 1);
+    }
+    return result;
+}
+
+bool SaveAccount(const std::filesystem::path& path, const Account& account)
+{
+    std::ostringstream output;
+    output << "Feishu2\n" << std::quoted(account.id) << ' ' << std::quoted(account.secret) << ' '
+        << std::quoted(account.access) << ' ' << std::quoted(account.refresh) << ' ' << account.expires <<
+        ' ' << account.tasksAuthorized << '\n';
+    for (const auto& id : account.selected) output << std::quoted(id) << '\n';
+    auto text = std::move(output).str();
+    const auto saved = SaveProtected(path, text);
+    SecureZeroMemory(text.data(), text.size());
+    return saved;
+}
+
+Account ReadAccount(const std::filesystem::path& path)
+{
+    auto content = LoadProtected(path, 128 * 1024);
+    if (!content) return {};
+    std::istringstream input(std::move(*content));
+    Account account;
+    std::string version;
+    if (!std::getline(input, version) || (version != "Feishu1" && version != "Feishu2") ||
+        !(input >> std::quoted(account.id) >> std::quoted(account.secret) >> std::quoted(account.access) >>
+            std::quoted(account.refresh) >> account.expires))
+        return {};
+    if (version == "Feishu2" && !(input >> account.tasksAuthorized)) return {};
+    if (!Safe(account.id, 128) || !Safe(account.secret, 512) || !Safe(account.access, 16000) ||
+        !Safe(account.refresh, 16000))
+        return {};
+    while (input >> std::ws && !input.eof())
+    {
+        std::string id;
+        if (!(input >> std::quoted(id)) || !Safe(id, 512) || account.selected.size() == MaxSelected ||
+            std::ranges::find(account.selected, id) != account.selected.end())
+            return {};
+        account.selected.push_back(std::move(id));
+    }
+    return account;
+}
+
+std::string Field(const JsonValue& value, const char* key)
+{
+    const auto* field = value.Find(key);
+    return field && field->IsString() ? field->string : std::string{};
+}
+
+bool Bool(const JsonValue& value, const char* key)
+{
+    const auto* field = value.Find(key);
+    return field && field->IsBoolean() && field->boolean;
+}
+
+int Int(const JsonValue& value, const char* key, int fallback = 0)
+{
+    const auto* field = value.Find(key);
+    if (!field || !field->IsNumber() || !std::isfinite(field->number) ||
+        field->number < 0 || field->number > 1000000000)
+        return fallback;
+    return static_cast<int>(field->number);
+}
+
+class Client
+{
+public:
+    Client(Data& data, const std::filesystem::path& path, std::stop_token token)
+        : data_(data), path_(path), token_(token) {}
+
+    bool Exchange(const Account& app, const std::string& grant)
+    {
+        auto response = Request("/open-apis/authen/v2/oauth/token", L"POST", {},
+            "{\"client_id\":" + Quote(app.id) + ",\"client_secret\":" + Quote(app.secret) + grant + "}");
+        if (!response) return false;
+        Account updated = app;
+        updated.access = Field(*response, "access_token");
+        updated.refresh = Field(*response, "refresh_token");
+        const auto duration = Int(*response, "expires_in");
+        if (!Safe(updated.access, 16000) || !Safe(updated.refresh, 16000) || duration <= 0)
+            return Fail(FeishuResult::Unauthorized);
+        updated.expires = Now() + duration;
+        const auto scopes = Field(*response, "scope");
+        if (!scopes.empty())
+        {
+            const auto granted = " " + scopes + " ";
+            updated.tasksAuthorized = granted.find(" task:task:write ") != std::string::npos &&
+                granted.find(" task:tasklist:read ") != std::string::npos;
+        }
+        if (!SaveAccount(path_, updated)) return Fail(FeishuResult::SaveFailed);
+        data_.view.extra.tasksEnabled = updated.tasksAuthorized;
+        data_.account = std::move(updated);
+        return true;
+    }
+
+    std::optional<JsonValue> Api(const std::string& path, const wchar_t* method = L"GET",
+        const std::string& body = {})
+    {
+        return UserApi("/open-apis/calendar/v4" + path, method, body);
+    }
+
+    std::optional<JsonValue> UserApi(const std::string& path, const wchar_t* method,
+        const std::string& body)
+    {
+        if (data_.account.expires <= Now() + 60)
+        {
+            const auto grant = ",\"grant_type\":\"refresh_token\",\"refresh_token\":" + Quote(data_.account.refresh);
+            if (!Exchange(data_.account, grant)) return std::nullopt;
+        }
+        return Request(path, method, data_.account.access, body);
+    }
+
+    bool Fail(FeishuResult result, int code = 0) const
+    {
+        data_.view.result = result;
+        data_.view.errorCode = code;
+        return false;
+    }
+
+private:
+    std::optional<JsonValue> Request(const std::string& path, const wchar_t* method,
+        const std::string& bearer, const std::string& body) const
+    {
+        HttpRequestOptions options;
+        options.url = L"https://open.feishu.cn" + Utf8ToWide(path);
+        options.allowedDomains = {"open.feishu.cn"};
+        options.method = method;
+        options.headers = L"Content-Type: application/json; charset=utf-8\r\n";
+        if (!bearer.empty()) options.headers += L"Authorization: Bearer " + Utf8ToWide(bearer) + L"\r\n";
+        options.body = body;
+        options.maximumResponseBytes = HttpRequestOptions::MaximumResponseBytes;
+        options.sameOriginRedirectsOnly = true;
+        options.maxRedirects = 0;
+        options.timeoutMs = 5000;
+        const auto response = AsyncHttpService::Send(options, token_);
+        if (response.error.empty() && response.status == 204 && std::wstring_view(method) == L"DELETE")
+            return JsonValue{};
+        JsonValue parsed;
+        const bool valid = ParseJson(response.body, parsed);
+        const int code = valid ? Int(parsed, "code", -1) : -1;
+        if (!response.error.empty() || response.status < 200 || response.status >= 300 || code != 0)
+        {
+            const bool auth = response.status == 401 || response.status == 403 ||
+                (path.starts_with("/open-apis/authen/") && code >= 20000 && code < 20100);
+            Fail(auth ? FeishuResult::Unauthorized : FeishuResult::Failed,
+                code > 0 ? code : response.status);
+            return std::nullopt;
+        }
+        return parsed;
+    }
+
+    Data& data_;
+    const std::filesystem::path& path_;
+    std::stop_token token_;
+};
+
+const JsonValue* Items(const JsonValue& response)
+{
+    const auto* data = response.Find("data");
+    const auto* items = data ? data->Find("items") : nullptr;
+    return items && items->IsArray() ? items : nullptr;
+}
+
+bool LoadCalendars(Client& client, Data& data)
+{
+    std::vector<FeishuCalendarInfo> result;
+    std::string next;
+    for (int page = 0; page < 20; ++page)
+    {
+        const auto response = client.Api("/calendars?page_size=50" +
+            (next.empty() ? std::string{} : "&page_token=" + Encode(next)));
+        if (!response) return false;
+        const auto* payload = response->Find("data");
+        if (!payload || !payload->IsObject()) return client.Fail(FeishuResult::Failed);
+        if (const auto* items = Items(*response))
+        {
+            for (const auto& item : items->array)
+            {
+                const auto id = Field(item, "calendar_id");
+                const auto role = Field(item, "role");
+                const auto type = Field(item, "type");
+                if (!Safe(id, 512) || (role != "free_busy_reader" && role != "reader" &&
+                    role != "writer" && role != "owner"))
+                    continue;
+                const auto alias = Field(item, "summary_alias");
+                auto name = alias.empty() ? Field(item, "summary") : alias;
+                if (name.empty()) name = id;
+                result.push_back({id, std::move(name),
+                    (type == "primary" || type == "shared") && (role == "owner" || role == "writer")});
+            }
+        }
+        if (!Bool(*payload, "has_more"))
+        {
+            data.view.calendars = std::move(result);
+            return true;
+        }
+        auto token = Field(*payload, "page_token");
+        if (!Safe(token) || token == next || result.size() >= MaxCalendars)
+            return client.Fail(FeishuResult::Failed);
+        next = std::move(token);
+    }
+    return client.Fail(FeishuResult::Failed);
+}
+
+std::string DateString(local_days day)
+{
+    const year_month_day date{sys_days{day.time_since_epoch()}};
+    return std::format("{:04}-{:02}-{:02}", static_cast<int>(date.year()),
+        static_cast<unsigned>(date.month()), static_cast<unsigned>(date.day()));
+}
+
+std::optional<local_days> Day(const std::string& date)
+{
+    const auto value = CalendarService::GetDateInfo(date);
+    if (!value) return std::nullopt;
+    return local_days{year{value->year} / static_cast<unsigned>(value->month) / static_cast<unsigned>(value->day)};
+}
+
+std::optional<std::string> Timestamp(const std::string& date, int minute)
+{
+    const auto day = Day(date);
+    if (!day || minute < 0 || minute >= 1440) return std::nullopt;
+    return std::to_string(current_zone()->to_sys(local_seconds{*day} + minutes{minute},
+        choose::earliest).time_since_epoch().count());
+}
+
+bool ReadTime(const JsonValue* value, bool allDay, std::string& date, int& minute)
+{
+    if (!value) return false;
+    if (allDay)
+    {
+        date = Field(*value, "date");
+        return Day(date).has_value();
+    }
+    const auto timestamp = Field(*value, "timestamp");
+    std::int64_t raw = 0;
+    const auto parsed = std::from_chars(timestamp.data(), timestamp.data() + timestamp.size(), raw);
+    if (parsed.ec != std::errc{} || parsed.ptr != timestamp.data() + timestamp.size() ||
+        raw < -62135596800LL || raw > 253402214399LL)
+        return false;
+    const auto local = current_zone()->to_local(sys_seconds{seconds{raw}});
+    const auto day = floor<days>(local);
+    date = DateString(day);
+    minute = static_cast<int>(duration_cast<minutes>(local - day).count());
+    return Day(date).has_value();
+}
+
+std::optional<FeishuEvent> ReadEvent(const JsonValue& item, const FeishuCalendarInfo& calendar)
+{
+    const auto status = Field(item, "status");
+    if (status == "cancelled" || status == "canceled") return std::nullopt;
+    FeishuEvent result;
+    result.calendarId = calendar.id;
+    result.id = Field(item, "event_id");
+    result.title = Field(item, "summary");
+    result.notes = Field(item, "description");
+    const auto* start = item.Find("start_time");
+    result.allDay = start && !Field(*start, "date").empty();
+    if (!Safe(result.id, 512) || !ReadTime(start, result.allDay, result.startDate, result.startMinutes) ||
+        !ReadTime(item.Find("end_time"), result.allDay, result.endDate, result.endMinutes))
+        return std::nullopt;
+    if (result.allDay)
+    {
+        const auto inclusive = CalendarService::AddDays(result.endDate, -1);
+        if (inclusive && *inclusive >= result.startDate) result.endDate = *inclusive;
+    }
+    const auto organizer = Field(item, "organizer_calendar_id");
+    result.writable = calendar.writable && !result.title.empty() &&
+        (organizer.empty() || organizer == calendar.id);
+    result.rowKey = Challenge(result.calendarId + "\n" + result.id);
+    if (result.rowKey.empty()) return std::nullopt;
+    unsigned hash = 2166136261u;
+    const auto fields = result.title + '\n' + result.notes + '\n' + result.startDate + '\n' + result.endDate +
+        std::to_string(result.startMinutes) + ":" + std::to_string(result.endMinutes) + ":" +
+        std::to_string(result.allDay);
+    for (const unsigned char byte : fields) hash = (hash ^ byte) * 16777619u;
+    result.revision = static_cast<int>((hash & 0x3fffffffu) + 1u);
+    return result;
+}
+
+std::string CalendarPath(const std::string& id)
+{
+    return "/calendars/" + Encode(id);
+}
+
+const FeishuCalendarInfo* SelectedCalendar(const Data& data, const std::string& id)
+{
+    if (std::ranges::find(data.account.selected, id) == data.account.selected.end()) return nullptr;
+    const auto found = std::ranges::find(data.view.calendars, id, &FeishuCalendarInfo::id);
+    return found == data.view.calendars.end() ? nullptr : &*found;
+}
+
+bool LoadEvents(Client& client, Data& data, const std::string& date)
+{
+    const auto day = Day(date);
+    if (!day) return client.Fail(FeishuResult::InvalidInput);
+    const year_month_day current{sys_days{day->time_since_epoch()}};
+    const auto first = DateString(local_days{current.year() / current.month() / 1});
+    const auto nextMonth = current.year() / current.month() + months{1};
+    const auto end = DateString(local_days{nextMonth / 1});
+    const auto beginTime = Timestamp(first, 0);
+    const auto endTime = Timestamp(end, 0);
+    if (!beginTime || !endTime) return client.Fail(FeishuResult::InvalidInput);
+    std::vector<FeishuEvent> events;
+    for (const auto& id : data.account.selected)
+    {
+        const auto* calendar = SelectedCalendar(data, id);
+        if (!calendar) continue;
+        const auto response = client.Api(CalendarPath(id) + "/events/instance_view?start_time=" +
+            *beginTime + "&end_time=" + *endTime);
+        if (!response) return false;
+        if (const auto* items = Items(*response))
+        {
+            for (const auto& item : items->array)
+                if (auto event = ReadEvent(item, *calendar)) events.push_back(std::move(*event));
+        }
+        if (events.size() > 3000) return client.Fail(FeishuResult::Failed);
+    }
+    std::ranges::sort(events, [](const auto& left, const auto& right) {
+        return std::tie(left.startDate, left.startMinutes, left.calendarId, left.id) <
+            std::tie(right.startDate, right.startMinutes, right.calendarId, right.id);
+    });
+    data.view.date = first;
+    data.view.events = std::move(events);
+    return true;
+}
+
+std::optional<std::string> MutationBody(const FeishuEvent& event)
+{
+    if (event.title.empty() || event.title.size() > 2048 || event.notes.size() > 32768 ||
+        !Day(event.startDate) || !Day(event.endDate) || event.endDate < event.startDate)
+        return std::nullopt;
+    std::string start, end;
+    if (event.allDay)
+    {
+        const auto exclusive = CalendarService::AddDays(event.endDate, 1);
+        if (!exclusive) return std::nullopt;
+        start = "{\"date\":" + Quote(event.startDate) + "}";
+        end = "{\"date\":" + Quote(*exclusive) + "}";
+    }
+    else
+    {
+        const auto startTime = Timestamp(event.startDate, event.startMinutes);
+        const auto endTime = Timestamp(event.endDate, event.endMinutes);
+        if (!startTime || !endTime || std::stoll(*startTime) >= std::stoll(*endTime))
+            return std::nullopt;
+        start = "{\"timestamp\":" + Quote(*startTime) + "}";
+        end = "{\"timestamp\":" + Quote(*endTime) + "}";
+    }
+    return "{\"summary\":" + Quote(event.title) + ",\"description\":" + Quote(event.notes) +
+        ",\"start_time\":" + start + ",\"end_time\":" + end + "}";
+}
+
+CalendarEvent Row(const FeishuEvent& event, const std::string& date, const std::wstring& calendar);
+
+void Mutate(Client& client, Data& data, const FeishuCommand& command)
+{
+    const auto& event = command.event;
+    const auto* calendar = SelectedCalendar(data, event.calendarId);
+    const bool creating = command.action == FeishuAction::Create;
+    const bool deleting = command.action == FeishuAction::Remove;
+    auto found = std::ranges::find_if(data.view.events, [&](const FeishuEvent& item) {
+        return item.calendarId == event.calendarId && item.id == event.id;
+    });
+    if (!calendar || !calendar->writable || (!creating && (found == data.view.events.end() || !found->writable)))
+    {
+        client.Fail(FeishuResult::Unauthorized);
+        return;
+    }
+    const auto path = CalendarPath(calendar->id) + "/events";
+    if (deleting)
+    {
+        if (client.Api(path + "/" + Encode(event.id), L"DELETE"))
+        {
+            data.view.completedEventId = Row(*found, found->startDate, {}).id;
+            data.view.events.erase(found);
+        }
+        return;
+    }
+    const auto body = MutationBody(event);
+    if (!body || (creating && !Safe(command.requestId, 64)))
+    {
+        client.Fail(FeishuResult::InvalidInput);
+        return;
+    }
+    const auto response = creating
+        ? client.Api(path + "?idempotency_key=" + Encode(command.requestId), L"POST", *body)
+        : client.Api(path + "/" + Encode(event.id), L"PATCH", *body);
+    if (!response) return;
+    if (creating && !command.localId.empty())
+        data.converted.emplace(command.localId, command.localRevision);
+    const auto* payload = response->Find("data");
+    const auto* remote = payload ? payload->Find("event") : nullptr;
+    auto updated = remote ? ReadEvent(*remote, *calendar) : std::nullopt;
+    if (updated)
+    {
+        const auto row = Row(*updated, updated->startDate, {});
+        data.view.completedEventId = row.id;
+        data.view.completedEventRevision = row.revision;
+    }
+    if (updated && creating)
+    {
+        found = std::ranges::find_if(data.view.events, [&](const FeishuEvent& item) {
+            return item.calendarId == updated->calendarId && item.id == updated->id;
+        });
+        if (found == data.view.events.end())
+        {
+            data.view.events.push_back(std::move(*updated));
+            return;
+        }
+    }
+    if (updated && found != data.view.events.end()) *found = std::move(*updated);
+}
+
+Data Run(Data data, FeishuCommand command, std::optional<Authorization> auth,
+    const std::filesystem::path& path, std::stop_token token)
+{
+    data.view.result = FeishuResult::Ready;
+    data.view.errorCode = 0;
+    if (!command.requestId.empty())
+    {
+        data.view.completedEventId.clear();
+        data.view.completedEventRevision = 0;
+    }
+    Client client(data, path, token);
+    if (command.action == FeishuAction::Connect && auth)
+    {
+        const auto query = std::string_view(command.callback).substr(auth->redirect.size() + 1);
+        Account app;
+        app.id = auth->id;
+        app.secret = auth->secret;
+        if (!client.Exchange(app, ",\"grant_type\":\"authorization_code\",\"code\":" +
+            Quote(*QueryValue(query, "code")) + ",\"redirect_uri\":" + Quote(auth->redirect) +
+            ",\"code_verifier\":" + Quote(auth->verifier)))
+            return data;
+        data.view.connected = true;
+        data.view.events.clear();
+        data.view.calendars.clear();
+        data.view.selected.clear();
+        data.view.extra = {};
+        data.view.extra.tasksEnabled = data.account.tasksAuthorized;
+    }
+    if (command.action == FeishuAction::Disconnect)
+    {
+        std::error_code error;
+        std::filesystem::remove(path, error);
+        if (error)
+            client.Fail(FeishuResult::SaveFailed);
+        else
+        {
+            data.account = {};
+            data.view = {};
+        }
+        return data;
+    }
+    if (command.action == FeishuAction::SelectCalendars)
+    {
+        auto updated = data.account;
+        updated.selected = std::move(command.selected);
+        if (!SaveAccount(path, updated))
+        {
+            client.Fail(FeishuResult::SaveFailed);
+            return data;
+        }
+        data.account = std::move(updated);
+        data.view.selected = data.account.selected;
+        std::erase_if(data.view.events, [&](const FeishuEvent& event) {
+            return std::ranges::find(data.account.selected, event.calendarId) == data.account.selected.end();
+        });
+    }
+    if (command.action == FeishuAction::Create || command.action == FeishuAction::Update ||
+        command.action == FeishuAction::Remove)
+    {
+        Mutate(client, data, command);
+        return data;
+    }
+    if (command.action == FeishuAction::Extra)
+    {
+        const auto result = ApplyFeishuExtra(command.extra, data.view.extra,
+            [&](const std::string& endpoint, const wchar_t* method, const std::string& body) {
+                return client.UserApi(endpoint, method, body);
+            });
+        if (result == FeishuExtraResult::InvalidInput)
+            client.Fail(FeishuResult::InvalidInput);
+        else if (result == FeishuExtraResult::Failed && data.view.result == FeishuResult::Ready)
+            client.Fail(FeishuResult::Failed);
+        else if (result == FeishuExtraResult::Completed)
+            client.Fail(FeishuResult::Ready);
+        return data;
+    }
+    if ((command.action == FeishuAction::Refresh || command.action == FeishuAction::Connect) &&
+        !LoadCalendars(client, data))
+        return data;
+    const auto date = command.date.empty() ? CalendarService::CurrentLocalNow().date : command.date;
+    LoadEvents(client, data, date);
+    return data;
+}
+
+std::string RowId(const FeishuEvent& event, const std::string& date)
+{
+    return std::string(FeishuEventPrefix) + event.rowKey + "/" + date;
+}
+
+CalendarEvent Row(const FeishuEvent& event, const std::string& date, const std::wstring& calendar)
+{
+    CalendarEvent result;
+    result.id = RowId(event, date);
+    result.date = date;
+    result.title = event.title.empty() ? "\xE2\x80\x94" : event.title;
+    result.notes = event.notes;
+    result.allDay = event.allDay;
+    result.startMinutes = date == event.startDate ? event.startMinutes : 0;
+    result.endMinutes = date == event.endDate ? event.endMinutes : 1440;
+    result.subscriptionName = calendar;
+    result.remoteCalendarId = event.calendarId;
+    result.remoteEventId = event.id;
+    result.remoteWritable = event.writable;
+    result.revision = event.revision;
+    return result;
+}
+}
+
+struct FeishuCalendar::State
+{
+    explicit State(std::filesystem::path file) : path(std::move(file)) {}
+
+    std::filesystem::path path;
+    Data data;
+    std::optional<Authorization> authorization;
+    std::future<Data> result;
+    std::jthread worker;
+    std::string activeRequest;
+    steady_clock::time_point nextRefresh{};
+    bool loaded = false;
+
+    FeishuResult Start(FeishuCommand command, std::optional<Authorization> auth = {})
+    {
+        activeRequest = command.requestId;
+        try
+        {
+            std::packaged_task<Data(std::stop_token)> task(
+                [copy = data, path = path, command = std::move(command), auth = std::move(auth)]
+                (std::stop_token token) mutable {
+                    const auto request = command.requestId;
+                    auto finished = Run(std::move(copy), std::move(command), std::move(auth), path, token);
+                    if (!request.empty())
+                    {
+                        finished.view.completedRequest = request;
+                        finished.view.completedResult = finished.view.result;
+                    }
+                    return finished;
+                });
+            auto pending = task.get_future();
+            worker = std::jthread([task = std::move(task)](std::stop_token token) mutable { task(token); });
+            result = std::move(pending);
+        }
+        catch (const std::system_error&)
+        {
+            return FeishuResult::Unavailable;
+        }
+        data.view.busy = true;
+        ++data.view.revision;
+        return FeishuResult::Ready;
+    }
+};
+
+FeishuCalendar::FeishuCalendar(std::filesystem::path file) : state_(std::make_unique<State>(std::move(file))) {}
+FeishuCalendar::~FeishuCalendar() = default;
+
+void FeishuCalendar::Load()
+{
+    if (state_->loaded) return;
+    state_->data.account = ReadAccount(state_->path);
+    auto& view = state_->data.view;
+    view.connected = !state_->data.account.access.empty();
+    view.extra.tasksEnabled = state_->data.account.tasksAuthorized;
+    view.selected = state_->data.account.selected;
+    view.date = CalendarService::CurrentLocalNow().date;
+    ++view.revision;
+    state_->loaded = true;
+}
+
+FeishuResult FeishuCalendar::Apply(FeishuCommand command)
+{
+    auto& state = *state_;
+    auto& view = state.data.view;
+    if (!state.loaded) return FeishuResult::Unavailable;
+    if (view.busy) return FeishuResult::Busy;
+    if (command.action == FeishuAction::Authorize)
+    {
+        if (!Safe(command.appId, 128) || !command.appId.starts_with("cli_") ||
+            !Safe(command.appSecret, 512) || !Safe(command.redirectUri, 1024) ||
+            !command.redirectUri.starts_with("https://") ||
+            command.redirectUri.find_first_of("?#\\") != std::string::npos ||
+            !http_security::IsAllowedHttpOrHttpsUrl(Utf8ToWide(command.redirectUri)))
+            return FeishuResult::InvalidInput;
+        Authorization auth{std::move(command.appId), std::move(command.appSecret), std::move(command.redirectUri),
+            RandomToken(), RandomToken(), std::string(Scope), steady_clock::now() + minutes{10}};
+        if (command.authorizeTasks) auth.scopes += " " + std::string(TaskScope);
+        const auto challenge = Challenge(auth.verifier);
+        if (auth.state.empty() || auth.verifier.empty() || challenge.empty()) return FeishuResult::Unavailable;
+        view.authorizationUrl = Utf8ToWide("https://accounts.feishu.cn/open-apis/authen/v1/authorize?response_type=code"
+            "&client_id=" + Encode(auth.id) + "&redirect_uri=" + Encode(auth.redirect) +
+            "&scope=" + Encode(auth.scopes) + "&state=" + auth.state + "&code_challenge=" + challenge +
+            "&code_challenge_method=S256&prompt=consent");
+        ++view.revision;
+        state.authorization = std::move(auth);
+        return FeishuResult::Ready;
+    }
+    if (command.action == FeishuAction::Connect)
+    {
+        const auto& auth = state.authorization;
+        if (!auth || auth->expires <= steady_clock::now() || !Safe(command.callback, 8192) ||
+            !command.callback.starts_with(auth->redirect + "?") || command.callback.find('#') != std::string::npos)
+            return FeishuResult::InvalidCallback;
+        const auto query = std::string_view(command.callback).substr(auth->redirect.size() + 1);
+        const auto code = QueryValue(query, "code");
+        if (!code || !Safe(*code, 2048) || QueryValue(query, "state") != auth->state)
+            return FeishuResult::InvalidCallback;
+        const auto result = state.Start(std::move(command), auth);
+        if (result == FeishuResult::Ready) state.authorization.reset();
+        return result;
+    }
+    if (!view.connected) return FeishuResult::Unauthorized;
+    if (command.action == FeishuAction::Extra)
+    {
+        const auto kind = command.extra.action;
+        if (kind == FeishuExtraAction::Attendees || kind == FeishuExtraAction::Invite ||
+            kind == FeishuExtraAction::RemoveAttendee || kind == FeishuExtraAction::Reply)
+        {
+            const auto event = std::ranges::find_if(view.events, [&](const FeishuEvent& entry) {
+                return entry.calendarId == command.extra.calendarId && entry.id == command.extra.id;
+            });
+            if (event == view.events.end() || ((kind == FeishuExtraAction::Invite ||
+                kind == FeishuExtraAction::RemoveAttendee) && !event->writable))
+                return FeishuResult::Unauthorized;
+        }
+        else if (!view.extra.tasksEnabled) return FeishuResult::Unauthorized;
+    }
+    if (command.action == FeishuAction::SelectCalendars)
+    {
+        std::ranges::sort(command.selected);
+        const auto duplicates = std::ranges::unique(command.selected);
+        command.selected.erase(duplicates.begin(), duplicates.end());
+        if (command.selected.size() > MaxSelected ||
+            std::ranges::any_of(command.selected, [&](const std::string& id) {
+                return std::ranges::find(view.calendars, id, &FeishuCalendarInfo::id) == view.calendars.end();
+            }))
+            return FeishuResult::InvalidInput;
+    }
+    return state.Start(std::move(command));
+}
+
+bool FeishuCalendar::Tick()
+{
+    auto& state = *state_;
+    auto& view = state.data.view;
+    bool changed = false;
+    if (state.authorization && state.authorization->expires <= steady_clock::now())
+    {
+        state.authorization.reset();
+        view.authorizationUrl.clear();
+        ++view.revision;
+    }
+    if (view.busy && state.result.wait_for(seconds{0}) == std::future_status::ready)
+    {
+        const auto revision = view.revision + 1;
+        try
+        {
+            auto result = state.result.get();
+            changed = result.view.events != view.events || result.view.calendars != view.calendars ||
+                result.view.selected != view.selected || result.view.connected != view.connected ||
+                result.view.completedRequest != view.completedRequest ||
+                result.view.completedResult != view.completedResult;
+            state.data = std::move(result);
+        }
+        catch (const std::exception&)
+        {
+            view.result = FeishuResult::Failed;
+            if (!state.activeRequest.empty())
+            {
+                view.completedRequest = state.activeRequest;
+                view.completedResult = FeishuResult::Failed;
+                view.completedEventId.clear();
+                view.completedEventRevision = 0;
+                changed = true;
+            }
+        }
+        state.activeRequest.clear();
+        view.busy = false;
+        view.authorizationUrl.clear();
+        view.revision = revision;
+        state.nextRefresh = steady_clock::now() + minutes{5};
+    }
+    if (view.connected && !view.busy && !state.authorization && steady_clock::now() >= state.nextRefresh)
+    {
+        FeishuCommand command;
+        command.date = view.date;
+        if (state.Start(std::move(command)) != FeishuResult::Ready)
+            state.nextRefresh = steady_clock::now() + minutes{1};
+    }
+    return changed;
+}
+
+std::optional<FeishuSnapshot> FeishuCalendar::Snapshot(std::uint64_t previous) const
+{
+    const auto& view = state_->data.view;
+    return state_->loaded && view.revision != previous ? std::optional{view} : std::nullopt;
+}
+
+std::optional<std::pair<std::string, int>> FeishuCalendar::TakeConvertedLocalEvent()
+{
+    return std::exchange(state_->data.converted, std::nullopt);
+}
+
+void FeishuCalendar::SetLocalRetained()
+{
+    state_->data.view.result = FeishuResult::LocalRetained;
+    state_->data.view.completedResult = FeishuResult::LocalRetained;
+    ++state_->data.view.revision;
+}
+
+void FeishuCalendar::AppendEvents(std::vector<CalendarEvent>& output, const std::string& from,
+    const std::string& to) const
+{
+    const auto& data = state_->data;
+    for (const auto& event : data.view.events)
+    {
+        const auto* source = SelectedCalendar(data, event.calendarId);
+        if (!source || event.startDate > to || event.endDate < from) continue;
+        const auto lastDate = std::min(to, event.endDate);
+        auto date = std::max(from, event.startDate);
+        while (date <= lastDate)
+        {
+            if (event.allDay || date != event.endDate || date == event.startDate || event.endMinutes != 0)
+                output.push_back(Row(event, date, Utf8ToWide(source->name)));
+            const auto next = CalendarService::AddDays(date, 1);
+            if (!next) break;
+            date = *next;
+        }
+    }
+}
+
+std::optional<CalendarEvent> FeishuCalendar::EventById(const std::string& id) const
+{
+    const auto slash = id.rfind('/');
+    if (slash == id.npos) return std::nullopt;
+    const auto date = id.substr(slash + 1);
+    std::vector<CalendarEvent> rows;
+    AppendEvents(rows, date, date);
+    const auto found = std::ranges::find(rows, id, &CalendarEvent::id);
+    return found == rows.end() ? std::nullopt : std::optional{*found};
+}
+}

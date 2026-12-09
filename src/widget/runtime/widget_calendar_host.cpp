@@ -4,8 +4,10 @@
 #include "widget/view/widget_surface_host.h"
 #include "widget/runtime/widget_calendar_provider.h"
 #include "widget/api/widget_calendar_query_options.h"
+#include "common/utils.h"
 
 #include <algorithm>
+#include <objbase.h>
 #include <utility>
 
 void WidgetEngine::NotifyCalendarChanged(
@@ -141,6 +143,17 @@ std::optional<std::vector<snowdesktop::calendar::SubscriptionInfo>> WidgetEngine
     return calendarService_ && calendarServiceLoaded_ ? std::optional{calendarService_->Subscriptions()} : std::nullopt;
 }
 
+std::optional<snowdesktop::calendar::FeishuSnapshot> WidgetEngine::RuntimeFeishuCalendar(std::uint64_t previous) const
+{
+    return calendarService_ && calendarServiceLoaded_ ? calendarService_->FeishuState(previous) : std::nullopt;
+}
+
+snowdesktop::calendar::FeishuResult WidgetEngine::RuntimeApplyFeishuCalendar(snowdesktop::calendar::FeishuCommand command)
+{
+    return calendarService_ && calendarServiceLoaded_ ? calendarService_->ApplyFeishu(std::move(command))
+        : snowdesktop::calendar::FeishuResult::Unavailable;
+}
+
 std::optional<snowdesktop::calendar::SubscriptionDetails> WidgetEngine::RuntimeCalendarSubscriptionDetails(
     const std::string& id) const
 {
@@ -162,9 +175,61 @@ WidgetEngine::RuntimeCalendarSingleEvents() const
 }
 
 std::optional<snowdesktop::calendar::CalendarEvent>
-WidgetEngine::RuntimeCalendarEventById(const std::string& id) const
+WidgetEngine::RuntimeCalendarEventById(const std::string& id, bool includeSubscriptions) const
 {
-    return calendarService_ ? calendarService_->EventById(id) : std::nullopt;
+    return calendarService_ ? calendarService_->EventById(id, includeSubscriptions) : std::nullopt;
+}
+
+std::optional<snowdesktop::calendar::MutationResult> WidgetEngine::RuntimeStartFeishuCalendarTask(
+    std::uint64_t taskId, snowdesktop::calendar::FeishuAction action,
+    const std::string& id, int revision, const snowdesktop::calendar::CalendarEvent& draft,
+    const std::string& calendarId)
+{
+    using namespace snowdesktop::calendar;
+    const auto state = RuntimeFeishuCalendar();
+    if (!state || !state->connected) return MutationResult{false, id, 0, "remoteUnavailable"};
+    if (state->busy || feishuCalendarTask_) return MutationResult{false, id, 0, "remoteBusy"};
+    FeishuCommand command;
+    command.action = action;
+    if (action == FeishuAction::Create)
+    {
+        command.event.calendarId = calendarId;
+        command.event.endDate = draft.date;
+    }
+    else
+    {
+        const auto row = RuntimeCalendarEventById(id, true);
+        if (!row || !row->remoteWritable || row->remoteEventId.empty())
+            return MutationResult{false, id, 0, "readOnly"};
+        if (revision > 0 && row->revision != revision)
+            return MutationResult{false, id, row->revision, "conflict"};
+        const auto source = std::ranges::find_if(state->events, [&](const FeishuEvent& entry) {
+            return entry.calendarId == row->remoteCalendarId && entry.id == row->remoteEventId;
+        });
+        if (source == state->events.end()) return MutationResult{false, id, 0, "notFound"};
+        command.event = *source;
+        if (source->startDate == source->endDate) command.event.endDate = draft.date;
+    }
+    if (action != FeishuAction::Remove)
+    {
+        if (draft.reminderMinutes != -1) return MutationResult{false, id, 0, "invalidReminder"};
+        command.event.title = draft.title;
+        command.event.notes = draft.notes;
+        command.event.startDate = draft.date;
+        command.event.startMinutes = draft.startMinutes;
+        command.event.endMinutes = draft.endMinutes;
+        command.event.allDay = draft.allDay;
+    }
+    GUID value{};
+    wchar_t buffer[39]{};
+    if (FAILED(CoCreateGuid(&value)) || StringFromGUID2(value, buffer, static_cast<int>(std::size(buffer))) != 39)
+        return MutationResult{false, id, 0, "remoteUnavailable"};
+    command.requestId = WideToUtf8(std::wstring(buffer + 1, buffer + 37));
+    const auto request = command.requestId;
+    if (RuntimeApplyFeishuCalendar(std::move(command)) != FeishuResult::Ready)
+        return MutationResult{false, id, 0, "remoteUnavailable"};
+    feishuCalendarTask_ = FeishuCalendarTask{taskId, request};
+    return std::nullopt;
 }
 
 std::optional<snowdesktop::calendar::CalendarSeries>
@@ -257,6 +322,20 @@ void WidgetEngine::TickWidgetCalendar()
 {
     if (calendarService_ && calendarServiceLoaded_)
         calendarService_->Tick();
+    if (feishuCalendarTask_)
+    {
+        const auto state = RuntimeFeishuCalendar();
+        if (state && !state->busy && state->completedRequest == feishuCalendarTask_->request)
+        {
+            const auto taskId = feishuCalendarTask_->id;
+            feishuCalendarTask_.reset();
+            const bool ok = state->completedResult == snowdesktop::calendar::FeishuResult::Ready;
+            snowdesktop::calendar::MutationResult result{ok, state->completedEventId,
+                state->completedEventRevision, ok ? "" : "remoteFailed"};
+            if (taskBroker_ && taskBroker_->Complete(taskId, ok, result.error))
+                taskResults_.StoreCalendar(taskId, std::move(result));
+        }
+    }
     const bool eventsChanged =
         std::exchange(
             pendingCalendarEventsChange_, false);

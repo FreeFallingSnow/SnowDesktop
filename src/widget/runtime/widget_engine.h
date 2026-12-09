@@ -37,6 +37,7 @@ namespace snowdesktop::widget_runtime { struct WidgetMultiplayer; class WidgetSh
 #include "platform/http_runtime.h"
 #include "system/calendar/calendar_service.h"
 #include "system/calendar/calendar_subscription_types.h"
+#include "system/calendar/calendar_feishu_types.h"
 #include "system/calendar/calendar_display.h"
 #include "widget/packages/widget_package_catalog_snapshot.h"
 #include "widget/packages/widget_package_paths.h"
@@ -967,13 +968,19 @@ public:
             const std::string& fromDate,
             const std::string& toDate, bool includeSubscriptions = false) const;
     std::optional<std::vector<snowdesktop::calendar::SubscriptionInfo>> RuntimeCalendarSubscriptions() const;
+    std::optional<snowdesktop::calendar::FeishuSnapshot> RuntimeFeishuCalendar(std::uint64_t previous = 0) const;
+    snowdesktop::calendar::FeishuResult RuntimeApplyFeishuCalendar(snowdesktop::calendar::FeishuCommand command);
     std::optional<snowdesktop::calendar::SubscriptionDetails> RuntimeCalendarSubscriptionDetails(const std::string& id) const;
     snowdesktop::calendar::SubscriptionResult RuntimeCalendarSubscription(
         snowdesktop::calendar::SubscriptionCommand command);
     std::vector<snowdesktop::calendar::CalendarEvent>
         RuntimeCalendarSingleEvents() const;
     std::optional<snowdesktop::calendar::CalendarEvent>
-        RuntimeCalendarEventById(const std::string& id) const;
+        RuntimeCalendarEventById(const std::string& id, bool includeSubscriptions = false) const;
+    std::optional<snowdesktop::calendar::MutationResult> RuntimeStartFeishuCalendarTask(
+        std::uint64_t taskId, snowdesktop::calendar::FeishuAction action,
+        const std::string& id, int revision, const snowdesktop::calendar::CalendarEvent& draft,
+        const std::string& calendarId = {});
     std::optional<snowdesktop::calendar::CalendarSeries>
         RuntimeCalendarSeriesById(const std::string& id) const;
     std::vector<snowdesktop::calendar::CalendarSeries>
@@ -1788,6 +1795,8 @@ private:
     std::vector<snowdesktop::calendar::DayAnnotation> calendarAnnotationCache_;
     bool pendingCalendarSelectionChange_ = false;
     bool pendingCalendarEventsChange_ = false;
+    struct FeishuCalendarTask { std::uint64_t id; std::string request; };
+    std::optional<FeishuCalendarTask> feishuCalendarTask_;
     bool systemSnapshotServiceStarted_ = false;
     std::atomic<bool> systemSnapshotChanged_{ false };
     std::atomic<bool> mediaSnapshotChanged_{ false };

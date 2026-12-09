@@ -317,7 +317,8 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
                     },
                     [this](const snowdesktop::calendar::CalendarEvent& original) -> std::optional<snowdesktop::calendar::CalendarEvent> {
                         if(exitRequested_||!widgetEngine_)return {};
-                        for(const auto& current:widgetEngine_->RuntimeCalendarEvents(original.date,original.date))
+                        for(const auto& current:widgetEngine_->RuntimeCalendarEvents(original.date,original.date,
+                            !original.remoteCalendarId.empty()))
                             if(current.id==original.id)return current;
                         return {};
                     },
@@ -353,6 +354,11 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
                     if (exitRequested_ || !widgetEngine_) return std::wstring{};
                     auto details = widgetEngine_->RuntimeCalendarSubscriptionDetails(id);
                     return details ? std::move(details->managementUrl) : std::wstring{};
+                }, [this](std::uint64_t previous) -> std::optional<snowdesktop::calendar::FeishuSnapshot> {
+                    return !exitRequested_ && widgetEngine_ ? widgetEngine_->RuntimeFeishuCalendar(previous) : std::nullopt;
+                }, [this](snowdesktop::calendar::FeishuCommand command) {
+                    return !exitRequested_ && widgetEngine_ ? widgetEngine_->RuntimeApplyFeishuCalendar(std::move(command)) :
+                        snowdesktop::calendar::FeishuResult::Unavailable;
                 }}, [this](std::string_view key, POINT screen) {
                     return statusBar_ && statusBar_->DropTrayIcon(key, screen);
                 }, &uiAnimationScheduler_, dcompDevice_.Get(), dwriteFactory_.Get(),
@@ -387,6 +393,8 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
                     const bool series = kind == snowdesktop::CalendarMenuKind::Series;
                     append(1, _LW(series ? "settings.calendar.editOccurrence" : "settings.calendar.edit"), L"\uF3DD");
                     if (series) append(3, _LW("settings.calendar.editSeries"), L"\uF3DD");
+                    if (kind == snowdesktop::CalendarMenuKind::Convertible)
+                        append(5, _LW("settings.calendar.feishuConvert"), L"\uE8AB");
                     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
                     append(2, _LW(series ? "settings.calendar.deleteOccurrence" : "app.settings.delete"), L"\uF34C");
                     if (series) append(4, _LW("settings.calendar.deleteSeries"), L"\uF34C");

@@ -1456,7 +1456,8 @@ struct SystemPanel::Impl
         const auto life=lifetime;auto active=model;
         const auto kind=subscription?(model->CalendarSubscriptionManagementUrl(id).empty()?
             CalendarMenuKind::Subscription:CalendarMenuKind::ManagedSubscription):
-            model->CalendarEventIsSeries(id)?CalendarMenuKind::Series:CalendarMenuKind::Local;
+            model->CalendarEventIsSeries(id)?CalendarMenuKind::Series:
+            model->CanConvertCalendarEvent(id)?CalendarMenuKind::Convertible:CalendarMenuKind::Local;
         StopPointerHover();input.Cancel();modal=menuOpen=true;
         UINT command=0;
         try{command=calendarMenuHandler(anchor,window,kind);}
@@ -1481,8 +1482,12 @@ struct SystemPanel::Impl
         }
         else
         {
-            if(command<1||command>4)return;
-            active->CalendarEventCommand(id,command==2||command==4,command>=3);
+            if(command==5&&kind==CalendarMenuKind::Convertible)active->ConvertCalendarEvent(id);
+            else
+            {
+                if(command<1||command>4)return;
+                active->CalendarEventCommand(id,command==2||command==4,command>=3);
+            }
         }
         if(!life->alive||!model||model!=active)return;
         if(Arrange()){FocusCalendarPage(false);Paint();}

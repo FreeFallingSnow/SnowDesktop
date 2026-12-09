@@ -41,6 +41,7 @@ constexpr auto kHostFeatures = std::to_array<std::string_view>({
     "animation.frame",
     "calendar.annotations",
     "calendar.dateMath",
+    "calendar.feishu",
     "calendar.selection",
     "calendar.series",
     "control.blur",

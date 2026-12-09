@@ -24,6 +24,8 @@ struct CalendarPageActions
     std::function<std::optional<std::vector<calendar::SubscriptionInfo>>(std::uint64_t)> subscriptions;
     std::function<std::optional<calendar::SubscriptionDetails>(std::uint64_t, std::string)> subscriptionDetails;
     std::function<calendar::SubscriptionResult(std::uint64_t, calendar::SubscriptionCommand)> subscription;
+    std::function<std::optional<calendar::FeishuSnapshot>(std::uint64_t, std::uint64_t)> feishuState;
+    std::function<calendar::FeishuResult(std::uint64_t, calendar::FeishuCommand)> feishuCommand;
 };
 
 } // namespace snowdesktop::winui

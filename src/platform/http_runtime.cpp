@@ -897,6 +897,11 @@ std::vector<HttpResponse> AsyncHttpService::Drain()
     return result;
 }
 
+HttpResponse AsyncHttpService::Send(const HttpRequestOptions& options, std::stop_token token)
+{
+    return Execute(0, options, token);
+}
+
 HttpResponse AsyncHttpService::Execute(int id, const HttpRequestOptions& options,
     std::stop_token token)
 {
@@ -935,7 +940,8 @@ HttpResponse AsyncHttpService::ExecuteAttempt(int id, const HttpRequestOptions& 
         &redirectPolicy, sizeof(redirectPolicy));
 
     std::wstring currentUrl = options.url;
-    for (int redirectCount = 0; redirectCount <= 3 && !token.stop_requested(); ++redirectCount)
+    const int maxRedirects = std::clamp(options.maxRedirects, 0, 3);
+    for (int redirectCount = 0; redirectCount <= maxRedirects && !token.stop_requested(); ++redirectCount)
     {
         if (options.sameOriginRedirectsOnly &&
             !snowdesktop::http_security::HaveSameOrigin(
@@ -1046,10 +1052,11 @@ HttpResponse AsyncHttpService::ExecuteAttempt(int id, const HttpRequestOptions& 
         WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
             WINHTTP_HEADER_NAME_BY_INDEX, &status, &statusSize, WINHTTP_NO_HEADER_INDEX);
         response.status = static_cast<int>(status);
+        response.finalUrl = currentUrl;
 
         if (status >= 300 && status < 400)
         {
-            if (redirectCount == 3)
+            if (redirectCount == maxRedirects)
             {
                 response.error = "Too many redirects";
                 WinHttpCloseHandle(request);
