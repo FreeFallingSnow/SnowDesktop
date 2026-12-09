@@ -7,6 +7,7 @@
 #include "system_calendar_editor_state.h"
 #include "common/json_value.h"
 #include "common/utils.h"
+#include "platform/http_request_session.h"
 #include "platform/http_runtime.h"
 
 #include <windows.h>
@@ -38,6 +39,8 @@ using namespace std::chrono;
 constexpr std::size_t MaxCalendars = 250;
 constexpr std::size_t MaxSelected = 16;
 constexpr std::size_t CachedMonths = 6;
+constexpr std::size_t ConcurrentCalendarReads = 4;
+constexpr int RequestTimeoutMs = 5000;
 
 struct Account
 {
@@ -279,6 +282,13 @@ int Int(const JsonValue& value, const char* key, int fallback = 0)
     return static_cast<int>(field->number);
 }
 
+struct ApiResponse
+{
+    std::optional<JsonValue> payload;
+    FeishuResult result = FeishuResult::Ready;
+    int errorCode = 0;
+};
+
 class Client
 {
 public:
@@ -373,26 +383,34 @@ public:
     std::optional<JsonValue> UserApi(const std::string& path, const wchar_t* method,
         const std::string& body)
     {
+        if (!EnsureUserAccess()) return std::nullopt;
+        return Request(path, method, data_.account.access, body);
+    }
+
+    bool EnsureUserAccess()
+    {
         if (data_.account.expires <= Now() + 60)
         {
             const auto& account = data_.account;
             if (account.deviceFlow)
             {
                 auto token = RefreshFeishuDeviceToken(account.region, {account.id, account.secret}, account.refresh, token_);
-                if (!token)
-                {
-                    Fail(FeishuResult::Unauthorized);
-                    return std::nullopt;
-                }
-                if (!AcceptDeviceToken(account, std::move(*token))) return std::nullopt;
+                if (!token) return Fail(FeishuResult::Unauthorized);
+                if (!AcceptDeviceToken(account, std::move(*token))) return false;
             }
             else
             {
                 const auto grant = ",\"grant_type\":\"refresh_token\",\"refresh_token\":" + Quote(account.refresh);
-                if (!Exchange(account, grant)) return std::nullopt;
+                if (!Exchange(account, grant)) return false;
             }
         }
-        return Request(path, method, data_.account.access, body);
+        return true;
+    }
+
+    // Only used after the batch has refreshed the token, if needed.
+    ApiResponse ReadCalendarEvents(const std::string& path) const
+    {
+        return Fetch("/open-apis/calendar/v4" + path, L"GET", data_.account.access, {}, data_.account.region);
     }
 
     bool Fail(FeishuResult result, int code = 0) const
@@ -406,8 +424,16 @@ private:
     std::optional<JsonValue> Request(const std::string& path, const wchar_t* method,
         const std::string& bearer, const std::string& body, std::optional<FeishuRegion> region = {}) const
     {
+        auto response = Fetch(path, method, bearer, body, region.value_or(data_.account.region));
+        if (!response.payload) Fail(response.result, response.errorCode);
+        return std::move(response.payload);
+    }
+
+    ApiResponse Fetch(const std::string& path, const wchar_t* method,
+        const std::string& bearer, const std::string& body, FeishuRegion region) const
+    {
         HttpRequestOptions options;
-        const auto host = std::string(FeishuApiHost(region.value_or(data_.account.region)));
+        const auto host = std::string(FeishuApiHost(region));
         options.url = L"https://" + Utf8ToWide(host) + Utf8ToWide(path);
         options.allowedDomains = {host};
         options.method = method;
@@ -417,10 +443,10 @@ private:
         options.maximumResponseBytes = HttpRequestOptions::MaximumResponseBytes;
         options.sameOriginRedirectsOnly = true;
         options.maxRedirects = 0;
-        options.timeoutMs = 5000;
-        const auto response = AsyncHttpService::Send(options, token_);
+        options.timeoutMs = RequestTimeoutMs;
+        const auto response = session_.Send(options, token_);
         if (response.error.empty() && response.status == 204 && std::wstring_view(method) == L"DELETE")
-            return JsonValue{};
+            return {JsonValue{}};
         JsonValue parsed;
         const bool valid = ParseJson(response.body, parsed);
         const int code = valid ? Int(parsed, "code", -1) : -1;
@@ -428,16 +454,16 @@ private:
         {
             const bool auth = response.status == 401 || response.status == 403 ||
                 (path.starts_with("/open-apis/authen/") && code >= 20000 && code < 20100);
-            Fail(auth ? FeishuResult::Unauthorized : FeishuResult::Failed,
-                code > 0 ? code : response.status);
-            return std::nullopt;
+            return {std::nullopt, auth ? FeishuResult::Unauthorized : FeishuResult::Failed,
+                code > 0 ? code : response.status};
         }
-        return parsed;
+        return {std::move(parsed)};
     }
 
     Data& data_;
     const std::filesystem::path& path_;
     std::stop_token token_;
+    HttpRequestSession session_{RequestTimeoutMs};
 };
 
 const JsonValue* Items(const JsonValue& response)
@@ -611,20 +637,32 @@ bool LoadEvents(Client& client, Data& data, const std::string& date, bool setDat
     const auto beginTime = Timestamp(first, 0);
     const auto endTime = Timestamp(end, 0);
     if (!beginTime || !endTime) return client.Fail(FeishuResult::InvalidInput);
-    std::vector<FeishuEvent> events;
+    std::vector<const FeishuCalendarInfo*> calendars;
     for (const auto& id : data.account.selected)
-    {
-        const auto* calendar = SelectedCalendar(data, id);
-        if (!calendar) continue;
-        const auto response = client.Api(CalendarPath(id) + "/events/instance_view?start_time=" +
-            *beginTime + "&end_time=" + *endTime);
-        if (!response) return false;
-        if (const auto* items = Items(*response))
-        {
+        if (const auto* calendar = SelectedCalendar(data, id)) calendars.push_back(calendar);
+    if (!calendars.empty() && !client.EnsureUserAccess()) return false;
+
+    const auto query = "/events/instance_view?start_time=" + *beginTime + "&end_time=" + *endTime;
+    const auto read = [&](const FeishuCalendarInfo* calendar) {
+        return client.ReadCalendarEvents(CalendarPath(calendar->id) + query);
+    };
+    std::vector<FeishuEvent> events;
+    const auto append = [&](ApiResponse response, const FeishuCalendarInfo& calendar) {
+        if (!response.payload) return client.Fail(response.result, response.errorCode);
+        if (const auto* items = Items(*response.payload))
             for (const auto& item : items->array)
-                if (auto event = ReadEvent(item, *calendar, data.account.region)) events.push_back(std::move(*event));
-        }
-        if (events.size() > 3000) return client.Fail(FeishuResult::Failed);
+                if (auto event = ReadEvent(item, calendar, data.account.region)) events.push_back(std::move(*event));
+        return events.size() <= 3000 || client.Fail(FeishuResult::Failed);
+    };
+    for (std::size_t offset = 0; offset < calendars.size(); offset += ConcurrentCalendarReads)
+    {
+        const auto count = (std::min)(calendars.size() - offset, ConcurrentCalendarReads);
+        std::array<std::future<ApiResponse>, ConcurrentCalendarReads - 1> reads;
+        for (std::size_t index = 1; index < count; ++index)
+            reads[index - 1] = std::async(std::launch::async, read, calendars[offset + index]);
+        if (!append(read(calendars[offset]), *calendars[offset])) return false;
+        for (std::size_t index = 1; index < count; ++index)
+            if (!append(reads[index - 1].get(), *calendars[offset + index])) return false;
     }
     std::erase_if(data.monthEvents, [&](const auto& month) { return month.first == first; });
     if (data.monthEvents.size() == CachedMonths) data.monthEvents.erase(data.monthEvents.begin());

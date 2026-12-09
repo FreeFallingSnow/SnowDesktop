@@ -80,7 +80,7 @@ struct CalendarPagePresenter::Impl : std::enable_shared_from_this<Impl>
     bool updatingDestination = false;
     int editingListIndex = -1;
     calendar::DisplayPreferences prefs;
-    mux::DispatcherTimer timer;
+    mux::DispatcherTimer timer, cloudTimer;
     std::vector<std::function<void()>> revoke;
     std::uint64_t generation = 0;
     bool active = false, closed = false, updating = false, hasSnapshot = false;
@@ -161,12 +161,16 @@ struct CalendarPagePresenter::Impl : std::enable_shared_from_this<Impl>
         feishu = std::make_unique<FeishuCalendarPresenter>(style, localize,
             [this](std::uint64_t previous) -> std::optional<calendar::FeishuSnapshot> {
                 if (!active || closed || !hasSnapshot || !actions.feishuState) return std::nullopt;
-                return actions.feishuState(generation, previous);
+                auto snapshot = actions.feishuState(generation, previous);
+                if (snapshot) ApplyCloudSnapshot(*snapshot);
+                return snapshot;
             },
             [this](calendar::FeishuCommand command) {
                 if (!active || closed || !hasSnapshot || !actions.feishuCommand)
                     return calendar::FeishuResult::Unavailable;
-                return actions.feishuCommand(generation, std::move(command));
+                const auto result = actions.feishuCommand(generation, std::move(command));
+                if (result == calendar::FeishuResult::Ready) SetCloudPolling(true);
+                return result;
             });
         root.Children().Append(presenter_controls::SettingsSection(connectedAppsHeading, feishu->Content()));
         editorCard.Padding({0, 0, 0, 0});
@@ -349,10 +353,11 @@ struct CalendarPagePresenter::Impl : std::enable_shared_from_this<Impl>
         auto tick = timer.Tick([this](const auto&, const auto&) {
             Refresh(false);
             RefreshSubscriptions();
-            feishu->Refresh();
-            RefreshCloud();
         });
         revoke.push_back([c = timer, tick] { c.Tick(tick); });
+        cloudTimer.Interval(std::chrono::seconds(3));
+        auto cloudTick = cloudTimer.Tick([this](const auto&, const auto&) { feishu->Refresh(); });
+        revoke.push_back([c = cloudTimer, cloudTick] { c.Tick(cloudTick); });
         Localize();
     }
     static void ConfigureEmptyMessage(const muxc::TextBlock& message)
@@ -924,19 +929,30 @@ struct CalendarPagePresenter::Impl : std::enable_shared_from_this<Impl>
         Refresh(true);
     }
 
-    void RefreshCloud()
+    void SetCloudPolling(bool pending)
     {
-        if (!active || closed || !hasSnapshot || !actions.feishuState) return;
+        const auto interval = pending ? std::chrono::milliseconds(300) : std::chrono::milliseconds(3000);
+        if (cloudTimer.Interval() == interval) return;
+        const bool running = cloudTimer.IsEnabled();
+        if (running) cloudTimer.Stop();
+        cloudTimer.Interval(interval);
+        if (running) cloudTimer.Start();
+    }
+
+    void ApplyCloudSnapshot(const calendar::FeishuSnapshot& snapshot)
+    {
+        SetCloudPolling(snapshot.busy);
         try
         {
-            auto snapshot = actions.feishuState(generation, cloud.revision);
-            if (!snapshot) return;
-            const bool reselect = snapshot->calendars != cloud.calendars ||
-                snapshot->selected != cloud.selected || snapshot->region != cloud.region ||
-                snapshot->connected != cloud.connected;
-            cloud = std::move(*snapshot);
+            const bool reselect = snapshot.calendars != cloud.calendars ||
+                snapshot.selected != cloud.selected || snapshot.region != cloud.region ||
+                snapshot.connected != cloud.connected;
             if (reselect)
             {
+                cloud.calendars = snapshot.calendars;
+                cloud.selected = snapshot.selected;
+                cloud.region = snapshot.region;
+                cloud.connected = snapshot.connected;
                 destinationItems.clear();
                 if (cloud.connected)
                     for (const auto& item : cloud.calendars)
@@ -944,11 +960,11 @@ struct CalendarPagePresenter::Impl : std::enable_shared_from_this<Impl>
                             destinationItems.push_back(item);
                 UpdateDestinations();
             }
-            if (cloudRequest.empty() || cloud.completedRequest != cloudRequest) return;
+            if (cloudRequest.empty() || snapshot.completedRequest != cloudRequest) return;
             cloudRequest.clear();
-            if (cloud.completedResult == calendar::FeishuResult::Ready) CompleteSave();
-            else SetError(L(cloud.completedResult == calendar::FeishuResult::LocalRetained ?
-                "settings.calendar.feishuLocalRetained" : cloud.completedResult == calendar::FeishuResult::Partial ?
+            if (snapshot.completedResult == calendar::FeishuResult::Ready) CompleteSave();
+            else SetError(L(snapshot.completedResult == calendar::FeishuResult::LocalRetained ?
+                "settings.calendar.feishuLocalRetained" : snapshot.completedResult == calendar::FeishuResult::Partial ?
                     "settings.calendar.feishuPartial" : "settings.calendar.feishuPermissionError"));
             UpdateCloudButtons();
         }
@@ -988,6 +1004,7 @@ struct CalendarPagePresenter::Impl : std::enable_shared_from_this<Impl>
             return;
         }
         cloudRequest = request;
+        SetCloudPolling(true);
         UpdateCloudButtons();
     }
 
@@ -1324,7 +1341,7 @@ struct CalendarPagePresenter::Impl : std::enable_shared_from_this<Impl>
         catch (...) { dialog = nullptr; if (!closed) SetError(L("settings.calendar.failed")); }
     }
     void Deactivate()
-    { active = false; timer.Stop(); if (dialog) dialog.Hide(); }
+    { active = false; timer.Stop(); cloudTimer.Stop(); if (dialog) dialog.Hide(); }
     void Close()
     {
         if (closed) return;
@@ -1355,8 +1372,8 @@ void CalendarPagePresenter::Activate()
     impl_->Refresh(true);
     impl_->RefreshSubscriptions();
     impl_->feishu->Refresh();
-    impl_->RefreshCloud();
     impl_->timer.Start();
+    impl_->cloudTimer.Start();
 }
 void CalendarPagePresenter::Deactivate() { impl_->Deactivate(); }
 void CalendarPagePresenter::Close() { if (impl_) impl_->Close(); }

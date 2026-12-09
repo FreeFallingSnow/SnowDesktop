@@ -347,7 +347,7 @@ void WidgetEngine::TickWidgetCalendar()
     if (feishuCalendarTask_)
     {
         const auto state = RuntimeFeishuCalendar();
-        if (state && !state->busy && state->completedRequest == feishuCalendarTask_->request)
+        if (state && state->completedRequest == feishuCalendarTask_->request)
         {
             const auto taskId = feishuCalendarTask_->id;
             feishuCalendarTask_.reset();

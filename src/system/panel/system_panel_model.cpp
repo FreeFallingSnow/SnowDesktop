@@ -2128,7 +2128,7 @@ void SystemPanelModel::RefreshFeishuCalendar()
     using namespace calendar;
     if(!source_.calendar.feishuState)return;
     if(auto snapshot=source_.calendar.feishuState(calendarFeishu_.revision))calendarFeishu_=std::move(*snapshot);
-    if(calendarRemotePending_&&!calendarFeishu_.busy&&calendarFeishu_.completedRequest==calendarRemoteRequest_)
+    if(calendarRemotePending_&&calendarFeishu_.completedRequest==calendarRemoteRequest_)
     {
         calendarRemotePending_=false;
         if(CalendarEditing())
