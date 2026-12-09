@@ -15,7 +15,7 @@ public:
     using Localizer = std::function<std::wstring(std::string_view)>;
     using Snapshot = std::function<std::optional<calendar::FeishuSnapshot>(std::uint64_t)>;
     using Submit = std::function<calendar::FeishuResult(calendar::FeishuCommand)>;
-    FeishuCalendarPresenter(Localizer localize, Snapshot snapshot, Submit submit);
+    FeishuCalendarPresenter(const winrt::Microsoft::UI::Xaml::Style&, Localizer localize, Snapshot snapshot, Submit submit);
     ~FeishuCalendarPresenter();
     winrt::Microsoft::UI::Xaml::FrameworkElement Content() const;
     winrt::Microsoft::UI::Xaml::FrameworkElement FocusTarget() const;

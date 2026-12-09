@@ -1640,12 +1640,42 @@ void SystemPanelModel::Calendar()
     float y=agendaTop;
     const auto selectedText=calendarDisplaySecondary_&&calendarDetails_.contains(date_)?
         Wide(calendarDetails_.at(date_).fullDate):Wide(date_);
-    auto& selectedHeading=Add("calendar.selected",ui::Role::Text,Rect(agendaLeft,y,agendaWidth-80,calendarDisplaySecondary_?48.f:32.f),selectedText);
+    auto sources = source_.calendar.subscriptions && source_.calendar.refreshSubscription ?
+        source_.calendar.subscriptions() : std::vector<calendar::SubscriptionInfo>{};
+    const bool hasFeishu = calendarFeishu_.connected && source_.calendar.feishuCommand;
+    const bool showRefresh = !sources.empty() || hasFeishu;
+    const float headingHeight = calendarDisplaySecondary_ ? 48.f : 32.f;
+    const bool separateToolbar = showRefresh && agendaWidth < 212.f;
+    const float actionY = separateToolbar ? y + headingHeight : y;
+    const float reservedWidth = separateToolbar ? 0.f : showRefresh ? 116.f : 80.f;
+    auto& selectedHeading=Add("calendar.selected",ui::Role::Text,
+        Rect(agendaLeft,y,agendaWidth-reservedWidth,headingHeight),selectedText);
     selectedHeading.bold=true;selectedHeading.wrap=calendarDisplaySecondary_;selectedHeading.tooltip=selectedText;
-    Add("calendar.add",ui::Role::Icon,Rect(scene_.width-84,y,32,32),L"",L"\uE710").tooltip=_LW("settings.calendar.add");
+    if (showRefresh)
+    {
+        const bool pending = (hasFeishu && calendarFeishu_.busy) || std::ranges::any_of(sources, [](const auto& source) {
+            return source.status == calendar::SubscriptionStatus::Pending;
+        });
+        auto& refresh = Add("calendar.refresh", ui::Role::Icon, Rect(scene_.width-120,actionY,32,32), L"", L"\uE72C");
+        refresh.enabled = !pending;
+        refresh.accessibilityLabel = refresh.tooltip = _LW(pending ?
+            "settings.calendar.subscriptionPending" : "settings.calendar.refresh");
+        Command(refresh.id, [this, sources = std::move(sources), hasFeishu] {
+            for (const auto& source : sources) source_.calendar.refreshSubscription(source.id);
+            if (hasFeishu)
+            {
+                calendar::FeishuCommand command;
+                command.date = date_;
+                if (source_.calendar.feishuCommand(std::move(command)) == calendar::FeishuResult::Ready)
+                    calendarMonthRequest_ = date_.substr(0, 7);
+            }
+        });
+    }
+    Add("calendar.add",ui::Role::Icon,Rect(scene_.width-84,actionY,32,32),L"",L"\uE710").tooltip=_LW("settings.calendar.add");
     Command("calendar.add",[this]{calendar::CalendarEvent event;event.date=date_;event.startMinutes=9*60;event.endMinutes=10*60;EditCalendar(std::move(event));});
-    Add("calendar.manage",ui::Role::Icon,Rect(scene_.width-48,y,32,32),L"",L"\uE713").tooltip=_LW("statusBar.manageCalendar");
-    Command("calendar.manage",[this]{const auto manage=source_.calendar.manage;if(manage)manage();});y+=calendarDisplaySecondary_?56.f:36.f;
+    Add("calendar.manage",ui::Role::Icon,Rect(scene_.width-48,actionY,32,32),L"",L"\uE713").tooltip=_LW("statusBar.manageCalendar");
+    Command("calendar.manage",[this]{const auto manage=source_.calendar.manage;if(manage)manage();});
+    y=actionY+(calendarDisplaySecondary_?56.f:36.f);
     if(calendarDisplaySecondary_)
     {
         auto& n=Add("calendar.selectedSecondary",ui::Role::Text,Rect(agendaLeft,y-16,agendaWidth,36),Wide(date_));

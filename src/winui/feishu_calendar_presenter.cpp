@@ -18,6 +18,24 @@ using calendar::FeishuAction;
 using calendar::FeishuCommand;
 using calendar::FeishuResult;
 
+namespace
+{
+struct SetupStep
+{
+    const wchar_t* url;
+    const char* link;
+    const char* description;
+};
+
+constexpr std::array FeishuSetupSteps{
+    SetupStep{L"https://open.feishu.cn/app", "settings.calendar.feishuConsoleLink", "settings.calendar.feishuSetup"},
+    SetupStep{L"https://open.feishu.cn/document/server-docs/application-scope/introduction",
+        "settings.calendar.feishuPermissionsLink", "settings.calendar.feishuSetupPermissions"},
+    SetupStep{L"https://open.feishu.cn/document/sso/web-application-end-user-consent/webapp-incremental-authorization-access-guide",
+        "settings.calendar.feishuRedirectLink", "settings.calendar.feishuSetupRedirect"},
+};
+}
+
 struct FeishuCalendarPresenter::Impl
 {
     Localizer localize;
@@ -25,7 +43,9 @@ struct FeishuCalendarPresenter::Impl
     Submit submit;
     calendar::FeishuSnapshot state;
     muxc::StackPanel root, form, choices, controls;
-    muxc::TextBlock heading{nullptr}, setup;
+    muxc::TextBlock heading{nullptr};
+    std::array<muxc::HyperlinkButton, FeishuSetupSteps.size()> setupLinks;
+    std::array<muxc::TextBlock, FeishuSetupSteps.size()> setupDescriptions;
     muxc::TextBox appId, redirect;
     muxc::PasswordBox secret, callback;
     muxc::CheckBox taskAccess;
@@ -36,14 +56,31 @@ struct FeishuCalendarPresenter::Impl
     bool formOpen = false;
     std::unique_ptr<FeishuExtrasPresenter> extras;
 
-    Impl(Localizer labels, Snapshot read, Submit write)
+    Impl(const mux::Style& style, Localizer labels, Snapshot read, Submit write)
         : localize(std::move(labels)), snapshot(std::move(read)), submit(std::move(write))
     {
         root.Spacing(8);
         form.Spacing(8);
         choices.Spacing(2);
         controls.Spacing(8);
-        setup.TextWrapping(mux::TextWrapping::Wrap);
+        muxc::Border card;
+        muxc::StackPanel cardContent;
+        cardContent.Spacing(8);
+        presenter_controls::InitializeSettingsGroup(card, nullptr, cardContent, style, true);
+        root.Children().Append(card);
+        for (std::size_t index = 0; index < FeishuSetupSteps.size(); ++index)
+        {
+            muxc::StackPanel step;
+            const auto& link = setupLinks[index];
+            const auto& description = setupDescriptions[index];
+            link.NavigateUri(winrt::Windows::Foundation::Uri(FeishuSetupSteps[index].url));
+            link.Padding({0, 0, 0, 0});
+            link.MinHeight(28);
+            description.TextWrapping(mux::TextWrapping::Wrap);
+            step.Children().Append(link);
+            step.Children().Append(description);
+            form.Children().Append(step);
+        }
         appId.MaxLength(128);
         secret.MaxLength(512);
         redirect.MaxLength(1024);
@@ -55,17 +92,17 @@ struct FeishuCalendarPresenter::Impl
         headingRow.SetControlAlignment(mux::HorizontalAlignment::Right);
         heading = headingRow.label;
         presenter_controls::StyleSettingsSectionHeading(heading);
-        root.Children().Append(headingRow.root);
+        cardContent.Children().Append(headingRow.root);
         feedback.IsClosable(false);
         presenter_controls::BindInfoBarVisibility(feedback);
-        for (const mux::UIElement& item : std::array<mux::UIElement, 8>{
-            setup, appId, secret, redirect, taskAccess, authorize, authLink, callback})
+        for (const mux::UIElement& item : std::array<mux::UIElement, 7>{
+            appId, secret, redirect, taskAccess, authorize, authLink, callback})
             form.Children().Append(item);
         form.Children().Append(finish);
         for (const mux::UIElement& item : std::array<mux::UIElement, 3>{apply, refresh, disconnect})
             controls.Children().Append(item);
         for (const mux::UIElement& item : std::array<mux::UIElement, 4>{form, choices, controls, feedback})
-            root.Children().Append(item);
+            cardContent.Children().Append(item);
         extras = std::make_unique<FeishuExtrasPresenter>(localize, [this](calendar::FeishuExtraCommand command) {
             FeishuCommand request;
             request.action = FeishuAction::Extra;
@@ -112,7 +149,7 @@ struct FeishuCalendarPresenter::Impl
 
     std::wstring L(std::string_view key) const { return localize(key); }
 
-    void Feedback(FeishuResult result, int code)
+    void Feedback(FeishuResult result, int code, bool authorizationInput = false)
     {
         if (result == FeishuResult::Ready)
         {
@@ -122,6 +159,7 @@ struct FeishuCalendarPresenter::Impl
         const auto key = result == FeishuResult::Busy ? "settings.calendar.subscriptionPending" :
             result == FeishuResult::InvalidCallback ? "settings.calendar.feishuCallbackError" :
             result == FeishuResult::Unauthorized ? "settings.calendar.feishuPermissionError" :
+            result == FeishuResult::InvalidInput && authorizationInput ? "settings.calendar.feishuSetupError" :
             result == FeishuResult::InvalidInput ? "settings.calendar.invalid" :
             result == FeishuResult::LocalRetained ? "settings.calendar.feishuLocalRetained" :
             "settings.calendar.failed";
@@ -135,8 +173,9 @@ struct FeishuCalendarPresenter::Impl
     {
         try
         {
+            const bool authorizationInput = command.action == FeishuAction::Authorize;
             const auto result = submit(std::move(command));
-            Feedback(result, 0);
+            Feedback(result, 0, authorizationInput);
             if (result != FeishuResult::Ready) return false;
             Refresh();
             return true;
@@ -209,7 +248,11 @@ struct FeishuCalendarPresenter::Impl
     void Localize()
     {
         heading.Text(L("settings.calendar.feishu"));
-        setup.Text(L("settings.calendar.feishuSetup"));
+        for (std::size_t index = 0; index < FeishuSetupSteps.size(); ++index)
+        {
+            setupLinks[index].Content(winrt::box_value(L(FeishuSetupSteps[index].link)));
+            setupDescriptions[index].Text(L(FeishuSetupSteps[index].description));
+        }
         appId.Header(winrt::box_value(L"App ID"));
         secret.Header(winrt::box_value(L"App Secret"));
         redirect.Header(winrt::box_value(L("settings.calendar.feishuRedirect")));
@@ -226,8 +269,8 @@ struct FeishuCalendarPresenter::Impl
     }
 };
 
-FeishuCalendarPresenter::FeishuCalendarPresenter(Localizer localize, Snapshot snapshot, Submit submit)
-    : impl_(std::make_unique<Impl>(std::move(localize), std::move(snapshot), std::move(submit))) {}
+FeishuCalendarPresenter::FeishuCalendarPresenter(const mux::Style& style, Localizer localize, Snapshot snapshot, Submit submit)
+    : impl_(std::make_unique<Impl>(style, std::move(localize), std::move(snapshot), std::move(submit))) {}
 FeishuCalendarPresenter::~FeishuCalendarPresenter() = default;
 mux::FrameworkElement FeishuCalendarPresenter::Content() const { return impl_->root; }
 mux::FrameworkElement FeishuCalendarPresenter::FocusTarget() const { return impl_->connect; }

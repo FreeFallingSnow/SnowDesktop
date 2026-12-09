@@ -359,6 +359,10 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
                 }, [this](snowdesktop::calendar::FeishuCommand command) {
                     return !exitRequested_ && widgetEngine_ ? widgetEngine_->RuntimeApplyFeishuCalendar(std::move(command)) :
                         snowdesktop::calendar::FeishuResult::Unavailable;
+                }, [this] {
+                    if (!exitRequested_ && widgetEngine_)
+                        if (auto sources = widgetEngine_->RuntimeCalendarSubscriptions()) return std::move(*sources);
+                    return std::vector<snowdesktop::calendar::SubscriptionInfo>{};
                 }}, [this](std::string_view key, POINT screen) {
                     return statusBar_ && statusBar_->DropTrayIcon(key, screen);
                 }, &uiAnimationScheduler_, dcompDevice_.Get(), dwriteFactory_.Get(),

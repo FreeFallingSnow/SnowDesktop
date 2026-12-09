@@ -153,7 +153,7 @@ struct CalendarPagePresenter::Impl : std::enable_shared_from_this<Impl>
         root.Children().RemoveAtEnd();
         schedulesSection.Children().Append(editorCard);
         BuildSubscriptions(style);
-        feishu = std::make_unique<FeishuCalendarPresenter>(localize,
+        feishu = std::make_unique<FeishuCalendarPresenter>(style, localize,
             [this](std::uint64_t previous) -> std::optional<calendar::FeishuSnapshot> {
                 if (!active || closed || !hasSnapshot || !actions.feishuState) return std::nullopt;
                 return actions.feishuState(generation, previous);

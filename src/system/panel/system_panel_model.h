@@ -35,6 +35,7 @@ struct SystemCalendarActions
     std::function<std::wstring(const std::string&)> subscriptionManagementUrl{};
     std::function<std::optional<calendar::FeishuSnapshot>(std::uint64_t)> feishuState{};
     std::function<calendar::FeishuResult(calendar::FeishuCommand)> feishuCommand{};
+    std::function<std::vector<calendar::SubscriptionInfo>()> subscriptions{};
 };
 // Native EDIT children share the calendar panel's layout, draft and lifetime.
 // Bounds and clip are in panel-local DIPs, after scrolling.
