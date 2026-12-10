@@ -29,6 +29,7 @@
 #include <iterator>
 #include <map>
 #include <mutex>
+#include <propkey.h>
 #include <set>
 #include <shlwapi.h>
 #include <shobjidl.h>
@@ -45,7 +46,7 @@ constexpr size_t kMaximumEntries = 2048;
 constexpr std::uint64_t kMenuSignatureSeed = 14695981039346656037ull;
 std::atomic<unsigned> sessions{0};
 std::atomic<unsigned> startPinSessions{0};
-std::atomic<unsigned> openWithSessions{0};
+std::atomic<unsigned> builtinFileSessions{0};
 std::atomic<unsigned> metadataSessions{0};
 constexpr unsigned kMaximumMetadataSessions = 3;
 constexpr ULONGLONG kWorkerLifetimeMs = 300000;
@@ -264,6 +265,47 @@ struct Pidl
         CoTaskMemFree(value);
     }
 };
+constexpr auto HomeUnpinClass = L"{ee20eeba-df64-4a4e-b7bb-2d1c6b2dfcc1}";
+
+bool PinnedInHome(const std::vector<std::wstring>& paths)
+{
+    if (paths.empty()) return false;
+    Pidl home;
+    ComPtr<IShellFolder> folder;
+    ComPtr<IEnumIDList> items;
+    if (FAILED(SHParseDisplayName(L"shell:::{679f85cb-0220-4080-b29b-5540cc05aab6}",
+            nullptr, &home.value, 0, nullptr)) ||
+        FAILED(SHBindToObject(nullptr, home.value, nullptr, IID_PPV_ARGS(&folder))) ||
+        FAILED(folder->EnumObjects(nullptr, SHCONTF_FOLDERS | SHCONTF_NONFOLDERS, &items)) || !items)
+        return false;
+
+    std::set<std::wstring> remaining;
+    for (const auto& path : paths) remaining.insert(Lower(path));
+    for (unsigned index = 0; index < kMaximumEntries; ++index)
+    {
+        Pidl relative;
+        if (items->Next(1, &relative.value, nullptr) != S_OK) break;
+        Pidl absolute;
+        absolute.value = ILCombine(home.value, relative.value);
+        if (!absolute.value) continue;
+        PWSTR path = nullptr;
+        if (FAILED(SHGetNameFromIDList(absolute.value, SIGDN_FILESYSPATH, &path))) continue;
+        const auto match = remaining.find(Lower(path));
+        CoTaskMemFree(path);
+        if (match == remaining.end()) continue;
+
+        ComPtr<IShellItem2> item;
+        BOOL pinned = FALSE;
+        if (SUCCEEDED(SHCreateItemFromIDList(absolute.value, IID_PPV_ARGS(&item))) &&
+            SUCCEEDED(item->GetBool(PKEY_Home_IsPinned, &pinned)) && pinned)
+        {
+            remaining.erase(match);
+            if (remaining.empty()) return true;
+        }
+    }
+    return false;
+}
+
 std::wstring RegistryString(const std::wstring &key, const wchar_t *name = nullptr, HKEY root = HKEY_CLASSES_ROOT)
 {
     wchar_t value[32768]{};
@@ -440,6 +482,7 @@ struct Command
     HMENU nativeMenu = nullptr;
     ComPtr<IExplorerCommand> explorer;
     ComPtr<IShellItemArray> selection;
+    ComPtr<IExecuteCommand> homeUnpin;
 };
 struct Host
 {
@@ -737,13 +780,12 @@ struct Host
     }
     std::vector<Entry> Read(Native &source, HMENU menu, const std::string &provider, int depth = 0,
                             const std::wstring &title = L"root", const Request *request = nullptr,
-                            const std::function<void(Entry&)>& prepareRootIcon = {})
+                            const std::function<void(Entry&)>& prepareRootIcon = {}, bool openWithMenu = false)
     {
         std::vector<Entry> entries;
         std::vector<bool> omitted;
         struct Cascade { size_t entry; HMENU menu; UINT index; std::wstring verb; };
         std::vector<Cascade> cascades;
-        const bool openWithMenu = request && request->openWithOnly;
         const bool previewRoots = rootPreview && request && CanPreviewPopupRoots(*request, depth);
         const auto readCascade = [&](Entry &entry, HMENU child, UINT index, const std::wstring &verb) {
             // Without SYNCCASCADEMENU, even a readable popup may still need
@@ -766,7 +808,7 @@ struct Host
                 tracking = previous;
             }
             if (openWithMenu || !RequiresNativePopup(child))
-                entry.children = Read(source, child, provider, depth + 1, entry.label, request);
+                entry.children = Read(source, child, provider, depth + 1, entry.label, request, {}, openWithMenu);
             const bool placeholder = entry.children.empty() ||
                 std::all_of(entry.children.begin(), entry.children.end(), [](const auto &e) {
                     return e.separator || (!e.token && e.children.empty());
@@ -811,6 +853,12 @@ struct Host
             const auto verb = Verb(source, item.wID);
             entry.key = Utf8(verb);
             if (depth == 0 && request && openWithMenu != (lstrcmpiW(verb.c_str(), L"openas") == 0))
+                continue;
+            if (depth == 0 && request && !request->background && !request->startPinOnly && !openWithMenu &&
+                IsBuiltinFileVerb(entry.key) != (request->fileMenuScope != FileMenuScope::All))
+                continue;
+            if (depth == 0 && request && request->context == Context::Desktop &&
+                IsBuiltinDesktopSettingVerb(entry.key))
                 continue;
             if (OwnedVerb(verb) && IsRootMenuCommand(source.menu, item.wID))
                 continue;
@@ -864,7 +912,8 @@ struct Host
                 CallbackBitmap(entry, source, menu, item);
             // Fill resource-backed artwork before publishing root headers.
             // The same helper/cache serves previews and complete menus.
-            if (depth == 0 && request && !request->startPinOnly && !request->openWithOnly)
+            if (depth == 0 && request && !request->startPinOnly && !openWithMenu &&
+                request->fileMenuScope == FileMenuScope::All)
                 RegisteredBitmap(entry, *request);
             if (depth == 0 && prepareRootIcon) prepareRootIcon(entry);
             omitted.push_back(false); entries.push_back(std::move(entry));
@@ -929,7 +978,48 @@ struct Host
         count = 0;
         invoked = false;
     }
-    void AppendPackagedCommands(const Request& request, IShellFolder* folder,
+    void AppendHomeUnpin(const Request& request, Native& source,
+        std::vector<PCIDLIST_ABSOLUTE>& ids, Reply& reply)
+    {
+        const auto attributes = GetFileAttributesW(request.paths.front().c_str());
+        if (attributes == INVALID_FILE_ATTRIBUTES || !HandlerEnabled(HomeUnpinClass)) return;
+        const bool directory = (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+        if (std::any_of(request.paths.begin(), request.paths.end(), [directory](const auto& path) {
+                const auto flags = GetFileAttributesW(path.c_str());
+                return flags == INVALID_FILE_ATTRIBUTES || ((flags & FILE_ATTRIBUTE_DIRECTORY) != 0) != directory;
+            }) || !PinnedInHome(request.paths)) return;
+
+        // Only items shown as pinned by Home can use the reverse command.
+        // Both actions use Windows' own handler and localized Shell captions.
+        constexpr int unpinFolderLabel = 51605;
+        constexpr int removeFavoriteLabel = 51603;
+        wchar_t title[256]{};
+        const auto shell = GetModuleHandleW(L"shell32.dll");
+        if (!shell || !LoadStringW(shell, directory ? unpinFolderLabel : removeFavoriteLabel, title,
+                static_cast<int>(std::size(title)))) return;
+        CLSID clsid{};
+        Command action;
+        ComPtr<IObjectWithSelection> target;
+        if (FAILED(CLSIDFromString(HomeUnpinClass, &clsid)) ||
+            FAILED(CoCreateInstance(clsid, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&action.homeUnpin))) ||
+            FAILED(action.homeUnpin.As(&target)) ||
+            FAILED(SHCreateShellItemArrayFromIDLists(static_cast<UINT>(ids.size()), ids.data(), &action.selection)) ||
+            FAILED(target->SetSelection(action.selection.Get()))) return;
+
+        const auto* pair = StatePairForVerb(directory ? "pintohome" : "pintohomefile");
+        std::erase_if(reply.entries, [pair](const Entry& entry) { return StatePairForVerb(entry.key) == pair; });
+        auto decoded = DecodeMenuLabel(title);
+        Entry entry;
+        entry.key = pair->reverse;
+        entry.label = std::move(decoded.text);
+        entry.accessKey = decoded.accessKey;
+        entry.token = next++;
+        action.source = &source;
+        commands.emplace(entry.token, std::move(action));
+        reply.entries.push_back(std::move(entry));
+        ++count;
+    }
+    void AppendExplorerCommands(const Request& request, IShellFolder* folder,
         std::vector<PCIDLIST_ABSOLUTE>& ids, const std::vector<Registration>& packages, Reply& reply,
         const std::vector<PCUITEMID_CHILD>* originalChildren = nullptr)
     {
@@ -946,27 +1036,38 @@ struct Host
         if (!request.background) for (const auto id : ids)
             children.push_back(sameFolder ? ILFindLastID(id) : reinterpret_cast<PCUITEMID_CHILD>(id));
         if (originalChildren && originalChildren->size() == ids.size()) children = *originalChildren;
-        struct Candidate { const Registration* registration; std::unique_ptr<Native> source; };
+        struct Candidate
+        {
+            std::string activationKey, registrationId;
+            std::unique_ptr<Native> source;
+        };
         std::vector<Candidate> candidates;
         for (const auto& registration : packages)
             if (registration.systemEnabled && !registration.verbs.empty() && Applies(registration, request))
-                candidates.push_back({&registration, {}});
+                candidates.push_back({registration.verbs.front(), registration.id, {}});
+        if (request.fileMenuScope != FileMenuScope::All && !request.background)
+        {
+            const auto handler = RegistryString(
+                L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\CommandStore\\shell\\Windows.CompressTo",
+                L"ExplorerCommandHandler", HKEY_LOCAL_MACHINE);
+            if (StateCommandLower(Utf8(handler)) == CompressToCommand && HandlerEnabled(handler))
+                candidates.push_back({Utf8(handler), {}, {}});
+        }
         const auto append = [&](Candidate& candidate, bool allowSlow) {
-            const auto& registration = *candidate.registration;
-            const auto provider = "verb:" + registration.verbs.front();
+            const auto provider = "verb:" + candidate.activationKey;
             if (request.visibleMenuProviders && std::none_of(request.visibleMenuProviders->begin(), request.visibleMenuProviders->end(),
-                    [&](const auto& id) { return id == "*" || id == provider || id == registration.id; })) return true;
+                    [&](const auto& id) { return id == "*" || id == provider || id == candidate.registrationId; })) return true;
             if (!candidate.source)
             {
                 CLSID clsid{};
-                if (FAILED(CLSIDFromString(Wide(registration.verbs.front()).c_str(), &clsid))) return true;
+                if (FAILED(CLSIDFromString(Wide(candidate.activationKey).c_str(), &clsid))) return true;
                 ComPtr<IExplorerCommand> command;
                 if (FAILED(CoCreateInstance(clsid, nullptr, CLSCTX_INPROC_SERVER | CLSCTX_LOCAL_SERVER, IID_PPV_ARGS(&command))))
                 { MenuTrace("packaged_commands", "activation_failed"); return true; }
                 candidate.source = std::make_unique<Native>();
                 auto& source = candidate.source;
                 source->explorer = command;
-                source->explorerClass = Wide(registration.verbs.front());
+                source->explorerClass = Wide(candidate.activationKey);
                 source->paths = request.paths; source->folder = folder;
                 source->directory = request.background ? request.paths.front() :
                     std::filesystem::path(request.paths.front()).parent_path().wstring();
@@ -1037,17 +1138,16 @@ struct Host
             }
             if (entry)
             {
-                entry->registration = registration.id;
                 // A legacy aggregate may occasionally expose this modern verb.
                 // Some roots return GUID_NULL as their canonical name while
                 // the aggregate exposes their activation class. The manifest
                 // class still identifies that root, without assigning the same
                 // identity to its unnamed child commands.
-                if (entry->key.empty()) entry->key = registration.verbs.front();
+                if (entry->key.empty()) entry->key = candidate.activationKey;
                 // Use its direct current state once, independent of that race.
                 const auto key = Lower(Wide(entry->key));
                 std::erase_if(reply.entries, [&](const auto& item) { return !key.empty() && Lower(Wide(item.key)) == key; });
-                entry->registration = registration.id;
+                entry->registration = candidate.registrationId;
                 reply.entries.push_back(std::move(*entry));
                 menus.push_back(std::move(source));
             }
@@ -1239,7 +1339,9 @@ struct Host
 
         // The handler uses the same ID for the cascade and its chooser.
         // Read initializes the cascade, then preserves each live child token.
-        auto entries = Read(*native, native->menu, "", 0, L"Open With", &request);
+        auto entries = Read(*native, native->menu, "", 0, L"Open With", &request, {}, true);
+        if (entries.size() != 1) return unavailable;
+        entries.front().key = "openas";
         menus.push_back(std::move(native));
         return {true, std::move(entries), {}};
     }
@@ -1257,21 +1359,20 @@ struct Host
         }
         ReleaseMenu();
         progress("validate paths");
+        const bool builtin = request.fileMenuScope != FileMenuScope::All;
         if (request.paths.empty() || request.paths.size() > 256)
             return {};
         for (const auto &path : request.paths)
             if (path.empty() || path.size() > 32767 || path.find(L'\0') != std::wstring::npos ||
-                (!request.openWithOnly && GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES))
+                GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES)
                 return {};
         if (request.background && request.paths.size() != 1)
             return {};
-        if (request.openWithOnly)
-            return QueryOpenWith(request);
         if (request.startPinOnly && (request.background || request.catalogueOnly || request.paths.size() != 1 ||
             !request.sourceClsid.empty() || !request.sourceKey.empty())) return {};
         if (request.originalShortcutOnly && !CanQueryOriginalShortcutObjects(request)) return {};
         progress("load registered menu providers");
-        const auto packages = !request.startPinOnly && !request.originalShortcutOnly && request.sourceClsid.empty()
+        const auto packages = !builtin && !request.startPinOnly && !request.originalShortcutOnly && request.sourceClsid.empty()
             ? ReadPackagedMenuCommands() : std::vector<Registration>{};
         providers.Load(request, packages);
         std::vector<std::unique_ptr<Pidl>> pidls;
@@ -1430,7 +1531,7 @@ struct Host
         // A partly populated Send To popup can already contain a third-party
         // item, so placeholder detection alone cannot recognize its async work.
         // Automatic management metadata owns no executable/complete child tree.
-        const UINT flags = CMF_NORMAL | (!request.rootMetadataOnly && NeedsSynchronousCascades(request) ? CMF_SYNCCASCADEMENU : 0u) | (request.background ? 0 : CMF_ITEMMENU) |
+        const UINT flags = CMF_NORMAL | (!builtin && !request.rootMetadataOnly && NeedsSynchronousCascades(request) ? CMF_SYNCCASCADEMENU : 0u) | (request.background ? 0 : CMF_ITEMMENU) |
             (request.extended ? CMF_EXTENDEDVERBS : 0);
         MenuTrace("query.cascades", flags & CMF_SYNCCASCADEMENU ? "synchronous" : "after_headers");
         if (!request.startPinOnly)
@@ -1502,13 +1603,20 @@ struct Host
         };
         Reply reply;
         reply.entries = Read(*native, native->menu, "", 0, L"root", &request, prepareRootIcon);
+        if (builtin && !request.background) AppendHomeUnpin(request, *native, raw, reply);
         if (request.startPinOnly)
             std::erase_if(reply.entries, [](const auto &entry) {
                 const auto *pair = StatePairForVerb(entry.key);
                 return !pair || pair->id != "state:start-pin";
             });
-        NvidiaCompatibility(request, reply);
-        AppendPackagedCommands(request, native->folder.Get(), raw, packages, reply);
+        if (!builtin) NvidiaCompatibility(request, reply);
+        AppendExplorerCommands(request, native->folder.Get(), raw, packages, reply);
+        if (request.fileMenuScope == FileMenuScope::BuiltinWithOpenWith)
+        {
+            auto openWith = QueryOpenWith(request);
+            reply.entries.insert(reply.entries.begin(), std::make_move_iterator(openWith.entries.begin()),
+                std::make_move_iterator(openWith.entries.end()));
+        }
         if (count >= kMaximumEntries)
             return {};
         IdentifyEntries(reply.entries);
@@ -1659,8 +1767,25 @@ struct Host
         auto complete = request;
         complete.visibleMenuProviders.reset(); complete.rootMetadataOnly = false;
         Reply additions;
-        AppendPackagedCommands(complete, viewFolder.Get(), absolute, NativePackages(), additions, &children);
+        AppendExplorerCommands(complete, viewFolder.Get(), absolute, NativePackages(), additions, &children);
         NvidiaCompatibility(complete, additions);
+        const bool filesystemItems = !request.background && !request.paths.empty() &&
+            std::all_of(request.paths.begin(), request.paths.end(), [](const auto& path) {
+                return GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES;
+            });
+        const auto isPromoted = [&](const std::string& verb) {
+            return filesystemItems ? IsBuiltinFileVerb(verb) :
+                request.background && request.context == Context::Desktop && IsBuiltinDesktopSettingVerb(verb);
+        };
+        if (!request.background || request.context == Context::Desktop)
+            for (int index = GetMenuItemCount(nativeRoot->menu); index-- > 0;)
+            {
+                MENUITEMINFOW item{sizeof(item)};
+                item.fMask = MIIM_ID | MIIM_SUBMENU;
+                if (GetMenuItemInfoW(nativeRoot->menu, index, TRUE, &item) &&
+                    isPromoted(Utf8(Verb(*nativeRoot, item.wID))))
+                    DeleteMenu(nativeRoot->menu, static_cast<UINT>(index), MF_BYPOSITION);
+            }
         std::set<std::wstring> existing;
         for (int index = 0; index < GetMenuItemCount(nativeRoot->menu); ++index)
         {
@@ -1670,7 +1795,7 @@ struct Host
         UINT position = 0;
         for (const auto& entry : additions.entries)
         {
-            if (!entry.key.empty() && existing.contains(Lower(Wide(entry.key)))) continue;
+            if (!entry.key.empty() && (existing.contains(Lower(Wide(entry.key))) || isPromoted(entry.key))) continue;
             if (!nativeRoot->projection.Insert(nativeRoot->menu, position++, entry, GetDpiForWindow(window))) return false;
         }
         MenuTrace("native_session.complete", "supplemented", 0, position);
@@ -1764,6 +1889,12 @@ struct Host
         auto command = found->second;
         auto &source = *command.source;
         if (source.metadataOnly) return E_ACCESSDENIED;
+        if (command.homeUnpin)
+        {
+            if (!HandlerEnabled(HomeUnpinClass) || !PinnedInHome(source.paths)) return E_ACCESSDENIED;
+            command.homeUnpin->SetPosition(point);
+            return command.homeUnpin->Execute();
+        }
         if (command.explorer)
         {
             if (!HandlerEnabled(source.explorerClass)) return E_ACCESSDENIED;
@@ -1921,7 +2052,7 @@ struct Session::Impl
     std::uint64_t generation = 0;
     DWORD timeout = 8000;
     bool delivered = false, detached = false, succeeded = false, startPinOnly = false;
-    bool reusableQuery = false, rootMetadataOnly = false, openWithOnly = false;
+    bool reusableQuery = false, rootMetadataOnly = false, builtinFileOnly = false;
     unsigned queryUses = 0;
     unsigned maximumQueryUses = kMaximumWarmQueries;
     bool ownsSessionSlot = false, preparationOnly = false, preparationReady = false, preparationFailed = false;
@@ -1950,7 +2081,7 @@ struct Session::Impl
         RemoveSample();
         RemoveRetiredSamples();
         if (ownsSessionSlot)
-            (openWithOnly ? openWithSessions : startPinOnly ? startPinSessions :
+            (builtinFileOnly ? builtinFileSessions : startPinOnly ? startPinSessions :
                 rootMetadataOnly ? metadataSessions : sessions).fetch_sub(1);
     }
 };
@@ -2003,9 +2134,10 @@ void Session::ReleasePreparedMenuWorker()
 Session::Session(const Request &request, DWORD queryTimeoutMs, bool usePreparedWorker)
 {
     MenuTiming timing("helper_start");
-    auto &counter = request.openWithOnly ? openWithSessions : request.startPinOnly ? startPinSessions :
+    const bool builtin = request.fileMenuScope != FileMenuScope::All;
+    auto &counter = builtin ? builtinFileSessions : request.startPinOnly ? startPinSessions :
         request.rootMetadataOnly ? metadataSessions : sessions;
-    const auto limit = request.openWithOnly || request.startPinOnly ? 1u :
+    const auto limit = builtin || request.startPinOnly ? 1u :
         request.rootMetadataOnly ? kMaximumMetadataSessions : 2u;
     bool acquiredSlot = false;
     try
@@ -2017,11 +2149,11 @@ Session::Session(const Request &request, DWORD queryTimeoutMs, bool usePreparedW
             return worker->generation != generation || !worker->process->Running() ||
                 GetTickCount64() - worker->born >= kWorkerLifetimeMs ||
                 (!worker->startPinOnly && worker->queryUses >= worker->maximumQueryUses) ||
-                (!request.openWithOnly && !request.startPinOnly && !usePreparedWorker && !worker->startPinOnly && !worker->preparationOnly &&
+                (!builtin && !request.startPinOnly && !usePreparedWorker && !worker->startPinOnly && !worker->preparationOnly &&
                     worker->rootMetadataOnly == request.rootMetadataOnly);
         });
         const auto available = std::find_if(idle.begin(), idle.end(), [&](const auto &worker) {
-            if (request.openWithOnly) return false;
+            if (builtin) return false;
             if (request.startPinOnly) return worker->startPinOnly;
             if (!usePreparedWorker || worker->startPinOnly || worker->rootMetadataOnly != request.rootMetadataOnly) return false;
             if (!worker->preparationOnly) return worker->reusableQuery;
@@ -2049,7 +2181,7 @@ Session::Session(const Request &request, DWORD queryTimeoutMs, bool usePreparedW
         }
         if (!impl_) impl_ = std::make_unique<Impl>();
         impl_->startPinOnly = request.startPinOnly;
-        impl_->openWithOnly = request.openWithOnly;
+        impl_->builtinFileOnly = builtin;
         impl_->reusableQuery = usePreparedWorker && !request.startPinOnly;
         impl_->rootMetadataOnly = request.rootMetadataOnly;
         impl_->maximumQueryUses = MaximumWorkerQueries(request);
@@ -2184,7 +2316,7 @@ void Session::Invoke(UINT token, POINT position, HWND owner)
     AllowSetForegroundWindow(impl_->process->ProcessId());
     const auto invocationOwner = ShellInvocationOwner::Capture(owner);
     impl_->succeeded = false; // An invoked or failed session can never return to the query pool.
-    if (impl_->statefulTokens.contains(token))
+    if (!impl_->builtinFileOnly && impl_->statefulTokens.contains(token))
     {
         // This STA is the service worker, never the desktop UI thread. Observe
         // completion of these bounded state changes before retiring the cache.
@@ -2463,7 +2595,7 @@ std::optional<int> TryRunHelper(QueryExecutor query, InvokeExecutor invoke, Star
             actualQueryReceived = true;
             lastQuery = GetTickCount64();
             auto reply = query ? query(request) : host.Query(request);
-            if (reply.ok && !request.openWithOnly)
+            if (reply.ok && request.fileMenuScope == FileMenuScope::All)
             {
                 unsigned contexts = 0;
                 if (request.background || request.context == Context::Desktop)

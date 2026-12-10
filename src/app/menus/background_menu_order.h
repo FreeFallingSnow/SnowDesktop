@@ -26,7 +26,7 @@ inline bool Mark(HMENU menu)
     return SetMenuInfo(menu, &info) != FALSE;
 }
 
-enum class Group { Actions, Custom, Content, Visibility, Behavior, Appearance, Pages, Manage, Shell, Dock };
+enum class Group { Actions, Custom, Content, Visibility, Behavior, Appearance, Pages, WindowsSettings, Manage, Shell, Dock };
 struct Position
 {
     Group group = Group::Custom;
@@ -83,6 +83,8 @@ inline Position Resolve(const modern_menu::Item& item)
     case kContextWidgetPrivacyModeOff: return {Group::Behavior, 30};
     case kContextPagePrev: return {Group::Pages, 10};
     case kContextPageNext: return {Group::Pages, 20};
+    case kContextWindowsDisplaySettings: return {Group::WindowsSettings, 0};
+    case kContextWindowsPersonalization: return {Group::WindowsSettings, 10};
     case kContextWidgetEdit:
     case kContextWidgetOpenComponentPanel: return {Group::Manage, 0};
     case kContextWidgetRename: return {Group::Manage, 10};

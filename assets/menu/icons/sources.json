@@ -164,6 +164,30 @@
       "metadata": "Composed from Microsoft Fluent System Icons Globe 24 Filled and Regular at 21d5d02f724be2aaf586564775fff73a18a76eb6. Preview candidate only; original paths unchanged.",
       "svgSha256": "58e6c1307f3029444836f5fdae0b42f68fd8d49c0a662276232d4947a7538a4f",
       "pngSha256": "3e5c3f571353b10b9daec69e014362bb90f63f4958a9da33ab44e284765b2149"
+    },
+    {
+      "file": "windows-display-light",
+      "metadata": "Microsoft Fluent System Icons Desktop 24 Regular and Settings 24 Filled at 21d5d02f724be2aaf586564775fff73a18a76eb6; the original gear is scaled over the monitor corner with a clearance mask. Context-menu artwork.",
+      "svgSha256": "89c0ce08dfc83f8313a9b197171b708835deb7b6a34b40ac129d581eedabc9c1",
+      "pngSha256": "529e1750e8fb7fc38840a73fdade34f88da495723911777af28644979bf3fb13"
+    },
+    {
+      "file": "windows-personalization-light",
+      "metadata": "SnowDesktop original artist's brush artwork with a blue tapered tip. Context-menu artwork.",
+      "svgSha256": "aea2e1fa0004a151733f7180f34e039a3994b42f390e3b279febd8c5e7729e0e",
+      "pngSha256": "c8ed5fa651e63e0a2f8918a3aebf64a04e88d788c8a1df08b7424d51d0edec69"
+    },
+    {
+      "file": "windows-display-dark",
+      "metadata": "Microsoft Fluent System Icons Desktop 24 Regular and Settings 24 Filled at 21d5d02f724be2aaf586564775fff73a18a76eb6; the original gear is scaled over the monitor corner with a clearance mask. Context-menu artwork.",
+      "svgSha256": "880fa737fd54996926ee525bcb969819aeef10830013487bff54a307a9d28333",
+      "pngSha256": "ad4fcc0466133bde4f02e89af7fd77e86a157f0986c8f5804720bd6ba99490dc"
+    },
+    {
+      "file": "windows-personalization-dark",
+      "metadata": "SnowDesktop original artist's brush artwork with a blue tapered tip. Context-menu artwork.",
+      "svgSha256": "314a4318d6e6b3ecbb09e8ae1807fa48b843a2e5b29c764a7f33c123cd5ae0ab",
+      "pngSha256": "2b7e00b6bdcad1e6ee61b39ddc42940eeaa509ecbea14ca5d08eb90754bb419f"
     }
   ]
 }

@@ -16,6 +16,8 @@
 
 namespace snowdesktop::shell_extensions
 {
+enum class FileMenuScope { All, Builtin, BuiltinWithOpenWith };
+
 struct Request
 {
     std::vector<std::wstring> paths;
@@ -42,8 +44,9 @@ struct Request
     // Settings command inspection retains roots, never a complete popup/click
     // snapshot. Installed-extension management uses catalogueOnly on Inspect.
     bool rootMetadataOnly = false;
-    // Internal live query of the Windows Open With handler for one file.
-    bool openWithOnly = false;
+    // Private live file-menu query. The selection and executable tokens never
+    // enter the extension service's persisted display snapshots.
+    FileMenuScope fileMenuScope = FileMenuScope::All;
     friend bool operator==(const Request &, const Request &) = default;
 };
 struct Entry
@@ -188,7 +191,7 @@ template <> struct Fields<shell_extensions::Request>
     {
         return std::tie(v.paths, v.background, v.catalogueOnly, v.extended, v.context, v.sourceClsid, v.sourceKey,
                         v.startPinOnly, v.originalShortcutOnly, v.omitNvidiaCompatibility, v.visibleMenuProviders, v.rootMetadataOnly,
-                        v.openWithOnly);
+                        v.fileMenuScope);
     }
 };
 template <> struct Fields<shell_extensions::Entry>

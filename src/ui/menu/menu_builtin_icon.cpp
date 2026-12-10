@@ -17,7 +17,7 @@ struct ComScope
     ~ComScope() { if (SUCCEEDED(result)) CoUninitialize(); }
 };
 
-constexpr std::array<std::array<int, 2>, 18> kResources{{
+constexpr std::array<std::array<int, 2>, 20> kResources{{
     { 0, 0 },
     { IDR_MENU_SORT_NATIVE_LIGHT, IDR_MENU_SORT_NATIVE_DARK },
     { IDR_MENU_DISPLAY_NATIVE_LIGHT, IDR_MENU_DISPLAY_NATIVE_DARK },
@@ -36,6 +36,8 @@ constexpr std::array<std::array<int, 2>, 18> kResources{{
     { IDR_MENU_SEARCH, IDR_MENU_SEARCH },
     { IDR_MENU_WORKSHOP, IDR_MENU_WORKSHOP },
     { IDR_MENU_PASTE_CONTENT_NATIVE_LIGHT, IDR_MENU_PASTE_CONTENT_NATIVE_DARK },
+    { IDR_MENU_WINDOWS_DISPLAY_LIGHT, IDR_MENU_WINDOWS_DISPLAY_DARK },
+    { IDR_MENU_WINDOWS_PERSONALIZATION_LIGHT, IDR_MENU_WINDOWS_PERSONALIZATION_DARK },
 }};
 }
 

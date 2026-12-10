@@ -324,6 +324,10 @@ std::set<std::string> EffectiveShownIds(const Preferences &prefs, Context contex
     for (const auto &[id, shown] : states) if (StatePairForId(id))
     { result.erase(id); pairs.insert(StateVisibilityId(id)); }
     for (const auto &id : pairs) if (!IsHidden(prefs, id, context)) result.insert(id);
+    std::erase_if(result, [context](const auto& id) {
+        return CategoryOf(context) == Category::Objects ? IsBuiltinFileCommandId(id) :
+            context == Context::Desktop && IsBuiltinDesktopSettingId(id);
+    });
     return result;
 }
 

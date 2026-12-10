@@ -26,6 +26,8 @@ enum class BuiltinIcon
     Search,
     Workshop,
     PasteContent,
+    WindowsDisplaySettings,
+    WindowsPersonalization,
 };
 
 // Loads embedded, SVG-derived PNG art at the requested physical pixel size.

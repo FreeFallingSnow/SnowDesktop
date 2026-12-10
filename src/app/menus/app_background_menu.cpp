@@ -38,6 +38,7 @@
 #include "steam/steam_app_identity.h"
 
 #include <shellapi.h>
+#include <shlwapi.h>
 
 #include <cmath>
 #include <cstring>
@@ -87,6 +88,18 @@ constexpr UINT kContextPageSettings = 41558;
 constexpr UINT kContextOfficialWorkshopFilters = 41559;
 constexpr UINT kContextOfficialWorkshopWidgets = 41560;
 constexpr UINT kContextRecommendedWorkshopWidgets = 41561;
+
+std::wstring WindowsDesktopSettingsLabel(const wchar_t* registration)
+{
+    wchar_t source[512]{};
+    DWORD bytes = sizeof(source);
+    if (RegGetValueW(HKEY_CLASSES_ROOT, registration, nullptr, RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ,
+            nullptr, source, &bytes) != ERROR_SUCCESS) return {};
+
+    wchar_t label[256]{};
+    if (FAILED(SHLoadIndirectString(source, label, static_cast<UINT>(std::size(label)), nullptr))) return {};
+    return label;
+}
 
 bool TryOpenFilteredWorkshop(HWND owner, UINT command)
 {
@@ -2723,6 +2736,24 @@ void DesktopApp::ShowBackgroundContextMenu(POINT screenPoint)
     }
     if (showPageManagement)
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+
+    using snowdesktop::modern_menu::Appearance;
+    const bool win11Icons = !snowdesktop::modern_menu::appearance_rules::IsWin10Style(
+        static_cast<Appearance>(menuAppearanceStyle_));
+    const auto appendWindowsSettings = [&](UINT command, const wchar_t* registration, const wchar_t* glyph,
+        BuiltinIcon icon) {
+        const auto label = WindowsDesktopSettingsLabel(registration);
+        if (!label.empty() && AppendMenuW(menu, MF_STRING, command, label.c_str()))
+            SetMenuItemIcon(menu, command, glyph, MenuIconFont::FluentRegular,
+                win11Icons ? icon : BuiltinIcon::None);
+    };
+    const int beforeWindowsSettings = GetMenuItemCount(menu);
+    appendWindowsSettings(kContextWindowsDisplaySettings, L"DesktopBackground\\shell\\Display",
+        snowdesktop::menu_fluent_glyphs::kWindowsDisplaySettings, BuiltinIcon::WindowsDisplaySettings);
+    appendWindowsSettings(kContextWindowsPersonalization, L"DesktopBackground\\shell\\Personalize",
+        snowdesktop::menu_fluent_glyphs::kWindowsPersonalization, BuiltinIcon::WindowsPersonalization);
+    if (GetMenuItemCount(menu) > beforeWindowsSettings)
+        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, kContextSettingsCommand, _LW("app.menu.settings"));
 
     SetMenuItemIcon(menu, kContextNewMenu,
@@ -3116,6 +3147,13 @@ void DesktopApp::ShowBackgroundContextMenu(POINT screenPoint)
         case kContextSettingsCommand:
             needsDesktopFocus = false;
             ShowSettingsWindow(); break;
+        case kContextWindowsDisplaySettings:
+        case kContextWindowsPersonalization:
+            needsDesktopFocus = false;
+            ShellExecuteW(ShellDialogOwnerHwnd(), L"open",
+                command == kContextWindowsDisplaySettings ? L"ms-settings:display" : L"ms-settings:personalization",
+                nullptr, nullptr, SW_SHOWNORMAL);
+            break;
         case kContextDisplayAppearanceMore:
             needsDesktopFocus = false;
             ShowSettingsWindow(snowdesktop::SettingsRoute::ForPage(

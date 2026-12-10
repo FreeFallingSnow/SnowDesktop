@@ -14,7 +14,8 @@ struct StateCommandPair
 inline constexpr std::array StateCommandPairs{
     StateCommandPair{"state:start-pin", "pintostartscreen", "unpinfromstartscreen"},
     StateCommandPair{"state:taskbar-pin", "taskbarpin", "taskbarunpin"},
-    StateCommandPair{"state:home-pin", "pintohome", "unpinfromhome"}};
+    StateCommandPair{"state:home-pin", "pintohome", "unpinfromhome"},
+    StateCommandPair{"state:file-favorite", "pintohomefile", "unpinfromhomefile"}};
 inline std::string StateCommandLower(std::string_view value)
 {
     std::string result(value);
@@ -47,5 +48,46 @@ inline const StateCommandPair *StatePairForId(const std::string &id)
     const auto key = StateVisibilityId(id);
     for (const auto &pair : StateCommandPairs) if (key == pair.id) return &pair;
     return nullptr;
+}
+
+inline constexpr std::string_view CompressToCommand = "{7ae6900f-6eb0-44a2-9ca1-db2f7ef352af}";
+inline constexpr std::string_view StartPinCommand = "{470c0ebd-5d73-4d58-9ced-e91e22e23282}";
+
+inline bool IsBuiltinFileVerb(std::string_view verb)
+{
+    const auto key = StateCommandLower(verb);
+    if (const auto* pair = StatePairForVerb(key))
+        return pair->id != "state:taskbar-pin";
+    return key == "extract" || key == "windows.compressto" || key == CompressToCommand ||
+        key == "windows.compressedfile.extract" || key == StartPinCommand;
+}
+
+inline bool IsBuiltinFileCommandId(const std::string& id)
+{
+    if (const auto* pair = StatePairForId(id))
+        return pair->id != "state:taskbar-pin";
+    const auto key = StateCommandLower(id);
+    if (key.starts_with("verb:")) return IsBuiltinFileVerb(std::string_view(key).substr(5));
+    if (key.starts_with("clsid:"))
+        return IsBuiltinFileVerb(std::string_view(key).substr(6)) ||
+            key == "clsid:{b8cdcb65-b1bf-4b42-9428-1dfdb7ee92af}" ||
+            key == "clsid:{ee07cef5-3441-4cfb-870a-4002c724783a}";
+    const auto shell = key.rfind("\\shell\\");
+    return key.starts_with("reg:") && shell != std::string::npos &&
+        IsBuiltinFileVerb(std::string_view(key).substr(shell + 7));
+}
+
+inline bool IsBuiltinDesktopSettingVerb(std::string_view verb)
+{
+    const auto key = StateCommandLower(verb);
+    return key == "display" || key == "personalize";
+}
+
+inline bool IsBuiltinDesktopSettingId(const std::string& id)
+{
+    constexpr std::string_view registration = "reg:desktopbackground\\shell\\";
+    const auto key = StateCommandLower(id);
+    return (key.starts_with(registration) && IsBuiltinDesktopSettingVerb(std::string_view(key).substr(registration.size()))) ||
+        (key.starts_with("verb:") && IsBuiltinDesktopSettingVerb(std::string_view(key).substr(5)));
 }
 } // namespace snowdesktop::shell_extensions
