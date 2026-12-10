@@ -2,6 +2,7 @@
 #include "atomic_file.h"
 #include "common/json_value.h"
 #include "drag_drop/drop_staging.h"
+#include "platform/process_lifetime.h"
 
 #include <shlobj.h>
 #include <wrl/client.h>
@@ -9,7 +10,6 @@
 #include <array>
 #include <chrono>
 #include <cwchar>
-#include <limits>
 #include <iterator>
 #include <utility>
 
@@ -27,6 +27,7 @@ Worker::Worker() : state_(std::make_shared<State>())
 {
     std::thread([state = state_] {
         const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        const bool background = SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN) != FALSE;
         for (;;)
         {
             Job job; std::stop_token stop;
@@ -39,6 +40,7 @@ Worker::Worker() : state_(std::make_shared<State>())
             }
             try { job(stop); } catch (...) { /* A later snapshot retries collection. */ }
         }
+        if (background) SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_END);
         if (SUCCEEDED(com)) CoUninitialize();
     }).detach();
 }
@@ -90,22 +92,12 @@ bool Digits(std::wstring_view value)
 {
     return !value.empty() && value.find_first_not_of(L"0123456789") == value.npos;
 }
-bool ProcessExited(std::wstring_view digits)
-{
-    if (!Digits(digits) || digits.size() > 10) return false;
-    const auto pid = std::wcstoull(std::wstring(digits).c_str(), nullptr, 10);
-    if (!pid || pid > (std::numeric_limits<DWORD>::max)() || pid == GetCurrentProcessId()) return false;
-    HANDLE process = OpenProcess(SYNCHRONIZE, FALSE, static_cast<DWORD>(pid));
-    if (!process) return GetLastError() == ERROR_INVALID_PARAMETER;
-    const bool exited = WaitForSingleObject(process, 0) == WAIT_OBJECT_0;
-    CloseHandle(process); return exited;
-}
 bool OwnerExited(std::wstring_view name, std::wstring_view prefix)
 {
     if (!name.starts_with(prefix)) return false;
     name.remove_prefix(prefix.size());
     const auto separator = name.find(L'-');
-    return separator != name.npos && ProcessExited(name.substr(0, separator));
+    return separator != name.npos && process_lifetime::Exited(name.substr(0, separator));
 }
 bool Hex(std::wstring_view value, std::size_t length)
 {
@@ -222,10 +214,16 @@ std::size_t CollectLegacyIconImports(const std::filesystem::path& data, std::sto
     collect(library, false);
     return removed;
 }
-std::size_t CollectSymbolPartials(const std::filesystem::path& data, std::stop_token stop)
+std::size_t CollectSymbols(const std::filesystem::path& data, std::stop_token stop)
 {
+    using namespace std::chrono;
+    using FileTime = std::filesystem::file_time_type;
+    struct Symbols { std::filesystem::path path; FileTime stamp; std::uintmax_t bytes; bool explorer; };
     const auto root = data / L"ShellHookSymbols";
     if (!SafeSubdirectory(data, root)) return 0;
+    const auto now = FileTime::clock::now();
+    std::vector<Symbols> cache;
+    std::uintmax_t bytes = 0;
     std::size_t removed = 0;
     for (const auto& directory : Entries(root))
     {
@@ -237,8 +235,51 @@ std::size_t CollectSymbolPartials(const std::filesystem::path& data, std::stop_t
             const auto name = file.filename().native();
             constexpr std::wstring_view marker = L".pdb.partial-";
             const auto start = name.find(marker);
-            if (start == name.npos || !ProcessExited(std::wstring_view(name).substr(start + marker.size()))) continue;
-            if (SafeSubdirectory(data, directory) && SafeFile(file) && DeleteFileW(file.c_str())) ++removed;
+            if (!SafeSubdirectory(data, directory) || !SafeFile(file)) continue;
+            if (start != name.npos && process_lifetime::Exited(std::wstring_view(name).substr(start + marker.size())))
+            {
+                if (DeleteFileW(file.c_str())) ++removed;
+            }
+            else if (name == L"explorer.pdb" || name == L"Taskbar.pdb")
+            {
+                std::error_code error;
+                const auto stamp = std::filesystem::last_write_time(file, error);
+                if (error) continue;
+                const auto length = std::filesystem::file_size(file, error);
+                if (error) continue;
+                bytes += length;
+                cache.push_back({file, stamp, length, name == L"explorer.pdb"});
+            }
+        }
+        std::error_code error;
+        const auto stamp = std::filesystem::last_write_time(directory, error);
+        if (!error && now - stamp >= days(1) && SafeSubdirectory(data, directory))
+            RemoveDirectoryW(directory.c_str());
+    }
+    std::ranges::sort(cache, std::greater{}, &Symbols::stamp);
+    std::array<unsigned, 2> retained{};
+    std::vector<Symbols> old;
+    for (auto& item : cache)
+    {
+        // Keep two candidates for each Windows image. A recent resolver access
+        // renews the timestamp even when its symbols were already downloaded.
+        if (retained[item.explorer ? 0 : 1]++ >= 2 && now - item.stamp >= days(1))
+            old.push_back(std::move(item));
+    }
+    for (auto entry = old.rbegin(); entry != old.rend(); ++entry)
+    {
+        if (stop.stop_requested()) return removed;
+        constexpr std::uintmax_t quota = 128ull * 1024 * 1024;
+        if (bytes <= quota && now - entry->stamp < days(30)) break;
+        const auto directory = entry->path.parent_path();
+        std::error_code error;
+        if (SafeSubdirectory(data, directory) && SafeFile(entry->path) &&
+            std::filesystem::last_write_time(entry->path, error) == entry->stamp && !error &&
+            DeleteFileW(entry->path.c_str()))
+        {
+            bytes -= entry->bytes;
+            ++removed;
+            RemoveDirectoryW(directory.c_str());
         }
     }
     return removed;
@@ -264,7 +305,7 @@ std::size_t Collect(const std::filesystem::path& data,
     if (!SafeDirectory(data)) return 0;
     std::size_t removed = CollectAutomation(data, stop);
     removed += CollectLegacyIconImports(data, stop);
-    removed += CollectSymbolPartials(data, stop);
+    removed += CollectSymbols(data, stop);
     if (stop.stop_requested()) return removed;
     auto protectedPaths = referencedPaths;
     bool canCollectLegacy = true;
@@ -333,6 +374,7 @@ std::size_t Collect(const std::filesystem::path& data,
     // Process-owned publish/package/initialization scratch trees. Names without
     // a recognizable owner remain untouched, as do live or inaccessible owners.
     for (const auto& [directory, prefix] : std::vector<std::pair<std::filesystem::path, std::wstring>>{
+            {data / L"IconPackWorkshop" / L"staging", L"upload-"},
             {data / L"ThemeWorkshop" / L"staging", L"upload-"},
             {data / L"SteamWorkshopManager" / L"staging" / L"uploads", L"upload-"},
             {data / L"SteamWorkshopManager" / L"staging" / L"packages", L"package-"},
@@ -369,6 +411,40 @@ std::size_t Collect(const std::filesystem::path& data,
         { bytes += dump.bytes; ++kept; continue; }
         if (DeleteFileW(dump.path.c_str())) ++removed;
     }
+    return removed;
+}
+
+std::size_t CollectRetiredDockTraceFiles(const std::filesystem::path& executableDirectory, std::stop_token stop)
+{
+    using namespace std::chrono;
+    const auto directory = executableDirectory / L"dock-window-traces";
+    if (!SafeDirectory(executableDirectory) || !SafeSubdirectory(executableDirectory, directory)) return 0;
+    const auto cutoff = std::filesystem::file_time_type::clock::now() - days(30);
+    std::size_t removed = 0;
+    for (const auto& file : Entries(directory))
+    {
+        if (stop.stop_requested()) break;
+        const auto name = file.stem().native();
+        const auto separator = name.find(L'-');
+        if (file.extension() != L".bin" || separator == name.npos ||
+            !Digits(std::wstring_view(name).substr(separator + 1)) ||
+            !process_lifetime::Exited(std::wstring_view(name).substr(0, separator)) || !SafeFile(file)) continue;
+        std::error_code error;
+        if (std::filesystem::last_write_time(file, error) >= cutoff || error) continue;
+        const HANDLE input = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+            FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+        if (input == INVALID_HANDLE_VALUE) continue;
+        // Header of the retired trace format from the Dock restore investigation.
+        std::array<DWORD, 4> header{};
+        constexpr std::array<DWORD, 4> traceHeader{0x53445431, 1, 400, 8192};
+        DWORD read = 0;
+        const bool owned = ReadFile(input, header.data(), sizeof(header), &read, nullptr) &&
+            read == sizeof(header) && header == traceHeader;
+        CloseHandle(input);
+        if (owned && SafeSubdirectory(executableDirectory, directory) && SafeFile(file) && DeleteFileW(file.c_str()))
+            ++removed;
+    }
+    if (!stop.stop_requested() && SafeSubdirectory(executableDirectory, directory)) RemoveDirectoryW(directory.c_str());
     return removed;
 }
 }

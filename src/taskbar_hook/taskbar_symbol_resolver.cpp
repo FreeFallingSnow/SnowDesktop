@@ -325,6 +325,8 @@ static DWORD ResolveShowDesktopSymbol(const std::filesystem::path& cacheRoot, Sy
     std::filesystem::create_directories(directory);
     if (!std::filesystem::is_regular_file(pdb))
         if (const auto error = DownloadPdb(pdb, key, exchange)) return error;
+    std::error_code touchError;
+    std::filesystem::last_write_time(pdb, std::filesystem::file_time_type::clock::now(), touchError);
 
     const HANDLE process = GetCurrentProcess();
     SymSetOptions(SYMOPT_EXACT_SYMBOLS | SYMOPT_NO_PROMPTS | SYMOPT_FAIL_CRITICAL_ERRORS | SYMOPT_IGNORE_NT_SYMPATH);
@@ -395,6 +397,8 @@ static AutoHideResolution ResolveTaskbarSymbols(const std::filesystem::path& cac
         const bool cached = std::filesystem::is_regular_file(pdb);
         if (cached)
         {
+            std::error_code touchError;
+            std::filesystem::last_write_time(pdb, std::filesystem::file_time_type::clock::now(), touchError);
             result.error = ReadSymbols(dll, directory, image, {bytes, nt.OptionalHeader.SizeOfImage}, result, matched);
             if (result.error != ERROR_REVISION_MISMATCH)
             {

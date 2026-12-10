@@ -54,13 +54,17 @@ void CALLBACK RunWidgetPackageQuarantineCleanup(PTP_CALLBACK_INSTANCE, void* con
         const auto started = GetTickCount64();
         const auto cpuStarted = QuarantineCleanupCpuTicks(thread);
         std::string error;
-        const auto removed = widget::CleanWidgetPackageQuarantine(*directory, error);
-        if (removed != 0)
+        const auto quarantine = widget::CleanWidgetPackageQuarantine(*directory, error);
+        if (!error.empty())
+            WriteDiagnosticLogEntry(Utf8ToWide(error).c_str(), DiagnosticLogLevel::Warning);
+        const auto staging = widget::CleanWidgetPackageStaging(directory->parent_path() / L"staging", error);
+        if (quarantine != 0 || staging != 0)
         {
             const auto cpuEnded = QuarantineCleanupCpuTicks(thread);
             const auto elapsed = GetTickCount64() - started;
             const auto cpuMilliseconds = cpuEnded >= cpuStarted ? (cpuEnded - cpuStarted) / 10'000 : 0;
-            const auto message = L"Component package quarantine cleanup: removed=" + std::to_wstring(removed) +
+            const auto message = L"Component package cleanup: quarantine=" + std::to_wstring(quarantine) +
+                L" staging=" + std::to_wstring(staging) +
                 L" elapsed_ms=" + std::to_wstring(elapsed) + L" cpu_ms=" + std::to_wstring(cpuMilliseconds) +
                 L" background=" + std::to_wstring(background ? 1 : 0);
             WriteDiagnosticLogEntry(message.c_str());
@@ -815,7 +819,7 @@ snowdesktop::widget::SteamWorkshopSyncPlan WidgetEngine::PrepareSteamWorkshopSub
         if (RejectedSteamWorkshopArchive(snapshot, publishedFileId, installed))
             continue;
         const auto destination = stagingRoot /
-            Utf8ToWide("workshop-" + action.packageId + "-" +
+            Utf8ToWide("workshop-pid" + std::to_string(GetCurrentProcessId()) + "-" + action.packageId + "-" +
                 snowdesktop::widget::WidgetPackageManager::GenerateUuid() +
                 ".snowwidget");
         filesystemError.clear();

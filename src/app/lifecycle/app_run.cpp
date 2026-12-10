@@ -2017,11 +2017,12 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
     prepareHandoff.Finish();
     logStartupStage(L"desktop handoff complete");
     snowdesktop::steam_runtime::startup::Ready();
-    const auto reclaimWidgetQuarantine = [](snowdesktop::UiScheduleToken) {
+    const auto maintainData = [this](snowdesktop::UiScheduleToken) {
         snowdesktop::widget_runtime::QueueWidgetPackageQuarantineCleanup();
+        ScheduleDataCleanup();
     };
-    uiAnimationScheduler_.ScheduleOnce(30'000u, reclaimWidgetQuarantine);
-    uiAnimationScheduler_.ScheduleInterval(60u * 60 * 1000, reclaimWidgetQuarantine);
+    uiAnimationScheduler_.ScheduleOnce(30'000u, maintainData);
+    uiAnimationScheduler_.ScheduleInterval(60u * 60 * 1000, maintainData);
     snowdesktop::InputDiagnostics inputDiagnostics(controlHwnd_);
     ShowUsageGuideWelcome();
     TryShowPendingSettingsWindow();

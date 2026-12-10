@@ -2,6 +2,7 @@
 #include "widget_package_limits.h"
 #include "widget_package_maintenance.h"
 #include "widget_package_read.h"
+#include "platform/process_lifetime.h"
 
 #include <windows.h>
 #include <algorithm>
@@ -195,7 +196,7 @@ bool IsDisposableQuarantineName(std::string_view name)
     return false;
 }
 
-bool IsOldQuarantineDirectory(const std::filesystem::path& path, std::uint64_t cutoff)
+bool IsOldScratchEntry(const std::filesystem::path& path, std::uint64_t cutoff, bool directory = true)
 {
     const HANDLE handle = CreateFileW(path.c_str(), FILE_READ_ATTRIBUTES,
         FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
@@ -207,9 +208,42 @@ bool IsOldQuarantineDirectory(const std::filesystem::path& path, std::uint64_t c
     // ChangeTime tracks a rename into quarantine even when old package contents
     // and directory write times are preserved by the move.
     constexpr DWORD directoryAttributes = FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT;
-    return read && (info.FileAttributes & directoryAttributes) == FILE_ATTRIBUTE_DIRECTORY &&
+    return read && (info.FileAttributes & directoryAttributes) ==
+        (directory ? static_cast<DWORD>(FILE_ATTRIBUTE_DIRECTORY) : 0u) &&
         info.ChangeTime.QuadPart > 0 && info.LastWriteTime.QuadPart > 0 &&
         static_cast<std::uint64_t>(std::max(info.ChangeTime.QuadPart, info.LastWriteTime.QuadPart)) < cutoff;
+}
+
+bool IsDisposableStagingName(const std::filesystem::path& path, bool directory)
+{
+    const auto filename = path.filename().native();
+    std::wstring_view name(filename);
+    const auto separator = name.find(L'-');
+    if (separator == name.npos) return false;
+    const auto purpose = name.substr(0, separator);
+    name.remove_prefix(separator + 1);
+    if (directory)
+    {
+        if (purpose != L"archive" && purpose != L"validation" && purpose != L"install" &&
+            purpose != L"provider" && purpose != L"development") return false;
+    }
+    else
+    {
+        if (purpose != L"workshop" || !name.ends_with(L".snowwidget")) return false;
+        name.remove_suffix(std::wstring_view(L".snowwidget").size());
+    }
+    if (name.starts_with(L"pid"))
+    {
+        const auto ownerEnd = name.find(L'-');
+        if (ownerEnd == name.npos || !process_lifetime::Exited(name.substr(3, ownerEnd - 3))) return false;
+        name.remove_prefix(ownerEnd + 1);
+    }
+    const auto suffix = PathUtf8(std::filesystem::path(name));
+    const auto prefixLength = directory ? kTimestampLength : kUuidLength;
+    if (suffix.size() != prefixLength + 1 + kUuidLength || suffix[prefixLength] != '-' ||
+        !WidgetPackageValidator::IsUuid(std::string_view(suffix).substr(prefixLength + 1))) return false;
+    const auto prefix = std::string_view(suffix).substr(0, prefixLength);
+    return directory ? IsTimestamp(prefix) : WidgetPackageValidator::IsUuid(prefix);
 }
 
 void RestorePackageDirectory(const std::filesystem::path& quarantine,
@@ -247,12 +281,53 @@ std::size_t CleanWidgetPackageQuarantine(const std::filesystem::path& quarantine
     {
         const auto& path = it->path();
         if (path.parent_path() == root && IsDisposableQuarantineName(PathUtf8(path.filename())) &&
-            IsOldQuarantineDirectory(path, cutoff))
+            IsOldScratchEntry(path, cutoff))
             expired.push_back(path);
     }
     if (ec) RecordCleanupError(error, root, ec.message());
     for (const auto& path : expired)
-        if (IsOldQuarantineDirectory(path, cutoff) && RemoveQuarantinedTree(path, error)) ++removed;
+        if (IsOldScratchEntry(path, cutoff) && RemoveQuarantinedTree(path, error)) ++removed;
+    return removed;
+}
+
+std::size_t CleanWidgetPackageStaging(const std::filesystem::path& staging, std::string& error)
+{
+    error.clear();
+    std::error_code ec;
+    const auto root = std::filesystem::absolute(staging, ec).lexically_normal();
+    if (ec || root.filename() != L"staging" || root.parent_path().filename() != L"widgets" ||
+        PathContainsReparsePoint(root))
+    {
+        RecordCleanupError(error, staging, "unsafe staging directory");
+        return 0;
+    }
+    if (!std::filesystem::exists(root, ec) && !ec) return 0;
+
+    FILETIME now{};
+    GetSystemTimeAsFileTime(&now);
+    const auto ticks = (static_cast<std::uint64_t>(now.dwHighDateTime) << 32) | now.dwLowDateTime;
+    if (ticks <= kQuarantineGrace) return 0;
+    const auto cutoff = ticks - kQuarantineGrace;
+    std::vector<std::pair<std::filesystem::path, bool>> expired;
+    for (std::filesystem::directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec))
+    {
+        const auto path = it->path();
+        const DWORD attributes = GetFileAttributesW(path.c_str());
+        if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_REPARSE_POINT)) continue;
+        const bool directory = (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+        if (IsDisposableStagingName(path, directory) && IsOldScratchEntry(path, cutoff, directory))
+            expired.emplace_back(path, directory);
+    }
+    if (ec) RecordCleanupError(error, root, ec.message());
+    std::size_t removed = 0;
+    for (const auto& [path, directory] : expired)
+    {
+        if (!IsOldScratchEntry(path, cutoff, directory) || !IsDisposableStagingName(path, directory)) continue;
+        const DWORD attributes = GetFileAttributesW(path.c_str());
+        if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_REPARSE_POINT)) continue;
+        if (directory ? RemoveQuarantinedTree(path, error) : RemoveQuarantinedEntry(path, attributes, error))
+            ++removed;
+    }
     return removed;
 }
 

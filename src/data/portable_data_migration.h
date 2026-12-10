@@ -64,5 +64,8 @@ bool Queue(const std::filesystem::path& stateRoot,
  * @brief Apply a queued data directory before the application opens data files.
  */
 ApplyResult ApplyPending(const std::filesystem::path& stateRoot);
+
+// Remove expired backup and migration work files owned by exited processes.
+std::size_t CollectAbandonedScratch(const std::filesystem::path& stateRoot, std::stop_token stop);
 }
 }

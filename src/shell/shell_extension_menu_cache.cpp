@@ -2,6 +2,7 @@
 #include "shell_extension_diagnostics.h"
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <fstream>
 #include <shlobj.h>
 #include <shlwapi.h>
@@ -117,6 +118,34 @@ std::wstring CacheFile(const settings_ipc::Bytes &bytes)
     for (const auto c : digest) { text += hex[c >> 4]; text += hex[c & 15]; }
     return text + L".bin";
 }
+
+bool IsCacheDirectory(const std::filesystem::path& path)
+{
+    const DWORD attributes = GetFileAttributesW(path.c_str());
+    return attributes != INVALID_FILE_ATTRIBUTES &&
+        (attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) == FILE_ATTRIBUTE_DIRECTORY;
+}
+
+bool IsSnapshot(const std::filesystem::path& path, bool legacy)
+{
+    if (path.extension() != L".bin") return false;
+    const auto value = path.stem().native();
+    std::wstring_view stem(value);
+    if (legacy) return !stem.empty() && stem.size() <= 20 && stem.find_first_not_of(L"0123456789") == stem.npos;
+    if (stem.starts_with(L"d-")) stem.remove_prefix(2);
+    return stem.size() == 64 && stem.find_first_not_of(L"0123456789abcdef") == stem.npos;
+}
+
+bool IsRetiredDiscoverySample(const std::filesystem::path& path)
+{
+    const auto stem = path.stem().native();
+    if (stem != L"sample-1" && stem != L"sample-2") return false;
+    constexpr std::array<std::wstring_view, 19> extensions{
+        L".png", L".jpg", L".jpeg", L".bmp", L".gif", L".tif", L".tiff", L".pdf",
+        L".docx", L".xlsx", L".pptx", L".zip", L".wav", L".txt", L".md", L".rtf", L".csv", L".html", L".htm"};
+    const auto extension = path.extension().native();
+    return std::ranges::find(extensions, std::wstring_view(extension)) != extensions.end();
+}
 struct PendingQueries
 {
     struct Job
@@ -200,6 +229,119 @@ MenuSnapshotCache &SharedMenuCache()
 {
     thread_local MenuSnapshotCache cache(DefaultDirectory());
     return cache;
+}
+
+std::size_t CollectInactiveMenuCaches(std::stop_token stop)
+{
+    using namespace std::chrono;
+    using FileTime = std::filesystem::file_time_type;
+    const auto active = DefaultDirectory();
+    if (active.empty()) return 0;
+    const auto cacheRoot = active.parent_path().parent_path();
+    if (!IsCacheDirectory(cacheRoot.parent_path()) || !IsCacheDirectory(cacheRoot)) return 0;
+
+    struct CachedFile { std::filesystem::path path; FileTime stamp; std::uintmax_t bytes; bool snapshot; };
+    const auto now = FileTime::clock::now();
+    constexpr std::uintmax_t quota = 128ull * 1024 * 1024;
+    std::uintmax_t bytes = 0;
+    std::size_t removed = 0;
+    std::vector<CachedFile> candidates;
+    const auto erase = [&](const CachedFile& file) {
+        std::error_code error;
+        const DWORD attributes = GetFileAttributesW(file.path.c_str());
+        if (attributes != INVALID_FILE_ATTRIBUTES &&
+            !(attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_OFFLINE)) &&
+            IsCacheDirectory(file.path.parent_path()) &&
+            IsCacheDirectory(file.path.parent_path().parent_path()) &&
+            std::filesystem::last_write_time(file.path, error) == file.stamp && !error &&
+            DeleteFileW(file.path.c_str()))
+        {
+            bytes -= file.bytes;
+            ++removed;
+        }
+    };
+    for (const bool legacy : {true, false})
+    {
+        const auto root = cacheRoot / (legacy ? L"ShellMenus" : L"ShellMenus-v2");
+        if (!IsCacheDirectory(root)) continue;
+        std::error_code error;
+        for (std::filesystem::directory_iterator bucket(root, error), end; !error && bucket != end; bucket.increment(error))
+        {
+            if (stop.stop_requested()) return removed;
+            const auto path = bucket->path();
+            const auto name = path.filename().native();
+            if (name.empty() || name.size() > 20 || name.find_first_not_of(L"0123456789") != name.npos ||
+                !IsCacheDirectory(path)) continue;
+            std::vector<CachedFile> files;
+            std::error_code bucketError;
+            auto latest = bucket->last_write_time(bucketError);
+            if (bucketError) continue;
+            for (std::filesystem::directory_iterator entry(path, bucketError), last;
+                !bucketError && entry != last; entry.increment(bucketError))
+            {
+                if (stop.stop_requested()) return removed;
+                const auto file = entry->path();
+                const DWORD attributes = GetFileAttributesW(file.c_str());
+                if (attributes == INVALID_FILE_ATTRIBUTES ||
+                    (attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_OFFLINE))) continue;
+                std::error_code stampError;
+                const auto stamp = entry->last_write_time(stampError);
+                if (stampError) continue;
+                latest = std::max(latest, stamp);
+                const bool snapshot = IsSnapshot(file, legacy);
+                if (!snapshot && file.filename() != L"epoch.bin" && file.filename() != L"catalogue.bin" &&
+                    file.filename() != L"observed.dat") continue;
+                const auto size = entry->file_size(stampError);
+                if (!stampError) files.push_back({file, stamp, size, snapshot});
+            }
+            if (bucketError) continue;
+            for (const auto& file : files) bytes += file.bytes;
+            const auto samples = path / L"discovery-samples-v1";
+            if (!legacy && IsCacheDirectory(samples))
+            {
+                std::error_code sampleError;
+                for (std::filesystem::directory_iterator sample(samples, sampleError), last;
+                    !sampleError && sample != last; sample.increment(sampleError))
+                {
+                    if (stop.stop_requested()) return removed;
+                    if (!IsRetiredDiscoverySample(sample->path())) continue;
+                    const DWORD attributes = GetFileAttributesW(sample->path().c_str());
+                    if (attributes == INVALID_FILE_ATTRIBUTES ||
+                        (attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_OFFLINE))) continue;
+                    std::error_code stampError;
+                    const auto stamp = sample->last_write_time(stampError);
+                    if (stampError || now - stamp < days(30)) continue;
+                    const auto size = sample->file_size(stampError);
+                    if (stampError) continue;
+                    bytes += size;
+                    erase({sample->path(), stamp, size, false});
+                }
+                RemoveDirectoryW(samples.c_str());
+            }
+            if (path == active) continue;
+            if (now - latest >= days(30))
+            {
+                for (const auto& file : files)
+                {
+                    if (stop.stop_requested()) return removed;
+                    erase(file);
+                }
+                RemoveDirectoryW(path.c_str());
+            }
+            else
+            {
+                for (auto& file : files)
+                    if (file.snapshot && now - file.stamp >= days(1)) candidates.push_back(std::move(file));
+            }
+        }
+    }
+    std::ranges::sort(candidates, {}, &CachedFile::stamp);
+    for (const auto& file : candidates)
+    {
+        if (stop.stop_requested() || bytes <= quota) break;
+        erase(file);
+    }
+    return removed;
 }
 std::uint64_t MenuSnapshotCache::Now()
 {

@@ -2,6 +2,7 @@
 #include "icon_image_codec.h"
 #include "theme/theme_preview.h"
 #include "data/atomic_file.h"
+#include "platform/process_lifetime.h"
 #include "steam/steam_app_identity.h"
 #include "steam/steam_workshop_cache.h"
 #include "steam/steam_workshop_account_cache.h"
@@ -10,6 +11,7 @@
 #include <algorithm>
 #include <chrono>
 #include <ctime>
+#include <mutex>
 #include <d2d1.h>
 #include <dwrite.h>
 #include <wincodec.h>
@@ -20,6 +22,7 @@ namespace snowdesktop::icon_workshop
 namespace
 {
 using steam_bridge::JsonValue;
+std::mutex preparationMutex;
 std::wstring Wide(std::string_view text)
 {
     const int count=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,text.data(),static_cast<int>(text.size()),nullptr,0);
@@ -43,13 +46,13 @@ std::string SnapshotHash(const icon_package::Package& package,const IconLibraryS
     }
     return icon_package::Hash(frozen);
 }
-void RemovePreparation(const std::filesystem::path& directory)
+bool RemovePreparation(const std::filesystem::path& directory)
 {
-    if(!icon_package::SafePath(directory,true)||directory.parent_path().filename()!=L"prepared"||directory.parent_path().parent_path().filename()!=L"IconPackWorkshop")return;
+    if(!icon_package::SafePath(directory,true)||directory.parent_path().filename()!=L"prepared"||directory.parent_path().parent_path().filename()!=L"IconPackWorkshop")return false;
     std::error_code ec;
     for(const auto* name:{L"package.snowicons",L"cover.png",L"icon-pack-preparation.json"})
     {const auto path=directory/name;if(icon_package::SafePath(path))std::filesystem::remove(path,ec);}
-    std::filesystem::remove(directory,ec);
+    return std::filesystem::remove(directory,ec);
 }
 bool Final(std::string_view output,JsonValue& value)
 {
@@ -215,6 +218,33 @@ bool RenderCover(const icon_package::Package& package,const std::filesystem::pat
     if(FAILED(bitmap->CopyPixels(nullptr,4096,1024*1024*4,reinterpret_cast<BYTE*>(pixels.pixels.data()))))return fail();
     return themes::preview::SaveCover(output,std::move(pixels),error);
 }
+std::size_t CollectExpiredPreparations(const std::filesystem::path& data, std::stop_token stop)
+{
+    std::unique_lock lock(preparationMutex, std::try_to_lock);
+    if (!lock) return 0;
+    const auto root = data / L"IconPackWorkshop" / L"prepared";
+    if (!icon_package::SafePath(root, true)) return 0;
+    using FileClock = std::filesystem::file_time_type::clock;
+    const auto cutoff = FileClock::now() - std::chrono::hours(24);
+    const auto localOwner = std::to_wstring(GetCurrentProcessId());
+    std::size_t removed = 0;
+    std::error_code error;
+    for (std::filesystem::directory_iterator entry(root, error), end; !error && entry != end; entry.increment(error))
+    {
+        if (stop.stop_requested()) break;
+        const auto filename = entry->path().filename().native();
+        const std::wstring_view name(filename);
+        const auto separator = name.find(L'-');
+        if (separator == name.npos || separator + 1 == name.size() ||
+            name.substr(separator + 1).find_first_not_of(L"0123456789") != name.npos) continue;
+        const auto owner = name.substr(0, separator);
+        if (owner != localOwner && !process_lifetime::Exited(owner)) continue;
+        std::error_code stampError;
+        if (entry->last_write_time(stampError) < cutoff && !stampError && RemovePreparation(entry->path())) ++removed;
+    }
+    return removed;
+}
+
 IconLibrarySnapshot Run(IconLibrary& library,const IconLibraryRequest& request,const std::filesystem::path& bridge,
     const std::filesystem::path& data,const std::atomic_bool* cancel,std::atomic_uint* progress)
 {
@@ -256,6 +286,7 @@ IconLibrarySnapshot Run(IconLibrary& library,const IconLibraryRequest& request,c
     if(cancel&&cancel->load())return Error(library,"cancelled");
     if(request.action=="publishPrepared")
     {
+        std::lock_guard lock(preparationMutex);
         if(progress)progress->store(3);
         if(request.preparationId.empty()||request.preparationId.size()>96||request.preparationId.find_first_not_of("0123456789-")!=std::string::npos)return Error(library,"stalePreparation");
         const auto directory=data/L"IconPackWorkshop"/L"prepared"/Wide(request.preparationId);
@@ -267,17 +298,15 @@ IconLibrarySnapshot Run(IconLibrary& library,const IconLibraryRequest& request,c
         if(!Child(bridge,{L"workshop",L"icon-pack-publish",L"--prepared",directory.wstring(),L"--data-directory",data.wstring(),
             L"--package-sha256",Wide(plan.packageSha256),L"--cover-sha256",Wide(plan.coverSha256),L"--preparation-sha256",Wide(plan.preparationSha256),
             plan.publishedFileId?L"--confirm-update":L"--confirm-create"},output,error,1800000,cancel))return Error(library,error);
+        RemovePreparation(directory);
         auto result=library.Read();result.publishedUrl=steam_bridge::IconPackPublishedUrl(data,request.groupId);return result;
     }
+    (void)CollectExpiredPreparations(data);
+    std::lock_guard lock(preparationMutex);
     const auto token=std::to_string(GetCurrentProcessId())+"-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
     const auto directory=data/L"IconPackWorkshop"/L"prepared"/Wide(token);std::error_code ec;
     std::filesystem::create_directories(directory,ec);if(ec||!icon_package::SafePath(directory,true))return Error(library,"unsafePath");
     struct PreparationCleanup{std::filesystem::path path;bool retain=false;~PreparationCleanup(){if(!retain)RemovePreparation(path);}}cleanup{directory};
-    for(const auto& entry:std::filesystem::directory_iterator(directory.parent_path(),ec))
-    {
-        const auto stamp=entry.last_write_time(ec);if(ec){ec.clear();continue;}
-        if(entry.path()!=directory&&std::filesystem::file_time_type::clock::now()-stamp>std::chrono::hours(24))RemovePreparation(entry.path());
-    }
     if(!icon_package::Write(directory/L"package.snowicons",package,error))return Error(library,error);
     if(progress)progress->store(2);
     if(!RenderCover(package,directory/L"cover.png",error))return Error(library,error);

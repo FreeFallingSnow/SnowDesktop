@@ -9,6 +9,7 @@
 #include "package_tool.h"
 #include "bridge_json.h"
 #include "workshop_project.h"
+#include "workshop_staging.h"
 
 #include <algorithm>
 #include <array>
@@ -491,14 +492,33 @@ bool PackageTool::SavePublishedBaseline(const PackagedWidget& package, std::stri
         return false;
     }
     std::error_code ec;
+    WorkshopFileLock lock(target.parent_path().parent_path());
+    if (!lock)
+    {
+        error = "cannot acquire the project store while saving the published archive";
+        return false;
+    }
     std::filesystem::create_directories(target.parent_path(), ec);
-    if (!ec && IsRegularNonReparseFile(target)) return true;
+    const DWORD rootAttributes = GetFileAttributesW(target.parent_path().c_str());
+    if (ec || rootAttributes == INVALID_FILE_ATTRIBUTES ||
+        (rootAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) != FILE_ATTRIBUTE_DIRECTORY)
+    {
+        error = "published archive directory is unavailable or unsafe";
+        return false;
+    }
+    const auto refreshAge = [&] {
+        std::filesystem::last_write_time(target, std::filesystem::file_time_type::clock::now(), ec);
+        if (!ec) return true;
+        error = "cannot refresh the published archive timestamp";
+        return false;
+    };
+    if (IsRegularNonReparseFile(target)) return refreshAge();
     const auto staged = package.temporaryDirectory / L"published.snowwidget";
-    if (!ec) std::filesystem::copy_file(package.packagePath, staged, ec);
+    std::filesystem::copy_file(package.packagePath, staged, ec);
     if (!ec && MoveFileExW(staged.c_str(), target.c_str(),
             MOVEFILE_WRITE_THROUGH))
-        return true;
-    if (IsRegularNonReparseFile(target)) return true;
+        return refreshAge();
+    if (IsRegularNonReparseFile(target)) return refreshAge();
     error = "cannot keep the published archive for future upgrade checks";
     return false;
 }

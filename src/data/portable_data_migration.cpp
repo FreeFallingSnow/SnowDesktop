@@ -1,10 +1,13 @@
 #include "portable_data_migration.h"
+#include "drag_drop/drop_staging.h"
+#include "platform/process_lifetime.h"
 
 #include <windows.h>
 
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <chrono>
 #include <fstream>
 #include <system_error>
 
@@ -169,6 +172,98 @@ bool ReadPendingToken(const std::filesystem::path& marker,
     }
     return true;
 }
+
+std::wstring_view BackupTokenOwner(std::wstring_view token)
+{
+    // TimestampToken: YYYYMMDD-HHMMSS-mmm-pid-tick-sequence.
+    constexpr std::array<std::size_t, 6> lengths{8, 6, 3, 10, 20, 20};
+    std::wstring_view owner;
+    for (std::size_t part = 0; part < lengths.size(); ++part)
+    {
+        const auto separator = token.find(L'-');
+        if ((separator == token.npos) != (part == lengths.size() - 1)) return {};
+        const auto field = token.substr(0, separator);
+        if (field.empty() || field.size() > lengths[part] ||
+            (part < 3 && field.size() != lengths[part]) ||
+            field.find_first_not_of(L"0123456789") != field.npos) return {};
+        if (part == 3) owner = field;
+        if (separator != token.npos) token.remove_prefix(separator + 1);
+    }
+    return owner;
+}
+
+bool RegularDirectory(const std::filesystem::path& path)
+{
+    const DWORD attributes = GetFileAttributesW(path.c_str());
+    return attributes != INVALID_FILE_ATTRIBUTES &&
+        (attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) == FILE_ATTRIBUTE_DIRECTORY;
+}
+
+bool PendingToken(const std::filesystem::path& directory, std::wstring& token)
+{
+    const auto marker = directory / kPendingMarker;
+    WIN32_FILE_ATTRIBUTE_DATA attributes{};
+    if (!GetFileAttributesExW(marker.c_str(), GetFileExInfoStandard, &attributes))
+    {
+        const DWORD error = GetLastError();
+        return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND;
+    }
+    if ((attributes.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) ||
+        attributes.nFileSizeHigh || attributes.nFileSizeLow > 128) return false;
+    std::string error;
+    return ReadPendingToken(marker, token, error);
+}
+}
+
+std::size_t CollectAbandonedScratch(const std::filesystem::path& stateRoot, std::stop_token stop)
+{
+    if (stateRoot.empty() || stop.stop_requested()) return 0;
+    using namespace std::chrono;
+    enum class Kind { Backup, Migration, ImportExport };
+    struct ScratchRoot { std::filesystem::path directory; std::wstring_view prefix; Kind kind; };
+    std::error_code error;
+    auto root = ExtendedLengthPath(stateRoot, error);
+    if (error || !RegularDirectory(root)) return 0;
+    const auto temp = root / L"TempState";
+    const auto now = std::filesystem::file_time_type::clock::now();
+    std::size_t removed = 0;
+    for (const auto& [directory, prefix, kind] : std::array{
+            ScratchRoot{root / L"FullBackups", L".staging-", Kind::Backup},
+            ScratchRoot{MigrationRoot(root), L"staging-", Kind::Migration},
+            ScratchRoot{temp / L"BackupImport", L"", Kind::ImportExport},
+            ScratchRoot{temp / L"BackupExport", L"", Kind::ImportExport}})
+    {
+        if ((kind != Kind::Backup && !RegularDirectory(temp)) || !RegularDirectory(directory)) continue;
+        error.clear();
+        for (std::filesystem::directory_iterator entry(directory, error), end;
+            !error && entry != end; entry.increment(error))
+        {
+            if (stop.stop_requested()) return removed;
+            const auto path = entry->path();
+            const auto filename = path.filename().native();
+            const std::wstring_view name(filename);
+            const bool completed = kind == Kind::Migration && name.starts_with(L"completed-") &&
+                name.ends_with(L".txt");
+            if (!completed && !name.starts_with(prefix)) continue;
+            const auto token = completed ? name.substr(10, name.size() - 14) : name.substr(prefix.size());
+            const auto owner = BackupTokenOwner(token);
+            if (owner.empty()) continue;
+            const DWORD attributes = GetFileAttributesW(path.c_str());
+            if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_REPARSE_POINT) ||
+                ((attributes & FILE_ATTRIBUTE_DIRECTORY) != 0) == completed) continue;
+            std::error_code stampError;
+            const auto stamp = entry->last_write_time(stampError);
+            if (stampError || now - stamp < (completed ? days(30) : days(1)) ||
+                !process_lifetime::Exited(owner)) continue;
+            if (kind == Kind::Migration && !completed)
+            {
+                std::wstring pending;
+                if (!PendingToken(directory, pending) || token == pending) continue;
+            }
+            if (drop_staging::RemoveTree(path)) ++removed;
+        }
+    }
+    return removed;
 }
 
 CopyResult CopyDataTree(const std::filesystem::path& source,
