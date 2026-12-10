@@ -355,6 +355,8 @@
 
 ### CF-013 共享资源的键级编辑与提交粒度不闭合
 
+- **三类倍率译文提交争用（2026-12-11）**。Task `animation-speed-disclosure-layout` 的批次 `4743175ceece444eae66b438aa61425f` 修订 0、Run `4d9916f5c4e448318e725e425e5da9ac` 通过 Release 和四项定向回归。源码已保存为 `dbca1063a`。测试执行期间，对 13 份逐键请求进行有界重试时多次遇到 `[Errno 32] Collaboration lease is occupied`，指向 `state.lock`。同一组请求在原 Run 完成后重试成功，译文提交为 `1ae5e9360`。保持原键归属，未为提交另开构建。
+
 - **场景倍率译文提交争用（2026-12-11）**。Task `context-submenu-slide-down` 的 Run `cad4dadc913d4bb3bc58b07ac3e86745` 已编译并激活 Release，源码保存在 `38ab32ec4`。旧 Run 执行定向测试期间，语言编辑批次 `051b383e48ce450ba218e45e2749fe50` 修订 0 对 26 份已应用的请求调用 `commit -ResourceRequests`，多次返回 `[Errno 32] Collaboration lease is occupied`，指向 `state.lock`。工作区的 13 个语言目录已用现成的本地化契约可执行文件检查通过。保留原回执，按同一命令有界重试后保存为 `9c8641f5a`，未为提交启动构建。
 
 - **重开后叠加认领的续证（2026-12-10）**。Task `settings-diagnostics-export` 在批次 `8bcd9e497cd64de28da5897d9317094e` 通过逐键事务更新 13 个语言文件。修订 1 为处理源码轻量检查重开后，`claim -Add -Files src/diagnostics/diagnostic_log_export.cpp` 因继承整目录 `lang` 认领而返回 `Uncommitted language key belongs to settings-diagnostics-export: lang/en-US.json:app.settings.about_description`。源码确认 `Assert-NoResourceCommitConflict` 按合并后的路径检查，错误未提示可用不含 `lang` 的完整源码清单替换旧认领。已用该方式恢复，保留语言回执并沿用原构建计划。后续可在错误中提示整目录认领与键级事务的区别及恢复命令。未为反馈另启构建。
@@ -654,6 +656,8 @@
 - **空闲桌面补证（2026-11-17）**：Task `idle-desktop-visibility`，批次 `c2f3cda8ee704e2b8e14946249f7e1d7` 修订 0、Run `c3bb18646e63485a8b58f91e2e55e900`，入口 `ready-and-wait`。本任务改动四个文件，产品日志 `c2f3cda8ee704e2b8e14946249f7e1d7.log.product.log` 还记录未改动的 `settings_window_host.cpp` 编译。源码确认修改的 `desktop_idle_hide.h` 由 `app/app.h` 包含。产品 `build-targets` 阶段记录 671.979 秒（Run 的 `stages.*.jsonl`），设置目标的实际失效链和单独成本待核对。Release 和三项定向测试通过，直接复用原 Run 记录。
 
 ### CF-025 文件观察提前结束
+
+- **取消预览重播后的说明接线（2026-12-11）**。Task `animation-speed-disclosure-layout` 在批次 `1855e41d12354ffb9c629051f89f4e81` 修订 0 的认领被拒绝，`control_settings_guidance.h` 含 Dock 从 Run `e5da12dcc4c845d6a25dfe4956416e29` 带回的待提交说明。经用户授权交给原认领者应用两行补丁，逆向检查通过。保留双方归属，共用原续修窗口。同时保留本地化预检问题 `52967c5737db4c19a5057844baa3fd54`，关联 Dock 的两条产品名称译文。
 
 - **子菜单与动画倍率共用候选（2026-12-10）**。Task `context-submenu-slide-down` 在批次 `978d980d71d6480fb7a5547203d9e3ee` 修订 1 需要修改七处 Dock 与 Windows 库已认领的接线文件。两名认领者标记就绪后，Git 仍显示七处有未提交差异。为避免占住编辑屏障，暂存了 25 处倍率源码差异、13 个语言覆盖及两份共享路径补丁。收到跨聊天协调授权后，在冻结前恢复倍率改动，请原认领者分别接入。交接保留了各自源码归属，未额外启动构建。就绪状态与可安全追加少量改动仍是两个条件，准备分批与恢复同批发生了两轮逐键语言事务。
 

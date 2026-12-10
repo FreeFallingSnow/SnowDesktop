@@ -230,7 +230,7 @@ private:
 
     bool EnsureCreated(HWND owner);
     bool ShowModel(Model model, const modern_menu::HoverInfo& anchor);
-    bool ShowCurrent(bool replayEntrance);
+    bool ShowCurrent();
     bool RenderCurrent(bool playEntrance = false);
     bool PresentEntrance(double remaining);
     void AdvanceEntrance();
@@ -238,7 +238,7 @@ private:
     void CancelEntrance();
     WallpaperBackdropLoadResult LoadDesktopWallpaperBackdrop();
     void StartWallpaperEngineBackdropCapture(const RECT& monitorBounds);
-    void FinishWallpaperEngineBackdropCapture(UINT_PTR generation, bool refreshPreview = true);
+    void FinishWallpaperEngineBackdropCapture(UINT_PTR generation);
     void CancelWallpaperEngineBackdropCapture();
     void SelectRelative(int delta);
     void SetOption(OptionSetting setting, bool value);
