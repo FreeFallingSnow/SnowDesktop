@@ -1001,13 +1001,7 @@ bool DesktopApp::ExecuteFileBackedDropPlan(const DragSourceList& sourceList,
     services.pathsEqual = PathsEqualInsensitive;
     services.desktop = [this, directory = std::move(storageDirectory)](const auto& sources, DropAction action, bool duplicate,
         auto done, bool sync, auto outputs) {
-        if (directory.empty())
-            return MaterializeFilesToDesktop(sources, action, duplicate, nullptr, std::move(done), sync, std::move(outputs));
-        auto finished = [this, action, outputs, done = std::move(done)](bool succeeded) {
-            RecordDockContentStorageOutputs(*outputs, action);
-            if (done) done(succeeded);
-        };
-        return MaterializeFilesToDesktop(sources, action, duplicate, nullptr, std::move(finished), sync, std::move(outputs), directory);
+        return MaterializeFilesToDesktop(sources, action, duplicate, nullptr, std::move(done), sync, std::move(outputs), directory);
     };
     services.folder = [this](const auto& sources, const auto& path, DropAction action,
         auto done, bool sync, auto outputs) {
@@ -1023,7 +1017,7 @@ bool DesktopApp::ExecuteFileBackedDropPlan(const DragSourceList& sourceList,
         {
             for (const auto& key : keys)
             {
-                if (!dockContentStorage_.homes.erase(WideToUtf8(ToUpperInvariant(key)))) continue;
+                if (!IsStoredDesktopContentPath(key)) continue;
                 std::erase_if(dockEntries_, [&](const auto& entry) {
                     return entry.type == DockEntryType::DesktopItem && PathsEqualInsensitive(entry.reference, key);
                 });

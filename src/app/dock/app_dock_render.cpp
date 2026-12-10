@@ -353,7 +353,7 @@ void DesktopApp::DrawDockEntry(ID2D1DeviceContext* ctx,
                     return;
                 }
             }
-            if (initialShellReadPending_ || dockContentStorage_.homes.contains(WideToUtf8(ToUpperInvariant(entry.reference))))
+            if (initialShellReadPending_ || IsStoredDesktopContentPath(entry.reference))
                 DrawPlaceholderIcon(ctx, -1, iconRect, 1.0f);
             return;
         }

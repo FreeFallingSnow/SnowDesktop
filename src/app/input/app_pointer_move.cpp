@@ -1343,7 +1343,7 @@ void DesktopApp::OnMouseMoveAt(
                 const auto dockFiles = dragSession_.SourceList();
                 const bool storedDockDrag = IsDockFileDrag(dockFiles) &&
                     std::ranges::any_of(dockFiles.entries, [&](const auto& entry) {
-                        return dockContentStorage_.homes.contains(WideToUtf8(ToUpperInvariant(entry.filePath)));
+                        return IsStoredDesktopContentPath(entry.filePath);
                     });
                 auto* sourceWidget = dynamic_cast<WidgetContainer*>(dragSession_.Source());
                 DesktopWidget* sourceWidgetData = sourceWidget ? sourceWidget->GetWidgetData() : nullptr;

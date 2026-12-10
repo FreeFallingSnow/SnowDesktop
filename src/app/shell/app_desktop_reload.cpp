@@ -8,6 +8,7 @@
 #include "common/utils.h"
 #include "dock/dock_settings.h"
 #include "desktop/desktop_source.h"
+#include "desktop/desktop_content_directory.h"
 #include "settings/settings_window.h"
 #include "app/features/recycle_bin_poll_state.h"
 #include "app/dock/persistent_dock_host.h"
@@ -181,6 +182,8 @@ void DesktopApp::SyncFolderChangeNotifications()
     std::vector<std::wstring> paths;
     if (snowdesktop::debug_profile::Enabled())
         paths.push_back(snowdesktop::desktop_source::Directory());
+    if (generalSettings_.dockContentStorageEnabled)
+        paths.push_back(snowdesktop::desktop_content_directory::Directory(generalSettings_.dockContentStorageDirectory));
     for (const auto& widget : widgets_)
         if (widget.type == DesktopWidgetType::FolderMapping)
         {
@@ -1348,7 +1351,7 @@ void DesktopApp::ReloadItems(bool reloadLayoutFromDisk,
         ScheduleIconCustomizationCleanup();
     }
     BeginNewItemRename(newItemRename);
-    if (!incremental) ContinueDockContentMigration();
+    if (!incremental || generalSettings_.dockContentStorageEnabled) ContinueDockContentMigration();
 }
 
 void DesktopApp::EnqueueIconLoad(IconLoadTask task)

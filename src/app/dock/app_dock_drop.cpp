@@ -18,12 +18,6 @@ bool HasStoredComponentContent(DockEntryType type)
     return IsLogicalDockEntryType(type) && type != DockEntryType::FolderMapping;
 }
 
-void InvalidateContentReconciliation(snowdesktop::dock_content_storage::State& storage)
-{
-    if (storage.reconciledEnabled.has_value()) storage.completed = 0;
-    storage.total = storage.completed;
-    storage.reconciledEnabled.reset();
-}
 }
 
 bool DockContainer::PreviewFreeOrderForDrag(DesktopApp& app)
@@ -300,7 +294,7 @@ DropReceipt DesktopApp::CommitDockDrop(const std::vector<Item*>& sourceItems,
             return HasStoredComponentContent(entry.type);
         }))
     {
-        InvalidateContentReconciliation(dockContentStorage_);
+        nextDesktopContentCheck_ = 0;
         RequestShellRefresh();
     }
     InvalidateDockContainers();
@@ -397,7 +391,6 @@ void DesktopApp::CompleteDockFileMove(const DragSourceList& sources, const std::
     {
         if (std::ranges::none_of(paths, [&](const auto& path) { return PathsEqualInsensitive(path, source.filePath); })) continue;
         if (!source.desktopKey.empty()) keys.push_back(source.desktopKey);
-        dockContentStorage_.homes.erase(WideToUtf8(ToUpperInvariant(source.filePath)));
         if (source.fromDock && !source.dockReference.empty())
             std::erase_if(dockEntries_, [&](const auto& entry) {
                 return entry.type == DockEntryType::DesktopItem && PathsEqualInsensitive(entry.reference, source.dockReference);
@@ -583,7 +576,7 @@ bool DesktopApp::MoveDockItemsToDesktop(
             return landing.accepted && HasStoredComponentContent(landing.type);
         }))
     {
-        InvalidateContentReconciliation(dockContentStorage_);
+        nextDesktopContentCheck_ = 0;
         RequestShellRefresh();
     }
     return true;

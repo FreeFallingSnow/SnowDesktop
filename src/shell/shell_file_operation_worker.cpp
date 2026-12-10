@@ -934,7 +934,7 @@ bool ShellFileOperationWorker::Execute(
             const auto result = request.result ? request.result : std::make_shared<ShellFileOperationResult>();
             const auto& source = step.sources.front();
             const DWORD attributes = namedCopy ? GetFileAttributesW(source.c_str()) : INVALID_FILE_ATTRIBUTES;
-            const auto name = namedCopy ? ResolveDuplicateCopyName(step, attributes) : std::wstring{};
+            const auto name = namedCopy ? ResolveDuplicateCopyName(step, attributes) : step.destinationName;
             constexpr DWORD shellCopyAttributes = FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT |
                 FILE_ATTRIBUTE_OFFLINE | FILE_ATTRIBUTE_DEVICE;
             if (namedCopy && step.sources.size() == 1 && !name.empty() &&
@@ -1084,7 +1084,7 @@ bool ShellFileOperationWorker::Execute(
             request.result->outputs.push_back({shortcut.source, shortcut.destination,
                 shortcut.targetId.empty()});
     }
-    if (failure)
+    if (failure && !request.backgroundMaintenance)
     {
         for (const auto& path : unstarted)
             failure->detail += L"\n" + path;
@@ -1345,10 +1345,11 @@ void ShellFileOperationWorker::Run()
             const bool onlyRecycling = operation->shortcuts.empty() && operation->exactFileCopies.empty() &&
                 !operation->steps.empty() && std::all_of(operation->steps.begin(), operation->steps.end(),
                     [](const auto& step) { return step.function == FO_DELETE && (step.flags & FOF_ALLOWUNDO); });
-            if (!onlyRecycling) history_->Clear();
+            if (!onlyRecycling && !operation->backgroundMaintenance) history_->Clear();
             const bool succeeded = SUCCEEDED(comResult) && Execute(*operation, &recycled);
             if (onlyRecycling && !recycled.empty()) history_->Record(std::move(recycled));
-            else if (succeeded) history_->Clear();
+            else if (succeeded || (operation->backgroundMaintenance && operation->result &&
+                !operation->result->outputs.empty())) history_->Clear();
             if (task.completion) task.completion(succeeded);
             continue;
         }

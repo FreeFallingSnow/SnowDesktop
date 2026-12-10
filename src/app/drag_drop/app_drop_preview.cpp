@@ -386,8 +386,7 @@ bool DesktopApp::IsDropFileBacked(const DragSourceList& sourceList,
     if (targetKind == DropTargetKind::Desktop)
     {
         const bool stored = std::ranges::any_of(sourceList.entries, [&](const auto& entry) {
-            return !entry.filePath.empty() &&
-                dockContentStorage_.homes.contains(WideToUtf8(ToUpperInvariant(entry.filePath)));
+            return IsStoredDesktopContentPath(entry.filePath);
         });
         if (stored || (IsDockFileDrag(sourceList) && !CanPinExistingDesktopPaths(sourceList.FilePaths()))) return true;
     }
@@ -734,8 +733,7 @@ DropPreviewList DesktopApp::BuildDropPreviewList(const DragSourceList& sourceLis
         if (preview.targetKind == DropTargetKind::KeyedWidget && preview.action == DropAction::Move &&
             !IsDockContentWidget(*preview.targetWidget))
             preview.fileBacked |= std::ranges::any_of(sourceList.entries, [&](const auto& entry) {
-                return !entry.filePath.empty() &&
-                    dockContentStorage_.homes.contains(WideToUtf8(ToUpperInvariant(entry.filePath)));
+                return IsStoredDesktopContentPath(entry.filePath);
             });
         if (generalSettings_.dockContentStorageEnabled && preview.targetKind == DropTargetKind::KeyedWidget &&
             preview.targetWidget && IsDockContentWidget(*preview.targetWidget) &&

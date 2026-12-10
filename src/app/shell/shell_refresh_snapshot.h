@@ -29,7 +29,8 @@ struct Request
     std::unordered_map<std::wstring, bool> iconVisibility;
     std::vector<std::wstring> folders;
     std::vector<std::wstring> referencedFiles;
-    std::unordered_map<std::wstring, std::wstring> referencedFileFallbacks;
+    std::wstring extraDesktopDirectory;
+    std::unordered_map<std::wstring, std::vector<std::wstring>> referencedFileFallbacks;
     std::function<void(const DesktopItem&)> publishDesktopItem;
 };
 

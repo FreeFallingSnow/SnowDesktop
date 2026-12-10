@@ -12,7 +12,6 @@
  *       Dock、快捷导航、渲染和平台生命周期拆分到对应 .cpp 文件。
  */
 #pragma once
-#include "dock/dock_content_storage_state.h"
 #include "system/screen_time/screen_time_tracker.h"
 #include "ui/render/d2d_drawing.h"
 #include "ui/render/font_weight_rules.h"
@@ -1142,8 +1141,7 @@ private:
     bool CommitNativeDockFileDrop(const DragSourceList& sources, DropAction action);
     void CompleteDockFileMove(const DragSourceList& sources, const std::vector<std::wstring>& paths);
     void ContinueDockContentMigration();
-    void DeferDockContentMigration();
-    void RecordDockContentStorageOutputs(const snowdesktop::ShellFileOperationResult& result, DropAction action);
+    bool IsStoredDesktopContentPath(const std::wstring& path) const;
     using DockMiddleClickEntry = std::pair<DockEntryType, std::wstring>;
     std::optional<DockMiddleClickEntry> DockMiddleClickEntryAtPoint(const DockContainer& dock, POINT point) const;
     void OpenDockMiddleClickEntry(const DockMiddleClickEntry& entry, POINT point);
@@ -4219,9 +4217,8 @@ private:
     std::vector<GridPage> gridPages_;
     std::vector<DesktopWidget> widgets_;
     std::vector<DockEntry> dockEntries_;
-    snowdesktop::dock_content_storage::State dockContentStorage_;
     bool dockContentMigrationInFlight_ = false;
-    bool dockContentMigrationDeferred_ = false;
+    std::uint64_t nextDesktopContentCheck_ = 0;
     // Folder classification participates in Dock layout, hit-testing and
     // painting. Resolving a .lnk uses Shell COM and querying a system folder
     // icon can touch the Shell namespace, so neither operation may run once

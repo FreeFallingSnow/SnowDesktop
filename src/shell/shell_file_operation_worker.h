@@ -38,6 +38,7 @@ struct ShellFileOperationStep
     // A single-source copy into destination. The worker resolves the name
     // after earlier queued requests have finished creating their files.
     std::shared_ptr<const ShellDuplicateCopySuffixes> duplicateCopySuffixes{};
+    std::wstring destinationName{};
 };
 
 /** @brief One Shell-link creation executed by the worker STA. */
@@ -82,6 +83,7 @@ struct ShellFileOperationRequest
     std::shared_ptr<ShellFileOperationResult> result;
     // Runs on the file-operation STA when the Shell starts recycling a source.
     std::function<void(const std::wstring&)> recycleStarted{};
+    bool backgroundMaintenance = false;
 };
 
 /** A rename owns only copied paths/PIDL bytes, never UI-thread COM objects. */

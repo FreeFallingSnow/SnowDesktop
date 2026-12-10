@@ -1523,32 +1523,25 @@ struct GeneralPagePresenter::Impl
         dockStorageToggle.IsEnabled(!status.running);
         dockStorageBrowse.IsEnabled(!status.running);
         dockStorageReset.IsEnabled(!status.running && dockStorageHasCustomDirectory);
-        const bool visible = status.running || status.failed || status.total > 0;
+        const bool visible = status.running;
         dockStorageMigrationPanel.Visibility(visible ? mux::Visibility::Visible : mux::Visibility::Collapsed);
         if (!visible)
         {
             dockStorageMigrationNotice.IsOpen(false);
             return;
         }
-        const char* key = status.failed ? "settings.desktopContentStorage.migrationPending" :
-            !status.running ? "settings.desktopContentStorage.migrationComplete" :
+        const char* key =
             status.storing ? "settings.desktopContentStorage.migratingIn" : "settings.desktopContentStorage.migratingOut";
-        const bool showProgress = status.running && !status.failed;
         auto message = L(key);
-        if (showProgress && status.total > 0)
+        if (status.total > 0)
             message += L" · " + std::to_wstring(status.completed) + L"/" + std::to_wstring(status.total);
-        dockStorageMigrationNotice.Severity(status.failed ? muxc::InfoBarSeverity::Warning :
-            showProgress ? muxc::InfoBarSeverity::Informational : muxc::InfoBarSeverity::Success);
+        dockStorageMigrationNotice.Severity(muxc::InfoBarSeverity::Informational);
         dockStorageMigrationNotice.Message(message);
         dockStorageMigrationNotice.IsOpen(true);
-        dockStorageProgress.Visibility(showProgress ? mux::Visibility::Visible : mux::Visibility::Collapsed);
-        dockStorageProgress.IsIndeterminate(showProgress && status.total == 0);
-        if (showProgress)
-        {
-            muxa::AutomationProperties::SetName(dockStorageProgress, message);
-            dockStorageProgress.Maximum(std::max(1, status.total));
-            dockStorageProgress.Value(status.completed);
-        }
+        dockStorageProgress.IsIndeterminate(status.total == 0);
+        muxa::AutomationProperties::SetName(dockStorageProgress, message);
+        dockStorageProgress.Maximum(std::max(1, status.total));
+        dockStorageProgress.Value(status.completed);
     }
 
     void RefreshLocalizedText()

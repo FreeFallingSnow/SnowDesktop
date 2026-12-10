@@ -6,6 +6,7 @@
 #include "app/shell/icon_load_task.h"
 #include "common/utils.h"
 #include "desktop/desktop_source.h"
+#include "desktop/desktop_content_directory.h"
 #include "drag_drop/ole_async_operation.h"
 #include "platform/pending_window_message.h"
 #include "app/lifecycle/startup_diagnostics.h"
@@ -233,7 +234,7 @@ bool DesktopApp::QueueShellFileOperation(
     std::vector<DockEntry> removalPins;
     std::shared_ptr<ShellRemovalSources> removal;
     for (const auto& step : request.steps)
-        if (step.function == FO_DELETE || step.function == FO_MOVE)
+        if (!request.backgroundMaintenance && (step.function == FO_DELETE || step.function == FO_MOVE))
             removedPaths.insert(removedPaths.end(), step.sources.begin(), step.sources.end());
     if (!removedPaths.empty())
     {
@@ -628,11 +629,20 @@ void DesktopApp::RequestShellRefresh()
 void DesktopApp::RequestFolderRefresh(const std::vector<std::wstring>& paths)
 {
     if (exitRequested_) return;
+    const auto storage = generalSettings_.dockContentStorageEnabled
+        ? snowdesktop::desktop_content_directory::Directory(generalSettings_.dockContentStorageDirectory)
+        : std::wstring{};
     for (const auto& path : paths)
     {
+        const auto key = snowdesktop::shell_refresh::FolderKey(path);
+        if (!storage.empty() && key == snowdesktop::shell_refresh::FolderKey(storage))
+        {
+            nextDesktopContentCheck_ = 0;
+            RequestShellRefresh();
+            continue;
+        }
         if (snowdesktop::debug_profile::Enabled() &&
-            snowdesktop::shell_refresh::FolderKey(path) ==
-                snowdesktop::shell_refresh::FolderKey(snowdesktop::desktop_source::Directory()))
+            key == snowdesktop::shell_refresh::FolderKey(snowdesktop::desktop_source::Directory()))
         {
             RequestShellRefresh();
             continue;
@@ -976,24 +986,51 @@ void DesktopApp::RefreshShellItemsAsync()
 
 snowdesktop::shell_refresh::Request DesktopApp::BuildShellRefreshRequest() const
 {
+    namespace contentDirectory = snowdesktop::desktop_content_directory;
+    namespace fs = std::filesystem;
     snowdesktop::shell_refresh::Request request;
     request.iconVisibility = settingsIconVisibility_;
-    const auto desktopFolders = snowdesktop::desktop_source::SystemDesktops();
-    const auto addReference = [&](const std::wstring& key) {
-        const std::filesystem::path path(key);
-        if (path.is_absolute() && !path.filename().empty() &&
-            std::ranges::none_of(desktopFolders, [&](const auto& desktop) {
-                return PathsEqualInsensitive(path.parent_path().wstring(), desktop.wstring());
-            })) request.referencedFiles.push_back(key);
+    const fs::path personalDesktop = snowdesktop::desktop_source::Directory();
+    const fs::path storage = contentDirectory::Directory(generalSettings_.dockContentStorageDirectory);
+    const auto desktopFolders = snowdesktop::debug_profile::Enabled()
+        ? std::vector<fs::path>{personalDesktop} : snowdesktop::desktop_source::SystemDesktops();
+    if (generalSettings_.dockContentStorageEnabled && contentDirectory::ValidDirectory(storage.wstring()))
+        request.extraDesktopDirectory = storage.wstring();
+    std::unordered_set<std::wstring> mapped;
+    for (const auto& entry : dockEntries_)
+        if (entry.type == DockEntryType::DesktopItem && entry.keepOnDesktop)
+            mapped.insert(ToUpperInvariant(entry.reference));
+    for (const auto& widget : widgets_)
+        if (widget.type == DesktopWidgetType::FolderMapping)
+        {
+            mapped.insert(ToUpperInvariant(widget.sourceDesktopItemKey));
+            mapped.insert(ToUpperInvariant(widget.sourceFolderPath));
+        }
+    const auto addReference = [&](const std::wstring& key, bool mayMove = true) {
+        const fs::path path(key);
+        if (!path.is_absolute() || !path.has_filename()) return;
+        request.referencedFiles.push_back(key);
+        const auto normalized = ToUpperInvariant(path.wstring());
+        if (!mayMove || mapped.contains(normalized) || storage.empty() || personalDesktop.empty()) return;
+        fs::path other;
+        if (contentDirectory::IsTopLevelFile(storage, path)) other = personalDesktop;
+        else if (generalSettings_.dockContentStorageEnabled && std::ranges::any_of(desktopFolders, [&](const auto& root) {
+                return contentDirectory::IsTopLevelFile(root, path);
+            })) other = storage;
+        if (!other.empty())
+        {
+            request.referencedFileFallbacks.try_emplace(normalized, std::vector<std::wstring>{
+                (other / contentDirectory::CollisionName(path, normalized)).wstring(),
+                (other / path.filename()).wstring()});
+        }
     };
     const auto addLibraryMembers = [&](const DesktopWidget& widget) {
         if (widget.libraryLocations)
             for (const auto& member : widget.libraryLocations->members)
                 if (member.path != widget.sourceFolderPath) request.folders.push_back(member.path);
     };
-    for (const auto& [key, home] : dockContentStorage_.homes) addReference(Utf8ToWide(key));
     for (const auto& entry : dockEntries_)
-        if (entry.type == DockEntryType::DesktopItem) addReference(entry.reference);
+        if (entry.type == DockEntryType::DesktopItem) addReference(entry.reference, !entry.keepOnDesktop);
     for (const auto& widget : widgets_)
     {
         if (widget.type == DesktopWidgetType::FolderMapping)
@@ -1008,12 +1045,6 @@ snowdesktop::shell_refresh::Request DesktopApp::BuildShellRefreshRequest() const
     }
     for (const auto& placement : pendingLandingCaches_)
         for (const auto& entry : placement.entries) addReference(entry.createdPath);
-    if (dockContentStorage_.move && dockContentStorage_.move->phase == snowdesktop::dock_content_storage::MovePhase::Committed)
-    {
-        const auto target = Utf8ToWide(dockContentStorage_.move->target);
-        request.referencedFiles.push_back(target);
-        request.referencedFileFallbacks.emplace(ToUpperInvariant(target), Utf8ToWide(dockContentStorage_.move->source));
-    }
     if (dockFolderPopupOpen_)
     {
         request.folders.push_back(dockFolderPopupWidget_.sourceFolderPath);

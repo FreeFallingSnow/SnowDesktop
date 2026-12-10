@@ -1203,8 +1203,7 @@ public:
             app_.generalSettings_.dockContentStorageEnabled == snapshot.values.general.dockContentStorageEnabled &&
             app_.generalSettings_.dockContentStorageDirectory == snapshot.values.general.dockContentStorageDirectory;
         if (HasSettingsDomain(domains, SettingsDomain::General) && !unchangedDockContentStorage &&
-            !app_.dockContentMigrationDeferred_ &&
-            (app_.dockContentMigrationInFlight_ || app_.dockContentStorage_.move || snapshot.desktopContentMigration.running))
+            app_.dockContentMigrationInFlight_)
             return snowdesktop::SettingsActionResult::Failure(_LW("settings.desktopContentStorage.migrationBusy"));
         if (domains == SettingsDomain::General && unchangedDockContentStorage &&
             snowdesktop::settings_update_rules::IsGeneralLoggingOnlyCommit(
@@ -1400,12 +1399,8 @@ public:
         {
             if (dockContentStorageChanged)
             {
-                app_.dockContentMigrationDeferred_ = false;
-                app_.dockContentStorage_.completed = 0;
-                app_.dockContentStorage_.total = 0;
-                if (app_.settingsController_)
-                    app_.settingsController_->SetDesktopContentMigrationStatus({0, 0, true, false,
-                        app_.generalSettings_.dockContentStorageEnabled});
+                app_.nextDesktopContentCheck_ = 0;
+                app_.SyncFolderChangeNotifications();
                 app_.ContinueDockContentMigration();
                 app_.RequestShellRefresh();
             }

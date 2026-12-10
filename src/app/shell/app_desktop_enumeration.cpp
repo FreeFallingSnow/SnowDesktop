@@ -131,7 +131,8 @@ static bool ReadDesktopSource(
                 IsAlwaysHidden(
                     itemPathStr.empty()
                         ? parsingName
-                        : itemPathStr))
+                        : itemPathStr) ||
+            snowdesktop::shell_item_visibility::FileNameOf(itemPathStr).starts_with(L".SnowDesktopDock-{"))
         {
             ILFree(absolute);
             ILFree(child);
@@ -319,24 +320,55 @@ bool snowdesktop::shell_refresh::ReadDesktop(
 
 void snowdesktop::shell_refresh::ReadReferencedFiles(const Request& request, Snapshot& snapshot)
 {
-    std::unordered_set<std::wstring> known;
-    for (const auto& item : snapshot.desktopItems) known.insert(item.layoutKey);
+    if (!request.extraDesktopDirectory.empty())
+        ReadDesktopSource(request.iconVisibility, AreExplorerHiddenItemsVisible(), snapshot.desktopItems,
+            nullptr, false, {}, request.extraDesktopDirectory);
+
+    std::unordered_map<std::wstring, size_t> known;
+    for (size_t index = 0; index < snapshot.desktopItems.size(); ++index)
+        known.try_emplace(snapshot.desktopItems[index].layoutKey, index);
+    std::unordered_set<std::wstring> referenced;
+    for (const auto& path : request.referencedFiles) referenced.insert(ToUpperInvariant(path));
     for (const auto& path : request.referencedFiles)
     {
         const auto key = ToUpperInvariant(path);
-        if (!known.insert(key).second) continue;
+        if (known.contains(key)) continue;
         WIN32_FIND_DATAW attributes{};
         const auto fallback = request.referencedFileFallbacks.find(key);
         const std::wstring* actualSource = &path;
         HANDLE search = FindFirstFileW(actualSource->c_str(), &attributes);
         if (search == INVALID_HANDLE_VALUE && fallback != request.referencedFileFallbacks.end())
         {
-            actualSource = &fallback->second;
-            search = FindFirstFileW(actualSource->c_str(), &attributes);
+            const auto error = GetLastError();
+            if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND) continue;
+            for (const auto& candidate : fallback->second)
+            {
+                if (referenced.contains(ToUpperInvariant(candidate))) continue;
+                search = FindFirstFileW(candidate.c_str(), &attributes);
+                if (search == INVALID_HANDLE_VALUE) continue;
+                actualSource = &candidate;
+                break;
+            }
         }
         if (search == INVALID_HANDLE_VALUE) continue;
         FindClose(search);
         const auto actualPath = (std::filesystem::path(*actualSource).parent_path() / attributes.cFileName).wstring();
+        if (actualSource != &path)
+        {
+            // Reuse an item already read from either desktop root. It must
+            // occupy a single slot even when the saved reference uses its old path.
+            const auto existing = known.find(ToUpperInvariant(actualPath));
+            if (existing != known.end())
+            {
+                auto& item = snapshot.desktopItems[existing->second];
+                if (item.layoutKey == existing->first)
+                {
+                    item.layoutKey = key;
+                    known.try_emplace(key, existing->second);
+                }
+                continue;
+            }
+        }
         PIDLIST_ABSOLUTE pidl = nullptr;
         if (FAILED(SHParseDisplayName(actualPath.c_str(), nullptr, &pidl, 0, nullptr)) || !pidl) continue;
         const bool directory = (attributes.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
@@ -350,6 +382,8 @@ void snowdesktop::shell_refresh::ReadReferencedFiles(const Request& request, Sna
         if (!directory)
             item.fileSize = (static_cast<std::uint64_t>(attributes.nFileSizeHigh) << 32) | attributes.nFileSizeLow;
         if (request.publishDesktopItem) request.publishDesktopItem(item);
+        if (actualSource != &path) known.try_emplace(ToUpperInvariant(actualPath), snapshot.desktopItems.size());
+        known.try_emplace(key, snapshot.desktopItems.size());
         snapshot.desktopItems.push_back(std::move(item));
     }
 }
