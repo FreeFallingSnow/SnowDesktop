@@ -276,8 +276,8 @@ std::size_t CollectInactiveMenuCaches(std::stop_token stop)
             std::error_code bucketError;
             auto latest = bucket->last_write_time(bucketError);
             if (bucketError) continue;
-            for (std::filesystem::directory_iterator entry(path, bucketError), last;
-                !bucketError && entry != last; entry.increment(bucketError))
+            for (std::filesystem::directory_iterator entry(path, bucketError), fileEnd;
+                !bucketError && entry != fileEnd; entry.increment(bucketError))
             {
                 if (stop.stop_requested()) return removed;
                 const auto file = entry->path();
@@ -300,8 +300,8 @@ std::size_t CollectInactiveMenuCaches(std::stop_token stop)
             if (!legacy && IsCacheDirectory(samples))
             {
                 std::error_code sampleError;
-                for (std::filesystem::directory_iterator sample(samples, sampleError), last;
-                    !sampleError && sample != last; sample.increment(sampleError))
+                for (std::filesystem::directory_iterator sample(samples, sampleError), sampleEnd;
+                    !sampleError && sample != sampleEnd; sample.increment(sampleError))
                 {
                     if (stop.stop_requested()) return removed;
                     if (!IsRetiredDiscoverySample(sample->path())) continue;
