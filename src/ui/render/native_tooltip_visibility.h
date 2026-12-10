@@ -6,8 +6,8 @@ namespace snowdesktop::native_tooltip_visibility
 {
 inline constexpr UINT kSetFeedbackRetention = WM_APP + 0x69d;
 
-// Explicit feedback expires when its caller dismisses it. Hover tooltips
-// retain their normal window and pointer lifetime.
+// Opt in when the caller owns the popup's dismissal, such as on timeout or
+// when the pointer leaves a hot edge.
 inline void SetFeedbackRetention(HWND tooltip, bool retain)
 {
     if (tooltip) SendMessageW(tooltip, kSetFeedbackRetention, retain ? TRUE : FALSE, 0);
