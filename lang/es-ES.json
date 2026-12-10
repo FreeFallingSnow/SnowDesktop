@@ -3277,7 +3277,7 @@
   "app.interact.select_folder_or_library": "Selecciona la carpeta o biblioteca que quieres asignar",
   "app.library.locationUnavailable": "Esta ubicación de la biblioteca no está disponible",
   "settings.animation.submenuEntrance": "Animación al abrir submenús",
-  "settings.animation.submenuEntrance.description": "Se reproduce al abrir submenús y al abrir o cambiar las vistas previas de componentes. Sigue el modo de animación global.",
+  "settings.animation.submenuEntrance.description": "Se reproduce al abrir submenús y vistas previas de componentes. Sigue el modo de animación global.",
   "settings.animation.submenuEntrance.slide": "Deslizar al abrir",
   "settings.animation.submenuEntrance.fade": "Aparecer gradualmente",
   "settings.desktopContentStorage.migratingIn": "Moviendo archivos a la carpeta de almacenamiento",
@@ -3293,5 +3293,5 @@
   "settings.animation.speed.windowTransition": "Minimizar y restaurar ventanas",
   "settings.animation.speed.windowTransition.description": "Incluye la navegación rápida que se abre desde el Dock.",
   "settings.animation.speed.contextMenu": "Menús contextuales",
-  "settings.animation.speed.contextMenu.description": "Incluye la apertura de submenús y la apertura o el cambio de las vistas previas de componentes."
+  "settings.animation.speed.contextMenu.description": "Incluye la apertura de submenús y vistas previas de componentes."
 }

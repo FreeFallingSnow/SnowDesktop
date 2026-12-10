@@ -3277,7 +3277,7 @@
   "app.interact.select_folder_or_library": "選擇要對應的資料夾或媒體櫃",
   "app.library.locationUnavailable": "此媒體櫃位置無法使用",
   "settings.animation.submenuEntrance": "子選單展開動畫",
-  "settings.animation.submenuEntrance.description": "用於展開子選單，以及開啟或切換元件預覽。遵循全域動畫模式。",
+  "settings.animation.submenuEntrance.description": "用於展開子選單和開啟元件預覽。遵循全域動畫模式。",
   "settings.animation.submenuEntrance.slide": "滑入",
   "settings.animation.submenuEntrance.fade": "淡入",
   "settings.desktopContentStorage.migratingIn": "正在移入儲存資料夾",
@@ -3293,5 +3293,5 @@
   "settings.animation.speed.windowTransition": "視窗最小化與還原",
   "settings.animation.speed.windowTransition.description": "包括從 Dock 展開的快速導覽。",
   "settings.animation.speed.contextMenu": "右鍵選單",
-  "settings.animation.speed.contextMenu.description": "包括子選單展開，以及元件預覽的開啟和切換。"
+  "settings.animation.speed.contextMenu.description": "包括子選單展開和元件預覽開啟時的動畫。"
 }

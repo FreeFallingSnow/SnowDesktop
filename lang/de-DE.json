@@ -3277,7 +3277,7 @@
   "app.interact.select_folder_or_library": "Ordner oder Bibliothek zum Zuordnen auswählen",
   "app.library.locationUnavailable": "Dieser Bibliotheksspeicherort ist nicht verfügbar",
   "settings.animation.submenuEntrance": "Animation beim Öffnen von Untermenüs",
-  "settings.animation.submenuEntrance.description": "Wird beim Öffnen von Untermenüs sowie beim Öffnen und Wechseln von Komponentenvorschauen abgespielt. Folgt dem globalen Animationsmodus.",
+  "settings.animation.submenuEntrance.description": "Wird beim Öffnen von Untermenüs und Komponentenvorschauen abgespielt. Folgt dem globalen Animationsmodus.",
   "settings.animation.submenuEntrance.slide": "Eingleiten",
   "settings.animation.submenuEntrance.fade": "Einblenden",
   "settings.desktopContentStorage.migratingIn": "Dateien werden in den Ablageordner verschoben",
@@ -3293,5 +3293,5 @@
   "settings.animation.speed.windowTransition": "Fenster minimieren und wiederherstellen",
   "settings.animation.speed.windowTransition.description": "Umfasst auch die vom Dock aus geöffnete Schnellnavigation.",
   "settings.animation.speed.contextMenu": "Kontextmenüs",
-  "settings.animation.speed.contextMenu.description": "Umfasst das Öffnen von Untermenüs sowie das Öffnen und Wechseln von Komponentenvorschauen."
+  "settings.animation.speed.contextMenu.description": "Umfasst das Öffnen von Untermenüs und Komponentenvorschauen."
 }

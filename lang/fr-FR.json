@@ -3277,7 +3277,7 @@
   "app.interact.select_folder_or_library": "Sélectionner le dossier ou la bibliothèque à associer",
   "app.library.locationUnavailable": "Cet emplacement de la bibliothèque est indisponible",
   "settings.animation.submenuEntrance": "Animation d’ouverture des sous-menus",
-  "settings.animation.submenuEntrance.description": "Se joue à l’ouverture des sous-menus et à l’ouverture ou au changement des aperçus de composants. Suit le mode d’animation global.",
+  "settings.animation.submenuEntrance.description": "Se joue à l’ouverture des sous-menus et des aperçus de composants. Suit le mode d’animation global.",
   "settings.animation.submenuEntrance.slide": "Glissement",
   "settings.animation.submenuEntrance.fade": "Fondu à l’ouverture",
   "settings.desktopContentStorage.migratingIn": "Déplacement des fichiers vers le dossier de stockage",
@@ -3293,5 +3293,5 @@
   "settings.animation.speed.windowTransition": "Réduction et restauration des fenêtres",
   "settings.animation.speed.windowTransition.description": "Inclut la navigation rapide ouverte depuis le Dock.",
   "settings.animation.speed.contextMenu": "Menus contextuels",
-  "settings.animation.speed.contextMenu.description": "Inclut l’ouverture des sous-menus et l’ouverture ou le changement des aperçus de composants."
+  "settings.animation.speed.contextMenu.description": "Inclut l’ouverture des sous-menus et des aperçus de composants."
 }

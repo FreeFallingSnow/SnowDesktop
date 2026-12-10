@@ -3277,7 +3277,7 @@
   "app.interact.select_folder_or_library": "매핑할 폴더 또는 라이브러리 선택",
   "app.library.locationUnavailable": "이 라이브러리 위치를 사용할 수 없습니다",
   "settings.animation.submenuEntrance": "하위 메뉴 열기 애니메이션",
-  "settings.animation.submenuEntrance.description": "하위 메뉴를 열거나 구성 요소 미리 보기를 열고 전환할 때 재생됩니다. 전역 애니메이션 모드를 따릅니다.",
+  "settings.animation.submenuEntrance.description": "하위 메뉴와 구성 요소 미리 보기를 열 때 재생됩니다. 전역 애니메이션 모드를 따릅니다.",
   "settings.animation.submenuEntrance.slide": "슬라이드 인",
   "settings.animation.submenuEntrance.fade": "페이드 인",
   "settings.desktopContentStorage.migratingIn": "파일을 저장 폴더로 이동하는 중",
@@ -3293,5 +3293,5 @@
   "settings.animation.speed.windowTransition": "창 최소화 및 복원",
   "settings.animation.speed.windowTransition.description": "Dock에서 여는 빠른 탐색에도 적용됩니다.",
   "settings.animation.speed.contextMenu": "상황에 맞는 메뉴",
-  "settings.animation.speed.contextMenu.description": "하위 메뉴를 열거나 구성 요소 미리 보기를 열고 전환할 때 적용됩니다."
+  "settings.animation.speed.contextMenu.description": "하위 메뉴와 구성 요소 미리 보기를 열 때 적용됩니다."
 }

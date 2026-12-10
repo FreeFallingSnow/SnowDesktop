@@ -3277,7 +3277,7 @@
   "app.interact.select_folder_or_library": "Eşlenecek klasörü veya kitaplığı seçin",
   "app.library.locationUnavailable": "Bu kitaplık konumu kullanılamıyor",
   "settings.animation.submenuEntrance": "Alt menü açılış animasyonu",
-  "settings.animation.submenuEntrance.description": "Alt menü açıldığında veya bileşen önizlemesi açılıp değiştirildiğinde oynatılır. Genel animasyon modunu izler.",
+  "settings.animation.submenuEntrance.description": "Alt menüler ve bileşen önizlemeleri açılırken oynatılır. Genel animasyon modunu izler.",
   "settings.animation.submenuEntrance.slide": "Kayarak açıl",
   "settings.animation.submenuEntrance.fade": "Belirerek açıl",
   "settings.desktopContentStorage.migratingIn": "Dosyalar depolama klasörüne taşınıyor",
@@ -3293,5 +3293,5 @@
   "settings.animation.speed.windowTransition": "Pencereleri küçültme ve geri yükleme",
   "settings.animation.speed.windowTransition.description": "Dock üzerinden açılan hızlı gezinmeyi de kapsar.",
   "settings.animation.speed.contextMenu": "Bağlam menüleri",
-  "settings.animation.speed.contextMenu.description": "Alt menüleri açmayı ve bileşen önizlemelerini açıp değiştirmeyi kapsar."
+  "settings.animation.speed.contextMenu.description": "Alt menülerin ve bileşen önizlemelerinin açılmasını kapsar."
 }

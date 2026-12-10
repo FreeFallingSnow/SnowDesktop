@@ -3277,7 +3277,7 @@
   "app.interact.select_folder_or_library": "Выберите папку или библиотеку для сопоставления",
   "app.library.locationUnavailable": "Это расположение библиотеки недоступно",
   "settings.animation.submenuEntrance": "Анимация открытия подменю",
-  "settings.animation.submenuEntrance.description": "Воспроизводится при открытии подменю, а также при открытии и переключении предпросмотра компонентов. Учитывает общий режим анимации.",
+  "settings.animation.submenuEntrance.description": "Воспроизводится при открытии подменю и предпросмотра компонентов. Учитывает общий режим анимации.",
   "settings.animation.submenuEntrance.slide": "Выдвижение",
   "settings.animation.submenuEntrance.fade": "Плавное появление",
   "settings.desktopContentStorage.migratingIn": "Перемещение файлов в папку хранения",
@@ -3293,5 +3293,5 @@
   "settings.animation.speed.windowTransition": "Сворачивание и восстановление окон",
   "settings.animation.speed.windowTransition.description": "Включает быструю навигацию, открытую из Dock.",
   "settings.animation.speed.contextMenu": "Контекстные меню",
-  "settings.animation.speed.contextMenu.description": "Включает открытие подменю, а также открытие и переключение предпросмотра компонентов."
+  "settings.animation.speed.contextMenu.description": "Включает открытие подменю и предпросмотра компонентов."
 }

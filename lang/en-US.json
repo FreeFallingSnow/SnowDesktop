@@ -3277,7 +3277,7 @@
   "app.interact.select_folder_or_library": "Select Folder or Library to Map",
   "app.library.locationUnavailable": "This library location is unavailable",
   "settings.animation.submenuEntrance": "Submenu opening animation",
-  "settings.animation.submenuEntrance.description": "Plays when submenus open and when component previews open or switch. Follows the global animation mode.",
+  "settings.animation.submenuEntrance.description": "Plays when submenus and component previews open. Follows the global animation mode.",
   "settings.animation.submenuEntrance.slide": "Slide in",
   "settings.animation.submenuEntrance.fade": "Fade in",
   "settings.desktopContentStorage.migratingIn": "Moving files into storage",
@@ -3293,5 +3293,5 @@
   "settings.animation.speed.windowTransition": "Window minimize and restore",
   "settings.animation.speed.windowTransition.description": "Includes Quick Navigation opened from the Dock.",
   "settings.animation.speed.contextMenu": "Context menus",
-  "settings.animation.speed.contextMenu.description": "Includes opening submenus and opening or switching component previews."
+  "settings.animation.speed.contextMenu.description": "Includes opening submenus and component previews."
 }

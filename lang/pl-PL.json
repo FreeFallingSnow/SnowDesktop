@@ -3277,7 +3277,7 @@
   "app.interact.select_folder_or_library": "Wybierz folder lub bibliotekę do zmapowania",
   "app.library.locationUnavailable": "Ta lokalizacja biblioteki jest niedostępna",
   "settings.animation.submenuEntrance": "Animacja otwierania podmenu",
-  "settings.animation.submenuEntrance.description": "Odtwarza się podczas otwierania podmenu oraz otwierania i przełączania podglądów komponentów. Korzysta z globalnego trybu animacji.",
+  "settings.animation.submenuEntrance.description": "Odtwarza się podczas otwierania podmenu i podglądów komponentów. Korzysta z globalnego trybu animacji.",
   "settings.animation.submenuEntrance.slide": "Wsuwanie",
   "settings.animation.submenuEntrance.fade": "Stopniowe pojawianie się",
   "settings.desktopContentStorage.migratingIn": "Przenoszenie plików do folderu przechowywania",
@@ -3293,5 +3293,5 @@
   "settings.animation.speed.windowTransition": "Minimalizowanie i przywracanie okien",
   "settings.animation.speed.windowTransition.description": "Obejmuje szybką nawigację otwieraną z Docka.",
   "settings.animation.speed.contextMenu": "Menu kontekstowe",
-  "settings.animation.speed.contextMenu.description": "Obejmuje otwieranie podmenu oraz otwieranie i przełączanie podglądów komponentów."
+  "settings.animation.speed.contextMenu.description": "Obejmuje otwieranie podmenu i podglądów komponentów."
 }
