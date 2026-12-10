@@ -68,7 +68,7 @@ void DesktopApp::TraceDesktopInteraction(const wchar_t* event, HWND subject,
          << L" foregroundFocus=" << gui.hwndFocus << L" capture=" << GetCapture()
          << L" rect=" << rect.left << L"," << rect.top << L"," << rect.right << L"," << rect.bottom
          << L" desktopVisible=" << customDesktopVisible_ << L" iconsHidden=" << desktopIconsHidden_
-         << L" outputSurfaces=" << desktopOutputCompositions_.size() << L" commitPending=" << compositionCommitPending_
+         << L" outputs=" << desktopOutputCompositions_.size() << L" commitPending=" << compositionCommitPending_
          << L" paintActive=" << compositionPaintInProgress_
          << L" recovery=" << graphicsDeviceRecovery_.Pending()
          << L" panels=" << desktopBackdropCompositor_.PanelCount();
@@ -113,7 +113,7 @@ void DesktopApp::TraceDesktopPresentation(const wchar_t* event, HRESULT result,
     wchar_t detail[384]{};
     swprintf_s(detail,
         L"DesktopInteraction id=%llu tick=%llu event=%ls sample=%u hr=0x%08X "
-        L"partial=%d dirty=%ld,%ld,%ld,%ld outputSurfaces=%zu pending=%d paintActive=%d recovery=%d",
+        L"partial=%d dirty=%ld,%ld,%ld,%ld outputs=%zu pending=%d paintActive=%d recovery=%d",
         desktopInteractionTraceId_, GetTickCount64(), event,
         desktopInteractionTraceFrames_, static_cast<unsigned>(result),
         dirty ? 1 : 0, rect.left, rect.top, rect.right, rect.bottom,

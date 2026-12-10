@@ -17,16 +17,83 @@ HRESULT DesktopApp::RenderDesktopOutputScene(
     bool foreground, const RECT* updateRect,
     const std::function<void(ID2D1DeviceContext*)>& draw)
 {
-    // A synchronous Windows callback can invalidate the desktop while drawing.
-    // Keep the exact native surfaces alive until EndDraw.
-    const auto outputs = desktopOutputCompositions_;
-    if (outputs.empty()) return E_UNEXPECTED;
+    const auto generation = desktopOutputGeneration_;
+    if (desktopOutputCompositions_.empty() || !d2dDevice_) return E_UNEXPECTED;
+
     const auto layer = [foreground](auto& output) -> auto& {
         return foreground ? output.foreground : output.background;
     };
-    const bool initializing = std::any_of(outputs.begin(), outputs.end(),
+    const bool initializing = std::any_of(
+        desktopOutputCompositions_.begin(), desktopOutputCompositions_.end(),
         [&](const auto& output) { return !layer(output).initialized; });
+    const bool full = initializing || !updateRect;
+    const RECT update = full ? desktopOutputClientBounds_ : *updateRect;
+    struct OutputPaint
+    {
+        RECT bounds;
+        RECT dirty;
+    };
+    std::vector<OutputPaint> paints;
+    paints.reserve(desktopOutputCompositions_.size());
+    for (const auto& output : desktopOutputCompositions_)
+    {
+        RECT dirty = output.bounds;
+        if (!full && !IntersectRect(&dirty, &output.bounds, &update)) continue;
+        paints.push_back({output.bounds, dirty});
+    }
+    if (paints.empty()) return S_OK;
+
+    if (!desktopSceneRecorder_)
+    {
+        const auto device = d2dDevice_;
+        ComPtr<ID2D1DeviceContext> recorder;
+        const HRESULT hr = device->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, &recorder);
+        if (FAILED(hr)) return hr;
+        if (generation != desktopOutputGeneration_) return E_ABORT;
+        desktopSceneRecorder_ = std::move(recorder);
+    }
+
+    // Keep the recording context alive across a reentrant output reset.
+    // Close the single desktop-coordinate command list before tile replay.
+    const auto context = desktopSceneRecorder_;
+    ComPtr<ID2D1CommandList> scene;
+    HRESULT hr = context->CreateCommandList(&scene);
+    if (FAILED(hr)) return hr;
+    if (generation != desktopOutputGeneration_) return E_ABORT;
+
+    context->SetTarget(scene.Get());
+    context->BeginDraw();
+    context->SetDpi(96.0f, 96.0f);
+    context->SetUnitMode(D2D1_UNIT_MODE_PIXELS);
+    context->SetTransform(D2D1::Matrix3x2F::Identity());
+    context->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+    context->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_DEFAULT);
+    context->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_SOURCE_OVER);
+    const auto finishRecording = [&] {
+        const HRESULT result = context->EndDraw();
+        context->SetTarget(nullptr);
+        drawing_.Reset();
+        return result;
+    };
+    try
+    {
+        draw(context.Get());
+    }
+    catch (...)
+    {
+        (void)finishRecording();
+        throw;
+    }
+    hr = finishRecording();
+    if (FAILED(hr)) return hr;
+    hr = scene->Close();
+    if (FAILED(hr)) return hr;
+    if (generation != desktopOutputGeneration_) return E_ABORT;
+
     auto& tiles = foreground ? foregroundSrgbTiles_ : desktopSrgbTiles_;
+    // Tile publication can call into the compositor. Keep its working list
+    // valid if a Windows callback clears the live tile list mid-transaction.
+    auto nextTiles = tiles;
     std::vector<DesktopSrgbTile> candidates;
     struct PendingTiles
     {
@@ -43,83 +110,21 @@ HRESULT DesktopApp::RenderDesktopOutputScene(
                     compositor.RemoveSrgbContent(candidate.key);
         }
     } pending{desktopBackdropCompositor_, tiles, candidates};
-    struct OutputPaint
+    for (const auto& [bounds, dirty] : paints)
     {
-        const DesktopOutputComposition& output;
-        RECT dirty;
-    };
-    std::vector<OutputPaint> paints;
-    for (const auto& output : outputs)
-    {
-        RECT dirty = output.bounds;
-        if (!initializing && updateRect && !IntersectRect(&dirty, &output.bounds, updateRect))
-            continue;
-        paints.push_back({output, dirty});
-    }
-    for (const auto& paint : paints)
-    {
-        const auto& [output, dirty] = paint;
-        RECT localDirty = dirty;
-        OffsetRect(&localDirty, -output.bounds.left, -output.bounds.top);
-
-        const auto& surface = layer(output).surface;
-        ComPtr<ID2D1DeviceContext> context;
-        POINT offset{};
-        HRESULT hr = surface->BeginDraw(&localDirty, IID_PPV_ARGS(&context), &offset);
-        if (FAILED(hr)) return hr;
-        if (!context)
-        {
-            (void)surface->EndDraw();
-            return E_UNEXPECTED;
-        }
-        context->SetDpi(96.0f, 96.0f);
-        context->SetUnitMode(D2D1_UNIT_MODE_PIXELS);
-        context->SetTransform(D2D1::Matrix3x2F::Identity());
-        context->Clear(D2D1::ColorF(0, 0, 0, 0));
-
-        if (&paint == &paints.front())
-        {
-            // Record in desktop client coordinates once. This keeps the
-            // existing ordering and side effects even for a cross-screen draw.
-            DesktopBackdropCompositor::SrgbSceneRecording scene(context.Get());
-            if (scene.Scene()) draw(context.Get());
-            hr = scene.Finish();
-            if (SUCCEEDED(hr))
-            {
-                for (const auto& target : paints)
-                {
-                    const RECT& patch = target.dirty;
-                    if (!highlight_tiles::Stage(desktopBackdropCompositor_, hwnd_, context.Get(),
-                            scene.Scene(), target.output.bounds, patch, {patch.left, patch.top},
-                            tiles, nextDesktopSrgbKey_, candidates))
-                    {
-                        hr = E_FAIL;
-                        break;
-                    }
-                }
-            }
-        }
-        context->SetTransform(D2D1::Matrix3x2F::Identity());
-        context.Reset();
-        drawing_.Reset();
-        const HRESULT endResult = surface->EndDraw();
-        if (FAILED(hr)) return hr;
-        if (FAILED(endResult)) return endResult;
+        const bool staged = highlight_tiles::Stage(desktopBackdropCompositor_, hwnd_, context.Get(),
+            scene.Get(), bounds, dirty, {dirty.left, dirty.top}, nextTiles, nextDesktopSrgbKey_, candidates);
+        if (generation != desktopOutputGeneration_) return E_ABORT;
+        if (!staged) return E_FAIL;
         snowdesktop::performance::Value("desktop",
             foreground ? "output_foreground_dirty_pixels" : "output_background_dirty_pixels", {},
             static_cast<double>(dirty.right - dirty.left) * (dirty.bottom - dirty.top));
     }
-
-    if (!std::ranges::equal(outputs, desktopOutputCompositions_,
-            [&](const auto& before, const auto& after) {
-                return layer(before).surface.Get() == layer(after).surface.Get();
-            }))
-        return E_ABORT;
+    highlight_tiles::Publish(desktopBackdropCompositor_, update, full, candidates, nextTiles);
+    if (generation != desktopOutputGeneration_) return E_ABORT;
+    tiles = std::move(nextTiles);
     if (initializing)
         for (auto& output : desktopOutputCompositions_) layer(output).initialized = true;
-    const bool full = initializing || !updateRect;
-    highlight_tiles::Publish(desktopBackdropCompositor_,
-        full ? desktopOutputClientBounds_ : *updateRect, full, candidates, tiles);
     pending.published = true;
     return S_OK;
 }
@@ -165,13 +170,13 @@ bool DesktopApp::OnPaint(const RECT* updateRect)
         ~PaintScope() { app.FinishDesktopCompositionPaint(); }
     } paintScope{ *this };
 
-    HRESULT hr = startup::Call(L"Paint.PrepareSurfaces", [&] {
-        return CreateOrResizeCompositionSurface();
+    HRESULT hr = startup::Call(L"Paint.PrepareOutputs", [&] {
+        return EnsureDesktopOutputComposition();
     });
     if (FAILED(hr))
     {
         RecoverCompositionRenderFailure(
-            L"CreateOrResizeCompositionSurface", hr);
+            L"EnsureDesktopOutputComposition", hr);
         return false;
     }
     PruneDesktopWidgetCompositions();

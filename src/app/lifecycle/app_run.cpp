@@ -899,7 +899,7 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
     if (const HRESULT result = dcompDevice_->CreateVisual(&dcompVisual_); FAILED(result))
         { WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Runtime, L"CreateVisual FAILED", DiagnosticLogLevel::Error); return static_cast<int>(result); }
     dcompTarget_->SetRoot(dcompVisual_.Get());
-    if (const HRESULT result = CreateOrResizeCompositionSurface(); FAILED(result))
+    if (const HRESULT result = EnsureDesktopOutputComposition(); FAILED(result))
         { WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Runtime, L"CreateCompositionSurface FAILED", DiagnosticLogLevel::Error); return static_cast<int>(result); }
     WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Runtime, L"Composition target ready");
 

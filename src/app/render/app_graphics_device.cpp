@@ -261,7 +261,7 @@ void DesktopApp::RecoverCompositionRenderFailure(
     }
 }
 
-HRESULT DesktopApp::CreateOrResizeCompositionSurface()
+HRESULT DesktopApp::EnsureDesktopOutputComposition()
 {
     RECT client{};
     POINT screenOrigin{};
@@ -303,29 +303,8 @@ HRESULT DesktopApp::CreateOrResizeCompositionSurface()
     HRESULT hr = dcompDevice_->CreateVisual(&background);
     if (SUCCEEDED(hr)) hr = dcompDevice_->CreateVisual(&foreground);
     if (FAILED(hr)) return hr;
-    const auto createOutputLayer = [&](IDCompositionVisual2* parent,
-        const RECT& bounds, DesktopOutputComposition::Layer& layer) -> HRESULT {
-        ComPtr<IDCompositionVisual2> visual;
-        HRESULT result = dcompDevice_->CreateVisual(&visual);
-        if (SUCCEEDED(result)) result = visual->SetOffsetX(static_cast<float>(bounds.left));
-        if (SUCCEEDED(result)) result = visual->SetOffsetY(static_cast<float>(bounds.top));
-        if (SUCCEEDED(result))
-            result = dcompDevice_->CreateSurface(static_cast<UINT>(bounds.right - bounds.left),
-                static_cast<UINT>(bounds.bottom - bounds.top),
-                DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_ALPHA_MODE_PREMULTIPLIED, &layer.surface);
-        if (SUCCEEDED(result)) result = visual->SetContent(layer.surface.Get());
-        if (SUCCEEDED(result)) result = parent->AddVisual(visual.Get(), TRUE, nullptr);
-        return result;
-    };
-    for (auto& output : sample.outputs)
-    {
-        hr = createOutputLayer(background.Get(), output.bounds, output.background);
-        if (SUCCEEDED(hr))
-            hr = createOutputLayer(foreground.Get(), output.bounds, output.foreground);
-        if (FAILED(hr)) return hr;
-    }
-    // Keep the root HWND for input and native window ordering. Its root visual
-    // owns no bitmap, and each raster child ends at a physical output edge.
+    // Preserve the native layer order. The sRGB tiles own the desktop pixels
+    // and are clipped to the physical output bounds when replayed.
     ResetDesktopOutputComposition();
     hr = dcompVisual_->AddVisual(background.Get(), TRUE, nullptr);
     if (FAILED(hr)) return hr;
@@ -349,20 +328,23 @@ HRESULT DesktopApp::CreateOrResizeCompositionSurface()
 
 void DesktopApp::ResetDesktopOutputComposition()
 {
-    for (auto* tiles : {&desktopSrgbTiles_, &foregroundSrgbTiles_})
-    {
-        for (const auto& tile : *tiles) desktopBackdropCompositor_.RemoveSrgbContent(tile.key);
-        tiles->clear();
-    }
-    const auto detach = [&](ComPtr<IDCompositionVisual2>& layer) {
-        if (dcompVisual_ && layer) (void)dcompVisual_->RemoveVisual(layer.Get());
-        layer.Reset();
-    };
-    detach(desktopBackgroundCompositionVisual_);
-    detach(desktopForegroundCompositionVisual_);
+    ++desktopOutputGeneration_;
+    const auto backgroundTiles = std::exchange(desktopSrgbTiles_, {});
+    const auto foregroundTiles = std::exchange(foregroundSrgbTiles_, {});
+    const auto root = dcompVisual_;
+    const auto background = std::move(desktopBackgroundCompositionVisual_);
+    const auto foreground = std::move(desktopForegroundCompositionVisual_);
     desktopOutputCompositions_.clear();
     desktopBackdropFullCollectionPending_ = true;
     ResetPointerInteractionDamage();
+    desktopSceneRecorder_.Reset();
+
+    // Compositor calls can reenter the window procedure. Release only the
+    // previous layout's tiles and visuals after clearing the live state.
+    for (const auto* tiles : {&backgroundTiles, &foregroundTiles})
+        for (const auto& tile : *tiles) desktopBackdropCompositor_.RemoveSrgbContent(tile.key);
+    if (root && background) (void)root->RemoveVisual(background.Get());
+    if (root && foreground) (void)root->RemoveVisual(foreground.Get());
 }
 
 void DesktopApp::InitializeDockWindowTransition()
@@ -652,7 +634,7 @@ void DesktopApp::ProcessGraphicsDeviceRecovery()
         hr = dcompDevice_->CreateTargetForHwnd(hwnd_, FALSE, &dcompTarget_);
         if (SUCCEEDED(hr)) hr = dcompDevice_->CreateVisual(&dcompVisual_);
         if (SUCCEEDED(hr)) hr = dcompTarget_->SetRoot(dcompVisual_.Get());
-        if (SUCCEEDED(hr)) hr = CreateOrResizeCompositionSurface();
+        if (SUCCEEDED(hr)) hr = EnsureDesktopOutputComposition();
     }
     graphicsDeviceRecovery_.Complete(GetTickCount64(), SUCCEEDED(hr));
     if (FAILED(hr))

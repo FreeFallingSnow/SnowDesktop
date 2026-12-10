@@ -562,8 +562,8 @@ private:
     /** @brief 重建组件列表文本格式。 */
     void RecreateComponentListTextFormat();
     void RecreateFanTitleTextFormat();
-    /** @brief 同步各物理输出的桌面绘制表面。S_FALSE 表示重建成功。 */
-    HRESULT CreateOrResizeCompositionSurface();
+    /** @brief 同步物理输出范围和桌面合成层。S_FALSE 表示重建成功。 */
+    HRESULT EnsureDesktopOutputComposition();
     HRESULT RenderDesktopOutputScene(bool foreground, const RECT* updateRect,
         const std::function<void(ID2D1DeviceContext*)>& draw);
     /** @brief 按固定的由后向前顺序重新挂接桌面根视觉子层。 */
@@ -3917,7 +3917,6 @@ private:
     {
         struct Layer
         {
-            ComPtr<IDCompositionSurface> surface;
             bool initialized = false;
         };
         RECT bounds{};
@@ -3927,6 +3926,8 @@ private:
     RECT desktopOutputClientBounds_{};
     POINT desktopOutputScreenOrigin_{};
     std::vector<DesktopOutputComposition> desktopOutputCompositions_;
+    std::uint64_t desktopOutputGeneration_ = 0;
+    ComPtr<ID2D1DeviceContext> desktopSceneRecorder_;
     ComPtr<IDCompositionVisual2> desktopBackgroundCompositionVisual_;
     ComPtr<IDCompositionVisual2> desktopForegroundCompositionVisual_;
     snowdesktop::InlineTooltipPaintDamage desktopForegroundTooltipDamage_;

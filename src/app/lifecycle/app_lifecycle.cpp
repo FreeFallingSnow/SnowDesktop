@@ -1074,7 +1074,7 @@ bool DesktopApp::CreateDesktopOverlayWindow()
     if (FAILED(dcompDevice_->CreateVisual(&dcompVisual_)))
         return fail();
     dcompTarget_->SetRoot(dcompVisual_.Get());
-    if (FAILED(CreateOrResizeCompositionSurface()))
+    if (FAILED(EnsureDesktopOutputComposition()))
         return fail();
     if (desktopBackdropCompositor_.Initialize(hwnd_))
     {
