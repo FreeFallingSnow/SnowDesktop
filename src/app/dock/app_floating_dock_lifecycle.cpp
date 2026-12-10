@@ -362,6 +362,12 @@ bool DesktopApp::UpdatePassiveDragRevealHosts(
             continue;
         }
         PersistentDockHost& host = *ownedHost;
+        // Only a current reveal request or an existing passive reveal can
+        // enter or leave this presentation. Keep idle hosts out of geometry
+        // and fullscreen queries.
+        if (!dragRevealActive && !host.edgeHoverRequested && !host.passivelyRevealed &&
+            host.passiveLeaveStartTick == 0)
+            continue;
         if (!IsDockStartMenuActive(host.monitor) &&
             FullscreenBlocksDockReveal(DockRevealSource::Gesture, host.monitor))
         {
@@ -831,15 +837,20 @@ void DesktopApp::UpdateFloatingDockEdgeSwipe()
             dockStartMenu_->ObservePointer(buttonsDown != 0, physicalPointerPressed, onDock || onStatusBar);
     }
 
-    GUITHREADINFO dragGui{sizeof(dragGui)};
-    const bool haveDragGui = GetGUIThreadInfo(0, &dragGui) != FALSE;
-    DWORD dragSourceProcess = 0;
-    GetWindowThreadProcessId(haveDragGui && dragGui.hwndCapture ? dragGui.hwndCapture : snowdesktop::private_pointer::ForegroundWindow(),
-        &dragSourceProcess);
-    floatingDockExternalPointerDrag_.Update(cursor, (buttonsDown & (leftButtonBit | rightButtonBit)) != 0,
-        dragSourceProcess != 0 && dragSourceProcess != GetCurrentProcessId(),
-        (snowdesktop::private_pointer::AsyncKeyState(VK_ESCAPE) & 0x8000) != 0 || (haveDragGui && (dragGui.flags & GUI_INMOVESIZE)),
-        GetSystemMetrics(SM_CXDRAG), GetSystemMetrics(SM_CYDRAG));
+    if ((buttonsDown & (leftButtonBit | rightButtonBit)) != 0)
+    {
+        GUITHREADINFO dragGui{sizeof(dragGui)};
+        const bool haveDragGui = GetGUIThreadInfo(0, &dragGui) != FALSE;
+        DWORD dragSourceProcess = 0;
+        GetWindowThreadProcessId(haveDragGui && dragGui.hwndCapture ? dragGui.hwndCapture : snowdesktop::private_pointer::ForegroundWindow(),
+            &dragSourceProcess);
+        floatingDockExternalPointerDrag_.Update(cursor, true,
+            dragSourceProcess != 0 && dragSourceProcess != GetCurrentProcessId(),
+            (snowdesktop::private_pointer::AsyncKeyState(VK_ESCAPE) & 0x8000) != 0 || (haveDragGui && (dragGui.flags & GUI_INMOVESIZE)),
+            GetSystemMetrics(SM_CXDRAG), GetSystemMetrics(SM_CYDRAG));
+    }
+    else
+        floatingDockExternalPointerDrag_.Reset();
 
     // Passive drag reveal must run before the legacy button/drag early return
     // below. An ordinary pointer still needs the existing edge-swipe gesture,

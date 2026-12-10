@@ -148,9 +148,8 @@ std::optional<ProfileIcon> ProfileImage(const TF_INPUTPROCESSORPROFILE& profile)
     }
     return image;
 }
-Snapshot Read(detail::ProfileReader& profiles)
+Snapshot Read(detail::ProfileReader& profiles, Snapshot result)
 {
-    Snapshot result = Target();
     if (!result.layout || result.menuActive) return {};
     const LANGID language = LOWORD(reinterpret_cast<ULONG_PTR>(result.layout));
     wchar_t locale[LOCALE_NAME_MAX_LENGTH]{}, name[256]{}, abbreviation[16]{};
@@ -406,6 +405,9 @@ struct Service::Impl
         Apartment apartment{COINIT_MULTITHREADED};
         // Destruction releases the interfaces before this thread uninitializes COM.
         detail::ProfileReader profiles;
+        Snapshot previousTarget;
+        ULONGLONG nextIdleRead = 0;
+        constexpr DWORD idleIntervalMs = 1000;
         while (!stop.stop_requested())
         {
             std::optional<ContextRequest> request;
@@ -428,13 +430,26 @@ struct Service::Impl
                     request->layoutPanel ? L"layout" : L"context", static_cast<unsigned long>(hr));
                 WriteModuleDiagnosticLogEntry(DiagnosticLogModule::System, message, FAILED(hr) ? DiagnosticLogLevel::Warning : DiagnosticLogLevel::Info);
             }
-            Snapshot next;
+            auto target = Target();
+            LASTINPUTINFO input{sizeof(input)};
+            const bool recentlyActive = !GetLastInputInfo(&input) || GetTickCount() - input.dwTime < idleIntervalMs;
+            const auto now = GetTickCount64();
+            if (request || recentlyActive || target != previousTarget || now >= nextIdleRead)
             {
-                performance::Scope trace("shared.status_bar", "input_method.sample");
-                try { next = Read(profiles); } catch (...) { /* Unavailable, never stale. */ }
+                // Identical HKLs can have different TSF profiles and IME
+                // conversion modes. Keep periodic readback for programmatic
+                // switches while input and focus are still.
+                previousTarget = target;
+                nextIdleRead = now + idleIntervalMs;
+                Snapshot next;
+                {
+                    performance::Scope trace("shared.status_bar", "input_method.sample");
+                    try { next = Read(profiles, std::move(target)); } catch (...) { /* Unavailable, never stale. */ }
+                }
+                std::lock_guard lock(mutex);
+                snapshot = std::move(next);
             }
             std::unique_lock lock(mutex);
-            snapshot = std::move(next);
             wake.wait_for(lock, stop, std::chrono::milliseconds(200), [this] { return contextRequest.has_value(); });
         }
     }};

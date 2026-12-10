@@ -74,13 +74,15 @@ struct RegistryNotifications
     std::vector<HANDLE> subscribers;
     RegistryNotifications()
     {
+        // Explorer's browse state is per-user. The machine Classes tree
+        // needs one recursive watch, including arbitrary ProgIDs.
         for (auto root : {HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE})
             for (auto path : {L"Software\\Classes",
                               L"Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\nvcplui.exe",
                               L"Software\\Microsoft\\Windows\\CurrentVersion\\Shell Extensions",
                               L"Software\\Microsoft\\Windows\\CurrentVersion\\Policies\\Explorer"})
                 watches.push_back(std::make_unique<RegistryWatch>(root, path, static_cast<unsigned>(watches.size()),
-                    lstrcmpiW(path, L"Software\\Classes") == 0));
+                    root == HKEY_CURRENT_USER && lstrcmpiW(path, L"Software\\Classes") == 0));
         watches.push_back(std::make_unique<RegistryWatch>(HKEY_CURRENT_USER,
             L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", 8));
         watches.push_back(std::make_unique<RegistryWatch>(HKEY_CURRENT_USER,
