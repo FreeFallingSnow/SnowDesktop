@@ -540,7 +540,7 @@
   "app.settings.migrate_data_failed": "Veri göçü başarısız oldu. Güncel veriler değiştirilmedi.",
   "app.settings.migrate_data_success": "Veriler doğrulandı ve yeniden başlatıldıktan sonra içe aktarılacak.",
   "app.settings.about_snowdesktop": "Yaklaşık SnowDesktop",
-  "app.settings.about_description": "SnowDesktop, masaüstünüzü daha temiz ve verimli hale getirmek için özel masaüstü düzenleri, simge ızgara yönetimi, toplama widget'ları, dosya kategorizasyonu ve daha fazlasını sağlayan bir Windows masaüstü geliştirme aracıdır.",
+  "app.settings.about_description": "SnowDesktop, bileşenleri merkeze alan bir Windows masaüstü düzenleme ve kişiselleştirme yazılımıdır. Bileşenlerle uygulama ve dosyaları düzenleyin, programınıza göz atın. Dock, Hızlı gezinme ve görünüm ayarlarıyla eşyalarınızı daha kolay bulun, günlük işlemleri daha rahat yapın ve masaüstünü zevkinize uyarlayın.",
   "app.settings.author": "Yazar",
   "app.settings.copyright": "Telif Hakkı & Lisans",
   "app.settings.copyright_notice": "Telif Hakkı  ⁇  2026 Guo Yunzhe (FreeFallingSnow)",
@@ -2580,8 +2580,6 @@
   "settings.dock.startMenuKeepTaskbarHidden.description": "Kalıcı olarak gizlenen veya otomatik gizlenmiş görev çubukları için.",
   "modules.advanced": "Gelişmiş ayarlar",
   "modules.title": "Modül yükleme",
-  "modules.showAdvanced": "Gelişmiş ayarları göster",
-  "modules.showAdvancedDescription": "Yan çubukta uyumluluk sorun giderme ve modül denetimlerini göster.",
   "modules.description": "Modüller yalnızca bir özellik ihtiyaç duyduğunda yüklenir. Bir modülü devre dışı bırakmak özellik ayarlarınızı korur.",
   "modules.disable": "Devre dışı bırak",
   "modules.allow": "Yüklemeye izin ver",
@@ -3252,5 +3250,13 @@
   "settings.calendar.feishuBrand": "Feishu",
   "settings.calendar.feishuLinkLocal": "Yerel takvime bağla",
   "settings.calendar.feishuBusy": "Bulut etkinliği işleniyor…",
-  "settings.calendar.feishuRefreshFailedCalendars": "Şu takvimler yenilenemedi"
+  "settings.calendar.feishuRefreshFailedCalendars": "Şu takvimler yenilenemedi",
+  "settings.logs.export.title": "Tanılama arşivi",
+  "settings.logs.export.button": "ZIP olarak dışa aktar",
+  "settings.logs.export.description": "Mevcut çalışma günlüklerini, çökme günlüklerini ve çökme dökümlerini bir ZIP dosyasına kaydeder.",
+  "settings.logs.export.busy": "Günlükler dışa aktarılıyor…",
+  "settings.logs.export.saved": "Tanılama arşivi kaydedildi.",
+  "settings.logs.export.partial": "Tanılama arşivi kaydedildi. Bazı dosyalar arşive eklenemedi.",
+  "settings.logs.export.empty": "Dışa aktarılacak günlük veya çökme kaydı yok.",
+  "settings.logs.export.failed": "Tanılama arşivi kaydedilemedi."
 }

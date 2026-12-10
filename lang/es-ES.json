@@ -540,7 +540,7 @@
   "app.settings.migrate_data_failed": "La importación de datos ha fallado. Los datos actuales no se han sustituido.",
   "app.settings.migrate_data_success": "Los datos se han verificado y se importarán después de reiniciar.",
   "app.settings.about_snowdesktop": "Acerca de SnowDesktop",
-  "app.settings.about_description": "SnowDesktop mejora el escritorio de Windows con diseños personalizados, gestión de cuadrículas de iconos, componentes de colección, clasificación de archivos y mucho más, para mantener el escritorio limpio y eficiente.",
+  "app.settings.about_description": "SnowDesktop es un programa para organizar y personalizar el escritorio Windows con los componentes como base. Úsalos para ordenar aplicaciones y archivos y consultar tu agenda. Combínalos con Dock, Navegación rápida y ajustes de apariencia para encontrar las cosas más fácilmente, agilizar las acciones habituales y dar al escritorio un estilo a tu gusto.",
   "app.settings.author": "Autor",
   "app.settings.copyright": "Copyright y licencia",
   "app.settings.copyright_notice": "Copyright © 2026 Guo Yunzhe (FreeFallingSnow)",
@@ -2580,8 +2580,6 @@
   "settings.dock.startMenuKeepTaskbarHidden.description": "Para barras de tareas ocultas de forma permanente o automática.",
   "modules.advanced": "Configuración avanzada",
   "modules.title": "Carga de módulos",
-  "modules.showAdvanced": "Mostrar configuración avanzada",
-  "modules.showAdvancedDescription": "Mostrar el diagnóstico de compatibilidad y la gestión de módulos en la barra lateral.",
   "modules.description": "Los módulos solo se cargan cuando una función los necesita. Desactivarlos conserva sus ajustes.",
   "modules.disable": "Desactivar",
   "modules.allow": "Permitir carga",
@@ -3252,5 +3250,13 @@
   "settings.calendar.feishuBrand": "Feishu",
   "settings.calendar.feishuLinkLocal": "Vincular al calendario local",
   "settings.calendar.feishuBusy": "Procesando el evento en la nube…",
-  "settings.calendar.feishuRefreshFailedCalendars": "No se han podido actualizar estos calendarios"
+  "settings.calendar.feishuRefreshFailedCalendars": "No se han podido actualizar estos calendarios",
+  "settings.logs.export.title": "Archivo de diagnóstico",
+  "settings.logs.export.button": "Exportar ZIP",
+  "settings.logs.export.description": "Guarda los registros de ejecución, los registros de bloqueos y los volcados disponibles en un archivo ZIP.",
+  "settings.logs.export.busy": "Exportando registros…",
+  "settings.logs.export.saved": "Se ha guardado el archivo de diagnóstico.",
+  "settings.logs.export.partial": "Se ha guardado el archivo de diagnóstico, pero no se han podido incluir algunos archivos.",
+  "settings.logs.export.empty": "No hay registros ni informes de bloqueos para exportar.",
+  "settings.logs.export.failed": "No se ha podido guardar el archivo de diagnóstico."
 }

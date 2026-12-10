@@ -540,7 +540,7 @@
   "app.settings.migrate_data_failed": "データ移行に失敗しました。現在のデータは置き換えられませんでした。",
   "app.settings.migrate_data_success": "データを検証しました。再起動後に取り込まれます。",
   "app.settings.about_snowdesktop": "SnowDesktop について",
-  "app.settings.about_description": "SnowDesktop は、カスタム デスクトップ レイアウト、アイコン グリッド管理、コレクション ウィジェット、ファイル分類などを提供し、デスクトップをよりクリーンかつ効率的にする Windows デスクトップ拡張ツールです。",
+  "app.settings.about_description": "SnowDesktop はコンポーネントを中心に Windows デスクトップを整理・カスタマイズするソフトです。さまざまなコンポーネントでアプリやファイルを整理し、スケジュールを確認できます。Dock、クイックナビゲーション、外観設定を組み合わせれば、デスクトップ上のものを見つけやすく、普段の操作を便利に、全体の見た目を自分好みにできます。",
   "app.settings.author": "作成者",
   "app.settings.copyright": "著作権とライセンス",
   "app.settings.copyright_notice": "著作権 © 2026 Guo Yunzhe (FreeFallingSnow)",
@@ -2580,8 +2580,6 @@
   "settings.dock.startMenuKeepTaskbarHidden.description": "常に非表示または自動的に隠すタスクバーが対象です。",
   "modules.advanced": "詳細設定",
   "modules.title": "モジュールの読み込み状況",
-  "modules.showAdvanced": "詳細設定を表示",
-  "modules.showAdvancedDescription": "互換性の診断とモジュール管理をサイドバーに表示します。",
   "modules.description": "モジュールは機能で必要な場合にのみ読み込まれます。無効にしても機能の設定は保持されます。",
   "modules.disable": "無効にする",
   "modules.allow": "読み込みを許可",
@@ -3252,5 +3250,13 @@
   "settings.calendar.feishuBrand": "Feishu",
   "settings.calendar.feishuLinkLocal": "ローカルカレンダーにリンク",
   "settings.calendar.feishuBusy": "クラウドの予定を処理中…",
-  "settings.calendar.feishuRefreshFailedCalendars": "次のカレンダーを更新できませんでした"
+  "settings.calendar.feishuRefreshFailedCalendars": "次のカレンダーを更新できませんでした",
+  "settings.logs.export.title": "診断アーカイブ",
+  "settings.logs.export.button": "ZIP にエクスポート",
+  "settings.logs.export.description": "実行ログ、クラッシュログ、クラッシュダンプを ZIP ファイルに保存します。",
+  "settings.logs.export.busy": "ログをエクスポートしています…",
+  "settings.logs.export.saved": "診断アーカイブを保存しました。",
+  "settings.logs.export.partial": "診断アーカイブを保存しました。一部のファイルは含まれていません。",
+  "settings.logs.export.empty": "エクスポートできるログやクラッシュ記録がありません。",
+  "settings.logs.export.failed": "診断アーカイブを保存できませんでした。"
 }

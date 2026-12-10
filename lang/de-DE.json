@@ -540,7 +540,7 @@
   "app.settings.migrate_data_failed": "Datenmigration fehlgeschlagen. Aktuelle Daten wurden nicht ersetzt.",
   "app.settings.migrate_data_success": "Die Daten wurden überprüft und werden nach dem Neustart migriert.",
   "app.settings.about_snowdesktop": "Über SnowDesktop",
-  "app.settings.about_description": "SnowDesktop ist ein Windows-Desktop-Erweiterungstool, das benutzerdefinierte Desktop-Layouts, Symbolrasterverwaltung, Sammlungs-Widgets, Dateikategorisierung und mehr bietet, um Ihren Desktop übersichtlicher und effizienter zu gestalten.",
+  "app.settings.about_description": "SnowDesktop ist eine Software zur Organisation und Gestaltung des Windows-Desktops mit Komponenten als Kern. Mit verschiedenen Komponenten ordnen Sie Apps und Dateien und sehen Ihre Termine. Dock, Schnellnavigation und Darstellungseinstellungen helfen Ihnen, Dinge leichter zu finden, häufige Aktionen bequemer auszuführen und den Desktop nach Ihrem Geschmack zu gestalten.",
   "app.settings.author": "Autor",
   "app.settings.copyright": "Urheberrecht und Lizenz",
   "app.settings.copyright_notice": "Copyright © 2026 Guo Yunzhe (FreeFallingSnow)",
@@ -2580,8 +2580,6 @@
   "settings.dock.startMenuKeepTaskbarHidden.description": "Für dauerhaft oder automatisch ausgeblendete Taskleisten.",
   "modules.advanced": "Erweiterte Einstellungen",
   "modules.title": "Modulladestatus",
-  "modules.showAdvanced": "Erweiterte Einstellungen anzeigen",
-  "modules.showAdvancedDescription": "Kompatibilitätsdiagnose und Modulverwaltung in der Seitenleiste anzeigen.",
   "modules.description": "Module werden nur bei Bedarf geladen. Beim Deaktivieren bleiben die Funktionseinstellungen erhalten.",
   "modules.disable": "Deaktivieren",
   "modules.allow": "Laden erlauben",
@@ -3252,5 +3250,13 @@
   "settings.calendar.feishuBrand": "Feishu",
   "settings.calendar.feishuLinkLocal": "Mit lokalem Kalender verknüpfen",
   "settings.calendar.feishuBusy": "Cloud-Termin wird verarbeitet…",
-  "settings.calendar.feishuRefreshFailedCalendars": "Diese Kalender konnten nicht aktualisiert werden"
+  "settings.calendar.feishuRefreshFailedCalendars": "Diese Kalender konnten nicht aktualisiert werden",
+  "settings.logs.export.title": "Diagnosearchiv",
+  "settings.logs.export.button": "ZIP exportieren",
+  "settings.logs.export.description": "Speichert verfügbare Laufzeitprotokolle, Absturzprotokolle und Absturzabbilder als ZIP-Datei.",
+  "settings.logs.export.busy": "Protokolle werden exportiert…",
+  "settings.logs.export.saved": "Diagnosearchiv gespeichert.",
+  "settings.logs.export.partial": "Diagnosearchiv gespeichert. Einige Dateien konnten nicht aufgenommen werden.",
+  "settings.logs.export.empty": "Es sind keine Protokolle oder Absturzberichte zum Exportieren vorhanden.",
+  "settings.logs.export.failed": "Das Diagnosearchiv konnte nicht gespeichert werden."
 }

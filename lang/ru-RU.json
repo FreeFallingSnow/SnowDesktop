@@ -540,7 +540,7 @@
   "app.settings.migrate_data_failed": "Миграция данных провалилась. текущие данные не были заменены.",
   "app.settings.migrate_data_success": "Данные были проверены и импортируются после перезапуска.",
   "app.settings.about_snowdesktop": "Около SnowDesktop",
-  "app.settings.about_description": "SnowDesktop - это инструмент для улучшения рабочего стола Windows, который обеспечивает персонализированные расположения рабочего стола, управление сетью икон, сборные виджетов, классификацию файлов и многое другое, чтобы сделать ваш рабочий стол более чистым и эффективным.",
+  "app.settings.about_description": "SnowDesktop — программа для организации и персонализации рабочего стола Windows, построенная вокруг компонентов. Используйте их для приложений, файлов и просмотра расписания. Dock, Быстрая навигация и настройки внешнего вида помогают легче находить нужное, удобнее выполнять привычные действия и оформлять рабочий стол по своему вкусу.",
   "app.settings.author": "Автор",
   "app.settings.copyright": "Авторские права и лицензии",
   "app.settings.copyright_notice": "Авторское право © 2026 Guo Yunzhe (FreeFallingSnow)",
@@ -2580,8 +2580,6 @@
   "settings.dock.startMenuKeepTaskbarHidden.description": "Постоянно скрытые или автоматически скрытые рабочие полосы.",
   "modules.advanced": "продвинутые настройки",
   "modules.title": "Модуль загрузки",
-  "modules.showAdvanced": "Показать передовые настройки",
-  "modules.showAdvancedDescription": "Показать разрешение проблем совместимости и модульные контролы в боковой ленте.",
   "modules.description": "Модулы загружаются только тогда, когда функция нуждается в них.Отключение модуля сохраняет настройки функции.",
   "modules.disable": "Неспособность",
   "modules.allow": "Допустить загрузку",
@@ -3252,5 +3250,13 @@
   "settings.calendar.feishuBrand": "Feishu",
   "settings.calendar.feishuLinkLocal": "Связать с локальным календарём",
   "settings.calendar.feishuBusy": "Обработка события в облаке…",
-  "settings.calendar.feishuRefreshFailedCalendars": "Не удалось обновить следующие календари"
+  "settings.calendar.feishuRefreshFailedCalendars": "Не удалось обновить следующие календари",
+  "settings.logs.export.title": "Архив диагностики",
+  "settings.logs.export.button": "Экспортировать ZIP",
+  "settings.logs.export.description": "Сохраняет доступные журналы работы, журналы сбоев и дампы сбоев в ZIP-файл.",
+  "settings.logs.export.busy": "Экспорт журналов…",
+  "settings.logs.export.saved": "Архив диагностики сохранён.",
+  "settings.logs.export.partial": "Архив диагностики сохранён. Некоторые файлы не удалось включить.",
+  "settings.logs.export.empty": "Нет журналов или отчётов о сбоях для экспорта.",
+  "settings.logs.export.failed": "Не удалось сохранить архив диагностики."
 }

@@ -540,7 +540,7 @@
   "app.settings.migrate_data_failed": "La migration des données a échoué. Les données actuelles n'ont pas été remplacées.",
   "app.settings.migrate_data_success": "Les données ont été vérifiées et seront importées après le redémarrage.",
   "app.settings.about_snowdesktop": "À propos de SnowDesktop",
-  "app.settings.about_description": "SnowDesktop est un outil d’amélioration du bureau Windows qui propose des dispositions personnalisées, la gestion d’une grille d’icônes, des composants de collection, le classement des fichiers du bureau et bien plus encore, afin de rendre votre bureau plus ordonné et efficace.",
+  "app.settings.about_description": "SnowDesktop est un logiciel d'organisation et de personnalisation du bureau Windows centré sur les composants. Utilisez-les pour ranger vos applications et fichiers et consulter votre agenda. Avec Dock, Navigation rapide et les réglages d'apparence, retrouvez plus facilement vos affaires, simplifiez les actions courantes et donnez au bureau un style qui vous plaît.",
   "app.settings.author": "Auteur",
   "app.settings.copyright": "Droits d'auteur et licence",
   "app.settings.copyright_notice": "Copyright © 2026 Guo Yunzhe (FreeFallingSnow)",
@@ -2580,8 +2580,6 @@
   "settings.dock.startMenuKeepTaskbarHidden.description": "Pour les barres des tâches masquées en permanence ou automatiquement.",
   "modules.advanced": "Paramètres avancés",
   "modules.title": "Chargement des modules",
-  "modules.showAdvanced": "Afficher les paramètres avancés",
-  "modules.showAdvancedDescription": "Afficher le diagnostic de compatibilité et la gestion des modules dans la barre latérale.",
   "modules.description": "Les modules se chargent uniquement selon les besoins. Leur désactivation conserve les réglages des fonctions.",
   "modules.disable": "Désactiver",
   "modules.allow": "Autoriser le chargement",
@@ -3252,5 +3250,13 @@
   "settings.calendar.feishuBrand": "Feishu",
   "settings.calendar.feishuLinkLocal": "Lier à l’agenda local",
   "settings.calendar.feishuBusy": "Traitement de l’événement dans le cloud…",
-  "settings.calendar.feishuRefreshFailedCalendars": "Impossible d’actualiser ces calendriers"
+  "settings.calendar.feishuRefreshFailedCalendars": "Impossible d’actualiser ces calendriers",
+  "settings.logs.export.title": "Archive de diagnostic",
+  "settings.logs.export.button": "Exporter en ZIP",
+  "settings.logs.export.description": "Enregistre les journaux d’exécution, les journaux de plantage et les fichiers de vidage disponibles dans un fichier ZIP.",
+  "settings.logs.export.busy": "Exportation des journaux…",
+  "settings.logs.export.saved": "L’archive de diagnostic a été enregistrée.",
+  "settings.logs.export.partial": "L’archive de diagnostic a été enregistrée. Certains fichiers n’ont pas pu y être ajoutés.",
+  "settings.logs.export.empty": "Aucun journal ni rapport de plantage à exporter.",
+  "settings.logs.export.failed": "Impossible d’enregistrer l’archive de diagnostic."
 }

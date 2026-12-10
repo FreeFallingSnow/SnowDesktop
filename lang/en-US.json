@@ -540,7 +540,7 @@
     "app.settings.migrate_data_failed": "Data migration failed. Current data was not replaced.",
     "app.settings.migrate_data_success": "The data was verified and will be imported after restart.",
     "app.settings.about_snowdesktop": "About SnowDesktop",
-    "app.settings.about_description": "SnowDesktop is a Windows desktop enhancement tool that provides custom desktop layouts, icon grid management, collection widgets, file categorization, and more to make your desktop cleaner and more efficient.",
+    "app.settings.about_description": "SnowDesktop is a Windows desktop organization and personalization app built around components. Use different components to organize apps and files and view your schedule, then combine them with Dock, Quick Navigation and appearance settings to make things easier to find, everyday actions more convenient, and the desktop more to your taste.",
     "app.settings.author": "Author",
     "app.settings.copyright": "Copyright & License",
     "app.settings.copyright_notice": "Copyright © 2026 Guo Yunzhe (FreeFallingSnow)",
@@ -2580,8 +2580,6 @@
   "settings.dock.startMenuKeepTaskbarHidden.description": "For permanently hidden or auto-hidden taskbars.",
   "modules.advanced": "Advanced settings",
   "modules.title": "Module loading",
-  "modules.showAdvanced": "Show advanced settings",
-  "modules.showAdvancedDescription": "Show compatibility troubleshooting and module controls in the sidebar.",
   "modules.description": "Modules load only when a feature needs them. Disabling a module preserves your feature settings.",
   "modules.disable": "Disable",
   "modules.allow": "Allow loading",
@@ -3252,5 +3250,13 @@
   "settings.calendar.feishuBrand": "Feishu",
   "settings.calendar.feishuLinkLocal": "Link to local calendar",
   "settings.calendar.feishuBusy": "Processing cloud event…",
-  "settings.calendar.feishuRefreshFailedCalendars": "These calendars could not be refreshed"
+  "settings.calendar.feishuRefreshFailedCalendars": "These calendars could not be refreshed",
+  "settings.logs.export.title": "Diagnostic archive",
+  "settings.logs.export.button": "Export ZIP",
+  "settings.logs.export.description": "Save the available runtime logs, crash logs and crash dumps as a ZIP file.",
+  "settings.logs.export.busy": "Exporting logs…",
+  "settings.logs.export.saved": "Diagnostic archive saved.",
+  "settings.logs.export.partial": "Diagnostic archive saved. Some files could not be included.",
+  "settings.logs.export.empty": "There are no logs or crash records to export.",
+  "settings.logs.export.failed": "Could not save the diagnostic archive."
 }

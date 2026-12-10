@@ -540,7 +540,7 @@
   "app.settings.migrate_data_failed": "Migracja danych nie powiodła się. aktualne dane nie zostały zastąpione.",
   "app.settings.migrate_data_success": "Dane zostały sprawdzone i zostaną importowane po ponownym uruchomieniu.",
   "app.settings.about_snowdesktop": "Około SnowDesktop",
-  "app.settings.about_description": "SnowDesktop to narzędzie do ulepszenia stołu Windows, które zapewnia dostosowane układy stołu, zarządzanie siecią ikon, widżety kolekcji, kategoryzacja plików i wiele innych, aby Twój komputer stacjonarny był czystszy i bardziej wydajny.",
+  "app.settings.about_description": "SnowDesktop to program do porządkowania i personalizacji pulpitu Windows, oparty na komponentach. Używaj ich do organizowania aplikacji i plików oraz przeglądania planu dnia. Dock, Szybka nawigacja i ustawienia wyglądu ułatwiają znajdowanie rzeczy, codzienne działania i dopasowanie stylu do własnego gustu.",
   "app.settings.author": "Autorzy",
   "app.settings.copyright": "Prawa autorskie i licencja",
   "app.settings.copyright_notice": "Copyright © 2026 Guo Yunzhe (FreeFallingSnow)",
@@ -2580,8 +2580,6 @@
   "settings.dock.startMenuKeepTaskbarHidden.description": "Do trwałych ukrytych lub samodzielnie ukrytych barów zadań.",
   "modules.advanced": "Zaawansowane ustawienia",
   "modules.title": "Moduł ładowania",
-  "modules.showAdvanced": "Wyświetlanie zaawansowanych ustawień",
-  "modules.showAdvancedDescription": "Pokaż rozwiązywanie problemów zgodności i kontrolę modułów w pasku bocznym.",
   "modules.description": "Moduły są ładowane tylko wtedy, gdy funkcja ich potrzebuje. wyłączanie modułu zachowuje ustawienia funkcji.",
   "modules.disable": "niezdolne",
   "modules.allow": "Pozwolenie na ładowanie",
@@ -3252,5 +3250,13 @@
   "settings.calendar.feishuBrand": "Feishu",
   "settings.calendar.feishuLinkLocal": "Połącz z lokalnym kalendarzem",
   "settings.calendar.feishuBusy": "Przetwarzanie wydarzenia w chmurze…",
-  "settings.calendar.feishuRefreshFailedCalendars": "Nie udało się odświeżyć tych kalendarzy"
+  "settings.calendar.feishuRefreshFailedCalendars": "Nie udało się odświeżyć tych kalendarzy",
+  "settings.logs.export.title": "Archiwum diagnostyczne",
+  "settings.logs.export.button": "Eksportuj ZIP",
+  "settings.logs.export.description": "Zapisuje dostępne dzienniki działania, dzienniki awarii i zrzuty awaryjne w pliku ZIP.",
+  "settings.logs.export.busy": "Eksportowanie dzienników…",
+  "settings.logs.export.saved": "Zapisano archiwum diagnostyczne.",
+  "settings.logs.export.partial": "Zapisano archiwum diagnostyczne. Nie udało się uwzględnić niektórych plików.",
+  "settings.logs.export.empty": "Brak dzienników lub raportów o awariach do wyeksportowania.",
+  "settings.logs.export.failed": "Nie udało się zapisać archiwum diagnostycznego."
 }

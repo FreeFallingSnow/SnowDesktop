@@ -540,7 +540,7 @@
   "app.settings.migrate_data_failed": "데이터 마이그레이션에 실패했습니다. 현재 데이터가 교체되지 않았습니다.",
   "app.settings.migrate_data_success": "데이터를 확인했으며 다시 시작한 후 가져옵니다.",
   "app.settings.about_snowdesktop": "SnowDesktop 정보",
-  "app.settings.about_description": "SnowDesktop은 사용자 지정 데스크톱 레이아웃, 아이콘 그리드 관리, 컬렉션 위젯, 파일 분류 등을 제공하여 데스크톱을 더 깔끔하고 효율적으로 만드는 Windows 데스크톱 향상 도구입니다.",
+  "app.settings.about_description": "SnowDesktop은 구성 요소를 중심으로 Windows 데스크톱을 정리하고 꾸미는 소프트웨어입니다. 다양한 구성 요소로 앱과 파일을 정리하고 일정을 확인할 수 있습니다. Dock, 빠른 탐색, 외관 설정을 함께 사용하면 데스크톱의 항목을 쉽게 찾고 자주 하는 작업을 편리하게 수행하며 전체 스타일도 취향에 맞출 수 있습니다.",
   "app.settings.author": "작성자",
   "app.settings.copyright": "저작권 및 라이선스",
   "app.settings.copyright_notice": "저작권 © 2026 Guo Yunzhe(FreeFallingSnow)",
@@ -2580,8 +2580,6 @@
   "settings.dock.startMenuKeepTaskbarHidden.description": "항상 숨기거나 자동으로 숨기는 작업 표시줄에 적용됩니다.",
   "modules.advanced": "고급 설정",
   "modules.title": "모듈 로드 상태",
-  "modules.showAdvanced": "고급 설정 표시",
-  "modules.showAdvancedDescription": "호환성 문제 해결 및 모듈 관리를 사이드바에 표시합니다.",
   "modules.description": "모듈은 기능에 필요할 때만 로드됩니다. 비활성화해도 기존 기능 설정은 유지됩니다.",
   "modules.disable": "비활성화",
   "modules.allow": "로드 허용",
@@ -3252,5 +3250,13 @@
   "settings.calendar.feishuBrand": "Feishu",
   "settings.calendar.feishuLinkLocal": "로컬 캘린더에 연결",
   "settings.calendar.feishuBusy": "클라우드 일정을 처리하는 중…",
-  "settings.calendar.feishuRefreshFailedCalendars": "다음 캘린더를 새로 고치지 못했습니다"
+  "settings.calendar.feishuRefreshFailedCalendars": "다음 캘린더를 새로 고치지 못했습니다",
+  "settings.logs.export.title": "진단 아카이브",
+  "settings.logs.export.button": "ZIP으로 내보내기",
+  "settings.logs.export.description": "사용 가능한 실행 로그, 충돌 로그 및 충돌 덤프를 ZIP 파일로 저장합니다.",
+  "settings.logs.export.busy": "로그를 내보내는 중…",
+  "settings.logs.export.saved": "진단 아카이브를 저장했습니다.",
+  "settings.logs.export.partial": "진단 아카이브를 저장했습니다. 일부 파일은 포함되지 않았습니다.",
+  "settings.logs.export.empty": "내보낼 로그 또는 충돌 기록이 없습니다.",
+  "settings.logs.export.failed": "진단 아카이브를 저장하지 못했습니다."
 }

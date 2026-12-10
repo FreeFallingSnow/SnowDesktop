@@ -540,7 +540,7 @@
   "app.settings.migrate_data_failed": "資料移轉失敗，目前資料並未遭到取代。",
   "app.settings.migrate_data_success": "資料已驗證，將在重新啟動後移入。",
   "app.settings.about_snowdesktop": "關於 SnowDesktop",
-  "app.settings.about_description": "SnowDesktop 是一款 Windows 桌面增強工具，提供自訂桌面版面配置、圖示網格管理、集合元件、桌面檔案分類等功能，讓桌面更整潔有效率。",
+  "app.settings.about_description": "SnowDesktop 是一款以元件為核心的 Windows 桌面整理與個人化軟體。透過不同元件收納應用程式、整理檔案、查看行程，再搭配 Dock、快速導覽和外觀設定，讓桌面上的東西更好找，常用操作更方便，整體風格也更合自己的喜好。",
   "app.settings.author": "作者",
   "app.settings.copyright": "版權與許可",
   "app.settings.copyright_notice": "Copyright © 2026 郭雲哲（逍遙飄雪）",
@@ -2580,8 +2580,6 @@
   "settings.dock.startMenuKeepTaskbarHidden.description": "適用於一律隱藏或自動隱藏的工作列。",
   "modules.advanced": "進階設定",
   "modules.title": "模組載入狀態",
-  "modules.showAdvanced": "顯示進階設定",
-  "modules.showAdvancedDescription": "在側欄顯示相容性疑難排解與模組管理入口。",
   "modules.description": "模組僅在功能需要時載入。停用模組會保留原有功能設定。",
   "modules.disable": "停用",
   "modules.allow": "允許載入",
@@ -3252,5 +3250,13 @@
   "settings.calendar.feishuBrand": "飛書",
   "settings.calendar.feishuLinkLocal": "綁定至本機",
   "settings.calendar.feishuBusy": "正在處理雲端行程…",
-  "settings.calendar.feishuRefreshFailedCalendars": "以下行事曆重新整理失敗"
+  "settings.calendar.feishuRefreshFailedCalendars": "以下行事曆重新整理失敗",
+  "settings.logs.export.title": "診斷封存檔",
+  "settings.logs.export.button": "匯出 ZIP",
+  "settings.logs.export.description": "將現有的執行日誌、當機日誌和傾印檔儲存為 ZIP 檔案。",
+  "settings.logs.export.busy": "正在匯出日誌…",
+  "settings.logs.export.saved": "已儲存診斷封存檔。",
+  "settings.logs.export.partial": "已儲存診斷封存檔，部分檔案無法納入。",
+  "settings.logs.export.empty": "沒有可匯出的日誌或當機記錄。",
+  "settings.logs.export.failed": "無法儲存診斷封存檔。"
 }
