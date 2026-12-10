@@ -339,7 +339,7 @@
   "app.widget_permission.save_failed": "İzin kararı kaydedilemedi:\n{0}",
   "app.settings.cancel": "İptal",
   "app.settings.auto_start": "Windows ile başla",
-  "app.settings.auto_start_enable_failed": "Giriş sırasında başlatma etkinleştirilemedi. Hata ayrıntıları:",
+  "app.settings.auto_start_enable_failed": "Oturum açıldığında otomatik başlatma etkinleştirilemedi.\nErişim reddedildiyse Görev Zamanlayıcı’yı yönetici olarak açın, Görev Zamanlayıcı Kitaplığı’ndaki SnowDesktop klasörünü içeriğiyle birlikte silin ve yeniden deneyin. Daha önce “Geliştirilmiş pencere etkileşimleri”ni etkinleştirdiyseniz bu özelliği ayarlarda yeniden etkinleştirin veya onarın.\nHata ayrıntıları:",
   "app.settings.auto_start_other_version": "Başka bir sürüm şu anda oturum açma başlangıcına sahiptir: {0}\nBaşlatmayı mevcut sürüme taşımak için bu anahtarı açın.",
   "app.settings.auto_start_disable_failed": "Giriş sırasında başlatma devre dışı bırakılamadı. Hata ayrıntıları:",
   "app.settings.auto_start_installed_version_active": "Yüklenen sürüm şu anda oturum açma başlatma özelliğine sahiptir. Başlatmayı mevcut sürüme taşımak için bu anahtarı açın.",

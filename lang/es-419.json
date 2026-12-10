@@ -339,7 +339,7 @@
     "app.widget_permission.save_failed": "No se pudo guardar la decisión de permisos:\n{0}",
   "app.settings.cancel": "Cancelar",
   "app.settings.auto_start": "Iniciar con Windows",
-  "app.settings.auto_start_enable_failed": "No se pudo activar el inicio automático al iniciar sesión. Detalles del error:",
+  "app.settings.auto_start_enable_failed": "No se pudo activar el inicio automático al iniciar sesión.\nSi se denegó el acceso, abre el Programador de tareas como administrador, elimina la carpeta SnowDesktop y su contenido de la Biblioteca del Programador de tareas y vuelve a intentarlo. Si habías activado «Interacción avanzada con ventanas», vuelve a activarla o repárala en Configuración.\nDetalles del error:",
   "app.settings.auto_start_other_version": "Otra versión controla actualmente el inicio automático: {0}\nActiva este interruptor para transferir el inicio automático a la versión actual.",
   "app.settings.auto_start_disable_failed": "No se pudo desactivar el inicio automático al iniciar sesión. Detalles del error:",
   "app.settings.auto_start_installed_version_active": "La versión instalada controla actualmente el inicio automático. Activa este interruptor para transferirlo a la versión actual.",

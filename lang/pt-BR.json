@@ -339,7 +339,7 @@
     "app.widget_permission.save_failed": "Não foi possível salvar a decisão de permissão:\n{0}",
   "app.settings.cancel": "Cancelar",
   "app.settings.auto_start": "Iniciar automaticamente ao entrar no Windows",
-  "app.settings.auto_start_enable_failed": "Não foi possível ativar a inicialização automática ao entrar. Detalhes do erro:",
+  "app.settings.auto_start_enable_failed": "Não foi possível ativar a inicialização automática ao entrar.\nSe o acesso foi negado, abra o Agendador de Tarefas como administrador, exclua a pasta SnowDesktop e seu conteúdo da Biblioteca do Agendador de Tarefas e tente novamente. Se você havia ativado “Interações de janela aprimoradas”, reative ou repare o recurso nas configurações.\nDetalhes do erro:",
   "app.settings.auto_start_other_version": "Outra versão controla atualmente a inicialização automática: {0}\nAtive esta opção para transferir a inicialização para a versão atual.",
   "app.settings.auto_start_disable_failed": "Não foi possível desativar a inicialização automática ao entrar. Detalhes do erro:",
   "app.settings.auto_start_installed_version_active": "A versão instalada controla atualmente a inicialização automática. Ative esta opção para transferi-la para a versão atual.",

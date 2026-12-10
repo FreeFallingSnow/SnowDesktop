@@ -339,7 +339,7 @@
     "app.widget_permission.save_failed": "Impossible d’enregistrer la décision d’autorisation :\n{0}",
   "app.settings.cancel": "Annuler",
   "app.settings.auto_start": "Démarrage avec Windows",
-  "app.settings.auto_start_enable_failed": "Impossible d’activer le démarrage automatique à l’ouverture de session. Détails de l’erreur :",
+  "app.settings.auto_start_enable_failed": "Impossible d’activer le démarrage automatique à l’ouverture de session.\nSi l’accès est refusé, ouvrez le Planificateur de tâches en tant qu’administrateur, supprimez le dossier SnowDesktop et son contenu de la Bibliothèque du Planificateur de tâches, puis réessayez. Si vous aviez activé « Interactions améliorées des fenêtres », réactivez ou réparez cette fonctionnalité dans les paramètres.\nDétails de l’erreur :",
   "app.settings.auto_start_other_version": "Une autre version gère actuellement le démarrage automatique : {0}\nActivez cet interrupteur pour transférer le démarrage automatique vers la version actuelle.",
   "app.settings.auto_start_disable_failed": "Impossible de désactiver le démarrage automatique à l’ouverture de session. Détails de l’erreur :",
   "app.settings.auto_start_installed_version_active": "La version installée gère actuellement le démarrage automatique. Activez cet interrupteur pour le transférer vers la version actuelle.",

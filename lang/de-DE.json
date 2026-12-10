@@ -339,7 +339,7 @@
     "app.widget_permission.save_failed": "Die Berechtigungsentscheidung konnte nicht gespeichert werden:\n{0}",
   "app.settings.cancel": "Abbrechen",
   "app.settings.auto_start": "Mit Windows starten",
-  "app.settings.auto_start_enable_failed": "Der automatische Start bei der Anmeldung konnte nicht aktiviert werden. Fehlerdetails:",
+  "app.settings.auto_start_enable_failed": "Der automatische Start bei der Anmeldung konnte nicht aktiviert werden.\nWenn der Zugriff verweigert wurde, öffnen Sie die Aufgabenplanung als Administrator, löschen Sie den Ordner SnowDesktop samt Inhalt aus der Aufgabenplanungsbibliothek und versuchen Sie es erneut. Falls Sie „Erweiterte Fensterinteraktionen“ aktiviert hatten, aktivieren oder reparieren Sie die Funktion in den Einstellungen.\nFehlerdetails:",
   "app.settings.auto_start_other_version": "Eine andere Version ist derzeit für den Autostart zuständig: {0}\nAktivieren Sie diesen Schalter, um den Autostart auf die aktuelle Version umzustellen.",
   "app.settings.auto_start_disable_failed": "Der automatische Start bei der Anmeldung konnte nicht deaktiviert werden. Fehlerdetails:",
   "app.settings.auto_start_installed_version_active": "Die installierte Version ist derzeit für den Autostart zuständig. Aktivieren Sie diesen Schalter, um den Autostart auf die aktuelle Version umzustellen.",

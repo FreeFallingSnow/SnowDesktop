@@ -339,7 +339,7 @@
   "app.widget_permission.save_failed": "Nie można przechowywać decyzji pozwolenia:\n{0}",
   "app.settings.cancel": "Anuluj",
   "app.settings.auto_start": "Zacznij od Windows",
-  "app.settings.auto_start_enable_failed": "Nie można włączyć start-up przy rejestracji. szczegóły błędu:",
+  "app.settings.auto_start_enable_failed": "Nie można włączyć automatycznego uruchamiania przy logowaniu.\nJeśli odmówiono dostępu, otwórz Harmonogram zadań jako administrator, usuń folder SnowDesktop wraz z zawartością z Biblioteki Harmonogramu zadań i spróbuj ponownie. Jeśli wcześniej włączono „Wzmocnione interakcje okien”, włącz ponownie lub napraw tę funkcję w ustawieniach.\nSzczegóły błędu:",
   "app.settings.auto_start_other_version": "Inna wersja obecnie posiada start-up: {0}\nWłącz ten przełącznik, aby przenieść startup do bieżącej wersji.",
   "app.settings.auto_start_disable_failed": "Nie można wyłączyć start-up przy rejestracji. szczegóły błędu:",
   "app.settings.auto_start_installed_version_active": "Instalowana wersja jest obecnie właścicielem startup-in. Przełącz ten przełącznik, aby przenieść startup do bieżącej wersji.",
