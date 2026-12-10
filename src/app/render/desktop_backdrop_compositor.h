@@ -233,7 +233,8 @@ public:
     HRESULT UpdateSrgbScene(std::uintptr_t key, const RECT& damage, const SrgbSceneDraw& draw);
     HRESULT UpdateSrgbScene(std::uintptr_t key, const RECT& damage,
         ID2D1CommandList* scene, POINT atlasOffset);
-    bool PresentPremultipliedPixels(HWND window, SIZE size, const std::uint32_t* pixels);
+    bool PresentPremultipliedPixels(HWND window, SIZE size, const std::uint32_t* pixels,
+        float opacity = -1.f);
     bool PublishSrgbContent(std::uintptr_t key, float opacity = 1.0f,
         PreparedMarquees marquees = {}, PreparedImageSpin spin = {});
     bool HasSrgbContent(std::uintptr_t key) const noexcept;

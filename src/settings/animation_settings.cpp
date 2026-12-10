@@ -1,4 +1,5 @@
 #include "animation_settings.h"
+#include "ui/menu/modern_menu_appearance_rules.h"
 #include <windows.h>
 
 #include <algorithm>
@@ -28,6 +29,14 @@ int NormalizeMode(int value) noexcept
 int NormalizePopupEffect(int value) noexcept
 {
     return value >= NoEffect && value <= Scale ? value : Scale;
+}
+
+int DefaultSubmenuEffectForCurrentWindows() noexcept
+{
+    using namespace modern_menu::appearance_rules;
+    const auto version = CurrentWindowsVersion();
+    return IsWindows11OrGreater(version.major, version.build)
+        ? submenu_effect::Slide : submenu_effect::Fade;
 }
 
 int NormalizeSpeed(int value) noexcept

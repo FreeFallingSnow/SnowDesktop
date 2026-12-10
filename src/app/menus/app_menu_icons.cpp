@@ -11,6 +11,7 @@
 #include "clipboard_menu_actions.h"
 #include "tray_context_menu_placement.h"
 #include "desktop/desktop_input_activation.h"
+#include "settings/animation_settings.h"
 #include "shell/shell_extension_menu_presentation.h"
 #include "ui/menu/menu_icon_render.h"
 #include "ui/menu/menu_fluent_glyphs.h"
@@ -1016,6 +1017,11 @@ UINT DesktopApp::ShowModernMenu(
 void DesktopApp::ConfigureModernMenuEventPump(
     snowdesktop::modern_menu::Options& options)
 {
+    if (snowdesktop::animation::RuntimeAnimationsEnabled())
+    {
+        options.submenuEntranceEffect = generalSettings_.contextMenuSubmenuEffect;
+        options.submenuEntranceDurationScale = snowdesktop::animation::RuntimeDurationScale();
+    }
     options.owner = snowdesktop::desktop_input_activation::ResolveMenuOwner(
         options.owner, hwnd_, inputHwnd_, floatingDockInputHwnd_,
         floatingDockKeyboardSessionActive_ && floatingDockVisible_);

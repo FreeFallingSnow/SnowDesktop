@@ -47,7 +47,10 @@ constexpr wchar_t kMenuWindowClass[] =
 constexpr UINT_PTR kSubmenuOpenTimer = 1;
 constexpr UINT_PTR kSubmenuCloseTimer = 2;
 constexpr UINT_PTR kTextCaretTimer = 3;
+constexpr UINT_PTR kSubmenuEntranceTimer = 4;
 constexpr UINT kTextCaretBlinkMs = 530;
+constexpr double kSubmenuEntranceMs = 167.0;
+constexpr int kSubmenuEntranceDistanceDip = 12;
 constexpr UINT kCancelMessage = WM_APP + 0x311;
 constexpr UINT kCheckForegroundMessage = WM_APP + 0x312;
 std::atomic<HWND> gActiveRootMenu{ nullptr };
@@ -156,6 +159,13 @@ using DwmExtendFrameIntoClientAreaFn = HRESULT(WINAPI*)(
 class MenuController;
 thread_local MenuController* gControlController = nullptr;
 
+struct SubmenuEntrance
+{
+    LONG startX;
+    LONG targetX;
+    ULONGLONG startedAt = 0;
+};
+
 struct Popup
 {
     DesktopBackdropCompositor content;
@@ -187,6 +197,7 @@ struct Popup
     int windowWidth = 0;
     int windowHeight = 0;
     POINT panelScreenOrigin{};
+    std::optional<SubmenuEntrance> entrance;
     RECT workArea{};
     menu_icon::Metrics rowMetrics;
     std::vector<RECT> itemRects;
@@ -398,7 +409,7 @@ public:
                         },
                         [&](auto &) {
                             if (parentDepth >= 0 && static_cast<size_t>(parentDepth) < popups_.size())
-                                OpenSubmenu(*popups_[parentDepth], parentItem, keyboard);
+                                OpenSubmenu(*popups_[parentDepth], parentItem, keyboard, false);
                         });
                     if (prefetched)
                         for (const auto &popup : popups_) Render(*popup);
@@ -857,7 +868,9 @@ public:
             SelectByAccessKey(static_cast<wchar_t>(wParam));
             return 0;
         case WM_TIMER:
-            if (wParam == kTextCaretTimer)
+            if (wParam == kSubmenuEntranceTimer)
+                AdvanceSubmenuEntrance(popup);
+            else if (wParam == kTextCaretTimer)
             {
                 textCaretVisible_ = !textCaretVisible_;
                 if (Popup* active = ActivePopup())
@@ -1142,8 +1155,9 @@ public:
         const bool wasVisible = IsWindowVisible(popup.hwnd) != FALSE;
         const BOOL placed = SetWindowPos(popup.hwnd, nullptr, destination.x, destination.y,
             size.cx, size.cy, SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOZORDER);
+        const float initialOpacity = !wasVisible && SubmenuIsFading(popup) && !blurEnabled_ ? 0.f : -1.f;
         const bool presented = placed && popup.content.PresentPremultipliedPixels(
-            popup.hwnd, size, pixels);
+            popup.hwnd, size, pixels, initialOpacity);
         if (presented && !wasVisible)
             ShowWindow(popup.hwnd, SW_SHOWNOACTIVATE);
 
@@ -1355,7 +1369,7 @@ private:
     }
 
     bool OpenPopup(std::vector<Item>& items, int depth,
-        int parentItem, POINT anchor, const Popup* parent)
+        int parentItem, POINT anchor, const Popup* parent, bool animate = false)
     {
         CloseFromDepth(depth);
 
@@ -1369,7 +1383,7 @@ private:
         // Keep layout, placement and subsequent refreshes on the same work area.
         popup->workArea = parent ? parent->workArea : ResolveRootWorkArea();
         CalculateLayout(*popup);
-        PlacePopup(*popup, anchor, parent);
+        PlacePopup(*popup, anchor, parent, animate);
 
         // The composed opaque menu supplies its own transparent shadow margin.
         // A redirected HWND bitmap can show through there as a black frame.
@@ -1392,11 +1406,22 @@ private:
         if (!popup->hwnd)
             return false;
 
-        if (blurEnabled_ &&
-            !SetLayeredWindowAttributes(popup->hwnd, 0, 255, LWA_ALPHA))
+        if (blurEnabled_)
         {
-            DestroyWindow(popup->hwnd);
-            return false;
+            // DWM's acrylic belongs to the layered HWND. Fade that window
+            // as a whole so the glass and the scene appear together.
+            // Alpha zero also makes a layered HWND transparent to hit testing.
+            const BYTE opacity = SubmenuIsFading(*popup) ? BYTE{1} : BYTE{255};
+            if (!SetLayeredWindowAttributes(popup->hwnd, 0, opacity, LWA_ALPHA))
+            {
+                if (opacity == 255 ||
+                    !SetLayeredWindowAttributes(popup->hwnd, 0, 255, LWA_ALPHA))
+                {
+                    DestroyWindow(popup->hwnd);
+                    return false;
+                }
+                popup->entrance.reset();
+            }
         }
         ApplyBlurClipRegion(*popup);
         ApplyWindowAppearance(popup->hwnd);
@@ -1413,9 +1438,74 @@ private:
                 break;
             }
         }
-        if (Render(*rawPopup)) return true;
+        if (Render(*rawPopup))
+        {
+            if (rawPopup->entrance)
+            {
+                rawPopup->entrance->startedAt = GetTickCount64();
+                if (!SetTimer(rawPopup->hwnd, kSubmenuEntranceTimer,
+                        USER_TIMER_MINIMUM, nullptr))
+                    FinishSubmenuEntrance(*rawPopup);
+            }
+            return true;
+        }
         CloseFromDepth(depth);
         return false;
+    }
+
+    bool SubmenuIsFading(const Popup& popup) const
+    {
+        return popup.entrance && options_.submenuEntranceEffect == animation::submenu_effect::Fade;
+    }
+
+    bool MoveSubmenu(Popup& popup, LONG left)
+    {
+        if (popup.panelScreenOrigin.x == left)
+            return true;
+        // Move the HWND so its backdrop, composed content and input move together.
+        if (!SetWindowPos(popup.hwnd, nullptr, left - shadowSize_,
+                popup.panelScreenOrigin.y - shadowSize_, 0, 0,
+                SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOZORDER))
+            return false;
+        popup.panelScreenOrigin.x = left;
+        return true;
+    }
+
+    bool ApplySubmenuEntrance(Popup& popup, double remaining)
+    {
+        if (SubmenuIsFading(popup))
+        {
+            const auto opacity = static_cast<float>(1.0 - remaining);
+            if (blurEnabled_)
+                return SetLayeredWindowAttributes(popup.hwnd, 0,
+                    static_cast<BYTE>(std::max(1L, std::lround(opacity * 255.f))), LWA_ALPHA) != FALSE;
+            popup.content.SetSrgbContentOpacity(reinterpret_cast<std::uintptr_t>(popup.hwnd), opacity);
+            return popup.content.CommitSrgbContent();
+        }
+        const auto& entrance = *popup.entrance;
+        const LONG left = std::lround(std::lerp(static_cast<double>(entrance.targetX),
+            static_cast<double>(entrance.startX), remaining));
+        return MoveSubmenu(popup, left);
+    }
+
+    void FinishSubmenuEntrance(Popup& popup)
+    {
+        if (!popup.entrance)
+            return;
+        KillTimer(popup.hwnd, kSubmenuEntranceTimer);
+        ApplySubmenuEntrance(popup, 0.0);
+        popup.entrance.reset();
+    }
+
+    void AdvanceSubmenuEntrance(Popup& popup)
+    {
+        if (!popup.entrance)
+            return;
+        const double elapsed = static_cast<double>(GetTickCount64() - popup.entrance->startedAt);
+        const double duration = kSubmenuEntranceMs * options_.submenuEntranceDurationScale;
+        const double remaining = 1.0 - std::min(1.0, elapsed / duration);
+        if (remaining == 0.0 || !ApplySubmenuEntrance(popup, remaining * remaining * remaining))
+            FinishSubmenuEntrance(popup);
     }
 
     bool UsesQuickActionStrip(const Popup& popup, const Item& item) const
@@ -1820,16 +1910,18 @@ private:
         return monitorInfo.rcWork;
     }
 
-    void PlacePopup(Popup& popup, POINT anchor, const Popup* parent)
+    void PlacePopup(Popup& popup, POINT anchor, const Popup* parent, bool animate = false)
     {
         int left = anchor.x;
         int top = anchor.y;
+        int submenuDirection = 1;
         if (parent)
         {
             left = parent->panelScreenOrigin.x + parent->panelWidth -
                 Scale(kSubmenuOverlapDip, options_.dpi);
             if (left + popup.panelWidth > popup.workArea.right)
             {
+                submenuDirection = -1;
                 left = parent->panelScreenOrigin.x - popup.panelWidth +
                     Scale(kSubmenuOverlapDip, options_.dpi);
             }
@@ -1872,17 +1964,30 @@ private:
             }
         }
 
-        left = std::clamp(left,
-            static_cast<int>(popup.workArea.left),
-            std::max(static_cast<int>(popup.workArea.left),
-                static_cast<int>(popup.workArea.right) -
-                    popup.panelWidth));
+        const int minLeft = popup.workArea.left;
+        const int maxLeft = std::max(minLeft,
+            static_cast<int>(popup.workArea.right) - popup.panelWidth);
+        left = std::clamp(left, minLeft, maxLeft);
         top = std::clamp(top,
             static_cast<int>(popup.workArea.top),
             std::max(static_cast<int>(popup.workArea.top),
                 static_cast<int>(popup.workArea.bottom) -
                     popup.panelHeight));
         popup.panelScreenOrigin = { left, top };
+        if (!parent || !animate)
+            return;
+        if (options_.submenuEntranceEffect == animation::submenu_effect::Fade)
+            popup.entrance = SubmenuEntrance{left, left};
+        else if (options_.submenuEntranceEffect == animation::submenu_effect::Slide)
+        {
+            const int distance = Scale(kSubmenuEntranceDistanceDip, options_.dpi);
+            const int start = std::clamp(left - submenuDirection * distance, minLeft, maxLeft);
+            if (start != left)
+            {
+                popup.entrance = SubmenuEntrance{start, left};
+                popup.panelScreenOrigin.x = start;
+            }
+        }
     }
 
     // Only actionable directions occupy space. The terminal offset uses one
@@ -2114,7 +2219,7 @@ private:
         done_ = true;
     }
 
-    void OpenSubmenu(Popup& popup, int index, bool keyboard)
+    void OpenSubmenu(Popup& popup, int index, bool keyboard, bool animate = true)
     {
         KillTimer(popup.hwnd, kSubmenuCloseTimer);
         if (index < 0 || static_cast<size_t>(index) >= popup.items->size())
@@ -2139,6 +2244,7 @@ private:
                 return;
         }
 
+        FinishSubmenuEntrance(popup);
         RECT row = popup.itemRects[index];
         if (item.horizontalScrollAction)
             OffsetRect(&row, -popup.horizontalScrollOffset, 0);
@@ -2147,7 +2253,7 @@ private:
             popup.panelScreenOrigin.y - shadowSize_ - popup.scrollOffset);
         POINT anchor{ row.right, row.top - panelPadding_ };
         if (OpenPopup(item.children, popup.depth + 1,
-                index, anchor, &popup) && keyboard)
+                index, anchor, &popup, animate) && keyboard)
         {
             activeDepth_ = popup.depth + 1;
             SelectNext(*popups_.back(), 1, true);

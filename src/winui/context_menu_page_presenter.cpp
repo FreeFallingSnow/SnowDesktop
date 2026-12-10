@@ -1,5 +1,6 @@
 #include "pch.h"
 #include <algorithm>
+#include "settings/animation_preferences.h"
 #include "settings/settings_snapshot.h"
 #include "context_menu_page_presenter.h"
 #include "settings_presenter_controls.h"
@@ -49,6 +50,8 @@ struct ContextMenuPagePresenter::Impl : std::enable_shared_from_this<Impl>
     muxc::Border menuOptionsCard;
     presenter_controls::SettingRow expandQuickActionsRow, hidePageManagementRow, hideMoreManagementRow, expandAllExtensionsRow;
     muxc::ToggleSwitch expandQuickActions, hidePageManagement, hideMoreManagement, expandAllExtensions;
+    presenter_controls::SettingRow submenuEntranceRow;
+    muxc::ComboBox submenuEntrance;
     muxc::SelectorBar tabs;
     muxc::SelectorBarItem objectsTab, backgroundTab;
     muxc::Grid toolbar;
@@ -130,6 +133,9 @@ struct ContextMenuPagePresenter::Impl : std::enable_shared_from_this<Impl>
         muxc::StackPanel menuOptions; menuOptions.Spacing(2);
         if (cardStyle) menuOptionsCard.Style(cardStyle);
         menuOptionsCard.Padding({0, 0, 0, 0});
+        submenuEntranceRow.Initialize(submenuEntrance, 0);
+        submenuEntranceRow.SetCompactEditor();
+        submenuEntranceRow.SetControlAlignment(mux::HorizontalAlignment::Right);
         expandQuickActionsRow.Initialize(expandQuickActions, 0);
         hidePageManagementRow.Initialize(hidePageManagement, 0);
         hideMoreManagementRow.Initialize(hideMoreManagement, 0);
@@ -143,12 +149,22 @@ struct ContextMenuPagePresenter::Impl : std::enable_shared_from_this<Impl>
             toggle.OnContent(winrt::box_value(L""));
             toggle.OffContent(winrt::box_value(L""));
         }
+        menuOptions.Children().Append(submenuEntranceRow.root);
         menuOptions.Children().Append(expandQuickActionsRow.root);
         menuOptions.Children().Append(hidePageManagementRow.root);
         menuOptions.Children().Append(hideMoreManagementRow.root);
         menuOptions.Children().Append(expandAllExtensionsRow.root);
         presenter_controls::UpdateSettingsSubrows(menuOptions, 0);
         menuOptionsCard.Child(menuOptions); root.Children().Append(menuOptionsCard);
+        const auto entranceChanged = submenuEntrance.SelectionChanged([this](auto&&, auto&&) {
+            if (closed || updating || !active || !initialized || !actions.updateGeneral) return;
+            const int effect = submenuEntrance.SelectedIndex();
+            if (effect < 0) return;
+            actions.updateGeneral(generation, SettingsUpdateMode::PreviewAndCommit, [effect](auto& settings) {
+                settings.contextMenuSubmenuEffect = effect;
+            });
+        });
+        revoke.push_back([c = submenuEntrance, entranceChanged] { c.SelectionChanged(entranceChanged); });
         const auto expandChanged = expandQuickActions.Toggled([this](auto &&, auto &&) {
             if (closed || updating || !active || !initialized || !actions.updateGeneral) return;
             const bool enabled = expandQuickActions.IsOn();
@@ -255,6 +271,19 @@ struct ContextMenuPagePresenter::Impl : std::enable_shared_from_this<Impl>
     }
     void Text()
     {
+        const bool wasUpdating = std::exchange(updating, true);
+        const int previousEffect = submenuEntrance.SelectedIndex();
+        submenuEntrance.Items().Clear();
+        submenuEntrance.Items().Append(winrt::box_value(L("settings.animation.option.off")));
+        submenuEntrance.Items().Append(winrt::box_value(L("settings.animation.submenuEntrance.slide")));
+        submenuEntrance.Items().Append(winrt::box_value(L("settings.animation.submenuEntrance.fade")));
+        submenuEntrance.SelectedIndex(animation::NormalizeSubmenuEffect(previousEffect));
+        updating = wasUpdating;
+        submenuEntranceRow.SetText(L("settings.animation.submenuEntrance"),
+            L("settings.animation.submenuEntrance.description"));
+        mux::Automation::AutomationProperties::SetName(submenuEntrance,
+            L("settings.animation.submenuEntrance"));
+        mux::Automation::AutomationProperties::SetHelpText(submenuEntrance, submenuEntranceRow.help.Text());
         expandQuickActionsRow.SetText(L("settings.contextMenu.expandQuickActions"));
         hidePageManagementRow.SetText(L("settings.contextMenu.showPageManagement"));
         hideMoreManagementRow.SetText(L("settings.contextMenu.showMoreManagement"));
@@ -771,6 +800,7 @@ struct ContextMenuPagePresenter::Impl : std::enable_shared_from_this<Impl>
         const bool allChanged = prefs.showAll != snapshot.values.general.shellExtensions.showAll;
         generation = snapshot.generation; initialized = snapshot.initialized; sessionActive = snapshot.sessionActive; prefs = snapshot.values.general.shellExtensions;
         const bool wasUpdatingOptions = std::exchange(updating, true);
+        submenuEntrance.SelectedIndex(animation::NormalizeSubmenuEffect(snapshot.values.general.contextMenuSubmenuEffect));
         expandQuickActions.IsOn(snapshot.values.general.contextMenuExpandQuickActions);
         hidePageManagement.IsOn(!snapshot.values.general.contextMenuHidePageManagement);
         hideMoreManagement.IsOn(!snapshot.values.general.contextMenuHideMoreManagement);
@@ -778,6 +808,7 @@ struct ContextMenuPagePresenter::Impl : std::enable_shared_from_this<Impl>
         expandQuickActionsRow.root.Visibility(modern_menu::appearance_rules::IsWin10Style(
             static_cast<modern_menu::Appearance>(snapshot.values.personalization.contextMenuStyle))
                 ? mux::Visibility::Collapsed : mux::Visibility::Visible);
+        submenuEntranceRow.SetEnabled(initialized && snapshot.sessionActive);
         expandQuickActionsRow.SetEnabled(initialized && snapshot.sessionActive);
         hidePageManagementRow.SetEnabled(initialized && snapshot.sessionActive);
         hideMoreManagementRow.SetEnabled(initialized && snapshot.sessionActive);
@@ -878,6 +909,7 @@ void ContextMenuPagePresenter::Close()
 }
 void ContextMenuPagePresenter::RegisterFocusTargets(const FocusRegistrar &registerFocus) const
 {
+    registerFocus("contextMenu.submenuEntrance", impl_->submenuEntrance);
     registerFocus("contextMenu.expandQuickActions", impl_->expandQuickActions);
     registerFocus("contextMenu.expandAllExtensions", impl_->expandAllExtensions);
     registerFocus("contextMenu.hidePageManagement", impl_->hidePageManagement);

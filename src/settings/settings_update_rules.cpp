@@ -81,6 +81,7 @@ bool IsGeneralShortcutOnlyCommit(
         before.statusBar == after.statusBar &&
         before.animationMode == after.animationMode &&
         before.popupAnimationEffect == after.popupAnimationEffect &&
+        before.contextMenuSubmenuEffect == after.contextMenuSubmenuEffect &&
         before.widgetHoverExpandEffect == after.widgetHoverExpandEffect &&
         before.widgetHoverVisibilityEffect == after.widgetHoverVisibilityEffect &&
         before.animationSpeed == after.animationSpeed &&
@@ -147,6 +148,7 @@ bool IsGeneralLoggingOnlyCommit(const GeneralSettings& before,
         before.statusBar == after.statusBar &&
         before.animationMode == after.animationMode &&
         before.popupAnimationEffect == after.popupAnimationEffect &&
+        before.contextMenuSubmenuEffect == after.contextMenuSubmenuEffect &&
         before.widgetHoverExpandEffect == after.widgetHoverExpandEffect &&
         before.widgetHoverVisibilityEffect == after.widgetHoverVisibilityEffect &&
         before.animationSpeed == after.animationSpeed &&

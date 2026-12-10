@@ -11,6 +11,21 @@ inline constexpr int Fade = 1;
 inline constexpr int Scale = 2;
 inline constexpr int Roll = 1;
 
+namespace submenu_effect
+{
+inline constexpr int Off = 0;
+inline constexpr int Slide = 1;
+inline constexpr int Fade = 2;
+}
+
+constexpr int NormalizeSubmenuEffect(int value) noexcept
+{
+    return value >= submenu_effect::Off && value <= submenu_effect::Fade
+        ? value : submenu_effect::Off;
+}
+
+int DefaultSubmenuEffectForCurrentWindows() noexcept;
+
 constexpr int NormalizeWidgetHoverEffect(int value) noexcept
 {
     return value == 1 ? 1 : NoEffect;

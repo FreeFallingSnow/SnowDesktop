@@ -4463,7 +4463,8 @@ HRESULT DesktopBackdropCompositor::UpdateSrgbScene(std::uintptr_t key, const REC
     });
 }
 
-bool DesktopBackdropCompositor::PresentPremultipliedPixels(HWND window, SIZE size, const std::uint32_t* pixels)
+bool DesktopBackdropCompositor::PresentPremultipliedPixels(HWND window, SIZE size,
+    const std::uint32_t* pixels, float opacity)
 {
     if (!window || !pixels || size.cx <= 0 || size.cy <= 0) return false;
     struct PixelUploadDevice
@@ -4526,7 +4527,7 @@ bool DesktopBackdropCompositor::PresentPremultipliedPixels(HWND window, SIZE siz
                 context->DrawBitmap(bitmap.get(), &dest, 1.f, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
             }
             return result;
-        }) && PublishSrgbContent(key) && CommitSrgbContent();
+        }) && PublishSrgbContent(key, opacity) && CommitSrgbContent();
 }
 
 bool DesktopBackdropCompositor::PublishSrgbContent(std::uintptr_t key, float opacity,

@@ -2,6 +2,7 @@
 
 #include "menu_quick_icon.h"
 #include "menu_builtin_icon.h"
+#include "settings/animation_preferences.h"
 
 #include <windows.h>
 
@@ -174,6 +175,8 @@ struct Options
     RECT anchorRect{};
     bool centerOnAnchorRect = false;
     bool requirePrimaryPress = false;
+    int submenuEntranceEffect = animation::submenu_effect::Off;
+    double submenuEntranceDurationScale = 1.0;
     /** Optional width and line limits for ordinary rows of the root menu. */
     std::optional<WrappedLabels> wrappedRootLabels;
     /** 返回 true 时应用命令并保持根菜单打开。 */

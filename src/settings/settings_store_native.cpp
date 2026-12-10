@@ -52,6 +52,7 @@ public:
         bool categorizedTabHeightLoaded = false;
         bool contextMenuStyleMigrated = false;
         const std::wstring personalizationPath = GetPersonalizationPath();
+        const bool newProfile = IsNewSettingsProfile(personalizationPath);
         const bool personalizationExists = fileExists(
             personalizationPath, SettingsDomain::Personalization);
         const bool personalizationLoaded = LoadInitialPersonalization(
@@ -75,7 +76,7 @@ public:
                     SettingsDomain::Dock,
                     L"Failed to read Dock settings.");
             }
-            else if (IsNewSettingsProfile(personalizationPath))
+            else if (newProfile)
             {
                 // Save before the appearance migration or desktop startup creates profile files.
                 auto initialDock = values.dock;
@@ -100,12 +101,19 @@ public:
         }
 
         const std::wstring generalPath = GetGeneralSettingsPath();
-        if (!LoadGeneralSettings(generalPath.c_str(), values.general) &&
-            fileExists(generalPath, SettingsDomain::General))
+        if (!LoadGeneralSettings(generalPath.c_str(), values.general))
         {
-            recordLoadFailure(
-                SettingsDomain::General,
-                L"Failed to read general settings.");
+            if (fileExists(generalPath, SettingsDomain::General))
+                recordLoadFailure(SettingsDomain::General, L"Failed to read general settings.");
+            else if (newProfile && !HasSettingsDomain(result.failedDomains, SettingsDomain::General))
+            {
+                auto initialGeneral = values.general;
+                initialGeneral.contextMenuSubmenuEffect = animation::DefaultSubmenuEffectForCurrentWindows();
+                if (::SaveGeneralSettings(generalPath.c_str(), initialGeneral))
+                    values.general = std::move(initialGeneral);
+                else
+                    recordLoadFailure(SettingsDomain::General, L"Failed to save initial general settings.");
+            }
         }
 
         if (!HasSettingsDomain(result.failedDomains, SettingsDomain::Personalization) &&
