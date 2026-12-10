@@ -34,45 +34,47 @@ void DesktopApp::ApplyAnimationPreferences(bool systemChanged)
     const bool windowBehaviorChanged = systemChanged || modeChanged || motion::RuntimeWindowEffect() != windowEffect;
     const bool pageNotifyPolicyChanged = modeChanged || popupChanged || speedChanged;
     const bool transitionChanged = systemChanged || pageNotifyPolicyChanged;
+    const double oldPopupDuration = motion::RuntimeDurationScale(motion::SpeedScene::CollectionPopup);
+    const double oldWidgetDuration = motion::RuntimeDurationScale(motion::SpeedScene::Widget);
+    const double oldNavigationDuration = motion::RuntimeDurationScale(motion::SpeedScene::QuickNavigation);
     motion::SetRuntimePreferences(generalSettings_.animationMode,
         generalSettings_.popupAnimationEffect, generalSettings_.animationSpeed,
         generalSettings_.animationFrameLimit, generalSettings_.animationEnergySaver,
         generalSettings_.animationOnBattery, windowEffect,
-        static_cast<int>(dockSettings_.position));
+        static_cast<int>(dockSettings_.position), generalSettings_.animationSpeedOverrides);
 
     const bool fade = generalSettings_.popupAnimationEffect == motion::Fade;
-    const double durationScale = motion::RuntimeDurationScale();
+    const double popupDuration = motion::RuntimeDurationScale(motion::SpeedScene::CollectionPopup);
+    const double widgetDuration = motion::RuntimeDurationScale(motion::SpeedScene::Widget);
     const DesktopWidget* popupWidget = GetOpenPopupWidget();
-    popupAnimation_.Configure(fade, durationScale *
+    popupAnimation_.Configure(fade, popupDuration *
         (popupWidget && UsesCollectionPopupFan(*popupWidget) ? 2.4 : 1.0),
         !(popupWidget && UsesCollectionPopupFan(*popupWidget)));
-    luaWidgetPanelAnimation_.Configure(fade && !luaWidgetPanelRequest_.barPopupEdge, durationScale, true);
+    luaWidgetPanelAnimation_.Configure(fade && !luaWidgetPanelRequest_.barPopupEdge, widgetDuration, true);
 
     // Finish the old timeline when its duration/effect changes.
     // Closing finalizers also preserve queued actions and pending popup opens.
-    if (transitionChanged)
+    if ((transitionChanged || oldPopupDuration != popupDuration) && popupAnimation_.IsAnimating())
     {
-        if (popupAnimation_.IsAnimating())
+        if (popupAnimation_.IsClosing()) FinalizeCloseCollectionPopup();
+        else
         {
-            if (popupAnimation_.IsClosing()) FinalizeCloseCollectionPopup();
-            else
-            {
-                popupAnimation_.ShowImmediately();
-                ResetCollectionPopupAnimationCache();
-                ApplyCollectionPopupBackdropAnimationFrame();
-            }
-        }
-        if (luaWidgetPanelAnimation_.IsAnimating())
-        {
-            if (luaWidgetPanelAnimation_.IsClosing()) FinalizeCloseLuaWidgetPanel();
-            else
-            {
-                luaWidgetPanelAnimation_.ShowImmediately();
-                ResetLuaWidgetPanelAnimationCache();
-            }
+            popupAnimation_.ShowImmediately();
+            ResetCollectionPopupAnimationCache();
+            ApplyCollectionPopupBackdropAnimationFrame();
         }
     }
-    if (transitionChanged || windowBehaviorChanged)
+    if ((transitionChanged || oldWidgetDuration != widgetDuration) && luaWidgetPanelAnimation_.IsAnimating())
+    {
+        if (luaWidgetPanelAnimation_.IsClosing()) FinalizeCloseLuaWidgetPanel();
+        else
+        {
+            luaWidgetPanelAnimation_.ShowImmediately();
+            ResetLuaWidgetPanelAnimationCache();
+        }
+    }
+    if (transitionChanged || windowBehaviorChanged ||
+        oldNavigationDuration != motion::RuntimeDurationScale(motion::SpeedScene::QuickNavigation))
     {
         if (quickNavigation_->animation.IsAnimating())
         {

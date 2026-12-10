@@ -110,6 +110,7 @@ struct GeneralSettings
     static constexpr int kDefaultWidgetHoverVisibilityEffect = snowdesktop::animation::Fade;
     int widgetHoverVisibilityEffect = kDefaultWidgetHoverVisibilityEffect;
     int animationSpeed = 1;
+    snowdesktop::animation::SpeedOverrides animationSpeedOverrides;
     int animationFrameLimit = 0;
     bool animationEnergySaver = true;
     bool animationOnBattery = false;

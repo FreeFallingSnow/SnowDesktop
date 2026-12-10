@@ -9,6 +9,12 @@
 namespace snowdesktop::animation
 {
 
+namespace
+{
+// Index zero stores inheritance and is also the process startup state.
+std::array<std::atomic<int>, kSpeedOverrideMembers.size()> scenePresets{};
+}
+
 namespace detail
 {
 std::atomic<int> mode{DefaultMode};
@@ -112,11 +118,14 @@ bool SystemAnimationsEnabled(bool refresh) noexcept
 
 void SetRuntimePreferences(int mode, int popupEffect, int speed,
     int frameLimit, bool energySaver, bool onBattery, int windowEffect,
-    int dockPosition) noexcept
+    int dockPosition, const SpeedOverrides& overrides) noexcept
 {
     detail::mode.store(NormalizeMode(mode), std::memory_order_relaxed);
     detail::popupEffect.store(NormalizePopupEffect(popupEffect), std::memory_order_relaxed);
     detail::speed.store(NormalizeSpeed(speed), std::memory_order_relaxed);
+    for (std::size_t i = 0; i < scenePresets.size(); ++i)
+        scenePresets[i].store(NormalizeSpeedOverride(overrides.*kSpeedOverrideMembers[i]) + 1,
+            std::memory_order_relaxed);
     detail::frameLimit.store(NormalizeFrameLimit(frameLimit), std::memory_order_relaxed);
     detail::energySaver.store(energySaver, std::memory_order_relaxed);
     detail::onBattery.store(onBattery, std::memory_order_relaxed);
@@ -133,6 +142,14 @@ bool RuntimeAnimationsEnabled() noexcept
 double RuntimeDurationScale() noexcept
 {
     return DurationScale(detail::speed.load(std::memory_order_relaxed));
+}
+
+double RuntimeDurationScale(SpeedScene scene) noexcept
+{
+    const auto index = static_cast<std::size_t>(scene);
+    if (index >= scenePresets.size()) return RuntimeDurationScale();
+    const int preset = scenePresets[index].load(std::memory_order_relaxed) - 1;
+    return preset == InheritSpeed ? RuntimeDurationScale() : DurationScale(preset);
 }
 
 int RuntimePopupEffect() noexcept

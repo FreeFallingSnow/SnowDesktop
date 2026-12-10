@@ -154,6 +154,9 @@ void Enrich(Value& schema, const std::string& path)
         if (auto* font = Child(schema, "font")) font->object["restartRequired"] = Boolean(true);
         if (auto* language = Child(schema, "language")) language->object["maxLength"] = Number(84);
     }
+    if (path == "general.animationSpeedOverrides")
+        for (const auto* key : animation::kSpeedOverrideNames)
+            Choices(schema, key, {-1, 0, 1, 2, 3, 4, 5});
     if (path == "general.calendarDisplay")
     {
         ReadOnly(schema, "holidaysEnabled", "Retired preference"); ReadOnly(schema, "region", "Retired preference");

@@ -22,9 +22,10 @@ extern std::atomic<int> dockPosition;
 bool SystemAnimationsEnabled(bool refresh = false) noexcept;
 void SetRuntimePreferences(int mode, int popupEffect, int speed,
     int frameLimit, bool energySaver, bool onBattery, int windowEffect,
-    int dockPosition = 0) noexcept;
+    int dockPosition = 0, const SpeedOverrides& overrides = {}) noexcept;
 bool RuntimeAnimationsEnabled() noexcept;
 double RuntimeDurationScale() noexcept;
+double RuntimeDurationScale(SpeedScene scene) noexcept;
 int RuntimePopupEffect() noexcept;
 int RuntimeWindowEffect() noexcept;
 int RuntimeDockPosition() noexcept;

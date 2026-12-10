@@ -1,5 +1,8 @@
 #pragma once
 
+#include <array>
+#include <cstddef>
+
 namespace snowdesktop::animation
 {
 inline constexpr int FollowSystem = 0;
@@ -10,6 +13,47 @@ inline constexpr int NoEffect = 0;
 inline constexpr int Fade = 1;
 inline constexpr int Scale = 2;
 inline constexpr int Roll = 1;
+
+enum class SpeedScene : std::size_t
+{
+    Submenu,
+    ComponentPreview,
+    CollectionPopup,
+    QuickNavigation,
+    Widget,
+    DockLaunch,
+    Count,
+};
+
+inline constexpr int InheritSpeed = -1;
+
+struct SpeedOverrides
+{
+    int submenu = InheritSpeed;
+    int componentPreview = InheritSpeed;
+    int collectionPopup = InheritSpeed;
+    int quickNavigation = InheritSpeed;
+    int widget = InheritSpeed;
+    int dockLaunch = InheritSpeed;
+
+    bool operator==(const SpeedOverrides&) const = default;
+};
+
+inline constexpr std::array kSpeedOverrideMembers{
+    &SpeedOverrides::submenu, &SpeedOverrides::componentPreview,
+    &SpeedOverrides::collectionPopup, &SpeedOverrides::quickNavigation,
+    &SpeedOverrides::widget, &SpeedOverrides::dockLaunch,
+};
+inline constexpr std::array kSpeedOverrideNames{
+    "submenu", "componentPreview", "collectionPopup", "quickNavigation", "widget", "dockLaunch",
+};
+static_assert(kSpeedOverrideMembers.size() == static_cast<std::size_t>(SpeedScene::Count) &&
+    kSpeedOverrideNames.size() == kSpeedOverrideMembers.size());
+
+constexpr int NormalizeSpeedOverride(int preset) noexcept
+{
+    return preset >= 0 && preset <= 5 ? preset : InheritSpeed;
+}
 
 namespace submenu_effect
 {

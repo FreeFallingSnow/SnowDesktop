@@ -94,6 +94,7 @@ constexpr wchar_t kPreviewWindowClass[] =
 constexpr UINT kWallpaperEngineFrameReady = WM_APP + 0x349;
 constexpr DWORD kWallpaperEngineCaptureTimeoutMs = 2500;
 constexpr UINT_PTR kWallpaperEngineCaptureTimer = static_cast<UINT_PTR>(-1);
+constexpr UINT_PTR kEntranceTimer = static_cast<UINT_PTR>(-2);
 std::atomic_flag wallpaperCaptureInFlight;
 std::atomic<UINT_PTR> wallpaperCaptureGeneration{};
 
@@ -640,7 +641,50 @@ using DwmSetWindowAttributeFn = HRESULT(WINAPI*)(
 using DwmExtendFrameIntoClientAreaFn = HRESULT(WINAPI*)(
     HWND, const MARGINS*);
 
+bool PresentLayeredFrame(HWND hwnd, POINT position, SIZE size, HDC dc, BYTE alpha)
+{
+    POINT source{};
+    BLENDFUNCTION blend{ AC_SRC_OVER, 0, alpha, AC_SRC_ALPHA };
+    return UpdateLayeredWindow(hwnd, nullptr, &position, &size, dc, &source,
+        0, &blend, ULW_ALPHA) != FALSE;
+}
+
 } // namespace
+
+struct Window::OpeningFrame
+{
+    explicit OpeningFrame(modern_menu::SubmenuEntrance transition) : motion(transition) {}
+    ~OpeningFrame() { ReleaseBitmap(); }
+    OpeningFrame(const OpeningFrame&) = delete;
+    OpeningFrame& operator=(const OpeningFrame&) = delete;
+
+    void ReplaceBitmap(HDC dc, HBITMAP bitmap, HGDIOBJ previous)
+    {
+        ReleaseBitmap();
+        sourceDc = dc;
+        sourceBitmap = bitmap;
+        originalBitmap = previous;
+    }
+
+    void ReleaseBitmap()
+    {
+        if (sourceDc)
+        {
+            if (originalBitmap) SelectObject(sourceDc, originalBitmap);
+            DeleteDC(sourceDc);
+            DeleteObject(sourceBitmap);
+        }
+    }
+
+    modern_menu::SubmenuEntrance motion;
+    POINT target{};
+    SIZE size{};
+    LONG shownTop = 0;
+    BYTE shownAlpha = 255;
+    HDC sourceDc = nullptr;
+    HBITMAP sourceBitmap = nullptr;
+    HGDIOBJ originalBitmap = nullptr;
+};
 
 Window::Window(WallpaperBackdropCaptureHandler captureHandler)
     : wallpaperBackdropCaptureHandler_(std::move(captureHandler))
@@ -687,7 +731,7 @@ bool Window::EnsureCreated(HWND owner)
 
 bool Window::Show(const Model& model, const modern_menu::HoverInfo& anchor,
     HWND owner, UINT dpi, bool lightTheme, ApplyHandler onApply,
-    modern_menu::Appearance appearance)
+    modern_menu::Appearance appearance, modern_menu::SubmenuEntranceSettings entrance)
 {
     if (model.Empty())
     {
@@ -711,6 +755,7 @@ bool Window::Show(const Model& model, const modern_menu::HoverInfo& anchor,
     panelRadiusDip_ = modern_menu::appearance_rules::CompanionPanelRadiusDip(
         effectiveAppearance);
     onApply_ = std::move(onApply);
+    entranceSettings_ = entrance;
     ApplyWindowAppearance();
     return ShowModel(model, anchor);
 }
@@ -746,13 +791,73 @@ bool Window::ShowModel(Model model, const modern_menu::HoverInfo& anchor)
             }
         }
     }
-    if (!RenderCurrent())
+    return ShowCurrent();
+}
+
+bool Window::ShowCurrent()
+{
+    const bool firstFrame = !IsWindowVisible(hwnd_);
+    if (!RenderCurrent(firstFrame))
     {
         Hide();
         return false;
     }
     ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
+    if (firstFrame && opening_)
+    {
+        opening_->motion.Start();
+        if (!SetTimer(hwnd_, kEntranceTimer, USER_TIMER_MINIMUM, nullptr))
+            FinishEntrance();
+    }
     return true;
+}
+
+bool Window::PresentEntrance(double remaining)
+{
+    auto& frame = *opening_;
+    if (frame.motion.Fades())
+    {
+        // Reuse the complete premultiplied frame instead of repainting the card.
+        const BYTE alpha = modern_menu::SubmenuEntrance::LayeredAlpha(remaining);
+        if (alpha == frame.shownAlpha) return true;
+        if (!PresentLayeredFrame(hwnd_, frame.target, frame.size, frame.sourceDc, alpha))
+            return false;
+        frame.shownAlpha = alpha;
+        return true;
+    }
+
+    const LONG top = frame.motion.Top(remaining);
+    if (top == frame.shownTop) return true;
+    if (!SetWindowPos(hwnd_, nullptr, frame.target.x, top, 0, 0,
+            SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOZORDER))
+        return false;
+    if (!modern_menu::ApplySubmenuEntranceClip(hwnd_, frame.size, frame.target.y - top))
+        return false;
+    frame.shownTop = top;
+    return true;
+}
+
+void Window::AdvanceEntrance()
+{
+    if (!opening_) return;
+    const double remaining = opening_->motion.Remaining();
+    if (remaining == 0.0 || !PresentEntrance(remaining))
+        FinishEntrance();
+}
+
+void Window::FinishEntrance()
+{
+    const bool settled = PresentEntrance(0.0);
+    CancelEntrance();
+    if (!settled && !RenderCurrent())
+        Hide();
+}
+
+void Window::CancelEntrance()
+{
+    if (!opening_) return;
+    KillTimer(hwnd_, kEntranceTimer);
+    opening_.reset();
 }
 
 void Window::ScheduleShow(const Model& model,
@@ -811,6 +916,7 @@ void Window::CancelHoverTransition()
 void Window::Hide()
 {
     CancelHoverTransition();
+    CancelEntrance();
     if (hwnd_ && IsWindow(hwnd_))
     {
         // Hiding the window may be followed by a queued mouse-leave notification.
@@ -827,6 +933,7 @@ void Window::Hide()
 void Window::Close()
 {
     CancelHoverTransition();
+    CancelEntrance();
     CancelWallpaperEngineBackdropCapture();
     if (hwnd_ && IsWindow(hwnd_)) DestroyWindow(hwnd_);
     hwnd_ = nullptr;
@@ -1127,16 +1234,17 @@ void Window::FinishWallpaperEngineBackdropCapture(UINT_PTR generation)
             desktopWallpaperEngineFrame_ =
                 std::move(sharedWallpaper);
             desktopWallpaperBounds_ = desktopBounds;
-            if (RenderCurrent() && waitingForFrame)
-                ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
+            if (waitingForFrame)
+                ShowCurrent();
+            else
+                RenderCurrent();
         }
         return;
     }
     if (!waitingForFrame || !hwnd_ || model_.Empty())
         return;
     LoadDesktopWallpaperBackdrop();
-    if (RenderCurrent())
-        ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
+    ShowCurrent();
 }
 
 void Window::CancelWallpaperEngineBackdropCapture()
@@ -1151,7 +1259,7 @@ void Window::CancelWallpaperEngineBackdropCapture()
     state->cancelled.store(true, std::memory_order_relaxed);
 }
 
-bool Window::RenderCurrent()
+bool Window::RenderCurrent(bool playEntrance)
 {
     if (!hwnd_ || model_.Empty() || currentCard_ >= model_.cards.size())
         return false;
@@ -1232,7 +1340,7 @@ bool Window::RenderCurrent()
         (resizeHintHeight ? Scale(2, dpi_) + resizeHintHeight : 0) +
         gap + previewInset + previewHeight + previewInset +
         externalControlsHeight + padding;
-    POINT destination = ResolvePosition(anchor_.popupScreenRect, dpi_);
+    const POINT destination = ResolvePosition(anchor_.popupScreenRect, dpi_);
 
     BITMAPINFO info{};
     info.bmiHeader.biSize = sizeof(info.bmiHeader);
@@ -1595,27 +1703,60 @@ bool Window::RenderCurrent()
         }
     }
 
-    // A GDI window region is binary and would clip away the partial-alpha
-    // edge pixels produced above.  Let the layered window's alpha channel
-    // define the rounded outline instead.
+    // Per-pixel alpha owns the rounded outline. The temporary rectangular
+    // region only crops the translated pixels at the final top edge.
     if (paintObserverForTesting_) paintObserverForTesting_(pixels, width_, height_);
-    SetWindowRgn(hwnd_, nullptr, FALSE);
 
-    SIZE size{ width_, height_ };
-    POINT source{};
-    BLENDFUNCTION blend{
-        AC_SRC_OVER, 0, 255, AC_SRC_ALPHA,
-    };
-    const BOOL updated = UpdateLayeredWindow(
-        hwnd_, nullptr, &destination,
-        &size, dc, &source, 0,
-        &blend, ULW_ALPHA);
+    std::optional<modern_menu::SubmenuEntrance> motion;
+    if (opening_)
+        motion = opening_->motion;
+    else if (playEntrance && entranceSettings_.effect != animation::submenu_effect::Off)
+        motion.emplace(entranceSettings_, dpi_);
+    double remaining = 0.0;
+    if (motion)
+    {
+        motion->SetTop(destination.y, height_);
+        if (motion->Enabled())
+            remaining = motion->Remaining();
+        if (remaining == 0.0)
+            motion.reset();
+    }
+
+    const bool fades = motion && motion->Fades();
+    const BYTE alpha = fades ? modern_menu::SubmenuEntrance::LayeredAlpha(remaining) : BYTE{255};
+    const POINT position{ destination.x, motion ? motion->Top(remaining) : destination.y };
+    const SIZE size{ width_, height_ };
+    bool updated = PresentLayeredFrame(hwnd_, position, size, dc, alpha);
+    if (updated && !modern_menu::ApplySubmenuEntranceClip(hwnd_, size, destination.y - position.y))
+    {
+        motion.reset();
+        updated = PresentLayeredFrame(hwnd_, destination, size, dc, 255) &&
+            modern_menu::ApplySubmenuEntranceClip(hwnd_, size, 0);
+    }
     if (updated)
-        committedPositions_.push_back(destination);
+    {
+        committedPositions_.push_back(motion ? position : destination);
+        if (motion)
+        {
+            if (!opening_) opening_ = std::make_unique<OpeningFrame>(*motion);
+            opening_->motion = *motion;
+            opening_->target = destination;
+            opening_->size = size;
+            opening_->shownTop = position.y;
+            opening_->shownAlpha = alpha;
+            if (fades)
+            {
+                opening_->ReplaceBitmap(dc, bitmap, oldBitmap);
+                return true;
+            }
+        }
+        else
+            CancelEntrance();
+    }
     if (oldBitmap) SelectObject(dc, oldBitmap);
     DeleteDC(dc);
     DeleteObject(bitmap);
-    return updated != FALSE;
+    return updated;
 }
 
 void Window::SelectRelative(int delta)
@@ -1879,7 +2020,9 @@ LRESULT CALLBACK Window::WindowProc(
             self->ApplyCurrent();
         return 0;
     case WM_TIMER:
-        if (wParam == kWallpaperEngineCaptureTimer && self->wallpaperEngineCaptureState_)
+        if (wParam == kEntranceTimer)
+            self->AdvanceEntrance();
+        else if (wParam == kWallpaperEngineCaptureTimer && self->wallpaperEngineCaptureState_)
             self->FinishWallpaperEngineBackdropCapture(self->wallpaperEngineCaptureState_->generation);
         else if (wParam == self->hoverTimer_ && self->hoverTimer_)
         {
@@ -1911,6 +2054,7 @@ LRESULT CALLBACK Window::WindowProc(
         private_pointer::Cursor(LoadCursorW(nullptr, IDC_ARROW));
         return TRUE;
     case WM_NCDESTROY:
+        self->CancelEntrance();
         self->CancelWallpaperEngineBackdropCapture();
         self->hwnd_ = nullptr;
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);

@@ -85,6 +85,7 @@ bool IsGeneralShortcutOnlyCommit(
         before.widgetHoverExpandEffect == after.widgetHoverExpandEffect &&
         before.widgetHoverVisibilityEffect == after.widgetHoverVisibilityEffect &&
         before.animationSpeed == after.animationSpeed &&
+        before.animationSpeedOverrides == after.animationSpeedOverrides &&
         before.animationFrameLimit == after.animationFrameLimit &&
         before.animationEnergySaver == after.animationEnergySaver &&
         before.animationOnBattery == after.animationOnBattery &&
@@ -152,6 +153,7 @@ bool IsGeneralLoggingOnlyCommit(const GeneralSettings& before,
         before.widgetHoverExpandEffect == after.widgetHoverExpandEffect &&
         before.widgetHoverVisibilityEffect == after.widgetHoverVisibilityEffect &&
         before.animationSpeed == after.animationSpeed &&
+        before.animationSpeedOverrides == after.animationSpeedOverrides &&
         before.animationFrameLimit == after.animationFrameLimit &&
         before.animationEnergySaver == after.animationEnergySaver &&
         before.animationOnBattery == after.animationOnBattery &&

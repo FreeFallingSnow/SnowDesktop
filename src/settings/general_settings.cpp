@@ -63,6 +63,8 @@ void NormalizeGeneralAnimationSettings(GeneralSettings& settings) noexcept
     settings.widgetHoverExpandEffect = NormalizeWidgetHoverEffect(settings.widgetHoverExpandEffect);
     settings.widgetHoverVisibilityEffect = NormalizeWidgetHoverEffect(settings.widgetHoverVisibilityEffect);
     settings.animationSpeed = NormalizeSpeed(settings.animationSpeed);
+    for (const auto member : kSpeedOverrideMembers)
+        settings.animationSpeedOverrides.*member = NormalizeSpeedOverride(settings.animationSpeedOverrides.*member);
     settings.animationFrameLimit = NormalizeFrameLimit(settings.animationFrameLimit);
 }
 
@@ -378,6 +380,21 @@ bool LoadGeneralSettings(const wchar_t* path, GeneralSettings& settings)
         migrated && migrated->IsBoolean() && migrated->boolean)
         ReadIntField(text, "widgetHoverVisibilityEffect", settings.widgetHoverVisibilityEffect);
     ReadIntField(text, "animationSpeed", settings.animationSpeed);
+    settings.animationSpeedOverrides = {};
+    if (const auto* overrides = appearanceDocument.Find("animationSpeedOverrides"); overrides && overrides->IsObject())
+    {
+        using namespace snowdesktop::animation;
+        for (std::size_t i = 0; i < kSpeedOverrideNames.size(); ++i)
+        {
+            const auto* value = overrides->Find(kSpeedOverrideNames[i]);
+            if (value && value->IsNumber() && value->number >= 0 && value->number <= 5)
+            {
+                const auto preset = static_cast<int>(value->number);
+                if (value->number == preset)
+                    settings.animationSpeedOverrides.*kSpeedOverrideMembers[i] = preset;
+            }
+        }
+    }
     ReadIntField(text, "animationFrameLimit", settings.animationFrameLimit);
     ReadBoolField(text, "animationEnergySaver", settings.animationEnergySaver);
     ReadBoolField(text, "animationOnBattery", settings.animationOnBattery);
@@ -466,6 +483,15 @@ bool SaveGeneralSettings(const wchar_t* path, const GeneralSettings& settings)
     file << "  \"widgetHoverVisibilityEffect\": " << snowdesktop::animation::NormalizeWidgetHoverEffect(settings.widgetHoverVisibilityEffect) << ",\n";
     file << "  \"widgetHoverVisibilityDefaultMigrated\": true,\n";
     file << "  \"animationSpeed\": " << snowdesktop::animation::NormalizeSpeed(settings.animationSpeed) << ",\n";
+    file << "  \"animationSpeedOverrides\": {";
+    for (std::size_t i = 0; i < snowdesktop::animation::kSpeedOverrideNames.size(); ++i)
+    {
+        using namespace snowdesktop::animation;
+        if (i != 0) file << ", ";
+        file << '"' << kSpeedOverrideNames[i] << "\": "
+             << NormalizeSpeedOverride(settings.animationSpeedOverrides.*kSpeedOverrideMembers[i]);
+    }
+    file << "},\n";
     file << "  \"animationFrameLimit\": " << snowdesktop::animation::NormalizeFrameLimit(settings.animationFrameLimit) << ",\n";
     file << "  \"animationEnergySaver\": " << (settings.animationEnergySaver ? "true" : "false") << ",\n";
     file << "  \"animationOnBattery\": " << (settings.animationOnBattery ? "true" : "false") << ",\n";

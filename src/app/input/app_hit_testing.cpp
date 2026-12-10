@@ -296,7 +296,7 @@ void DesktopApp::UpdateWidgetHoverExpansion(POINT point)
         if (hwnd_ && generalSettings_.widgetHoverExpandEffect == motion::Roll &&
             CanFoldWidget(widget) && motion::RuntimeAnimationsEnabled())
         {
-            expansion.Configure(false, motion::RuntimeDurationScale(), true);
+            expansion.Configure(false, motion::RuntimeDurationScale(motion::SpeedScene::Widget), true);
             const auto tick = static_cast<std::uint64_t>(
                 snowdesktop::UiAnimationScheduler::MonotonicMilliseconds());
             if (expand) expansion.Open(tick);

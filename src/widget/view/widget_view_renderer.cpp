@@ -227,7 +227,7 @@ static float WidgetIndeterminateProgressPhase(
 {
     if (reducedMotion) return 0.25f;
     const auto PeriodMilliseconds = static_cast<std::int64_t>(std::lround(
-        1400.0 * snowdesktop::animation::RuntimeDurationScale()));
+        1400.0 * snowdesktop::animation::RuntimeDurationScale(snowdesktop::animation::SpeedScene::Widget)));
     const auto elapsed = std::chrono::duration_cast<
         std::chrono::milliseconds>(now.time_since_epoch()).count();
     const auto wrapped = ((elapsed % PeriodMilliseconds) +
@@ -2119,7 +2119,7 @@ bool DrawWidgetViewTree(WidgetDrawContext* state, const WidgetViewHost& host,
         ViewTransitionRuntime::Clock::now();
     const auto palette = host.ThemePalette();
     const auto textCountsBefore = state->textLayoutCache.Statistics();
-    transitions.SetDurationScale(snowdesktop::animation::RuntimeDurationScale());
+    transitions.SetDurationScale(snowdesktop::animation::RuntimeDurationScale(snowdesktop::animation::SpeedScene::Widget));
     const auto& painted = transitions.LayoutForPaint(tree, now, reducedMotion);
     transitions.BeginFrame();
     DrawWidgetViewNode(state, host, painted, regions, focusedKey,

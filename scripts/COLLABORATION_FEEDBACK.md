@@ -651,6 +651,8 @@
 
 ### CF-025 文件观察提前结束
 
+- **子菜单与动画倍率共用候选（2026-12-10）**。Task `context-submenu-slide-down` 在批次 `978d980d71d6480fb7a5547203d9e3ee` 修订 1 需要修改七处 Dock 与 Windows 库已认领的接线文件。两名认领者标记就绪后，Git 仍显示七处有未提交差异。为避免占住编辑屏障，暂存了 25 处倍率源码差异、13 个语言覆盖及两份共享路径补丁。收到跨聊天协调授权后，在冻结前恢复倍率改动，请原认领者分别接入。交接保留了各自源码归属，未额外启动构建。就绪状态与可安全追加少量改动仍是两个条件，准备分批与恢复同批发生了两轮逐键语言事务。
+
 - **库位置与 Dock 共用接线（2026-12-10）**。Task `windows-library-folder-views` 在批次 `78778e0c48d54f0ca529e2080be2c7bf` 修订 0 的 `claim` 先后遇到 `Active file edit conflicts with dock-native-desktop-storage`。涉及拖放、目录快照和输入路径。先依 `task-list -Files` 建立实际归属并认领库解析与视图模块。前台文件观察票据 `6417234dd9fe2aa11e2d70aa83a197b9` 保留等待记录。经用户授权向 Dock 聊天发送一次定向协调，由原认领者接入五个共享文件的补丁。接线前 `git apply --check` 与接线后 `git apply --reverse --check` 均通过。共享路径保持原归属，两项工作复用共同候选。
   续修批次 `153930843b714e55ae9f1a526ab605ac` 修订 3 在冻结前返回 `Declared inputs changed after ready for windows-library-folder-views; reopen and update plan.`，本轮未创建 Run。核对五文件库接线的逆向补丁仍可应用及自有路径差异后，沿原批次重报修订 4。保留跨任务实际构建依赖，未另起构建。
 

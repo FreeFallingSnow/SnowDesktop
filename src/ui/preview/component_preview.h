@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ui/menu/modern_menu.h"
+#include "ui/menu/submenu_entrance.h"
 #include "widget/preview/widget_preview_stage.h"
 #include "widget/runtime/widget_bar_placement.h"
 
@@ -173,7 +174,8 @@ public:
     bool Show(const Model& model, const modern_menu::HoverInfo& anchor,
         HWND owner, UINT dpi, bool lightTheme, ApplyHandler onApply,
         modern_menu::Appearance appearance =
-            modern_menu::Appearance::FollowSystem);
+            modern_menu::Appearance::FollowSystem,
+        modern_menu::SubmenuEntranceSettings entrance = {});
     /** Switch an open preview after the same dwell delay as a submenu. */
     void ScheduleShow(const Model& model, const modern_menu::HoverInfo& anchor);
     /** Delay dismissal long enough for the pointer to cross the menu gap. */
@@ -228,7 +230,12 @@ private:
 
     bool EnsureCreated(HWND owner);
     bool ShowModel(Model model, const modern_menu::HoverInfo& anchor);
-    bool RenderCurrent();
+    bool ShowCurrent();
+    bool RenderCurrent(bool playEntrance = false);
+    bool PresentEntrance(double remaining);
+    void AdvanceEntrance();
+    void FinishEntrance();
+    void CancelEntrance();
     WallpaperBackdropLoadResult LoadDesktopWallpaperBackdrop();
     void StartWallpaperEngineBackdropCapture(const RECT& monitorBounds);
     void FinishWallpaperEngineBackdropCapture(UINT_PTR generation);
@@ -273,6 +280,9 @@ private:
     UINT dpi_ = USER_DEFAULT_SCREEN_DPI;
     bool lightTheme_ = true;
     bool blurEnabled_ = true;
+    struct OpeningFrame;
+    std::unique_ptr<OpeningFrame> opening_;
+    modern_menu::SubmenuEntranceSettings entranceSettings_;
     int menuPanelPaddingDip_ = modern_menu::kSubmenuPanelPaddingDip;
     int panelRadiusDip_ = 10;
     bool pointerTracking_ = false;

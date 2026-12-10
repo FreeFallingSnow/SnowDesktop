@@ -223,7 +223,7 @@ void DesktopApp::OpenLuaWidgetPanel(
     luaWidgetPanelAnimation_.ResetHidden();
     luaWidgetPanelAnimation_.Configure(!request.barPopupEdge &&
         generalSettings_.popupAnimationEffect == snowdesktop::animation::Fade,
-        snowdesktop::animation::RuntimeDurationScale(), true);
+        snowdesktop::animation::RuntimeDurationScale(snowdesktop::animation::SpeedScene::Widget), true);
     const bool animate = snowdesktop::animation::RuntimePopupEffect() != 0;
     if (animate)
     {
@@ -304,7 +304,7 @@ void DesktopApp::RefreshLuaWidgetPanel(const LuaWidgetPanelRequest& request)
             }
             auto transition = std::make_shared<Transition>(Geometry{previous, {}}, Geometry{target, {}},
                 snowdesktop::UiAnimationScheduler::MonotonicMilliseconds(),
-                motion::RuntimeDurationScale());
+                motion::RuntimeDurationScale(motion::SpeedScene::Widget));
             luaWidgetPanelResize_ = transition;
             const auto token = uiAnimationScheduler_.StartAnimation(snowdesktop::UiAnimationSurface::Popup,
                 [this, weak = std::weak_ptr<Transition>(transition)](double now) {

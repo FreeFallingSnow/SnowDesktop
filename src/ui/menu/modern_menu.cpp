@@ -3,6 +3,7 @@
 #include "ui/render/app_font.h"
 #include "app/render/desktop_backdrop_compositor.h"
 #include "modern_menu.h"
+#include "submenu_entrance.h"
 #include "modern_menu_input.h"
 #include "menu_control_snapshot.h"
 #include "ui/input/text_input_state.h"
@@ -49,8 +50,6 @@ constexpr UINT_PTR kSubmenuCloseTimer = 2;
 constexpr UINT_PTR kTextCaretTimer = 3;
 constexpr UINT_PTR kSubmenuEntranceTimer = 4;
 constexpr UINT kTextCaretBlinkMs = 530;
-constexpr double kSubmenuEntranceMs = 167.0;
-constexpr int kSubmenuEntranceDistanceDip = 12;
 constexpr UINT kCancelMessage = WM_APP + 0x311;
 constexpr UINT kCheckForegroundMessage = WM_APP + 0x312;
 std::atomic<HWND> gActiveRootMenu{ nullptr };
@@ -158,13 +157,6 @@ using DwmExtendFrameIntoClientAreaFn = HRESULT(WINAPI*)(
 
 class MenuController;
 thread_local MenuController* gControlController = nullptr;
-
-struct SubmenuEntrance
-{
-    LONG startX;
-    LONG targetX;
-    ULONGLONG startedAt = 0;
-};
 
 struct Popup
 {
@@ -617,7 +609,9 @@ public:
         // A menu can also be shown without taking foreground. Retain touches
         // over its visible panes until Windows dispatches their messages.
         return std::ranges::any_of(popups_, [point](const auto& popup) {
-            const RECT panel{popup->panelScreenOrigin.x, popup->panelScreenOrigin.y,
+            const LONG visibleTop = popup->entrance
+                ? popup->entrance->Top(0.0) : popup->panelScreenOrigin.y;
+            const RECT panel{popup->panelScreenOrigin.x, visibleTop,
                 popup->panelScreenOrigin.x + popup->panelWidth,
                 popup->panelScreenOrigin.y + popup->panelHeight};
             return IsWindowVisible(popup->hwnd) && PtInRect(&panel, point);
@@ -1423,7 +1417,8 @@ private:
                 popup->entrance.reset();
             }
         }
-        ApplyBlurClipRegion(*popup);
+        if (!ApplyPopupClipRegion(*popup) && popup->entrance && !popup->entrance->Fades())
+            FinishSubmenuEntrance(*popup);
         ApplyWindowAppearance(popup->hwnd);
 
         Popup* rawPopup = popup.get();
@@ -1442,7 +1437,7 @@ private:
         {
             if (rawPopup->entrance)
             {
-                rawPopup->entrance->startedAt = GetTickCount64();
+                rawPopup->entrance->Start();
                 if (!SetTimer(rawPopup->hwnd, kSubmenuEntranceTimer,
                         USER_TIMER_MINIMUM, nullptr))
                     FinishSubmenuEntrance(*rawPopup);
@@ -1455,37 +1450,34 @@ private:
 
     bool SubmenuIsFading(const Popup& popup) const
     {
-        return popup.entrance && options_.submenuEntranceEffect == animation::submenu_effect::Fade;
+        return popup.entrance && popup.entrance->Fades();
     }
 
-    bool MoveSubmenu(Popup& popup, LONG left)
+    bool MoveSubmenu(Popup& popup, LONG top)
     {
-        if (popup.panelScreenOrigin.x == left)
+        if (popup.panelScreenOrigin.y == top)
             return true;
         // Move the HWND so its backdrop, composed content and input move together.
-        if (!SetWindowPos(popup.hwnd, nullptr, left - shadowSize_,
-                popup.panelScreenOrigin.y - shadowSize_, 0, 0,
+        if (!SetWindowPos(popup.hwnd, nullptr, popup.panelScreenOrigin.x - shadowSize_,
+                top - shadowSize_, 0, 0,
                 SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOZORDER))
             return false;
-        popup.panelScreenOrigin.x = left;
-        return true;
+        popup.panelScreenOrigin.y = top;
+        return ApplyPopupClipRegion(popup);
     }
 
     bool ApplySubmenuEntrance(Popup& popup, double remaining)
     {
         if (SubmenuIsFading(popup))
         {
-            const auto opacity = static_cast<float>(1.0 - remaining);
             if (blurEnabled_)
                 return SetLayeredWindowAttributes(popup.hwnd, 0,
-                    static_cast<BYTE>(std::max(1L, std::lround(opacity * 255.f))), LWA_ALPHA) != FALSE;
-            popup.content.SetSrgbContentOpacity(reinterpret_cast<std::uintptr_t>(popup.hwnd), opacity);
+                    SubmenuEntrance::LayeredAlpha(remaining), LWA_ALPHA) != FALSE;
+            popup.content.SetSrgbContentOpacity(reinterpret_cast<std::uintptr_t>(popup.hwnd),
+                static_cast<float>(1.0 - remaining));
             return popup.content.CommitSrgbContent();
         }
-        const auto& entrance = *popup.entrance;
-        const LONG left = std::lround(std::lerp(static_cast<double>(entrance.targetX),
-            static_cast<double>(entrance.startX), remaining));
-        return MoveSubmenu(popup, left);
+        return MoveSubmenu(popup, popup.entrance->Top(remaining));
     }
 
     void FinishSubmenuEntrance(Popup& popup)
@@ -1501,10 +1493,8 @@ private:
     {
         if (!popup.entrance)
             return;
-        const double elapsed = static_cast<double>(GetTickCount64() - popup.entrance->startedAt);
-        const double duration = kSubmenuEntranceMs * options_.submenuEntranceDurationScale;
-        const double remaining = 1.0 - std::min(1.0, elapsed / duration);
-        if (remaining == 0.0 || !ApplySubmenuEntrance(popup, remaining * remaining * remaining))
+        const double remaining = popup.entrance->Remaining();
+        if (remaining == 0.0 || !ApplySubmenuEntrance(popup, remaining))
             FinishSubmenuEntrance(popup);
     }
 
@@ -1914,14 +1904,12 @@ private:
     {
         int left = anchor.x;
         int top = anchor.y;
-        int submenuDirection = 1;
         if (parent)
         {
             left = parent->panelScreenOrigin.x + parent->panelWidth -
                 Scale(kSubmenuOverlapDip, options_.dpi);
             if (left + popup.panelWidth > popup.workArea.right)
             {
-                submenuDirection = -1;
                 left = parent->panelScreenOrigin.x - popup.panelWidth +
                     Scale(kSubmenuOverlapDip, options_.dpi);
             }
@@ -1974,19 +1962,15 @@ private:
                 static_cast<int>(popup.workArea.bottom) -
                     popup.panelHeight));
         popup.panelScreenOrigin = { left, top };
-        if (!parent || !animate)
+        if (!parent || !animate || options_.submenuEntranceEffect == animation::submenu_effect::Off)
             return;
-        if (options_.submenuEntranceEffect == animation::submenu_effect::Fade)
-            popup.entrance = SubmenuEntrance{left, left};
-        else if (options_.submenuEntranceEffect == animation::submenu_effect::Slide)
+        SubmenuEntrance entrance(
+            {options_.submenuEntranceEffect, options_.submenuEntranceDurationScale}, options_.dpi);
+        entrance.SetTop(top, popup.panelHeight);
+        if (entrance.Enabled())
         {
-            const int distance = Scale(kSubmenuEntranceDistanceDip, options_.dpi);
-            const int start = std::clamp(left - submenuDirection * distance, minLeft, maxLeft);
-            if (start != left)
-            {
-                popup.entrance = SubmenuEntrance{start, left};
-                popup.panelScreenOrigin.x = start;
-            }
+            popup.panelScreenOrigin.y = entrance.Top(1.0);
+            popup.entrance = entrance;
         }
     }
 
@@ -3096,7 +3080,7 @@ private:
                 popup.panelScreenOrigin.y - shadowSize_,
                 popup.windowWidth, popup.windowHeight,
                 SWP_NOACTIVATE | SWP_NOZORDER);
-            ApplyBlurClipRegion(popup);
+            ApplyPopupClipRegion(popup);
             Render(popup);
         }
     }
@@ -3179,7 +3163,7 @@ private:
             SetWindowPos(popup.hwnd, nullptr,
                 popup.panelScreenOrigin.x - shadowSize_, popup.panelScreenOrigin.y - shadowSize_,
                 popup.windowWidth, popup.windowHeight, SWP_NOACTIVATE | SWP_NOZORDER);
-            ApplyBlurClipRegion(popup);
+            ApplyPopupClipRegion(popup);
             Render(popup);
         }
     }
@@ -3704,25 +3688,26 @@ private:
         }
     }
 
-    void ApplyBlurClipRegion(Popup& popup)
+    bool ApplyPopupClipRegion(Popup& popup)
     {
-        if (!blurEnabled_ || !popup.hwnd)
-            return;
+        const bool sliding = popup.entrance && !popup.entrance->Fades();
+        if (!blurEnabled_ && !sliding)
+            return true;
 
-        // DWM applies Acrylic to the whole HWND, including the transparent
-        // margin reserved for our analytic shadow.  Restrict composition to
-        // the actual rounded panel so that margin does not become a large,
-        // square tinted backdrop around the menu.
-        const int diameter = panelRadius_ * 2;
-        HRGN panelRegion = CreateRoundRectRgn(
-            shadowSize_, shadowSize_,
-            shadowSize_ + popup.panelWidth + 1,
-            shadowSize_ + popup.panelHeight + 1,
-            diameter, diameter);
-        if (!panelRegion)
-            return;
-        if (!SetWindowRgn(popup.hwnd, panelRegion, TRUE))
-            DeleteObject(panelRegion);
+        HRGN panelRegion = nullptr;
+        if (blurEnabled_)
+        {
+            // Keep DWM Acrylic inside the rounded panel.
+            const int diameter = panelRadius_ * 2;
+            panelRegion = CreateRoundRectRgn(shadowSize_, shadowSize_,
+                shadowSize_ + popup.panelWidth + 1,
+                shadowSize_ + popup.panelHeight + 1, diameter, diameter);
+            if (!panelRegion) return false;
+        }
+        const LONG offset = sliding ? popup.entrance->Top(0.0) - popup.panelScreenOrigin.y : 0;
+        const LONG inset = offset > 0 ? shadowSize_ + offset : 0;
+        return ApplySubmenuEntranceClip(popup.hwnd,
+            { popup.windowWidth, popup.windowHeight }, inset, panelRegion);
     }
 
     void ApplyWindowAppearance(HWND window)

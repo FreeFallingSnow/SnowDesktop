@@ -20,6 +20,10 @@ bool ValidValue(const GeneralSettings& value)
         value.widgetHoverExpandEffect == NormalizeWidgetHoverEffect(value.widgetHoverExpandEffect) &&
         value.widgetHoverVisibilityEffect == NormalizeWidgetHoverEffect(value.widgetHoverVisibilityEffect) &&
         value.animationSpeed == NormalizeSpeed(value.animationSpeed) &&
+        std::ranges::all_of(kSpeedOverrideMembers, [&](const auto member) {
+            const int preset = value.animationSpeedOverrides.*member;
+            return preset == NormalizeSpeedOverride(preset);
+        }) &&
         value.animationFrameLimit == NormalizeFrameLimit(value.animationFrameLimit);
 }
 bool ValidValue(const DockSettings& value)

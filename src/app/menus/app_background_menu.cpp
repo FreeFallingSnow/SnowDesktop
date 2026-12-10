@@ -27,6 +27,7 @@
 #include "widget/settings/widget_engine_settings_backend.h"
 #include "ui/menu/menu_fluent_glyphs.h"
 #include "ui/menu/modern_menu.h"
+#include "ui/menu/submenu_entrance.h"
 #include "sort_menu.h"
 #include "background_menu_order.h"
 #include "ui/render/font_weight_rules.h"
@@ -528,8 +529,10 @@ public:
     using Appearance = snowdesktop::modern_menu::Appearance;
 
     WidgetMenuPreview(HWND owner, UINT dpi, bool lightTheme, Appearance appearance,
-        BuildModel buildModel, ApplyHandler apply)
+        int submenuEffect, BuildModel buildModel, ApplyHandler apply)
         : owner_(owner), dpi_(dpi), lightTheme_(lightTheme), appearance_(appearance),
+          entrance_(snowdesktop::modern_menu::ResolveSubmenuEntranceSettings(
+              submenuEffect, snowdesktop::animation::SpeedScene::ComponentPreview)),
           buildModel_(std::move(buildModel)), apply_(std::move(apply))
     {
     }
@@ -550,7 +553,7 @@ public:
     {
         if (!AddCommandForPreviewCommand(command)) return false;
         if (const Model* model = FindModel(command, widgets, page))
-            window.Show(*model, hover_, owner_, dpi_, lightTheme_, apply_, appearance_);
+            window.Show(*model, hover_, owner_, dpi_, lightTheme_, apply_, appearance_, entrance_);
         return true;
     }
 
@@ -594,6 +597,7 @@ private:
     UINT dpi_;
     bool lightTheme_;
     Appearance appearance_;
+    snowdesktop::modern_menu::SubmenuEntranceSettings entrance_;
     BuildModel buildModel_;
     ApplyHandler apply_;
     HoverInfo hover_;
@@ -2125,6 +2129,7 @@ UINT DesktopApp::ShowBarWidgetContextMenu(HMENU menu, POINT screenPoint, HWND ow
     std::optional<ApplySettings> selected;
     WidgetMenuPreview preview(hwnd_, menuIconDpi_, menuLightTheme_,
         static_cast<modern_menu::Appearance>(menuAppearanceStyle_),
+        generalSettings_.contextMenuSubmenuEffect,
         [&](UINT command, const std::wstring& packageId) {
             if (packageId.empty() && allowDock)
             {
@@ -2266,6 +2271,7 @@ void DesktopApp::ShowAddWidgetMenu(POINT screenPoint)
     std::optional<snowdesktop::component_preview::ApplySettings> previewApply;
     WidgetMenuPreview preview(hwnd_, menuIconDpi_, menuLightTheme_,
         static_cast<snowdesktop::modern_menu::Appearance>(menuAppearanceStyle_),
+        generalSettings_.contextMenuSubmenuEffect,
         [&](UINT command, const std::wstring& packageId) {
             return BuildAddWidgetMenuPreview(command, packageId);
         },
@@ -2837,6 +2843,7 @@ void DesktopApp::ShowBackgroundContextMenu(POINT screenPoint)
     std::optional<snowdesktop::component_preview::ApplySettings> previewApply;
     WidgetMenuPreview preview(hwnd_, menuIconDpi_, menuLightTheme_,
         static_cast<snowdesktop::modern_menu::Appearance>(menuAppearanceStyle_),
+        generalSettings_.contextMenuSubmenuEffect,
         [&](UINT command, const std::wstring& packageId) {
             return BuildAddWidgetMenuPreview(command, packageId);
         },

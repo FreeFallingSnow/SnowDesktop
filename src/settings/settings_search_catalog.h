@@ -123,6 +123,8 @@ constexpr StaticSearchDefinition kStaticSearchDefinitions[] = {
         "settings.animation.widgetHoverVisibility", "settings.animation.widgetHoverVisibility.description"},
     {SettingsPage::AnimationPerformance, "animation.speed",
         "settings.animation.speed", "settings.animation.speed.description"},
+    {SettingsPage::AnimationPerformance, "animation.speedOverrides",
+        "settings.animation.speed.overrides", "settings.animation.speed.description"},
     {SettingsPage::Dock, "animation.hover",
         "settings.animation.hover", "settings.animation.hover.description"},
     {SettingsPage::Dock, "animation.hoverScale",
