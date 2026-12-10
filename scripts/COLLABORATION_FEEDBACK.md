@@ -247,6 +247,8 @@
 
 ### CF-011 独立检查等待共享编辑屏障
 
+- **文件右键菜单迭代等待已封口批次（2026-12-10）**。Task `task-f1fd9a599a404ee899b49e1277cf7635` 的 `begin` 等待已封口批次 `978d980d71d6480fb7a5547203d9e3ee`。前批因需求修订变化重报计划，原前台进程在 Run `c166eac0a27247f2aba0643a0ac07e7b` 捕获输入后进入批次 `09ca2f50dd9b456fb819a1d257b08b6d`。等待期间在忽略目录准备源码和图标。检出的 `scripts/test.bat list` 报缺少启用 `BUILD_TESTING` 的生成清单，改查既有结果和 CMake 声明。未为准备改动或查询测试清单单独构建。
+
 - **跨批次语言键阻止文档计划拆分（2026-12-09）**。Task `widget-source-switch-banner` 在批次 `1c40c1406d5240dab069955bb9728c29` 修订 0 登记 `docs/none -Independent`，轻量检查通过，仍随同行候选等待 Run `4223d22df8a341718095749468e6b1f7`。冻结时该 Task 的语言键仍待在前序批次 `4bb482453bf94a1cb26aa9378d469a43` 提交。`Get-IndependentSplitBlocker` 会因同 Task 的待提交语言键保留共同屏障，建议核对该限制能否根据当前计划的输入范围判定。本任务未为文档请求产品构建。
 
 - **开始菜单拖入 Dock 错过共同批次（2026-12-07）**：Task `start-menu-dock-drop` 的 `begin` 返回 `Waiting for batch d41ab8c0ebe54b25a7426f6182ec56c6: editing phase; editing peers collection-last-row-title-overflow`。沿用原前台会话，在等待期间核对外部 OLE 路由和 Dock 固定流程，随后进入批次 `6a2ee9e3c4474e438454d802f3e739e3`。前批次仍持有未提交的 `src/core/dock.cpp`，本任务在现有的 Dock 拖入路由中处理落点。未为等待另行配置或编译，封口行为维持现状。
@@ -763,6 +765,8 @@
 - **下一步**：提供明确指定当前 Run 和目标备份的回退入口。沿用输出租约，校验文件与当前激活身份，保留用户数据、启动状态和独立回退回执。
 
 ### CF-033 候选重编已知失败的共享源码
+
+- **文件右键菜单重复捕获缺失的本地化头文件（2026-12-10）**。Run `a1ada4a9218e4725b92185a411c5f037` 与已排队的菜单续修 Run `ab8dce3719c04342a90eb5aa979c0ccb` 均在 `app_ole_drop_session.cpp:650/786` 报 C3861，`_LW` 无声明。后一 Run 开始时仍使用缺少 `common/l10n.h` 的冻结输入。已请求停止，终态仍为产品编译失败。见交接 `b71b4c6f4dba479992058887913cba19`。核对 Dock 续修 Run `cad4dadc913d4bb3bc58b07ac3e86745` 的冻结输入与 22 个菜单路径逐文件同字节，复用它的标准 Release 和激活结果，本地提交 `18e3117c4`。保留原诊断，未重新提交同字节的菜单构建。
 
 - **原生排布设置断言续证（2026-12-07）**。批次 `bcfe8319099a4710b6480251857761c3` 的 Run `ccb2244ed0c3466fb31e43e5bf2265db` 和仅登记 Dock 菜单任务的批次 `22c5d8e6025840af8fb7089496fd8d62` 的 Run `09ac17ba4b904993a215c9fc3591a456` 均在 `control_settings_values.h:303` 报 C2338。Dock 快照中 `nativeDesktopArrangeSplitRows` 在说明表早于 `StartNewLine`，在 IPC 绑定表晚于该字段。两份失败输入的字节一致性尚未核对。交接 `c8bda635acd74de8a8ae0c6146b2a2af` 绑定设置归属任务，两路续修已合入 `df9d330e49e3449da43697863d08c6b9` 共享编译。后续可在执行前提示已归档的依赖诊断。
 
