@@ -158,21 +158,28 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         if (floatingPopupHwnd_) InvalidateRect(floatingPopupHwnd_, nullptr, FALSE);
         return 0;
     }
-    if (msg >= 0xC000 && msg == snowdesktop::taskbar_hook::show_desktop::PrepareMessage())
+    if (msg >= 0xC000 && (msg == snowdesktop::taskbar_hook::show_desktop::PrepareMessage() ||
+        msg == snowdesktop::taskbar_hook::show_desktop::PrepareMinimizeAllMessage()))
     {
         namespace show = snowdesktop::taskbar_hook::show_desktop;
         namespace minimize = snowdesktop::dock_minimize;
+        const bool minimizeAll = msg == show::PrepareMinimizeAllMessage();
+        const auto enabledProperty = minimizeAll ? minimize::kMinimizeAllEnabledProperty : minimize::kShowDesktopSlideEnabledProperty;
         const HWND taskbar = reinterpret_cast<HWND>(wp);
         if (!taskbar || taskbar != FindWindowW(L"Shell_TrayWnd", nullptr) ||
-            !GetPropW(taskbar, show::kHookProperty) || GetPropW(taskbar, show::kReceiverProperty) != hwnd ||
-            !GetPropW(hwnd, minimize::kShowDesktopSlideEnabledProperty) || !windowEdgeReveal_ || !dockExternalMinimize_ ||
+            !(minimizeAll ? GetPropW(taskbar, show::kMinimizeAllReceiverProperty) == hwnd :
+                GetPropW(taskbar, show::kHookProperty) && GetPropW(taskbar, show::kReceiverProperty) == hwnd) ||
+            !GetPropW(hwnd, enabledProperty) || !windowEdgeReveal_ || !dockExternalMinimize_ ||
             exitRequested_ || reloading_ || graphicsDeviceRecovery_.Pending() || dragSession_.HasContext())
             return 0;
         const DWORD deadline = static_cast<DWORD>(lp);
         if (!minimize::RequestIsCurrent(deadline, GetTickCount())) return 0;
-        minimize::ArmShowDesktopAction(hwnd);
-        const DWORD action = minimize::CurrentShowDesktopAction(hwnd);
-        const bool slideToEdge = generalSettings_.nativeWindowSlideAnimationEnabled;
+        minimize::ArmGroupAction(hwnd, minimizeAll);
+        const DWORD action = minimizeAll ? minimize::CurrentMinimizeAllAction(hwnd) : minimize::CurrentShowDesktopAction(hwnd);
+        const bool slideToEdge = !minimizeAll && generalSettings_.nativeWindowSlideAnimationEnabled;
+        if (minimizeAll)
+            WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Dock,
+                L"Minimize All: preparing Win+M with Dock window effects", DiagnosticLogLevel::Debug);
         using Reveal = snowdesktop::WindowEdgeReveal;
         namespace zOrder = snowdesktop::popup_window_pair_z_order;
         HWND dockBoundary = nullptr;

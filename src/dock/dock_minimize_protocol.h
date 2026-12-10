@@ -16,6 +16,8 @@ inline constexpr wchar_t kRequestMessage[] = L"SnowDesktop.Dock.BeforeMinimize.v
 inline constexpr wchar_t kCancelMessage[] = L"SnowDesktop.Dock.CancelMinimize.v1";
 inline constexpr wchar_t kRestoreRequestMessage[] = L"SnowDesktop.Dock.BeforeNativeRestore.v1";
 inline constexpr wchar_t kShowDesktopActionProperty[] = L"SnowDesktop.Dock.ShowDesktopAction.v1";
+inline constexpr wchar_t kMinimizeAllActionProperty[] = L"SnowDesktop.Dock.MinimizeAllAction.v1";
+inline constexpr wchar_t kMinimizeAllEnabledProperty[] = L"SnowDesktop.Dock.MinimizeAllEnabled.v1";
 inline constexpr wchar_t kShowDesktopSlideEnabledProperty[] = L"SnowDesktop.Dock.ShowDesktopSlideEnabled.v1";
 inline constexpr wchar_t kShowDesktopStateOwnerProperty[] = L"SnowDesktop.Dock.ShowDesktopStateOwner.v1";
 enum class ShowDesktopMode : ULONG { Disabled = 0, FollowMinimize = 2, ScreenEdge = 3 };
@@ -43,12 +45,22 @@ constexpr bool RequestIsCurrent(DWORD deadline, DWORD now) noexcept
 
 inline constexpr DWORD kShowDesktopActionTimeoutMs = 650;
 
-inline DWORD CurrentShowDesktopAction(HWND receiver) noexcept
+inline DWORD CurrentGroupAction(HWND receiver, const wchar_t* property) noexcept
 {
     if (!receiver) return 0;
-    const DWORD deadline = HandleToULong(GetPropW(receiver, kShowDesktopActionProperty));
+    const DWORD deadline = HandleToULong(GetPropW(receiver, property));
     const DWORD remaining = deadline - GetTickCount();
     return deadline && remaining && remaining <= kShowDesktopActionTimeoutMs ? deadline : 0;
+}
+
+inline DWORD CurrentShowDesktopAction(HWND receiver) noexcept
+{
+    return CurrentGroupAction(receiver, kShowDesktopActionProperty);
+}
+
+inline DWORD CurrentMinimizeAllAction(HWND receiver) noexcept
+{
+    return CurrentGroupAction(receiver, kMinimizeAllActionProperty);
 }
 
 inline HWND ShowDesktopStateWindow(HWND receiver) noexcept
@@ -62,12 +74,18 @@ inline ShowDesktopMode CurrentShowDesktopMode(HWND host) noexcept
     return static_cast<ShowDesktopMode>(HandleToULong(GetPropW(host, kShowDesktopSlideEnabledProperty)));
 }
 
-inline void ArmShowDesktopAction(HWND receiver) noexcept
+inline void ArmGroupAction(HWND receiver, bool minimizeAll) noexcept
 {
     if (!receiver) return;
     DWORD deadline = GetTickCount() + kShowDesktopActionTimeoutMs;
     if (!deadline) --deadline;
-    SetPropW(receiver, kShowDesktopActionProperty, ULongToHandle(deadline));
+    RemovePropW(receiver, minimizeAll ? kShowDesktopActionProperty : kMinimizeAllActionProperty);
+    SetPropW(receiver, minimizeAll ? kMinimizeAllActionProperty : kShowDesktopActionProperty, ULongToHandle(deadline));
+}
+
+inline void ArmShowDesktopAction(HWND receiver) noexcept
+{
+    ArmGroupAction(receiver, false);
 }
 
 inline DWORD CloakSendBudget(HWND owner, DWORD maximum) noexcept

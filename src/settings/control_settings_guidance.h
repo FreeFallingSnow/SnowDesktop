@@ -361,7 +361,7 @@ inline constexpr auto Fields<DockSettings> = std::to_array<Description>({
     {"hoverEffect", "Selects the Dock icon hover effect. 0 is off. In mode 1, a titled item magnifies when the pointer is over its icon. Mode 2 moves a wave of icon heights along the Dock, including the fixed controls beside a scrolling lane. A titled item peaks over its icon and retains some magnification over its text. Title text keeps its normal size. The active animation policy controls whether the effect runs."},
     {"hoverScale", "Sets the maximum icon scale for the Dock hover wave, from 1 through 2. The actual scale depends on the available space and the widths of nearby items."},
     {"launchEffect", "Selects the animation for a Dock entry when launched. The active animation policy can suppress it."},
-    {"windowEffect", "Selects the Dock-integrated window minimize and restore effect. 3 is the macOS-style Genie effect, which falls back to Scale when Genie cannot run. Availability depends on the window and current animation policy."},
+    {"windowEffect", "Selects the Dock-integrated window minimize and restore effect. Win+M uses this minimize effect for eligible windows when the Explorer hotkey integration is available. 3 is the macOS-style Genie effect, which falls back to Scale when Genie cannot run. Availability depends on the window and current animation policy."},
     {"followComponentAppearance", "Inherits shared component appearance for the Dock. Independent Dock appearance uses its own preset and custom values."},
     {"customAppearance", "Stores independent Dock material used by the custom preset."},
     {"appearancePreset", "Selects the Dock material preset when independent appearance is active."},

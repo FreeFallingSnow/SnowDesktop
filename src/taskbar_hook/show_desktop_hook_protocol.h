@@ -22,6 +22,9 @@ inline constexpr wchar_t kPrepareMessage[] = L"SnowDesktop.Shell.ShowDesktop.Pre
 inline constexpr wchar_t kHookProperty[] = L"SnowDesktop.Shell.ShowDesktop.Observer.v1";
 inline constexpr wchar_t kReceiverProperty[] = L"SnowDesktop.Shell.ShowDesktop.Receiver.v1";
 inline constexpr wchar_t kAttemptProperty[] = L"SnowDesktop.Shell.ShowDesktop.InstallAttempt.v1";
+inline constexpr wchar_t kPrepareMinimizeAllMessage[] = L"SnowDesktop.Shell.MinimizeAll.Prepare.v1";
+inline constexpr wchar_t kMinimizeAllReceiverProperty[] = L"SnowDesktop.Shell.MinimizeAll.Receiver.v1";
+inline constexpr char kMinimizeAllHookExport[] = "SnowDesktopMinimizeAllHookProc";
 // The Shell wait covers serial source-cloak handoffs for the whole group.
 // Return as soon as the group is ready and bound the wait for slow windows.
 inline constexpr DWORD kPrepareBudgetMs = 140;
@@ -33,9 +36,22 @@ inline bool HasObserver(HWND receiver) noexcept
     return taskbar && GetPropW(taskbar, kHookProperty) && GetPropW(taskbar, kReceiverProperty) == receiver;
 }
 
+inline bool HasMinimizeAllObserver(HWND receiver) noexcept
+{
+    if (!receiver) return false;
+    const HWND taskbar = FindWindowW(L"Shell_TrayWnd", nullptr);
+    return taskbar && GetPropW(taskbar, kMinimizeAllReceiverProperty) == receiver;
+}
+
 inline std::wstring MappingName(DWORD process)
 {
     return L"Local\\SnowDesktop.ShowDesktop.Observer.v1." + std::to_wstring(process);
+}
+
+inline UINT PrepareMinimizeAllMessage() noexcept
+{
+    static const UINT value = RegisterWindowMessageW(kPrepareMinimizeAllMessage);
+    return value;
 }
 
 inline UINT PrepareMessage() noexcept

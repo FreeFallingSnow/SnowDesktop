@@ -18,6 +18,8 @@
 #include "taskbar_hook/taskbar_symbol_resolver.h"
 #include "platform/window_support/window_support_runtime.h"
 
+#include <utility>
+
 namespace
 {
 constexpr wchar_t kShowDesktopObserverFailedAt[] = L"SnowDesktop.Shell.ShowDesktop.InstallFailedAt";
@@ -67,6 +69,63 @@ DWORD ConnectShowDesktopObserver(HWND taskbar, HWND receiver,
         return GetLastError() ? GetLastError() : ERROR_TIMEOUT;
     return show::HasObserver(receiver) ? ERROR_SUCCESS : ERROR_NOT_SUPPORTED;
 }
+
+class MinimizeAllObserver
+{
+public:
+    ~MinimizeAllObserver() { Detach(); }
+
+    void Sync(HWND receiver)
+    {
+        namespace show = snowdesktop::taskbar_hook::show_desktop;
+        const HWND taskbar = receiver ? FindWindowW(L"Shell_TrayWnd", nullptr) : nullptr;
+        if (taskbar != taskbar_ || receiver != receiver_)
+        {
+            Detach();
+            taskbar_ = taskbar;
+            receiver_ = receiver;
+            retryAfter_ = 0;
+        }
+        if (!taskbar_ || hook_ || GetTickCount64() < retryAfter_) return;
+        retryAfter_ = GetTickCount64() + kShowDesktopObserverRetryMs;
+
+        DWORD shellProcess = 0, desktopProcess = 0;
+        const DWORD shellThread = GetWindowThreadProcessId(taskbar_, &shellProcess);
+        if (!shellThread || !GetWindowThreadProcessId(GetShellWindow(), &desktopProcess) || shellProcess != desktopProcess)
+            return;
+        const auto path = snowdesktop::deployment::GetTaskbarHookPath();
+        module_ = path.empty() ? nullptr : LoadLibraryW(path.c_str());
+        if (!module_) return;
+        const auto procedure = reinterpret_cast<HOOKPROC>(GetProcAddress(module_, show::kMinimizeAllHookExport));
+        if (procedure) hook_ = SetWindowsHookExW(WH_GETMESSAGE, procedure, module_, shellThread);
+        if (!hook_ || !SetPropW(taskbar_, show::kMinimizeAllReceiverProperty, receiver_))
+        {
+            Detach();
+            return;
+        }
+        WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Dock,
+            L"Minimize All: Explorer hotkey observer connected", DiagnosticLogLevel::Debug);
+    }
+
+private:
+    void Detach() noexcept
+    {
+        namespace show = snowdesktop::taskbar_hook::show_desktop;
+        if (hook_)
+        {
+            if (GetPropW(taskbar_, show::kMinimizeAllReceiverProperty) == receiver_)
+                RemovePropW(taskbar_, show::kMinimizeAllReceiverProperty);
+            UnhookWindowsHookEx(std::exchange(hook_, nullptr));
+        }
+        if (module_) FreeLibrary(std::exchange(module_, nullptr));
+    }
+
+    HWND taskbar_ = nullptr;
+    HWND receiver_ = nullptr;
+    HMODULE module_ = nullptr;
+    HHOOK hook_ = nullptr;
+    ULONGLONG retryAfter_ = 0;
+};
 }
 
 void DesktopApp::UpdateDockExternalMinimizeTargets()
@@ -81,10 +140,19 @@ void DesktopApp::UpdateDockExternalMinimizeTargets()
         snowdesktop::animation::RuntimeAnimationsEnabled();
     const bool showDesktopHandoff = nativeSlide || (animate && windowEdgeReveal_);
     const HWND receiver = controlHwnd_ && IsWindow(controlHwnd_) ? controlHwnd_ : hwnd_;
+    const bool minimizeAllEnabled = animate && windowEdgeReveal_;
+    static MinimizeAllObserver minimizeAllObserver;
     if (receiver)
     {
         constexpr auto property = snowdesktop::dock_minimize::kShowDesktopSlideEnabledProperty;
         namespace show = snowdesktop::taskbar_hook::show_desktop;
+        if (minimizeAllEnabled)
+            SetPropW(receiver, snowdesktop::dock_minimize::kMinimizeAllEnabledProperty, ULongToHandle(1));
+        else
+        {
+            RemovePropW(receiver, snowdesktop::dock_minimize::kMinimizeAllEnabledProperty);
+            RemovePropW(receiver, snowdesktop::dock_minimize::kMinimizeAllActionProperty);
+        }
         if (showDesktopHandoff)
         {
             using Mode = snowdesktop::dock_minimize::ShowDesktopMode;
@@ -140,6 +208,7 @@ void DesktopApp::UpdateDockExternalMinimizeTargets()
             RemovePropW(receiver, kShowDesktopObserverFailedAt);
         }
     }
+    minimizeAllObserver.Sync(minimizeAllEnabled ? receiver : nullptr);
     snowdesktop::SyncWinKeyShowDesktopObserver(
         showDesktopHandoff || generalSettings_.showDesktopOnWallpaperClick ? receiver : nullptr);
     if (!moduleAllowed || (!protectTaskbar && !animate && !nativeSlide))
@@ -184,7 +253,7 @@ void DesktopApp::UpdateDockExternalMinimizeTargets()
         windows.push_back(state.window);
         windows.insert(windows.end(), state.trackedWindows.begin(), state.trackedWindows.end());
     }
-    if (protectTaskbar || nativeSlide)
+    if (protectTaskbar || showDesktopHandoff)
     {
         // Protection also covers applications omitted from the Dock model,
         // including screens without a Dock and configurations without animations.
@@ -274,20 +343,23 @@ bool DesktopApp::HandleDockExternalMinimize(HWND window, DWORD deadline)
         !IsWindowVisible(window) || IsIconic(window) ||
         snowdesktop::dock_minimize::UsesNativeTransition(window)) return false;
     const HWND receiver = controlHwnd_ && IsWindow(controlHwnd_) ? controlHwnd_ : hwnd_;
-    const DWORD showDesktop = snowdesktop::dock_minimize::CurrentShowDesktopAction(receiver);
-    const bool customShowDesktop = showDesktop &&
-        GetPropW(receiver, snowdesktop::dock_minimize::kShowDesktopSlideEnabledProperty);
-    if (customShowDesktop && !snowdesktop::taskbar_hook::show_desktop::HasObserver(receiver))
+    namespace minimize = snowdesktop::dock_minimize;
+    namespace show = snowdesktop::taskbar_hook::show_desktop;
+    const DWORD minimizeAll = minimize::CurrentMinimizeAllAction(receiver);
+    const DWORD groupAction = minimizeAll ? minimizeAll : minimize::CurrentShowDesktopAction(receiver);
+    const bool animateGroup = groupAction && GetPropW(receiver,
+        minimizeAll ? minimize::kMinimizeAllEnabledProperty : minimize::kShowDesktopSlideEnabledProperty);
+    if (animateGroup && !(minimizeAll ? show::HasMinimizeAllObserver(receiver) : show::HasObserver(receiver)))
         return false;
     floatingDockOutsidePress_.Cancel(window);
     dockSystemMinimizeStartedTick_.store(GetTickCount64());
-    if (customShowDesktop && windowEdgeReveal_)
+    if (animateGroup && windowEdgeReveal_)
     {
         const bool started = !reloading_ && !graphicsDeviceRecovery_.Pending() &&
             !dragSession_.HasContext() && (!dockWindowTransition_ || !dockWindowTransition_->IsActiveFor(window)) &&
             windowEdgeReveal_->Start(window, snowdesktop::WindowEdgeReveal::Phase::BeforeMinimize,
-                deadline, showDesktop, d2dDevice_.Get(), dcompDevice_.Get(),
-                generalSettings_.nativeWindowSlideAnimationEnabled);
+                deadline, groupAction, d2dDevice_.Get(), dcompDevice_.Get(),
+                !minimizeAll && generalSettings_.nativeWindowSlideAnimationEnabled);
         // Prepare the outgoing image before the taskbar can use the CBT time
         // budget. Its own protection still observes the same deadline.
         if (!expired(L"native-slide-taskbar"))

@@ -2413,7 +2413,10 @@ RECT DockWindowTransition::ResolveImageHostRect() const
     else if (effect_ == 3)
         host = ResolveDockWindowImageHostRect(windowRect_, dockRect_);
     else
-        return UsesCompositionImage() ? ResolveDockWindowImageHostRect(fromRect_, toRect_) : fromRect_;
+    {
+        // Restore positions the host before it binds the live image.
+        return ResolveDockWindowImageHostRect(fromRect_, toRect_);
+    }
 
     const bool coversMonitor =
         std::any_of(animationMonitorRects_.begin(), animationMonitorRects_.end(), [&](RECT monitor) {

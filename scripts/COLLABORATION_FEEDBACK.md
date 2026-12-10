@@ -649,6 +649,8 @@
 
 ### CF-025 文件观察提前结束
 
+- **符号解析文件的活动认领（2026-12-10）**。Task `win-m-minimize-animation` 在批次 `56a368ee11984082b999fc1efe1febca` 的首次 `claim` 因 `task-299f33d9dd324fd182193c2a0099b279` 正编辑 `src/taskbar_hook/taskbar_symbol_resolver.cpp` 而拒绝。先认领互不重叠的代码，再改用 Windows 提供的任务栏热键消息与现有 Hook 入口，保留对方的缓存时效修改和 Win+D 符号流程，未为此重交候选。
+
 - **自启优先级接线等待（2026-12-08）**。Task `startup-task-priority-20261208` 在批次 `454f4a09c65442f696f27e2b63ed6d95` 修订 0 认领 `control_global_settings.cpp`、`control_settings_guidance.h`、`settings_ipc_values.h` 和 `settings_search_catalog.h` 时收到 `Newly claimed paths already have changes; review/adopt them explicitly with -AdoptExistingChanges. No claim was changed.`。四个文件仍有 `fusion-center-max-width` 的改动。保留自有补丁及语言条目，撤回本轮编辑后，文件观察票据 `93b0d7f25c5291a81ee9905476c434b8` 返回 `ValueError: observation unavailable; no registration changed.`。随后确认前序批次已启动 Run `ab5a71ed6da043efacdfe1320d79124d`，在新窗口 `84e5e2dcd474482da25b5c9d218d5efc` 恢复无冲突改动。前序提交 `3fe442118` 后，新票据 `5e1cea0380e3de8105b0f8260fcf87aa` 返回 `eligible`，四文件正常认领。建议保留观察失败的具体条件和诊断路径，并评估在同批按补丁接线时保留各自提交边界。未为此另开构建或估算等待成本。
 
 - **Dock 编译警告跨批次续证（2026-12-04）**。滚动锚定 Task `task-c713887c30d0494c93feed46655f5724` 的 Run `91506305d54a4475af7f12995a2b320a` 在 `src/core/dock.cpp` 报 C4456，新增的局部 `start` 遮蔽已有同名变量。第一次重开时下一批已等待其他编辑者，随后返回 `A Git transaction is running; retry after its receipt is durable.`。该文件由 `dock-drop-indicator-20261204` 编辑并冻结，第二个共享 Run `c8a4535288e9465eb1b8bfe917a1a0c7` 因其独立改动再次编译该文件，复现同一警告。警告修正等待其路径提交后接入下一共同批次；已通过的行为测试可按对应输入和结果复用。可评估在冻结前提供按补丁范围交接已定位的编译诊断，减少同一源码警告跨批次重编。
