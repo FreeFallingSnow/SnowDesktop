@@ -3277,7 +3277,7 @@
   "app.interact.select_folder_or_library": "Eşlenecek klasörü veya kitaplığı seçin",
   "app.library.locationUnavailable": "Bu kitaplık konumu kullanılamıyor",
   "settings.animation.submenuEntrance": "Alt menü açılış animasyonu",
-  "settings.animation.submenuEntrance.description": "Alt menüler ve bileşen önizlemeleri genel animasyon modunu izler. Oynatma hızları ayrı ayrı ayarlanabilir.",
+  "settings.animation.submenuEntrance.description": "Alt menü açıldığında veya bileşen önizlemesi açılıp değiştirildiğinde oynatılır. Genel animasyon modunu izler.",
   "settings.animation.submenuEntrance.slide": "Kayarak açıl",
   "settings.animation.submenuEntrance.fade": "Belirerek açıl",
   "settings.desktopContentStorage.migratingIn": "Dosyalar depolama klasörüne taşınıyor",
@@ -3288,10 +3288,10 @@
   "settings.animation.speed.global": "Genel hız",
   "settings.animation.speed.overrides": "Senaryoya özel ayarlar (gelişmiş)",
   "settings.animation.speed.inherit": "Genel hızı kullan",
-  "settings.animation.speed.submenu": "Bağlam alt menüleri",
-  "settings.animation.speed.componentPreview": "Bileşen önizlemeleri",
-  "settings.animation.speed.collectionPopup": "Koleksiyon ve klasör açılır pencereleri",
-  "settings.animation.speed.quickNavigation": "Hızlı Gezinme",
-  "settings.animation.speed.widget": "Bileşen animasyonları",
-  "settings.animation.speed.dockLaunch": "Dock’tan uygulama başlatma"
+  "settings.animation.speed.popup": "Açılır pencere animasyonları",
+  "settings.animation.speed.popup.description": "Koleksiyonları, klasörleri, bileşen panellerini ve standart hızlı gezinmeyi kapsar.",
+  "settings.animation.speed.windowTransition": "Pencereleri küçültme ve geri yükleme",
+  "settings.animation.speed.windowTransition.description": "Dock üzerinden açılan hızlı gezinmeyi de kapsar.",
+  "settings.animation.speed.contextMenu": "Bağlam menüleri",
+  "settings.animation.speed.contextMenu.description": "Alt menüleri açmayı ve bileşen önizlemelerini açıp değiştirmeyi kapsar."
 }

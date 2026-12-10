@@ -3277,7 +3277,7 @@
   "app.interact.select_folder_or_library": "Sélectionner le dossier ou la bibliothèque à associer",
   "app.library.locationUnavailable": "Cet emplacement de la bibliothèque est indisponible",
   "settings.animation.submenuEntrance": "Animation d’ouverture des sous-menus",
-  "settings.animation.submenuEntrance.description": "Les sous-menus et les aperçus de composants suivent le mode d’animation global. Leur vitesse se règle séparément.",
+  "settings.animation.submenuEntrance.description": "Se joue à l’ouverture des sous-menus et à l’ouverture ou au changement des aperçus de composants. Suit le mode d’animation global.",
   "settings.animation.submenuEntrance.slide": "Glissement",
   "settings.animation.submenuEntrance.fade": "Fondu à l’ouverture",
   "settings.desktopContentStorage.migratingIn": "Déplacement des fichiers vers le dossier de stockage",
@@ -3288,10 +3288,10 @@
   "settings.animation.speed.global": "Vitesse globale",
   "settings.animation.speed.overrides": "Réglages par scénario (avancés)",
   "settings.animation.speed.inherit": "Utiliser la vitesse globale",
-  "settings.animation.speed.submenu": "Sous-menus contextuels",
-  "settings.animation.speed.componentPreview": "Aperçus des composants",
-  "settings.animation.speed.collectionPopup": "Fenêtres de collections et dossiers",
-  "settings.animation.speed.quickNavigation": "Navigation rapide",
-  "settings.animation.speed.widget": "Animations des composants",
-  "settings.animation.speed.dockLaunch": "Lancement d’applications dans le Dock"
+  "settings.animation.speed.popup": "Animations des fenêtres contextuelles",
+  "settings.animation.speed.popup.description": "Inclut les collections, les dossiers, les panneaux de composants et la navigation rapide standard.",
+  "settings.animation.speed.windowTransition": "Réduction et restauration des fenêtres",
+  "settings.animation.speed.windowTransition.description": "Inclut la navigation rapide ouverte depuis le Dock.",
+  "settings.animation.speed.contextMenu": "Menus contextuels",
+  "settings.animation.speed.contextMenu.description": "Inclut l’ouverture des sous-menus et l’ouverture ou le changement des aperçus de composants."
 }

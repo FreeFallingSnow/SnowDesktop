@@ -3277,7 +3277,7 @@
   "app.interact.select_folder_or_library": "Selecciona la carpeta o biblioteca que quieres vincular",
   "app.library.locationUnavailable": "Esta ubicación de la biblioteca no está disponible",
   "settings.animation.submenuEntrance": "Animación al abrir submenús",
-  "settings.animation.submenuEntrance.description": "Los submenús y las vistas previas de componentes siguen el modo de animación global. Puedes configurar sus velocidades por separado.",
+  "settings.animation.submenuEntrance.description": "Se reproduce al abrir submenús y al abrir o cambiar las vistas previas de componentes. Sigue el modo de animación global.",
   "settings.animation.submenuEntrance.slide": "Deslizar al abrir",
   "settings.animation.submenuEntrance.fade": "Aparecer gradualmente",
   "settings.desktopContentStorage.migratingIn": "Moviendo archivos al almacenamiento",
@@ -3288,10 +3288,10 @@
   "settings.animation.speed.global": "Velocidad global",
   "settings.animation.speed.overrides": "Ajustes por escenario (avanzados)",
   "settings.animation.speed.inherit": "Usar velocidad global",
-  "settings.animation.speed.submenu": "Submenús contextuales",
-  "settings.animation.speed.componentPreview": "Vistas previas de componentes",
-  "settings.animation.speed.collectionPopup": "Ventanas de colecciones y carpetas",
-  "settings.animation.speed.quickNavigation": "Navegación rápida",
-  "settings.animation.speed.widget": "Animaciones de componentes",
-  "settings.animation.speed.dockLaunch": "Inicio de apps en el Dock"
+  "settings.animation.speed.popup": "Animaciones de ventanas emergentes",
+  "settings.animation.speed.popup.description": "Incluye colecciones, carpetas, paneles de componentes y la navegación rápida normal.",
+  "settings.animation.speed.windowTransition": "Minimizar y restaurar ventanas",
+  "settings.animation.speed.windowTransition.description": "Incluye la navegación rápida abierta desde el Dock.",
+  "settings.animation.speed.contextMenu": "Menús contextuales",
+  "settings.animation.speed.contextMenu.description": "Incluye abrir submenús y abrir o cambiar las vistas previas de componentes."
 }

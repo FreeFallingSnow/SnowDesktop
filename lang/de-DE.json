@@ -3277,7 +3277,7 @@
   "app.interact.select_folder_or_library": "Ordner oder Bibliothek zum Zuordnen auswählen",
   "app.library.locationUnavailable": "Dieser Bibliotheksspeicherort ist nicht verfügbar",
   "settings.animation.submenuEntrance": "Animation beim Öffnen von Untermenüs",
-  "settings.animation.submenuEntrance.description": "Untermenüs und Komponentenvorschauen folgen dem globalen Animationsmodus. Ihre Geschwindigkeit lässt sich getrennt einstellen.",
+  "settings.animation.submenuEntrance.description": "Wird beim Öffnen von Untermenüs sowie beim Öffnen und Wechseln von Komponentenvorschauen abgespielt. Folgt dem globalen Animationsmodus.",
   "settings.animation.submenuEntrance.slide": "Eingleiten",
   "settings.animation.submenuEntrance.fade": "Einblenden",
   "settings.desktopContentStorage.migratingIn": "Dateien werden in den Ablageordner verschoben",
@@ -3288,10 +3288,10 @@
   "settings.animation.speed.global": "Globaler Faktor",
   "settings.animation.speed.overrides": "Szenarioabhängige Geschwindigkeit (Erweitert)",
   "settings.animation.speed.inherit": "Globalen Faktor verwenden",
-  "settings.animation.speed.submenu": "Kontextuntermenüs",
-  "settings.animation.speed.componentPreview": "Komponentenvorschau",
-  "settings.animation.speed.collectionPopup": "Sammlungs- und Ordnerfenster",
-  "settings.animation.speed.quickNavigation": "Schnellnavigation",
-  "settings.animation.speed.widget": "Komponentenanimationen",
-  "settings.animation.speed.dockLaunch": "App-Start im Dock"
+  "settings.animation.speed.popup": "Einblendanimationen",
+  "settings.animation.speed.popup.description": "Umfasst Sammlungen, Ordner, Komponentenbereiche und die normale Schnellnavigation.",
+  "settings.animation.speed.windowTransition": "Fenster minimieren und wiederherstellen",
+  "settings.animation.speed.windowTransition.description": "Umfasst auch die vom Dock aus geöffnete Schnellnavigation.",
+  "settings.animation.speed.contextMenu": "Kontextmenüs",
+  "settings.animation.speed.contextMenu.description": "Umfasst das Öffnen von Untermenüs sowie das Öffnen und Wechseln von Komponentenvorschauen."
 }

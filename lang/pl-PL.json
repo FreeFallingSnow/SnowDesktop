@@ -3277,7 +3277,7 @@
   "app.interact.select_folder_or_library": "Wybierz folder lub bibliotekę do zmapowania",
   "app.library.locationUnavailable": "Ta lokalizacja biblioteki jest niedostępna",
   "settings.animation.submenuEntrance": "Animacja otwierania podmenu",
-  "settings.animation.submenuEntrance.description": "Podmenu i podgląd komponentów korzystają z globalnego trybu animacji. Ich szybkość można ustawić osobno.",
+  "settings.animation.submenuEntrance.description": "Odtwarza się podczas otwierania podmenu oraz otwierania i przełączania podglądów komponentów. Korzysta z globalnego trybu animacji.",
   "settings.animation.submenuEntrance.slide": "Wsuwanie",
   "settings.animation.submenuEntrance.fade": "Stopniowe pojawianie się",
   "settings.desktopContentStorage.migratingIn": "Przenoszenie plików do folderu przechowywania",
@@ -3288,10 +3288,10 @@
   "settings.animation.speed.global": "Szybkość globalna",
   "settings.animation.speed.overrides": "Ustawienia według scenariusza (zaawansowane)",
   "settings.animation.speed.inherit": "Użyj szybkości globalnej",
-  "settings.animation.speed.submenu": "Podmenu kontekstowe",
-  "settings.animation.speed.componentPreview": "Podglądy komponentów",
-  "settings.animation.speed.collectionPopup": "Okna kolekcji i folderów",
-  "settings.animation.speed.quickNavigation": "Szybka nawigacja",
-  "settings.animation.speed.widget": "Animacje komponentów",
-  "settings.animation.speed.dockLaunch": "Uruchamianie aplikacji z Docka"
+  "settings.animation.speed.popup": "Animacje okien podręcznych",
+  "settings.animation.speed.popup.description": "Obejmuje kolekcje, foldery, panele komponentów i zwykłą szybką nawigację.",
+  "settings.animation.speed.windowTransition": "Minimalizowanie i przywracanie okien",
+  "settings.animation.speed.windowTransition.description": "Obejmuje szybką nawigację otwieraną z Docka.",
+  "settings.animation.speed.contextMenu": "Menu kontekstowe",
+  "settings.animation.speed.contextMenu.description": "Obejmuje otwieranie podmenu oraz otwieranie i przełączanie podglądów komponentów."
 }

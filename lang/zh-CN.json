@@ -3277,7 +3277,7 @@
   "app.interact.select_folder_or_library": "选择要映射的文件夹或库",
   "app.library.locationUnavailable": "此库位置不可用",
   "settings.animation.submenuEntrance": "子菜单展开动效",
-  "settings.animation.submenuEntrance.description": "子菜单和组件预览遵循全局动效模式，可分别设置播放速度。",
+  "settings.animation.submenuEntrance.description": "用于展开子菜单，以及打开或切换组件预览。遵循全局动效模式。",
   "settings.animation.submenuEntrance.slide": "滑入",
   "settings.animation.submenuEntrance.fade": "淡入",
   "settings.desktopContentStorage.migratingIn": "正在移入存储文件夹",
@@ -3288,10 +3288,10 @@
   "settings.animation.speed.global": "全局倍率",
   "settings.animation.speed.overrides": "按场景覆盖（高级）",
   "settings.animation.speed.inherit": "使用全局倍率",
-  "settings.animation.speed.submenu": "右键子菜单",
-  "settings.animation.speed.componentPreview": "组件预览",
-  "settings.animation.speed.collectionPopup": "集合与文件夹弹窗",
-  "settings.animation.speed.quickNavigation": "快捷导航",
-  "settings.animation.speed.widget": "组件动效",
-  "settings.animation.speed.dockLaunch": "Dock 应用启动"
+  "settings.animation.speed.popup": "弹窗动画",
+  "settings.animation.speed.popup.description": "包括集合、文件夹、组件面板和普通快捷导航。",
+  "settings.animation.speed.windowTransition": "窗口最小化与还原",
+  "settings.animation.speed.windowTransition.description": "包括从 Dock 展开的快捷导航。",
+  "settings.animation.speed.contextMenu": "右键菜单",
+  "settings.animation.speed.contextMenu.description": "包括子菜单展开，以及组件预览的打开和切换。"
 }

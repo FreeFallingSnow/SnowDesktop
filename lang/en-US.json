@@ -3277,7 +3277,7 @@
   "app.interact.select_folder_or_library": "Select Folder or Library to Map",
   "app.library.locationUnavailable": "This library location is unavailable",
   "settings.animation.submenuEntrance": "Submenu opening animation",
-  "settings.animation.submenuEntrance.description": "Submenus and component previews follow the global animation mode. Their speeds can be set separately.",
+  "settings.animation.submenuEntrance.description": "Plays when submenus open and when component previews open or switch. Follows the global animation mode.",
   "settings.animation.submenuEntrance.slide": "Slide in",
   "settings.animation.submenuEntrance.fade": "Fade in",
   "settings.desktopContentStorage.migratingIn": "Moving files into storage",
@@ -3288,10 +3288,10 @@
   "settings.animation.speed.global": "Global speed",
   "settings.animation.speed.overrides": "Scenario overrides (advanced)",
   "settings.animation.speed.inherit": "Use global speed",
-  "settings.animation.speed.submenu": "Context submenus",
-  "settings.animation.speed.componentPreview": "Component previews",
-  "settings.animation.speed.collectionPopup": "Collection and folder popups",
-  "settings.animation.speed.quickNavigation": "Quick Navigation",
-  "settings.animation.speed.widget": "Component animations",
-  "settings.animation.speed.dockLaunch": "Dock app launch"
+  "settings.animation.speed.popup": "Popup animations",
+  "settings.animation.speed.popup.description": "Includes collections, folders, component panels, and regular Quick Navigation.",
+  "settings.animation.speed.windowTransition": "Window minimize and restore",
+  "settings.animation.speed.windowTransition.description": "Includes Quick Navigation opened from the Dock.",
+  "settings.animation.speed.contextMenu": "Context menus",
+  "settings.animation.speed.contextMenu.description": "Includes opening submenus and opening or switching component previews."
 }

@@ -3277,7 +3277,7 @@
   "app.interact.select_folder_or_library": "マッピングするフォルダーまたはライブラリを選択",
   "app.library.locationUnavailable": "このライブラリの場所は利用できません",
   "settings.animation.submenuEntrance": "サブメニューを開くアニメーション",
-  "settings.animation.submenuEntrance.description": "サブメニューとコンポーネントのプレビューは全体のアニメーションモードに従います。再生速度は個別に設定できます。",
+  "settings.animation.submenuEntrance.description": "サブメニューの展開やコンポーネントプレビューの表示・切り替え時に再生します。全体のアニメーションモードに従います。",
   "settings.animation.submenuEntrance.slide": "スライドイン",
   "settings.animation.submenuEntrance.fade": "フェードイン",
   "settings.desktopContentStorage.migratingIn": "ファイルを保存先に移動しています",
@@ -3288,10 +3288,10 @@
   "settings.animation.speed.global": "全体の再生速度",
   "settings.animation.speed.overrides": "場面ごとの上書き（詳細）",
   "settings.animation.speed.inherit": "全体の速度に従う",
-  "settings.animation.speed.submenu": "コンテキストサブメニュー",
-  "settings.animation.speed.componentPreview": "コンポーネントのプレビュー",
-  "settings.animation.speed.collectionPopup": "コレクションとフォルダーのポップアップ",
-  "settings.animation.speed.quickNavigation": "クイックナビゲーション",
-  "settings.animation.speed.widget": "コンポーネントのアニメーション",
-  "settings.animation.speed.dockLaunch": "Dock でのアプリ起動"
+  "settings.animation.speed.popup": "ポップアップのアニメーション",
+  "settings.animation.speed.popup.description": "コレクション、フォルダー、コンポーネントパネル、通常のクイックナビゲーションに適用します。",
+  "settings.animation.speed.windowTransition": "ウィンドウの最小化と復元",
+  "settings.animation.speed.windowTransition.description": "Dock から開くクイックナビゲーションにも適用します。",
+  "settings.animation.speed.contextMenu": "コンテキストメニュー",
+  "settings.animation.speed.contextMenu.description": "サブメニューの展開と、コンポーネントプレビューの表示や切り替えに適用します。"
 }

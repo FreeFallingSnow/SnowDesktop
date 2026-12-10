@@ -3277,7 +3277,7 @@
   "app.interact.select_folder_or_library": "Выберите папку или библиотеку для сопоставления",
   "app.library.locationUnavailable": "Это расположение библиотеки недоступно",
   "settings.animation.submenuEntrance": "Анимация открытия подменю",
-  "settings.animation.submenuEntrance.description": "Подменю и предпросмотр компонентов используют общий режим анимации. Скорость можно настроить отдельно.",
+  "settings.animation.submenuEntrance.description": "Воспроизводится при открытии подменю, а также при открытии и переключении предпросмотра компонентов. Учитывает общий режим анимации.",
   "settings.animation.submenuEntrance.slide": "Выдвижение",
   "settings.animation.submenuEntrance.fade": "Плавное появление",
   "settings.desktopContentStorage.migratingIn": "Перемещение файлов в папку хранения",
@@ -3288,10 +3288,10 @@
   "settings.animation.speed.global": "Общая скорость",
   "settings.animation.speed.overrides": "Настройки по сценариям (расширенные)",
   "settings.animation.speed.inherit": "Использовать общую скорость",
-  "settings.animation.speed.submenu": "Контекстные подменю",
-  "settings.animation.speed.componentPreview": "Предпросмотр компонентов",
-  "settings.animation.speed.collectionPopup": "Окна коллекций и папок",
-  "settings.animation.speed.quickNavigation": "Быстрая навигация",
-  "settings.animation.speed.widget": "Анимации компонентов",
-  "settings.animation.speed.dockLaunch": "Запуск приложений из Dock"
+  "settings.animation.speed.popup": "Анимация всплывающих окон",
+  "settings.animation.speed.popup.description": "Включает коллекции, папки, панели компонентов и обычную быструю навигацию.",
+  "settings.animation.speed.windowTransition": "Сворачивание и восстановление окон",
+  "settings.animation.speed.windowTransition.description": "Включает быструю навигацию, открытую из Dock.",
+  "settings.animation.speed.contextMenu": "Контекстные меню",
+  "settings.animation.speed.contextMenu.description": "Включает открытие подменю, а также открытие и переключение предпросмотра компонентов."
 }

@@ -3277,7 +3277,7 @@
   "app.interact.select_folder_or_library": "Selecione a pasta ou biblioteca para mapear",
   "app.library.locationUnavailable": "Este local da biblioteca está indisponível",
   "settings.animation.submenuEntrance": "Animação de abertura dos submenus",
-  "settings.animation.submenuEntrance.description": "Os submenus e as prévias de componentes seguem o modo de animação global. Você pode ajustar a velocidade de cada um separadamente.",
+  "settings.animation.submenuEntrance.description": "É reproduzida ao abrir submenus ou ao abrir e trocar prévias de componentes. Segue o modo de animação global.",
   "settings.animation.submenuEntrance.slide": "Deslizar ao abrir",
   "settings.animation.submenuEntrance.fade": "Aparecer gradualmente",
   "settings.desktopContentStorage.migratingIn": "Movendo arquivos para a pasta de armazenamento",
@@ -3288,10 +3288,10 @@
   "settings.animation.speed.global": "Velocidade global",
   "settings.animation.speed.overrides": "Ajustes por cenário (avançados)",
   "settings.animation.speed.inherit": "Usar a velocidade global",
-  "settings.animation.speed.submenu": "Submenus de contexto",
-  "settings.animation.speed.componentPreview": "Prévias de componentes",
-  "settings.animation.speed.collectionPopup": "Janelas de coleções e pastas",
-  "settings.animation.speed.quickNavigation": "Navegação rápida",
-  "settings.animation.speed.widget": "Animações dos componentes",
-  "settings.animation.speed.dockLaunch": "Abertura de apps no Dock"
+  "settings.animation.speed.popup": "Animações de pop-up",
+  "settings.animation.speed.popup.description": "Inclui coleções, pastas, painéis de componentes e a navegação rápida padrão.",
+  "settings.animation.speed.windowTransition": "Minimizar e restaurar janelas",
+  "settings.animation.speed.windowTransition.description": "Inclui a navegação rápida aberta pelo Dock.",
+  "settings.animation.speed.contextMenu": "Menus de contexto",
+  "settings.animation.speed.contextMenu.description": "Inclui a abertura de submenus e a abertura ou troca de prévias de componentes."
 }
