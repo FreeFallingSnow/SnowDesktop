@@ -112,6 +112,9 @@ SD_IPC_FIELDS(runtime_modules::Policy, v.allowed);
 SD_IPC_FIELDS(GameModeSettings,
     v.hotkeyModifiers, v.hotkeyVirtualKey, v.automatic, v.anyFullscreen,
     v.maskDockWidgets, v.maskStatusInformation, v.games, v.fullscreenExclusions, v.reclaimResources);
+SD_IPC_FIELDS(animation::SpeedOverrides, v.submenu, v.componentPreview, v.collectionPopup,
+    v.quickNavigation, v.widget, v.dockLaunch);
+
 SD_IPC_FIELDS(GeneralSettings,
     v.agentOperationsEnabled, v.steamShowRunningStatus, v.steamRoomVisible, v.runtimeModules,
     v.diagnosticLogModules, v.autoStartEnabled, v.autoStartPriority, v.softwareDesktopEnabled, v.dockContentStorageEnabled, v.dockContentStorageDirectory, v.demoModeEnabled, v.doubleClickHideDesktop,
@@ -124,6 +127,7 @@ SD_IPC_FIELDS(GeneralSettings,
     v.pageNavigationPreviousModifiers, v.pageNavigationPreviousVirtualKey, v.pageNavigationNextModifiers, v.pageNavigationNextVirtualKey,
     v.quickNavTheme, v.collectionPopupTheme, v.dockEnabled,
     v.calendarDisplay, v.language, v.font, v.animationMode, v.popupAnimationEffect, v.animationSpeed,
+    v.animationSpeedOverrides,
     v.contextMenuSubmenuEffect,
     v.widgetHoverExpandEffect, v.widgetHoverVisibilityEffect,
     v.animationFrameLimit, v.animationEnergySaver, v.animationOnBattery,
@@ -185,11 +189,12 @@ SD_IPC_FIELDS(SettingsValues,
 SD_IPC_FIELDS(SettingsDomainRevisions,
     v.personalization, v.dock, v.systemTaskbar, v.navigation,
     v.general, v.category, v.desktop);
+SD_IPC_FIELDS(DesktopContentMigrationStatus, v.completed, v.total, v.running, v.failed, v.storing);
 SD_IPC_FIELDS(SettingsSnapshot,
     v.revision, v.generation, v.initialized, v.sessionActive,
     v.route, v.values, v.domainRevisions, v.dirtyDomains,
     v.pendingPreviewDomains, v.pendingCommitDomains, v.retryRequired, v.externalReplacementPending,
-    v.lastActionMessage);
+    v.lastActionMessage, v.desktopContentMigration);
 SD_IPC_FIELDS(SettingsHostActions::Request,
     v.action, v.widgetInstanceId, v.value, v.boolValue,
     v.hotkeyTarget, v.modifiers, v.virtualKey,

@@ -383,8 +383,14 @@ bool DesktopApp::IsDropFileBacked(const DragSourceList& sourceList,
     if (sourceList.Empty()) return false;
     if (targetKind == DropTargetKind::FolderMapping) return true;
     if (action == DropAction::Copy || action == DropAction::Link) return true;
-    if (targetKind == DropTargetKind::Desktop && IsDockFileDrag(sourceList) && !CanPinExistingDesktopPaths(sourceList.FilePaths()))
-        return true;
+    if (targetKind == DropTargetKind::Desktop)
+    {
+        const bool stored = std::ranges::any_of(sourceList.entries, [&](const auto& entry) {
+            return !entry.filePath.empty() &&
+                dockContentStorage_.homes.contains(WideToUtf8(ToUpperInvariant(entry.filePath)));
+        });
+        if (stored || (IsDockFileDrag(sourceList) && !CanPinExistingDesktopPaths(sourceList.FilePaths()))) return true;
+    }
     return sourceList.hasExternalFiles || sourceList.hasFolderEntries;
 }
 
@@ -725,6 +731,12 @@ DropPreviewList DesktopApp::BuildDropPreviewList(const DragSourceList& sourceLis
             !sourceList.hasSearchResults && sourceList.origin == preview.targetContainer &&
             preview.action == DropAction::Move) &&
             IsDropFileBacked(sourceList, preview.targetKind, preview.action);
+        if (preview.targetKind == DropTargetKind::KeyedWidget && preview.action == DropAction::Move &&
+            !IsDockContentWidget(*preview.targetWidget))
+            preview.fileBacked |= std::ranges::any_of(sourceList.entries, [&](const auto& entry) {
+                return !entry.filePath.empty() &&
+                    dockContentStorage_.homes.contains(WideToUtf8(ToUpperInvariant(entry.filePath)));
+            });
         if (generalSettings_.dockContentStorageEnabled && preview.targetKind == DropTargetKind::KeyedWidget &&
             preview.targetWidget && IsDockContentWidget(*preview.targetWidget) &&
             (!sourceList.hasOriginWidget || sourceList.originWidgetId != preview.targetWidget->id))

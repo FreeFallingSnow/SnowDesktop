@@ -1,4 +1,4 @@
-#include "dock/dock_content_storage.h"
+#include "desktop/desktop_content_directory.h"
 #include "app/app.h"
 #include "app/layout/interactive_layout_save.h"
 #include "common/l10n.h"
@@ -809,7 +809,8 @@ bool DesktopApp::MaterializeFilesToDesktop(const DragSourceList& sourceList,
         auto sources = sourceList;
         std::vector<snowdesktop::ShellFileOperationOutput> alreadyThere;
         std::erase_if(sources.entries, [&](const auto& entry) {
-            if (!PathsEqualInsensitive(std::filesystem::path(entry.filePath).parent_path().wstring(), directory)) return false;
+            if (!PathsEqualInsensitive(std::filesystem::path(entry.filePath).parent_path().wstring(), directory) &&
+                !(destinationOverride.empty() && CanPinExistingDesktopPaths({entry.filePath}))) return false;
             if (GetFileAttributesW(entry.filePath.c_str()) != INVALID_FILE_ATTRIBUTES)
                 alreadyThere.push_back({entry.filePath, entry.filePath});
             return true;
@@ -967,7 +968,7 @@ bool DesktopApp::ExecuteFileBackedDropPlan(const DragSourceList& sourceList,
     if (preview.storeInDockDirectory)
     {
         if (!generalSettings_.dockContentStorageEnabled) return false;
-        storageDirectory = snowdesktop::dock_content_storage::PrepareDirectory(generalSettings_.dockContentStorageDirectory);
+        storageDirectory = snowdesktop::desktop_content_directory::PrepareDirectory(generalSettings_.dockContentStorageDirectory);
         if (storageDirectory.empty() || IsSelfContainedFolderDrop(sourceList.FilePaths(), storageDirectory))
         {
             ShowBalloonNotification(L"SnowDesktop", _LW("settings.desktopContentStorage.invalidDirectory"));
@@ -1020,7 +1021,13 @@ bool DesktopApp::ExecuteFileBackedDropPlan(const DragSourceList& sourceList,
         RemoveDesktopKeysFromWidgets(keys);
         if (!storage)
         {
-            for (const auto& key : keys) dockContentStorage_.homes.erase(WideToUtf8(ToUpperInvariant(key)));
+            for (const auto& key : keys)
+            {
+                if (!dockContentStorage_.homes.erase(WideToUtf8(ToUpperInvariant(key)))) continue;
+                std::erase_if(dockEntries_, [&](const auto& entry) {
+                    return entry.type == DockEntryType::DesktopItem && PathsEqualInsensitive(entry.reference, key);
+                });
+            }
             return;
         }
         std::erase_if(dockEntries_, [&](const auto& entry) {

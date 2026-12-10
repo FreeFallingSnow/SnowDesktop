@@ -5334,8 +5334,22 @@ void DockContainer::DrawContents(ID2D1DeviceContext* context, const RECT* damage
     };
     const auto drawPendingFiles = [&](bool folder) {
         for (const auto& [cell, file] : pendingFileCells_[folder])
-            if ((folder && !layout.scrollsFiles) || isVisibleInViewport(cell))
-                app_->DrawPendingFile(context, visualRectFor(cell), file.get(), nullptr, false, lt);
+        {
+            if (!(folder && !layout.scrollsFiles) && !isVisibleInViewport(cell)) continue;
+            const RECT visual = visualRectFor(cell);
+            const int size = GetElementIconSize(cell, visual);
+            const LONG x = visual.left + (visual.right - visual.left - size) / 2;
+            const LONG y = visual.top + (visual.bottom - visual.top - size) / 2;
+            const RECT icon{x, y, x + size, y + size};
+            constexpr float opacity = 0.6f;
+            auto* bitmap = file ? app_->GetSmallCustomIcon(context, file->fullPath, size) : nullptr;
+            if (!bitmap && file && file->iconBitmap)
+                bitmap = app_->GetTargetIconBitmap(context, file->iconBitmap, file->fullPath, file->iconIsMediaThumbnail);
+            if (bitmap)
+                app_->DrawIconBitmap(context, bitmap, icon, opacity, reinterpret_cast<std::uintptr_t>(file.get()));
+            else
+                app_->DrawPlaceholderIcon(context, file ? file->sysIconIndex : -1, icon, opacity);
+        }
     };
     auto drawScrollablePass = [&](bool focusedPass) {
         for (size_t i = 0; i < fixedCount && i < slots.size(); ++i)

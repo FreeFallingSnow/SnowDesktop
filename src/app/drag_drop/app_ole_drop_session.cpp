@@ -4,6 +4,7 @@
 #include "app/drag_drop/desktop_drop_feedback.h"
 #include "desktop_application_shortcut.h"
 #include "widget/runtime/widget_engine.h"
+#include "common/l10n.h"
 #include "common/utils.h"
 #include "desktop/desktop_source.h"
 #include "drag_drop/drop_image_data.h"
@@ -602,11 +603,15 @@ HRESULT DesktopApp::HandleOleDragEnter(
     if (keyState & MK_CONTROL) mods |= MK_CONTROL;
     if (keyState & MK_ALT)     mods |= MK_ALT;
     if (keyState & MK_SHIFT)   mods |= MK_SHIFT;
-    const bool externalDockMapping = !generalSettings_.dockContentStorageEnabled &&
-        !externalSummary.applicationShortcut && !externalOwnedContent_ &&
+    const bool externalDockTarget = !externalSummary.applicationShortcut && !externalOwnedContent_ &&
         dynamic_cast<DockContainer*>(targetContainer) &&
         targetRegion != HitRegion::Handoff &&
         targetRegion != HitRegion::Blocked;
+    const bool explicitDockMapping = externalDockTarget && generalSettings_.dockContentStorageEnabled &&
+        snowdesktop::dock_drop_rules::WantsDesktopMapping(keyState) &&
+        CanPinExistingDesktopPaths(externalFileDropPaths_);
+    const bool externalDockMapping = explicitDockMapping ||
+        (externalDockTarget && !generalSettings_.dockContentStorageEnabled);
     const bool externalLogicalReference =
         dynamic_cast<LuaLogicalSlotContainer*>(targetContainer) != nullptr &&
         targetRegion != HitRegion::Blocked;
@@ -643,7 +648,7 @@ HRESULT DesktopApp::HandleOleDragEnter(
     *effect = targetEffect;
     std::wstring hint;
     if (*effect != DROPEFFECT_NONE && targetContainer && targetRegion != HitRegion::None)
-        hint = GetCurrentDragTargetHint(mods, targetEffect);
+        hint = explicitDockMapping ? _LW("core.dock.release_dock_map_full") : GetCurrentDragTargetHint(mods, targetEffect);
     ShowDragHintWindowScreen({ point.x, point.y }, hint);
     PresentOleDragInteractionFrame();
     return S_OK;
@@ -735,11 +740,15 @@ HRESULT DesktopApp::HandleOleDragOver(
     if (keyState & MK_CONTROL) mods |= MK_CONTROL;
     if (keyState & MK_ALT)     mods |= MK_ALT;
     if (keyState & MK_SHIFT)   mods |= MK_SHIFT;
-    const bool externalDockMapping = !generalSettings_.dockContentStorageEnabled &&
-        !applicationShortcut && !externalOwnedContent_ &&
+    const bool externalDockTarget = !applicationShortcut && !externalOwnedContent_ &&
         dynamic_cast<DockContainer*>(targetContainer) &&
         targetRegion != HitRegion::Handoff &&
         targetRegion != HitRegion::Blocked;
+    const bool explicitDockMapping = externalDockTarget && generalSettings_.dockContentStorageEnabled &&
+        snowdesktop::dock_drop_rules::WantsDesktopMapping(keyState) &&
+        CanPinExistingDesktopPaths(externalFileDropPaths_);
+    const bool externalDockMapping = explicitDockMapping ||
+        (externalDockTarget && !generalSettings_.dockContentStorageEnabled);
     const bool externalLogicalReference =
         dynamic_cast<LuaLogicalSlotContainer*>(targetContainer) != nullptr &&
         targetRegion != HitRegion::Blocked;
@@ -775,7 +784,7 @@ HRESULT DesktopApp::HandleOleDragOver(
     *effect = targetEffect;
     std::wstring hint;
     if (*effect != DROPEFFECT_NONE && targetContainer && targetRegion != HitRegion::None)
-        hint = GetCurrentDragTargetHint(mods, targetEffect);
+        hint = explicitDockMapping ? _LW("core.dock.release_dock_map_full") : GetCurrentDragTargetHint(mods, targetEffect);
     ShowDragHintWindowScreen({ point.x, point.y }, hint);
     PresentOleDragInteractionFrame();
     return S_OK;

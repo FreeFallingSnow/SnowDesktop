@@ -740,14 +740,14 @@ bool DesktopApp::IsDragPresentationOnlyWindow(HWND window) const
 HWND DesktopApp::ResolveWindowBelowDragPreviewAt(
     POINT screenPoint) const
 {
-    HWND hit = WindowFromPoint(screenPoint);
-    if (!dragPreviewHwnd_ || !IsWindow(dragPreviewHwnd_) ||
-        (hit != dragPreviewHwnd_ &&
-         GetAncestor(hit, GA_ROOT) != dragPreviewHwnd_))
+    const HWND hit = WindowFromPoint(screenPoint);
+    const HWND overlay = hit ? GetAncestor(hit, GA_ROOT) : nullptr;
+    // A hint can overlap the pointer as it moves or when the tip is clamped
+    // to a monitor edge. It must not change the drop target it describes.
+    if (!overlay || (overlay != dragPreviewHwnd_ && overlay != hintHwnd_))
         return hit;
 
-    for (HWND candidate = GetWindow(
-             dragPreviewHwnd_, GW_HWNDNEXT);
+    for (HWND candidate = GetWindow(overlay, GW_HWNDNEXT);
          candidate;
          candidate = GetWindow(candidate, GW_HWNDNEXT))
     {

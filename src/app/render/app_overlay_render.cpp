@@ -472,7 +472,15 @@ void DesktopApp::ShowOperationHint(OperationHint kind, const wchar_t* message, P
     const LONG height = static_cast<LONG>(std::ceil(measured.height));
     const LONG x = work.left + (work.right - work.left - width) / 2;
     const LONG y = std::min(work.top + static_cast<LONG>(32.f * scale), work.bottom - height);
-    operationHint_.Configure(hwnd_, dcompDevice_.Get(), dwriteFactory_.Get(),
+    HWND hintOwner = hwnd_;
+    if (!customDesktopVisible_ && kind == OperationHint::DesktopHidden)
+    {
+        const auto visible = std::ranges::find_if(persistentDockHosts_, [&](const auto& host) {
+            return host && host->hwnd && IsWindowVisible(host->hwnd) && MonitorFromWindow(host->hwnd, MONITOR_DEFAULTTONULL) == monitor;
+        });
+        hintOwner = visible != persistentDockHosts_.end() ? (*visible)->hwnd : GetDesktopWindow();
+    }
+    operationHint_.Configure(hintOwner, dcompDevice_.Get(), dwriteFactory_.Get(),
         snowdesktop::NativeTooltipAppearance());
     operationHint_.ShowAt(message, {x, y, x + width, y + height}, measured, true);
     snowdesktop::native_tooltip_visibility::SetFeedbackRetention(operationHint_.Window(),

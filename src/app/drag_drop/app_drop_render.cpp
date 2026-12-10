@@ -202,7 +202,7 @@ void DesktopApp::DrawFileDropPlaceholders(ID2D1DeviceContext* context, const Des
     {
         for (const auto& request : pendingLandingCaches_)
         {
-            if (!request.waitingForFiles || !request.visualId || request.dockMonitor) continue;
+            if (!request.active || !request.visualId || request.dockMonitor) continue;
             for (const auto& entry : request.entries)
             {
                 if (entry.kind != DropLandingKind::DesktopCell) continue;
@@ -506,6 +506,24 @@ bool DesktopApp::ApplyPendingPlacement(PendingLandingCache& cache,
             if (auto* widget = findWidgetContainer(id)) widget->InvalidateSlots();
         },
         [&](DesktopItem& item, const PendingLandingEntry& landing, bool wasSelected) {
+            if (!item.iconBitmap)
+            {
+                if (const auto* source = cache.FindFile(landing.sourceIndex); source && source->appearance)
+                {
+                    const auto& appearance = *source->appearance;
+                    if (item.sysIconIndex < 0) item.sysIconIndex = appearance.sysIconIndex;
+                    if (appearance.iconBitmap)
+                    {
+                        item.iconBitmap = static_cast<HBITMAP>(CopyImage(
+                            appearance.iconBitmap, IMAGE_BITMAP, 0, 0, LR_CREATEDIBSECTION));
+                        if (item.iconBitmap)
+                        {
+                            item.iconBitmapSize = appearance.iconBitmapSize;
+                            item.iconIsMediaThumbnail = appearance.iconIsMediaThumbnail;
+                        }
+                    }
+                }
+            }
             if (!cache.dropSelectionRevision || landing.createdPath.empty()) return;
             if (!selectResults)
                 selectResults = BeginDropResultSelection(cache.dropSelectionRevision);

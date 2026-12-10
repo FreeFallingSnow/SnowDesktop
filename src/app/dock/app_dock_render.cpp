@@ -332,7 +332,28 @@ void DesktopApp::DrawDockEntry(ID2D1DeviceContext* ctx,
         size_t index = FindItemIndexByKey(entry.reference);
         if (index >= items_.size())
         {
-            if (initialShellReadPending_)
+            for (const auto& pending : pendingLandingCaches_)
+            {
+                if (!pending.active || pending.waitingForFiles || !pending.dockMonitor) continue;
+                const auto landing = std::ranges::find_if(pending.entries, [&](const auto& candidate) {
+                    return PathsEqualInsensitive(entry.reference, candidate.createdPath);
+                });
+                if (landing == pending.entries.end()) continue;
+                const auto* file = pending.FindFile(landing->sourceIndex);
+                if (file && file->appearance)
+                {
+                    const auto& visual = *file->appearance;
+                    auto* bitmap = GetSmallCustomIcon(ctx, entry.reference, iconSize);
+                    if (!bitmap && visual.iconBitmap)
+                        bitmap = GetTargetIconBitmap(ctx, visual.iconBitmap, entry.reference, visual.iconIsMediaThumbnail);
+                    if (bitmap)
+                        DrawIconBitmap(ctx, bitmap, iconRect, 1.0f, reinterpret_cast<std::uintptr_t>(&visual));
+                    else
+                        DrawPlaceholderIcon(ctx, visual.sysIconIndex, iconRect, 1.0f);
+                    return;
+                }
+            }
+            if (initialShellReadPending_ || dockContentStorage_.homes.contains(WideToUtf8(ToUpperInvariant(entry.reference))))
                 DrawPlaceholderIcon(ctx, -1, iconRect, 1.0f);
             return;
         }

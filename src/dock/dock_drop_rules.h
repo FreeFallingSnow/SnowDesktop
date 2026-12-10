@@ -30,6 +30,11 @@ inline bool CanReferenceDesktopPaths(const std::vector<std::wstring>& paths,
     });
 }
 
+inline bool WantsDesktopMapping(DWORD keys) noexcept
+{
+    return (keys & (MK_CONTROL | MK_SHIFT | MK_ALT)) == MK_CONTROL;
+}
+
 // External resources pinned to Dock are represented by a shortcut on the
 // managed desktop. The source file must never be moved into that directory.
 inline DropAction ExternalMappingAction() noexcept

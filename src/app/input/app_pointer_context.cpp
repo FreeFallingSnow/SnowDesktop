@@ -466,6 +466,8 @@ bool DesktopApp::ChooseRightDragDropAction(POINT point, DWORD& keyState,
     menuContext.sourceHasPaths = !dragSession_.SourceList().FilePaths().empty();
     menuContext.externalFileCount = dragDropController_.ExternalSummary().fileCount;
     menuContext.dockStorageTarget = menuContext.targetDock && generalSettings_.dockContentStorageEnabled && !externalContent;
+    menuContext.desktopFilesToDock = menuContext.dockStorageTarget && !menuContext.sourceDock && region != HitRegion::Handoff &&
+        CanPinExistingDesktopPaths(externalSource ? externalFileDropPaths_ : dragSession_.SourceList().FilePaths());
     if (menuContext.dockStorageTarget && externalSource && menuContext.externalFileCount > 0)
         menuContext.sourceHasPaths = true;
     menuContext.preview = [&](DWORD modifiers) {
@@ -894,6 +896,43 @@ void DesktopApp::OnRightButtonUp(LPARAM lp)
         const bool chrome = HitTestStandaloneWidget(standaloneInputWidget, pt) != WidgetHit::Content;
         ShowWidgetContextMenu(screenPt, standaloneInputWidget, {}, POINT{pt.x-frame.left, pt.y-frame.top}, "desktop", chrome);
         return;
+    }
+
+    const auto showLibraryTabMenu = [&](ScrollingItemWidget& view) {
+        const auto& ownerId = view.GetWidgetData()->id;
+        if (auto* mapping = dynamic_cast<FolderMapping*>(&view))
+            return mapping->OpenLibraryTabContextMenu(pt, screenPt, ownerId);
+        if (auto* group = dynamic_cast<FileGroup*>(&view))
+            return group->WithHostedLibraryView([&](FolderMapping& mapping) {
+                return mapping.OpenLibraryTabContextMenu(pt, screenPt, ownerId);
+            });
+        return false;
+    };
+    if (popupOccludesPoint && IsCollectionPopupInteractive())
+    {
+        if (const auto* open = GetOpenPopupWidget())
+        {
+            const RECT panel = GetCollectionPopupRect(*open);
+            if (auto* mapping = GetHostedFolderMappingPopupView(panel); mapping && showLibraryTabMenu(*mapping)) return;
+            if (auto* group = GetGroupPopupView())
+            {
+                const CategorizedPopupScope layout(group, GetCategorizedPopupFrame(panel));
+                if (showLibraryTabMenu(*group)) return;
+            }
+        }
+    }
+    else if (!popupOccludesPoint)
+    {
+        for (auto it = containers_.rbegin(); it != containers_.rend(); ++it)
+        {
+            auto* widget = dynamic_cast<WidgetContainer*>(it->get());
+            if (!widget || !widget->GetWidgetData() || (desktopIconsHidden_ && !IsRetainedContainer(widget))) continue;
+            const auto hit = widget->HitTestWidget(pt);
+            if (hit == WidgetHit::None) continue;
+            if (hit == WidgetHit::LibraryLocationTab)
+                if (auto* view = dynamic_cast<ScrollingItemWidget*>(widget); view && showLibraryTabMenu(*view)) return;
+            break;
+        }
     }
 
     const auto findSearchInput = [&]() -> ScrollingItemWidget* {

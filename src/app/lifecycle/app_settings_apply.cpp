@@ -1058,6 +1058,7 @@ public:
             app_.generalSettings_.widgetHoverExpandEffect = general.widgetHoverExpandEffect;
             app_.generalSettings_.widgetHoverVisibilityEffect = general.widgetHoverVisibilityEffect;
             app_.generalSettings_.animationSpeed = general.animationSpeed;
+            app_.generalSettings_.animationSpeedOverrides = general.animationSpeedOverrides;
             app_.generalSettings_.animationFrameLimit = general.animationFrameLimit;
             app_.generalSettings_.animationEnergySaver = general.animationEnergySaver;
             app_.generalSettings_.animationOnBattery = general.animationOnBattery;
@@ -1201,6 +1202,10 @@ public:
         const bool unchangedDockContentStorage =
             app_.generalSettings_.dockContentStorageEnabled == snapshot.values.general.dockContentStorageEnabled &&
             app_.generalSettings_.dockContentStorageDirectory == snapshot.values.general.dockContentStorageDirectory;
+        if (HasSettingsDomain(domains, SettingsDomain::General) && !unchangedDockContentStorage &&
+            !app_.dockContentMigrationDeferred_ &&
+            (app_.dockContentMigrationInFlight_ || app_.dockContentStorage_.move || snapshot.desktopContentMigration.running))
+            return snowdesktop::SettingsActionResult::Failure(_LW("settings.desktopContentStorage.migrationBusy"));
         if (domains == SettingsDomain::General && unchangedDockContentStorage &&
             snowdesktop::settings_update_rules::IsGeneralLoggingOnlyCommit(
                 app_.generalSettings_, snapshot.values.general))
@@ -1396,6 +1401,12 @@ public:
             if (dockContentStorageChanged)
             {
                 app_.dockContentMigrationDeferred_ = false;
+                app_.dockContentStorage_.completed = 0;
+                app_.dockContentStorage_.total = 0;
+                if (app_.settingsController_)
+                    app_.settingsController_->SetDesktopContentMigrationStatus({0, 0, true, false,
+                        app_.generalSettings_.dockContentStorageEnabled});
+                app_.ContinueDockContentMigration();
                 app_.RequestShellRefresh();
             }
             app_.UpdateSteamPresence();

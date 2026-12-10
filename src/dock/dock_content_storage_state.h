@@ -26,5 +26,7 @@ struct State
     std::map<std::string, std::string> homes;
     std::optional<Move> move;
     std::optional<bool> reconciledEnabled = false;
+    int completed = 0;
+    int total = 0;
 };
 }

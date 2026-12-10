@@ -784,9 +784,15 @@ void DesktopApp::SetSoftwareDesktopEnabled(bool enabled, bool persist)
 
     if (!enabled && wasEnabled) SaveLayoutSlots();
     SetSoftwareDesktopPresentation(enabled);
-    if (!enabled && wasEnabled && generalSettings_.dockEnabled)
-        ShowBalloonNotification(L"SnowDesktop", _LW(generalSettings_.dockContentStorageEnabled
-            ? "settings.desktopContentStorage.nativeEnabled" : "settings.desktopContentStorage.nativeDisabled"));
+    if (!enabled && wasEnabled && generalSettings_.dockEnabled && hwnd_)
+    {
+        POINT cursor{};
+        (void)GetCursorPos(&cursor);
+        if (SetTimer(hwnd_, kHiddenHintTimerId, kHiddenHintVisibleMs, nullptr))
+            ShowOperationHint(OperationHint::DesktopHidden, _LW(generalSettings_.dockContentStorageEnabled
+                ? "settings.desktopContentStorage.nativeEnabled" : "settings.desktopContentStorage.nativeDisabled"), cursor);
+    }
+    if (enabled && !wasEnabled) ClearHiddenHint();
     if (enabled && !wasEnabled && !explorerDesktopRecreatePending_ && hwnd_ && IsWindow(hwnd_))
         ReloadItems();
 }

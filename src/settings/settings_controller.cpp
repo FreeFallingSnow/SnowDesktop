@@ -93,6 +93,7 @@ struct SettingsController::State
     bool systemTaskbarAutoHideEdited_ = false;
     bool systemTaskbarAlignmentEdited_ = false;
     std::wstring lastActionMessage_;
+    DesktopContentMigrationStatus desktopContentMigration_;
     SnapshotPtr snapshot_;
     SnapshotChangedCallback snapshotChangedCallback_;
     PendingWorkCallback pendingWorkCallback_;
@@ -348,6 +349,11 @@ void SettingsController::UpdateGeneral(
     // General edits carry a snapshot, but the logon task owns these values.
     settings.autoStartEnabled = state_->values_.general.autoStartEnabled;
     settings.autoStartPriority = state_->values_.general.autoStartPriority;
+    if (state_->desktopContentMigration_.running)
+    {
+        settings.dockContentStorageEnabled = state_->values_.general.dockContentStorageEnabled;
+        settings.dockContentStorageDirectory = state_->values_.general.dockContentStorageDirectory;
+    }
     NormalizeGeneralAnimationSettings(settings);
     NormalizeGameModeSettings(settings.gameMode);
     settings.desktopIdleHideDelaySeconds = desktop_idle_hide::NormalizeDelay(settings.desktopIdleHideDelaySeconds);
@@ -791,6 +797,14 @@ void SettingsController::MarkChanged(
     SchedulePendingWorkIfNeeded(previouslyPending);
 }
 
+void SettingsController::SetDesktopContentMigrationStatus(DesktopContentMigrationStatus status)
+{
+    if (state_->desktopContentMigration_ == status) return;
+    state_->desktopContentMigration_ = status;
+    ++state_->revision_;
+    PublishSnapshot();
+}
+
 void SettingsController::PublishSnapshot()
 {
     auto snapshot = std::make_shared<SettingsSnapshot>();
@@ -819,6 +833,7 @@ void SettingsController::PublishSnapshot()
     snapshot->retryRequired = state_->retryRequired_;
     snapshot->externalReplacementPending = state_->externalReplacementPending_;
     snapshot->lastActionMessage = state_->lastActionMessage_;
+    snapshot->desktopContentMigration = state_->desktopContentMigration_;
     state_->snapshot_ = std::move(snapshot);
 
     if (state_->snapshotChangedCallback_)

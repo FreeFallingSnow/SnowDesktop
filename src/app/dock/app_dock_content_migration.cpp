@@ -2,16 +2,21 @@
 #include "common/l10n.h"
 #include "common/utils.h"
 #include <algorithm>
-#include "data/atomic_file.h"
+#include "shell/staged_file_move.h"
 #include "desktop/desktop_item_reference_migration.h"
-#include "dock/dock_content_storage.h"
+#include "desktop/desktop_content_directory.h"
 #include "dock/dock_pin_cleanup.h"
+#include "settings/settings_controller.h"
+#include "settings/settings_snapshot.h"
 #include <filesystem>
+#include <unordered_set>
 
 namespace
 {
 namespace storage = snowdesktop::dock_content_storage;
 namespace fs = std::filesystem;
+namespace desktopContent = snowdesktop::desktop_content_directory;
+using namespace snowdesktop::staged_file_move;
 constexpr wchar_t kStagePrefix[] = L".SnowDesktopDock-";
 
 std::string StorageKey(const std::wstring& path)
@@ -19,83 +24,29 @@ std::string StorageKey(const std::wstring& path)
     return WideToUtf8(ToUpperInvariant(path));
 }
 
-bool IsFilePath(const fs::path& path)
+fs::path ReturnDirectory(const fs::path& home, const fs::path& source)
 {
-    return path.is_absolute() && !path.filename().empty() &&
-        path.wstring().find(L'\0') == std::wstring::npos &&
-        path.relative_path().wstring().find_first_of(L"<>:\"|?*") == std::wstring::npos;
-}
+    const auto userDesktop = snowdesktop::desktop_source::Directory();
+    if (userDesktop.empty() || snowdesktop::debug_profile::Enabled() ||
+        PathsEqualInsensitive(home.wstring(), userDesktop))
+        return home;
+    const auto desktops = snowdesktop::desktop_source::SystemDesktops();
+    if (std::ranges::none_of(desktops, [&](const auto& desktop) {
+            return PathsEqualInsensitive(desktop.wstring(), home.wstring());
+        }))
+        return home;
 
-std::string FileIdentity(const fs::path& path, bool includeWriteTime)
-{
-    const auto handle = CreateFileW(path.c_str(), FILE_READ_ATTRIBUTES,
-        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
-        FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
-    if (handle == INVALID_HANDLE_VALUE) return {};
-    BY_HANDLE_FILE_INFORMATION info{};
-    const bool read = GetFileInformationByHandle(handle, &info) != FALSE;
-    CloseHandle(handle);
-    if (!read || (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) return {};
-    auto identity = std::to_string(info.dwVolumeSerialNumber) + ":" +
-        std::to_string(info.nFileIndexHigh) + ":" + std::to_string(info.nFileIndexLow) + ":" +
-        std::to_string(info.ftCreationTime.dwHighDateTime) + ":" + std::to_string(info.ftCreationTime.dwLowDateTime);
-    if (includeWriteTime)
-        identity += ":" + std::to_string(info.ftLastWriteTime.dwHighDateTime) + ":" +
-            std::to_string(info.ftLastWriteTime.dwLowDateTime) + ":" +
-            std::to_string(info.nFileSizeHigh) + ":" + std::to_string(info.nFileSizeLow);
-    return identity;
-}
-
-// Directory identity alone cannot detect edits to an existing child file.
-// A copy is only eligible for source cleanup if both trees still agree.
-bool SameEntries(const fs::path& left, const fs::path& right)
-{
-    const auto sameEntry = [](const fs::path& a, const fs::path& b) {
-        WIN32_FILE_ATTRIBUTE_DATA x{}, y{};
-        if (!GetFileAttributesExW(a.c_str(), GetFileExInfoStandard, &x) ||
-            !GetFileAttributesExW(b.c_str(), GetFileExInfoStandard, &y)) return false;
-        constexpr DWORD mask = FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT;
-        if ((x.dwFileAttributes & mask) != (y.dwFileAttributes & mask) ||
-            (x.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) return false;
-        if (x.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) return true;
-        return x.nFileSizeHigh == y.nFileSizeHigh && x.nFileSizeLow == y.nFileSizeLow &&
-            CompareFileTime(&x.ftLastWriteTime, &y.ftLastWriteTime) == 0;
-    };
-    if (!sameEntry(left, right)) return false;
-    std::error_code error;
-    if (!fs::is_directory(left, error)) return !error;
-    std::size_t count = 0;
-    const fs::recursive_directory_iterator end;
-    for (fs::recursive_directory_iterator it(left, error); !error && it != end; it.increment(error))
-    {
-        if (!sameEntry(it->path(), right / it->path().lexically_relative(left))) return false;
-        ++count;
-    }
-    if (error) return false;
-    std::size_t otherCount = 0;
-    for (fs::recursive_directory_iterator it(right, error); !error && it != end; it.increment(error))
-        ++otherCount;
-    return !error && count == otherCount;
-}
-
-fs::path UniqueDestination(const fs::path& directory, const fs::path& name)
-{
-    auto candidate = directory / name;
-    for (int number = 2; number < 10000; ++number)
-    {
-        if (GetFileAttributesW(candidate.c_str()) == INVALID_FILE_ATTRIBUTES)
-            return GetLastError() == ERROR_FILE_NOT_FOUND ? candidate : fs::path{};
-        candidate = directory / (name.stem().wstring() + L" (" + std::to_wstring(number) + L")" + name.extension().wstring());
-    }
-    return {};
-}
-
-fs::path StageDirectory(const fs::path& directory)
-{
-    GUID id{};
-    wchar_t text[40]{};
-    if (FAILED(CoCreateGuid(&id)) || !StringFromGUID2(id, text, static_cast<int>(std::size(text)))) return {};
-    return directory / (std::wstring(kStagePrefix) + text);
+    const DWORD attributes = GetFileAttributesW(source.c_str());
+    if (attributes == INVALID_FILE_ATTRIBUTES) return home;
+    const DWORD access = FILE_ADD_SUBDIRECTORY |
+        ((attributes & FILE_ATTRIBUTE_DIRECTORY) ? 0 : FILE_ADD_FILE);
+    const auto directory = CreateFileW(home.c_str(), access,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+        OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    if (directory == INVALID_HANDLE_VALUE)
+        return GetLastError() == ERROR_ACCESS_DENIED ? fs::path(userDesktop) : home;
+    CloseHandle(directory);
+    return home;
 }
 
 bool ValidMove(const storage::Move& move, const fs::path& source, const fs::path& target, const fs::path& stage)
@@ -104,7 +55,7 @@ bool ValidMove(const storage::Move& move, const fs::path& source, const fs::path
         PathsEqualInsensitive(stage.parent_path().wstring(), target.parent_path().wstring()) &&
         stage.filename().wstring().starts_with(kStagePrefix) &&
         !PathsEqualInsensitive(target.wstring(), source.wstring()) &&
-        !storage::Contains(source.lexically_normal(), stage.lexically_normal());
+        !desktopContent::Contains(source.lexically_normal(), stage.lexically_normal());
 }
 }
 
@@ -130,6 +81,9 @@ void DesktopApp::DeferDockContentMigration()
 {
     dockContentMigrationInFlight_ = false;
     dockContentMigrationDeferred_ = true;
+    if (settingsController_)
+        settingsController_->SetDesktopContentMigrationStatus({dockContentStorage_.completed,
+            dockContentStorage_.total, false, true, generalSettings_.dockContentStorageEnabled});
     ShowBalloonNotification(L"SnowDesktop", _LW("settings.desktopContentStorage.migrationPending"));
     RequestShellRefresh();
 }
@@ -140,20 +94,35 @@ void DesktopApp::ContinueDockContentMigration()
         !desktopItemsReady_ || layoutReload_.Pending() || dragSession_.HasContext() ||
         shellFileOperationInFlight_ != 0 || HasActiveContextMenuSession()) return;
     const bool enabled = generalSettings_.dockContentStorageEnabled;
+    const auto reportProgress = [&](bool running) {
+        if (settingsController_)
+            settingsController_->SetDesktopContentMigrationStatus({
+                dockContentStorage_.completed, dockContentStorage_.total, running, false, enabled});
+    };
     if (!dockContentStorage_.move)
     {
         if (dockContentStorage_.reconciledEnabled == enabled &&
-            (enabled || dockContentStorage_.homes.empty())) return;
+            (enabled || dockContentStorage_.homes.empty()))
+        {
+            reportProgress(false);
+            return;
+        }
         fs::path source;
         std::string home;
         if (enabled)
         {
             const auto desktop = snowdesktop::desktop_source::Directory();
+            const auto desktops = snowdesktop::debug_profile::Enabled()
+                ? std::vector<fs::path>{desktop} : snowdesktop::desktop_source::SystemDesktops();
             // Explicit mappings keep their underlying desktop file. A folder
             // displayed by a mapping also stays at its configured location.
             const auto eligible = [&](const std::wstring& path) {
+                const fs::path parent = fs::path(path).parent_path();
                 return !desktop.empty() && IsFilePath(path) && GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES &&
-                    PathsEqualInsensitive(fs::path(path).parent_path().wstring(), desktop) &&
+                    std::ranges::any_of(desktops, [&](const auto& root) {
+                        return PathsEqualInsensitive(parent.wstring(), root.wstring());
+                    }) &&
+                    (PathsEqualInsensitive(parent.wstring(), desktop) || CanRemove(path)) &&
                     std::ranges::none_of(dockEntries_, [&](const auto& entry) {
                         return entry.type == DockEntryType::DesktopItem && entry.keepOnDesktop &&
                             PathsEqualInsensitive(entry.reference, path);
@@ -163,15 +132,22 @@ void DesktopApp::ContinueDockContentMigration()
                                 PathsEqualInsensitive(widget.sourceDesktopItemKey, path));
                     });
             };
+            const bool count = dockContentStorage_.total == 0;
+            std::unordered_set<std::string> pending;
+            const auto consider = [&](const auto& path) {
+                if ((!source.empty() && !count) || !eligible(path)) return;
+                if (source.empty()) source = path;
+                if (count) pending.insert(StorageKey(path));
+            };
             for (const auto& entry : dockEntries_)
-                if (source.empty() && entry.type == DockEntryType::DesktopItem && eligible(entry.reference))
-                    source = entry.reference;
+                if (entry.type == DockEntryType::DesktopItem) consider(entry.reference);
             for (const auto& widget : widgets_)
-                if (source.empty() && (widget.type == DesktopWidgetType::Collection || widget.type == DesktopWidgetType::FileCategories) &&
+                if ((source.empty() || count) && (widget.type == DesktopWidgetType::Collection || widget.type == DesktopWidgetType::FileCategories) &&
                     IsDockContentWidget(widget))
                     for (const auto& path : widget.itemKeys)
-                        if (eligible(path)) { source = path; break; }
-            home = WideToUtf8(desktop);
+                        consider(path);
+            if (count) dockContentStorage_.total = static_cast<int>(pending.size());
+            home = WideToUtf8(source.parent_path().wstring());
         }
         else
         {
@@ -182,6 +158,7 @@ void DesktopApp::ContinueDockContentMigration()
             });
             if (!dockContentStorage_.homes.empty())
             {
+                dockContentStorage_.total = dockContentStorage_.completed + static_cast<int>(dockContentStorage_.homes.size());
                 const auto& [path, origin] = *dockContentStorage_.homes.begin();
                 source = Utf8ToWide(path);
                 home = origin;
@@ -190,19 +167,22 @@ void DesktopApp::ContinueDockContentMigration()
         if (source.empty())
         {
             dockContentStorage_.reconciledEnabled = enabled;
+            dockContentStorage_.total = dockContentStorage_.completed;
             if (!SaveLayoutSlots(false)) DeferDockContentMigration();
+            else reportProgress(false);
             return;
         }
         const auto index = FindItemIndexByKey(source.wstring());
         if (index < items_.size()) source = items_[index].parsingName;
         const fs::path destination = enabled
-            ? storage::PrepareDirectory(generalSettings_.dockContentStorageDirectory) : Utf8ToWide(home);
+            ? fs::path(desktopContent::PrepareDirectory(generalSettings_.dockContentStorageDirectory))
+            : ReturnDirectory(Utf8ToWide(home), source);
         const DWORD destinationAttributes = destination.empty() ? INVALID_FILE_ATTRIBUTES : GetFileAttributesW(destination.c_str());
         if (destinationAttributes == INVALID_FILE_ATTRIBUTES || !(destinationAttributes & FILE_ATTRIBUTE_DIRECTORY))
         { DeferDockContentMigration(); return; }
         const auto stamp = FileIdentity(source, true);
         const auto target = UniqueDestination(destination, source.filename());
-        const auto stage = StageDirectory(destination);
+        const auto stage = StageDirectory(destination, kStagePrefix);
         storage::Move move{WideToUtf8(source.wstring()), WideToUtf8(target.wstring()),
             WideToUtf8(stage.wstring()), home, stamp, {}, enabled};
         if (!ValidMove(move, source, target, stage))
@@ -216,34 +196,32 @@ void DesktopApp::ContinueDockContentMigration()
     }
 
     auto& move = *dockContentStorage_.move;
-    const fs::path source(Utf8ToWide(move.source)), target(Utf8ToWide(move.target)), stage(Utf8ToWide(move.stagingDirectory));
+    dockContentStorage_.total = std::max(dockContentStorage_.total, dockContentStorage_.completed + 1);
+    reportProgress(true);
+    const fs::path source(Utf8ToWide(move.source));
+    fs::path target(Utf8ToWide(move.target)), stage(Utf8ToWide(move.stagingDirectory));
     if (!ValidMove(move, source, target, stage)) { DeferDockContentMigration(); return; }
+    if (!move.storing && move.phase == storage::MovePhase::Copying &&
+        GetFileAttributesW(stage.c_str()) == INVALID_FILE_ATTRIBUTES && GetLastError() == ERROR_FILE_NOT_FOUND)
+    {
+        const auto directory = ReturnDirectory(target.parent_path(), source);
+        if (!PathsEqualInsensitive(directory.wstring(), target.parent_path().wstring()))
+        {
+            target = UniqueDestination(directory, source.filename());
+            stage = StageDirectory(directory, kStagePrefix);
+            move.target = WideToUtf8(target.wstring());
+            move.stagingDirectory = WideToUtf8(stage.wstring());
+            if (!ValidMove(move, source, target, stage) || !SaveLayoutSlots(false))
+            { DeferDockContentMigration(); return; }
+        }
+    }
     const fs::path payloadDirectory = stage / L"payload";
     const fs::path stagedFile = payloadDirectory / source.filename();
-    const fs::path marker = stage / L".snowdesktop-owner";
     if (move.phase == storage::MovePhase::Copying)
     {
-        if (FileIdentity(source, true) != move.sourceStamp) { DeferDockContentMigration(); return; }
-        std::error_code error;
-        if (fs::create_directory(stage, error))
-        {
-            SetFileAttributesW(stage.c_str(), FILE_ATTRIBUTE_HIDDEN);
-            if (!snowdesktop::atomic_file::WriteAll(marker, move.source, {}, nullptr))
-            { DeferDockContentMigration(); return; }
-        }
-        else
-        {
-            std::string owner;
-            if (error || FileIdentity(stage, false).empty() ||
-                !snowdesktop::atomic_file::ReadAll(marker, owner, nullptr) || owner != move.source)
-            { DeferDockContentMigration(); return; }
-            // A previous process could have stopped during the copy. Discard
-            // that incomplete output inside this operation's private folder.
-            fs::remove_all(stagedFile, error);
-            if (error) { DeferDockContentMigration(); return; }
-        }
-        fs::create_directory(payloadDirectory, error);
-        if (error || FileIdentity(payloadDirectory, false).empty()) { DeferDockContentMigration(); return; }
+        if (FileIdentity(source, true) != move.sourceStamp ||
+            !PrepareStage(stage, source.filename(), move.source))
+        { DeferDockContentMigration(); return; }
         snowdesktop::ShellFileOperationRequest request;
         request.steps.push_back({FO_COPY, {source.wstring()}, payloadDirectory.wstring(),
             static_cast<FILEOP_FLAGS>(FOF_NOCONFIRMATION | FOF_NOCONFIRMMKDIR | FOF_NOERRORUI | FOF_RENAMEONCOLLISION)});
@@ -329,13 +307,12 @@ void DesktopApp::ContinueDockContentMigration()
 
     if (move.targetStamp.empty() || FileIdentity(target, false) != move.targetStamp)
     { DeferDockContentMigration(); return; }
-    const auto finish = [this, marker, payloadDirectory, stage](bool succeeded) {
+    const auto finish = [this, stage](bool succeeded) {
         dockContentMigrationInFlight_ = false;
         if (!succeeded) { DeferDockContentMigration(); return; }
-        DeleteFileW(marker.c_str());
-        RemoveDirectoryW(payloadDirectory.c_str());
-        RemoveDirectoryW(stage.c_str());
+        CleanStage(stage);
         dockContentStorage_.move.reset();
+        ++dockContentStorage_.completed;
         if (!SaveLayoutSlots(false)) { DeferDockContentMigration(); return; }
         ContinueDockContentMigration();
         if (!dockContentMigrationInFlight_) RequestShellRefresh();

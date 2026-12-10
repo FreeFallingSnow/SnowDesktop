@@ -87,6 +87,7 @@ public:
         bool alignmentCentered);
     [[nodiscard]] bool SynchronizeNavigation(NavigationSettings settings);
     [[nodiscard]] bool SynchronizeGeneral(GeneralSettings settings);
+    void SetDesktopContentMigrationStatus(DesktopContentMigrationStatus status);
     void SynchronizeAutoStart(bool enabled, int priority);
     [[nodiscard]] bool SynchronizeCategory(CategorySettings settings);
     [[nodiscard]] bool SynchronizeDesktop(

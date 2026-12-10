@@ -14,6 +14,7 @@
 #include "layout/collection_titleless_rules.h"
 #include "app/dock/persistent_dock_host.h"
 #include "dock/dock_magnification.h"
+#include "dock/dock_drop_rules.h"
 #include "dock/dock_pin_cleanup.h"
 #include "widget/view/widget_composition_layer_rules.h"
 #include "widget/runtime/widget_visibility_rules.h"
@@ -1665,6 +1666,13 @@ void DesktopApp::OnMouseMoveAt(
         if (const std::wstring removalHint = GetDockDragOutRemovalHint(current);
             !removalHint.empty())
             hint = removalHint;
+        else if (generalSettings_.dockContentStorageEnabled &&
+            snowdesktop::dock_drop_rules::WantsDesktopMapping(static_cast<DWORD>(currentMods)) &&
+            dragSession_.Source() == GetDesktopGrid() &&
+            dynamic_cast<DockContainer*>(dragSession_.TargetContainer()) &&
+            dragSession_.TargetRegion() != HitRegion::Handoff && dragSession_.TargetRegion() != HitRegion::Blocked &&
+            CanPinExistingDesktopPaths(dragSession_.SourceList().FilePaths()))
+            hint = _LW("core.dock.release_dock_map_full");
         else hint = GetCurrentDragTargetHint(currentMods);
 
         if (!UpdateWidgetPairDragHint(current, currentMods))

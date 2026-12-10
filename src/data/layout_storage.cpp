@@ -722,6 +722,10 @@ bool DecodeDockContentStorage(const JsonValue& root, dock_content_storage::State
     if (!value->IsObject()) return Fail(error, "dockContentStorage", "must be an object");
     if (!ReadOptionalBoolean(*value, "reconciledEnabled", "dockContentStorage.reconciledEnabled", state.reconciledEnabled, error)) return false;
     if (!value->Find("reconciledEnabled")) state.reconciledEnabled.reset();
+    if (!ReadInteger(*value, "completed", "dockContentStorage.completed", state.completed, error) ||
+        !ReadInteger(*value, "total", "dockContentStorage.total", state.total, error)) return false;
+    if (state.completed < 0 || state.total < state.completed)
+        return Fail(error, "dockContentStorage", "invalid migration counts");
     if (const auto* homes = value->Find("homes"))
     {
         if (!homes->IsObject()) return Fail(error, "dockContentStorage.homes", "must be an object");
@@ -1128,6 +1132,8 @@ std::string SerializeDockContentStorage(const dock_content_storage::State& state
     JsonValue root;
     root.type = JsonValue::Type::Object;
     if (state.reconciledEnabled) root.object["reconciledEnabled"] = BooleanValue(*state.reconciledEnabled);
+    root.object["completed"] = NumberValue(state.completed);
+    root.object["total"] = NumberValue(state.total);
     JsonValue homes;
     homes.type = JsonValue::Type::Object;
     for (const auto& [path, home] : state.homes) homes.object.emplace(path, stringValue(home));

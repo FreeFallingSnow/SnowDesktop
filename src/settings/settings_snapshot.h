@@ -25,6 +25,16 @@ struct SettingsDomainRevisions
     std::uint64_t desktop = 0;
 };
 
+struct DesktopContentMigrationStatus
+{
+    int completed = 0;
+    int total = 0;
+    bool running = false;
+    bool failed = false;
+    bool storing = false;
+    bool operator==(const DesktopContentMigrationStatus&) const = default;
+};
+
 /**
  * Immutable value published to a settings ViewModel.
  *
@@ -52,6 +62,7 @@ struct SettingsSnapshot
      */
     bool externalReplacementPending = false;
     std::wstring lastActionMessage;
+    DesktopContentMigrationStatus desktopContentMigration;
 };
 
 } // namespace snowdesktop

@@ -37,7 +37,8 @@ void DesktopApp::RefreshDragHintFromKeyboard()
             dragDropController_.IsExternalDragActive()
                 ? DropAction::Copy : DropAction::Move);
 
-    if (GetWidgetPairDragSource().widgetIndex < widgets_.size() &&
+    const bool overNativeDesktop = IsNativeDockDropAt(dragSession_.CurrentPoint(), dragSession_.SourceList());
+    if (!overNativeDesktop && GetWidgetPairDragSource().widgetIndex < widgets_.size() &&
         !dragDropController_.IsTransportActive())
     {
         RefreshDragTargetAt(dragSession_.CurrentPoint(), mods);
@@ -45,7 +46,6 @@ void DesktopApp::RefreshDragHintFromKeyboard()
         return;
     }
 
-    const bool overNativeDesktop = IsNativeDockDropAt(dragSession_.CurrentPoint(), dragSession_.SourceList());
     std::wstring hint;
     if (overNativeDesktop)
     {

@@ -8,6 +8,7 @@
 #include "theme/personalization.h"
 #include "navigation/navigation_settings.h"
 #include "dock/dock_settings.h"
+#include "desktop/desktop_content_directory.h"
 #include "platform/force_restart_hotkey.h"
 
 #include "settings_window_host.h"
@@ -1930,6 +1931,17 @@ struct SettingsWindowHost::Impl
             const auto path = ShowOpenPathDialog(state->owner->window,
                 state->owner->L("settings.desktopContentStorage.directory"), {}, true);
             return path ? std::optional{path->wstring()} : std::nullopt;
+        };
+        general.openDockContentStorageDirectory = [weak](const std::wstring& configured) {
+            const auto state = weak.lock();
+            if (!state || !state->alive.load() || !state->owner) return;
+            const auto directory = desktop_content_directory::PrepareDirectory(configured);
+            if (directory.empty() || reinterpret_cast<INT_PTR>(ShellExecuteW(
+                    state->owner->window, L"open", directory.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) <= 32)
+            {
+                state->owner->ShowActionError(SettingsActionResult::Failure(
+                    state->owner->L("settings.desktopContentStorage.invalidDirectory")));
+            }
         };
         general.confirmDockContentStorage = [weak](const std::wstring& path) {
             const auto state = weak.lock();

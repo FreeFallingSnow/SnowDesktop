@@ -1,4 +1,4 @@
-#include "dock/dock_content_storage.h"
+#include "desktop/desktop_content_directory.h"
 #include "app/app.h"
 #include "common/utils.h"
 #include "widgets/collection_group_rules.h"
@@ -191,7 +191,8 @@ DropReceipt DesktopApp::CommitDockDrop(const std::vector<Item*>& sourceItems,
         return DropReceipt::Submitted(ExecuteDropPipeline(sourceList, preview), DropAction::Link);
     }
 
-    if (generalSettings_.dockContentStorageEnabled && !pinFrequent)
+    if (generalSettings_.dockContentStorageEnabled && !pinFrequent &&
+        !snowdesktop::dock_drop_rules::WantsDesktopMapping(static_cast<DWORD>(mods)))
     {
         auto sources = BuildDragSourceList(sourceItems, origin);
         const auto paths = sources.FilePaths();
@@ -391,14 +392,15 @@ bool DesktopApp::CommitNativeDockFileDrop(const DragSourceList& sources, DropAct
     const auto desktop = snowdesktop::desktop_source::Directory();
     if (desktop.empty()) return false;
     auto physical = sources;
+    const auto alreadyOnDesktop = [&](const auto& source) {
+        return action == DropAction::Move && CanPinExistingDesktopPaths({source.filePath});
+    };
     std::erase_if(physical.entries, [&](const auto& source) {
-        return action == DropAction::Move && PathsEqualInsensitive(
-            std::filesystem::path(source.filePath).parent_path().wstring(), desktop);
+        return alreadyOnDesktop(source);
     });
     std::vector<std::wstring> logical;
     for (const auto& source : sources.entries)
-        if (action == DropAction::Move && PathsEqualInsensitive(
-            std::filesystem::path(source.filePath).parent_path().wstring(), desktop) &&
+        if (alreadyOnDesktop(source) &&
             GetFileAttributesW(source.filePath.c_str()) != INVALID_FILE_ATTRIBUTES)
             logical.push_back(source.filePath);
     if (physical.entries.empty())

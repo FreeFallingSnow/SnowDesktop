@@ -2644,7 +2644,7 @@ void SettingsShell::ApplyNavigationIcons()
             L"ms-appx:///Assets/Settings/Icons/backup.svg", L"\xE74E"},
         IconDescriptor{AdvancedSettingsItem(), L"ms-appx:///Assets/Settings/Icons/general.svg", L"\xE713"},
         IconDescriptor{AgentOperationsItem(), L"ms-appx:///Assets/Settings/Icons/agent-operations.svg", L"\xE99A"},
-        IconDescriptor{DesktopContentStorageItem(), L"ms-appx:///Assets/Settings/Icons/backup.svg", L"\xE8B7"},
+        IconDescriptor{DesktopContentStorageItem(), L"ms-appx:///Assets/Settings/Icons/desktop-content.svg", L"\xE8B7"},
         IconDescriptor{RuntimeModulesItem(), L"ms-appx:///Assets/Settings/Icons/widgets.svg", L"\xECA5"},
         IconDescriptor{DiagnosticLogsItem(), L"ms-appx:///Assets/Settings/Icons/debug.svg", L"\xE7BA"},
         IconDescriptor{AboutItem(),

@@ -1,4 +1,4 @@
-#include "dock/dock_content_storage.h"
+#include "desktop/desktop_content_directory.h"
 #include "drag_drop/default_file_drop_action.h"
 #include "pch.h"
 #include "theme/surface_theme.h"
@@ -179,14 +179,20 @@ struct GeneralPagePresenter::Impl
     muxc::StackPanel desktopContentStorageRoot{nullptr};
     muxc::ToggleSwitch dockStorageToggle{nullptr};
     muxc::Button dockStorageBrowse{nullptr};
+    muxc::Button dockStorageOpen{nullptr};
     muxc::Button dockStorageReset{nullptr};
+    muxc::ProgressBar dockStorageProgress{nullptr};
     SettingRow dockStorageToggleRow;
     SettingRow dockStorageDirectoryRow;
+    SettingRow dockStorageProgressRow;
     winrt::event_token dockStorageToggleToken{};
     winrt::event_token dockStorageBrowseToken{};
+    winrt::event_token dockStorageOpenToken{};
     std::wstring dockStorageDirectory;
     bool dockStorageCrossVolume = false;
     bool dockStorageConfirming = false;
+    bool dockStorageHasCustomDirectory = false;
+    DesktopContentMigrationStatus dockStorageMigration;
     SettingsCard dockStorageCard;
 
     muxc::InfoBar nativeDesktopNotice{nullptr};
@@ -355,14 +361,25 @@ struct GeneralPagePresenter::Impl
         InitializeCard(dockStorageCard, cardStyle, desktopContentStorageRoot, false);
         dockStorageToggle = muxc::ToggleSwitch{};
         dockStorageBrowse = muxc::Button{};
+        dockStorageOpen = muxc::Button{};
+        muxc::StackPanel directoryActions;
+        directoryActions.Orientation(muxc::Orientation::Horizontal);
+        directoryActions.HorizontalAlignment(mux::HorizontalAlignment::Right);
+        directoryActions.Spacing(8.0);
+        directoryActions.Children().Append(dockStorageBrowse);
+        directoryActions.Children().Append(dockStorageOpen);
         dockStorageToggleRow.Initialize(dockStorageToggle);
-        dockStorageDirectoryRow.Initialize(dockStorageBrowse);
-        for (auto* row : {&dockStorageToggleRow, &dockStorageDirectoryRow})
+        dockStorageDirectoryRow.Initialize(directoryActions, 0.0);
+        dockStorageProgress = muxc::ProgressBar{};
+        dockStorageProgress.MinWidth(150.0);
+        dockStorageProgressRow.Initialize(dockStorageProgress);
+        for (auto* row : {&dockStorageToggleRow, &dockStorageDirectoryRow, &dockStorageProgressRow})
         {
             row->SetControlAlignment(mux::HorizontalAlignment::Right);
             dockStorageCard.content.Children().Append(row->root);
         }
-        presenter_controls::StyleSettingsSubrow(dockStorageDirectoryRow.root, false, 16.0);
+        presenter_controls::UpdateSettingsSubrows(dockStorageCard.content, 0.0);
+        dockStorageProgressRow.root.Visibility(mux::Visibility::Collapsed);
         dockStorageReset = presenter_controls::AddRestoreDefaultAction(dockStorageDirectoryRow,
             L("app.settings.restore_default"), [this] {
                 CommitGeneral([](GeneralSettings& settings) { settings.dockContentStorageDirectory.clear(); });
@@ -922,7 +939,8 @@ struct GeneralPagePresenter::Impl
     void HookEvents()
     {
         dockStorageToggleToken = dockStorageToggle.Toggled([this](auto&&, auto&&) {
-            if (closed || !active || !hasSnapshot || updatingControls || dockStorageConfirming) return;
+            if (closed || !active || !hasSnapshot || updatingControls || dockStorageConfirming ||
+                dockStorageMigration.running) return;
             const bool enabled = dockStorageToggle.IsOn();
             if (enabled)
             {
@@ -946,13 +964,18 @@ struct GeneralPagePresenter::Impl
             if (closed || !active || dockStorageConfirming || !actions.selectDockContentStorageDirectory) return;
             const auto selected = actions.selectDockContentStorageDirectory();
             if (!selected || closed || !active || dockStorageConfirming) return;
-            if (!dock_content_storage::ValidDirectory(*selected))
+            if (!desktop_content_directory::ValidDirectory(*selected))
             {
                 dockStorageDirectoryRow.SetText(L("settings.desktopContentStorage.directory"),
                     L("settings.desktopContentStorage.invalidDirectory"));
                 return;
             }
             CommitGeneral([path = *selected](GeneralSettings& settings) { settings.dockContentStorageDirectory = path; });
+        });
+        dockStorageOpenToken = dockStorageOpen.Click([this](auto&&, auto&&) {
+            if (closed || !active || dockStorageConfirming || dockStorageDirectory.empty() ||
+                !actions.openDockContentStorageDirectory) return;
+            actions.openDockContentStorageDirectory(dockStorageDirectory);
         });
         themeToken = root.ActualThemeChanged([this](const auto&, const auto&) {
             if (!closed)
@@ -1238,7 +1261,7 @@ struct GeneralPagePresenter::Impl
 
     void PatchGeneral(const GeneralSettings& settings)
     {
-        const auto directory = dock_content_storage::Directory(settings.dockContentStorageDirectory);
+        const auto directory = desktop_content_directory::Directory(settings.dockContentStorageDirectory);
         if (directory != dockStorageDirectory)
         {
             dockStorageDirectory = directory;
@@ -1255,6 +1278,8 @@ struct GeneralPagePresenter::Impl
             dockStorageCrossVolume = desktopVolume && storageVolume && *desktopVolume != *storageVolume;
         }
         dockStorageToggle.IsOn(settings.dockContentStorageEnabled);
+        dockStorageHasCustomDirectory = !settings.dockContentStorageDirectory.empty();
+        dockStorageOpen.IsEnabled(!dockStorageDirectory.empty() && static_cast<bool>(actions.openDockContentStorageDirectory));
         dockStorageReset.IsEnabled(!settings.dockContentStorageDirectory.empty());
         RefreshDockStorageDirectoryText();
 
@@ -1483,14 +1508,36 @@ struct GeneralPagePresenter::Impl
         dockStorageDirectoryRow.SetText(L("settings.desktopContentStorage.directory"), std::move(description));
     }
 
+    void RefreshDockStorageMigration()
+    {
+        const auto& status = dockStorageMigration;
+        dockStorageToggle.IsEnabled(!status.running);
+        dockStorageBrowse.IsEnabled(!status.running);
+        dockStorageReset.IsEnabled(!status.running && dockStorageHasCustomDirectory);
+        const bool visible = status.running || status.failed || status.total > 0;
+        dockStorageProgressRow.root.Visibility(visible ? mux::Visibility::Visible : mux::Visibility::Collapsed);
+        if (!visible) return;
+        const char* key = status.failed ? "settings.desktopContentStorage.migrationPending" :
+            !status.running ? "settings.desktopContentStorage.migrationComplete" :
+            status.storing ? "settings.desktopContentStorage.migratingIn" : "settings.desktopContentStorage.migratingOut";
+        dockStorageProgressRow.SetText(L(key),
+            status.total > 0 ? std::to_wstring(status.completed) + L"/" + std::to_wstring(status.total) : std::wstring{});
+        dockStorageProgress.IsIndeterminate(status.running && status.total == 0);
+        dockStorageProgress.Maximum(std::max(1, status.total));
+        dockStorageProgress.Value(status.completed);
+    }
+
     void RefreshLocalizedText()
     {
         dockStorageToggleRow.SetText(L("settings.desktopContentStorage.enabled"), L("settings.desktopContentStorage.description"));
+        RefreshDockStorageMigration();
         RefreshDockStorageDirectoryText();
         presenter_controls::ConfigureRestoreDefaultButton(dockStorageReset, L("app.settings.restore_default"));
         dockStorageBrowse.Content(winrt::box_value(L("settings.desktopContentStorage.chooseDirectory")));
+        dockStorageOpen.Content(winrt::box_value(L("app.settings.open")));
         muxa::AutomationProperties::SetName(dockStorageToggle, dockStorageToggleRow.label.Text());
         muxa::AutomationProperties::SetName(dockStorageBrowse, L("settings.desktopContentStorage.chooseDirectory"));
+        muxa::AutomationProperties::SetName(dockStorageOpen, L("app.interact.open_folder"));
         if (closed) return;
         const bool wasUpdating = updatingControls;
         updatingControls = true;
@@ -1988,6 +2035,8 @@ struct GeneralPagePresenter::Impl
             PatchGeneral(snapshot.values.general);
             generalRevision = snapshot.domainRevisions.general;
         }
+        dockStorageMigration = snapshot.desktopContentMigration;
+        RefreshDockStorageMigration();
         if (newGeneration ||
             snapshot.domainRevisions.navigation != navigationRevision)
         {
@@ -2056,6 +2105,7 @@ struct GeneralPagePresenter::Impl
             softwareDesktopToggle.Toggled(softwareDesktopToken);
             dockStorageToggle.Toggled(dockStorageToggleToken);
             dockStorageBrowse.Click(dockStorageBrowseToken);
+            dockStorageOpen.Click(dockStorageOpenToken);
             softwareDesktopHotkeyToggle.Toggled(softwareDesktopHotkeyToken);
             doubleClickHideToggle.Toggled(doubleClickHideToken);
             showDesktopOnWallpaperClickToggle.Toggled(showDesktopOnWallpaperClickToken);

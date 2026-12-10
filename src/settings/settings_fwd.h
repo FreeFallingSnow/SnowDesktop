@@ -11,6 +11,7 @@ namespace snowdesktop
 struct DesktopDisplaySettings;
 struct SettingsValues;
 struct SettingsSnapshot;
+struct DesktopContentMigrationStatus;
 struct SettingsRoute;
 class SettingsStore;
 class SettingsHostActions;

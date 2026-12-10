@@ -68,7 +68,22 @@ inline bool Execute(const DragSourceList& sources, const DropPreviewList& previe
                 for (const auto& source : entries)
                     for (const auto& output : result->outputs)
                         if (services.pathsEqual(source.filePath, output.source)) paths.push_back(output.destination);
-                if (services.pin(paths, dockInsertIndex)) services.savePins();
+                if (services.pin(paths, dockInsertIndex))
+                {
+                    services.savePins();
+                    // The new Dock references are real now, but the Shell model
+                    // can still be reading their destination paths.
+                    placement.entries.clear();
+                    for (const auto& file : placement.files)
+                    {
+                        PendingLandingEntry entry;
+                        entry.sourceIndex = file.sourceIndex;
+                        entry.sourcePath = file.sourcePath;
+                        placement.entries.push_back(std::move(entry));
+                    }
+                    placement.dropSelectionRevision.reset();
+                    pending_drop::Complete(placements, std::move(placement), *result);
+                }
                 else succeeded = false;
             }
             else

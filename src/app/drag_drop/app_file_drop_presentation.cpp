@@ -265,7 +265,7 @@ const Layout& DesktopApp::FileDropMemberLayout(const DesktopWidget& widget, cons
     for (const auto& request : pendingLandingCaches_)
     {
         removed.insert(request.movedSourceKeys.begin(), request.movedSourceKeys.end());
-        if (!request.waitingForFiles || !request.visualId || request.dockMonitor) continue;
+        if (!request.active || !request.visualId || request.dockMonitor) continue;
         for (const auto& entry : request.entries)
             if (entry.kind == DropLandingKind::WidgetIndex && members.ContainsOwner(entry.widgetId))
             {
