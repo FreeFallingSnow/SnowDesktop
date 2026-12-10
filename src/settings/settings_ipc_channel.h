@@ -46,6 +46,9 @@ public:
     // lifetime/connection safe and may be called from a worker thread.
     void BindDeferredRaw(std::string name, DeferredHandler handler);
     void Unbind(std::string_view name);
+    // Briefly wait for this endpoint's queued frames on its owning STA.
+    // An idle timeout leaves the connection and requests alive.
+    bool DispatchIncoming(DWORD timeoutMs);
     Bytes Request(std::string_view name, Bytes arguments, DWORD timeoutMs = 30000);
     // Returns after queueing. Completion runs on the owner STA, including on
     // peer failure or timeout. Explicit Close/destruction cancels delivery.

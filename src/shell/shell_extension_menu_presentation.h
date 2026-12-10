@@ -150,8 +150,8 @@ class Presentation
     }
     ~Presentation()
     {
-        // No query is owned by a popup. Closing only drops this immutable view;
-        // the service completes valid in-flight work for the next opening.
+        // The service may finish ordinary extension queries after the popup
+        // closes. The built-in session owns tokens for this opening only.
         for (auto image : images_) DeleteObject(image);
     }
     void Attach(std::vector<modern_menu::Item> &items, modern_menu::Options &options, UINT moreCommand,
@@ -159,17 +159,25 @@ class Presentation
     {
         imageDpi_ = options.dpi ? options.dpi : USER_DEFAULT_SCREEN_DPI;
         MoveMoreToBottom(items, moreCommand);
-        AddBuiltinFileMenu(items, moreCommand, openCommand, std::move(openWithLabel));
+        StartBuiltinFileMenu(items, openCommand, std::move(openWithLabel));
         if (cached_) UpdateNormal(items, cached_->entries, moreCommand, false, cachedOriginal_);
         if (!normalDone_)
         {
             const auto view = service_.MenuDisplay(normalSource_, prefs_, true);
             ShowRoots(items, view, moreCommand);
         }
-        UpdateBuiltinFileDivider(items);
-        if (!normalDone_)
+        if (builtinFileMenuPending_)
         {
-            options.pollItemsFinished = [this] { return normalDone_; };
+            constexpr DWORD firstPaintBudgetMs = 150;
+            MenuTiming timing("builtin_file.first_paint");
+            const auto reply = builtinFileMenu_->PollForFirstPaint(firstPaintBudgetMs);
+            if (reply) CompleteBuiltinFileMenu(items, *reply, moreCommand);
+            timing.Record(reply ? (reply->ok ? "ready" : "unavailable") : "pending");
+        }
+        UpdateBuiltinFileDivider(items);
+        if (!normalDone_ || builtinFileMenuPending_)
+        {
+            options.pollItemsFinished = [this] { return normalDone_ && !builtinFileMenuPending_; };
             options.pollItemsStablePrefix = true;
             options.pollPrefetchedSubmenus = true;
             options.pollItems = [this, moreCommand](
@@ -182,6 +190,14 @@ class Presentation
                 }
                 auto updated = current;
                 bool progressed = false;
+                if (builtinFileMenuPending_)
+                {
+                    if (auto reply = builtinFileMenu_->Poll())
+                    {
+                        CompleteBuiltinFileMenu(updated, *reply, moreCommand);
+                        progressed = true;
+                    }
+                }
                 if (!normalDone_)
                 {
                     auto view = service_.MenuDisplay(normalSource_, prefs_, true);
@@ -252,8 +268,7 @@ class Presentation
             return false;
         return eligibleType(PathFindExtensionW(saved.cFileName[0] ? saved.cFileName : target));
     }
-    void AddBuiltinFileMenu(std::vector<modern_menu::Item> &items, UINT moreCommand,
-                            UINT openCommand, std::wstring openWithLabel)
+    void StartBuiltinFileMenu(std::vector<modern_menu::Item> &items, UINT openCommand, std::wstring openWithLabel)
     {
         if (source_.background || source_.paths.empty()) return;
         const auto anchor = std::find_if(items.begin(), items.end(), [openCommand](const auto &item) {
@@ -265,54 +280,71 @@ class Presentation
         Request request;
         request.paths = source_.paths;
         request.fileMenuScope = openWith ? FileMenuScope::BuiltinWithOpenWith : FileMenuScope::Builtin;
-        // The helper supplies native applicability, pin state and click
-        // tokens together. Bound the first paint if Shell stalls, and never
-        // insert these rows into an already visible menu.
-        constexpr DWORD firstPaintBudgetMs = 500;
-        std::optional<Reply> reply;
         try
         {
-            builtinFileMenu_ = std::make_unique<Session>(request, firstPaintBudgetMs);
-            reply = builtinFileMenu_->Poll();
+            builtinFileMenu_ = std::make_unique<Session>(request);
         }
         catch (...)
         {
             MenuTrace("builtin_file.first_paint", "query_unavailable");
-        }
-        if (!reply || !reply->ok)
-        {
-            builtinFileMenu_.reset();
             return;
         }
+        builtinFileMenuPending_ = true;
+        if (!openWith) return;
 
+        // Reserve this row so a slow reply can enable its cascade in place.
+        modern_menu::Item row;
+        row.command = openWithCommand_ = ++nextCommand_;
+        row.label = std::move(openWithLabel);
+        row.glyph = presentation_detail::CommandGlyph("openwith");
+        row.enabled = false;
+        row.childrenPending = true;
+        items.insert(std::next(anchor), std::move(row));
+    }
+    void CompleteBuiltinFileMenu(std::vector<modern_menu::Item> &items, const Reply &reply, UINT moreCommand)
+    {
+        builtinFileMenuPending_ = false;
         const Entry* chooser = nullptr;
         std::vector<modern_menu::Item> additions;
-        for (const auto& entry : reply->entries)
+        if (reply.ok)
         {
-            if (StateCommandLower(entry.key) == "openas") chooser = &entry;
-            else if (entry.enabled && (entry.token || !entry.children.empty()))
+            for (const auto& entry : reply.entries)
             {
-                auto row = Convert({entry}, {}, false, true);
-                additions.push_back(std::move(row.front()));
+                if (StateCommandLower(entry.key) == "openas") chooser = &entry;
+                else if (entry.enabled && (entry.token || !entry.children.empty()))
+                {
+                    auto row = Convert({entry}, {}, false, true);
+                    additions.push_back(std::move(row.front()));
+                }
             }
         }
-        if (openWith && chooser && chooser->enabled)
-        {
-            modern_menu::Item row;
-            row.children = Convert(chooser->children, {}, false, true);
-            presentation_detail::RemoveEmptySeparators(row.children);
-            if (!row.children.empty() || chooser->token)
-            {
-                row.command = openWithCommand_ = ++nextCommand_;
-                row.label = std::move(openWithLabel);
-                row.glyph = presentation_detail::CommandGlyph("openwith");
-                // An unassociated file has a chooser token, with no cascade.
-                if (row.children.empty()) builtinFileTokens_.emplace(row.command, chooser->token);
-                items.insert(std::next(anchor), std::move(row));
-            }
-        }
+        CompleteOpenWith(items, chooser);
         hasBuiltinFileRows_ = !additions.empty();
-        Insert(items, additions, moreCommand);
+        Insert(items, additions, moreCommand, true);
+        if (!reply.ok) builtinFileMenu_.reset();
+    }
+    void CompleteOpenWith(std::vector<modern_menu::Item> &items, const Entry* chooser)
+    {
+        if (!openWithCommand_) return;
+        const auto row = std::find_if(items.begin(), items.end(), [this](const auto &item) {
+            return !item.separator && item.command == openWithCommand_;
+        });
+        if (row == items.end()) return;
+        if (chooser && chooser->enabled)
+        {
+            row->children = Convert(chooser->children, {}, false, true);
+            presentation_detail::RemoveEmptySeparators(row->children);
+            if (!row->children.empty() || chooser->token)
+            {
+                // An unassociated file has a chooser token, with no cascade.
+                if (row->children.empty()) builtinFileTokens_.emplace(row->command, chooser->token);
+                row->enabled = true;
+                row->childrenPending = false;
+                return;
+            }
+        }
+        items.erase(row);
+        openWithCommand_ = 0;
     }
     void UpdateBuiltinFileDivider(std::vector<modern_menu::Item> &items) const
     {
@@ -403,12 +435,13 @@ class Presentation
             a.bmWidth == b.bmWidth && a.bmHeight == b.bmHeight;
     }
     void Insert(std::vector<modern_menu::Item> &items, const std::vector<modern_menu::Item> &additions,
-                UINT moreCommand)
+                UINT moreCommand, bool beforeExtensions = false)
     {
         if (additions.empty())
             return;
-        const auto anchor = std::find_if(items.begin(), items.end(), [moreCommand](const auto &item) {
-            return moreCommand && item.command == moreCommand;
+        const auto anchor = std::find_if(items.begin(), items.end(), [&](const auto &item) {
+            return (moreCommand && item.command == moreCommand) ||
+                (beforeExtensions && rowEntries_.contains(item.command));
         });
         if (anchor != items.end())
         {
@@ -580,6 +613,7 @@ class Presentation
     std::unique_ptr<Session> builtinFileMenu_;
     std::map<UINT, UINT> builtinFileTokens_;
     UINT openWithCommand_ = 0;
+    bool builtinFileMenuPending_ = false;
     bool hasBuiltinFileRows_ = false;
     unsigned contexts_ = 0;
     static constexpr UINT BuiltinFileDivider = FirstCommand + 1;

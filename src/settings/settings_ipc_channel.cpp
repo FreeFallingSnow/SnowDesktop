@@ -525,6 +525,15 @@ void Channel::RequestAsync(std::string_view name, Bytes arguments,
         throw;
     }
 }
+bool Channel::DispatchIncoming(DWORD timeoutMs)
+{
+    if (GetCurrentThreadId() != impl_->ownerThread || !impl_->connected) return false;
+    const HANDLE handles[] = {impl_->ready, impl_->peerProcess};
+    if (WaitForMultipleObjects(2, handles, FALSE, timeoutMs) != WAIT_OBJECT_0) return false;
+    impl_->Dispatch();
+    return impl_->connected;
+}
+
 Bytes Channel::Request(std::string_view name, Bytes arguments, DWORD timeoutMs)
 {
     if (GetCurrentThreadId() != impl_->ownerThread || impl_->pending.size() >= 32)

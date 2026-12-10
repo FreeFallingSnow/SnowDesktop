@@ -2224,19 +2224,7 @@ Session::Session(const Request &request, DWORD queryTimeoutMs, bool usePreparedW
         auto query = ShellMenuRequest(request);
         PrepareSample(query, impl_->sampleDirectory);
         if (!impl_->process->Running()) impl_->process->Start(impl_->channel, L"--shell-menu-helper");
-        auto rpc = settings_ipc::TypedChannel{impl_->channel};
-        if (builtin)
-        {
-            // The menu needs these rows before painting. Only this endpoint's
-            // messages are serviced during the bounded wait.
-            const auto elapsed = GetTickCount64() - impl_->started;
-            if (elapsed >= impl_->timeout)
-                throw settings_ipc::ProtocolError("built-in file menu startup timed out");
-            impl_->reply = rpc.CallWithTimeout<Reply>(
-                impl_->timeout - static_cast<DWORD>(elapsed), "menu.query-first-paint", query);
-        }
-        else
-            rpc.Notify("menu.query", query);
+        settings_ipc::TypedChannel{impl_->channel}.Notify("menu.query", query);
         timing.Record(reused ? "reused" : "cold");
     }
     catch (...)
@@ -2293,6 +2281,19 @@ void Session::ReleaseIdleWorker() { Impl::idle.clear(); }
 unsigned Session::SelectionContexts() const noexcept { return impl_->selectionContexts; }
 DWORD Session::ProcessId() const noexcept { return impl_->process->ProcessId(); }
 std::optional<Reply> Session::PollRoots() { return impl_->rootMetadataOnly ? std::optional<Reply>{} : std::exchange(impl_->roots, {}); }
+std::optional<Reply> Session::PollForFirstPaint(DWORD budgetMs)
+{
+    const auto deadline = impl_->started + std::min(budgetMs, impl_->timeout);
+    while (!impl_->delivered && !impl_->reply)
+    {
+        const auto now = GetTickCount64();
+        if (!impl_->channel.DispatchIncoming(now < deadline ? static_cast<DWORD>(deadline - now) : 0) ||
+            now >= deadline)
+            break;
+    }
+    return Poll();
+}
+
 std::optional<Reply> Session::Poll()
 {
     if (impl_->delivered)
@@ -2602,7 +2603,8 @@ std::optional<int> TryRunHelper(QueryExecutor query, InvokeExecutor invoke, Star
             // temporary TXT or target menu is queried before a real request.
             settings_ipc::TypedChannel{channel}.Notify("menu.prepared", true);
         });
-        const auto queryMenu = [&](const Request& request) {
+        settings_ipc::TypedChannel{channel}.Bind<void, Request>("menu.query", [&](const Request& request) {
+            if (invocationQueued) return;
             actualQueryReceived = true;
             lastQuery = GetTickCount64();
             auto reply = query ? query(request) : host.Query(request);
@@ -2621,15 +2623,7 @@ std::optional<int> TryRunHelper(QueryExecutor query, InvokeExecutor invoke, Star
                 // Network/reconnect waits stay within the helper's query deadline.
                 settings_ipc::TypedChannel{channel}.Notify("menu.selection_contexts", contexts);
             }
-            return reply;
-        };
-        settings_ipc::TypedChannel{channel}.Bind<void, Request>("menu.query", [&](const Request& request) {
-            if (!invocationQueued)
-                settings_ipc::TypedChannel{channel}.Notify("menu.reply", queryMenu(request));
-        });
-        settings_ipc::TypedChannel{channel}.Bind<Reply, Request>("menu.query-first-paint", [&](const Request& request) {
-            if (invocationQueued || request.fileMenuScope == FileMenuScope::All) return Reply{};
-            return queryMenu(request);
+            settings_ipc::TypedChannel{channel}.Notify("menu.reply", std::move(reply));
         });
         settings_ipc::TypedChannel{channel}.Bind<void>("menu.release", [&] {
             if (invocationQueued) return;

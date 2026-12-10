@@ -125,7 +125,6 @@ private:
 
 // One fresh COM/menu selection in a supervised child. Explicitly opted-in,
 // healthy ordinary workers have a bounded pool; Start uses a separate pool.
-// The built-in file scope waits within queryTimeoutMs for the first-paint rows.
 // Tokens expire when this object closes; they are never cached.
 class Session
 {
@@ -135,6 +134,8 @@ class Session
     Session(const Session &) = delete;
     Session &operator=(const Session &) = delete;
     std::optional<Reply> Poll();
+    // The budget includes helper startup. A pending result can be polled later.
+    std::optional<Reply> PollForFirstPaint(DWORD budgetMs);
     // Transient root headers from the same query; the helper immediately
     // continues reading every cascade. Never executable or cacheable.
     std::optional<Reply> PollRoots();
