@@ -181,10 +181,11 @@ struct GeneralPagePresenter::Impl
     muxc::Button dockStorageBrowse{nullptr};
     muxc::Button dockStorageOpen{nullptr};
     muxc::Button dockStorageReset{nullptr};
+    muxc::Border dockStorageMigrationRow{nullptr};
+    muxc::InfoBar dockStorageMigrationNotice{nullptr};
     muxc::ProgressBar dockStorageProgress{nullptr};
     SettingRow dockStorageToggleRow;
     SettingRow dockStorageDirectoryRow;
-    SettingRow dockStorageProgressRow;
     winrt::event_token dockStorageToggleToken{};
     winrt::event_token dockStorageBrowseToken{};
     winrt::event_token dockStorageOpenToken{};
@@ -370,16 +371,23 @@ struct GeneralPagePresenter::Impl
         directoryActions.Children().Append(dockStorageOpen);
         dockStorageToggleRow.Initialize(dockStorageToggle);
         dockStorageDirectoryRow.Initialize(directoryActions, 0.0);
-        dockStorageProgress = muxc::ProgressBar{};
-        dockStorageProgress.MinWidth(150.0);
-        dockStorageProgressRow.Initialize(dockStorageProgress);
-        for (auto* row : {&dockStorageToggleRow, &dockStorageDirectoryRow, &dockStorageProgressRow})
+        for (auto* row : {&dockStorageToggleRow, &dockStorageDirectoryRow})
         {
             row->SetControlAlignment(mux::HorizontalAlignment::Right);
             dockStorageCard.content.Children().Append(row->root);
         }
+        dockStorageMigrationRow = muxc::Border{};
+        muxc::StackPanel migrationContent;
+        migrationContent.Spacing(8.0);
+        dockStorageMigrationNotice = muxc::InfoBar{};
+        dockStorageMigrationNotice.IsClosable(false);
+        dockStorageProgress = muxc::ProgressBar{};
+        migrationContent.Children().Append(dockStorageMigrationNotice);
+        migrationContent.Children().Append(dockStorageProgress);
+        dockStorageMigrationRow.Child(migrationContent);
+        dockStorageCard.content.Children().Append(dockStorageMigrationRow);
         presenter_controls::UpdateSettingsSubrows(dockStorageCard.content, 0.0);
-        dockStorageProgressRow.root.Visibility(mux::Visibility::Collapsed);
+        dockStorageMigrationRow.Visibility(mux::Visibility::Collapsed);
         dockStorageReset = presenter_controls::AddRestoreDefaultAction(dockStorageDirectoryRow,
             L("app.settings.restore_default"), [this] {
                 CommitGeneral([](GeneralSettings& settings) { settings.dockContentStorageDirectory.clear(); });
@@ -1515,16 +1523,31 @@ struct GeneralPagePresenter::Impl
         dockStorageBrowse.IsEnabled(!status.running);
         dockStorageReset.IsEnabled(!status.running && dockStorageHasCustomDirectory);
         const bool visible = status.running || status.failed || status.total > 0;
-        dockStorageProgressRow.root.Visibility(visible ? mux::Visibility::Visible : mux::Visibility::Collapsed);
-        if (!visible) return;
+        dockStorageMigrationRow.Visibility(visible ? mux::Visibility::Visible : mux::Visibility::Collapsed);
+        if (!visible)
+        {
+            dockStorageMigrationNotice.IsOpen(false);
+            return;
+        }
         const char* key = status.failed ? "settings.desktopContentStorage.migrationPending" :
             !status.running ? "settings.desktopContentStorage.migrationComplete" :
             status.storing ? "settings.desktopContentStorage.migratingIn" : "settings.desktopContentStorage.migratingOut";
-        dockStorageProgressRow.SetText(L(key),
-            status.total > 0 ? std::to_wstring(status.completed) + L"/" + std::to_wstring(status.total) : std::wstring{});
-        dockStorageProgress.IsIndeterminate(status.running && status.total == 0);
-        dockStorageProgress.Maximum(std::max(1, status.total));
-        dockStorageProgress.Value(status.completed);
+        const bool showProgress = status.running && !status.failed;
+        auto message = L(key);
+        if (showProgress && status.total > 0)
+            message += L" · " + std::to_wstring(status.completed) + L"/" + std::to_wstring(status.total);
+        dockStorageMigrationNotice.Severity(status.failed ? muxc::InfoBarSeverity::Warning :
+            showProgress ? muxc::InfoBarSeverity::Informational : muxc::InfoBarSeverity::Success);
+        dockStorageMigrationNotice.Message(message);
+        dockStorageMigrationNotice.IsOpen(true);
+        dockStorageProgress.Visibility(showProgress ? mux::Visibility::Visible : mux::Visibility::Collapsed);
+        dockStorageProgress.IsIndeterminate(showProgress && status.total == 0);
+        if (showProgress)
+        {
+            muxa::AutomationProperties::SetName(dockStorageProgress, message);
+            dockStorageProgress.Maximum(std::max(1, status.total));
+            dockStorageProgress.Value(status.completed);
+        }
     }
 
     void RefreshLocalizedText()

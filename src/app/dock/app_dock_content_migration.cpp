@@ -57,6 +57,22 @@ bool ValidMove(const storage::Move& move, const fs::path& source, const fs::path
         !PathsEqualInsensitive(target.wstring(), source.wstring()) &&
         !desktopContent::Contains(source.lexically_normal(), stage.lexically_normal());
 }
+
+bool IsMissingMigrationPath(fs::path path)
+{
+    if (!IsFilePath(path) || GetDriveTypeW(path.root_path().c_str()) != DRIVE_FIXED) return false;
+    // A storage folder may have been removed along with its files. Walk only
+    // through paths Windows reports missing, then check the readable parent.
+    while (path.has_filename())
+    {
+        if (GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES) return false;
+        const DWORD error = GetLastError();
+        if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND) return false;
+        if (snowdesktop::dock_pin_cleanup::IsMissingLocalFile(path.wstring())) return true;
+        path = path.parent_path();
+    }
+    return false;
+}
 }
 
 void DesktopApp::RecordDockContentStorageOutputs(const snowdesktop::ShellFileOperationResult& result, DropAction action)
@@ -99,6 +115,22 @@ void DesktopApp::ContinueDockContentMigration()
             settingsController_->SetDesktopContentMigrationStatus({
                 dockContentStorage_.completed, dockContentStorage_.total, running, false, enabled});
     };
+    // An unstarted copy can outlive files moved manually outside SnowDesktop.
+    // Retire it only when no source, destination or staged data can be resumed.
+    if (const auto& pending = dockContentStorage_.move;
+        pending && pending->phase == storage::MovePhase::Copying && pending->targetStamp.empty())
+    {
+        const fs::path source(Utf8ToWide(pending->source));
+        const fs::path target(Utf8ToWide(pending->target));
+        const fs::path stage(Utf8ToWide(pending->stagingDirectory));
+        if (ValidMove(*pending, source, target, stage) && IsMissingMigrationPath(source) &&
+            IsMissingMigrationPath(target) && IsMissingMigrationPath(stage))
+        {
+            dockContentStorage_.homes.erase(StorageKey(source.wstring()));
+            dockContentStorage_.move.reset();
+            dockContentStorage_.reconciledEnabled.reset();
+        }
+    }
     if (!dockContentStorage_.move)
     {
         if (dockContentStorage_.reconciledEnabled == enabled &&
@@ -154,7 +186,7 @@ void DesktopApp::ContinueDockContentMigration()
             std::erase_if(dockContentStorage_.homes, [](const auto& entry) {
                 const auto path = Utf8ToWide(entry.first);
                 return PathsEqualInsensitive(fs::path(path).parent_path().wstring(), Utf8ToWide(entry.second)) ||
-                    snowdesktop::dock_pin_cleanup::IsMissingLocalFile(path);
+                    IsMissingMigrationPath(path);
             });
             if (!dockContentStorage_.homes.empty())
             {
