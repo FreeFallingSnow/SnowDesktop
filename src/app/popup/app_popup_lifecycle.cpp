@@ -464,7 +464,7 @@ void DesktopApp::StartCollectionPopupAnimation(
         const bool fan = widget && UsesCollectionPopupFan(*widget);
         popupAnimation_.Configure(
             fromFan || snowdesktop::animation::RuntimePopupEffect() == snowdesktop::animation::Fade,
-            snowdesktop::animation::RuntimeDurationScale(snowdesktop::animation::SpeedScene::CollectionPopup) *
+            snowdesktop::animation::RuntimeDurationScale(snowdesktop::animation::SpeedScene::Popup) *
                 (fromFan ? 0.7 : (fan ? 2.4 : 1.0)),
             !fan);
     }
@@ -819,7 +819,7 @@ void DesktopApp::BeginCollectionPopupClose(bool clearSelection)
         const bool fadingIn = popupAnimation_.IsAnimating() &&
             popupAnimation_.GetVisual().opacity < 1.0f;
         popupAnimation_.Configure(fadingIn || effect == snowdesktop::animation::Fade,
-            snowdesktop::animation::RuntimeDurationScale(snowdesktop::animation::SpeedScene::CollectionPopup), true);
+            snowdesktop::animation::RuntimeDurationScale(snowdesktop::animation::SpeedScene::Popup), true);
     }
     popupAnimation_.Close(now);
     if (popupAnimation_.IsHidden())

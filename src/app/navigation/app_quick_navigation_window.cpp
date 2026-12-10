@@ -55,7 +55,8 @@ void DesktopApp::ConfigureQuickNavigationAnimation()
         dockEffect, motion::RuntimePopupEffect());
     if (rules::IsDeformationEffect(effect) && quickNavigation_->deformationFailed)
         effect = rules::Effect::Scale;
-    quickNavigation_->animation.Configure(effect, motion::RuntimeDurationScale(motion::SpeedScene::QuickNavigation),
+    const auto speedScene = dockSource ? motion::SpeedScene::WindowTransition : motion::SpeedScene::Popup;
+    quickNavigation_->animation.Configure(effect, motion::RuntimeDurationScale(speedScene),
         dockSource && dockEffect != motion::NoEffect, !dockSource);
 }
 
@@ -782,7 +783,7 @@ void DesktopApp::PositionQuickNavigationWindow(bool present)
         resize.StartResultFollow(
             {quickNavigation_->rect.left, quickNavigation_->rect.top, quickNavigation_->rect.right, quickNavigation_->rect.bottom},
             {nextRect.left, nextRect.top, nextRect.right, nextRect.bottom}, now,
-            snowdesktop::animation::RuntimeAnimationsEnabled(), snowdesktop::animation::RuntimeDurationScale(snowdesktop::animation::SpeedScene::QuickNavigation));
+            snowdesktop::animation::RuntimeAnimationsEnabled(), quickNavigation_->animation.DurationScale());
     }
     if (resize.IsAnimating())
     {

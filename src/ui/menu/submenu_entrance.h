@@ -15,13 +15,12 @@ struct SubmenuEntranceSettings
     double durationScale = 1.0;
 };
 
-inline SubmenuEntranceSettings ResolveSubmenuEntranceSettings(int preference,
-    animation::SpeedScene scene) noexcept
+inline SubmenuEntranceSettings ResolveSubmenuEntranceSettings(int preference) noexcept
 {
     const int effect = animation::NormalizeSubmenuEffect(preference);
     if (effect == animation::submenu_effect::Off || !animation::RuntimeAnimationsEnabled())
         return {};
-    return { effect, animation::RuntimeDurationScale(scene) };
+    return { effect, animation::RuntimeDurationScale(animation::SpeedScene::ContextMenu) };
 }
 
 struct SubmenuViewport

@@ -287,7 +287,8 @@ void DesktopApp::UpdateDockExternalMinimizeTargets()
         if (helperTargets.targetCount == helperTargets.targets.size()) continue;
         wire::Target target;
         target.identity = wire::Capture(window);
-        target.speed = static_cast<std::uint32_t>(snowdesktop::animation::detail::speed.load());
+        target.speed = static_cast<std::uint32_t>(snowdesktop::animation::RuntimeSpeedPreset(
+            snowdesktop::animation::SpeedScene::WindowTransition));
         target.frameLimit = static_cast<std::uint32_t>(snowdesktop::animation::detail::frameLimit.load());
         if (dockWindowTransition_)
             if (const auto resolved = dockWindowTransition_->ResolveMinimizeTarget(window))

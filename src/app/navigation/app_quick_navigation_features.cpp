@@ -454,7 +454,7 @@ void DesktopApp::ToggleQuickNavigationCollapsed()
             quickNavigation_->rect.right, quickNavigation_->rect.bottom},
         {target.left, target.top, target.right, target.bottom}, now,
         snowdesktop::animation::RuntimeAnimationsEnabled(),
-        snowdesktop::animation::RuntimeDurationScale(snowdesktop::animation::SpeedScene::QuickNavigation));
+        quickNavigation_->animation.DurationScale());
     PositionQuickNavigationWindow();
     EnsureUiAnimationFrame();
     if (UseQuickNavigationList() && quickNavigation_->listSelection >= 0)

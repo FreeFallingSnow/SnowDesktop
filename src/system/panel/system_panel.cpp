@@ -93,7 +93,7 @@ struct PanelResize
         // Leave both HWNDs stationary until the endpoint. The cards and the
         // input region use local coordinates in this shared viewport.
         UnionRect(&viewport, &from.window, &target.window);
-        const double duration = kPanelResizeDurationMs * animation::RuntimeDurationScale();
+        const double duration = kPanelResizeDurationMs * animation::RuntimeDurationScale(animation::SpeedScene::Popup);
         timeline = popup_motion_curve::Build({}, 1.0,
             popup_motion_curve::ScaleFrequency(true, duration), duration);
     }
@@ -1209,7 +1209,7 @@ struct SystemPanel::Impl
         if(!opening&&modal){if(model)model->Close();CancelPrompt();}
         if(scheduler)scheduler->Cancel(animationToken);animationToken=0;
         if(!scheduler||animation::RuntimePopupEffect()==animation::NoEffect){if(opening){slide.ShowImmediately();StopComposedSlide();Pose();}else FinishClose();return;}
-        slide.Configure(quick_navigation_animation_rules::Effect::Fade,animation::RuntimeDurationScale(),false,true);const auto now=static_cast<std::uint64_t>(UiAnimationScheduler::MonotonicMilliseconds());
+        slide.Configure(quick_navigation_animation_rules::Effect::Fade,animation::RuntimeDurationScale(animation::SpeedScene::Popup),false,true);const auto now=static_cast<std::uint64_t>(UiAnimationScheduler::MonotonicMilliseconds());
         if(opening){slide.ResetHidden();slide.Open(now);}else{input.Cancel();slide.Close(now);}
         const bool composed = StartComposedSlide();
         performance::Value("system.panel", "slide.composed", {}, composed ? 1 : 0);

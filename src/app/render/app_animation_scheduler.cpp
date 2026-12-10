@@ -34,9 +34,8 @@ void DesktopApp::ApplyAnimationPreferences(bool systemChanged)
     const bool windowBehaviorChanged = systemChanged || modeChanged || motion::RuntimeWindowEffect() != windowEffect;
     const bool pageNotifyPolicyChanged = modeChanged || popupChanged || speedChanged;
     const bool transitionChanged = systemChanged || pageNotifyPolicyChanged;
-    const double oldPopupDuration = motion::RuntimeDurationScale(motion::SpeedScene::CollectionPopup);
-    const double oldWidgetDuration = motion::RuntimeDurationScale(motion::SpeedScene::Widget);
-    const double oldNavigationDuration = motion::RuntimeDurationScale(motion::SpeedScene::QuickNavigation);
+    const double oldPopupDuration = motion::RuntimeDurationScale(motion::SpeedScene::Popup);
+    const double oldWindowDuration = motion::RuntimeDurationScale(motion::SpeedScene::WindowTransition);
     motion::SetRuntimePreferences(generalSettings_.animationMode,
         generalSettings_.popupAnimationEffect, generalSettings_.animationSpeed,
         generalSettings_.animationFrameLimit, generalSettings_.animationEnergySaver,
@@ -44,17 +43,19 @@ void DesktopApp::ApplyAnimationPreferences(bool systemChanged)
         static_cast<int>(dockSettings_.position), generalSettings_.animationSpeedOverrides);
 
     const bool fade = generalSettings_.popupAnimationEffect == motion::Fade;
-    const double popupDuration = motion::RuntimeDurationScale(motion::SpeedScene::CollectionPopup);
-    const double widgetDuration = motion::RuntimeDurationScale(motion::SpeedScene::Widget);
+    const double popupDuration = motion::RuntimeDurationScale(motion::SpeedScene::Popup);
+    const bool popupSpeedChanged = oldPopupDuration != popupDuration;
+    const bool windowSpeedChanged =
+        oldWindowDuration != motion::RuntimeDurationScale(motion::SpeedScene::WindowTransition);
     const DesktopWidget* popupWidget = GetOpenPopupWidget();
     popupAnimation_.Configure(fade, popupDuration *
         (popupWidget && UsesCollectionPopupFan(*popupWidget) ? 2.4 : 1.0),
         !(popupWidget && UsesCollectionPopupFan(*popupWidget)));
-    luaWidgetPanelAnimation_.Configure(fade && !luaWidgetPanelRequest_.barPopupEdge, widgetDuration, true);
+    luaWidgetPanelAnimation_.Configure(fade && !luaWidgetPanelRequest_.barPopupEdge, popupDuration, true);
 
     // Finish the old timeline when its duration/effect changes.
     // Closing finalizers also preserve queued actions and pending popup opens.
-    if ((transitionChanged || oldPopupDuration != popupDuration) && popupAnimation_.IsAnimating())
+    if ((transitionChanged || popupSpeedChanged) && popupAnimation_.IsAnimating())
     {
         if (popupAnimation_.IsClosing()) FinalizeCloseCollectionPopup();
         else
@@ -64,7 +65,7 @@ void DesktopApp::ApplyAnimationPreferences(bool systemChanged)
             ApplyCollectionPopupBackdropAnimationFrame();
         }
     }
-    if ((transitionChanged || oldWidgetDuration != widgetDuration) && luaWidgetPanelAnimation_.IsAnimating())
+    if ((transitionChanged || popupSpeedChanged) && luaWidgetPanelAnimation_.IsAnimating())
     {
         if (luaWidgetPanelAnimation_.IsClosing()) FinalizeCloseLuaWidgetPanel();
         else
@@ -73,8 +74,7 @@ void DesktopApp::ApplyAnimationPreferences(bool systemChanged)
             ResetLuaWidgetPanelAnimationCache();
         }
     }
-    if (transitionChanged || windowBehaviorChanged ||
-        oldNavigationDuration != motion::RuntimeDurationScale(motion::SpeedScene::QuickNavigation))
+    if (transitionChanged || windowBehaviorChanged || popupSpeedChanged || windowSpeedChanged)
     {
         if (quickNavigation_->animation.IsAnimating())
         {
@@ -91,12 +91,12 @@ void DesktopApp::ApplyAnimationPreferences(bool systemChanged)
     ConfigureQuickNavigationAnimation();
     if (widgetEngine_)
         widgetEngine_->ApplyHostAnimationPreferences();
-    if (windowBehaviorChanged && dockWindowTransition_)
+    if ((windowBehaviorChanged || windowSpeedChanged) && dockWindowTransition_)
         dockWindowTransition_->CompleteImmediately();
     if (windowEdgeReveal_)
     {
         if (windowBehaviorChanged) ResetWindowEdgeReveal();
-        if (windowBehaviorChanged || speedChanged || frameLimitChanged) UpdateDockExternalMinimizeTargets();
+        if (windowBehaviorChanged || windowSpeedChanged || frameLimitChanged) UpdateDockExternalMinimizeTargets();
     }
     if (!motion::RuntimeAnimationsEnabled() || !HasDockLaunchAnimation())
     {

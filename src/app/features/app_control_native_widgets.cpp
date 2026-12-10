@@ -391,7 +391,7 @@ bool DesktopApp::ApplyNativeWidgetSettings(const snowdesktop::control_settings::
                 ResetCollectionPopupFanScroll(); popupFanShowAll_ = popupFanActionFocused_ = false; ResetCollectionPopupAnimationCache();
                 popupAnimation_.ShowImmediately();
                 popupAnimation_.Configure(animation::RuntimePopupEffect() == animation::Fade,
-                    animation::RuntimeDurationScale(animation::SpeedScene::CollectionPopup) * (owner.fanPopup ? 2.4 : 1.0), !owner.fanPopup);
+                    animation::RuntimeDurationScale(animation::SpeedScene::Popup) * (owner.fanPopup ? 2.4 : 1.0), !owner.fanPopup);
             }
             (void)QueueDesktopWidgetComposition(owner.id);
         }

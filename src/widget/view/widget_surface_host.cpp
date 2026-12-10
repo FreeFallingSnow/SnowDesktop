@@ -1215,7 +1215,7 @@ static void StepNativeMarqueeOffsets(LuaWidget::NativeMarqueeSurface& surface,
         if (!marquee.scrolling) continue;
         marquee.offset = snowdesktop::widget_runtime::AdvanceDrawMarqueeOffset(
             marquee.offset, delta, marquee.speed /
-                static_cast<float>(snowdesktop::animation::RuntimeDurationScale(snowdesktop::animation::SpeedScene::Widget)),
+                static_cast<float>(snowdesktop::animation::RuntimeDurationScale()),
             marquee.textWidth + marquee.gap);
     }
     surface.lastAdvance = now;
@@ -1844,7 +1844,7 @@ void WidgetEngine::RenderWidget(const std::wstring& widgetId, const std::wstring
                     if (found->viewTree)
                     {
                         found->viewTransitions.SetDurationScale(
-                            snowdesktop::animation::RuntimeDurationScale(snowdesktop::animation::SpeedScene::Widget));
+                            snowdesktop::animation::RuntimeDurationScale());
                         found->viewTransitions.CommitScene(
                             *found->viewTree, candidate,
                             snowdesktop::widget_runtime::
@@ -2707,7 +2707,7 @@ bool WidgetEngine::RenderWidgetPanel(
                     if (current.panelViewTree)
                     {
                         current.panelViewTransitions.SetDurationScale(
-                            snowdesktop::animation::RuntimeDurationScale(snowdesktop::animation::SpeedScene::Widget));
+                            snowdesktop::animation::RuntimeDurationScale());
                         current.panelViewTransitions.CommitScene(
                             *current.panelViewTree, candidate,
                             snowdesktop::widget_runtime::

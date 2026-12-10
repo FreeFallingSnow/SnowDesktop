@@ -1312,7 +1312,7 @@ bool DesktopApp::SyncDesktopWidgetPresentationVisibility(
         if (!item.hoverFade)
         {
             auto& fade = item.hoverFade.emplace();
-            fade.motion.Configure(true, snowdesktop::animation::RuntimeDurationScale(snowdesktop::animation::SpeedScene::Widget));
+            fade.motion.Configure(true, snowdesktop::animation::RuntimeDurationScale());
             if (pixelsVisible) fade.motion.ShowImmediately();
         }
         auto& fade = *item.hoverFade;
@@ -1335,7 +1335,7 @@ void DesktopApp::StartDesktopWidgetHoverFade(DesktopWidgetCompositionItem& item,
     auto& fade = *item.hoverFade;
     fade.waitingForPixels = false;
     fade.compositorFadingOut = false;
-    fade.motion.Configure(true, snowdesktop::animation::RuntimeDurationScale(snowdesktop::animation::SpeedScene::Widget));
+    fade.motion.Configure(true, snowdesktop::animation::RuntimeDurationScale());
     const auto tick = static_cast<std::uint64_t>(
         snowdesktop::UiAnimationScheduler::MonotonicMilliseconds());
     if (visible) fade.motion.Open(tick);

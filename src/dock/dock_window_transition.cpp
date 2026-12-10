@@ -174,7 +174,7 @@ double TransitionDuration(int effect) noexcept
             : effect == 3 ? 360.0
             : effect == 2 ? 180.0
                           : 240.0) *
-           snowdesktop::animation::RuntimeDurationScale();
+           snowdesktop::animation::RuntimeDurationScale(snowdesktop::animation::SpeedScene::WindowTransition);
 }
 
 // The elevated transition uses the same performance counter as the host.
@@ -787,7 +787,8 @@ bool DockWindowTransition::StartHelperAnimation(HWND source, RECT anchor, HWND b
     request.animation = {request.target, anchor, reinterpret_cast<UINT_PTR>(below),
         static_cast<std::uint32_t>(preferences.effect),
         snowdesktop::animation::RuntimeAnimationsEnabled() ? 1u : 0u,
-        static_cast<std::uint32_t>(snowdesktop::animation::detail::speed.load()),
+        static_cast<std::uint32_t>(snowdesktop::animation::RuntimeSpeedPreset(
+            snowdesktop::animation::SpeedScene::WindowTransition)),
         static_cast<std::uint32_t>(snowdesktop::animation::detail::frameLimit.load()),
         static_cast<std::uint32_t>(preferences.position)};
     if (!runtime.Submit(request, [weak = std::weak_ptr<RemoteAnimation>(state), callback = std::move(callback), identity = request.target](const auto& response) {
@@ -1871,7 +1872,8 @@ bool DockWindowTransition::Reverse(
     animationDurationMs_ = std::clamp(
         TransitionDuration(effect_) * remainingRatio,
         static_cast<double>(
-            kMinimumReverseDurationMs) * snowdesktop::animation::RuntimeDurationScale(),
+            kMinimumReverseDurationMs) * snowdesktop::animation::RuntimeDurationScale(
+                snowdesktop::animation::SpeedScene::WindowTransition),
         TransitionDuration(effect_));
     restoreCallback_ =
         std::move(restoreCallback);
@@ -2708,7 +2710,8 @@ bool DockWindowTransition::ScheduleAnimationWake(LARGE_INTEGER beginTime)
             swprintf_s(message, L"Show Desktop: edge timeline hwnd=%p presentation=%p direction=%ls durationMs=%.1f scale=%.2f",
                 static_cast<void*>(sourceWindow_), static_cast<void*>(hwnd_),
                 direction_ == DockWindowTransitionDirection::Restore ? L"restore" : L"minimize",
-                animationDurationMs_, snowdesktop::animation::RuntimeDurationScale());
+                animationDurationMs_, snowdesktop::animation::RuntimeDurationScale(
+                    snowdesktop::animation::SpeedScene::WindowTransition));
             diagnosticCallback_(message);
         }
         animationToken_ = animationScheduler_->ScheduleOnce(

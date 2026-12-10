@@ -699,6 +699,7 @@ Window::~Window()
 void Window::PrefetchDesktopWallpaperBackdrop(
     HWND owner, POINT screenPoint)
 {
+    if (waitingForWallpaperEngineFrame_) return;
     if (!EnsureCreated(owner)) return;
     const HMONITOR selectedMonitor = MonitorFromPoint(
         screenPoint, MONITOR_DEFAULTTONEAREST);
@@ -763,7 +764,8 @@ bool Window::Show(const Model& model, const modern_menu::HoverInfo& anchor,
 bool Window::ShowModel(Model model, const modern_menu::HoverInfo& anchor)
 {
     std::wstring identity = ModelIdentity(model);
-    if (!IsOpen() || identity != modelIdentity_)
+    const bool changed = !IsOpen() || identity != modelIdentity_;
+    if (changed)
     {
         currentCard_ = std::min(model.initialCard, model.cards.size() - 1);
         modelIdentity_ = std::move(identity);
@@ -791,19 +793,20 @@ bool Window::ShowModel(Model model, const modern_menu::HoverInfo& anchor)
             }
         }
     }
-    return ShowCurrent();
+    return ShowCurrent(changed);
 }
 
-bool Window::ShowCurrent()
+bool Window::ShowCurrent(bool replayEntrance)
 {
-    const bool firstFrame = !IsWindowVisible(hwnd_);
-    if (!RenderCurrent(firstFrame))
+    const bool playEntrance = replayEntrance || !IsWindowVisible(hwnd_);
+    if (playEntrance) CancelEntrance();
+    if (!RenderCurrent(playEntrance))
     {
         Hide();
         return false;
     }
     ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
-    if (firstFrame && opening_)
+    if (playEntrance && opening_)
     {
         opening_->motion.Start();
         if (!SetTimer(hwnd_, kEntranceTimer, USER_TIMER_MINIMUM, nullptr))
@@ -999,7 +1002,7 @@ Window::LoadDesktopWallpaperBackdrop()
         return WallpaperBackdropLoadResult::Ready;
 
     if (wallpaperEngineCaptureState_)
-        FinishWallpaperEngineBackdropCapture(wallpaperEngineCaptureState_->generation);
+        FinishWallpaperEngineBackdropCapture(wallpaperEngineCaptureState_->generation, false);
 
     if (wallpaperEngineCache_ &&
         EqualRect(&wallpaperEngineCacheBounds_, &monitor.rcMonitor))
@@ -1134,7 +1137,7 @@ void Window::StartWallpaperEngineBackdropCapture(
         return;
     if (wallpaperEngineCaptureState_)
     {
-        FinishWallpaperEngineBackdropCapture(wallpaperEngineCaptureState_->generation);
+        FinishWallpaperEngineBackdropCapture(wallpaperEngineCaptureState_->generation, false);
         if (wallpaperEngineCaptureState_)
             return;
     }
@@ -1189,7 +1192,7 @@ void Window::StartWallpaperEngineBackdropCapture(
     }
 }
 
-void Window::FinishWallpaperEngineBackdropCapture(UINT_PTR generation)
+void Window::FinishWallpaperEngineBackdropCapture(UINT_PTR generation, bool refreshPreview)
 {
     if (!wallpaperEngineCaptureState_ ||
         wallpaperEngineCaptureState_->generation != generation)
@@ -1219,7 +1222,7 @@ void Window::FinishWallpaperEngineBackdropCapture(UINT_PTR generation)
                 std::move(wallpaper));
         wallpaperEngineCache_ = sharedWallpaper;
         wallpaperEngineCacheBounds_ = desktopBounds;
-        if (hwnd_ &&
+        if (refreshPreview && hwnd_ &&
             (IsWindowVisible(hwnd_) || waitingForFrame))
         {
             desktopWallpaper_ = {};
@@ -1227,16 +1230,16 @@ void Window::FinishWallpaperEngineBackdropCapture(UINT_PTR generation)
                 std::move(sharedWallpaper);
             desktopWallpaperBounds_ = desktopBounds;
             if (waitingForFrame)
-                ShowCurrent();
+                ShowCurrent(true);
             else
                 RenderCurrent();
         }
         return;
     }
-    if (!waitingForFrame || !hwnd_ || model_.Empty())
+    if (!refreshPreview || !waitingForFrame || !hwnd_ || model_.Empty())
         return;
     LoadDesktopWallpaperBackdrop();
-    ShowCurrent();
+    ShowCurrent(true);
 }
 
 void Window::CancelWallpaperEngineBackdropCapture()
@@ -1756,6 +1759,7 @@ void Window::SelectRelative(int delta)
     if (next == static_cast<int>(currentCard_)) return;
     currentCard_ = static_cast<size_t>(next);
     componentHovered_ = false;
+    waitingForWallpaperEngineFrame_ = false;
     const Card& nextCard = model_.cards[currentCard_];
     const RECT sample = nextCard.barBackdropBounds.value_or(anchor_.popupScreenRect);
     const POINT center{(sample.left + sample.right) / 2, (sample.top + sample.bottom) / 2};
@@ -1768,8 +1772,7 @@ void Window::SelectRelative(int delta)
             return;
         }
     }
-    RenderCurrent();
-    ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
+    ShowCurrent(true);
 }
 
 void Window::SetOption(OptionSetting setting, bool value)

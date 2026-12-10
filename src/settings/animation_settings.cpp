@@ -146,10 +146,15 @@ double RuntimeDurationScale() noexcept
 
 double RuntimeDurationScale(SpeedScene scene) noexcept
 {
+    return DurationScale(RuntimeSpeedPreset(scene));
+}
+
+int RuntimeSpeedPreset(SpeedScene scene) noexcept
+{
     const auto index = static_cast<std::size_t>(scene);
-    if (index >= scenePresets.size()) return RuntimeDurationScale();
-    const int preset = scenePresets[index].load(std::memory_order_relaxed) - 1;
-    return preset == InheritSpeed ? RuntimeDurationScale() : DurationScale(preset);
+    const int preset = index < scenePresets.size()
+        ? scenePresets[index].load(std::memory_order_relaxed) - 1 : InheritSpeed;
+    return preset == InheritSpeed ? detail::speed.load(std::memory_order_relaxed) : preset;
 }
 
 int RuntimePopupEffect() noexcept

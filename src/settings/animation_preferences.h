@@ -16,12 +16,9 @@ inline constexpr int Roll = 1;
 
 enum class SpeedScene : std::size_t
 {
-    Submenu,
-    ComponentPreview,
-    CollectionPopup,
-    QuickNavigation,
-    Widget,
-    DockLaunch,
+    Popup,
+    WindowTransition,
+    ContextMenu,
     Count,
 };
 
@@ -29,23 +26,18 @@ inline constexpr int InheritSpeed = -1;
 
 struct SpeedOverrides
 {
-    int submenu = InheritSpeed;
-    int componentPreview = InheritSpeed;
-    int collectionPopup = InheritSpeed;
-    int quickNavigation = InheritSpeed;
-    int widget = InheritSpeed;
-    int dockLaunch = InheritSpeed;
+    int popup = InheritSpeed;
+    int windowTransition = InheritSpeed;
+    int contextMenu = InheritSpeed;
 
     bool operator==(const SpeedOverrides&) const = default;
 };
 
 inline constexpr std::array kSpeedOverrideMembers{
-    &SpeedOverrides::submenu, &SpeedOverrides::componentPreview,
-    &SpeedOverrides::collectionPopup, &SpeedOverrides::quickNavigation,
-    &SpeedOverrides::widget, &SpeedOverrides::dockLaunch,
+    &SpeedOverrides::popup, &SpeedOverrides::windowTransition, &SpeedOverrides::contextMenu,
 };
 inline constexpr std::array kSpeedOverrideNames{
-    "submenu", "componentPreview", "collectionPopup", "quickNavigation", "widget", "dockLaunch",
+    "popup", "windowTransition", "contextMenu",
 };
 static_assert(kSpeedOverrideMembers.size() == static_cast<std::size_t>(SpeedScene::Count) &&
     kSpeedOverrideNames.size() == kSpeedOverrideMembers.size());

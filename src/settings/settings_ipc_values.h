@@ -112,8 +112,7 @@ SD_IPC_FIELDS(runtime_modules::Policy, v.allowed);
 SD_IPC_FIELDS(GameModeSettings,
     v.hotkeyModifiers, v.hotkeyVirtualKey, v.automatic, v.anyFullscreen,
     v.maskDockWidgets, v.maskStatusInformation, v.games, v.fullscreenExclusions, v.reclaimResources);
-SD_IPC_FIELDS(animation::SpeedOverrides, v.submenu, v.componentPreview, v.collectionPopup,
-    v.quickNavigation, v.widget, v.dockLaunch);
+SD_IPC_FIELDS(animation::SpeedOverrides, v.popup, v.windowTransition, v.contextMenu);
 
 SD_IPC_FIELDS(GeneralSettings,
     v.agentOperationsEnabled, v.steamShowRunningStatus, v.steamRoomVisible, v.runtimeModules,

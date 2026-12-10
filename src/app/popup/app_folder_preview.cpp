@@ -1973,7 +1973,7 @@ void DesktopApp::StartFolderPreviewPopupResize(snowdesktop::popup_resize_transit
     if (IsRectEmpty(&panel) || EqualRect(&before.panel, &panel)) return;
     const Geometry target{panel, GetCollectionPopupContentRect(panel)};
     auto transition = std::make_shared<Transition>(before, target,
-        snowdesktop::UiAnimationScheduler::MonotonicMilliseconds(), snowdesktop::animation::RuntimeDurationScale(snowdesktop::animation::SpeedScene::CollectionPopup));
+        snowdesktop::UiAnimationScheduler::MonotonicMilliseconds(), snowdesktop::animation::RuntimeDurationScale(snowdesktop::animation::SpeedScene::Popup));
     folderPreviewPopupResize_ = transition;
     const auto token = uiAnimationScheduler_.StartAnimation(snowdesktop::UiAnimationSurface::Popup,
         [this, weak = std::weak_ptr<Transition>(transition)](double now) {

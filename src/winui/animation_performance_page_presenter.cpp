@@ -22,15 +22,15 @@ using presenter_controls::SettingRow;
 namespace
 {
 constexpr double kDefaultHoverScalePercent = 128.0;
-constexpr std::array kSpeedOverrideLabels{
-    L10N_KEY("settings.animation.speed.submenu"),
-    L10N_KEY("settings.animation.speed.componentPreview"),
-    L10N_KEY("settings.animation.speed.collectionPopup"),
-    L10N_KEY("settings.animation.speed.quickNavigation"),
-    L10N_KEY("settings.animation.speed.widget"),
-    L10N_KEY("settings.animation.speed.dockLaunch"),
+constexpr std::array kSpeedOverrideText{
+    std::pair{L10N_KEY("settings.animation.speed.popup"),
+        L10N_KEY("settings.animation.speed.popup.description")},
+    std::pair{L10N_KEY("settings.animation.speed.windowTransition"),
+        L10N_KEY("settings.animation.speed.windowTransition.description")},
+    std::pair{L10N_KEY("settings.animation.speed.contextMenu"),
+        L10N_KEY("settings.animation.speed.contextMenu.description")},
 };
-static_assert(kSpeedOverrideLabels.size() == animation::kSpeedOverrideMembers.size());
+static_assert(kSpeedOverrideText.size() == animation::kSpeedOverrideMembers.size());
 
 struct Card
 {
@@ -147,7 +147,7 @@ struct AnimationPerformancePagePresenter::Impl
         for (std::size_t i = 0; i < speedOverrides.size(); ++i)
         {
             auto& choice = speedOverrides[i];
-            InitializeChoice(choice, overrideRows, kSpeedOverrideLabels[i],
+            InitializeChoice(choice, overrideRows, kSpeedOverrideText[i].first,
                 {}, 0, {L10N_KEY("settings.animation.speed.inherit"),
                 L10N_KEY("settings.animation.option.fast"), L10N_KEY("settings.animation.option.standard"),
                 L10N_KEY("settings.animation.option.slow"), L10N_KEY("settings.animation.option.slower"),
@@ -155,6 +155,9 @@ struct AnimationPerformancePagePresenter::Impl
             HookSpeedOverride(choice, animation::kSpeedOverrideMembers[i]);
             presenter_controls::StyleSettingsSubrow(choice.row.root, i == 0, 0);
         }
+        speedDisclosure.HorizontalAlignment(mux::HorizontalAlignment::Stretch);
+        speedDisclosure.HorizontalContentAlignment(mux::HorizontalAlignment::Stretch);
+        speedDisclosure.Padding({0.0});
         speedDisclosure.Content(overrideRows);
         speedCard.content.Children().Append(presenter_controls::SettingsDisclosureRow(speedDisclosure));
         HookGeneral(mode, &GeneralSettings::animationMode);
@@ -494,8 +497,8 @@ struct AnimationPerformancePagePresenter::Impl
             LocalizeChoice(*choice, choice == &speed ? L("settings.animation.speed.description")
                 : needsHelp ? L(choice->key + ".description") : std::wstring{});
         }
-        for (auto& choice : speedOverrides)
-            LocalizeChoice(choice, {});
+        for (std::size_t i = 0; i < speedOverrides.size(); ++i)
+            LocalizeChoice(speedOverrides[i], L(kSpeedOverrideText[i].second));
         scaleRow.SetText(L("settings.animation.hoverScale"), L("settings.animation.hoverScale.description"));
         muxa::AutomationProperties::SetName(hoverScale, L("settings.animation.hoverScale"));
         muxa::AutomationProperties::SetName(hoverScaleNumber, L("settings.animation.hoverScale"));

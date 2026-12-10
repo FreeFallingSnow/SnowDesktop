@@ -831,7 +831,7 @@ void DesktopApp::RefreshDockFolderPopup(
         if (sizeChanged && (!active || !active->Targets(target)))
         {
             const auto transition = std::make_shared<Transition>(*before, target,
-                snowdesktop::UiAnimationScheduler::MonotonicMilliseconds(), snowdesktop::animation::RuntimeDurationScale(snowdesktop::animation::SpeedScene::CollectionPopup));
+                snowdesktop::UiAnimationScheduler::MonotonicMilliseconds(), snowdesktop::animation::RuntimeDurationScale(snowdesktop::animation::SpeedScene::Popup));
             dockFolderPopupContainer_->SetPopupResizeTransition(transition);
             const auto token = uiAnimationScheduler_.StartAnimation(snowdesktop::UiAnimationSurface::Popup,
                 [this, weak = std::weak_ptr<Transition>(transition)](double now) {

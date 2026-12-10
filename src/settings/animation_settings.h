@@ -26,6 +26,7 @@ void SetRuntimePreferences(int mode, int popupEffect, int speed,
 bool RuntimeAnimationsEnabled() noexcept;
 double RuntimeDurationScale() noexcept;
 double RuntimeDurationScale(SpeedScene scene) noexcept;
+int RuntimeSpeedPreset(SpeedScene scene) noexcept;
 int RuntimePopupEffect() noexcept;
 int RuntimeWindowEffect() noexcept;
 int RuntimeDockPosition() noexcept;

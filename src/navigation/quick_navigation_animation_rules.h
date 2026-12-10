@@ -261,6 +261,7 @@ public:
         Configure(fade ? Effect::Fade : Effect::Scale, durationScale);
     }
     [[nodiscard]] Effect GetEffect() const { return effect_; }
+    [[nodiscard]] double DurationScale() const { return durationScale_; }
     // Preserve the sampled pose when attaching a prepared compositor timeline.
     void ResumeAt(std::uint64_t now) { lastTick_ = now; }
     [[nodiscard]] bool UsesResponsiveMotion() const { return responsive_; }

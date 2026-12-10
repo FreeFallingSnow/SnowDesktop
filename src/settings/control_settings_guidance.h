@@ -114,12 +114,9 @@ inline constexpr auto Fields<widget_runtime::WidgetHostAppearancePatch> = std::t
 
 template<>
 inline constexpr auto Fields<animation::SpeedOverrides> = std::to_array<Description>({
-    {"submenu", "Sets the preset for opening SnowDesktop context submenus. -1 inherits the global speed, or select a preset from 0 to 5."},
-    {"componentPreview", "Sets the preset for opening the preview in the Add Component menu. -1 inherits the global speed, or select a preset from 0 to 5."},
-    {"collectionPopup", "Sets the preset for collection and folder popups. -1 inherits the global speed, or select a preset from 0 to 5."},
-    {"quickNavigation", "Sets the preset for opening, closing and resizing Quick Navigation. -1 inherits the global speed, or select a preset from 0 to 5."},
-    {"widget", "Sets the preset for component hover, panel and host-managed view animations. -1 inherits the global speed, or select a preset from 0 to 5."},
-    {"dockLaunch", "Sets the preset for Dock application launch feedback. -1 inherits the global speed, or select a preset from 0 to 5."},
+    {"popup", "Sets the speed of surfaces that follow the popup animation setting, such as collections, folders, component panels, and Quick Navigation without a Dock anchor. -1 inherits animationSpeed, or choose a preset from 0 to 5."},
+    {"windowTransition", "Sets the speed of SnowDesktop's window minimize and restore effects, including Dock-anchored Quick Navigation. -1 inherits animationSpeed, or choose a preset from 0 to 5."},
+    {"contextMenu", "Sets the speed of context submenu and component preview animations. It applies when opening a submenu and when opening or switching a component preview. -1 inherits animationSpeed, or choose a preset from 0 to 5."},
 });
 
 template<>
@@ -166,7 +163,7 @@ inline constexpr auto Fields<GeneralSettings> = std::to_array<Description>({
     {"popupAnimationEffect", "Selects how popups animate when permitted. 0 disables the effect, 1 fades, and 2 scales."},
     {"animationSpeed", "Selects the shared animation duration preset. The runtime derives a duration multiplier from this index."},
     {"animationSpeedOverrides", "Overrides the shared animation duration preset for individual SnowDesktop animation scenes. Each scene inherits animationSpeed by default. The global animation mode still controls whether effects play."},
-    {"contextMenuSubmenuEffect", "Selects the opening animation for SnowDesktop context submenus and component previews in any menu style. 0 opens immediately, 1 slides down from above through a fixed top boundary, and 2 fades in at the final position. The effect plays when a preview opens. New profiles default to 1 on Windows 11 and 2 on Windows 10. Older profiles without this field use 0. The global animation mode determines whether it plays. The submenu and componentPreview speed overrides control their respective durations and inherit animationSpeed when set to -1."},
+    {"contextMenuSubmenuEffect", "Selects the animation for opening SnowDesktop context submenus and opening or switching component previews in any menu style. 0 opens immediately, 1 slides down through a fixed top boundary, and 2 fades in at the final position. New profiles default to 1 on Windows 11 and 2 on Windows 10. Older profiles without this field use 0. The global animation mode determines whether it plays. The contextMenu speed override controls both durations and inherits animationSpeed when set to -1."},
     {"widgetHoverExpandEffect", "Selects the animation for expanding a component on hover. It only applies to components configured for hover expansion."},
     {"widgetHoverVisibilityEffect", "Selects the animation when a hover-only component appears or disappears. 0 disables the transition and 1 fades."},
     {"animationFrameLimit", "Sets a requested animation frame cap of 30, 60 or 120 FPS. 0 leaves the cap automatic, and power-saving preferences can reduce the effective rate."},

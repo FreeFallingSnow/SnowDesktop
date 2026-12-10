@@ -1018,7 +1018,7 @@ void DesktopApp::ConfigureModernMenuEventPump(
     snowdesktop::modern_menu::Options& options)
 {
     const auto entrance = snowdesktop::modern_menu::ResolveSubmenuEntranceSettings(
-        generalSettings_.contextMenuSubmenuEffect, snowdesktop::animation::SpeedScene::Submenu);
+        generalSettings_.contextMenuSubmenuEffect);
     options.submenuEntranceEffect = entrance.effect;
     options.submenuEntranceDurationScale = entrance.durationScale;
     options.owner = snowdesktop::desktop_input_activation::ResolveMenuOwner(

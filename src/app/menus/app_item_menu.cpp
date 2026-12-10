@@ -812,7 +812,7 @@ void DesktopApp::ShowItemContextMenu(
             popupAnimation_.ShowImmediately();
             popupAnimation_.Configure(
                 snowdesktop::animation::RuntimePopupEffect() == snowdesktop::animation::Fade,
-                snowdesktop::animation::RuntimeDurationScale(snowdesktop::animation::SpeedScene::CollectionPopup) * (dockFolderEntry->fanPopup ? 2.4 : 1.0), !dockFolderEntry->fanPopup);
+                snowdesktop::animation::RuntimeDurationScale(snowdesktop::animation::SpeedScene::Popup) * (dockFolderEntry->fanPopup ? 2.4 : 1.0), !dockFolderEntry->fanPopup);
         }
         dockFolderPopupWidget_.listMode =
             dockFolderEntry->listMode;

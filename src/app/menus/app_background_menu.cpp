@@ -531,8 +531,7 @@ public:
     WidgetMenuPreview(HWND owner, UINT dpi, bool lightTheme, Appearance appearance,
         int submenuEffect, BuildModel buildModel, ApplyHandler apply)
         : owner_(owner), dpi_(dpi), lightTheme_(lightTheme), appearance_(appearance),
-          entrance_(snowdesktop::modern_menu::ResolveSubmenuEntranceSettings(
-              submenuEffect, snowdesktop::animation::SpeedScene::ComponentPreview)),
+          entrance_(snowdesktop::modern_menu::ResolveSubmenuEntranceSettings(submenuEffect)),
           buildModel_(std::move(buildModel)), apply_(std::move(apply))
     {
     }

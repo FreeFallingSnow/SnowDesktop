@@ -82,7 +82,7 @@ float DesktopApp::GetDockLaunchBounceOffset(
                 found->second.elapsedMs,
                 snowdesktop::dock_launch_animation::
                     MonotonicTimeMilliseconds() - found->second.startTimeMs,
-                snowdesktop::animation::RuntimeDurationScale(snowdesktop::animation::SpeedScene::DockLaunch)),
+                snowdesktop::animation::RuntimeDurationScale()),
             iconSize);
 }
 
@@ -100,7 +100,7 @@ float DesktopApp::GetDockLaunchPulseScale(size_t itemIndex, HMONITOR monitor) co
             found->second.elapsedMs,
             snowdesktop::dock_launch_animation::MonotonicTimeMilliseconds() -
                 found->second.startTimeMs,
-            snowdesktop::animation::RuntimeDurationScale(snowdesktop::animation::SpeedScene::DockLaunch)));
+            snowdesktop::animation::RuntimeDurationScale()));
 }
 
 void DesktopApp::OnDockLaunchBounceTimer()
@@ -136,7 +136,7 @@ void DesktopApp::OnDockLaunchBounceTimer()
         const double elapsed =
             snowdesktop::dock_launch_animation::AdvanceElapsed(
                 bounce->second.elapsedMs, now - bounce->second.startTimeMs,
-                snowdesktop::animation::RuntimeDurationScale(snowdesktop::animation::SpeedScene::DockLaunch));
+                snowdesktop::animation::RuntimeDurationScale());
         bounce->second.elapsedMs = elapsed;
         bounce->second.startTimeMs = now;
         if (itemIndex >= items_.size() ||

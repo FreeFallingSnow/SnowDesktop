@@ -405,7 +405,7 @@ bool WidgetEngine::SyncNativeMarqueeComposition(
         !nativeMarqueeSyncCallback_)
         return false;
     const float durationScale = static_cast<float>(
-        snowdesktop::animation::RuntimeDurationScale(snowdesktop::animation::SpeedScene::Widget));
+        snowdesktop::animation::RuntimeDurationScale());
     if (durationScale == 1.0f || reducedMotion)
         surface.compositionManaged = nativeMarqueeSyncCallback_(
             widget.widgetId, surface.marquees, reducedMotion);
@@ -423,7 +423,7 @@ bool WidgetEngine::SyncNativeMarqueeComposition(
 void WidgetEngine::ApplyHostAnimationPreferences()
 {
     const bool enabled = !HostManagedAnimationsSuppressed();
-    const double durationScale = snowdesktop::animation::RuntimeDurationScale(snowdesktop::animation::SpeedScene::Widget);
+    const double durationScale = snowdesktop::animation::RuntimeDurationScale();
     const int frameLimit = snowdesktop::animation::RuntimeFrameLimit();
     const bool motionChanged = !hostAnimationPreferencesKnown_ ||
         enabled != hostAnimationsEnabled_ || durationScale != hostAnimationDurationScale_;
