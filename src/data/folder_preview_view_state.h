@@ -12,6 +12,9 @@ struct ViewPage
     std::wstring path;
     int scroll = 0;
     std::wstring libraryLocation;
+    std::wstring categoryId;
+    std::vector<std::wstring> categoryOrder;
+    int categoryScroll = 0;
     bool operator==(const ViewPage&) const = default;
 };
 

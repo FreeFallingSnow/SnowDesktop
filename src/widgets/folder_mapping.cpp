@@ -202,7 +202,7 @@ bool FolderMapping::BindLibraryDirectoryDrop(RECT bounds, std::wstring_view loca
 
     const auto& tabs = data_->libraryLocations->members;
     const auto member = std::ranges::find_if(tabs, [&](const auto& entry) { return entry.path == location; });
-    if (member == tabs.end() || !member->available ||
+    if (member == tabs.end() || LibraryDestination(location).empty() ||
         app_->IsSelfContainedFolderDrop(sourcePaths, member->path)) return true;
 
     const size_t index = static_cast<size_t>(member - tabs.begin());
@@ -240,7 +240,13 @@ std::wstring FolderMapping::LibraryDestination(std::wstring_view location) const
     if (!data_ || !data_->libraryLocations) return {};
     const auto& tabs = data_->libraryLocations->members;
     const auto member = std::ranges::find(tabs, location, &snowdesktop::item_location::LibraryMember::path);
-    return member != tabs.end() && member->available ? member->path : std::wstring{};
+    if (member == tabs.end()) return {};
+    if (member->path == data_->sourceFolderPath)
+        return data_->libraryFolderAvailable.value_or(member->available) ? member->path : std::wstring{};
+    const auto cached = data_->inactiveLibraryFolders.find(snowdesktop::shell_refresh::FolderKey(member->path));
+    const bool available = cached == data_->inactiveLibraryFolders.end() ? member->available
+        : cached->second.available.value_or(member->available);
+    return available ? member->path : std::wstring{};
 }
 
 bool FolderMapping::SelectLibraryLocation(std::wstring_view location)
@@ -1385,6 +1391,8 @@ void FolderMapping::DrawContent(ID2D1DeviceContext* context, RECT body)
     DrawDetailsHeader(context, content);
     const bool locationUnavailable = data_->libraryLocations && !data_->activeLibraryLocation.empty() &&
         LibraryDestination(data_->activeLibraryLocation).empty();
+    const bool locationLoading = data_->libraryLocations && !data_->activeLibraryLocation.empty() &&
+        !data_->libraryFolderAvailable.has_value();
 
     if (data_->folderEntries.empty())
     {
@@ -1401,7 +1409,8 @@ void FolderMapping::DrawContent(ID2D1DeviceContext* context, RECT body)
         }
         IDWriteTextFormat* centered = GetCuTextFormat(13.0f, false, true);
         IDWriteTextFormat* lightCentered = lt ? GetCuTextFormatWeight(13.0f, DWRITE_FONT_WEIGHT_LIGHT, true) : nullptr;
-        app_->DrawD2DText(context, locationUnavailable ? _LW("app.library.locationUnavailable")
+        app_->DrawD2DText(context, locationLoading ? _LW("widget.folder_mapping.loading")
+            : locationUnavailable ? _LW("app.library.locationUnavailable")
             : _LW("widget.folder_mapping.empty"), content,
             (lt && lightCentered) ? lightCentered :
                 (centered ? centered : app_->listItemTextFormat_.Get()),

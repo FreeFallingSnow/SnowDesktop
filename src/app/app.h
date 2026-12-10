@@ -772,6 +772,13 @@ private:
     void SyncFolderChangeNotifications();
     bool BindLibraryContentFolder(DesktopWidget& widget, const std::wstring& path, bool remember,
         bool inactivePreview = false);
+    void CacheLibraryFolderListings(const snowdesktop::shell_refresh::Snapshot& snapshot);
+    void QueueUnreadLibraryFolders(const DesktopWidget& widget);
+    bool DockPopupSharesFolderState(const DesktopWidget& widget) const;
+    void InitializeLibraryFolderContent(const DesktopWidget& widget, const std::wstring& path,
+        LibraryFolderContent& content, bool inlinePreview);
+    void QueueFolderEntryIcons(DesktopWidget& widget, const snowdesktop::shell_refresh::FolderSnapshot* snapshot,
+        const snowdesktop::folder_preview::Session* inlinePreview);
     bool SaveLibraryFolderOrder(const DesktopWidget& widget);
     void InvalidateLibraryTabViews(const std::wstring& address);
     void SetLibraryTabName(const std::wstring& address, const std::wstring& path, std::wstring name);
@@ -779,7 +786,7 @@ private:
         RECT anchor, const std::wstring& ownerId);
     void ShowLibraryTabContextMenu(POINT screenPoint, RECT anchor, std::wstring address, std::wstring path,
         std::wstring label, std::wstring ownerId);
-    std::wstring LibraryFolderOrderKey(const DesktopWidget& widget) const;
+    std::wstring LibraryFolderOrderKey(const DesktopWidget& widget, const std::wstring& directory = {}) const;
     void ApplyFolderRefresh(snowdesktop::shell_refresh::Snapshot& snapshot);
     void RefreshShellItemsAsync();
     snowdesktop::shell_refresh::Request BuildShellRefreshRequest() const;

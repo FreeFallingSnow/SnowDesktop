@@ -972,7 +972,10 @@ bool DesktopApp::SaveLayoutSlots(bool notifyFailure, bool background)
     {
         const auto source = FindWidgetIndexById(dockFolderPopupMappingWidgetId_);
         if (source < widgets_.size())
-            widgets_[source].categoryTabOrder = dockFolderPopupWidget_.categoryTabOrder;
+        {
+            if (DockPopupSharesFolderState(widgets_[source]))
+                widgets_[source].categoryTabOrder = dockFolderPopupWidget_.categoryTabOrder;
+        }
         else
             for (auto& entry : dockEntries_)
             {

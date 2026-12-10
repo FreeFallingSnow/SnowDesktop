@@ -61,6 +61,14 @@ void ViewPreferences::Load()
         view.page = ViewPage{std::move(path), scroll};
         if (const auto* location = value.Find("libraryLocation"); location && location->IsString())
             view.page->libraryLocation = Utf8ToWide(location->string);
+        if (const auto* category = value.Find("category"); category && category->IsString())
+            view.page->categoryId = Utf8ToWide(category->string);
+        if (const auto* order = value.Find("categoryOrder"); order && order->IsArray())
+            for (const auto& id : order->array)
+                if (id.IsString()) view.page->categoryOrder.push_back(Utf8ToWide(id.string));
+        if (const auto* categoryScroll = value.Find("categoryScroll"); categoryScroll && categoryScroll->IsNumber() &&
+            categoryScroll->number >= 0 && categoryScroll->number <= (std::numeric_limits<int>::max)())
+            view.page->categoryScroll = static_cast<int>(categoryScroll->number);
         entries_.emplace(Utf8ToWide(key), std::move(view));
     }
 }
@@ -148,6 +156,19 @@ bool ViewPreferences::Write(const Views& views, const Orders& orders, const TabN
              << ", \"dateHeaders\": " << (stored.dateHeaders ? "true" : "false");
         if (!page.libraryLocation.empty())
             json << ", \"libraryLocation\": \"" << JsonEscapeUtf8(page.libraryLocation) << "\"";
+        if (!page.categoryId.empty())
+            json << ", \"category\": \"" << JsonEscapeUtf8(page.categoryId) << "\"";
+        if (!page.categoryOrder.empty())
+        {
+            json << ", \"categoryOrder\": [";
+            for (size_t i = 0; i < page.categoryOrder.size(); ++i)
+            {
+                if (i != 0) json << ", ";
+                json << "\"" << JsonEscapeUtf8(page.categoryOrder[i]) << "\"";
+            }
+            json << "]";
+        }
+        if (page.categoryScroll > 0) json << ", \"categoryScroll\": " << page.categoryScroll;
         json << "}";
     }
     if (!orders.empty())

@@ -642,6 +642,8 @@ void DesktopApp::RefreshDockFolderPopup(
                 view.sourceLibraryAddress.clear();
                 view.libraryLocations.reset();
                 view.activeLibraryLocation.clear();
+                view.libraryFolderAvailable.reset();
+                view.inactiveLibraryFolders.clear();
             }
             PreserveDockFolderPopupDragSourceForTransition();
             ClearPopupDragTarget();
@@ -956,8 +958,11 @@ CommitDockFolderPopupStateToSource()
             source.showSearchBox = dockFolderPopupWidget_.showSearchBox;
             source.showFileCategories = dockFolderPopupWidget_.showFileCategories;
             source.dateHeaders = dockFolderPopupWidget_.dateHeaders;
-            source.categoryTabOrder = dockFolderPopupWidget_.categoryTabOrder;
-            source.activeCategoryId = dockFolderPopupWidget_.activeCategoryId;
+            if (DockPopupSharesFolderState(source))
+            {
+                source.categoryTabOrder = dockFolderPopupWidget_.categoryTabOrder;
+                source.activeCategoryId = dockFolderPopupWidget_.activeCategoryId;
+            }
             source.fanPopup = dockFolderPopupWidget_.fanPopup;
             source.showDetails =
                 dockFolderPopupWidget_.showDetails;

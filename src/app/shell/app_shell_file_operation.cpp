@@ -795,6 +795,7 @@ void DesktopApp::ApplyFolderRefresh(snowdesktop::shell_refresh::Snapshot& snapsh
             shellMetadataCache_.folders.insert_or_assign(key, std::move(metadata));
     ApplyDockFolderPopupSnapshots(snapshot);
     RefreshInactiveInlineFolderPreviews(snapshot);
+    CacheLibraryFolderListings(snapshot);
     ApplyFileRemovalRefresh(snapshot);
     if (orderChanged) SaveLayoutSlots();
     // The matching Dock folder snapshot has already published its geometry.
@@ -900,6 +901,8 @@ void DesktopApp::RefreshShellItemsAsync()
             ReloadItems(false, snapshot.get());
         snowdesktop::performance::Value("shell.refresh", "content_only", {}, contentOnly ? 1 : 0);
         ApplyDockFolderPopupSnapshots(*snapshot);
+        RefreshInactiveInlineFolderPreviews(*snapshot);
+        CacheLibraryFolderListings(*snapshot);
         InvalidateFloatingPopupWindow(false);
         InvalidateQuickNavigationWindow();
         if (traceRefresh)
@@ -983,6 +986,11 @@ snowdesktop::shell_refresh::Request DesktopApp::BuildShellRefreshRequest() const
                 return PathsEqualInsensitive(path.parent_path().wstring(), desktop.wstring());
             })) request.referencedFiles.push_back(key);
     };
+    const auto addLibraryMembers = [&](const DesktopWidget& widget) {
+        if (widget.libraryLocations)
+            for (const auto& member : widget.libraryLocations->members)
+                if (member.path != widget.sourceFolderPath) request.folders.push_back(member.path);
+    };
     for (const auto& [key, home] : dockContentStorage_.homes) addReference(Utf8ToWide(key));
     for (const auto& entry : dockEntries_)
         if (entry.type == DockEntryType::DesktopItem) addReference(entry.reference);
@@ -993,6 +1001,7 @@ snowdesktop::shell_refresh::Request DesktopApp::BuildShellRefreshRequest() const
             request.folders.push_back(widget.sourceFolderPath);
             if (widget.FolderSourceAddress() != widget.sourceFolderPath)
                 request.folders.push_back(widget.FolderSourceAddress());
+            addLibraryMembers(widget);
         }
         else if (widget.type == DesktopWidgetType::Collection || widget.type == DesktopWidgetType::FileCategories)
             for (const auto& key : widget.itemKeys) addReference(key);
@@ -1010,6 +1019,15 @@ snowdesktop::shell_refresh::Request DesktopApp::BuildShellRefreshRequest() const
         request.folders.push_back(dockFolderPopupWidget_.sourceFolderPath);
         if (dockFolderPopupWidget_.FolderSourceAddress() != dockFolderPopupWidget_.sourceFolderPath)
             request.folders.push_back(dockFolderPopupWidget_.FolderSourceAddress());
+        addLibraryMembers(dockFolderPopupWidget_);
+    }
+    for (const auto& entry : inactiveInlineFolderPreviews_)
+    {
+        const auto& view = entry.second.model.data;
+        request.folders.push_back(view.sourceFolderPath);
+        if (view.FolderSourceAddress() != view.sourceFolderPath)
+            request.folders.push_back(view.FolderSourceAddress());
+        addLibraryMembers(view);
     }
     return request;
 }

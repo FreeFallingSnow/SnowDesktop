@@ -1253,7 +1253,7 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
                 if (dockFolderPopupOpen_)
                 {
                     const size_t source = FindWidgetIndexById(dockFolderPopupMappingWidgetId_);
-                    if (source < widgets_.size())
+                    if (source < widgets_.size() && DockPopupSharesFolderState(widgets_[source]))
                     {
                         widgets_[source].categoryTabOrder = dockFolderPopupWidget_.categoryTabOrder;
                         widgets_[source].activeCategoryId = dockFolderPopupWidget_.activeCategoryId;

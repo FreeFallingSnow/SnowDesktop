@@ -886,6 +886,8 @@ void DesktopApp::ShowFolderPreviewDirectory(const std::wstring& path, bool fromF
     if (!keepTemporaryDisplay) view = {};
     snowdesktop::folder_preview::ConfigureDirectoryView(view);
     view.libraryLocations.reset();
+    view.libraryFolderAvailable.reset();
+    view.inactiveLibraryFolders.clear();
     view.activeLibraryLocation = folderPreview_->pages.back().libraryLocation;
     view.showFileCategories = snowdesktop::item_location::IsLibraryAddress(path);
     view.showSearchBox = folderPreview_->searchOpen;
@@ -1325,9 +1327,11 @@ void DesktopApp::RefreshInactiveInlineFolderPreviews(const snowdesktop::shell_re
                 EnumerateFolderMappingEntries(model.data, true, &library->second, &*preview.session);
                 if (model.data.sourceFolderPath != previousFolder)
                 {
-                    model.available = false;
-                    model.loading = model.data.sourceFolderPath != model.data.sourceLibraryAddress;
-                    preview.scroll = 0;
+                    model.available = model.data.libraryFolderAvailable.value_or(false);
+                    model.loading = model.data.sourceFolderPath != model.data.sourceLibraryAddress &&
+                        !model.data.libraryFolderAvailable.has_value();
+                    model.knownCount = model.data.folderEntries.size();
+                    preview.scroll = model.data.scrollOffset;
                 }
                 if (model.view) model.view->InvalidateFilterCache();
                 (void)QueueDesktopWidgetComposition(host);

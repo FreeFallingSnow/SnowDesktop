@@ -140,7 +140,7 @@ public:
             }
             if (!liveLibraries.insert(source).second) continue;
             for (const auto& member : library->second->members)
-                watch(member.path, path);
+                watch(member.path, FolderKey(member.path));
             if (!library->second->definitionPath.empty())
             {
                 const std::filesystem::path definition(library->second->definitionPath);
