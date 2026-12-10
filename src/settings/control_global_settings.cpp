@@ -1,5 +1,6 @@
 #include <cmath>
 #include <algorithm>
+#include "dock/dock_content_storage.h"
 #include "theme/panel_gradient.h"
 #include "theme/edge_light_settings.h"
 #include "diagnostics/diagnostic_log_modules.h"
@@ -138,6 +139,8 @@ void Enrich(Value& schema, const std::string& path)
     if (path == "general")
     {
         Choices(schema, "animationMode", {0, 1, 2}); Choices(schema, "popupAnimationEffect", {0, 1, 2});
+        Choices(schema, "contextMenuSubmenuEffect",
+            {animation::submenu_effect::Off, animation::submenu_effect::Slide, animation::submenu_effect::Fade});
         Choices(schema, "widgetHoverExpandEffect", {0, 1});
         Choices(schema, "widgetHoverVisibilityEffect", {0, 1});
         Choices(schema, "animationSpeed", {0, 1, 2, 3, 4, 5}); Choices(schema, "animationFrameLimit", {0, 30, 60, 120});
@@ -277,6 +280,7 @@ Value Values(const SettingsValues& values, const Target& target)
 Value Schema(const Target& target)
 {
     SettingsValues defaults; defaults.category = CategorySettings::Defaults();
+    defaults.general.contextMenuSubmenuEffect = animation::DefaultSubmenuEffectForCurrentWindows();
     auto schema = DescribeValue(defaults); Enrich(schema, {});
     return target.kind == "global" ? schema : schema.object.at("properties").object.at(target.kind);
 }
@@ -292,6 +296,8 @@ void CheckCorrelatedValues(const SettingsValues& values, const Value& changes, c
 {
     if (const auto* general = changes.Find("general"))
     {
+        if (general->Find("dockContentStorageDirectory") && !dock_content_storage::ValidDirectory(values.general.dockContentStorageDirectory))
+            throw Error("invalid_params", "Choose an absolute Dock storage directory outside the Windows desktop folders", -32602);
         if (general->Find("language") && context.languageAvailable && !context.languageAvailable(values.general.language))
             throw Error("invalid_params", "The requested language is not installed", -32602);
         if (general->Find("font") && context.fontAvailable && !context.fontAvailable(values.general.font))

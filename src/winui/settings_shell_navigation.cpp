@@ -79,6 +79,7 @@ bool SettingsShellPageVisibility::Allows(SettingsPage page) const noexcept
     case SettingsPage::DeveloperTools:
     case SettingsPage::RuntimeModules:
     case SettingsPage::DiagnosticLogs:
+    case SettingsPage::DesktopContentStorage:
     case SettingsPage::About:
     case SettingsPage::Dock:
     case SettingsPage::Taskbar:

@@ -175,6 +175,7 @@
                 </NavigationViewItem>
                 <NavigationViewItem x:Name="AdvancedSettingsItem" Tag="group-advanced" IsExpanded="False" SelectsOnInvoked="False">
                     <NavigationViewItem.MenuItems>
+                        <NavigationViewItem x:Name="DesktopContentStorageItem" Tag="desktop-content-storage" />
                         <NavigationViewItem x:Name="RuntimeModulesItem" Tag="runtime-modules" />
                         <NavigationViewItem x:Name="DiagnosticLogsItem" Tag="diagnostic-logs" />
                     </NavigationViewItem.MenuItems>

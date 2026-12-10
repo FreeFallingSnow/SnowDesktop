@@ -1,3 +1,4 @@
+#include "dock/dock_content_storage.h"
 #include "app/app.h"
 #include "common/utils.h"
 #include "widgets/collection_group_rules.h"
@@ -190,6 +191,30 @@ DropReceipt DesktopApp::CommitDockDrop(const std::vector<Item*>& sourceItems,
         return DropReceipt::Submitted(ExecuteDropPipeline(sourceList, preview), DropAction::Link);
     }
 
+    if (generalSettings_.dockContentStorageEnabled && !pinFrequent)
+    {
+        auto sources = BuildDragSourceList(sourceItems, origin);
+        const auto paths = sources.FilePaths();
+        if (!paths.empty() && paths.size() == sources.entries.size() &&
+            !sources.HasDesktopWidgetIcons() && !sources.hasWidgets &&
+            CanPinExistingDesktopPaths(paths))
+        {
+            if (!targetDock->HasCapacity(paths.size())) return {};
+            sources.dropSelectionRevision = selectionRevision;
+            auto preview = BuildDropPreviewList(sources, GetDesktopGrid(), nullptr, HitRegion::Empty, mods, dragSession_.CurrentPoint());
+            preview.targetKind = DropTargetKind::Desktop;
+            preview.fileBacked = true;
+            preview.pinMaterializedItemsToDock = true;
+            preview.dockInsertIndex = insertIndex;
+            preview.dockMonitor = targetDock->GetMonitor();
+            preview.dockSection = services.dropSection;
+            preview.action = DropActionFromMods(mods);
+            preview.storeInDockDirectory = true;
+            if (!(allowed & DropEffectFromAction(preview.action))) return {};
+            return DropReceipt::Submitted(ExecuteDropPipeline(sources, preview), preview.action);
+        }
+    }
+
     const bool keepSource = (mods & MK_CONTROL) != 0;
     std::vector<DockEntry> additions;
     for (Item* source : sourceItems)
@@ -301,6 +326,99 @@ bool DesktopApp::CanPinExistingDesktopPaths(const std::vector<std::wstring>& pat
     else
         roots = snowdesktop::desktop_source::SystemDesktops();
     return snowdesktop::dock_drop_rules::CanReferenceDesktopPaths(paths, roots);
+}
+
+bool DesktopApp::IsDockContentWidget(const DesktopWidget& widget) const
+{
+    return std::ranges::any_of(dockEntries_, [&](const auto& entry) {
+        if (!IsLogicalDockEntryType(entry.type)) return false;
+        if (entry.reference == widget.id) return true;
+        if (!IsGroupDockEntryType(entry.type)) return false;
+        const auto index = FindWidgetIndexById(entry.reference);
+        return index < widgets_.size() && std::ranges::find(widgets_[index].childWidgetIds, widget.id) !=
+            widgets_[index].childWidgetIds.end();
+    });
+}
+
+bool DesktopApp::IsDockDragSource(const DragSourceList& sources) const
+{
+    const auto widget = FindWidgetIndexById(sources.originWidgetId);
+    return dynamic_cast<DockContainer*>(sources.origin) ||
+        (sources.origin && (sources.origin == dockFolderPopupContainer_.get() ||
+            sources.origin == dockFolderPopupDragSourceContainer_.get())) ||
+        (widget < widgets_.size() && IsDockContentWidget(widgets_[widget]));
+}
+
+bool DesktopApp::IsDockFileDrag(const DragSourceList& sources) const
+{
+    if (sources.entries.empty() || sources.hasWidgets || sources.hasCollectionGroupEntries ||
+        sources.hasFileGroupEntries || sources.HasDesktopWidgetIcons()) return false;
+    return IsDockDragSource(sources) && std::ranges::all_of(sources.entries, [](const auto& source) {
+        return !source.protectedDesktopIcon && !source.filePath.empty() &&
+            std::filesystem::path(source.filePath).is_absolute();
+    });
+}
+
+bool DesktopApp::IsNativeDockDropAt(POINT point, const DragSourceList& sources) const
+{
+    if (!generalSettings_.dockContentStorageEnabled || customDesktopVisible_ || desktopPassthroughActive_ ||
+        explorerDesktopRecreatePending_ || !hwnd_ || !IsDockDragSource(sources)) return false;
+    if (GetDockContainerAtPoint(point) || IsPointOccludedByOpenPopup(point) || !ClientToScreen(hwnd_, &point)) return false;
+    return IsBaseDesktopHoverSurfaceWindow(ResolveWindowBelowDragPreviewAt(point));
+}
+
+void DesktopApp::CompleteDockFileMove(const DragSourceList& sources, const std::vector<std::wstring>& paths)
+{
+    std::vector<std::wstring> keys;
+    for (const auto& source : sources.entries)
+    {
+        if (std::ranges::none_of(paths, [&](const auto& path) { return PathsEqualInsensitive(path, source.filePath); })) continue;
+        if (!source.desktopKey.empty()) keys.push_back(source.desktopKey);
+        dockContentStorage_.homes.erase(WideToUtf8(ToUpperInvariant(source.filePath)));
+        if (source.fromDock && !source.dockReference.empty())
+            std::erase_if(dockEntries_, [&](const auto& entry) {
+                return entry.type == DockEntryType::DesktopItem && PathsEqualInsensitive(entry.reference, source.dockReference);
+            });
+    }
+    if (!keys.empty()) RemoveDesktopKeysFromWidgets(keys);
+    RefreshCollectedKeysCache();
+    RequestLayoutSave();
+    RequestShellRefresh();
+}
+
+bool DesktopApp::CommitNativeDockFileDrop(const DragSourceList& sources, DropAction action)
+{
+    const auto desktop = snowdesktop::desktop_source::Directory();
+    if (desktop.empty()) return false;
+    auto physical = sources;
+    std::erase_if(physical.entries, [&](const auto& source) {
+        return action == DropAction::Move && PathsEqualInsensitive(
+            std::filesystem::path(source.filePath).parent_path().wstring(), desktop);
+    });
+    std::vector<std::wstring> logical;
+    for (const auto& source : sources.entries)
+        if (action == DropAction::Move && PathsEqualInsensitive(
+            std::filesystem::path(source.filePath).parent_path().wstring(), desktop) &&
+            GetFileAttributesW(source.filePath.c_str()) != INVALID_FILE_ATTRIBUTES)
+            logical.push_back(source.filePath);
+    if (physical.entries.empty())
+    {
+        if (logical.empty()) return false;
+        CompleteDockFileMove(sources, logical);
+        return true;
+    }
+    if (IsSelfContainedFolderDrop(physical.FilePaths(), desktop)) return false;
+    auto result = std::make_shared<snowdesktop::ShellFileOperationResult>();
+    return MaterializeFilesToDesktop(physical, action, true, nullptr,
+        [this, sources, action, logical = std::move(logical), result](bool) mutable {
+            if (result->outputs.empty()) return;
+            if (action == DropAction::Move)
+            {
+                for (const auto& output : result->outputs) logical.push_back(output.source);
+                CompleteDockFileMove(sources, logical);
+            }
+            else RequestShellRefresh();
+        }, false, result);
 }
 
 bool DesktopApp::FindDockReturnCell(

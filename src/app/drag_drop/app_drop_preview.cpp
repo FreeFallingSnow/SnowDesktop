@@ -383,6 +383,8 @@ bool DesktopApp::IsDropFileBacked(const DragSourceList& sourceList,
     if (sourceList.Empty()) return false;
     if (targetKind == DropTargetKind::FolderMapping) return true;
     if (action == DropAction::Copy || action == DropAction::Link) return true;
+    if (targetKind == DropTargetKind::Desktop && IsDockFileDrag(sourceList) && !CanPinExistingDesktopPaths(sourceList.FilePaths()))
+        return true;
     return sourceList.hasExternalFiles || sourceList.hasFolderEntries;
 }
 
@@ -704,7 +706,10 @@ DropPreviewList DesktopApp::BuildDropPreviewList(const DragSourceList& sourceLis
         const bool sourceFromDock = std::any_of(sourceList.entries.begin(), sourceList.entries.end(),
             [](const DragSourceEntry& entry) { return entry.fromDock; });
         if (preview.targetKind == DropTargetKind::FolderMapping && sourceFromDock &&
-            preview.action == DropAction::Move)
+            preview.action == DropAction::Move &&
+            std::ranges::any_of(sourceList.entries, [&](const auto& entry) {
+                return entry.fromDock && CanPinExistingDesktopPaths({entry.filePath});
+            }))
         {
             // Dock entries are layout references. A logical move out of Dock
             // must not physically remove the backing desktop file/shortcut.
@@ -720,6 +725,15 @@ DropPreviewList DesktopApp::BuildDropPreviewList(const DragSourceList& sourceLis
             !sourceList.hasSearchResults && sourceList.origin == preview.targetContainer &&
             preview.action == DropAction::Move) &&
             IsDropFileBacked(sourceList, preview.targetKind, preview.action);
+        if (generalSettings_.dockContentStorageEnabled && preview.targetKind == DropTargetKind::KeyedWidget &&
+            preview.targetWidget && IsDockContentWidget(*preview.targetWidget) &&
+            (!sourceList.hasOriginWidget || sourceList.originWidgetId != preview.targetWidget->id))
+        {
+            const auto paths = sourceList.FilePaths();
+            preview.storeInDockDirectory = paths.size() == sourceList.entries.size() && CanPinExistingDesktopPaths(paths) &&
+                std::ranges::none_of(sourceList.entries, [](const auto& item) { return item.fromDock; });
+            preview.fileBacked |= preview.storeInDockDirectory;
+        }
         for (const auto* entry : snowdesktop::desktop_icon_drop_order::WidgetInsertionSources(
                 sourceList, savedPageIds_))
         {

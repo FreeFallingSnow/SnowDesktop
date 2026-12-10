@@ -14,6 +14,7 @@
 #include "drag_drop/external_drop_content.h"
 #include "drag_drop/delayed_desktop_file_drop.h"
 #include "drag_drop/default_file_drop_action.h"
+#include "drag_drop/library_location_drop.h"
 #include "drag_drop/pending_drop_completion.h"
 #include "layout/item_location.h"
 #include "widgets/lua_logical_slot.h"
@@ -299,7 +300,7 @@ std::optional<DWORD> DesktopApp::TryDropShellNamespaceFiles(
     IDataObject* dataObject, POINT point, DWORD keys, DWORD allowedEffects)
 {
     auto destination = CaptureExternalSlotDestination(point, keys);
-    if (destination && (!destination->luaWidgetId.empty() || destination->fileDropTarget ||
+    if (destination && (destination->preview.storeInDockDirectory || !destination->luaWidgetId.empty() || destination->fileDropTarget ||
         destination->preview.pinMaterializedItemsToDock ||
         (destination->widgetType != DesktopWidgetType::Collection &&
          destination->widgetType != DesktopWidgetType::FolderMapping))) return std::nullopt;
@@ -601,7 +602,8 @@ HRESULT DesktopApp::HandleOleDragEnter(
     if (keyState & MK_CONTROL) mods |= MK_CONTROL;
     if (keyState & MK_ALT)     mods |= MK_ALT;
     if (keyState & MK_SHIFT)   mods |= MK_SHIFT;
-    const bool externalDockMapping = !externalSummary.applicationShortcut && !externalOwnedContent_ &&
+    const bool externalDockMapping = !generalSettings_.dockContentStorageEnabled &&
+        !externalSummary.applicationShortcut && !externalOwnedContent_ &&
         dynamic_cast<DockContainer*>(targetContainer) &&
         targetRegion != HitRegion::Handoff &&
         targetRegion != HitRegion::Blocked;
@@ -733,7 +735,8 @@ HRESULT DesktopApp::HandleOleDragOver(
     if (keyState & MK_CONTROL) mods |= MK_CONTROL;
     if (keyState & MK_ALT)     mods |= MK_ALT;
     if (keyState & MK_SHIFT)   mods |= MK_SHIFT;
-    const bool externalDockMapping = !applicationShortcut && !externalOwnedContent_ &&
+    const bool externalDockMapping = !generalSettings_.dockContentStorageEnabled &&
+        !applicationShortcut && !externalOwnedContent_ &&
         dynamic_cast<DockContainer*>(targetContainer) &&
         targetRegion != HitRegion::Handoff &&
         targetRegion != HitRegion::Blocked;
@@ -956,7 +959,9 @@ HRESULT DesktopApp::HandleOleDropWithMenu(
             ? selected : DROPEFFECT_NONE;
         return S_OK;
     };
-    if (!dragDropController_.IsSelfDragActive())
+    const bool dockStorageFile = generalSettings_.dockContentStorageEnabled && OffersNativeFilePaths(dataObject) &&
+        (GetDockContainerAtPoint(clientPoint) || collectionPopupDockHost_);
+    if (!dragDropController_.IsSelfDragActive() && !dockStorageFile)
     {
         auto application = content::ReadApplicationSource(dataObject);
         if (!application && dragDropController_.ExternalSummary().applicationShortcut &&
@@ -1111,8 +1116,9 @@ HRESULT DesktopApp::HandleOleDropWithMenu(
     std::vector<std::wstring> dropPaths =
         dataObject && !sourceUsesAsyncMode
             ? GetDropPaths(dataObject) : std::vector<std::wstring>();
-    if (const auto application = content::ResolveApplicationSource(dropPaths))
-        return completeApplicationDrop(*application);
+    if (!dockStorageFile)
+        if (const auto application = content::ResolveApplicationSource(dropPaths))
+            return completeApplicationDrop(*application);
     bool forceCopyDrop = false;
     std::shared_ptr<StagedDropPathLease> stagedDropPathLease;
     const auto adoptStagedDropPaths =
@@ -1168,7 +1174,7 @@ HRESULT DesktopApp::HandleOleDropWithMenu(
 
     if (auto destination = CaptureExternalSlotDestination(clientPoint, keyState))
     {
-        if (forceCopyDrop && !destination->preview.pinMaterializedItemsToDock)
+        if (forceCopyDrop && (!destination->preview.pinMaterializedItemsToDock || destination->preview.storeInDockDirectory))
         {
             destination->preview.action = DropAction::Copy;
             destination->volumeDefault = false;
@@ -1194,8 +1200,21 @@ HRESULT DesktopApp::HandleOleDropWithMenu(
             IsOpenDockFolderPopupDropTarget(
                 dragSession_.TargetContainer(),
                 targetItem);
+        const auto* libraryItem = dynamic_cast<const snowdesktop::LibraryLocationDropItem*>(targetItem);
+        if (libraryItem && !libraryItem->IsCurrent())
+        {
+            *effect = DROPEFFECT_NONE;
+            EndDragSession();
+            return S_OK;
+        }
+        const auto libraryDrop = libraryItem ? std::optional(libraryItem->Drop()) : std::nullopt;
         const auto refreshTargetPopup =
-            [this, dockFolderPopupTarget](bool succeeded) {
+            [this, dockFolderPopupTarget, libraryDrop](bool succeeded) {
+                if (succeeded && libraryDrop)
+                {
+                    FolderMapping::CompleteLibraryLocationDrop(*this, *libraryDrop);
+                    RequestFolderRefresh({libraryDrop->address});
+                }
                 if (succeeded && dockFolderPopupTarget &&
                     dockFolderPopupOpen_)
                     RefreshDockFolderPopup();
@@ -1283,6 +1302,9 @@ HRESULT DesktopApp::HandleOleDropWithMenu(
             targetAttributes != INVALID_FILE_ATTRIBUTES &&
             (targetAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0)
         {
+            if (libraryDrop && !forceCopyDrop && snowdesktop::default_file_drop_action::Requested(keyState, *effect))
+                keyState |= snowdesktop::ole_drag_rules::ModifiersForDropEffect(
+                    snowdesktop::default_file_drop_action::Preferred(dropPaths, targetPath).value_or(DROPEFFECT_COPY));
             const DWORD selectedEffect = forceCopyDrop
                 ? DROPEFFECT_COPY
                 : ChooseDropEffect(keyState, *effect);
@@ -1309,10 +1331,10 @@ HRESULT DesktopApp::HandleOleDropWithMenu(
                 entry.displayName = FileNameFromPath(path);
                 fileSources.entries.push_back(std::move(entry));
             }
-            auto finished = [this](bool succeeded) {
-                if (!succeeded)
-                    return;
+            auto finished = [this, refreshTargetPopup](bool succeeded) {
+                if (!succeeded) return;
                 RequestShellRefresh();
+                refreshTargetPopup(true);
             };
             FileOperationCompletion asyncCompletion;
             const bool sourceSupportsAsync =
@@ -1326,7 +1348,8 @@ HRESULT DesktopApp::HandleOleDropWithMenu(
             FileOperationCompletion completion = sourceSupportsAsync
                 ? std::move(asyncCompletion) : FileOperationCompletion(finished);
             bool handled = false;
-            if (auto* view = fileSources.entries.size() > 1 ? FindFolderDropSelectionTarget(targetPath) : nullptr)
+            if (auto* view = !libraryDrop && fileSources.entries.size() > 1
+                ? FindFolderDropSelectionTarget(targetPath) : nullptr)
             {
                 fileSources.dropSelectionRevision = selectionRevision;
                 DropPreviewList preview;

@@ -56,6 +56,8 @@ public:
     /** Legacy Dock shortcut/hotkey block, inserted after Dock enablement. */
     [[nodiscard]] winrt::Microsoft::UI::Xaml::Controls::StackPanel
         DockShortcutContent() const noexcept;
+    [[nodiscard]] winrt::Microsoft::UI::Xaml::Controls::StackPanel
+        DesktopContentStorageContent() const noexcept;
     void ApplySnapshot(const SettingsSnapshot& snapshot);
     void RefreshLocalizedText();
     /** Re-query runtime-only state that is not persisted in SettingsSnapshot. */

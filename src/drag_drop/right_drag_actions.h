@@ -27,6 +27,7 @@ struct Context
     bool handleDrag = false, nativeMove = false, itemTarget = false;
     bool luaFileDrop = false, dockRemoval = false, externalSource = false;
     bool targetDock = false, sourceDock = false, displayDockTarget = false;
+    bool dockStorageTarget = false;
     bool externalContent = false;
     bool sourceWidgets = false, sourceDesktopIcons = false, sourceFolderEntries = false;
     bool desktopWidgetIcons = false, handoff = false, sourceHasPaths = false;
@@ -45,6 +46,7 @@ inline bool Accepts(const Context& context, const Choice& choice)
     if (context.externalSource && context.externalContent) return choice.effect == DROPEFFECT_COPY;
     if (context.targetDock)
     {
+        if (context.dockStorageTarget && !context.sourceDock && context.sourceHasPaths) return true;
         if (context.externalSource)
             return choice.effect == dock_drop_rules::ChooseExternalMappingEffect(context.allowedEffects);
         if (context.sourceDock) return choice.effect == DROPEFFECT_MOVE;
@@ -82,9 +84,9 @@ std::vector<Choice> Build(const Context& context, const PairChoices& pairs)
     std::erase_if(choices, [&](const auto& choice) { return !Accepts(context, choice); });
     for (auto& choice : choices)
     {
-        if (context.externalSource && context.displayDockTarget && !context.externalContent)
+        if (context.externalSource && context.displayDockTarget && !context.externalContent && !context.dockStorageTarget)
             choice.label = "widget.base.create_shortcut";
-        else if (context.displayDockTarget && !context.externalContent && !context.luaFileDrop && !context.handoff &&
+        else if (context.displayDockTarget && !context.dockStorageTarget && !context.externalContent && !context.luaFileDrop && !context.handoff &&
             choice.effect == DROPEFFECT_COPY)
             choice.label = "app.dock.create_mapping_action";
     }

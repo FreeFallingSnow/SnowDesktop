@@ -49,6 +49,7 @@ enum class SettingsPage : std::uint8_t
     ScreenTime,
     GameMode,
     DiagnosticLogs,
+    DesktopContentStorage,
 };
 
 /**

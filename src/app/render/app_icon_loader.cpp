@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "common/l10n.h"
 #include "desktop/desktop_layer_recovery.h"
 #include "app/tray/desktop_icon_visibility_menu.h"
 #include "app/navigation/quick_navigation_state.h"
@@ -783,6 +784,9 @@ void DesktopApp::SetSoftwareDesktopEnabled(bool enabled, bool persist)
 
     if (!enabled && wasEnabled) SaveLayoutSlots();
     SetSoftwareDesktopPresentation(enabled);
+    if (!enabled && wasEnabled && generalSettings_.dockEnabled)
+        ShowBalloonNotification(L"SnowDesktop", _LW(generalSettings_.dockContentStorageEnabled
+            ? "settings.desktopContentStorage.nativeEnabled" : "settings.desktopContentStorage.nativeDisabled"));
     if (enabled && !wasEnabled && !explorerDesktopRecreatePending_ && hwnd_ && IsWindow(hwnd_))
         ReloadItems();
 }
@@ -884,7 +888,7 @@ void DesktopApp::RevealSoftwareDesktopForDockDrag(POINT clientPoint)
         (source && source == dockFolderPopupDragSourceContainer_.get()) ||
         (widgetSource && collectionPopupDockHost_ && popupWidgetIndex_ < widgets_.size() &&
             widgetSource->GetWidgetData() == &widgets_[popupWidgetIndex_]);
-    if (!fromDock || !hwnd_ || !IsWindow(hwnd_)) return;
+    if (!fromDock || !hwnd_ || !IsWindow(hwnd_) || generalSettings_.dockContentStorageEnabled) return;
     POINT screenPoint = clientPoint;
     if (!ClientToScreen(hwnd_, &screenPoint) ||
         !IsBaseDesktopHoverSurfaceWindow(ResolveWindowBelowDragPreviewAt(screenPoint))) return;

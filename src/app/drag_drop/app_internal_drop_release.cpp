@@ -1,11 +1,23 @@
 #include "app/app.h"
 #include "member_drop_layout.h"
+#include "drag_drop/default_file_drop_action.h"
+#include "drag_drop/library_location_drop.h"
+#include "drag_drop/ole_drag_rules.h"
 #include "ui/input/private_pointer.h"
 #include "ui/input/touch_input.h"
 
 DWORD DesktopApp::CommitInternalDragRelease(POINT point, DWORD keys, DWORD allowed)
 {
     const int mods = keys & (MK_CONTROL | MK_SHIFT | MK_ALT);
+    if (IsNativeDockDropAt(point, dragSession_.SourceList()))
+    {
+        auto sources = dragSession_.SourceList();
+        const auto effect = IsDockFileDrag(sources) ? ChooseDropEffect(keys, allowed) : DROPEFFECT_NONE;
+        EndDragSession();
+        ReleaseCapturePreservingPointerState();
+        if (!effect) return DROPEFFECT_NONE;
+        return CommitNativeDockFileDrop(sources, DropActionFromClipboardEffect(effect)) ? effect : DROPEFFECT_NONE;
+    }
     dragSession_.UpdateActionFromMods(mods);
     ResolveCurrentDragTargetAt(point, true);
     ResolveFolderPreviewOverflowDrop(point);
@@ -178,15 +190,27 @@ DWORD DesktopApp::CommitItemHandoff(Item* item, const ItemDrop& drop, DWORD keys
         return (allowed & DROPEFFECT_MOVE) && MoveDockItemsToDesktop(items, ResolveDesktopRequestCell(sources, point))
             ? DROPEFFECT_MOVE : DROPEFFECT_NONE;
 
+    const auto* libraryItem = dynamic_cast<const snowdesktop::LibraryLocationDropItem*>(item);
+    if (libraryItem && !libraryItem->IsCurrent()) return DROPEFFECT_NONE;
+    const auto libraryDrop = libraryItem ? std::optional(libraryItem->Drop()) : std::nullopt;
     const auto originalPath = item->GetPath();
     const auto targetPath = ResolveFileHandoffPath(originalPath);
     if (!targetPath) return DROPEFFECT_NONE;
-    if (explicitFolder && (keys & (MK_CONTROL | MK_ALT | MK_SHIFT)) == 0 && (allowed & DROPEFFECT_MOVE))
+    const auto paths = sources.FilePaths();
+    if (libraryDrop && snowdesktop::default_file_drop_action::Requested(keys, allowed))
+        keys |= snowdesktop::ole_drag_rules::ModifiersForDropEffect(
+            snowdesktop::default_file_drop_action::Preferred(paths, *targetPath).value_or(DROPEFFECT_COPY));
+    else if (!libraryDrop && explicitFolder &&
+        (keys & (MK_CONTROL | MK_ALT | MK_SHIFT)) == 0 && (allowed & DROPEFFECT_MOVE))
         keys |= MK_SHIFT;
     const DWORD selected = ChooseDropEffect(keys, allowed);
     if (!selected) return DROPEFFECT_NONE;
-    const auto paths = sources.FilePaths();
-    const auto refreshFolder = [this, refreshPopup](bool succeeded) {
+    const auto refreshFolder = [this, refreshPopup, libraryDrop](bool succeeded) {
+        if (succeeded && libraryDrop)
+        {
+            FolderMapping::CompleteLibraryLocationDrop(*this, *libraryDrop);
+            RequestFolderRefresh({libraryDrop->address});
+        }
         if (succeeded && refreshPopup && dockFolderPopupOpen_) RefreshDockFolderPopup();
     };
     const auto finished = [this, refreshFolder](bool succeeded) {
@@ -197,7 +221,8 @@ DWORD DesktopApp::CommitItemHandoff(Item* item, const ItemDrop& drop, DWORD keys
     if (!paths.empty() && attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY))
     {
         const auto action = DropActionFromClipboardEffect(selected);
-        if (auto* view = sources.dropSelectionRevision ? FindFolderDropSelectionTarget(*targetPath) : nullptr)
+        if (auto* view = !libraryDrop && sources.dropSelectionRevision
+            ? FindFolderDropSelectionTarget(*targetPath) : nullptr)
         {
             DropPreviewList preview;
             preview.targetKind = DropTargetKind::FolderMapping;

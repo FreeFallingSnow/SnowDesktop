@@ -1,5 +1,6 @@
 #include "ui/render/native_tooltip_settings.h"
 #include "common/json_value.h"
+#include "dock/dock_content_storage.h"
 #include "common/utils.h"
 #include "dock/dock_fullscreen_policy.h"
 #include "diagnostics/diagnostic_log_modules.h"
@@ -58,6 +59,7 @@ void NormalizeGeneralAnimationSettings(GeneralSettings& settings) noexcept
     using namespace snowdesktop::animation;
     settings.animationMode = NormalizeMode(settings.animationMode);
     settings.popupAnimationEffect = NormalizePopupEffect(settings.popupAnimationEffect);
+    settings.contextMenuSubmenuEffect = NormalizeSubmenuEffect(settings.contextMenuSubmenuEffect);
     settings.widgetHoverExpandEffect = NormalizeWidgetHoverEffect(settings.widgetHoverExpandEffect);
     settings.widgetHoverVisibilityEffect = NormalizeWidgetHoverEffect(settings.widgetHoverVisibilityEffect);
     settings.animationSpeed = NormalizeSpeed(settings.animationSpeed);
@@ -294,6 +296,17 @@ bool LoadGeneralSettings(const wchar_t* path, GeneralSettings& settings)
     settings.collectionPopupAppearance.mode = -2;
     JsonValue appearanceDocument;
     if (!ParseJson(text, appearanceDocument)) return false;
+    settings.dockContentStorageEnabled = false;
+    settings.dockContentStorageDirectory.clear();
+    if (const auto* value = appearanceDocument.Find("dockContentStorageDirectory"); value && value->IsString())
+        settings.dockContentStorageDirectory = Utf8ToWide(value->string);
+    if (const auto* value = appearanceDocument.Find("dockContentStorageEnabled"); value && value->IsBoolean())
+        settings.dockContentStorageEnabled = value->boolean;
+    if (!snowdesktop::dock_content_storage::ValidDirectory(settings.dockContentStorageDirectory))
+    {
+        settings.dockContentStorageEnabled = false;
+        settings.dockContentStorageDirectory.clear();
+    }
     settings.gameMode = {};
     if (const auto* gameMode = appearanceDocument.Find("gameMode"); gameMode && gameMode->IsObject())
     {
@@ -348,6 +361,14 @@ bool LoadGeneralSettings(const wchar_t* path, GeneralSettings& settings)
     ReadStringField(text, "language", settings.language, sizeof(settings.language));
     ReadIntField(text, "animationMode", settings.animationMode);
     ReadIntField(text, "popupAnimationEffect", settings.popupAnimationEffect);
+    // Legacy profiles opt in through settings. Only fresh profile initialization
+    // chooses the Windows-specific value before saving the first general file.
+    settings.contextMenuSubmenuEffect = snowdesktop::animation::submenu_effect::Off;
+    if (const auto* effect = appearanceDocument.Find("contextMenuSubmenuEffect");
+        effect && effect->IsNumber() &&
+        (effect->number == snowdesktop::animation::submenu_effect::Slide ||
+            effect->number == snowdesktop::animation::submenu_effect::Fade))
+        settings.contextMenuSubmenuEffect = static_cast<int>(effect->number);
     settings.widgetHoverExpandEffect = snowdesktop::animation::NoEffect;
     ReadIntField(text, "widgetHoverExpandEffect", settings.widgetHoverExpandEffect);
     // Older saves may contain the former default (None). Adopt Fade on load
@@ -394,6 +415,8 @@ bool SaveGeneralSettings(const wchar_t* path, const GeneralSettings& settings)
         return result + '"';
     };
     file << "{\n";
+    file << "  \"dockContentStorageEnabled\": " << (settings.dockContentStorageEnabled ? "true" : "false") << ",\n";
+    file << "  \"dockContentStorageDirectory\": " << quote(WideToUtf8(settings.dockContentStorageDirectory)) << ",\n";
     file << "  \"font\": {\"package\":" << quote(settings.font.package)
          << ",\"family\":" << quote(settings.font.family) << "},\n";
     file << "  \"statusBar\": " << statusBar << ",\n";
@@ -437,6 +460,8 @@ bool SaveGeneralSettings(const wchar_t* path, const GeneralSettings& settings)
     file << "  \"barPanelAppearanceOverride\": " << barPanelOverride << ",\n";
     file << "  \"animationMode\": " << snowdesktop::animation::NormalizeMode(settings.animationMode) << ",\n";
     file << "  \"popupAnimationEffect\": " << snowdesktop::animation::NormalizePopupEffect(settings.popupAnimationEffect) << ",\n";
+    file << "  \"contextMenuSubmenuEffect\": "
+         << snowdesktop::animation::NormalizeSubmenuEffect(settings.contextMenuSubmenuEffect) << ",\n";
     file << "  \"widgetHoverExpandEffect\": " << snowdesktop::animation::NormalizeWidgetHoverEffect(settings.widgetHoverExpandEffect) << ",\n";
     file << "  \"widgetHoverVisibilityEffect\": " << snowdesktop::animation::NormalizeWidgetHoverEffect(settings.widgetHoverVisibilityEffect) << ",\n";
     file << "  \"widgetHoverVisibilityDefaultMigrated\": true,\n";

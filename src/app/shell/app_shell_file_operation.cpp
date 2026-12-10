@@ -597,8 +597,10 @@ bool snowdesktop::shell_refresh::Read(const Request& request, Snapshot& snapshot
     const bool showHidden = AreExplorerHiddenItemsVisible();
     return ReadSources(request, snapshot,
         [showHidden](const Request& input, Snapshot& output) {
-            return ReadDesktop(input.iconVisibility, showHidden, output.desktopItems,
+            const bool complete = ReadDesktop(input.iconVisibility, showHidden, output.desktopItems,
                 &output.metadata, input.publishDesktopItem);
+            if (complete) ReadReferencedFiles(input, output);
+            return complete;
         },
         [showHidden](const std::wstring& path, MetadataCache& metadata) {
             return ReadFolder(path, showHidden, &metadata);
@@ -978,9 +980,32 @@ snowdesktop::shell_refresh::Request DesktopApp::BuildShellRefreshRequest() const
 {
     snowdesktop::shell_refresh::Request request;
     request.iconVisibility = settingsIconVisibility_;
+    const auto desktopFolders = snowdesktop::desktop_source::SystemDesktops();
+    const auto addReference = [&](const std::wstring& key) {
+        const std::filesystem::path path(key);
+        if (path.is_absolute() && !path.filename().empty() &&
+            std::ranges::none_of(desktopFolders, [&](const auto& desktop) {
+                return PathsEqualInsensitive(path.parent_path().wstring(), desktop.wstring());
+            })) request.referencedFiles.push_back(key);
+    };
+    for (const auto& [key, home] : dockContentStorage_.homes) addReference(Utf8ToWide(key));
+    for (const auto& entry : dockEntries_)
+        if (entry.type == DockEntryType::DesktopItem) addReference(entry.reference);
     for (const auto& widget : widgets_)
+    {
         if (widget.type == DesktopWidgetType::FolderMapping)
             request.folders.push_back(widget.sourceFolderPath);
+        else if (widget.type == DesktopWidgetType::Collection || widget.type == DesktopWidgetType::FileCategories)
+            for (const auto& key : widget.itemKeys) addReference(key);
+    }
+    for (const auto& placement : pendingLandingCaches_)
+        for (const auto& entry : placement.entries) addReference(entry.createdPath);
+    if (dockContentStorage_.move && dockContentStorage_.move->phase == snowdesktop::dock_content_storage::MovePhase::Committed)
+    {
+        const auto target = Utf8ToWide(dockContentStorage_.move->target);
+        request.referencedFiles.push_back(target);
+        request.referencedFileFallbacks.emplace(ToUpperInvariant(target), Utf8ToWide(dockContentStorage_.move->source));
+    }
     if (dockFolderPopupOpen_)
         request.folders.push_back(dockFolderPopupWidget_.sourceFolderPath);
     return request;

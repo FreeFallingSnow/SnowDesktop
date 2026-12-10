@@ -1,3 +1,4 @@
+#include "dock/dock_content_storage.h"
 #include "app/app.h"
 #include "desktop_application_shortcut.h"
 #include "diagnostics/diagnostic_log.h"
@@ -9,6 +10,7 @@
 #include "drag_drop/external_file_destination.h"
 #include "drag_drop/drop_staging.h"
 #include "drag_drop/default_file_drop_action.h"
+#include "drag_drop/library_location_drop.h"
 #include "drag_drop/ole_drag_rules.h"
 #include "drag_drop/pending_drop_completion.h"
 #include "widgets/lua_logical_slot.h"
@@ -58,7 +60,22 @@ DWORD DesktopApp::ExternalFileDropPreferredEffect(POINT point) const
 {
     const auto* target = dragSession_.TargetContainer();
     const auto* desktop = containers_.empty() ? nullptr : containers_.front().get();
-    if (dragSession_.TargetRegion() == HitRegion::Handoff) return DROPEFFECT_MOVE;
+    if (dragSession_.TargetRegion() == HitRegion::Handoff)
+    {
+        const auto* slot = dragSession_.TargetSlot();
+        const auto* libraryItem = slot
+            ? dynamic_cast<const snowdesktop::LibraryLocationDropItem*>(slot->GetItem()) : nullptr;
+        if (libraryItem)
+            return snowdesktop::default_file_drop_action::Preferred(externalFileDropPaths_,
+                libraryItem->Drop().directory).value_or(DROPEFFECT_COPY);
+        return DROPEFFECT_MOVE;
+    }
+    if (generalSettings_.dockContentStorageEnabled && dynamic_cast<const DockContainer*>(target))
+    {
+        if (CanPinExistingDesktopPaths(externalFileDropPaths_)) return DROPEFFECT_MOVE;
+        auto directory = snowdesktop::dock_content_storage::Directory(generalSettings_.dockContentStorageDirectory);
+        return snowdesktop::default_file_drop_action::Preferred(externalFileDropPaths_, directory).value_or(DROPEFFECT_COPY);
+    }
     if (!externalLuaFileDropAvailable_)
         return target == desktop ? DROPEFFECT_COPY : DROPEFFECT_MOVE;
     std::wstring directory;
@@ -107,7 +124,7 @@ DesktopApp::CaptureExternalSlotDestination(POINT point, DWORD keyState)
     if (!target || target == GetDesktopGrid() || region == HitRegion::None || region == HitRegion::Blocked)
         return std::nullopt;
 
-    std::unique_ptr<WidgetContainer> dockCollectionView;
+    std::unique_ptr<Widget> dockCollectionView;
     if (region == HitRegion::Handoff)
     {
         const auto* entry = slot ? dynamic_cast<const DockEntryItem*>(slot->GetItem()) : nullptr;
@@ -123,12 +140,9 @@ DesktopApp::CaptureExternalSlotDestination(POINT point, DWORD keyState)
         if (view != containers_.end()) target = view->get();
         else
         {
-            if (model.type == DesktopWidgetType::Collection)
-                dockCollectionView = std::make_unique<Collection>(&model, this);
-            else if (model.type == DesktopWidgetType::FileCategories)
-                dockCollectionView = std::make_unique<FileCategories>(&model, this);
-            else return std::nullopt;
-            target = dockCollectionView.get();
+            dockCollectionView = CreateWidget(&model, this);
+            target = dynamic_cast<WidgetContainer*>(dockCollectionView.get());
+            if (!target) return std::nullopt;
         }
         slot = nullptr;
         region = HitRegion::SortAfter;
@@ -157,6 +171,12 @@ DesktopApp::CaptureExternalSlotDestination(POINT point, DWORD keyState)
         result.preview.action = DropAction::Link;
         result.preview.fileBacked = true;
         result.preview.pinMaterializedItemsToDock = true;
+        result.preview.storeInDockDirectory = generalSettings_.dockContentStorageEnabled;
+        if (result.preview.storeInDockDirectory)
+        {
+            result.preview.action = DropActionFromMods(static_cast<int>(keyState));
+            result.volumeDefault = (keyState & (MK_CONTROL | MK_SHIFT | MK_ALT)) == 0;
+        }
         result.preview.dockInsertIndex = dock->GetExternalDropInsertIndex(slot, region);
         if (dockSettings_.freeItemOrder) result.preview.dockSection = dock->GetSectionAtPoint(point);
         result.preview.dockMonitor = dock->GetMonitor();
@@ -168,6 +188,8 @@ DesktopApp::CaptureExternalSlotDestination(POINT point, DWORD keyState)
         if (result.preview.Empty() || !result.preview.targetWidget)
             return std::nullopt;
         const auto& widget = *result.preview.targetWidget;
+        result.preview.storeInDockDirectory = generalSettings_.dockContentStorageEnabled &&
+            result.preview.targetKind == DropTargetKind::KeyedWidget && IsDockContentWidget(widget);
         result.widgetId = widget.id;
         result.widgetType = widget.type;
         result.folderPath = widget.sourceFolderPath;
@@ -394,6 +416,8 @@ DWORD DesktopApp::DropExternalSlotContent(IDataObject* dataObject,
         (!knownPaths.empty() || content::ProbeFileSource(dataObject).available);
     std::wstring physicalDirectory = destination.preview.targetKind == DropTargetKind::FolderMapping
         ? destination.folderPath : std::wstring{};
+    if (destination.preview.storeInDockDirectory)
+        physicalDirectory = snowdesktop::dock_content_storage::Directory(generalSettings_.dockContentStorageDirectory);
     if (volumeDefault && physicalDirectory.empty())
     {
         wchar_t path[MAX_PATH]{};
@@ -402,10 +426,13 @@ DWORD DesktopApp::DropExternalSlotContent(IDataObject* dataObject,
     const bool allowContent = (allowedEffects & DROPEFFECT_COPY) != 0;
     DWORD effect = destination.preview.action == DropAction::Move ? DROPEFFECT_MOVE :
         destination.preview.action == DropAction::Link ? DROPEFFECT_LINK : DROPEFFECT_COPY;
-    if (destination.preview.pinMaterializedItemsToDock)
+    if (destination.preview.pinMaterializedItemsToDock && !destination.preview.storeInDockDirectory)
         effect = snowdesktop::dock_drop_rules::ChooseExternalMappingEffect(allowedEffects);
     else if (volumeDefault)
-        effect = snowdesktop::default_file_drop_action::Preferred(knownPaths, physicalDirectory).value_or(DROPEFFECT_COPY);
+        effect = destination.preview.storeInDockDirectory && CanPinExistingDesktopPaths(knownPaths)
+            ? DROPEFFECT_MOVE : snowdesktop::default_file_drop_action::Preferred(knownPaths, physicalDirectory).value_or(DROPEFFECT_COPY);
+    if (destination.preview.storeInDockDirectory && (effect & allowedEffects) == 0 && destination.volumeDefault)
+        effect = snowdesktop::ole_drag_rules::ChooseDropEffect(0, allowedEffects, DROPEFFECT_COPY);
     if ((effect & allowedEffects) == 0) return DROPEFFECT_NONE;
 
     // An explicit drop on an inactive tab activates that captured child only
@@ -457,7 +484,9 @@ DWORD DesktopApp::DropExternalSlotContent(IDataObject* dataObject,
     };
     const bool componentDrop = !destination.widgetId.empty() || !destination.luaWidgetId.empty() ||
         destination.fileDropTarget.has_value();
-    const auto shellApplication = componentDrop && !asynchronousSource && knownPaths.empty()
+    FORMATETC fileFormat{CF_HDROP, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
+    const auto shellApplication = componentDrop && !asynchronousSource && knownPaths.empty() &&
+        (!destination.preview.storeInDockDirectory || dataObject->QueryGetData(&fileFormat) != S_OK)
         ? content::ReadApplicationSource(dataObject) : std::nullopt;
     auto read = [allowContent, downloadUrls, filesOnly = destination.fileDropTarget.has_value(),
         applicationKnown = shellApplication.has_value(),
@@ -539,7 +568,8 @@ DWORD DesktopApp::DropExternalSlotContent(IDataObject* dataObject,
         // Expand the provisional read indicator into the exact source batch.
         TakeFileDropVisual(readVisual);
         auto application = shellApplication;
-        if (!application && !input.owned && (!input.copyOnly || destination.fileDropTarget) &&
+        if (!application && !input.owned && (!destination.preview.storeInDockDirectory || input.paths.empty()) &&
+            (!input.copyOnly || destination.fileDropTarget) &&
             (desktopApplicationDrop || destination.preview.pinMaterializedItemsToDock || componentDrop))
             application = content::ResolveApplicationSource(input.paths);
         if (application && (desktopApplicationDrop || destination.preview.pinMaterializedItemsToDock))
@@ -559,8 +589,15 @@ DWORD DesktopApp::DropExternalSlotContent(IDataObject* dataObject,
         // replacement group or detached child cannot receive a pending drop.
         if (!activationGroupId.empty() && !resolveActivationGroup()) return false;
         auto resolved = destination;
-        if (resolved.preview.pinMaterializedItemsToDock)
+        if (resolved.preview.pinMaterializedItemsToDock && !resolved.preview.storeInDockDirectory)
             resolved.preview.action = DropAction::Link;
+        if (resolved.preview.storeInDockDirectory)
+        {
+            const auto resolvedEffect = input.owned || input.copyOnly ? DROPEFFECT_COPY : *committedEffect;
+            if (!(resolvedEffect & allowedEffects)) return false;
+            *committedEffect = resolvedEffect;
+            resolved.preview.action = DropActionFromClipboardEffect(resolvedEffect);
+        }
         if (!insertionAnchor.empty())
         {
             const auto index = FindWidgetIndexById(destination.widgetId);
@@ -583,8 +620,9 @@ DWORD DesktopApp::DropExternalSlotContent(IDataObject* dataObject,
         }
         if (!application && volumeDefault && !input.owned && !input.copyOnly)
         {
-            *committedEffect = snowdesktop::default_file_drop_action::Preferred(input.paths, physicalDirectory)
-                .value_or(DROPEFFECT_COPY);
+            *committedEffect = resolved.preview.storeInDockDirectory && CanPinExistingDesktopPaths(input.paths)
+                ? DROPEFFECT_MOVE : snowdesktop::default_file_drop_action::Preferred(input.paths, physicalDirectory)
+                    .value_or(DROPEFFECT_COPY);
             resolved.preview.action = DropActionFromMods(static_cast<int>(
                 snowdesktop::ole_drag_rules::ModifiersForDropEffect(*committedEffect)));
         }

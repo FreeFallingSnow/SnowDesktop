@@ -1,5 +1,6 @@
 #include "ui/input/private_pointer.h"
 #include "app/app.h"
+#include "common/l10n.h"
 #include "app/dock/persistent_dock_host.h"
 #include "dock/dock_window_rules.h"
 #include "dock/dock_window_transition.h"
@@ -44,8 +45,17 @@ void DesktopApp::RefreshDragHintFromKeyboard()
         return;
     }
 
-    std::wstring hint = GetDockDragOutRemovalHint(dragSession_.CurrentPoint());
-    if (hint.empty()) hint = GetCurrentDragTargetHint(mods);
+    const bool overNativeDesktop = IsNativeDockDropAt(dragSession_.CurrentPoint(), dragSession_.SourceList());
+    std::wstring hint;
+    if (overNativeDesktop)
+    {
+        if (IsDockFileDrag(dragSession_.SourceList())) hint = _LW("settings.desktopContentStorage.dropOnDesktop");
+    }
+    else
+    {
+        hint = GetDockDragOutRemovalHint(dragSession_.CurrentPoint());
+        if (hint.empty()) hint = GetCurrentDragTargetHint(mods);
+    }
 
     if (dragDropController_.IsTransportActive())
     {

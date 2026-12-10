@@ -288,27 +288,13 @@ ComPtr<IDataObject> DesktopApp::CreateFileDropDataObject(const std::vector<std::
             ILFree(pidl);
     };
 
-    ComPtr<IShellFolder> parentFolder;
-    PCUITEMID_CHILD unusedChild = nullptr;
-    HRESULT hr = SHBindToParent(pidls.front(), IID_IShellFolder,
-        reinterpret_cast<void**>(parentFolder.GetAddressOf()), &unusedChild);
-    if (FAILED(hr) || !parentFolder)
-    {
-        freePidls();
-        return nullptr;
-    }
-
-    std::vector<PCUITEMID_CHILD> children;
-    children.reserve(pidls.size());
-    for (auto* pidl : pidls)
-        children.push_back(ILFindLastID(pidl));
-
-    ComPtr<IDataObject> dataObject;
-    hr = parentFolder->GetUIObjectOf(nullptr, static_cast<UINT>(children.size()), children.data(),
-        IID_IDataObject, nullptr, reinterpret_cast<void**>(dataObject.GetAddressOf()));
+    std::vector<PCIDLIST_ABSOLUTE> absolute(pidls.begin(), pidls.end());
+    ComPtr<IShellItemArray> items;
+    const HRESULT hr = SHCreateShellItemArrayFromIDLists(static_cast<UINT>(absolute.size()),
+        absolute.data(), &items);
     freePidls();
-
-    if (FAILED(hr)) return nullptr;
+    ComPtr<IDataObject> dataObject;
+    if (FAILED(hr) || FAILED(items->BindToHandler(nullptr, BHID_DataObject, IID_PPV_ARGS(&dataObject)))) return nullptr;
     return dataObject;
 }
 
@@ -340,7 +326,7 @@ ComPtr<IDataObject> DesktopApp::CreateDataObjectForItems(
     const std::vector<Item*>& sourceItems) const
 {
     DropPayload payload = DropPayload::From(sourceItems);
-    if (payload.hasDesktopIcons)
+    if (payload.hasDesktopIcons && (payload.filePaths.empty() || CanPinExistingDesktopPaths(payload.filePaths)))
     {
         if (ComPtr<IDataObject> desktopObject = CreateSelectedDataObject())
             return desktopObject;

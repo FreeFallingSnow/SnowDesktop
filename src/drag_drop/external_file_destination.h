@@ -68,7 +68,7 @@ bool Commit(const CapturedDestination& destination,
     else if (preview.pinMaterializedItemsToDock)
     {
         // Existing desktop files retain their Shell identity when pinned.
-        if (!owned && services.canPinExisting(paths))
+        if (!preview.storeInDockDirectory && !owned && services.canPinExisting(paths))
         {
             if (!services.pinExisting(paths, preview.dockInsertIndex)) return false;
             services.afterPin();
@@ -77,10 +77,12 @@ bool Commit(const CapturedDestination& destination,
         }
         if (!services.dockHasCapacity(paths.size())) return false;
         const auto action = preview.action;
+        const bool store = preview.storeInDockDirectory;
         const auto insertIndex = preview.dockInsertIndex;
         const auto section = preview.dockSection;
         preview = services.desktopPreview(preview.anchorCell, paths.size());
         preview.pinMaterializedItemsToDock = true;
+        preview.storeInDockDirectory = store;
         preview.dockInsertIndex = insertIndex;
         preview.dockSection = section;
         preview.action = action;
@@ -101,10 +103,11 @@ bool Commit(const CapturedDestination& destination,
         entry.kind = DropSourceKind::ExternalFile;
         entry.sourceIndex = sources.entries.size();
         entry.filePath = path;
+        if (preview.storeInDockDirectory) entry.desktopKey = path;
         entry.displayName = services.fileName(path);
         sources.entries.push_back(std::move(entry));
     }
-    if (owned || (copyOnly && !preview.pinMaterializedItemsToDock))
+    if (owned || (copyOnly && (!preview.pinMaterializedItemsToDock || preview.storeInDockDirectory)))
         preview.action = DropAction::Copy;
     preview.fileBacked = true;
     return services.execute(sources, preview, std::move(completion), synchronously, std::move(result));

@@ -715,6 +715,40 @@ bool DecodeDockLayout(const JsonValue& root, Document& document,
     return true;
 }
 
+bool DecodeDockContentStorage(const JsonValue& root, dock_content_storage::State& state, std::string* error)
+{
+    const auto* value = root.Find("dockContentStorage");
+    if (!value) return true;
+    if (!value->IsObject()) return Fail(error, "dockContentStorage", "must be an object");
+    if (!ReadOptionalBoolean(*value, "reconciledEnabled", "dockContentStorage.reconciledEnabled", state.reconciledEnabled, error)) return false;
+    if (!value->Find("reconciledEnabled")) state.reconciledEnabled.reset();
+    if (const auto* homes = value->Find("homes"))
+    {
+        if (!homes->IsObject()) return Fail(error, "dockContentStorage.homes", "must be an object");
+        for (const auto& [key, home] : homes->object)
+        {
+            if (!home.IsString()) return Fail(error, "dockContentStorage.homes", "entries must be paths");
+            state.homes.emplace(key, home.string);
+        }
+    }
+    if (const auto* move = value->Find("move"))
+    {
+        if (!move->IsObject()) return Fail(error, "dockContentStorage.move", "must be an object");
+        auto& record = state.move.emplace();
+        int phase = 0;
+        for (const auto& [key, field] : std::initializer_list<std::pair<const char*, std::string*>>{
+            {"source", &record.source}, {"target", &record.target}, {"stagingDirectory", &record.stagingDirectory},
+            {"home", &record.home}, {"sourceStamp", &record.sourceStamp}, {"targetStamp", &record.targetStamp}})
+            if (!ReadString(*move, key, std::string("dockContentStorage.move.") + key, *field, error)) return false;
+        if (!ReadBoolean(*move, "storing", "dockContentStorage.move.storing", record.storing, error) ||
+            !ReadInteger(*move, "phase", "dockContentStorage.move.phase", phase, error)) return false;
+        if (phase < 0 || phase > static_cast<int>(dock_content_storage::MovePhase::Committed))
+            return Fail(error, "dockContentStorage.move.phase", "unsupported phase");
+        record.phase = static_cast<dock_content_storage::MovePhase>(phase);
+    }
+    return true;
+}
+
 bool DecodeDocument(const JsonValue& root, Document& document,
     std::string* error)
 {
@@ -957,6 +991,7 @@ bool DecodeDocument(const JsonValue& root, Document& document,
         !DecodeItems(root, decoded, error) ||
         !DecodeWidgets(root, decoded, error) ||
         !DecodeDockEntries(root, decoded, error) ||
+        !DecodeDockContentStorage(root, decoded.dockContentStorage, error) ||
         !ReadStringArray(root, "navTabOrder", "navTabOrder",
             decoded.navTabOrder, error))
     {
@@ -1080,6 +1115,41 @@ bool NeedsGridInitialization(const Document& document) noexcept
 {
     return document.pages.empty() && document.items.empty() &&
         document.widgets.empty() && document.dockEntries.empty();
+}
+
+std::string SerializeDockContentStorage(const dock_content_storage::State& state)
+{
+    const auto stringValue = [](const std::string& text) {
+        JsonValue value;
+        value.type = JsonValue::Type::String;
+        value.string = text;
+        return value;
+    };
+    JsonValue root;
+    root.type = JsonValue::Type::Object;
+    if (state.reconciledEnabled) root.object["reconciledEnabled"] = BooleanValue(*state.reconciledEnabled);
+    JsonValue homes;
+    homes.type = JsonValue::Type::Object;
+    for (const auto& [path, home] : state.homes) homes.object.emplace(path, stringValue(home));
+    root.object["homes"] = std::move(homes);
+    if (state.move)
+    {
+        const auto& move = *state.move;
+        JsonValue record;
+        record.type = JsonValue::Type::Object;
+        record.object["source"] = stringValue(move.source);
+        record.object["target"] = stringValue(move.target);
+        record.object["stagingDirectory"] = stringValue(move.stagingDirectory);
+        record.object["home"] = stringValue(move.home);
+        record.object["sourceStamp"] = stringValue(move.sourceStamp);
+        record.object["targetStamp"] = stringValue(move.targetStamp);
+        record.object["storing"] = BooleanValue(move.storing);
+        record.object["phase"] = NumberValue(static_cast<int>(move.phase));
+        root.object["move"] = std::move(record);
+    }
+    std::ostringstream output;
+    WriteJsonValue(output, root);
+    return output.str();
 }
 
 std::string SerializeDockLayout(const DockLayoutSettings& settings, int monitorVisibility)

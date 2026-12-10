@@ -330,6 +330,7 @@ bool SettingsRoute::IsValid() const noexcept
     case SettingsPage::ScreenTime:
     case SettingsPage::GameMode:
     case SettingsPage::DiagnosticLogs:
+    case SettingsPage::DesktopContentStorage:
         break;
     default:
         return false;
@@ -385,6 +386,7 @@ std::string_view SettingsPageKey(SettingsPage page) noexcept
     case SettingsPage::ScreenTime: return "screen-time";
     case SettingsPage::GameMode: return "game-mode";
     case SettingsPage::DiagnosticLogs: return "diagnostic-logs";
+    case SettingsPage::DesktopContentStorage: return "desktop-content-storage";
     }
     return "home";
 }

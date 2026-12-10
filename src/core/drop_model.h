@@ -443,6 +443,7 @@ struct DropPreviewList
     // asynchronous completion commit the Dock entry without diffing a stale
     // desktop-item snapshot.
     bool pinMaterializedItemsToDock = false;
+    bool storeInDockDirectory = false;
     size_t dockInsertIndex = 0;
     std::optional<DockEntrySection> dockSection;
     HMONITOR dockMonitor = nullptr;

@@ -152,6 +152,7 @@ void DesktopApp::LoadLayoutSlots()
     layoutRecords_.clear();
     widgets_.clear();
     dockEntries_.clear();
+    dockContentStorage_ = std::move(document.dockContentStorage);
     savedPageIds_.clear();
     savedPageNames_.clear();
     savedPageColumns_.clear();
@@ -1141,6 +1142,7 @@ bool DesktopApp::SaveLayoutSlots(bool notifyFailure, bool background)
          << "\",\n  \"lastPageMonitor\": \""  << JsonEscapeUtf8(lastPageMonitorId_)
          << "\",\n  \"dockEnabled\": " << (generalSettings_.dockEnabled ? "true" : "false")
          << ",\n  \"dockLayout\": " << snowdesktop::layout_storage::SerializeDockLayout(dockSettings_, dockSettings_.monitorVisibility)
+         << ",\n  \"dockContentStorage\": " << snowdesktop::layout_storage::SerializeDockContentStorage(dockContentStorage_)
          << ",\n  \"iconOverrides\": " << overrides.str()
          << ",\n  \"iconBeautifyOverrides\": " << appearances.str()
          << ",\n  \"missingIconTargets\": " << snowdesktop::layout_storage::SerializeMissingIconTargets(missingIcons)

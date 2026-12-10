@@ -112,6 +112,11 @@ void DesktopApp::ApplyPendingRenames()
         const auto newKey = ToUpperInvariant(result->path);
         if (!newKey.empty() && oldKey != newKey)
         {
+            if (auto home = dockContentStorage_.homes.extract(WideToUtf8(oldKey)); home)
+            {
+                home.key() = WideToUtf8(newKey);
+                dockContentStorage_.homes.insert(std::move(home));
+            }
             if (const auto oldUsage = dockUsageStats_.find(oldKey);
                 oldUsage != dockUsageStats_.end())
             {

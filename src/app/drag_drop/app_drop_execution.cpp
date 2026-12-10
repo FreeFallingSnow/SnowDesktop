@@ -1,3 +1,4 @@
+#include "dock/dock_content_storage.h"
 #include "app/app.h"
 #include "app/layout/interactive_layout_save.h"
 #include "common/l10n.h"
@@ -783,10 +784,11 @@ bool DesktopApp::MaterializeFilesToDesktop(const DragSourceList& sourceList,
     std::unordered_map<size_t, std::wstring>* createdPathsBySource,
     FileOperationCompletion completion,
     bool executeSynchronously,
-    std::shared_ptr<snowdesktop::ShellFileOperationResult> result)
+    std::shared_ptr<snowdesktop::ShellFileOperationResult> result,
+    const std::wstring& destinationOverride)
 {
-    wchar_t desktopPath[MAX_PATH]{};
-    if (!snowdesktop::desktop_source::CopyDirectory(desktopPath)) return false;
+    const auto destination = destinationOverride.empty() ? snowdesktop::desktop_source::Directory() : destinationOverride;
+    if (destination.empty()) return false;
     snowdesktop::desktop_file_materialization::Services services;
     services.isStaging = snowdesktop::drop_staging::Contains;
     services.pathsEqual = PathsEqualInsensitive;
@@ -801,10 +803,37 @@ bool DesktopApp::MaterializeFilesToDesktop(const DragSourceList& sourceList,
     services.dispatch = [this](auto request, auto done, bool sync) {
         return DispatchMaterializedFileOperation(std::move(request), std::move(done), sync);
     };
-    return snowdesktop::desktop_file_materialization::Materialize(sourceList, action,
-        TrimTrailingPathSeparators(desktopPath),
-        pendingDesktopMaterializedPaths_, services, createdPathsBySource,
-        std::move(completion), executeSynchronously, std::move(result));
+    const auto directory = TrimTrailingPathSeparators(destination);
+    if (action == DropAction::Move && result && !createdPathsBySource)
+    {
+        auto sources = sourceList;
+        std::vector<snowdesktop::ShellFileOperationOutput> alreadyThere;
+        std::erase_if(sources.entries, [&](const auto& entry) {
+            if (!PathsEqualInsensitive(std::filesystem::path(entry.filePath).parent_path().wstring(), directory)) return false;
+            if (GetFileAttributesW(entry.filePath.c_str()) != INVALID_FILE_ATTRIBUTES)
+                alreadyThere.push_back({entry.filePath, entry.filePath});
+            return true;
+        });
+        if (sources.entries.empty())
+        {
+            result->outputs = std::move(alreadyThere);
+            if (completion) completion(!result->outputs.empty());
+            return !result->outputs.empty();
+        }
+        if (!alreadyThere.empty())
+        {
+            auto finished = [result, alreadyThere = std::move(alreadyThere), completion = std::move(completion)](bool succeeded) {
+                result->outputs.insert(result->outputs.end(), alreadyThere.begin(), alreadyThere.end());
+                if (completion) completion(succeeded);
+            };
+            return snowdesktop::desktop_file_materialization::Materialize(sources, action, directory,
+                pendingDesktopMaterializedPaths_, services, nullptr, std::move(finished), executeSynchronously, std::move(result));
+        }
+        return snowdesktop::desktop_file_materialization::Materialize(sources, action, directory,
+            pendingDesktopMaterializedPaths_, services, nullptr, std::move(completion), executeSynchronously, std::move(result));
+    }
+    return snowdesktop::desktop_file_materialization::Materialize(sourceList, action, directory,
+        pendingDesktopMaterializedPaths_, services, createdPathsBySource, std::move(completion), executeSynchronously, std::move(result));
 }
 
 /**
@@ -934,6 +963,17 @@ bool DesktopApp::ExecuteFileBackedDropPlan(const DragSourceList& sourceList,
     bool executeSynchronously,
     std::shared_ptr<snowdesktop::ShellFileOperationResult> result)
 {
+    std::wstring storageDirectory;
+    if (preview.storeInDockDirectory)
+    {
+        if (!generalSettings_.dockContentStorageEnabled) return false;
+        storageDirectory = snowdesktop::dock_content_storage::PrepareDirectory(generalSettings_.dockContentStorageDirectory);
+        if (storageDirectory.empty() || IsSelfContainedFolderDrop(sourceList.FilePaths(), storageDirectory))
+        {
+            ShowBalloonNotification(L"SnowDesktop", _LW("settings.desktopContentStorage.invalidDirectory"));
+            return false;
+        }
+    }
     snowdesktop::file_drop_execution::Services services;
     services.beginPlacement = [this, revision = sourceList.dropSelectionRevision, dockTarget = preview.pinMaterializedItemsToDock,
         desktopTarget = preview.targetKind == DropTargetKind::Desktop,
@@ -958,9 +998,15 @@ bool DesktopApp::ExecuteFileBackedDropPlan(const DragSourceList& sourceList,
     };
     services.fileName = FileNameFromPath;
     services.pathsEqual = PathsEqualInsensitive;
-    services.desktop = [this](const auto& sources, DropAction action, bool duplicate,
+    services.desktop = [this, directory = std::move(storageDirectory)](const auto& sources, DropAction action, bool duplicate,
         auto done, bool sync, auto outputs) {
-        return MaterializeFilesToDesktop(sources, action, duplicate, nullptr, std::move(done), sync, std::move(outputs));
+        if (directory.empty())
+            return MaterializeFilesToDesktop(sources, action, duplicate, nullptr, std::move(done), sync, std::move(outputs));
+        auto finished = [this, action, outputs, done = std::move(done)](bool succeeded) {
+            RecordDockContentStorageOutputs(*outputs, action);
+            if (done) done(succeeded);
+        };
+        return MaterializeFilesToDesktop(sources, action, duplicate, nullptr, std::move(finished), sync, std::move(outputs), directory);
     };
     services.folder = [this](const auto& sources, const auto& path, DropAction action,
         auto done, bool sync, auto outputs) {
@@ -970,7 +1016,19 @@ bool DesktopApp::ExecuteFileBackedDropPlan(const DragSourceList& sourceList,
         return AddMaterializedItemsToDock(paths, index, false, section, revision);
     };
     services.savePins = [this] { RequestLayoutSave(); };
-    services.forgetMovedKeys = [this](const auto& keys) { RemoveDesktopKeysFromWidgets(keys); };
+    services.forgetMovedKeys = [this, storage = preview.storeInDockDirectory](const auto& keys) {
+        RemoveDesktopKeysFromWidgets(keys);
+        if (!storage)
+        {
+            for (const auto& key : keys) dockContentStorage_.homes.erase(WideToUtf8(ToUpperInvariant(key)));
+            return;
+        }
+        std::erase_if(dockEntries_, [&](const auto& entry) {
+            return entry.type == DockEntryType::DesktopItem && std::ranges::any_of(keys, [&](const auto& key) {
+                return PathsEqualInsensitive(entry.reference, key);
+            });
+        });
+    };
     const auto previewDirectory = preview.targetWidget && preview.targetWidget->id == kDockFolderPopupWidgetId &&
         (folderPreview_ || preview.targetWidget != &dockFolderPopupWidget_)
         ? preview.targetWidget->sourceFolderPath : std::wstring{};

@@ -1977,17 +1977,19 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
         goto cleanup;
     }
 
-    if (HitTestLuaFileDropTarget(upPoint) < widgets_.size())
+    if (!IsNativeDockDropAt(upPoint, dragSession_.SourceList()))
     {
-        (void)DeliverLuaFileDrop(upPoint, dragSession_.SourceList().FilePaths());
-        goto cleanup;
+        if (HitTestLuaFileDropTarget(upPoint) < widgets_.size())
+        {
+            (void)DeliverLuaFileDrop(upPoint, dragSession_.SourceList().FilePaths());
+            goto cleanup;
+        }
+        if ((!rightDrop || widgetPairAction_ != snowdesktop::widget_pair_drop::Action::None) &&
+            TryCommitWidgetPairDragDrop(upPoint, rightDrop ? dropPreviewMods :
+                static_cast<int>(wp & (MK_CONTROL | MK_SHIFT)) |
+                ((snowdesktop::private_pointer::AsyncKeyState(VK_MENU) & 0x8000) ? MK_ALT : 0)))
+            goto cleanup;
     }
-
-    if ((!rightDrop || widgetPairAction_ != snowdesktop::widget_pair_drop::Action::None) &&
-        TryCommitWidgetPairDragDrop(upPoint, rightDrop ? dropPreviewMods :
-            static_cast<int>(wp & (MK_CONTROL | MK_SHIFT)) |
-            ((snowdesktop::private_pointer::AsyncKeyState(VK_MENU) & 0x8000) ? MK_ALT : 0)))
-        goto cleanup;
 
     if (!rightDrop)
     {

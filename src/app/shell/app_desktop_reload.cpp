@@ -1326,6 +1326,7 @@ void DesktopApp::ReloadItems(bool reloadLayoutFromDisk,
         ScheduleIconCustomizationCleanup();
     }
     BeginNewItemRename(newItemRename);
+    if (!incremental) ContinueDockContentMigration();
 }
 
 void DesktopApp::EnqueueIconLoad(IconLoadTask task)

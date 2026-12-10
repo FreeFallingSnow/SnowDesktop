@@ -317,6 +317,43 @@ bool snowdesktop::shell_refresh::ReadDesktop(
     return complete;
 }
 
+void snowdesktop::shell_refresh::ReadReferencedFiles(const Request& request, Snapshot& snapshot)
+{
+    std::unordered_set<std::wstring> known;
+    for (const auto& item : snapshot.desktopItems) known.insert(item.layoutKey);
+    for (const auto& path : request.referencedFiles)
+    {
+        const auto key = ToUpperInvariant(path);
+        if (!known.insert(key).second) continue;
+        WIN32_FIND_DATAW attributes{};
+        const auto fallback = request.referencedFileFallbacks.find(key);
+        const std::wstring* actualSource = &path;
+        HANDLE search = FindFirstFileW(actualSource->c_str(), &attributes);
+        if (search == INVALID_HANDLE_VALUE && fallback != request.referencedFileFallbacks.end())
+        {
+            actualSource = &fallback->second;
+            search = FindFirstFileW(actualSource->c_str(), &attributes);
+        }
+        if (search == INVALID_HANDLE_VALUE) continue;
+        FindClose(search);
+        const auto actualPath = (std::filesystem::path(*actualSource).parent_path() / attributes.cFileName).wstring();
+        PIDLIST_ABSOLUTE pidl = nullptr;
+        if (FAILED(SHParseDisplayName(actualPath.c_str(), nullptr, &pidl, 0, nullptr)) || !pidl) continue;
+        const bool directory = (attributes.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+        DesktopItem item;
+        item.absolutePidl.reset(pidl);
+        item.childPidl.reset(ILCloneFull(pidl));
+        item.parsingName = actualPath;
+        item.layoutKey = key;
+        item.name = snowdesktop::shell_item_display_name::ForPath(actualPath, LocalDesktopDisplayName(actualPath, directory), directory);
+        item.modifiedTime = attributes.ftLastWriteTime;
+        if (!directory)
+            item.fileSize = (static_cast<std::uint64_t>(attributes.nFileSizeHigh) << 32) | attributes.nFileSizeLow;
+        if (request.publishDesktopItem) request.publishDesktopItem(item);
+        snapshot.desktopItems.push_back(std::move(item));
+    }
+}
+
 bool snowdesktop::shell_refresh::ReadLocalDesktop(
     const Request& request, Snapshot& snapshot, bool common)
 {

@@ -769,6 +769,7 @@ void SettingsShell::EnsurePresentersForPage(SettingsPage page)
     case SettingsPage::DiagnosticLogs:
         ensureHomeAbout();
         break;
+    case SettingsPage::DesktopContentStorage:
     case SettingsPage::Home:
     case SettingsPage::General:
     case SettingsPage::Desktop:
@@ -1141,6 +1142,7 @@ void SettingsShell::RefreshLocalizedText()
     setNavigationLabel(WidgetsItem(), Localize(snowdesktop::SettingsPageTitleKey(SettingsPage::Widgets)));
     setNavigationLabel(BackupItem(), Localize(snowdesktop::SettingsPageTitleKey(SettingsPage::BackupAndData)));
     setNavigationLabel(AdvancedSettingsItem(), Localize("modules.advanced"));
+    setNavigationLabel(DesktopContentStorageItem(), Localize(snowdesktop::SettingsPageTitleKey(SettingsPage::DesktopContentStorage)));
     setNavigationLabel(RuntimeModulesItem(), Localize("modules.title"));
     setNavigationLabel(DiagnosticLogsItem(), Localize(snowdesktop::SettingsPageTitleKey(SettingsPage::DiagnosticLogs)));
     setNavigationLabel(AgentOperationsItem(), Localize("settings.agentOperations.title"));
@@ -2358,6 +2360,7 @@ void SettingsShell::HookEvents()
                      SettingsPage::DesktopStyle, SettingsPage::QuickNavigation, SettingsPage::Dock, SettingsPage::StatusBar, SettingsPage::Taskbar,
                      SettingsPage::Widgets, SettingsPage::Calendar, SettingsPage::ScreenTime, SettingsPage::GameMode, SettingsPage::ContextMenu,
                      SettingsPage::BackupAndData, SettingsPage::About, SettingsPage::RuntimeModules, SettingsPage::DiagnosticLogs,
+                     SettingsPage::DesktopContentStorage,
                      SettingsPage::DeveloperTools, SettingsPage::AgentOperations, SettingsPage::Debug})
             {
                 if (NavigationItemForPage(page) == item)
@@ -2641,6 +2644,7 @@ void SettingsShell::ApplyNavigationIcons()
             L"ms-appx:///Assets/Settings/Icons/backup.svg", L"\xE74E"},
         IconDescriptor{AdvancedSettingsItem(), L"ms-appx:///Assets/Settings/Icons/general.svg", L"\xE713"},
         IconDescriptor{AgentOperationsItem(), L"ms-appx:///Assets/Settings/Icons/agent-operations.svg", L"\xE99A"},
+        IconDescriptor{DesktopContentStorageItem(), L"ms-appx:///Assets/Settings/Icons/backup.svg", L"\xE8B7"},
         IconDescriptor{RuntimeModulesItem(), L"ms-appx:///Assets/Settings/Icons/widgets.svg", L"\xECA5"},
         IconDescriptor{DiagnosticLogsItem(), L"ms-appx:///Assets/Settings/Icons/debug.svg", L"\xE7BA"},
         IconDescriptor{AboutItem(),
@@ -2827,7 +2831,7 @@ void SettingsShell::RenderPageCards(bool forcePageCards)
 
     const auto usesGeneralPresenter = [](SettingsPage page) {
         return page == SettingsPage::QuickNavigation || page == SettingsPage::General ||
-            page == SettingsPage::Desktop ||
+            page == SettingsPage::Desktop || page == SettingsPage::DesktopContentStorage ||
             page == SettingsPage::Dock ||
             page == SettingsPage::DesktopPages;
     };
@@ -3167,6 +3171,16 @@ void SettingsShell::RenderPageCards(bool forcePageCards)
                 "personalization.popupHoverDelayMs",
                 "personalization.popupCloseOnMouseLeave"});
             personalizationPage_->Activate();
+        }
+        break;
+    case SettingsPage::DesktopContentStorage:
+        if (generalPage_)
+        {
+            PageCards().Children().Append(generalPage_->DesktopContentStorageContent());
+            generalPage_->RegisterFocusTargets([this](std::string id, const mux::FrameworkElement& element) {
+                RegisterFocusTarget(std::move(id), element);
+            });
+            generalPage_->Activate();
         }
         break;
     case SettingsPage::Desktop:
@@ -4090,6 +4104,7 @@ muxc::NavigationViewItem SettingsShell::NavigationItemForPage(
     case SettingsPage::WidgetSettings: return WidgetsItem();
     case SettingsPage::BackupAndData: return BackupItem();
     case SettingsPage::RuntimeModules: return RuntimeModulesItem();
+    case SettingsPage::DesktopContentStorage: return DesktopContentStorageItem();
     case SettingsPage::DiagnosticLogs: return DiagnosticLogsItem();
     case SettingsPage::AgentOperations: return AgentOperationsItem();
     case SettingsPage::About: return AboutItem();

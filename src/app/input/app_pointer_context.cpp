@@ -411,7 +411,9 @@ bool DesktopApp::ChooseRightDragDropAction(POINT point, DWORD& keyState,
     Container* target = dragSession_.TargetContainer();
     Slot* slot = dragSession_.TargetSlot();
     const HitRegion region = dragSession_.TargetRegion();
-    const bool dockRemoval = !externalSource &&
+    const bool nativeDockDrop = !externalSource && IsNativeDockDropAt(point, dragSession_.SourceList());
+    if (nativeDockDrop && !IsDockFileDrag(dragSession_.SourceList())) return false;
+    const bool dockRemoval = !externalSource && !nativeDockDrop &&
         !GetDockDragOutRemovalHint(point).empty();
     const bool nativeGridClear = handleDrag && std::none_of(widgets_.begin(), widgets_.end(),
         [&](const auto& widget) {
@@ -427,7 +429,7 @@ bool DesktopApp::ChooseRightDragDropAction(POINT point, DWORD& keyState,
             (!IsPointOccludedByOpenPopup(point) &&
                 (widgetDockTarget_ || (GridPageFromPoint(point) && nativeGridClear))));
     const bool itemTarget = !handleDrag &&
-        (luaFileDrop || dockRemoval ||
+        (luaFileDrop || dockRemoval || nativeDockDrop ||
             (target && region != HitRegion::None && region != HitRegion::Blocked));
     if (!nativeMove && !itemTarget && pairChoices.empty())
         return false;
@@ -454,15 +456,18 @@ bool DesktopApp::ChooseRightDragDropAction(POINT point, DWORD& keyState,
     menuContext.dockRemoval = dockRemoval; menuContext.externalSource = externalSource;
     menuContext.externalContent = externalContent;
     menuContext.targetDock = dynamic_cast<DockContainer*>(target) != nullptr;
-    menuContext.sourceDock = dynamic_cast<DockContainer*>(dragSession_.Source()) != nullptr;
+    menuContext.sourceDock = !nativeDockDrop && dynamic_cast<DockContainer*>(dragSession_.Source()) != nullptr;
     menuContext.displayDockTarget = handleDrag ? widgetDockTarget_ : menuContext.targetDock;
     menuContext.sourceWidgets = dragSession_.SourceList().hasWidgets;
     menuContext.sourceDesktopIcons = dragSession_.SourceList().hasDesktopIcons;
     menuContext.sourceFolderEntries = dragSession_.SourceList().hasFolderEntries;
     menuContext.desktopWidgetIcons = dragSession_.SourceList().HasDesktopWidgetIcons();
-    menuContext.handoff = region == HitRegion::Handoff;
+    menuContext.handoff = nativeDockDrop || region == HitRegion::Handoff;
     menuContext.sourceHasPaths = !dragSession_.SourceList().FilePaths().empty();
     menuContext.externalFileCount = dragDropController_.ExternalSummary().fileCount;
+    menuContext.dockStorageTarget = menuContext.targetDock && generalSettings_.dockContentStorageEnabled && !externalContent;
+    if (menuContext.dockStorageTarget && externalSource && menuContext.externalFileCount > 0)
+        menuContext.sourceHasPaths = true;
     menuContext.preview = [&](DWORD modifiers) {
         return BuildDropPreviewList(dragSession_.SourceList(), target, slot, region,
             static_cast<int>(modifiers), point);

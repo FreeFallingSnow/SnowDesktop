@@ -46,6 +46,8 @@ struct GeneralSettings
     bool steamRoomVisible = false;
     snowdesktop::runtime_modules::Policy runtimeModules;
     bool softwareDesktopEnabled = true;
+    bool dockContentStorageEnabled = false;
+    std::wstring dockContentStorageDirectory;
     bool nativeDesktopArrangeByRows = false;
     bool nativeDesktopArrangeSplitRows = false;
     bool nativeDesktopArrangeStartNewLine = true;
@@ -103,6 +105,7 @@ struct GeneralSettings
     snowdesktop::StatusBarSettings statusBar;
     int animationMode = snowdesktop::animation::DefaultMode;
     int popupAnimationEffect = 2;
+    int contextMenuSubmenuEffect = snowdesktop::animation::submenu_effect::Off;
     int widgetHoverExpandEffect = snowdesktop::animation::NoEffect;
     static constexpr int kDefaultWidgetHoverVisibilityEffect = snowdesktop::animation::Fade;
     int widgetHoverVisibilityEffect = kDefaultWidgetHoverVisibilityEffect;

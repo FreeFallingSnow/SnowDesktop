@@ -1198,7 +1198,10 @@ public:
             }
             return snowdesktop::SettingsActionResult::Success(domains);
         }
-        if (domains == SettingsDomain::General &&
+        const bool unchangedDockContentStorage =
+            app_.generalSettings_.dockContentStorageEnabled == snapshot.values.general.dockContentStorageEnabled &&
+            app_.generalSettings_.dockContentStorageDirectory == snapshot.values.general.dockContentStorageDirectory;
+        if (domains == SettingsDomain::General && unchangedDockContentStorage &&
             snowdesktop::settings_update_rules::IsGeneralLoggingOnlyCommit(
                 app_.generalSettings_, snapshot.values.general))
         {
@@ -1209,7 +1212,7 @@ public:
             WriteDiagnosticLogEntry(message.c_str());
             return snowdesktop::SettingsActionResult::Success(domains);
         }
-        if (domains == SettingsDomain::General &&
+        if (domains == SettingsDomain::General && unchangedDockContentStorage &&
             snowdesktop::settings_update_rules::IsGeneralShortcutOnlyCommit(
                 app_.generalSettings_, snapshot.values.general))
         {
@@ -1288,6 +1291,8 @@ public:
             }
         }
 
+        const bool dockContentStorageChanged = generalCommitted &&
+            app_.generalSettings_.dockContentStorageEnabled != snapshot.values.general.dockContentStorageEnabled;
         const bool dockEnabledChanged = generalCommitted &&
             app_.generalSettings_.dockEnabled != snapshot.values.general.dockEnabled;
         const bool keepIdleHidden = app_.desktopIconsHidden_ && app_.desktopIdleHide_.AutoHidden() &&
@@ -1388,6 +1393,11 @@ public:
         }
         if (generalCommitted)
         {
+            if (dockContentStorageChanged)
+            {
+                app_.dockContentMigrationDeferred_ = false;
+                app_.RequestShellRefresh();
+            }
             app_.UpdateSteamPresence();
             app_.ApplyRuntimeModulePolicy();
             app_.SyncStatusBarWhenDesktopReady();

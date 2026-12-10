@@ -192,7 +192,9 @@ DropReceipt DesktopGrid::OnItemsDropped(const ItemDrop& drop)
     if (!app_) return {};
     const auto& sourceItems = drop.items;
     auto* origin = drop.sources.origin;
-    if (dynamic_cast<DockContainer*>(origin))
+    if (dynamic_cast<DockContainer*>(origin) &&
+        !(drop.preview.fileBacked && drop.preview.action == DropAction::Move &&
+            snowdesktop::desktop_drop_dispatch::OrdinaryFiles(drop.sources)))
     {
         DropAction action = DropAction::Move;
         const auto submitted = snowdesktop::desktop_drop_dispatch::Dock(true, drop.sources, drop.modifiers,

@@ -51,6 +51,7 @@ set(SNOWDESKTOP_SOURCES
     src/app/shell/app_desktop_reload.cpp
     src/app/shell/app_window_observation.cpp
     src/app/dock/app_dock_drop.cpp
+    src/app/dock/app_dock_content_migration.cpp
     src/app/dock/app_dock_running_drag.cpp
     src/app/dock/dock_running_drag_state.h
     src/app/dock/dock_input_diagnostics.h

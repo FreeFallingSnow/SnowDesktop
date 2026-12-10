@@ -20,6 +20,7 @@ struct FolderSnapshot
     DWORD error = ERROR_SUCCESS;
     std::vector<FolderEntry> entries;
     std::unordered_map<std::wstring, Pidl> absoluteIds;
+    std::shared_ptr<const item_location::LibraryLocations> libraryLocations;
 };
 
 struct Request
@@ -27,6 +28,8 @@ struct Request
     bool foldersOnly = false;
     std::unordered_map<std::wstring, bool> iconVisibility;
     std::vector<std::wstring> folders;
+    std::vector<std::wstring> referencedFiles;
+    std::unordered_map<std::wstring, std::wstring> referencedFileFallbacks;
     std::function<void(const DesktopItem&)> publishDesktopItem;
 };
 
@@ -84,6 +87,7 @@ bool ReadDesktop(const std::unordered_map<std::wstring, bool>& visibility,
 FolderSnapshot ReadFolder(const std::wstring& path, bool showHidden, MetadataCache* cache = nullptr);
 bool Read(const Request& request, Snapshot& snapshot);
 bool ReadLocalDesktop(const Request& request, Snapshot& snapshot, bool common);
+void ReadReferencedFiles(const Request& request, Snapshot& snapshot);
 
 // Only enumeration value data crosses this boundary. Never copy UI bitmaps,
 // selection or layout state back from a worker.

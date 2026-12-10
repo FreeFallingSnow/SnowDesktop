@@ -1,5 +1,6 @@
 #pragma once
 
+#include "dock/dock_content_storage_state.h"
 #include "icons/large_icon_config_types.h"
 #include "icons/icon_appearance.h"
 #include "dock/dock_layout_settings.h"
@@ -245,6 +246,7 @@ struct Document
     std::vector<ItemRecord> items;
     std::vector<WidgetRecord> widgets;
     std::vector<DockRecord> dockEntries;
+    dock_content_storage::State dockContentStorage;
     std::vector<std::string> navTabOrder;
 };
 
@@ -271,6 +273,7 @@ LoadResult LoadDocument(const std::filesystem::path& layoutPath,
     Document& document);
 bool SaveDocument(const std::filesystem::path& layoutPath,
     std::string_view contents, std::string* error = nullptr);
+std::string SerializeDockContentStorage(const dock_content_storage::State& state);
 std::string SerializeDockLayout(const DockLayoutSettings& settings, int monitorVisibility = kDefaultBarMonitorVisibility);
 std::string SerializeMissingItems(const std::vector<MissingItemRecord>& items);
 std::string SerializeMissingIconTargets(const std::vector<MissingIconTargetRecord>& targets);

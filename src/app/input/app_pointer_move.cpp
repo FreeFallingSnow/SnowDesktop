@@ -14,6 +14,7 @@
 #include "layout/collection_titleless_rules.h"
 #include "app/dock/persistent_dock_host.h"
 #include "dock/dock_magnification.h"
+#include "dock/dock_pin_cleanup.h"
 #include "widget/view/widget_composition_layer_rules.h"
 #include "widget/runtime/widget_visibility_rules.h"
 #include "widget/view/widget_scroll_rules.h"
@@ -32,6 +33,25 @@
 
 namespace {
 constexpr int kWidgetDragThreshold = 3;
+
+bool ShellRequestsSourceRemoval(IDataObject* data)
+{
+    const auto format = static_cast<CLIPFORMAT>(RegisterClipboardFormatW(CFSTR_PERFORMEDDROPEFFECT));
+    FORMATETC request{format, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
+    STGMEDIUM medium{};
+    if (!format || FAILED(data->GetData(&request, &medium))) return false;
+    bool remove = false;
+    if (medium.tymed == TYMED_HGLOBAL && GlobalSize(medium.hGlobal) >= sizeof(DWORD))
+    {
+        if (const auto* value = static_cast<const DWORD*>(GlobalLock(medium.hGlobal)))
+        {
+            remove = *value == DROPEFFECT_MOVE;
+            GlobalUnlock(medium.hGlobal);
+        }
+    }
+    ReleaseStgMedium(&medium);
+    return remove;
+}
 }
 
 void DesktopApp::ShowBarWidgetDropHint(POINT point)
@@ -1290,6 +1310,16 @@ void DesktopApp::OnMouseMoveAt(
             InvalidateRect(hwnd_, nullptr, FALSE);
         }
 
+        if (IsNativeDockDropAt(current, dragSession_.SourceList()))
+        {
+            dragSession_.UpdateTarget(nullptr, nullptr, HitRegion::None);
+            SyncDragPreviewWindow();
+            if (dragPreviewSynced) *dragPreviewSynced = true;
+            if (IsDockFileDrag(dragSession_.SourceList()))
+                ShowDragHintWindow(current, _LW("settings.desktopContentStorage.dropOnDesktop"));
+            else HideDragHintWindow();
+            return;
+        }
         RevealSoftwareDesktopForDockDrag(current);
         // Tab landings replace the floating block. Resolve this sample's
         // landing first so the end-of-input presentation switches atomically.
@@ -1309,6 +1339,11 @@ void DesktopApp::OnMouseMoveAt(
             ComPtr<IDataObject> dataObj = CreateDataObjectForItems(dragSession_.Items());
             if (dataObj)
             {
+                const auto dockFiles = dragSession_.SourceList();
+                const bool storedDockDrag = IsDockFileDrag(dockFiles) &&
+                    std::ranges::any_of(dockFiles.entries, [&](const auto& entry) {
+                        return dockContentStorage_.homes.contains(WideToUtf8(ToUpperInvariant(entry.filePath)));
+                    });
                 auto* sourceWidget = dynamic_cast<WidgetContainer*>(dragSession_.Source());
                 DesktopWidget* sourceWidgetData = sourceWidget ? sourceWidget->GetWidgetData() : nullptr;
                 const std::wstring sourceWidgetId =
@@ -1476,7 +1511,29 @@ void DesktopApp::OnMouseMoveAt(
                 // Ordinary completion, Escape and failure paths do not resume
                 // the custom ghost, but they must still release objects that
                 // can retain Shell drag UI before any reload or layout work.
+                const bool confirmedExternalDrop = hr == DRAGDROP_S_DROP && !dragDropController_.SelfDragReturned();
+                const bool deleteStoredSources = storedDockDrag && confirmedExternalDrop && oleEffect == DROPEFFECT_MOVE &&
+                    ShellRequestsSourceRemoval(dataObj.Get());
                 dataObj.Reset();
+                if (storedDockDrag && confirmedExternalDrop)
+                {
+                    auto paths = dockFiles.FilePaths();
+                    if (deleteStoredSources)
+                    {
+                        std::vector<snowdesktop::ShellFileOperationStep> steps;
+                        steps.push_back({FO_DELETE, paths, {}, static_cast<FILEOP_FLAGS>(FOF_ALLOWUNDO | FOF_NOCONFIRMATION)});
+                        QueueShellFileOperation(std::move(steps), [this, dockFiles, paths](bool) {
+                            auto removed = paths;
+                            std::erase_if(removed, [](const auto& path) { return !snowdesktop::dock_pin_cleanup::IsMissingLocalFile(path); });
+                            if (!removed.empty()) CompleteDockFileMove(dockFiles, removed);
+                        });
+                    }
+                    else
+                    {
+                        std::erase_if(paths, [](const auto& path) { return !snowdesktop::dock_pin_cleanup::IsMissingLocalFile(path); });
+                        if (!paths.empty()) CompleteDockFileMove(dockFiles, paths);
+                    }
+                }
                 POINT finishedOlePoint{};
                 if (dragDropController_.SelfDragReturned() ||
                     TryGetNativeDragResumePointFromCursor(
@@ -1487,7 +1544,7 @@ void DesktopApp::OnMouseMoveAt(
 
                 if (hr == DRAGDROP_S_DROP && oleEffect == DROPEFFECT_MOVE
                     && !dragDropController_.SelfDragReturned() &&
-                    payload.hasDesktopIcons)
+                    payload.hasDesktopIcons && !storedDockDrag)
                 {
                     for (auto it = items_.rbegin(); it != items_.rend(); ++it)
                     {

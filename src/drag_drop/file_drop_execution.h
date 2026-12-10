@@ -56,7 +56,7 @@ inline bool Execute(const DragSourceList& sources, const DropPreviewList& previe
     auto operationCompletion = [&placements, services, result, completed, committed, ticket,
         entries = sources.entries, action = preview.action,
         desktopTarget = preview.targetKind == DropTargetKind::Desktop,
-        pinToDock = preview.pinMaterializedItemsToDock, dockInsertIndex = preview.dockInsertIndex,
+        pinToDock = preview.pinMaterializedItemsToDock, storeInDock = preview.storeInDockDirectory, dockInsertIndex = preview.dockInsertIndex,
         completion = std::move(completion)](bool succeeded) mutable {
         if (completed->exchange(true)) return;
         auto placement = services.takePlacement(ticket);
@@ -78,7 +78,8 @@ inline bool Execute(const DragSourceList& sources, const DropPreviewList& previe
                 std::vector<std::wstring> movedKeys;
                 for (const auto& source : entries)
                     for (const auto& output : result->outputs)
-                        if (services.pathsEqual(source.filePath, output.source) && !source.desktopKey.empty())
+                        if (services.pathsEqual(source.filePath, output.source) && !source.desktopKey.empty() &&
+                            !(storeInDock && pinToDock && services.pathsEqual(output.source, output.destination)))
                             movedKeys.push_back(source.desktopKey);
                 services.forgetMovedKeys(movedKeys);
             }

@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -23,6 +24,8 @@ struct GeneralPageActions
 {
     StartPageActions onboarding;
     std::function<void(const SettingsRoute&)> navigate;
+    std::function<std::optional<std::wstring>()> selectDockContentStorageDirectory;
+    std::function<bool(const std::wstring&)> confirmDockContentStorage;
     using GeneralEdit = std::function<void(GeneralSettings&)>;
     using NavigationEdit = std::function<void(NavigationSettings&)>;
     using DockEdit = std::function<void(DockSettings&)>;

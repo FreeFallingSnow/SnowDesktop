@@ -195,6 +195,28 @@ std::wstring DesktopApp::GetCurrentDragTargetHint(
         return _LW(!externalFileDropPaths_.empty()
             ? "core.dock.release_dock_map_full" : "app.dock.pin_move_to_dock");
     auto* slot = dragSession_.TargetSlot();
+    if (const auto* dock = dynamic_cast<const DockContainer*>(target); dock && region != HitRegion::Handoff)
+    {
+        const auto& sources = dragSession_.SourceList();
+        const bool nativeDesktopFiles = dragDropController_.IsExternalDragActive() && !externalOwnedContent_ &&
+            (CanPinExistingDesktopPaths(externalFileDropPaths_) || (!customDesktopVisible_ && externalFileDropPaths_.empty()));
+        const bool softwareDesktopFiles = !dragDropController_.IsExternalDragActive() &&
+            sources.origin == (containers_.empty() ? nullptr : containers_.front().get()) && CanPinExistingDesktopPaths(sources.FilePaths());
+        if (!generalSettings_.dockContentStorageEnabled && (nativeDesktopFiles || softwareDesktopFiles))
+        {
+            auto hint = dock->GetDragHint(slot, region, dragSession_.Items(), dragSession_.Source(), mods);
+            if (!hint.empty()) hint += L" · ";
+            return hint + _LW("settings.desktopContentStorage.dragInNotice");
+        }
+        if (generalSettings_.dockContentStorageEnabled && !externalOwnedContent_ &&
+            (nativeDesktopFiles || softwareDesktopFiles || dragDropController_.IsExternalDragActive()))
+        {
+            const auto effect = negotiatedEffect.value_or(DropEffectFromAction(DropActionFromMods(mods)));
+            if (effect == DROPEFFECT_MOVE) return _LW("settings.desktopContentStorage.moveIntoDock");
+            if (effect == DROPEFFECT_COPY) return _LW("settings.desktopContentStorage.copyIntoDock");
+            if (effect == DROPEFFECT_LINK) return _LW("settings.desktopContentStorage.linkIntoDock");
+        }
+    }
     if (region == HitRegion::Handoff)
     {
         const auto* item = slot ? slot->GetItem() : nullptr;
@@ -646,8 +668,12 @@ bool DesktopApp::HitTestPopupForDrag(POINT client,
 
         const RECT content =
             GetCollectionPopupContentRect(popup);
+        auto* libraryView = dockFolderPopupWidget_.libraryLocations
+            ? GetHostedFolderMappingPopupView(popup) : nullptr;
         targetContainer =
             dockFolderPopupContainer_.get();
+        if (libraryView && libraryView->HitTestLibraryLocationDrop(client, targetSlot, targetRegion))
+            return true;
         targetSlot = nullptr;
         targetRegion = HitRegion::None;
         // Side padding belongs to the nearest insertion edge. Keep headers,
@@ -658,6 +684,9 @@ bool DesktopApp::HitTestPopupForDrag(POINT client,
         const size_t visibleCount = GetPopupItemCount(dockFolderPopupWidget_);
         if (visibleCount == 0)
         {
+            if (libraryView)
+                return libraryView->BindLibraryDirectoryDrop(content,
+                    dockFolderPopupWidget_.activeLibraryLocation, targetSlot, targetRegion);
             RECT virtualItem =
                 GetCollectionPopupItemRect(
                     popup, 0);
@@ -710,6 +739,9 @@ bool DesktopApp::HitTestPopupForDrag(POINT client,
                 return true;
             }
 
+            if (libraryView)
+                return libraryView->BindLibraryDirectoryDrop(clipped,
+                    dockFolderPopupWidget_.activeLibraryLocation, targetSlot, targetRegion);
             targetSlot = popupDragTarget_.BindPlacement(
                 targetContainer,
                 itemRect, i, SlotFeedbackRole::Popup);
@@ -726,6 +758,10 @@ bool DesktopApp::HitTestPopupForDrag(POINT client,
                     ? HitRegion::SortAfter : HitRegion::SortBefore;
             return true;
         }
+
+        if (libraryView)
+            return libraryView->BindLibraryDirectoryDrop(content,
+                dockFolderPopupWidget_.activeLibraryLocation, targetSlot, targetRegion);
 
         long long bestDistanceSquared =
             std::numeric_limits<

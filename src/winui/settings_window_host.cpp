@@ -1924,6 +1924,21 @@ struct SettingsWindowHost::Impl
                     generation, SettingsUpdateMode::Commit, std::move(edit));
             }
         };
+        general.selectDockContentStorageDirectory = [weak]() -> std::optional<std::wstring> {
+            const auto state = weak.lock();
+            if (!state || !state->alive.load() || !state->owner) return std::nullopt;
+            const auto path = ShowOpenPathDialog(state->owner->window,
+                state->owner->L("settings.desktopContentStorage.directory"), {}, true);
+            return path ? std::optional{path->wstring()} : std::nullopt;
+        };
+        general.confirmDockContentStorage = [weak](const std::wstring& path) {
+            const auto state = weak.lock();
+            if (!state || !state->alive.load() || !state->owner) return false;
+            const auto title = state->owner->L("settings.desktopContentStorage.title");
+            const auto message = state->owner->L("settings.desktopContentStorage.confirmEnable") + L"\n\n" + path;
+            return MessageBoxW(state->owner->window, message.c_str(), title.c_str(),
+                MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) == IDYES;
+        };
         general.commitNavigation = [weak](
             std::uint64_t generation,
             GeneralPageActions::NavigationEdit edit) {

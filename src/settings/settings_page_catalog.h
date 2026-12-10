@@ -26,7 +26,7 @@ constexpr SettingsCategory SettingsPageCategory(SettingsPage page) noexcept
     case SettingsPage::ThemeManager:
     case SettingsPage::IconLibrary:
         return SettingsCategory::Appearance;
-    case SettingsPage::RuntimeModules: case SettingsPage::DiagnosticLogs:
+    case SettingsPage::RuntimeModules: case SettingsPage::DiagnosticLogs: case SettingsPage::DesktopContentStorage:
         return SettingsCategory::Advanced;
     default: return SettingsCategory::None;
     }
@@ -79,6 +79,7 @@ constexpr std::string_view SettingsPageTitleKey(SettingsPage page) noexcept
     case SettingsPage::DeveloperTools: return "app.settings.widgets_developer_tools";
     case SettingsPage::Debug: return "app.settings.debug";
     case SettingsPage::DiagnosticLogs: return "settings.debug.logs.title";
+    case SettingsPage::DesktopContentStorage: return "settings.desktopContentStorage.title";
     default: return {};
     }
 }
