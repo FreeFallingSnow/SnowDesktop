@@ -9,7 +9,9 @@
 #include <cctype>
 #include <chrono>
 #include <fstream>
+#include <string_view>
 #include <system_error>
+#include <thread>
 
 namespace snowdesktop::migration
 {
@@ -147,6 +149,23 @@ bool FinalizeMarker(const std::filesystem::path& marker,
     return false;
 }
 
+bool ParsePendingToken(std::string_view text, std::wstring& token, std::string& error)
+{
+    while (!text.empty() &&
+        (text.back() == '\r' || text.back() == '\n' ||
+            std::isspace(static_cast<unsigned char>(text.back()))))
+    {
+        text.remove_suffix(1);
+    }
+    token.assign(text.begin(), text.end());
+    if (!IsSafeToken(token))
+    {
+        error = "pending migration marker contains an invalid token";
+        return false;
+    }
+    return true;
+}
+
 bool ReadPendingToken(const std::filesystem::path& marker,
     std::wstring& token, std::string& error)
 {
@@ -156,21 +175,9 @@ bool ReadPendingToken(const std::filesystem::path& marker,
         error = "cannot read pending migration marker";
         return false;
     }
-    std::string text((std::istreambuf_iterator<char>(input)),
+    const std::string text((std::istreambuf_iterator<char>(input)),
         std::istreambuf_iterator<char>());
-    while (!text.empty() &&
-        (text.back() == '\r' || text.back() == '\n' ||
-            std::isspace(static_cast<unsigned char>(text.back()))))
-    {
-        text.pop_back();
-    }
-    token.assign(text.begin(), text.end());
-    if (!IsSafeToken(token))
-    {
-        error = "pending migration marker contains an invalid token";
-        return false;
-    }
-    return true;
+    return ParsePendingToken(text, token, error);
 }
 
 std::wstring_view BackupTokenOwner(std::wstring_view token)
@@ -199,19 +206,68 @@ bool RegularDirectory(const std::filesystem::path& path)
         (attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) == FILE_ATTRIBUTE_DIRECTORY;
 }
 
+class PendingMarkerLock
+{
+public:
+    PendingMarkerLock(const std::filesystem::path& root, bool wait)
+    {
+        const auto path = root / L".pending.lock";
+        using namespace std::chrono;
+        const auto deadline = steady_clock::now() + seconds(2);
+        do
+        {
+            handle_ = CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE | DELETE, 0, nullptr,
+                OPEN_ALWAYS, FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
+            if (handle_ != INVALID_HANDLE_VALUE)
+            {
+                BY_HANDLE_FILE_INFORMATION info{};
+                if (!GetFileInformationByHandle(handle_, &info) ||
+                    (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)))
+                {
+                    CloseHandle(handle_);
+                    handle_ = INVALID_HANDLE_VALUE;
+                }
+                return;
+            }
+            const DWORD failure = GetLastError();
+            if (!wait || (failure != ERROR_SHARING_VIOLATION && failure != ERROR_ACCESS_DENIED)) return;
+            std::this_thread::sleep_for(milliseconds(10));
+        } while (steady_clock::now() < deadline);
+    }
+    ~PendingMarkerLock() { if (handle_ != INVALID_HANDLE_VALUE) CloseHandle(handle_); }
+    PendingMarkerLock(const PendingMarkerLock&) = delete;
+    PendingMarkerLock& operator=(const PendingMarkerLock&) = delete;
+    explicit operator bool() const { return handle_ != INVALID_HANDLE_VALUE; }
+private:
+    HANDLE handle_ = INVALID_HANDLE_VALUE;
+};
+
 bool PendingToken(const std::filesystem::path& directory, std::wstring& token)
 {
+    const PendingMarkerLock lock(directory, false);
+    if (!lock) return false;
     const auto marker = directory / kPendingMarker;
-    WIN32_FILE_ATTRIBUTE_DATA attributes{};
-    if (!GetFileAttributesExW(marker.c_str(), GetFileExInfoStandard, &attributes))
+    // MoveFileExW cannot replace an open target even with delete sharing.
+    // Keep this read under the same short transaction as Queue and ApplyPending.
+    const HANDLE file = CreateFileW(marker.c_str(), GENERIC_READ,
+        FILE_SHARE_READ, nullptr,
+        OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (file == INVALID_HANDLE_VALUE)
     {
         const DWORD error = GetLastError();
         return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND;
     }
-    if ((attributes.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) ||
-        attributes.nFileSizeHigh || attributes.nFileSizeLow > 128) return false;
+    BY_HANDLE_FILE_INFORMATION attributes{};
+    std::array<char, 129> text{};
+    DWORD read = 0;
+    const bool readable = GetFileInformationByHandle(file, &attributes) &&
+        !(attributes.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) &&
+        !attributes.nFileSizeHigh && attributes.nFileSizeLow < text.size() &&
+        ReadFile(file, text.data(), static_cast<DWORD>(text.size()), &read, nullptr) &&
+        read == attributes.nFileSizeLow;
+    CloseHandle(file);
     std::string error;
-    return ReadPendingToken(marker, token, error);
+    return readable && ParsePendingToken(std::string_view(text.data(), read), token, error);
 }
 }
 
@@ -497,6 +553,12 @@ bool Queue(const std::filesystem::path& stateRoot,
         error = "cannot create migration state directory: " + ec.message();
         return false;
     }
+    const PendingMarkerLock lock(root, true);
+    if (!lock)
+    {
+        error = "portable migration state is busy or unavailable";
+        return false;
+    }
     const auto temporary = root / L"pending.tmp";
     {
         std::ofstream output(temporary,
@@ -546,6 +608,16 @@ ApplyResult ApplyPending(const std::filesystem::path& stateRoot)
     if (!std::filesystem::is_regular_file(marker, ec))
         return result;
 
+    const PendingMarkerLock lock(root, true);
+    if (!lock)
+    {
+        result.ok = false;
+        result.pending = true;
+        result.error = "portable migration state is busy or unavailable";
+        return result;
+    }
+    if (!std::filesystem::is_regular_file(marker, ec))
+        return result;
     result.pending = true;
     std::wstring token;
     if (!ReadPendingToken(marker, token, result.error))

@@ -22,7 +22,19 @@ namespace snowdesktop::icon_workshop
 namespace
 {
 using steam_bridge::JsonValue;
-std::mutex preparationMutex;
+// The host may still accept the last successful preparation after the
+// generating worker returns and while the confirmation dialog is open.
+struct PreparationState
+{
+    std::mutex mutex;
+    std::filesystem::path active;
+};
+PreparationState& Preparations()
+{
+    // The background cleanup worker is detached during host shutdown.
+    static auto* const state = new PreparationState;
+    return *state;
+}
 std::wstring Wide(std::string_view text)
 {
     const int count=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,text.data(),static_cast<int>(text.size()),nullptr,0);
@@ -220,7 +232,8 @@ bool RenderCover(const icon_package::Package& package,const std::filesystem::pat
 }
 std::size_t CollectExpiredPreparations(const std::filesystem::path& data, std::stop_token stop)
 {
-    std::unique_lock lock(preparationMutex, std::try_to_lock);
+    auto& preparations = Preparations();
+    std::unique_lock lock(preparations.mutex, std::try_to_lock);
     if (!lock) return 0;
     const auto root = data / L"IconPackWorkshop" / L"prepared";
     if (!icon_package::SafePath(root, true)) return 0;
@@ -232,6 +245,7 @@ std::size_t CollectExpiredPreparations(const std::filesystem::path& data, std::s
     for (std::filesystem::directory_iterator entry(root, error), end; !error && entry != end; entry.increment(error))
     {
         if (stop.stop_requested()) break;
+        if (entry->path() == preparations.active) continue;
         const auto filename = entry->path().filename().native();
         const std::wstring_view name(filename);
         const auto separator = name.find(L'-');
@@ -284,9 +298,10 @@ IconLibrarySnapshot Run(IconLibrary& library,const IconLibraryRequest& request,c
     }
     if(!library.ExportGroup(request.groupId,package,error))return Error(library,error);
     if(cancel&&cancel->load())return Error(library,"cancelled");
+    auto& preparations = Preparations();
     if(request.action=="publishPrepared")
     {
-        std::lock_guard lock(preparationMutex);
+        std::lock_guard lock(preparations.mutex);
         if(progress)progress->store(3);
         if(request.preparationId.empty()||request.preparationId.size()>96||request.preparationId.find_first_not_of("0123456789-")!=std::string::npos)return Error(library,"stalePreparation");
         const auto directory=data/L"IconPackWorkshop"/L"prepared"/Wide(request.preparationId);
@@ -299,10 +314,11 @@ IconLibrarySnapshot Run(IconLibrary& library,const IconLibraryRequest& request,c
             L"--package-sha256",Wide(plan.packageSha256),L"--cover-sha256",Wide(plan.coverSha256),L"--preparation-sha256",Wide(plan.preparationSha256),
             plan.publishedFileId?L"--confirm-update":L"--confirm-create"},output,error,1800000,cancel))return Error(library,error);
         RemovePreparation(directory);
+        if (preparations.active == directory) preparations.active.clear();
         auto result=library.Read();result.publishedUrl=steam_bridge::IconPackPublishedUrl(data,request.groupId);return result;
     }
     (void)CollectExpiredPreparations(data);
-    std::lock_guard lock(preparationMutex);
+    std::lock_guard lock(preparations.mutex);
     const auto token=std::to_string(GetCurrentProcessId())+"-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
     const auto directory=data/L"IconPackWorkshop"/L"prepared"/Wide(token);std::error_code ec;
     std::filesystem::create_directories(directory,ec);if(ec||!icon_package::SafePath(directory,true))return Error(library,"unsafePath");
@@ -321,6 +337,7 @@ IconLibrarySnapshot Run(IconLibrary& library,const IconLibraryRequest& request,c
     preparation.object["preparedAt"]=JsonValue::Number(static_cast<double>(std::time(nullptr)));
     if(!atomic_file::WriteAll(directory/L"icon-pack-preparation.json",steam_bridge::WriteJson(preparation)))return Error(library,"writeFailed");
     auto result=library.Read();result.coverPath=(directory/L"cover.png").wstring();result.preparationId=token;
+    preparations.active = directory;
     cleanup.retain=true;
     result.publishedUrl=steam_bridge::IconPackPublishedUrl(data,request.groupId);return result;
 }

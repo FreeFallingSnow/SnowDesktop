@@ -3,6 +3,7 @@
 #include "common/json_value.h"
 #include "drag_drop/drop_staging.h"
 #include "platform/process_lifetime.h"
+#include "taskbar_hook/taskbar_symbol_resolver.h"
 
 #include <shlobj.h>
 #include <wrl/client.h>
@@ -11,6 +12,7 @@
 #include <chrono>
 #include <cwchar>
 #include <iterator>
+#include <optional>
 #include <utility>
 
 namespace snowdesktop::data_cleanup
@@ -266,12 +268,22 @@ std::size_t CollectSymbols(const std::filesystem::path& data, std::stop_token st
         if (retained[item.explorer ? 0 : 1]++ >= 2 && now - item.stamp >= days(1))
             old.push_back(std::move(item));
     }
+    struct CurrentSymbols { bool queried = false; std::optional<std::wstring> key; };
+    std::array<CurrentSymbols, 2> current{};
     for (auto entry = old.rbegin(); entry != old.rend(); ++entry)
     {
         if (stop.stop_requested()) return removed;
         constexpr std::uintmax_t quota = 128ull * 1024 * 1024;
         if (bytes <= quota && now - entry->stamp < days(30)) break;
         const auto directory = entry->path.parent_path();
+        auto& protectedImage = current[entry->explorer ? 0 : 1];
+        if (!protectedImage.queried)
+        {
+            protectedImage.key = taskbar_hook::CurrentSymbolCacheKey(
+                entry->explorer ? taskbar_hook::SymbolFile::Explorer : taskbar_hook::SymbolFile::Taskbar);
+            protectedImage.queried = true;
+        }
+        if (!protectedImage.key || !_wcsicmp(directory.filename().c_str(), protectedImage.key->c_str())) continue;
         std::error_code error;
         if (SafeSubdirectory(data, directory) && SafeFile(entry->path) &&
             std::filesystem::last_write_time(entry->path, error) == entry->stamp && !error &&

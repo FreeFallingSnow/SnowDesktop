@@ -8,6 +8,7 @@
 #include <cwchar>
 #include <fstream>
 #include <mutex>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -100,6 +101,45 @@ std::wstring SymbolKey(const AutoHideImageIdentity& image)
         g.Data4[4], g.Data4[5], g.Data4[6], g.Data4[7], image.age);
     return text;
 }
+
+struct WindowsSymbolImage
+{
+    std::filesystem::path path;
+    Handle file, mapping;
+    View view;
+    std::span<const BYTE> bytes;
+    std::optional<AutoHideImageIdentity> identity;
+
+    DWORD Open(SymbolFile symbol)
+    {
+        wchar_t directory[MAX_PATH]{};
+        const bool explorer = symbol == SymbolFile::Explorer;
+        const UINT length = explorer ? GetWindowsDirectoryW(directory, MAX_PATH) :
+            GetSystemDirectoryW(directory, MAX_PATH);
+        if (!length || length >= MAX_PATH) return ERROR_BAD_PATHNAME;
+        path = std::filesystem::path(directory) / (explorer ? L"explorer.exe" : L"Taskbar.dll");
+        file.value = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE,
+            nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file.value == INVALID_HANDLE_VALUE) return GetLastError();
+        mapping.value = CreateFileMappingW(file.value, nullptr, PAGE_READONLY | SEC_IMAGE_NO_EXECUTE, 0, 0, nullptr);
+        if (!mapping.value) return GetLastError();
+        view.value = MapViewOfFile(mapping.value, FILE_MAP_READ, 0, 0, 0);
+        if (!view.value) return GetLastError();
+        const auto* base = static_cast<const BYTE*>(view.value);
+        MEMORY_BASIC_INFORMATION region{};
+        if (!VirtualQuery(base, &region, sizeof(region)) || region.RegionSize < 4096) return ERROR_BAD_EXE_FORMAT;
+        const AutoHideImageView header({base, 4096});
+        IMAGE_DOS_HEADER dos{};
+        IMAGE_NT_HEADERS64 nt{};
+        if (!header.Read(0, dos) || dos.e_lfanew <= 0 ||
+            !header.Read(static_cast<std::size_t>(dos.e_lfanew), nt) ||
+            !nt.OptionalHeader.SizeOfImage || nt.OptionalHeader.SizeOfImage > 64 * 1024 * 1024)
+            return ERROR_BAD_EXE_FORMAT;
+        bytes = {base, nt.OptionalHeader.SizeOfImage};
+        identity = AutoHideImageView(bytes).Identity();
+        return identity ? ERROR_SUCCESS : ERROR_BAD_EXE_FORMAT;
+    }
+};
 
 DWORD DownloadPdb(const std::filesystem::path& destination, const std::wstring& key, SymbolExchange& exchange)
 {
@@ -295,30 +335,11 @@ DWORD ReadSymbols(const std::filesystem::path& dll, const std::filesystem::path&
 
 static DWORD ResolveShowDesktopSymbol(const std::filesystem::path& cacheRoot, SymbolExchange& exchange)
 {
-    wchar_t windows[MAX_PATH]{};
-    const UINT length = GetWindowsDirectoryW(windows, MAX_PATH);
-    if (!length || length >= MAX_PATH) return ERROR_BAD_PATHNAME;
-    const auto executable = std::filesystem::path(windows) / L"explorer.exe";
-    Handle file{CreateFileW(executable.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE,
-        nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr)};
-    if (file.value == INVALID_HANDLE_VALUE) return GetLastError();
-    Handle mapping{CreateFileMappingW(file.value, nullptr, PAGE_READONLY | SEC_IMAGE_NO_EXECUTE, 0, 0, nullptr)};
-    if (!mapping.value) return GetLastError();
-    View mapped{MapViewOfFile(mapping.value, FILE_MAP_READ, 0, 0, 0)};
-    if (!mapped.value) return GetLastError();
-    const auto* bytes = static_cast<const BYTE*>(mapped.value);
-    MEMORY_BASIC_INFORMATION region{};
-    if (!VirtualQuery(bytes, &region, sizeof(region)) || region.RegionSize < 4096)
-        return ERROR_BAD_EXE_FORMAT;
-    const AutoHideImageView header({bytes, 4096});
-    IMAGE_DOS_HEADER dos{};
-    IMAGE_NT_HEADERS64 nt{};
-    if (!header.Read(0, dos) || dos.e_lfanew <= 0 || !header.Read(static_cast<std::size_t>(dos.e_lfanew), nt) ||
-        !nt.OptionalHeader.SizeOfImage || nt.OptionalHeader.SizeOfImage > 64 * 1024 * 1024)
-        return ERROR_BAD_EXE_FORMAT;
-    const AutoHideImageView image({bytes, nt.OptionalHeader.SizeOfImage});
-    const auto identity = image.Identity();
-    if (!identity) return ERROR_BAD_EXE_FORMAT;
+    WindowsSymbolImage systemImage;
+    if (const auto error = systemImage.Open(SymbolFile::Explorer)) return error;
+    const auto& executable = systemImage.path;
+    const auto& identity = systemImage.identity;
+    const AutoHideImageView image(systemImage.bytes);
     const auto key = SymbolKey(*identity);
     const auto directory = cacheRoot / key;
     const auto pdb = directory / L"explorer.pdb";
@@ -362,32 +383,17 @@ static AutoHideResolution ResolveTaskbarSymbols(const std::filesystem::path& cac
     AutoHideResolution result;
     try
     {
-        wchar_t system[MAX_PATH]{};
-        const UINT length = GetSystemDirectoryW(system, MAX_PATH);
-        if (!length || length >= MAX_PATH) { result.error = ERROR_BAD_PATHNAME; return result; }
-        const auto dll = std::filesystem::path(system) / L"Taskbar.dll";
-        Handle file{CreateFileW(dll.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE,
-            nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr)};
-        if (file.value == INVALID_HANDLE_VALUE)
+        WindowsSymbolImage systemImage;
+        result.error = systemImage.Open(SymbolFile::Taskbar);
+        if (result.error != ERROR_SUCCESS)
         {
-            result.error = GetLastError();
             if (result.error == ERROR_FILE_NOT_FOUND || result.error == ERROR_PATH_NOT_FOUND)
                 SetPhase(exchange, SymbolPhase::Unavailable);
             return result;
         }
-        Handle mapping{CreateFileMappingW(file.value, nullptr, PAGE_READONLY | SEC_IMAGE_NO_EXECUTE, 0, 0, nullptr)};
-        if (!mapping.value) { result.error = GetLastError(); return result; }
-        View mapped{MapViewOfFile(mapping.value, FILE_MAP_READ, 0, 0, 0)};
-        if (!mapped.value) { result.error = GetLastError(); return result; }
-        const auto* bytes = static_cast<const BYTE*>(mapped.value);
-        AutoHideImageView header({bytes, 4096});
-        IMAGE_DOS_HEADER dos{}; IMAGE_NT_HEADERS64 nt{};
-        if (!header.Read(0, dos) || dos.e_lfanew <= 0 || dos.e_lfanew > 4096 ||
-            !header.Read(static_cast<std::size_t>(dos.e_lfanew), nt) || nt.OptionalHeader.SizeOfImage > 64 * 1024 * 1024)
-        { result.error = ERROR_BAD_EXE_FORMAT; return result; }
-        AutoHideImageView image({bytes, nt.OptionalHeader.SizeOfImage});
-        const auto identity = image.Identity();
-        if (!identity) { result.error = ERROR_BAD_EXE_FORMAT; return result; }
+        const auto& dll = systemImage.path;
+        const auto& identity = systemImage.identity;
+        const AutoHideImageView image(systemImage.bytes);
         result.adapter.image = *identity;
         const auto key = SymbolKey(*identity);
         const auto directory = cacheRoot / key;
@@ -399,7 +405,7 @@ static AutoHideResolution ResolveTaskbarSymbols(const std::filesystem::path& cac
         {
             std::error_code touchError;
             std::filesystem::last_write_time(pdb, std::filesystem::file_time_type::clock::now(), touchError);
-            result.error = ReadSymbols(dll, directory, image, {bytes, nt.OptionalHeader.SizeOfImage}, result, matched);
+            result.error = ReadSymbols(dll, directory, image, systemImage.bytes, result, matched);
             if (result.error != ERROR_REVISION_MISMATCH)
             {
                 if (matched) SetPhase(exchange, SymbolPhase::Ready);
@@ -409,12 +415,19 @@ static AutoHideResolution ResolveTaskbarSymbols(const std::filesystem::path& cac
         result.error = DownloadPdb(pdb, key, exchange);
         if (result.error == ERROR_SUCCESS)
         {
-            result.error = ReadSymbols(dll, directory, image, {bytes, nt.OptionalHeader.SizeOfImage}, result, matched);
+            result.error = ReadSymbols(dll, directory, image, systemImage.bytes, result, matched);
             if (matched) SetPhase(exchange, SymbolPhase::Ready);
         }
     }
     catch (...) { result.error = ERROR_INVALID_DATA; }
     return result;
+}
+
+std::optional<std::wstring> CurrentSymbolCacheKey(SymbolFile file)
+{
+    WindowsSymbolImage systemImage;
+    if (systemImage.Open(file) != ERROR_SUCCESS) return std::nullopt;
+    return SymbolKey(*systemImage.identity);
 }
 
 std::optional<int> TryRunTaskbarSymbolHelper()
