@@ -299,7 +299,7 @@ class Presentation
                 }
             }
         CompleteOpenWith(items, openWith);
-        Insert(items, additions, moreCommand);
+        Insert(items, additions, moreCommand, true);
     }
     void CompleteOpenWith(std::vector<modern_menu::Item> &items, const Entry* entry)
     {
@@ -388,12 +388,14 @@ class Presentation
             a.bmWidth == b.bmWidth && a.bmHeight == b.bmHeight;
     }
     void Insert(std::vector<modern_menu::Item> &items, const std::vector<modern_menu::Item> &additions,
-                UINT moreCommand)
+                UINT moreCommand, bool beforeExtensions = false)
     {
         if (additions.empty())
             return;
-        const auto anchor = std::find_if(items.begin(), items.end(),
-            [=](const auto &item) { return moreCommand && item.command == moreCommand; });
+        const auto anchor = std::find_if(items.begin(), items.end(), [&](const auto &item) {
+            return (moreCommand && item.command == moreCommand) ||
+                (beforeExtensions && rowEntries_.contains(item.command));
+        });
         if (anchor != items.end())
         {
             // Attach already established the host/footer boundary. Moving it
@@ -505,7 +507,10 @@ class Presentation
             item.checked = e.checked;
             item.separator = e.separator;
             item.children = Convert(e.children, reference, original, builtin);
-            if (e.width > 0 && e.height > 0 && e.width <= 128 && e.height <= 128 &&
+            const auto builtinGlyph = builtin ? presentation_detail::BuiltinFileGlyph(e.key) : nullptr;
+            if (builtinGlyph)
+                item.glyph = builtinGlyph;
+            else if (e.width > 0 && e.height > 0 && e.width <= 128 && e.height <= 128 &&
                 e.pixels.size() == static_cast<size_t>(e.width * e.height * 4))
             {
                 if (e.imageLogicalSize > 0 && e.imageLogicalSize <= 128)
@@ -540,7 +545,7 @@ class Presentation
                         DeleteObject(image);
                 }
             }
-            if (!item.image && !e.separator)
+            if (!item.image && !builtinGlyph && !e.separator)
             {
                 const auto glyph = presentation_detail::CommandGlyph(e.key);
                 item.glyph = glyph ? glyph : L"\uE9E9";

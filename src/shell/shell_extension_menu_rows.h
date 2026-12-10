@@ -6,6 +6,20 @@
 
 namespace snowdesktop::shell_extensions::presentation_detail
 {
+inline const wchar_t* BuiltinFileGlyph(std::string_view verb)
+{
+    const auto key = StateCommandLower(verb);
+    if (key == "pintostartscreen") return L"\uF133";       // apps
+    if (key == "unpinfromstartscreen") return L"\U000F07F8"; // apps_add_in_off
+    if (key == "pintohome") return L"\uF601";              // pin
+    if (key == "unpinfromhome") return L"\uF603";          // pin_off
+    if (key == "pintohomefile") return L"\uF713";          // star_add
+    if (key == "unpinfromhomefile") return L"\uEBA5";      // star_dismiss
+    if (key == CompressToCommand || key == "windows.compressto") return L"\uF435"; // folder_zip
+    if (key == "extract" || key == "windows.compressedfile.extract") return L"\uE651"; // folder_arrow_up
+    return nullptr;
+}
+
 inline const wchar_t* CommandGlyph(std::string_view verb)
 {
     if (StatePairForVerb(verb)) return L"\uF601";

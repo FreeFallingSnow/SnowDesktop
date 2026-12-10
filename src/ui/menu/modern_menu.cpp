@@ -2431,6 +2431,15 @@ private:
         Popup* popup = ActivePopup();
         if (!popup || character < L' ')
             return false;
+        // Hover can display a cascade while arrow navigation still belongs
+        // to its parent. Search the open branch while its anchor is current.
+        while (HasOpenChild(*popup))
+        {
+            Popup* child = popups_[popup->depth + 1].get();
+            if (child->parentItem != CurrentItem(*popup))
+                break;
+            popup = child;
+        }
         const auto target = std::towlower(character);
         std::vector<int> matches;
         for (const int index : popup->navigationOrder)
