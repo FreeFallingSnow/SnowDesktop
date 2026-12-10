@@ -5,6 +5,7 @@
 #include "platform/usage_guide.h"
 #include "common/l10n.h"
 #include "ui/render/native_tooltip_preferences.h"
+#include "ui/render/native_tooltip_visibility.h"
 #include "settings/animation_settings.h"
 #include "common/utils.h"
 #include "app/dock/persistent_dock_host.h"
@@ -200,6 +201,7 @@ void DesktopApp::ShowPageNotify(const std::wstring& text)
     pageNotifyTooltip_.SetOpacity(pageNotifyOpacity_);
     pageNotifyTooltip_.ShowAt(text, bounds, measured, true);
     if (!pageNotifyTooltip_.Visible()) return;
+    snowdesktop::native_tooltip_visibility::SetFeedbackRetention(pageNotifyTooltip_.Window(), true);
     pageNotifyActive_ = true;
     if (animate)
     {
@@ -473,6 +475,8 @@ void DesktopApp::ShowOperationHint(OperationHint kind, const wchar_t* message, P
     operationHint_.Configure(hwnd_, dcompDevice_.Get(), dwriteFactory_.Get(),
         snowdesktop::NativeTooltipAppearance());
     operationHint_.ShowAt(message, {x, y, x + width, y + height}, measured, true);
+    snowdesktop::native_tooltip_visibility::SetFeedbackRetention(operationHint_.Window(),
+        kind == OperationHint::WidgetAdded || kind == OperationHint::DesktopHidden);
     operationHintKind_ = kind;
 }
 

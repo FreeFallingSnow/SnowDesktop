@@ -1,9 +1,11 @@
 #include "app_font.h"
 #include <ole2.h>
+#include <commctrl.h>
 #include <UIAutomation.h>
 #include <UIAutomationCoreApi.h>
 #include "native_tooltip.h"
 #include "native_tooltip_content.h"
+#include "native_tooltip_visibility.h"
 #include "drag_drop/drag_hint_rules.h"
 #include "app/render/desktop_backdrop_compositor.h"
 #include "diagnostics/diagnostic_log.h"
@@ -22,6 +24,8 @@ namespace
 {
 constexpr UINT_PTR kHoverTimer = 1;
 constexpr unsigned kHoverDelay = 400;
+constexpr UINT kRepairFeedbackPresentation = WM_APP + 0x69e;
+constexpr UINT_PTR kBackdropVisibilitySubclass = 1;
 bool HighContrast()
 {
     HIGHCONTRASTW value{sizeof(value)};
@@ -135,6 +139,7 @@ struct NativeTooltip::Impl
     bool contentDirty = true, paintDirty = true, highContrast = false, visible = false;
     bool backdropDirty = true;
     bool dragFeedback = false, menuFeedback = false, hidingWindow = false;
+    bool retainFeedback = false, feedbackRepairQueued = false;
     HRESULT lastError = S_OK;
     std::shared_ptr<AccessibleState> accessible;
     ComPtr<IRawElementProviderSimple> provider;
@@ -197,6 +202,7 @@ struct NativeTooltip::Impl
     }
     void Hide()
     {
+        SetFeedbackRetention(false);
         HideWindow();
         state.Leave();
         onPanelPlaced = {};
@@ -204,6 +210,82 @@ struct NativeTooltip::Impl
         fixedLayout = {};
         hoverPosition.reset();
         allowCapture = false;
+    }
+
+    bool RetainsPresentation() const noexcept
+    {
+        return retainFeedback && visible && !hidingWindow && owner && IsWindow(owner);
+    }
+
+    void QueueFeedbackRepair()
+    {
+        if (window && !feedbackRepairQueued)
+            feedbackRepairQueued = PostMessageW(window, kRepairFeedbackPresentation, 0, 0) != FALSE;
+    }
+
+    bool HandleExternalVisibilityChange(UINT message, WPARAM wp, LPARAM lp)
+    {
+        if (!RetainsPresentation()) return false;
+        if (message == WM_WINDOWPOSCHANGING && lp)
+        {
+            auto& position = *reinterpret_cast<WINDOWPOS*>(lp);
+            if (position.flags & SWP_HIDEWINDOW)
+            {
+                position.flags &= ~static_cast<UINT>(SWP_HIDEWINDOW);
+                QueueFeedbackRepair();
+                return true;
+            }
+        }
+        if ((message == WM_SHOWWINDOW && !wp) ||
+            (message == WM_WINDOWPOSCHANGED && lp &&
+                (reinterpret_cast<const WINDOWPOS*>(lp)->flags & SWP_HIDEWINDOW)))
+        {
+            // ShowWindow can notify before the veto above, or complete the
+            // change without that message. Inspect the settled window pair.
+            QueueFeedbackRepair();
+            return true;
+        }
+        return false;
+    }
+
+    static LRESULT CALLBACK BackdropVisibilityProcedure(HWND window, UINT message,
+        WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR reference)
+    {
+        if (message == WM_NCDESTROY)
+            RemoveWindowSubclass(window, BackdropVisibilityProcedure, id);
+        else
+            reinterpret_cast<Impl*>(reference)->HandleExternalVisibilityChange(message, wp, lp);
+        return DefSubclassProc(window, message, wp, lp);
+    }
+
+    void ApplyBackdropFeedbackRetention()
+    {
+        if (const HWND glass = backdrop.PopupBackdropWindow())
+        {
+            if (retainFeedback)
+                SetWindowSubclass(glass, BackdropVisibilityProcedure,
+                    kBackdropVisibilitySubclass, reinterpret_cast<DWORD_PTR>(this));
+            else
+                RemoveWindowSubclass(glass, BackdropVisibilityProcedure, kBackdropVisibilitySubclass);
+        }
+    }
+
+    void SetFeedbackRetention(bool retained)
+    {
+        if (retainFeedback == retained) return;
+        retainFeedback = retained;
+        ApplyBackdropFeedbackRetention();
+    }
+
+    void RepairFeedbackPresentation()
+    {
+        feedbackRepairQueued = false;
+        if (!RetainsPresentation() || !window) return;
+        const HWND glass = backdrop.PopupBackdropWindow();
+        if (IsWindowVisible(window) && (!glass ||
+            (IsWindowVisible(glass) && GetWindow(glass, GW_HWNDPREV) == window))) return;
+        backdrop.SetPopupWindowPairZOrder(window, HWND_TOPMOST, true);
+        backdrop.ShowPopupWindowPair(window);
     }
     void Close()
     {
@@ -337,8 +419,13 @@ struct NativeTooltip::Impl
         GUITHREADINFO input{sizeof(input)};
         const bool inMenu = GetGUIThreadInfo(GetCurrentThreadId(), &input) &&
             (input.flags & (GUI_INMENUMODE | GUI_POPUPMENUMODE | GUI_SYSTEMMENUMODE));
-        if (state.key.empty() || state.text.empty() || !owner || !IsWindowVisible(owner) || !composition || !text)
+        if (state.key.empty() || state.text.empty() || !owner || !composition || !text)
         { Hide(); return; }
+        if (!IsWindowVisible(owner))
+        {
+            if (!RetainsPresentation()) Hide();
+            return;
+        }
         const HWND capture = GetCapture();
         POINT pointer{};
         const bool hasPointer = !dragFeedback && GetCursorPos(&pointer) != FALSE;
@@ -425,7 +512,8 @@ struct NativeTooltip::Impl
         if (!glass) backdrop.ResetBackdrop();
         else if (moved || environmentChanged || backdropDirty || !backdrop.IsAvailable())
         {
-            if (!backdrop.IsAvailable()) backdrop.InitializePopup(window, true, false);
+            if (!backdrop.IsAvailable() && backdrop.InitializePopup(window, true, false))
+                ApplyBackdropFeedbackRetention();
             backdrop.Reattach(window); backdrop.BeginFrame(true);
             const LONG inset = SurfaceInset();
             const RECT frame{inset, inset, bounds.right - bounds.left - inset, bounds.bottom - bounds.top - inset};
@@ -484,13 +572,21 @@ struct NativeTooltip::Impl
             SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
         }
         if (!self) return DefWindowProcW(window, message, wp, lp);
+        const bool retained = self->HandleExternalVisibilityChange(message, wp, lp);
         switch (message)
         {
+        case native_tooltip_visibility::kSetFeedbackRetention:
+            self->SetFeedbackRetention(wp != FALSE);
+            return 0;
+        case kRepairFeedbackPresentation:
+            self->RepairFeedbackPresentation();
+            return 0;
         case WM_SHOWWINDOW:
-            if (!wp && !self->hidingWindow) self->Hide();
+            if (!wp && !self->hidingWindow && !retained) self->Hide();
             break;
         case WM_WINDOWPOSCHANGED:
-            if ((reinterpret_cast<WINDOWPOS*>(lp)->flags & SWP_HIDEWINDOW) && !self->hidingWindow)
+            if (lp && (reinterpret_cast<const WINDOWPOS*>(lp)->flags & SWP_HIDEWINDOW) &&
+                !self->hidingWindow && !retained)
                 self->Hide();
             break;
         case WM_DESTROY:
@@ -509,6 +605,7 @@ struct NativeTooltip::Impl
             break;
         case WM_NCDESTROY:
             self->window = nullptr;
+            self->feedbackRepairQueued = false;
             self->Hide();
             std::erase(nativeTooltipWindows, window);
             self->accessible.reset();
@@ -596,6 +693,7 @@ void NativeTooltip::SetTarget(std::string key, std::wstring body, RECT screenAnc
 {
     auto& self = *impl_;
     if (key.empty() || body.empty() || IsRectEmpty(&screenAnchor)) { self.Hide(); return; }
+    self.SetFeedbackRetention(false);
     self.fixedPanel = {}; self.fixedLayout = {}; self.allowCapture = false;
     const bool contentChanged = self.state.text != body || self.state.title != title;
     const bool targetChanged = self.state.Enter(std::move(key), std::move(body), std::move(title), GetTickCount64(), kHoverDelay);

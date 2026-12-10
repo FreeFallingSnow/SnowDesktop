@@ -2360,6 +2360,8 @@ void DesktopApp::ToggleDesktopPassthrough()
     // pair through the shared visibility rule, including idle desktop Docks.
     if (widgetEngine_)
         widgetEngine_->SetAllWidgetDesktopVisible(false);
+    ResetPageNotify();
+    ClearOperationHint(operationHintKind_);
     desktopBackdropCompositor_.SetVisible(false);
     snowdesktop::desktop_layer_recovery::ShowOverlay(hwnd_, SW_HIDE);
     if (inputHwnd_ && IsWindow(inputHwnd_))

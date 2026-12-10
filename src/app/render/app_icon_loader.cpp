@@ -800,6 +800,8 @@ void DesktopApp::SetSoftwareDesktopPresentation(bool enabled)
         if (widgetEngine_)
             widgetEngine_->SetAllWidgetDesktopVisible(false);
         HideDragHintWindow();
+        ResetPageNotify();
+        ClearOperationHint(operationHintKind_);
         desktopBackdropCompositor_.SetVisible(false);
         if (hwnd_ && IsWindow(hwnd_))
             layer::ShowOverlay(hwnd_, SW_HIDE);
