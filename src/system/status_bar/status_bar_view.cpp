@@ -523,15 +523,17 @@ std::vector<StatusBarItem> BuildStatusBarItems(const StatusBarSettings& s, const
     {
         if (!snapshot.tray.empty())
         {
-            auto icons = snapshot.tray;
+            std::vector<const tray::Icon*> icons;
+            for (const auto& icon : snapshot.tray)
+                if (!(icon.state & NIS_HIDDEN) && !tray::DuplicatesControlCenter(icon) && !icon.persistentKey.empty() &&
+                    std::find(s.pinnedTrayItems.begin(), s.pinnedTrayItems.end(), icon.persistentKey) != s.pinnedTrayItems.end())
+                    icons.push_back(&icon);
             const auto rank = [&](const tray::Icon& icon) {
                 return std::find(s.trayOrder.begin(), s.trayOrder.end(), icon.persistentKey) - s.trayOrder.begin();
             };
-            std::stable_sort(icons.begin(), icons.end(), [&](const auto& left, const auto& right) { return rank(left) < rank(right); });
-            for (auto& icon : icons)
-                if (!(icon.state & NIS_HIDDEN) && !tray::DuplicatesControlCenter(icon) && !icon.persistentKey.empty() &&
-                    std::find(s.pinnedTrayItems.begin(), s.pinnedTrayItems.end(), icon.persistentKey) != s.pinnedTrayItems.end())
-                    items.push_back({icon.tip, StatusBarAction::Tray, {}, std::move(icon), "tray", {}, {}, false});
+            std::stable_sort(icons.begin(), icons.end(), [&](const auto* left, const auto* right) { return rank(*left) < rank(*right); });
+            for (const auto* icon : icons)
+                items.push_back({icon->tip, StatusBarAction::Tray, {}, *icon, "tray", {}, {}, false});
         }
         add("tray", L"", StatusBarAction::Tray, kTray);
         // The closed chevron points into the desktop. Once open it points
@@ -913,7 +915,8 @@ bool SameStatusBarItemPixels(const StatusBarItem& a, const StatusBarItem& b, UIN
     // Pinned tray items paint only their pixels; text is tooltip metadata.
     // Keep refreshing that metadata without invalidating the DComp surface.
     if (a.icon) return a.icon->key == b.icon->key && a.icon->width == b.icon->width &&
-        a.icon->height == b.icon->height && a.icon->pixels == b.icon->pixels;
+        a.icon->height == b.icon->height &&
+        (&a.icon->Pixels() == &b.icon->Pixels() || a.icon->Pixels() == b.icon->Pixels());
     if ((HasBalancedReadoutUnits(a) || HasBalancedReadoutUnits(b)) && !SameReadoutWidths(a, b)) return false;
     const auto visibleA = VisibleReadouts(a, height, scale);
     const auto visibleB = VisibleReadouts(b, height, scale);
@@ -1060,7 +1063,7 @@ bool SameResourceIcon(const StatusBarDrawResources::Entry& entry, const StatusBa
     if (!item.icon && !item.inputIcon) return false;
     const auto width = item.icon ? item.icon->width : item.inputIcon->width;
     const auto height = item.icon ? item.icon->height : item.inputIcon->height;
-    const auto& pixels = item.icon ? item.icon->pixels : item.inputIcon->pixels;
+    const auto& pixels = item.icon ? item.icon->Pixels() : item.inputIcon->pixels;
     // Snapshots have no independent pixel revision. Exact equality avoids
     // stale images from pointer reuse, hash collisions or metadata-only edits.
     return entry.width == width && entry.height == height && entry.pixels == pixels;
@@ -1159,7 +1162,7 @@ StatusBarDrawResources::Bitmap StatusBarDrawResources::BitmapFor(ID2D1DeviceCont
     if (found != bitmaps.end()) return found->bitmap;
     const auto width = item.icon ? item.icon->width : item.inputIcon->width;
     const auto height = item.icon ? item.icon->height : item.inputIcon->height;
-    const auto& pixels = item.icon ? item.icon->pixels : item.inputIcon->pixels;
+    const auto& pixels = item.icon ? item.icon->Pixels() : item.inputIcon->pixels;
     Bitmap result;
     if (!width || !height || width > 64 || height > 64 || pixels.size() != static_cast<std::size_t>(width) * height)
         return result;
@@ -1653,7 +1656,7 @@ HRESULT DrawStatusBarContent(ID2D1DeviceContext* context, IDWriteFactory* text, 
                 bool bitmapDrawn = false;
                 const auto width = item.icon ? item.icon->width : item.inputIcon->width;
                 const auto height = item.icon ? item.icon->height : item.inputIcon->height;
-                const auto& pixels = item.icon ? item.icon->pixels : item.inputIcon->pixels;
+                const auto& pixels = item.icon ? item.icon->Pixels() : item.inputIcon->pixels;
                 if (resources)
                 {
                     const auto cached = resources->BitmapFor(context, item);

@@ -19,7 +19,18 @@ struct Icon
     bool tipKnown = false;
     DWORD callback = 0, version = 0, state = 0;
     DWORD width = 0, height = 0;
-    std::vector<std::uint32_t> pixels;
+
+    const std::vector<std::uint32_t>& Pixels() const noexcept
+    {
+        static const std::vector<std::uint32_t> empty;
+        return pixels_ ? *pixels_ : empty;
+    }
+    void SetPixels(std::span<const std::uint32_t> pixels);
+
+private:
+    // Keep the image backing shared across copies of a tray snapshot. A new
+    // image replaces the backing so older snapshots retain their pixels.
+    std::shared_ptr<const std::vector<std::uint32_t>> pixels_;
 };
 struct Snapshot
 {

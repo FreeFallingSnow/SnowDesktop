@@ -102,7 +102,7 @@ StatusBarSnapshot Fixture()
         GdiFlush();
         tray::Icon icon; icon.key = icon.persistentKey = "bar-preview-" + std::to_string(i);
         icon.tip = i ? L"Example sync" : L"Example security"; icon.width = icon.height = 32;
-        icon.pixels.assign(static_cast<const std::uint32_t*>(bytes), static_cast<const std::uint32_t*>(bytes) + 1024);
+        icon.SetPixels({static_cast<const std::uint32_t*>(bytes), 1024});
         data.tray.push_back(std::move(icon));
     }
     return data;
@@ -339,12 +339,14 @@ native_component_preview::Result ExportStatusBarPreview(const native_component_p
             if (preset == "input-icon")
             {
                 auto& icon = data.tray.front();
-                data.inputMethod.layoutIcon = status_bar_input_method::ProfileIcon{icon.width, icon.height, icon.pixels};
+                data.inputMethod.layoutIcon = status_bar_input_method::ProfileIcon{icon.width, icon.height, icon.Pixels()};
                 // An off-center shape on a non-square transparent canvas:
                 // centering its image rectangle must fail the pixel check.
-                icon.width = 24; icon.height = 32; icon.pixels.assign(24 * 32, 0);
+                icon.width = 24; icon.height = 32;
+                std::vector<std::uint32_t> pixels(24 * 32);
                 for (unsigned y = 3; y < 13; ++y)
-                    for (unsigned x = 2; x < 13; ++x) icon.pixels[y * 24 + x] = 0xff0055ff;
+                    for (unsigned x = 2; x < 13; ++x) pixels[y * 24 + x] = 0xff0055ff;
+                icon.SetPixels(pixels);
             }
             if (preset == "bottom") settings.position = DockPosition::Bottom;
             if (preset == "information" || preset == "updated")
@@ -519,7 +521,9 @@ native_component_preview::Result ExportStatusBarPreview(const native_component_p
                 changedTray.tray.front().application = L"New application label";
                 Require(SameStatusBarContent(items, BuildStatusBarItems(settings, changedTray)),
                     "tray tooltip metadata would repaint the bar");
-                changedTray.tray.front().pixels.front() ^= 0x0000ffff;
+                auto changedPixels = changedTray.tray.front().Pixels();
+                changedPixels.front() ^= 0x0000ffff;
+                changedTray.tray.front().SetPixels(changedPixels);
                 Require(!SameStatusBarContent(items, BuildStatusBarItems(settings, changedTray)),
                     "a changed tray bitmap would be skipped");
                 changedTray = data;
@@ -534,7 +538,7 @@ native_component_preview::Result ExportStatusBarPreview(const native_component_p
                 const auto offItems = BuildStatusBarItems(settings, changedTray);
                 Require(offItems.size() == brightItems.size() && !SameStatusBarContent(brightItems, offItems) &&
                     std::any_of(offItems.begin(), offItems.end(), [&](const auto& item) {
-                        return item.icon && item.icon->key == originalTray.key && item.icon->pixels == std::vector<std::uint32_t>{0};
+                        return item.icon && item.icon->key == originalTray.key && item.icon->Pixels() == std::vector<std::uint32_t>{0};
                     }), "blank tray frame must repaint while retaining the same pinned click target");
                 changedTray = data;
                 changedTray.tray.front().state |= NIS_HIDDEN;

@@ -85,13 +85,16 @@ struct SystemTrayView::Impl : std::enable_shared_from_this<Impl>
     }
     void Update(const std::shared_ptr<Row>& row, const tray::Icon& icon, bool initial)
     {
-        if (initial || row->icon.width != icon.width || row->icon.height != icon.height || row->icon.pixels != icon.pixels)
+        const auto& pixels = icon.Pixels();
+        const auto& previousPixels = row->icon.Pixels();
+        if (initial || row->icon.width != icon.width || row->icon.height != icon.height ||
+            (&previousPixels != &pixels && previousPixels != pixels))
         {
             // A malformed or removed bitmap must clear the previous image, and
             // never copy untrusted pixel bytes past the WriteableBitmap buffer.
             const auto count = static_cast<std::size_t>(icon.width) * icon.height;
             const bool valid = icon.width && icon.height && icon.width <= tray::kIconSize &&
-                icon.height <= tray::kIconSize && count == icon.pixels.size();
+                icon.height <= tray::kIconSize && count == pixels.size();
             row->image.Source(nullptr);
             row->fallback.Visibility(valid ? x::Visibility::Collapsed : x::Visibility::Visible);
             if (valid)
@@ -101,7 +104,7 @@ struct SystemTrayView::Impl : std::enable_shared_from_this<Impl>
                 if (buffer.Length() != count * sizeof(std::uint32_t)) winrt::throw_hresult(E_UNEXPECTED);
                 BYTE* bytes = nullptr;
                 winrt::check_hresult(buffer.as<::Windows::Storage::Streams::IBufferByteAccess>()->Buffer(&bytes));
-                std::memcpy(bytes, icon.pixels.data(), count * sizeof(std::uint32_t));
+                std::memcpy(bytes, pixels.data(), count * sizeof(std::uint32_t));
                 bitmap.Invalidate(); row->image.Source(bitmap);
             }
         }

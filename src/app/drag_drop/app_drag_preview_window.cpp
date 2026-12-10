@@ -580,7 +580,7 @@ bool DesktopApp::BeginTrayDragPreview(HWND captureOwner, const snowdesktop::tray
     if (dragSession_.IsActive() || !captureOwner || GetCapture() != captureOwner ||
         !icon.width || !icon.height || icon.width > snowdesktop::tray::kIconSize ||
         icon.height > snowdesktop::tray::kIconSize ||
-        icon.pixels.size() < static_cast<std::size_t>(icon.width) * icon.height) return false;
+        icon.Pixels().size() < static_cast<std::size_t>(icon.width) * icon.height) return false;
     DWORD process = 0;
     if (GetWindowThreadProcessId(captureOwner, &process) != GetCurrentThreadId() ||
         process != GetCurrentProcessId()) return false;
@@ -588,7 +588,7 @@ bool DesktopApp::BeginTrayDragPreview(HWND captureOwner, const snowdesktop::tray
     preview.captureOwner = captureOwner; preview.screen = screen;
     preview.width = icon.width; preview.height = icon.height;
     preview.iconSize = (std::clamp)(iconSizePx, 16u, 256u);
-    preview.pixels.assign(icon.pixels.begin(), icon.pixels.begin() +
+    preview.pixels.assign(icon.Pixels().begin(), icon.Pixels().begin() +
         static_cast<std::size_t>(icon.width) * icon.height);
     trayDragPreview_ = std::move(preview);
     // Invalidate the shared surface even when this icon has the same size as

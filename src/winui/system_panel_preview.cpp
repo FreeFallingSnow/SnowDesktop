@@ -190,7 +190,7 @@ tray::Snapshot PreviewTray()
         GdiFlush();
         tray::Icon icon; icon.key = icon.persistentKey = "preview-" + std::to_string(i);
         icon.tip = names[i]; icon.width = icon.height = 32;
-        icon.pixels.assign(static_cast<const std::uint32_t*>(bytes), static_cast<const std::uint32_t*>(bytes) + 1024);
+        icon.SetPixels({static_cast<const std::uint32_t*>(bytes), 1024});
         if (i == 7) icon.state = NIS_HIDDEN;
         snapshot.icons.push_back(std::move(icon));
     }
@@ -331,11 +331,11 @@ void CheckTrayUpdates(SystemTrayView& view, const tray::Snapshot& snapshot,
     if (first != FindPreviewElement(root, L"tray.icon.preview-1") || !source || source != image.Source() ||
         tipContent != tip.Content() || layoutChanges != before)
         throw std::runtime_error("unchanged tray event replaced the image, tooltip or layout");
-    same.icons[1].pixels = same.icons[2].pixels; same.icons[1].tip = L"Snow Sync — updated";
+    same.icons[1].SetPixels(same.icons[2].Pixels()); same.icons[1].tip = L"Snow Sync — updated";
     ++same.revision; view.Refresh(same);
     if (source == image.Source() || winrt::unbox_value<winrt::hstring>(tip.Content()) != same.icons[1].tip)
         throw std::runtime_error("tray ignored dynamic pixels or tooltip updates");
-    same.icons[1].pixels.resize(3); ++same.revision; view.Refresh(same);
+    same.icons[1].SetPixels(std::span(same.icons[1].Pixels()).first(3)); ++same.revision; view.Refresh(same);
     if (image.Source()) throw std::runtime_error("invalid tray pixels retained the old image");
     view.Refresh(snapshot); root.UpdateLayout();
     InvokePreviewElement(first);
@@ -516,8 +516,8 @@ native_component_preview::Result ExportSystemPanelPreview(
                 if (preset == "updated")
                 {
                     traySnapshot.icons[1].tip = L"Snow Sync — updated";
-                    traySnapshot.icons[1].pixels = traySnapshot.icons[4].pixels;
-                    traySnapshot.icons[2].pixels.resize(3); // Explicit missing-image fallback.
+                    traySnapshot.icons[1].SetPixels(traySnapshot.icons[4].Pixels());
+                    traySnapshot.icons[2].SetPixels(std::span(traySnapshot.icons[2].Pixels()).first(3)); // Explicit missing-image fallback.
                 }
                 trayView->Refresh(traySnapshot); frame.Child(trayView->Root()); frame.Padding({10, 10, 10, 10});
             }

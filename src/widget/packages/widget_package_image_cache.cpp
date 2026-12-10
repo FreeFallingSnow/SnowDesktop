@@ -224,14 +224,20 @@ WidgetPackageImageCache::~WidgetPackageImageCache()
     Clear();
 }
 
+void WidgetPackageImageCache::ClearPreparedImages() noexcept
+{
+    prepared_.clear();
+    preparedBytes_ = 0;
+    preparedExpiresAt_ = {};
+}
+
 void WidgetPackageImageCache::CancelPrewarm() noexcept
 {
     if (prewarmCancelled_) prewarmCancelled_->store(true);
     prewarmWork_.reset();
     prewarmCancelled_.reset();
     prewarmPending_ = false;
-    prepared_.clear();
-    preparedBytes_ = 0;
+    ClearPreparedImages();
 }
 
 void WidgetPackageImageCache::Prewarm(std::vector<std::wstring> files,
@@ -300,6 +306,7 @@ void WidgetPackageImageCache::Prewarm(std::vector<std::wstring> files,
                 (void)key;
                 preparedBytes_ += source.source.pixels.size();
             }
+            preparedExpiresAt_ = Clock::now() + std::chrono::seconds(5);
             prewarmPending_ = false;
         }, nullptr, 0);
     if (!submitted) CancelPrewarm();
@@ -317,6 +324,10 @@ bool WidgetPackageImageCache::PrewarmPending()
     {
         prewarmWork_.reset();
         prewarmCancelled_.reset();
+        // Speculative images only accelerate startup. Acquired images have
+        // already moved into sources_ and follow the normal cache lifetime.
+        if (!prepared_.empty() && Clock::now() >= preparedExpiresAt_)
+            ClearPreparedImages();
     }
     return prewarmPending_;
 }
@@ -329,10 +340,7 @@ std::size_t WidgetPackageImageCache::PreparedBytes() const noexcept
 void WidgetPackageImageCache::DiscardPreparedImages()
 {
     if (!PrewarmPending())
-    {
-        prepared_.clear();
-        preparedBytes_ = 0;
-    }
+        ClearPreparedImages();
 }
 
 const PackageImageSource* WidgetPackageImageCache::Fail(
@@ -857,6 +865,9 @@ void WidgetPackageImageCache::Schedule(const std::string& key, Entry& entry,
 
 void WidgetPackageImageCache::Pump(Clock::time_point now)
 {
+    if (prewarmWork_ || !prepared_.empty())
+        (void)PrewarmPending();
+
     // Resolve the current consumer set before accepting completed work.
     for (auto& [key, entry] : sources_)
     {

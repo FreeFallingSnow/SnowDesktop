@@ -226,6 +226,7 @@ void WidgetEngine::RecordPerformanceResources() const noexcept
         shared("runtime_bitmap_bgra_bytes_estimate", imageUsage.bitmapBytes);
         shared("package_image_decoded_bytes", d2dState_->packageImageCache.Bytes());
         shared("package_image_encoded_bytes", d2dState_->packageImageCache.EncodedBytes());
+        shared("package_image_prepared_bytes", d2dState_->packageImageCache.PreparedBytes());
         shared("package_image_sources", d2dState_->packageImageCache.Size());
         shared("package_bitmap_bgra_bytes_estimate",
             cacheBytes(d2dState_->imageCache, [](const auto& bitmap) { return bitmap.Get(); }));

@@ -147,6 +147,7 @@ private:
         PackageImageAcquireError* error);
     bool CheckQuota(Instance& instance, const std::string& key,
         std::uint64_t pixelBytes, std::size_t encodedBytes);
+    void ClearPreparedImages() noexcept;
     void CancelPrewarm() noexcept;
     void UpdateDemand(Entry& entry, Clock::time_point now);
     snowdesktop::BackgroundWork& DecodeWorker();
@@ -165,6 +166,7 @@ private:
     // Speculative pixels never consume live resource quota or references.
     std::unordered_map<std::string, PreparedImage> prepared_;
     std::size_t preparedBytes_ = 0;
+    Clock::time_point preparedExpiresAt_{};
     std::unique_ptr<snowdesktop::BackgroundWork> prewarmWork_;
     std::shared_ptr<std::atomic_bool> prewarmCancelled_;
     bool prewarmPending_ = false;
