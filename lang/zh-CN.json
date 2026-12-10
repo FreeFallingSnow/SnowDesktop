@@ -3280,7 +3280,16 @@
   "app.library.moveRight": "右移",
   "app.library.locationUnavailable": "此库位置不可用",
   "settings.animation.submenuEntrance": "子菜单展开动效",
-  "settings.animation.submenuEntrance.description": "遵循全局动效模式和速度。",
+  "settings.animation.submenuEntrance.description": "子菜单和组件预览遵循全局动效模式，可分别设置播放速度。",
   "settings.animation.submenuEntrance.slide": "滑入",
-  "settings.animation.submenuEntrance.fade": "淡入"
+  "settings.animation.submenuEntrance.fade": "淡入",
+  "settings.animation.speed.global": "全局倍率",
+  "settings.animation.speed.overrides": "按场景覆盖（高级）",
+  "settings.animation.speed.inherit": "使用全局倍率",
+  "settings.animation.speed.submenu": "右键子菜单",
+  "settings.animation.speed.componentPreview": "组件预览",
+  "settings.animation.speed.collectionPopup": "集合与文件夹弹窗",
+  "settings.animation.speed.quickNavigation": "快捷导航",
+  "settings.animation.speed.widget": "组件动效",
+  "settings.animation.speed.dockLaunch": "Dock 应用启动"
 }

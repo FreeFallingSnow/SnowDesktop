@@ -3280,7 +3280,16 @@
   "app.library.moveRight": "Mover para a direita",
   "app.library.locationUnavailable": "Este local da biblioteca está indisponível",
   "settings.animation.submenuEntrance": "Animação de abertura dos submenus",
-  "settings.animation.submenuEntrance.description": "Usa o modo e a velocidade de animação globais.",
+  "settings.animation.submenuEntrance.description": "Os submenus e as prévias de componentes seguem o modo de animação global. Você pode ajustar a velocidade de cada um separadamente.",
   "settings.animation.submenuEntrance.slide": "Deslizar ao abrir",
-  "settings.animation.submenuEntrance.fade": "Aparecer gradualmente"
+  "settings.animation.submenuEntrance.fade": "Aparecer gradualmente",
+  "settings.animation.speed.global": "Velocidade global",
+  "settings.animation.speed.overrides": "Ajustes por cenário (avançados)",
+  "settings.animation.speed.inherit": "Usar a velocidade global",
+  "settings.animation.speed.submenu": "Submenus de contexto",
+  "settings.animation.speed.componentPreview": "Prévias de componentes",
+  "settings.animation.speed.collectionPopup": "Janelas de coleções e pastas",
+  "settings.animation.speed.quickNavigation": "Navegação rápida",
+  "settings.animation.speed.widget": "Animações dos componentes",
+  "settings.animation.speed.dockLaunch": "Abertura de apps no Dock"
 }

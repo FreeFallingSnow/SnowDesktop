@@ -3280,7 +3280,16 @@
   "app.library.moveRight": "오른쪽으로 이동",
   "app.library.locationUnavailable": "이 라이브러리 위치를 사용할 수 없습니다",
   "settings.animation.submenuEntrance": "하위 메뉴 열기 애니메이션",
-  "settings.animation.submenuEntrance.description": "전체 애니메이션 모드와 속도를 따릅니다.",
+  "settings.animation.submenuEntrance.description": "하위 메뉴와 구성 요소 미리 보기는 전역 애니메이션 모드를 따릅니다. 재생 속도는 각각 설정할 수 있습니다.",
   "settings.animation.submenuEntrance.slide": "슬라이드 인",
-  "settings.animation.submenuEntrance.fade": "페이드 인"
+  "settings.animation.submenuEntrance.fade": "페이드 인",
+  "settings.animation.speed.global": "전체 재생 속도",
+  "settings.animation.speed.overrides": "상황별 속도 설정(고급)",
+  "settings.animation.speed.inherit": "전체 속도 사용",
+  "settings.animation.speed.submenu": "상황에 맞는 하위 메뉴",
+  "settings.animation.speed.componentPreview": "구성 요소 미리 보기",
+  "settings.animation.speed.collectionPopup": "컬렉션 및 폴더 팝업",
+  "settings.animation.speed.quickNavigation": "빠른 탐색",
+  "settings.animation.speed.widget": "구성 요소 애니메이션",
+  "settings.animation.speed.dockLaunch": "Dock의 앱 실행"
 }

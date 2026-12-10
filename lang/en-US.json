@@ -3280,7 +3280,16 @@
   "app.library.moveRight": "Move right",
   "app.library.locationUnavailable": "This library location is unavailable",
   "settings.animation.submenuEntrance": "Submenu opening animation",
-  "settings.animation.submenuEntrance.description": "Uses the global animation mode and speed.",
+  "settings.animation.submenuEntrance.description": "Submenus and component previews follow the global animation mode. Their speeds can be set separately.",
   "settings.animation.submenuEntrance.slide": "Slide in",
-  "settings.animation.submenuEntrance.fade": "Fade in"
+  "settings.animation.submenuEntrance.fade": "Fade in",
+  "settings.animation.speed.global": "Global speed",
+  "settings.animation.speed.overrides": "Scenario overrides (advanced)",
+  "settings.animation.speed.inherit": "Use global speed",
+  "settings.animation.speed.submenu": "Context submenus",
+  "settings.animation.speed.componentPreview": "Component previews",
+  "settings.animation.speed.collectionPopup": "Collection and folder popups",
+  "settings.animation.speed.quickNavigation": "Quick Navigation",
+  "settings.animation.speed.widget": "Component animations",
+  "settings.animation.speed.dockLaunch": "Dock app launch"
 }

@@ -3280,7 +3280,16 @@
   "app.library.moveRight": "向右移動",
   "app.library.locationUnavailable": "此媒體櫃位置無法使用",
   "settings.animation.submenuEntrance": "子選單展開動畫",
-  "settings.animation.submenuEntrance.description": "依照全域動畫模式與速度。",
+  "settings.animation.submenuEntrance.description": "子選單和元件預覽遵循全域動畫模式，可分別設定播放速度。",
   "settings.animation.submenuEntrance.slide": "滑入",
-  "settings.animation.submenuEntrance.fade": "淡入"
+  "settings.animation.submenuEntrance.fade": "淡入",
+  "settings.animation.speed.global": "全域倍率",
+  "settings.animation.speed.overrides": "依情境覆寫（進階）",
+  "settings.animation.speed.inherit": "使用全域倍率",
+  "settings.animation.speed.submenu": "右鍵子選單",
+  "settings.animation.speed.componentPreview": "元件預覽",
+  "settings.animation.speed.collectionPopup": "集合與資料夾彈窗",
+  "settings.animation.speed.quickNavigation": "快速導覽",
+  "settings.animation.speed.widget": "元件動畫",
+  "settings.animation.speed.dockLaunch": "Dock 應用程式啟動"
 }

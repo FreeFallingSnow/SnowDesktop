@@ -3280,7 +3280,16 @@
   "app.library.moveRight": "Переместить вправо",
   "app.library.locationUnavailable": "Это расположение библиотеки недоступно",
   "settings.animation.submenuEntrance": "Анимация открытия подменю",
-  "settings.animation.submenuEntrance.description": "Учитывает общий режим и скорость анимации.",
+  "settings.animation.submenuEntrance.description": "Подменю и предпросмотр компонентов используют общий режим анимации. Скорость можно настроить отдельно.",
   "settings.animation.submenuEntrance.slide": "Выдвижение",
-  "settings.animation.submenuEntrance.fade": "Плавное появление"
+  "settings.animation.submenuEntrance.fade": "Плавное появление",
+  "settings.animation.speed.global": "Общая скорость",
+  "settings.animation.speed.overrides": "Настройки по сценариям (расширенные)",
+  "settings.animation.speed.inherit": "Использовать общую скорость",
+  "settings.animation.speed.submenu": "Контекстные подменю",
+  "settings.animation.speed.componentPreview": "Предпросмотр компонентов",
+  "settings.animation.speed.collectionPopup": "Окна коллекций и папок",
+  "settings.animation.speed.quickNavigation": "Быстрая навигация",
+  "settings.animation.speed.widget": "Анимации компонентов",
+  "settings.animation.speed.dockLaunch": "Запуск приложений из Dock"
 }
