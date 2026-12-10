@@ -170,6 +170,8 @@
 
 ### CF-010 等待结束回执过大
 
+- **无参状态查询续证（2026-12-10）**。Task `win-d-multi-window-animation` 使用 `scripts/build.bat status` 核对活动候选，输出历史账本并被截断。`begin` 返回 `7fa554c1ad624afb8b0d00180bb53a8b`，随后定向 `status -Batch 7fa554c1ad624afb8b0d00180bb53a8b` 确认该批次正在编辑，候选 `d8c7a85e91974a3fbe5bf0937671e4df` 已冻结且在 Run `2eafe99daa784ff0bf2f874d0d74574a` 中构建。无参状态默认精简仍待处理，未为本条反馈执行构建。
+
 - **无参状态查询续证（2026-12-09）**。Task `widget-source-switch-banner` 运行 `scripts/build.bat status` 核对共同候选，回执展开历史 Task 账本并被截断。当时共同编辑窗口为 `4bb482453bf94a1cb26aa9378d469a43`，活动候选为 `ffd57adcb1b3480580132d9aefb5eb8b`。后续沿用 `begin` 返回的批次和定向回执。无参状态默认精简仍待处理，未为反馈追加构建。
 
 - **无参状态查询续证（2026-12-06）**。Task `widget-stack-menu-reorder` 用 `scripts/build.bat status` 核对共同候选，回执包含历史任务账本并被截断。随后沿用 `begin` 返回的批次 `2e407521536b46feb9ea823ec38ec469` 和定向协作回执。无参状态默认精简仍待处理，本条不追加构建。

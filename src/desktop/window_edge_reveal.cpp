@@ -18,7 +18,6 @@ namespace
 {
 namespace wire = window_support::protocol;
 constexpr UINT kCleanupIntervalMs = 32;
-constexpr ULONGLONG kSlideOutLateJoinMs = 48;
 constexpr wchar_t kOutgoingDockActionProperty[] = L"SnowDesktop.Dock.ShowDesktopPresentationAction";
 
 bool HasVisibleAppWindow()
@@ -75,7 +74,6 @@ bool WindowEdgeReveal::Start(HWND window, Phase phase, DWORD deadline, DWORD sho
     if (showDesktopAction_ != showDesktopAction)
     {
         outgoingBeginTime_ = {};
-        outgoingGroupStartedAt_ = 0;
         if (!restoring)
             std::erase_if(routes_, [this](const Route& route) {
                 return std::ranges::none_of(entries_, [&route](const auto& entry) {
@@ -91,13 +89,7 @@ bool WindowEdgeReveal::Start(HWND window, Phase phase, DWORD deadline, DWORD sho
     const auto isWindowRoute = [window](const Route& route) { return wire::Window(route.identity) == window; };
     std::erase_if(routes_, [](const Route& route) { return !wire::Current(route.identity); });
     const auto previous = std::ranges::find_if(routes_, isWindowRoute);
-    if (previous != routes_.end() && previous->action == showDesktopAction) return true;
-    if (!restoring && !slideToEdge && dockBoundaryAction_ == showDesktopAction && !preparingDockStack_)
-        return false;
     if (restoring && previous != routes_.end()) slideToEdge = !previous->dock.has_value();
-    if (slideToEdge && !restoring && outgoingGroupStartedAt_ &&
-        GetTickCount64() - outgoingGroupStartedAt_ > kSlideOutLateJoinMs)
-        return false;
     const auto isSameWindow = [window](const auto& entry) { return wire::Window(entry->identity) == window; };
     if (auto existing = std::ranges::find_if(entries_, isSameWindow); existing != entries_.end())
     {
@@ -109,15 +101,20 @@ bool WindowEdgeReveal::Start(HWND window, Phase phase, DWORD deadline, DWORD sho
             const auto direction = restoring ? DockWindowTransitionDirection::Restore : DockWindowTransitionDirection::Minimize;
             // The keyboard hint and Explorer can publish different action
             // numbers for one native operation. Keep a matching active image.
+            const bool sameAction = route.action == showDesktopAction;
             const bool sameMode = slideToEdge != route.dock.has_value();
-            if (sameMode && transition.GetDirection() == direction && transition.IsActive() &&
+            if ((sameAction || (sameMode && transition.GetDirection() == direction)) && transition.IsActive() &&
                 wire::Current((*existing)->identity))
             {
                 const bool stagedDock = transition.IsWaitingForShowDesktopDockStack();
-                if (stagedDock && !PrepareOutgoingTransition(window, transition, false, showDesktopAction, groupBegin))
+                if (stagedDock && !sameAction &&
+                    !PrepareOutgoingTransition(window, transition, false, showDesktopAction, groupBegin))
                     return false;
                 previous->action = showDesktopAction;
-                return !stagedDock || preparingDockStack_ || AlignOutgoingDockStack(deadline, showDesktopAction);
+                return !stagedDock || preparingDockStack_ ||
+                    GetPropW(transition.GetPresentationWindow(), DockWindowTransition::DesktopDockStackReadyProperty) ==
+                        ULongToHandle(showDesktopAction) ||
+                    AlignOutgoingDockStack(deadline, showDesktopAction);
             }
             if (transition.ReverseShowDesktop(direction, deadline, slideToEdge))
             {
@@ -149,6 +146,8 @@ bool WindowEdgeReveal::Start(HWND window, Phase phase, DWORD deadline, DWORD sho
         if (showDesktopAction_ != showDesktopAction || std::ranges::any_of(entries_, isSameWindow))
             return false;
     }
+    // A native pre-minimize callback can still add a window that missed the
+    // Explorer preparation batch, as long as its original request is current.
     std::optional<DockAnimationTarget> dock;
     const auto remembered = std::ranges::find_if(routes_, isWindowRoute);
     if (!slideToEdge)
@@ -220,15 +219,11 @@ bool WindowEdgeReveal::PrepareOutgoingTransition(HWND window, DockWindowTransiti
     if (!SetPropW(transition.GetPresentationWindow(), kOutgoingDockActionProperty, ULongToHandle(action))) return false;
     if (!slideToEdge) return true;
 
-    // The first ready image takes the next compositor frame. Additional
-    // windows use the same clock, including images changing direction.
+    // Join the group's compositor frame while it is pending. The transition
+    // picks the next frame if an individual minimize arrives after that start.
     const auto begin = transition.BeginDesktopSlideOut(outgoingBeginTime_.QuadPart ? outgoingBeginTime_ : groupBegin);
     if (!begin || showDesktopAction_ != action) return false;
-    if (!outgoingBeginTime_.QuadPart)
-    {
-        outgoingBeginTime_ = *begin;
-        outgoingGroupStartedAt_ = GetTickCount64();
-    }
+    if (!outgoingBeginTime_.QuadPart) outgoingBeginTime_ = *begin;
     if (diagnostics_)
     {
         wchar_t message[176]{};
@@ -254,28 +249,32 @@ bool WindowEdgeReveal::StartShellMinimizeBatch(DWORD deadline, DWORD action, boo
     const auto started = GetTickCount();
     dockBoundary_ = dockBoundary;
     dockBoundaryAction_ = action;
-    preparingDockStack_ = true;
-    unsigned attempted = 0, prepared = 0;
-    for (HWND window = GetTopWindow(nullptr); window && dock_minimize::RequestIsCurrent(deadline, GetTickCount());)
+    std::vector<wire::WindowIdentity> sources;
+    // Read the original stack before creating or promoting presentation windows.
+    for (HWND window = GetTopWindow(nullptr); window && dock_minimize::RequestIsCurrent(deadline, GetTickCount());
+         window = GetWindow(window, GW_HWNDNEXT))
     {
-        // Read the next source before the presentation adds a window to the stack.
-        const HWND next = GetWindow(window, GW_HWNDNEXT);
         // Explorer can minimize a regular application even when it is pinned above others.
         if (!IsIconic(window) && IsDockTaskWindow(window) && eligible_(window))
-        {
-            ++attempted;
-            if (Start(window, Phase::BeforeMinimize, deadline, action, d2d, composition, slideToEdge, groupBegin))
-                ++prepared;
-        }
-        window = next;
+            sources.push_back(wire::Capture(window));
+    }
+    preparingDockStack_ = true;
+    std::size_t attempted = 0, prepared = 0;
+    for (const auto& source : sources)
+    {
+        if (!dock_minimize::RequestIsCurrent(deadline, GetTickCount())) break;
+        if (!wire::Current(source)) continue;
+        ++attempted;
+        if (Start(wire::Window(source), Phase::BeforeMinimize, deadline, action, d2d, composition, slideToEdge, groupBegin))
+            ++prepared;
     }
     preparingDockStack_ = false;
     if (prepared && !deferDockStack) AlignOutgoingDockStack(deadline, action);
     if (diagnostics_)
     {
-        wchar_t message[170]{};
-        swprintf_s(message, L"Show Desktop: Explorer hide action=%lu mode=%ls prepared=%u attempted=%u elapsedMs=%lu",
-            action, slideToEdge ? L"edge" : L"minimize", prepared, attempted, GetTickCount() - started);
+        wchar_t message[192]{};
+        swprintf_s(message, L"Show Desktop: Explorer hide action=%lu mode=%ls prepared=%zu attempted=%zu eligible=%zu elapsedMs=%lu",
+            action, slideToEdge ? L"edge" : L"minimize", prepared, attempted, sources.size(), GetTickCount() - started);
         diagnostics_(message);
     }
     return prepared != 0;
@@ -430,7 +429,6 @@ void WindowEdgeReveal::Reset()
     if (std::exchange(resetting_, true)) return;
     routes_.clear();
     outgoingBeginTime_ = {};
-    outgoingGroupStartedAt_ = 0;
     showDesktopAction_ = 0;
     dockBoundaryAction_ = 0;
     dockBoundary_ = nullptr;

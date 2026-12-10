@@ -72,7 +72,6 @@ private:
     std::vector<window_support::protocol::WindowIdentity> systemMinimizedWindows_;
     UiScheduleToken cleanupToken_ = 0;
     LARGE_INTEGER outgoingBeginTime_{};
-    ULONGLONG outgoingGroupStartedAt_ = 0;
     DWORD showDesktopAction_ = 0;
     DWORD dockBoundaryAction_ = 0;
     HWND dockBoundary_ = nullptr;

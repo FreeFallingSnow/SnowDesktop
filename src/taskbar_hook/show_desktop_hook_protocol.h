@@ -22,7 +22,9 @@ inline constexpr wchar_t kPrepareMessage[] = L"SnowDesktop.Shell.ShowDesktop.Pre
 inline constexpr wchar_t kHookProperty[] = L"SnowDesktop.Shell.ShowDesktop.Observer.v1";
 inline constexpr wchar_t kReceiverProperty[] = L"SnowDesktop.Shell.ShowDesktop.Receiver.v1";
 inline constexpr wchar_t kAttemptProperty[] = L"SnowDesktop.Shell.ShowDesktop.InstallAttempt.v1";
-inline constexpr DWORD kPrepareBudgetMs = 70;
+// The Shell wait covers serial source-cloak handoffs for the whole group.
+// Return as soon as the group is ready and bound the wait for slow windows.
+inline constexpr DWORD kPrepareBudgetMs = 140;
 
 inline bool HasObserver(HWND receiver) noexcept
 {
