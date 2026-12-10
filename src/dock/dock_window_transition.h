@@ -9,6 +9,7 @@
 #include <windows.h>
 #include <wrl/client.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -232,7 +233,7 @@ private:
         RestoreCallback restoreCallback, DWORD showDesktopDeadline = 0, bool restoredGeometryReady = false);
     bool BeginRestoreReversal(RestoreCallback restoreCallback, DWORD showDesktopDeadline = 0);
     bool AwaitReverseGeometry(double now);
-    bool ScheduleShowDesktopDockStack(DWORD deadline);
+    bool ScheduleShowDesktopDockStack();
     bool ResolveVisibleWindowRect(HWND window, RECT& rect) const;
     RECT ResolveTransitionAnchor() const noexcept;
     bool ResolveRestoreWindowRect(HWND window, RECT& rect) const;
@@ -243,12 +244,16 @@ private:
         return compositionSharedWindowActive_;
     }
     bool CreateGenieStrips(double deadline);
+    std::size_t GenieStripCount() const noexcept;
     bool CreateAttractionMesh(double deadline);
+    template<std::size_t Grid> bool CreateAttractionMesh(double deadline);
     bool ApplyGenieFrame(double progress, BYTE opacity);
     bool ApplyAttractionFrame(double collapsed, BYTE opacity);
+    template<std::size_t Grid> bool ApplyAttractionFrame(double collapsed, BYTE opacity);
     void ClearGenieStrips();
     bool StartGenieTimeline();
     bool StartAttractionTimeline();
+    template<std::size_t Grid> bool StartAttractionTimeline();
     RECT ResolveImageHostRect() const;
     bool StartCompositionTimeline(bool opacityOnly, LARGE_INTEGER beginTime);
     bool CommitCompositionTimeline(std::span<IDCompositionAnimation* const> animations, LARGE_INTEGER beginTime = {});
@@ -348,6 +353,7 @@ private:
     bool externalMinimize_ = false;
     bool awaitingSlideOutPresentation_ = false;
     bool awaitingShowDesktopDockStack_ = false;
+    bool showDesktopDockEffect_ = false;
     struct PendingRestoreReversal
     {
         DWORD showDesktopDeadline = 0;

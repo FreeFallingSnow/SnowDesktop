@@ -49,14 +49,27 @@ const motion::Timeline* WindowGeometryTimeline(int effect, DockWindowTransitionD
 constexpr wchar_t kDockWindowTransitionClassName[] =
     L"SnowDesktopDockWindowTransition";
 std::atomic<unsigned> presentationWaitJobs{0};
+std::atomic<unsigned> showDesktopDockPresentationWaitJobs{0};
 std::atomic<unsigned> restoreCloakJobs{0};
 std::atomic<unsigned> sceneRetirementJobs{0};
 std::atomic<unsigned> desktopSlideRetirementJobs{0};
+std::atomic<unsigned> showDesktopDockRetirementJobs{0};
 constexpr UINT kRetireSceneWindow = WM_APP + 51;
 // Every Dock triangle owns a live DWM thumbnail and six compositor curves.
 // Use a lighter mesh here than in Quick Navigation's bitmap renderer.
 constexpr std::size_t kAttractionGrid = 10;
 using AttractionMesh = snowdesktop::dock_attraction::Mesh<kAttractionGrid>;
+constexpr unsigned kDockSceneLimit = 4;
+constexpr unsigned kShowDesktopSceneLimit = 16;
+// Keep the total DWM tiles at the same bound as four full-detail Dock
+// effects while allowing a Show Desktop group to animate together.
+constexpr std::size_t kShowDesktopGenieStrips = 32;
+constexpr std::size_t kShowDesktopAttractionGrid = 5;
+using ShowDesktopAttractionMesh = snowdesktop::dock_attraction::Mesh<kShowDesktopAttractionGrid>;
+static_assert(kShowDesktopSceneLimit * kShowDesktopGenieStrips <=
+    kDockSceneLimit * snowdesktop::dock_genie::StripCount);
+static_assert(kShowDesktopSceneLimit * ShowDesktopAttractionMesh::Triangles <=
+    kDockSceneLimit * AttractionMesh::Triangles);
 constexpr double kRestoreImageBatchBudgetMs = 3.0;
 
 BOOL CALLBACK CollectAnimationMonitor(HMONITOR monitor, HDC, LPRECT, LPARAM parameter)
@@ -131,11 +144,12 @@ GenieSourceBand ResolveSourceBand(SIZE size, D2D1_RECT_F clip) noexcept
     return {clip, crop};
 }
 
-GenieSourceBand ResolveGenieSourceBand(SIZE size, snowdesktop::dock_genie::Edge edge, std::size_t index) noexcept
+GenieSourceBand ResolveGenieSourceBand(SIZE size, snowdesktop::dock_genie::Edge edge,
+    std::size_t index, std::size_t count) noexcept
 {
     const float width = static_cast<float>(size.cx), height = static_cast<float>(size.cy);
-    const float begin = static_cast<float>(index) / snowdesktop::dock_genie::StripCount;
-    const float end = static_cast<float>(index + 1) / snowdesktop::dock_genie::StripCount;
+    const float begin = static_cast<float>(index) / static_cast<float>(count);
+    const float end = static_cast<float>(index + 1) / static_cast<float>(count);
     const auto clip = snowdesktop::dock_genie::Vertical(edge)
         ? D2D1::RectF(0, std::max(0.0f, begin * height - 0.75f), width, std::min(height, end * height + 0.75f))
         : D2D1::RectF(std::max(0.0f, begin * width - 0.75f), 0, std::min(width, end * width + 0.75f), height);
@@ -204,6 +218,8 @@ double MonotonicTimeMilliseconds() noexcept
 
 struct DockWindowTransition::PresentationBarrier
 {
+    explicit PresentationBarrier(std::atomic<unsigned>& jobs) : jobCount(jobs) {}
+    std::atomic<unsigned>& jobCount;
     Microsoft::WRL::ComPtr<IDCompositionDesktopDevice> device;
     std::function<HRESULT(IDCompositionDesktopDevice*)> wait;
     bool minimize = false;
@@ -267,8 +283,9 @@ bool DockWindowTransition::ReserveSceneRetirement()
 {
     if (sceneRetirement_) return true;
     const bool desktopSlide = effect_ == DesktopEdgeSlideEffect;
-    auto& jobCount = desktopSlide ? desktopSlideRetirementJobs : sceneRetirementJobs;
-    const unsigned limit = desktopSlide ? 16u : 4u;
+    auto& jobCount = desktopSlide ? desktopSlideRetirementJobs :
+        showDesktopDockEffect_ ? showDesktopDockRetirementJobs : sceneRetirementJobs;
+    const unsigned limit = desktopSlide || showDesktopDockEffect_ ? kShowDesktopSceneLimit : kDockSceneLimit;
     if (jobCount.fetch_add(1, std::memory_order_relaxed) >= limit)
     {
         jobCount.fetch_sub(1, std::memory_order_relaxed);
@@ -359,42 +376,44 @@ void CALLBACK DockWindowTransition::RunPresentationBarrier(
     // This work owns the device and result only. Cancellation or destruction
     // never leaves a worker with a transition, HWND or host callback to touch.
     state.completed.store(true, std::memory_order_release);
-    presentationWaitJobs.fetch_sub(1, std::memory_order_relaxed);
+    state.jobCount.fetch_sub(1, std::memory_order_relaxed);
 }
 
 bool DockWindowTransition::BeginPresentationBarrier(RestorePresentationPhase phase)
 {
     if (!compositionDevice_) return false;
     // Bound outstanding waits even if DWM stalls and the user cancels/restarts.
-    if (presentationWaitJobs.fetch_add(1, std::memory_order_relaxed) >= 4)
+    auto& jobCount = showDesktopDockEffect_ ? showDesktopDockPresentationWaitJobs : presentationWaitJobs;
+    const unsigned limit = showDesktopDockEffect_ ? kShowDesktopSceneLimit : kDockSceneLimit;
+    if (jobCount.fetch_add(1, std::memory_order_relaxed) >= limit)
     {
-        presentationWaitJobs.fetch_sub(1, std::memory_order_relaxed);
+        jobCount.fetch_sub(1, std::memory_order_relaxed);
         return false;
     }
     std::shared_ptr<PresentationBarrier> state;
     try
     {
-        state = std::make_shared<PresentationBarrier>();
+        state = std::make_shared<PresentationBarrier>(jobCount);
         state->device = compositionDevice_;
         state->wait = presentationWait_;
         state->minimize = awaitingMinimizePresentation_;
     }
     catch (...)
     {
-        presentationWaitJobs.fetch_sub(1, std::memory_order_relaxed);
+        jobCount.fetch_sub(1, std::memory_order_relaxed);
         return false;
     }
     auto* work = new (std::nothrow) std::shared_ptr<PresentationBarrier>(state);
     if (!work)
     {
-        presentationWaitJobs.fetch_sub(1, std::memory_order_relaxed);
+        jobCount.fetch_sub(1, std::memory_order_relaxed);
         return false;
     }
     const BOOL queued = TrySubmitThreadpoolCallback(RunPresentationBarrier, work, nullptr);
     if (!queued)
     {
         delete work;
-        presentationWaitJobs.fetch_sub(1, std::memory_order_relaxed);
+        jobCount.fetch_sub(1, std::memory_order_relaxed);
         return false;
     }
     presentationBarrier_ = std::move(state);
@@ -1225,6 +1244,7 @@ bool DockWindowTransition::Start(
     transitionStartTimeMs_ = MonotonicTimeMilliseconds();
     restoreCallback_ = std::move(restoreCallback);
     effect_ = preferences.effect;
+    showDesktopDockEffect_ = prepareForShowDesktop;
     const bool desktopSlide = effect_ == DesktopEdgeSlideEffect;
     const bool restoring = direction_ == DockWindowTransitionDirection::Restore;
     const bool nativeSlide = nativeDeadline && (desktopSlide || restoring || prepareForShowDesktop);
@@ -1455,7 +1475,7 @@ bool DockWindowTransition::Start(
     }
     else if (restoring && !BeginRestoreCloak()) { Finish(); return false; }
     bool scheduled = true;
-    if (stageDockMinimize) scheduled = ScheduleShowDesktopDockStack(nativeDeadline);
+    if (stageDockMinimize) scheduled = ScheduleShowDesktopDockStack();
     // For the edge effect the desktop controller assigns the group's clock.
     else if (!desktopSlide || restoring)
         scheduled = ScheduleAnimationWake();
@@ -1469,16 +1489,16 @@ bool DockWindowTransition::Start(
     return true;
 }
 
-bool DockWindowTransition::ScheduleShowDesktopDockStack(DWORD deadline)
+bool DockWindowTransition::ScheduleShowDesktopDockStack()
 {
     if (!animationScheduler_) return false;
-    // Keep the current image stationary until the entire stack has been
-    // transferred. The helper can receive this signal across the pipe.
+    // The ordering pass may run after Explorer has resumed native minimize.
+    const ULONGLONG deadline = GetTickCount64() + snowdesktop::dock_minimize::kShowDesktopActionTimeoutMs;
     animationToken_ = animationScheduler_->ScheduleInterval(3,
         [this, deadline](snowdesktop::UiScheduleToken token) {
             if (animationToken_ != token) return;
             const bool ready = GetPropW(hwnd_, DesktopDockStackReadyProperty) != nullptr;
-            if (!ready && snowdesktop::dock_minimize::RequestIsCurrent(deadline, GetTickCount())) return;
+            if (!ready && GetTickCount64() < deadline) return;
             animationScheduler_->Cancel(token);
             animationToken_ = 0;
             awaitingShowDesktopDockStack_ = false;
@@ -1888,7 +1908,7 @@ bool DockWindowTransition::Reverse(
             externalMinimizeObservationDeadline_ = GetTickCount64() + snowdesktop::dock_minimize::kShowDesktopActionTimeoutMs;
             if (SetWindowPos(hwnd_, sourceWindow_, 0, 0, 0, 0,
                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER) &&
-                (desktopSlide || ScheduleShowDesktopDockStack(showDesktopDeadline)))
+                (desktopSlide || ScheduleShowDesktopDockStack()))
                 return true; // Edge slides receive the shared clock from WindowEdgeReveal.
             Finish();
             return false;
@@ -2057,7 +2077,8 @@ bool DockWindowTransition::CreateSharedWindowImage(bool staged)
         if (!(effect_ == 4 ? CreateAttractionMesh(deadline) : CreateGenieStrips(deadline)))
             hr = FAILED(imageResult_) ? imageResult_ : E_FAIL;
         else if (genieWindowImages_.size() < (effect_ == 4
-            ? AttractionMesh::Triangles : snowdesktop::dock_genie::StripCount))
+            ? (showDesktopDockEffect_ ? ShowDesktopAttractionMesh::Triangles : AttractionMesh::Triangles)
+            : GenieStripCount()))
             return true;
     }
     else if (SUCCEEDED(hr))
@@ -2105,6 +2126,11 @@ void DockWindowTransition::ClearGenieStrips()
     hasLastFrame_ = false;
 }
 
+std::size_t DockWindowTransition::GenieStripCount() const noexcept
+{
+    return showDesktopDockEffect_ ? kShowDesktopGenieStrips : snowdesktop::dock_genie::StripCount;
+}
+
 bool DockWindowTransition::CreateGenieStrips(double deadline)
 {
     if (!compositionVisual_ || !compositionDevice_)
@@ -2112,12 +2138,12 @@ bool DockWindowTransition::CreateGenieStrips(double deadline)
         imageResult_ = E_UNEXPECTED;
         return false;
     }
-    const std::size_t count = snowdesktop::dock_genie::StripCount;
+    const std::size_t count = GenieStripCount();
     genieStrips_.reserve(count);
     genieWindowImages_.reserve(count);
     for (std::size_t i = genieStrips_.size(); i < count; ++i)
     {
-        const auto band = ResolveGenieSourceBand(compositionImageSize_, genieEdge_, i);
+        const auto band = ResolveGenieSourceBand(compositionImageSize_, genieEdge_, i, count);
         const D2D1_RECT_F clip = band.clip;
         // Each DWM relationship supplies only this source band, rather than
         // another full-size window image. Keep integer pixel crops unscaled
@@ -2169,22 +2195,24 @@ bool DockWindowTransition::CreateGenieStrips(double deadline)
     return SUCCEEDED(hr);
 }
 
+template<std::size_t Grid>
 bool DockWindowTransition::CreateAttractionMesh(double deadline)
 {
     snowdesktop::performance::Scope performanceScope("dock.transition", "attraction.mesh.create");
     namespace attraction = snowdesktop::dock_attraction;
+    constexpr auto triangleCount = attraction::Mesh<Grid>::Triangles;
     if (!compositionVisual_ || !compositionDevice_)
     {
         imageResult_ = E_UNEXPECTED;
         return false;
     }
-    attractionTriangles_.reserve(AttractionMesh::Triangles);
-    genieWindowImages_.reserve(AttractionMesh::Triangles);
+    attractionTriangles_.reserve(triangleCount);
+    genieWindowImages_.reserve(triangleCount);
     const float imageWidth = static_cast<float>(compositionImageSize_.cx);
     const float imageHeight = static_cast<float>(compositionImageSize_.cy);
-    for (std::size_t triangle = attractionTriangles_.size(); triangle < AttractionMesh::Triangles; ++triangle)
+    for (std::size_t triangle = attractionTriangles_.size(); triangle < triangleCount; ++triangle)
     {
-        const auto cell = attraction::SourceCell<kAttractionGrid>(triangle / 2);
+        const auto cell = attraction::SourceCell<Grid>(triangle / 2);
         const auto band = ResolveSourceBand(compositionImageSize_, D2D1::RectF(
             std::max(0.0f, static_cast<float>(cell.left) * imageWidth - 0.5f),
             std::max(0.0f, static_cast<float>(cell.top) * imageHeight - 0.5f),
@@ -2240,7 +2268,7 @@ bool DockWindowTransition::CreateAttractionMesh(double deadline)
         }
         genieWindowImages_.push_back(std::move(image));
         attractionTriangles_.push_back(std::move(clipper));
-        if (triangle + 1 < AttractionMesh::Triangles && MonotonicTimeMilliseconds() >= deadline)
+        if (triangle + 1 < triangleCount && MonotonicTimeMilliseconds() >= deadline)
             return true;
     }
     HRESULT hr = compositionVisual_->SetContent(nullptr);
@@ -2252,10 +2280,17 @@ bool DockWindowTransition::CreateAttractionMesh(double deadline)
     return SUCCEEDED(hr);
 }
 
+bool DockWindowTransition::CreateAttractionMesh(double deadline)
+{
+    return showDesktopDockEffect_ ? CreateAttractionMesh<kShowDesktopAttractionGrid>(deadline) :
+        CreateAttractionMesh<kAttractionGrid>(deadline);
+}
+
 bool DockWindowTransition::ApplyGenieFrame(double collapsed, BYTE opacity)
 {
     snowdesktop::performance::Scope performanceScope("dock.transition", "genie.submit");
-    if (genieStrips_.size() != snowdesktop::dock_genie::StripCount ||
+    const std::size_t count = GenieStripCount();
+    if (genieStrips_.size() != count ||
         !compositionDevice_ || !compositionEffect_)
         return false;
     const auto window = DeformationRect(windowRect_);
@@ -2266,7 +2301,7 @@ bool DockWindowTransition::ApplyGenieFrame(double collapsed, BYTE opacity)
     if (!geometryChanged && !opacityChanged) return true;
     for (std::size_t i = 0; geometryChanged && i < genieStrips_.size() && SUCCEEDED(hr); ++i)
     {
-        const RECT crop = ResolveGenieSourceBand(compositionImageSize_, genieEdge_, i).crop;
+        const RECT crop = ResolveGenieSourceBand(compositionImageSize_, genieEdge_, i, count).crop;
         const auto transform = snowdesktop::dock_genie::SourceLocalMatrix(
             snowdesktop::dock_genie::StripProjectiveMatrix(
             window, target, genieEdge_, collapsed,
@@ -2292,7 +2327,8 @@ bool DockWindowTransition::StartGenieTimeline()
 {
     snowdesktop::performance::Scope performanceScope("dock.transition", "genie.timeline.prepare");
     namespace genie = snowdesktop::dock_genie;
-    if (genieStrips_.size() != genie::StripCount) return false;
+    const std::size_t count = GenieStripCount();
+    if (genieStrips_.size() != count) return false;
     const auto window = DeformationRect(windowRect_);
     const auto target = GenieDockTarget(dockRect_, window, genieEdge_);
     const bool vertical = genie::Vertical(genieEdge_);
@@ -2312,7 +2348,7 @@ bool DockWindowTransition::StartGenieTimeline()
         hr = compositionDevice_->CreateMatrixTransform3D(&transform);
         const double begin = static_cast<double>(strip) / static_cast<double>(genieStrips_.size());
         const double end = static_cast<double>(strip + 1) / static_cast<double>(genieStrips_.size());
-        const RECT crop = ResolveGenieSourceBand(compositionImageSize_, genieEdge_, strip).crop;
+        const RECT crop = ResolveGenieSourceBand(compositionImageSize_, genieEdge_, strip, count).crop;
         std::array<genie::TimelineSample, genie::TimelineSteps + 1> samples{};
         for (std::size_t step = 0; step < samples.size(); ++step)
             samples[step] = genie::SampleTimeline(window, target, genieEdge_, collapseFrom_, collapseTo_,
@@ -2399,10 +2435,11 @@ RECT DockWindowTransition::ResolveImageHostRect() const
     return host;
 }
 
+template<std::size_t Grid>
 bool DockWindowTransition::ApplyAttractionFrame(double collapsed, BYTE opacity)
 {
     namespace attraction = snowdesktop::dock_attraction;
-    if (attractionTriangles_.size() != AttractionMesh::Triangles)
+    if (attractionTriangles_.size() != attraction::Mesh<Grid>::Triangles)
         return false;
     const bool geometryChanged = !hasLastFrame_ || lastGenieCollapse_ != collapsed;
     if (!geometryChanged && lastFrameOpacity_ == opacity)
@@ -2411,7 +2448,7 @@ bool DockWindowTransition::ApplyAttractionFrame(double collapsed, BYTE opacity)
     HRESULT hr = S_OK;
     if (geometryChanged)
     {
-        const auto frame = attraction::MeshFrame<kAttractionGrid>(
+        const auto frame = attraction::MeshFrame<Grid>(
             DeformationRect(windowRect_), DeformationRect(dockRect_), collapsed);
         for (std::size_t cell = 0; cell < attractionTriangles_.size() / 2 && SUCCEEDED(hr); ++cell)
         {
@@ -2435,16 +2472,23 @@ bool DockWindowTransition::ApplyAttractionFrame(double collapsed, BYTE opacity)
     return SUCCEEDED(hr);
 }
 
+bool DockWindowTransition::ApplyAttractionFrame(double collapsed, BYTE opacity)
+{
+    return showDesktopDockEffect_ ? ApplyAttractionFrame<kShowDesktopAttractionGrid>(collapsed, opacity) :
+        ApplyAttractionFrame<kAttractionGrid>(collapsed, opacity);
+}
+
+template<std::size_t Grid>
 bool DockWindowTransition::StartAttractionTimeline()
 {
     snowdesktop::performance::Scope performanceScope("dock.transition", "attraction.timeline.prepare");
     namespace attraction = snowdesktop::dock_attraction;
-    if (attractionTriangles_.size() != AttractionMesh::Triangles)
+    if (attractionTriangles_.size() != attraction::Mesh<Grid>::Triangles)
         return false;
     const auto window = DeformationRect(windowRect_), dock = DeformationRect(dockRect_);
-    std::array<AttractionMesh, attraction::TimelineSteps + 1> frames{};
+    std::array<attraction::Mesh<Grid>, attraction::TimelineSteps + 1> frames{};
     for (std::size_t step = 0; step < frames.size(); ++step)
-        frames[step] = attraction::TimelineFrame<kAttractionGrid>(window, dock, collapseFrom_, collapseTo_,
+        frames[step] = attraction::TimelineFrame<Grid>(window, dock, collapseFrom_, collapseTo_,
                                                  static_cast<double>(step) / attraction::TimelineSteps);
     const auto tangents = attraction::MeshTangents(frames);
     constexpr std::array<std::array<int, 2>, 6> elements{{{0, 0}, {0, 1}, {1, 0}, {1, 1}, {2, 0}, {2, 1}}};
@@ -2507,6 +2551,12 @@ bool DockWindowTransition::StartAttractionTimeline()
     // interrupted at the same collapse value as the previous static frame.
     lastGenieCollapse_ = -1.0;
     return SUCCEEDED(hr) && CommitCompositionTimeline(animations);
+}
+
+bool DockWindowTransition::StartAttractionTimeline()
+{
+    return showDesktopDockEffect_ ? StartAttractionTimeline<kShowDesktopAttractionGrid>() :
+        StartAttractionTimeline<kAttractionGrid>();
 }
 
 bool DockWindowTransition::CommitCompositionTimeline(
