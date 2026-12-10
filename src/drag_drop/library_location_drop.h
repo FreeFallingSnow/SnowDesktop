@@ -5,7 +5,6 @@
 #include "layout/item_location.h"
 
 #include <algorithm>
-#include <filesystem>
 #include <string>
 #include <utility>
 
@@ -35,9 +34,8 @@ public:
         if (!library || !PathsEqualInsensitive(drop_.location, drop_.directory)) return false;
         const DWORD attributes = GetFileAttributesW(drop_.directory.c_str());
         if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_DIRECTORY)) return false;
-        const auto parent = std::filesystem::path(drop_.directory).parent_path().wstring();
         return std::ranges::any_of(library->members, [&](const auto& member) {
-            return PathsEqualInsensitive(member.path, parent);
+            return PathsEqualInsensitive(member.path, drop_.directory);
         });
     }
 

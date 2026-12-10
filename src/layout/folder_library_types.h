@@ -18,7 +18,6 @@ struct LibraryMember
 struct LibraryLocations
 {
     std::vector<LibraryMember> members;
-    std::vector<LibraryMember> subfolders;
     std::wstring displayName;
     std::wstring definitionPath;
 

@@ -108,7 +108,7 @@ RECT FolderMapping::GetSearchBoxRect() const
 
 RECT FolderMapping::GetLibraryTabsRect() const
 {
-    if (!data_ || !data_->libraryLocations || data_->libraryLocations->subfolders.empty()) return {};
+    if (!data_ || !data_->libraryLocations || data_->libraryLocations->members.empty()) return {};
     RECT preceding = GetSearchBoxRect();
     if (IsRectEmpty(&preceding) && app_ && app_->folderPreview_ &&
         data_ == &app_->dockFolderPopupWidget_)
@@ -141,8 +141,8 @@ std::vector<std::wstring> FolderMapping::LibraryMemberOrder() const
         libraryTabPress_->address == data_->FolderSourceAddress())
         return libraryTabPress_->order;
     std::vector<std::wstring> paths;
-    paths.reserve(data_->libraryLocations->subfolders.size());
-    for (const auto& member : data_->libraryLocations->subfolders)
+    paths.reserve(data_->libraryLocations->members.size());
+    for (const auto& member : data_->libraryLocations->members)
         paths.push_back(member.path);
     const auto key = snowdesktop::shell_refresh::FolderKey(data_->FolderSourceAddress());
     return snowdesktop::category_collection_rules::ResolveTabOrder(paths,
@@ -157,7 +157,7 @@ FolderMapping::LibraryTabs FolderMapping::GetLibraryTabs() const
     const auto address = snowdesktop::shell_refresh::FolderKey(data_->FolderSourceAddress());
     for (const auto& path : LibraryMemberOrder())
     {
-        const auto& members = data_->libraryLocations->subfolders;
+        const auto& members = data_->libraryLocations->members;
         const auto member = std::ranges::find(members, path, &snowdesktop::item_location::LibraryMember::path);
         if (member == members.end()) continue;
         auto label = app_->folderPreviewViews_.LibraryTabName(address, snowdesktop::shell_refresh::FolderKey(path));
@@ -200,7 +200,7 @@ bool FolderMapping::BindLibraryDirectoryDrop(RECT bounds, std::wstring_view loca
     const auto sourcePaths = external ? app_->externalFileDropPaths_ : app_->dragSession_.SourceList().FilePaths();
     if (sourcePaths.empty() && !(external && app_->externalLuaFileDropAvailable_)) return true;
 
-    const auto& tabs = data_->libraryLocations->subfolders;
+    const auto& tabs = data_->libraryLocations->members;
     const auto member = std::ranges::find_if(tabs, [&](const auto& entry) { return entry.path == location; });
     if (member == tabs.end() || !member->available ||
         app_->IsSelfContainedFolderDrop(sourcePaths, member->path)) return true;
@@ -238,7 +238,7 @@ HitRegion FolderMapping::HitTestDrag(POINT point, Slot*& slot)
 std::wstring FolderMapping::LibraryDestination(std::wstring_view location) const
 {
     if (!data_ || !data_->libraryLocations) return {};
-    const auto& tabs = data_->libraryLocations->subfolders;
+    const auto& tabs = data_->libraryLocations->members;
     const auto member = std::ranges::find(tabs, location, &snowdesktop::item_location::LibraryMember::path);
     return member != tabs.end() && member->available ? member->path : std::wstring{};
 }

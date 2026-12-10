@@ -115,19 +115,15 @@ FolderSnapshot ReadFolder(const std::wstring& path, bool showHiddenItems, Metada
         return result;
     }
 
-    std::unordered_set<std::wstring> directories, subfolders;
+    std::unordered_set<std::wstring> directories;
     std::erase_if(library->members, [&](const auto& member) {
         return !directories.insert(FolderKey(member.path)).second;
     });
     for (auto& member : library->members)
     {
-        auto folder = ReadPhysicalFolder(member.path, showHiddenItems, cache);
-        member.available = folder.complete &&
-            (folder.error == ERROR_SUCCESS || folder.error == ERROR_FILE_NOT_FOUND);
-        if (!member.available) continue;
-        for (const auto& entry : folder.entries)
-            if (entry.isDirectory && subfolders.insert(FolderKey(entry.fullPath)).second)
-                library->subfolders.push_back({entry.fullPath, entry.DisplayName(), true});
+        const DWORD memberAttributes = GetFileAttributesW(member.path.c_str());
+        member.available = memberAttributes != INVALID_FILE_ATTRIBUTES &&
+            (memberAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
     }
     result.libraryLocations = std::make_shared<const item_location::LibraryLocations>(std::move(*library));
     return result;
@@ -195,12 +191,9 @@ bool DesktopApp::BindLibraryContentFolder(DesktopWidget& widget, const std::wstr
     bool inactivePreview)
 {
     if (!widget.libraryLocations) return false;
-    const auto& tabs = widget.libraryLocations->subfolders;
-    const auto tab = std::ranges::find(tabs, path, &snowdesktop::item_location::LibraryMember::path);
-    if (tab == tabs.end() && !tabs.empty()) return false;
-    if (tab == tabs.end() && std::ranges::none_of(widget.libraryLocations->members, [&](const auto& member) {
-        return member.path == path && member.available;
-    })) return false;
+    const auto& members = widget.libraryLocations->members;
+    if (std::ranges::find(members, path, &snowdesktop::item_location::LibraryMember::path) == members.end())
+        return false;
 
     if (widget.sourceFolderPath != path)
     {
@@ -241,7 +234,7 @@ bool DesktopApp::BindLibraryContentFolder(DesktopWidget& widget, const std::wstr
         RequestFolderRefresh({path});
         SyncFolderChangeNotifications();
     }
-    widget.activeLibraryLocation = tab == tabs.end() ? std::wstring{} : path;
+    widget.activeLibraryLocation = path;
     if (remember)
     {
         if (&widget == &dockFolderPopupWidget_ && folderPreview_ && !folderPreview_->pages.empty())
@@ -298,9 +291,9 @@ void DesktopApp::EnumerateFolderMappingEntries(DesktopWidget& widget,
         widget.libraryLocations = snapshot->libraryLocations;
         if (changed)
             folderNotifications_.SetLibraryLocations(widget.sourceLibraryAddress, widget.libraryLocations);
-        if (widget.libraryLocations)
+        if (widget.libraryLocations && !widget.libraryLocations->members.empty())
         {
-            const auto& tabs = widget.libraryLocations->subfolders;
+            const auto& tabs = widget.libraryLocations->members;
             auto selected = widget.activeLibraryLocation;
             if (selected.empty())
             {
@@ -310,7 +303,7 @@ void DesktopApp::EnumerateFolderMappingEntries(DesktopWidget& widget,
                     saved && saved->sourceWidgetId == widget.sourceLibraryAddress && saved->page)
                     selected = saved->page->path;
             }
-            if (std::ranges::find(tabs, selected, &locations::LibraryMember::path) == tabs.end() && !tabs.empty())
+            if (std::ranges::find(tabs, selected, &locations::LibraryMember::path) == tabs.end())
             {
                 const auto& order = folderPreviewViews_.LibraryOrder(
                     snowdesktop::shell_refresh::FolderKey(widget.sourceLibraryAddress));
@@ -318,12 +311,6 @@ void DesktopApp::EnumerateFolderMappingEntries(DesktopWidget& widget,
                     return std::ranges::find(tabs, path, &locations::LibraryMember::path) != tabs.end();
                 });
                 selected = saved != order.end() ? *saved : tabs.front().path;
-            }
-            if (tabs.empty())
-            {
-                const auto member = std::ranges::find(widget.libraryLocations->members, true,
-                    &locations::LibraryMember::available);
-                if (member != widget.libraryLocations->members.end()) selected = member->path;
             }
             if (BindLibraryContentFolder(widget, selected, false, inlinePreview != nullptr))
             {
