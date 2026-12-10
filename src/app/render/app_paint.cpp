@@ -254,7 +254,7 @@ bool DesktopApp::OnPaint(const RECT* updateRect)
         return false;
     }
 
-    startup::Scope backdrop(L"Paint.Backdrop");
+    startup::Scope backdrop(L"Paint.BackdropFinalize");
     KeepDesktopWidgetBackdropPanels();
     std::vector<RECT> dockBackdropFrames;
     if (generalSettings_.dockEnabled && dockSettings_.blurReservedSpace && dockAppBars_)

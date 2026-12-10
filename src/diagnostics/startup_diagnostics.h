@@ -3,6 +3,7 @@
 #include "diagnostics/diagnostic_log.h"
 #include <windows.h>
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cwchar>
 #include <utility>
@@ -33,6 +34,32 @@ public:
     Scope(const Scope&) = delete;
     Scope& operator=(const Scope&) = delete;
 
+    // A frame may update many native panels. Attribute their CPU-side time
+    // to the active startup phase without writing a log entry for each panel.
+    class BackdropPanelUpdate final
+    {
+    public:
+        BackdropPanelUpdate() noexcept : parent_(current_)
+        {
+            if (parent_) started_ = Clock::now();
+        }
+
+        ~BackdropPanelUpdate()
+        {
+            if (!parent_) return;
+            ++parent_->panelUpdates_;
+            parent_->panelTime_ += Clock::now() - started_;
+        }
+
+        BackdropPanelUpdate(const BackdropPanelUpdate&) = delete;
+        BackdropPanelUpdate& operator=(const BackdropPanelUpdate&) = delete;
+
+    private:
+        using Clock = std::chrono::steady_clock;
+        Scope* parent_;
+        Clock::time_point started_{};
+    };
+
     void SetItems(size_t items) noexcept { items_ = items; }
 
     void Finish() noexcept
@@ -52,11 +79,16 @@ private:
         {
             static const ULONGLONG run = GetTickCount64();
             wchar_t message[384]{};
+            wchar_t panelStats[96]{};
+            if (panelUpdates_)
+                swprintf_s(panelStats, L" native_panel_updates=%zu native_panel_us=%lld",
+                    panelUpdates_, static_cast<long long>(
+                        std::chrono::duration_cast<std::chrono::microseconds>(panelTime_).count()));
             swprintf_s(message,
                 L"Startup call %ls: run=%lu-%llu thread=%lu pass=%llu "
-                L"call=%llu parent=%llu step=%ls items=%zu elapsed_ms=%llu",
+                L"call=%llu parent=%llu step=%ls items=%zu elapsed_ms=%llu%ls",
                 event, GetCurrentProcessId(), run, GetCurrentThreadId(), pass_,
-                id_, parent_, name_, items_, elapsed);
+                id_, parent_, name_, items_, elapsed, panelStats);
             WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Runtime, message);
         }
         catch (...) {} // Diagnostics must not change startup error handling.
@@ -68,6 +100,8 @@ private:
     Scope* previous_ = nullptr;
     const wchar_t* name_;
     size_t items_;
+    std::size_t panelUpdates_ = 0;
+    std::chrono::steady_clock::duration panelTime_{};
     ULONGLONG id_ = 0, parent_ = 0, pass_ = 0, started_ = 0;
 };
 

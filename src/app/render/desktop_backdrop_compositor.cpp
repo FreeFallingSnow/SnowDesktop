@@ -16,6 +16,7 @@
 #include "layout/popup_motion_curve.h"
 #include "diagnostics/diagnostic_log.h"
 #include "diagnostics/performance_trace.h"
+#include "diagnostics/startup_diagnostics.h"
 
 #include "desktop_backdrop_update_rules.h"
 #include "panel_blur_geometry.h"
@@ -3736,6 +3737,7 @@ bool DesktopBackdropCompositor::UpdatePanel(
         else *existing = candidate;
         return true;
     }
+    snowdesktop::startup_diagnostics::Scope::BackdropPanelUpdate panelUpdate;
     const auto rounded = snowdesktop::popup_round_geometry::Resolve(frame, cornerRadius);
     const float resolvedRadius = rounded.radiusX;
     const int blurKey = std::clamp(static_cast<int>(std::lround(blurRadius)), 0, 48);

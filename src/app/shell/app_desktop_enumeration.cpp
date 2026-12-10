@@ -398,9 +398,17 @@ bool DesktopApp::LoadDesktopItems(snowdesktop::shell_refresh::Snapshot* snapshot
             ? IconLoadPhase::Phase2 : IconLoadPhase::Phase1;
         EnqueueIconLoad(std::move(task));
     };
-    if (tryRetainItems && snowdesktop::shell_refresh::ApplyDesktopContentRefresh(items_, *snapshot, queueIcon))
+    bool displayNamesChanged = false;
+    if (tryRetainItems && snowdesktop::shell_refresh::ApplyDesktopContentRefresh(
+            items_, *snapshot, queueIcon, &displayNamesChanged))
     {
         desktopItemsReady_ = true;
+        if (displayNamesChanged)
+        {
+            itemTitleRenderer_.InvalidateTitles();
+            InvalidateQuickNavigationWindow(false);
+            InvalidateFloatingPopupWindow(false);
+        }
         return true;
     }
     auto fresh = std::move(snapshot->desktopItems);
