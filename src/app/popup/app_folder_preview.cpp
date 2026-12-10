@@ -749,7 +749,7 @@ bool DesktopApp::UpdateFolderPreviewDragDwell(POINT point)
                     breadcrumbPath = crumb.hiddenParents.empty() ? std::move(crumb.path)
                         : std::move(crumb.hiddenParents.back());
                     if (!breadcrumbPath.empty() &&
-                        !PathsEqualInsensitive(breadcrumbPath, dockFolderPopupWidget_.sourceFolderPath))
+                        !PathsEqualInsensitive(breadcrumbPath, dockFolderPopupWidget_.FolderSourceAddress()))
                         navigation = HeaderControl::Breadcrumb;
                     break;
                 }
@@ -894,6 +894,7 @@ void DesktopApp::ShowFolderPreviewDirectory(const std::wstring& path, bool fromF
     view.id = kDockFolderPopupWidgetId;
     view.gridCell.pageId = kDockPageId;
     view.sourceFolderPath = path;
+    view.sourceLibraryAddress = snowdesktop::item_location::IsLibraryAddress(path) ? path : std::wstring{};
     view.title = _LW("app.folderPreview.title");
     view.folderSortMode = sort.mode;
     view.folderSortAscending = sort.ascending;
@@ -1314,8 +1315,27 @@ void DesktopApp::RefreshInactiveInlineFolderPreviews(const snowdesktop::shell_re
     {
         auto& model = preview.model;
         if (!preview.session) continue;
+        if (!model.data.sourceLibraryAddress.empty())
+        {
+            const auto library = snapshot.folders.find(
+                snowdesktop::shell_refresh::FolderKey(model.data.sourceLibraryAddress));
+            if (library != snapshot.folders.end())
+            {
+                const auto previousFolder = model.data.sourceFolderPath;
+                EnumerateFolderMappingEntries(model.data, true, &library->second, &*preview.session);
+                if (model.data.sourceFolderPath != previousFolder)
+                {
+                    model.available = false;
+                    model.loading = model.data.sourceFolderPath != model.data.sourceLibraryAddress;
+                    preview.scroll = 0;
+                }
+                if (model.view) model.view->InvalidateFilterCache();
+                (void)QueueDesktopWidgetComposition(host);
+            }
+        }
         const auto folder = snapshot.folders.find(snowdesktop::shell_refresh::FolderKey(model.data.sourceFolderPath));
-        if (folder == snapshot.folders.end()) continue;
+        if (folder == snapshot.folders.end() || (!model.data.sourceLibraryAddress.empty() &&
+            model.data.sourceFolderPath == model.data.sourceLibraryAddress)) continue;
         const bool restoreScroll = !model.available;
         if (!snowdesktop::dock_folder_popup_read::Refresh(model.data.sourceFolderPath, &folder->second,
             model.available, model.loading, [](const auto&) {}, [this, &preview, &model](const auto& listing) {
@@ -1398,7 +1418,7 @@ std::vector<snowdesktop::folder_preview::Breadcrumb> DesktopApp::GetFolderPrevie
     const float scale = row.scale;
     const RECT rect = row.breadcrumb;
     if (IsRectEmpty(&rect)) return {};
-    const auto& source = dockFolderPopupWidget_.sourceFolderPath;
+    const auto& source = dockFolderPopupWidget_.FolderSourceAddress();
     if (snowdesktop::item_location::IsLibraryAddress(source))
     {
         const auto title = dockFolderPopupWidget_.libraryLocations &&
@@ -1953,7 +1973,7 @@ void DesktopApp::StartFolderPreviewPopupResize(snowdesktop::popup_resize_transit
     if (IsRectEmpty(&panel) || EqualRect(&before.panel, &panel)) return;
     const Geometry target{panel, GetCollectionPopupContentRect(panel)};
     auto transition = std::make_shared<Transition>(before, target,
-        snowdesktop::UiAnimationScheduler::MonotonicMilliseconds(), snowdesktop::animation::RuntimeDurationScale());
+        snowdesktop::UiAnimationScheduler::MonotonicMilliseconds(), snowdesktop::animation::RuntimeDurationScale(snowdesktop::animation::SpeedScene::CollectionPopup));
     folderPreviewPopupResize_ = transition;
     const auto token = uiAnimationScheduler_.StartAnimation(snowdesktop::UiAnimationSurface::Popup,
         [this, weak = std::weak_ptr<Transition>(transition)](double now) {

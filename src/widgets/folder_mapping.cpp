@@ -108,7 +108,7 @@ RECT FolderMapping::GetSearchBoxRect() const
 
 RECT FolderMapping::GetLibraryTabsRect() const
 {
-    if (!data_ || !data_->libraryLocations) return {};
+    if (!data_ || !data_->libraryLocations || data_->libraryLocations->subfolders.empty()) return {};
     RECT preceding = GetSearchBoxRect();
     if (IsRectEmpty(&preceding) && app_ && app_->folderPreview_ &&
         data_ == &app_->dockFolderPopupWidget_)
@@ -120,17 +120,31 @@ RECT FolderMapping::GetLibraryTabsRect() const
     return GetCategorizedTabsRect(true, &preceding, false);
 }
 
+static RECT FolderMappingTabSegment(RECT row, LONG left, int width, int inset)
+{
+    RECT segment{left, row.top, left + width, row.bottom};
+    InflateRect(&segment, -inset, -inset);
+    return segment;
+}
+
+static RECT ClipFolderMappingTab(RECT row, RECT segment)
+{
+    RECT visible{};
+    IntersectRect(&visible, &row, &segment);
+    return visible;
+}
+
 std::vector<std::wstring> FolderMapping::LibraryMemberOrder() const
 {
     if (!data_ || !data_->libraryLocations) return {};
     if (libraryTabPress_ && libraryTabPress_->dragging &&
-        libraryTabPress_->address == data_->sourceFolderPath)
+        libraryTabPress_->address == data_->FolderSourceAddress())
         return libraryTabPress_->order;
     std::vector<std::wstring> paths;
-    paths.reserve(data_->libraryLocations->members.size());
-    for (const auto& member : data_->libraryLocations->members)
+    paths.reserve(data_->libraryLocations->subfolders.size());
+    for (const auto& member : data_->libraryLocations->subfolders)
         paths.push_back(member.path);
-    const auto key = snowdesktop::shell_refresh::FolderKey(data_->sourceFolderPath);
+    const auto key = snowdesktop::shell_refresh::FolderKey(data_->FolderSourceAddress());
     return snowdesktop::category_collection_rules::ResolveTabOrder(paths,
         app_->folderPreviewViews_.LibraryOrder(key));
 }
@@ -140,13 +154,15 @@ FolderMapping::LibraryTabs FolderMapping::GetLibraryTabs() const
     LibraryTabs result;
     result.bounds = GetLibraryTabsRect();
     if (IsRectEmpty(&result.bounds)) return result;
-    result.tabs.push_back({{}, _LW("app.library.allLocations")});
+    const auto address = snowdesktop::shell_refresh::FolderKey(data_->FolderSourceAddress());
     for (const auto& path : LibraryMemberOrder())
     {
-        const auto& members = data_->libraryLocations->members;
+        const auto& members = data_->libraryLocations->subfolders;
         const auto member = std::ranges::find(members, path, &snowdesktop::item_location::LibraryMember::path);
-        if (member != members.end())
-            result.tabs.push_back({path, member->displayName.empty() ? path : member->displayName});
+        if (member == members.end()) continue;
+        auto label = app_->folderPreviewViews_.LibraryTabName(address, snowdesktop::shell_refresh::FolderKey(path));
+        if (label.empty()) label = member->displayName.empty() ? path : member->displayName;
+        result.tabs.push_back({path, std::move(label)});
     }
     std::vector<std::wstring> labels;
     labels.reserve(result.tabs.size());
@@ -158,9 +174,9 @@ FolderMapping::LibraryTabs FolderMapping::GetLibraryTabs() const
     for (size_t i = 0; i < result.tabs.size(); ++i)
     {
         auto& tab = result.tabs[i];
-        tab.layout = {left, result.bounds.top, left + widths[i], result.bounds.bottom};
-        IntersectRect(&tab.visible, &tab.layout, &result.bounds);
-        left = tab.layout.right;
+        tab.layout = FolderMappingTabSegment(result.bounds, left, widths[i], Cu(2.0f));
+        tab.visible = ClipFolderMappingTab(result.bounds, tab.layout);
+        left += widths[i];
     }
     return result;
 }
@@ -184,18 +200,16 @@ bool FolderMapping::BindLibraryDirectoryDrop(RECT bounds, std::wstring_view loca
     const auto sourcePaths = external ? app_->externalFileDropPaths_ : app_->dragSession_.SourceList().FilePaths();
     if (sourcePaths.empty() && !(external && app_->externalLuaFileDropAvailable_)) return true;
 
-    const auto& library = *data_->libraryLocations;
-    const std::wstring_view path = location.empty() ? library.defaultSavePath : location;
-    const auto member = std::ranges::find_if(library.members, [&](const auto& entry) { return entry.path == path; });
-    if (member == library.members.end() || !member->available ||
+    const auto& tabs = data_->libraryLocations->subfolders;
+    const auto member = std::ranges::find_if(tabs, [&](const auto& entry) { return entry.path == location; });
+    if (member == tabs.end() || !member->available ||
         app_->IsSelfContainedFolderDrop(sourcePaths, member->path)) return true;
 
-    const size_t index = static_cast<size_t>(member - library.members.begin());
-    const bool all = location.empty();
-    slot = app_->popupDragTarget_.BindHandoff(this, bounds, all ? library.members.size() : index,
+    const size_t index = static_cast<size_t>(member - tabs.begin());
+    slot = app_->popupDragTarget_.BindHandoff(this, bounds, index,
         SlotFeedbackRole::Popup, &*member, [&] {
             return std::make_unique<snowdesktop::LibraryLocationDropItem>(snowdesktop::LibraryLocationDrop{
-                data_->id, data_->sourceFolderPath, std::wstring(location), member->path});
+                data_->id, data_->FolderSourceAddress(), std::wstring(location), member->path});
         });
     region = HitRegion::Handoff;
     return true;
@@ -218,24 +232,15 @@ HitRegion FolderMapping::HitTestDrag(POINT point, Slot*& slot)
 {
     HitRegion region{};
     if (HitTestLibraryLocationDrop(point, slot, region)) return region;
-    region = ScrollingItemWidget::HitTestDrag(point, slot);
-    if (!data_ || !data_->libraryLocations || IsSingleCellDesktopPoint(point) ||
-        (region != HitRegion::Empty && region != HitRegion::SortBefore && region != HitRegion::SortAfter))
-        return region;
-    const auto viewport = GetContentViewportRect();
-    if (!PtInRect(&viewport, point)) return region;
-    BindLibraryDirectoryDrop(slot ? slot->GetBounds() : viewport, data_->activeLibraryLocation, slot, region);
-    return region;
+    return ScrollingItemWidget::HitTestDrag(point, slot);
 }
 
 std::wstring FolderMapping::LibraryDestination(std::wstring_view location) const
 {
     if (!data_ || !data_->libraryLocations) return {};
-    const auto& library = *data_->libraryLocations;
-    const std::wstring_view path = location.empty() ? library.defaultSavePath : location;
-    if (path.empty()) return {};
-    const auto member = std::ranges::find(library.members, path, &snowdesktop::item_location::LibraryMember::path);
-    return member != library.members.end() && member->available ? member->path : std::wstring{};
+    const auto& tabs = data_->libraryLocations->subfolders;
+    const auto member = std::ranges::find(tabs, location, &snowdesktop::item_location::LibraryMember::path);
+    return member != tabs.end() && member->available ? member->path : std::wstring{};
 }
 
 bool FolderMapping::SelectLibraryLocation(std::wstring_view location)
@@ -246,43 +251,26 @@ bool FolderMapping::SelectLibraryLocation(std::wstring_view location)
 
 bool FolderMapping::ChangeLibraryLocation(std::wstring_view location, bool save)
 {
-    if (!data_ || !data_->libraryLocations) return false;
-    if (!location.empty() && std::ranges::find(data_->libraryLocations->members, location,
-        &snowdesktop::item_location::LibraryMember::path) == data_->libraryLocations->members.end())
-        return false;
-    if (data_->activeLibraryLocation == location && !save) return true;
-    const bool changed = data_->activeLibraryLocation != location;
-    data_->activeLibraryLocation = location;
+    if (!data_ || !data_->libraryLocations || location.empty()) return false;
+    const std::wstring path(location);
+    const bool changed = data_->sourceFolderPath != path;
+    if (!app_->BindLibraryContentFolder(*data_, path, save)) return false;
     if (changed)
     {
-        data_->scrollOffset = 0;
-        for (auto& entry : data_->folderEntries) entry.selected = false;
         folderSearch_.reset();
         InvalidateFilterCache();
-    }
-    if (data_ == &app_->dockFolderPopupWidget_)
-    {
-        if (changed) app_->popupScrollOffset_ = 0;
-        if (save && app_->folderPreview_ && !app_->folderPreview_->pages.empty())
-        {
-            app_->folderPreview_->pages.back().libraryLocation = data_->activeLibraryLocation;
-            app_->SaveFolderPreviewView();
-        }
-        if (save && !app_->folderPreview_)
-        {
-            const auto source = app_->FindWidgetIndexById(app_->dockFolderPopupMappingWidgetId_);
-            if (source < app_->widgets_.size())
-                app_->widgets_[source].activeLibraryLocation = data_->activeLibraryLocation;
-        }
     }
     return true;
 }
 
 void FolderMapping::PreviewLibraryLocation(std::wstring_view location)
 {
-    if (!data_ || !data_->libraryLocations || data_->activeLibraryLocation == location) return;
+    if (!data_ || !data_->libraryLocations || data_->activeLibraryLocation == location ||
+        app_->dragSession_.Source() == this) return;
+    if (auto* group = dynamic_cast<FileGroup*>(app_->dragSession_.Source());
+        group && group->GetActiveSourceContainer() == this) return;
     if (!libraryDragPreview_)
-        libraryDragPreview_ = LibraryDragPreview{data_->sourceFolderPath, data_->activeLibraryLocation,
+        libraryDragPreview_ = LibraryDragPreview{data_->FolderSourceAddress(), data_->sourceFolderPath,
             data_ == &app_->dockFolderPopupWidget_ ? app_->popupScrollOffset_ : data_->scrollOffset,
             GetFolderSearchScrollOffset()};
     if (ChangeLibraryLocation(location, false))
@@ -293,9 +281,8 @@ void FolderMapping::RestoreLibraryLocationAfterDrag()
 {
     if (!libraryDragPreview_) return;
     const auto previous = std::exchange(libraryDragPreview_, std::nullopt);
-    if (!data_ || data_->sourceFolderPath != previous->address) return;
-    if (!ChangeLibraryLocation(previous->location, false))
-        ChangeLibraryLocation({}, false);
+    if (!data_ || data_->FolderSourceAddress() != previous->address ||
+        !ChangeLibraryLocation(previous->location, false)) return;
     data_->scrollOffset = previous->scroll;
     if (data_ == &app_->dockFolderPopupWidget_) app_->popupScrollOffset_ = previous->scroll;
     if (IsSearchActive()) SetFolderSearchScrollOffset(previous->searchScroll);
@@ -304,17 +291,30 @@ void FolderMapping::RestoreLibraryLocationAfterDrag()
 
 void FolderMapping::CompleteLibraryLocationDrop(DesktopApp& app, const snowdesktop::LibraryLocationDrop& drop)
 {
-    const auto select = [&](FolderMapping* view) {
-        if (!view || !view->GetWidgetData() || view->GetWidgetData()->id != drop.viewId ||
-            view->GetWidgetData()->sourceFolderPath != drop.address)
-            return false;
-        if (!view->SelectLibraryLocation(drop.location)) return false;
-        app.InvalidateWidgetControls(*view);
-        return true;
+    const auto select = [&](FolderMapping& view) {
+        const auto* widget = view.GetWidgetData();
+        return widget && widget->id == drop.viewId && widget->FolderSourceAddress() == drop.address &&
+            view.SelectLibraryLocation(drop.location);
     };
-    if (select(app.dockFolderPopupContainer_.get())) return;
+    if (app.dockFolderPopupContainer_ && select(*app.dockFolderPopupContainer_))
+    {
+        app.InvalidateWidgetControls(*app.dockFolderPopupContainer_);
+        return;
+    }
     for (const auto& container : app.containers_)
-        if (select(dynamic_cast<FolderMapping*>(container.get()))) return;
+    {
+        if (auto* group = dynamic_cast<FileGroup*>(container.get()); group && group->WithHostedLibraryView(select))
+        {
+            group->InvalidateHostedView();
+            app.InvalidateWidgetControls(*group);
+            return;
+        }
+        if (auto* view = dynamic_cast<FolderMapping*>(container.get()); view && select(*view))
+        {
+            app.InvalidateWidgetControls(*view);
+            return;
+        }
+    }
 }
 
 void FolderMapping::DrawLibraryTabs(ID2D1DeviceContext* context)
@@ -331,29 +331,18 @@ void FolderMapping::DrawLibraryTabs(ID2D1DeviceContext* context)
         const bool hovered = IsPreviewInteractive() && PtInRect(&tab.visible, GetRenderPointer());
         DrawCategorizedTab(context, tab.visible, tab.layout, tab.label,
             data_->activeLibraryLocation == tab.path, hovered,
-            focusedLibraryLocation_ == tab.path && app_->keyboardNavVisualFocus_);
+            snowdesktop::widget_chrome_rules::UsesCategorizedControlAccentOutline(
+                app_->keyboardNavVisualFocus_, focusedLibraryLocation_ == tab.path));
     }
-}
-
-bool FolderMapping::DrawLibraryLocationTooltip(ID2D1DeviceContext* context)
-{
-    if (!data_->libraryLocations || !IsPreviewInteractive() || IsPrivacyActive() ||
-        libraryTabPress_ || app_->dragSession_.HasContext() || app_->dragDropController_.IsExternalDragActive())
-        return false;
-    const auto pointer = GetRenderPointer();
-    const auto bounds = GetLibraryTabsRect();
-    if (!PtInRect(&bounds, pointer)) return false;
-    for (const auto& tab : GetLibraryTabs().tabs)
-        if (!tab.path.empty() && PtInRect(&tab.visible, pointer))
-            return DrawAnchoredTooltip(context, tab.path, tab.visible, GetLayoutFrameRect(), libraryTooltipBackdrop_);
-    return false;
 }
 
 bool FolderMapping::BeginLibraryTabPress(POINT point)
 {
     auto location = LibraryLocationAt(point);
     if (!location || !data_) return false;
-    libraryTabPress_ = LibraryTabPress{data_->sourceFolderPath, std::move(*location), point, LibraryMemberOrder()};
+    if (!SelectLibraryLocation(*location)) return false;
+    ClearLibraryTabFocus();
+    libraryTabPress_ = LibraryTabPress{data_->FolderSourceAddress(), std::move(*location), point, LibraryMemberOrder()};
     return true;
 }
 
@@ -362,7 +351,7 @@ bool FolderMapping::UpdateLibraryTabDrag(POINT point)
     if (!libraryTabPress_ || !data_) return false;
     auto& press = *libraryTabPress_;
     const RECT bounds = GetLibraryTabsRect();
-    press.inside = press.address == data_->sourceFolderPath && PtInRect(&bounds, point);
+    press.inside = press.address == data_->FolderSourceAddress() && PtInRect(&bounds, point);
     if (!press.dragging)
     {
         if (std::abs(point.x - press.point.x) < GetSystemMetrics(SM_CXDRAG) &&
@@ -370,25 +359,15 @@ bool FolderMapping::UpdateLibraryTabDrag(POINT point)
         press.dragging = true;
     }
     if (!press.inside || press.path.empty()) return false;
-    const auto layout = GetLibraryTabs();
-    const int viewport = bounds.right - bounds.left;
-    const int before = libraryTabScroll_;
-    const int edge = std::min(Cu(16.0f), viewport / 3);
-    if (point.x < bounds.left + edge) libraryTabScroll_ -= Cu(8.0f);
-    else if (point.x >= bounds.right - edge) libraryTabScroll_ += Cu(8.0f);
-    libraryTabScroll_ = std::clamp(libraryTabScroll_, 0, std::max(0, layout.totalWidth - viewport));
     const auto target = LibraryLocationAt(point);
-    if (!target || press.order.empty()) return before != libraryTabScroll_;
-    const std::wstring destination = target->empty() ? press.order.front() : *target;
-    return snowdesktop::category_collection_rules::MoveTab(press.order, press.path, destination) ||
-        before != libraryTabScroll_;
+    return target && snowdesktop::category_collection_rules::MoveTab(press.order, press.path, *target);
 }
 
 void FolderMapping::EndLibraryTabPress(bool commit)
 {
     if (!libraryTabPress_) return;
     auto press = std::exchange(libraryTabPress_, std::nullopt);
-    if (!commit || !press->inside || !data_ || data_->sourceFolderPath != press->address) return;
+    if (!commit || !press->inside || !data_ || data_->FolderSourceAddress() != press->address) return;
     if (press->dragging)
     {
         if (press->path.empty()) return;
@@ -398,25 +377,17 @@ void FolderMapping::EndLibraryTabPress(bool commit)
         if (order != current) SaveLibraryMemberOrder(std::move(order));
         EnsureLibraryTabVisible(press->path);
     }
-    else if (SelectLibraryLocation(press->path))
-        ClearLibraryTabFocus();
 }
 
 bool FolderMapping::SaveLibraryMemberOrder(std::vector<std::wstring> order)
 {
-    const auto key = snowdesktop::shell_refresh::FolderKey(data_->sourceFolderPath);
+    const auto key = snowdesktop::shell_refresh::FolderKey(data_->FolderSourceAddress());
     if (!app_->folderPreviewViews_.SetLibraryOrder(key, std::move(order)))
     {
         MessageBeep(MB_ICONWARNING);
         return false;
     }
-    for (const auto& container : app_->containers_)
-        if (auto* view = dynamic_cast<FolderMapping*>(container.get()); view && view->GetWidgetData() &&
-            snowdesktop::shell_refresh::FolderKey(view->GetWidgetData()->sourceFolderPath) == key)
-            app_->InvalidateWidgetControls(*view);
-    if (app_->dockFolderPopupContainer_ && app_->dockFolderPopupWidget_.libraryLocations &&
-        snowdesktop::shell_refresh::FolderKey(app_->dockFolderPopupWidget_.sourceFolderPath) == key)
-        app_->InvalidateWidgetControls(*app_->dockFolderPopupContainer_);
+    app_->InvalidateLibraryTabViews(key);
     return true;
 }
 
@@ -460,7 +431,21 @@ void FolderMapping::ClearLibraryTabFocus()
     app_->InvalidateWidgetControls(*this);
 }
 
-bool FolderMapping::HandleLibraryTabKey(WPARAM key, bool shift, bool repeated)
+bool FolderMapping::OpenLibraryTabContextMenu(POINT point, POINT screenPoint, const std::wstring& ownerId)
+{
+    const auto layout = GetLibraryTabs();
+    for (const auto& tab : layout.tabs)
+        if (PtInRect(&tab.visible, point))
+        {
+            app_->ShowLibraryTabContextMenu(screenPoint, tab.visible,
+                snowdesktop::shell_refresh::FolderKey(data_->FolderSourceAddress()),
+                tab.path, tab.label, ownerId);
+            return true;
+        }
+    return false;
+}
+
+bool FolderMapping::HandleLibraryTabKey(WPARAM key, bool shift, bool repeated, const std::wstring& ownerId)
 {
     if (!HasLibraryTabFocus()) return false;
     const auto layout = GetLibraryTabs();
@@ -512,8 +497,6 @@ bool FolderMapping::HandleLibraryTabKey(WPARAM key, bool shift, bool repeated)
         size_t category = current == categories.end() ? 0 : static_cast<size_t>(current - categories.begin());
         switch (key)
         {
-        case VK_HOME: category = 0; break;
-        case VK_END: category = categories.size() - 1; break;
         case VK_LEFT: if (category > 0) --category; break;
         case VK_RIGHT: if (category + 1 < categories.size()) ++category; break;
         case VK_RETURN:
@@ -538,54 +521,36 @@ bool FolderMapping::HandleLibraryTabKey(WPARAM key, bool shift, bool repeated)
     {
     case VK_LEFT: if (index > 0) --index; break;
     case VK_RIGHT: if (index + 1 < layout.tabs.size()) ++index; break;
-    case VK_HOME: index = 0; break;
-    case VK_END: index = layout.tabs.size() - 1; break;
     case VK_RETURN:
     case VK_SPACE:
-        if (!repeated && SelectLibraryLocation(layout.tabs[index].path))
-        {
-            app_->InvalidateWidgetControls(*this);
-            if (data_ == &app_->dockFolderPopupWidget_) app_->RefreshDockFolderPopupGeometry();
-        }
+        return true;
+    case VK_F2:
+        if (!repeated)
+            app_->BeginLibraryTabRename(snowdesktop::shell_refresh::FolderKey(data_->FolderSourceAddress()),
+                layout.tabs[index].path, layout.tabs[index].label, layout.tabs[index].visible, ownerId);
         return true;
     case VK_F10:
-        if (!shift || index == 0) return false;
+    case VK_APPS:
+        if (key == VK_F10 && !shift) return false;
         if (repeated) return true;
-        if (HMENU menu = CreatePopupMenu())
         {
-            const auto path = layout.tabs[index].path;
-            const auto address = data_->sourceFolderPath;
-            RECT tab = layout.tabs[index].visible;
-            POINT anchor{tab.left, tab.bottom};
+            const auto& tab = layout.tabs[index];
+            if (IsRectEmpty(&tab.visible)) return true;
+            POINT anchor{tab.visible.left, tab.visible.bottom};
             ClientToScreen(app_->hwnd_, &anchor);
-            app_->PrepareMenuIconsForPoint(anchor);
-            if (AppendMenuW(menu, MF_STRING | (index == 1 ? MF_GRAYED : MF_ENABLED), 1, _LW("app.library.moveLeft")))
-                app_->SetMenuItemIcon(menu, 1, L"\uf053");
-            if (AppendMenuW(menu, MF_STRING | (index + 1 == layout.tabs.size() ? MF_GRAYED : MF_ENABLED), 2, _LW("app.library.moveRight")))
-                app_->SetMenuItemIcon(menu, 2, snowdesktop::menu_fluent_glyphs::kChevronRight,
-                    DesktopApp::MenuIconFont::FluentRegular);
-            const UINT choice = app_->TrackFolderPreviewPathMenu(menu, anchor, false);
-            if (choice && data_ && data_->sourceFolderPath == address)
-            {
-                auto order = LibraryMemberOrder();
-                const auto current = std::find(order.begin(), order.end(), path);
-                if (current != order.end() &&
-                    (choice == 1 ? current != order.begin() : std::next(current) != order.end()))
-                {
-                    const auto target = current + (choice == 1 ? -1 : 1);
-                    if (snowdesktop::category_collection_rules::MoveTab(order, path, *target))
-                        SaveLibraryMemberOrder(std::move(order));
-                    EnsureLibraryTabVisible(path);
-                }
-            }
+            app_->ShowLibraryTabContextMenu(anchor, tab.visible,
+                snowdesktop::shell_refresh::FolderKey(data_->FolderSourceAddress()), tab.path, tab.label, ownerId);
         }
         return true;
     default:
         return false;
     }
     focusedLibraryLocation_ = layout.tabs[index].path;
+    const bool changed = data_->activeLibraryLocation != *focusedLibraryLocation_ &&
+        SelectLibraryLocation(*focusedLibraryLocation_);
     EnsureLibraryTabVisible(*focusedLibraryLocation_);
     app_->InvalidateWidgetControls(*this);
+    if (changed && data_ == &app_->dockFolderPopupWidget_) app_->RefreshDockFolderPopupGeometry();
     return true;
 }
 
@@ -593,7 +558,8 @@ static RECT FolderMappingTabsRect(const FolderMapping* widget, bool reserveWhile
 {
     const auto* data = widget ? widget->GetWidgetData() : nullptr;
     if (!data || (data->folderEntries.empty() && !reserveWhileLoading)) return {};
-    const auto locations = widget->GetLibraryTabsRect();
+    auto locations = widget->GetLibraryTabsRect();
+    if (!IsRectEmpty(&locations)) locations.bottom -= widget->Cu(2.0f);
     return widget->GetCategorizedTabsRect(
         data->showFileCategories && !widget->IsSearchActive(),
         IsRectEmpty(&locations) ? nullptr : &locations);
@@ -668,10 +634,6 @@ void FolderMapping::EnsureCategorySnapshot() const
     for (size_t i = 0; i < data_->folderEntries.size(); ++i)
     {
         const auto& entry = data_->folderEntries[i];
-        if (!data_->activeLibraryLocation.empty() &&
-            !PathsEqualInsensitive(std::filesystem::path(entry.fullPath).parent_path().wstring(),
-                data_->activeLibraryLocation))
-            continue;
         allEntries.push_back(i);
         entryIndicesByCategory_[FolderEntryCategoryId(
             entry, app_->GetCategorySettings())].push_back(i);
@@ -889,34 +851,13 @@ static RECT FolderMappingTabLayoutRect(
         std::clamp(data->tabScrollOffset, 0, maxScroll);
     for (size_t i = 0; i < index; ++i)
         startX += widths[i];
-    RECT rect = MakeRect(startX, tabsRect.top,
-        startX + widths[index], tabsRect.bottom);
-    InflateRect(&rect, -widget->Cu(2.0f), -widget->Cu(2.0f));
-    return rect;
+    return FolderMappingTabSegment(tabsRect, startX, widths[index], widget->Cu(2.0f));
 }
 
 static RECT FolderMappingTabRect(
     FolderMapping* widget, size_t index)
 {
-    RECT rect = FolderMappingTabLayoutRect(widget, index);
-    if (IsRectEmptyRect(rect)) return {};
-    RECT tabsRect = FolderMappingTabsRect(widget);
-    const auto clipped =
-        snowdesktop::collection_group_rules::
-            ClipToViewport(
-                {
-                    rect.left, rect.top,
-                    rect.right, rect.bottom
-                },
-                {
-                    tabsRect.left, tabsRect.top,
-                    tabsRect.right, tabsRect.bottom
-                });
-    return clipped
-        ? MakeRect(
-            clipped->left, clipped->top,
-            clipped->right, clipped->bottom)
-        : RECT{};
+    return ClipFolderMappingTab(FolderMappingTabsRect(widget), FolderMappingTabLayoutRect(widget, index));
 }
 
 void FolderMapping::SetInlinePreviewFrame(const RECT& frame)
@@ -1322,6 +1263,7 @@ void FolderMapping::ReorderMembers(const std::vector<size_t>& indices, size_t in
 {
     if (UsesFolderSearch()) return;
     if (!data_ || !snowdesktop::folder_member_order::Reorder(*data_, indices, insertBefore)) return;
+    app_->SaveLibraryFolderOrder(*data_);
     InvalidateFilterCache();
 }
 
@@ -1424,16 +1366,12 @@ int FolderMapping::GetVisibleContentHeight() const
  */
 void FolderMapping::DrawContent(ID2D1DeviceContext* context, RECT body)
 {
-    auto tooltip = libraryTooltipBackdrop_.BeginPaint([this](std::uintptr_t key) {
-        if (app_) app_->ClearInlineTooltipBackdrop(key);
-    });
     if (!data_ || !app_) return;
     if (UsesFolderSearch())
     {
         DrawSearchBox(context);
         DrawLibraryTabs(context);
         DrawFolderSearch(context);
-        tooltip.Keep(DrawLibraryLocationTooltip(context));
         return;
     }
     (void)body;
@@ -1469,7 +1407,6 @@ void FolderMapping::DrawContent(ID2D1DeviceContext* context, RECT body)
                 (centered ? centered : app_->listItemTextFormat_.Get()),
             lt ? D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.88f) : D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.72f),
             DWRITE_WORD_WRAPPING_WRAP);
-        tooltip.Keep(DrawLibraryLocationTooltip(context));
         return;
     }
 
@@ -1529,7 +1466,6 @@ void FolderMapping::DrawContent(ID2D1DeviceContext* context, RECT body)
             lt ? D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.88f)
                : D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.72f),
             DWRITE_WORD_WRAPPING_WRAP);
-        tooltip.Keep(DrawLibraryLocationTooltip(context));
         return;
     }
 
@@ -1569,7 +1505,6 @@ void FolderMapping::DrawContent(ID2D1DeviceContext* context, RECT body)
         }
     };
     DrawMemberCells(context, content, visibleEntries.size(), {data_->listMode, privacyActive, lt}, drawDateHeaders);
-    tooltip.Keep(DrawLibraryLocationTooltip(context));
 }
 
 RECT FolderMapping::GetMemberLayoutRect(size_t index) const
@@ -1685,29 +1620,21 @@ std::wstring FolderMapping::CategoryIdAtPoint(POINT pt) const
 bool FolderMapping::TryScrollTabs(POINT pt, int delta, bool* changed)
 {
     if (changed) *changed = false;
+    const auto scrollRow = [&](RECT row, int totalWidth, int& offset) {
+        const int viewport = row.right - row.left;
+        if (totalWidth <= viewport) return false;
+        const int previous = offset;
+        offset = snowdesktop::collection_group_rules::ClampIndependentTabScroll(offset - delta / 2, totalWidth, viewport);
+        if (changed) *changed = previous != offset;
+        return true;
+    };
     if (const RECT bounds = GetLibraryTabsRect(); PtInRect(&bounds, pt))
-    {
-        const auto tabs = GetLibraryTabs();
-        const int maximum = std::max(0, tabs.totalWidth - static_cast<int>(bounds.right - bounds.left));
-        const int previous = libraryTabScroll_;
-        libraryTabScroll_ = std::clamp(libraryTabScroll_ - delta / 2, 0, maximum);
-        if (changed) *changed = previous != libraryTabScroll_;
-        return maximum > 0;
-    }
+        return scrollRow(bounds, GetLibraryTabs().totalWidth, libraryTabScroll_);
     if (!data_ || !app_ || !data_->showFileCategories) return false;
     RECT tabs = FolderMappingTabsRect(this);
     if (IsRectEmptyRect(tabs) || !PtInRect(&tabs, pt)) return false;
-    std::vector<int> widths =
-        FolderMappingTabWidths(this, tabs.right - tabs.left);
-    int maxScroll = std::max(0,
-        FolderMappingTabTotalWidth(widths) -
-        static_cast<int>(tabs.right - tabs.left));
-    if (maxScroll <= 0) return false;
-    const int previous = data_->tabScrollOffset;
-    data_->tabScrollOffset =
-        std::clamp(data_->tabScrollOffset - delta / 2, 0, maxScroll);
-    if (changed) *changed = previous != data_->tabScrollOffset;
-    return true;
+    return scrollRow(tabs, FolderMappingTabTotalWidth(FolderMappingTabWidths(this, tabs.right - tabs.left)),
+        data_->tabScrollOffset);
 }
 
 void FolderMapping::EnsureCategoryTabVisible(

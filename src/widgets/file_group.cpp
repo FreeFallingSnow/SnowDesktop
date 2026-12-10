@@ -12,6 +12,7 @@
 #include "common/utils.h"
 #include "core/drop_model.h"
 #include "drag_drop/desktop_widget_icon_drop_rules.h"
+#include "drag_drop/library_location_drop.h"
 #include "collection_group_rules.h"
 #include "group_tab_drag_preview.h"
 #include "widget_chrome_rules.h"
@@ -365,6 +366,8 @@ std::unique_ptr<Item> CloneHostedItem(
     if (auto* folder = dynamic_cast<FolderEntryIcon*>(item))
         return std::make_unique<FolderEntryIcon>(
             folder->GetFolderEntry(), container, app);
+    if (auto* library = dynamic_cast<snowdesktop::LibraryLocationDropItem*>(item))
+        return std::make_unique<snowdesktop::LibraryLocationDropItem>(library->Drop());
     return nullptr;
 }
 
@@ -527,6 +530,15 @@ std::wstring FileGroup::GetActiveSourceId() const
 ScrollingItemWidget* FileGroup::GetActiveSourceContainer() const
 {
     return GetSourceContainerById(GetActiveSourceId());
+}
+
+bool FileGroup::WithHostedLibraryView(const std::function<bool(FolderMapping&)>& operation)
+{
+    if (IsGroupSearchActive()) return false;
+    auto* library = dynamic_cast<FolderMapping*>(GetActiveSourceContainer());
+    if (!library || !library->GetWidgetData() || !library->GetWidgetData()->libraryLocations) return false;
+    HostedFileSourceScope context(this, library);
+    return context && operation(*library);
 }
 
 ScrollingItemWidget* FileGroup::GetSourceContainerById(
@@ -1596,7 +1608,8 @@ WidgetHit FileGroup::HitTestWidget(POINT pt) const
         if (hosted)
         {
             WidgetHit childHit = source->HitTestWidget(pt);
-            if (childHit == WidgetHit::CategoryTab ||
+            if (childHit == WidgetHit::LibraryLocationTab ||
+                childHit == WidgetHit::CategoryTab ||
                 childHit == WidgetHit::DateHeaderToggleBtn ||
                 childHit == WidgetHit::ListToggleBtn ||
                 childHit == WidgetHit::OpenFolderBtn ||

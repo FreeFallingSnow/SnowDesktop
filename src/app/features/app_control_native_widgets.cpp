@@ -3,6 +3,7 @@
 #include "settings/animation_settings.h"
 #include "common/utils.h"
 #include "layout/category_collection_types.h"
+#include "layout/item_location.h"
 #include "layout/list_detail_rules.h"
 #include "settings/control_native_widget_settings.h"
 #include "platform/demo_collection_rules.h"
@@ -50,10 +51,14 @@ std::wstring NativeDefaultTitle(const DesktopWidget& widget)
     case DesktopWidgetType::FileGroup: return _LW("widget.file_group");
     case DesktopWidgetType::FolderMapping:
     {
-        auto path = std::filesystem::path(widget.sourceFolderPath);
+        const auto& source = widget.FolderSourceAddress();
+        if (widget.libraryLocations && !widget.libraryLocations->displayName.empty())
+            return widget.libraryLocations->displayName;
+        auto path = std::filesystem::path(source);
         if (path.filename().empty()) path = path.parent_path();
-        const auto name = path.filename().wstring();
-        return name.empty() ? (!widget.sourceFolderPath.empty() ? widget.sourceFolderPath : !widget.title.empty() ? widget.title : _LW("widget.collection")) : name;
+        const auto name = snowdesktop::item_location::IsLibraryAddress(source)
+            ? path.stem().wstring() : path.filename().wstring();
+        return name.empty() ? (!source.empty() ? source : !widget.title.empty() ? widget.title : _LW("widget.collection")) : name;
     }
     default: return widget.title;
     }
@@ -146,7 +151,7 @@ snowdesktop::control_settings::NativeWidgetSettingsState DesktopApp::CaptureNati
     values.categoryTabOrder = NativeStrings(source->categoryTabOrder);
     state.customTitle = WideToUtf8(owner.customTitle);
     state.defaults.title = WideToUtf8(NativeDefaultTitle(owner));
-    state.sourceFolderPath = WideToUtf8(source->sourceFolderPath);
+    state.sourceFolderPath = WideToUtf8(source->FolderSourceAddress());
     state.placement = Object({{"pageId", String(WideToUtf8(owner.gridCell.pageId))}, {"column", Number(owner.gridCell.column)},
         {"row", Number(owner.gridCell.row)}, {"columns", Number(owner.gridSpan.columns)}, {"rows", Number(owner.gridSpan.rows)}});
     state.editable = desktopItemsReady_ && !gridPages_.empty() && !layoutReload_.Pending() && !exitRequested_ && !reloading_ &&
@@ -386,7 +391,7 @@ bool DesktopApp::ApplyNativeWidgetSettings(const snowdesktop::control_settings::
                 ResetCollectionPopupFanScroll(); popupFanShowAll_ = popupFanActionFocused_ = false; ResetCollectionPopupAnimationCache();
                 popupAnimation_.ShowImmediately();
                 popupAnimation_.Configure(animation::RuntimePopupEffect() == animation::Fade,
-                    animation::RuntimeDurationScale() * (owner.fanPopup ? 2.4 : 1.0), !owner.fanPopup);
+                    animation::RuntimeDurationScale(animation::SpeedScene::CollectionPopup) * (owner.fanPopup ? 2.4 : 1.0), !owner.fanPopup);
             }
             (void)QueueDesktopWidgetComposition(owner.id);
         }

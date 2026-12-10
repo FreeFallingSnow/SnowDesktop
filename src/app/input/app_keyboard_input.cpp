@@ -254,20 +254,22 @@ bool DesktopApp::OnKeyDown(WPARAM key, bool repeated)
     if (!ctrl && !alt && !quickNavigation_->open && luaWidgetPanelRequest_.widgetId.empty() &&
         !dragSession_.HasContext() && !dragDropController_.IsTransportActive())
     {
-        FolderMapping* libraryView = popupKeyboardTarget
-            ? dynamic_cast<FolderMapping*>(GetCategorizedPopupView()) : nullptr;
-        if (!libraryView && !popupKeyboardTarget && keyboardNavWidgetIndex_ < widgets_.size())
+        ScrollingItemWidget* focusedView = popupKeyboardTarget ? GetCategorizedPopupView() : nullptr;
+        if (!popupKeyboardTarget && keyboardNavWidgetIndex_ < widgets_.size())
         {
             for (const auto& container : containers_)
-                if (auto* view = dynamic_cast<FolderMapping*>(container.get()); view &&
+                if (auto* view = dynamic_cast<ScrollingItemWidget*>(container.get()); view &&
                     view->GetWidgetData() == &widgets_[keyboardNavWidgetIndex_])
                 {
-                    libraryView = view;
+                    focusedView = view;
                     break;
                 }
         }
-        if (libraryView && libraryView->GetWidgetData() && libraryView->GetWidgetData()->libraryLocations)
+        auto* group = dynamic_cast<FileGroup*>(focusedView);
+        const auto handleLibraryKey = [&](FolderMapping& mapping)
         {
+            auto* libraryView = &mapping;
+            if (!libraryView->GetWidgetData() || !libraryView->GetWidgetData()->libraryLocations) return false;
             if (key == VK_ESCAPE && libraryView->HasLibraryTabPress())
             {
                 CancelPointerPressWithoutCaptureRelease();
@@ -275,8 +277,24 @@ bool DesktopApp::OnKeyDown(WPARAM key, bool repeated)
                 return true;
             }
             if (key == VK_ESCAPE) libraryView->ClearLibraryTabFocus();
-            if (!libraryView->IsSearchFocused() && libraryView->HandleLibraryTabKey(key, shift, repeated))
+            const auto& ownerId = group ? group->GetWidgetData()->id : libraryView->GetWidgetData()->id;
+            const auto previousLocation = group ? libraryView->GetWidgetData()->activeLibraryLocation : std::wstring{};
+            if (!libraryView->IsSearchFocused() && libraryView->HandleLibraryTabKey(key, shift, repeated, ownerId))
+            {
+                if (group)
+                {
+                    if (libraryView->GetWidgetData()->activeLibraryLocation != previousLocation)
+                        group->InvalidateHostedView();
+                    if (libraryView->IsSearchFocused())
+                    {
+                        PrepareWidgetSearchFocus(*group, false);
+                        group->SetSearchFocused(true);
+                        UpdateHostInputImePosition();
+                    }
+                    InvalidateWidgetControls(*group);
+                }
                 return true;
+            }
             const bool nextFromSearch = libraryView->IsSearchFocused() &&
                 !libraryView->IsSearchComposing() && (key == VK_DOWN || (key == VK_TAB && !shift));
             const bool enterMapping = !previewKeyboardTarget && !shift && key == VK_TAB &&
@@ -294,10 +312,16 @@ bool DesktopApp::OnKeyDown(WPARAM key, bool repeated)
             }
             if ((nextFromSearch || enterMapping || firstMappingRow) && libraryView->FocusLibraryTabs(firstMappingRow))
             {
+                if (nextFromSearch && group) group->SetSearchFocused(false);
+                if (group) InvalidateWidgetControls(*group);
                 if (previewKeyboardTarget) ClearFolderPreviewHeaderFocus();
                 return true;
             }
-        }
+            return false;
+        };
+        if (auto* libraryView = dynamic_cast<FolderMapping*>(focusedView); libraryView && handleLibraryKey(*libraryView))
+            return true;
+        if (group && group->WithHostedLibraryView(handleLibraryKey)) return true;
     }
     if (previewKeyboardTarget && !quickNavigation_->open && luaWidgetPanelRequest_.widgetId.empty() &&
         !dragSession_.HasContext() && !dragDropController_.IsTransportActive())

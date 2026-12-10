@@ -183,11 +183,23 @@ void DesktopApp::SyncFolderChangeNotifications()
         paths.push_back(snowdesktop::desktop_source::Directory());
     for (const auto& widget : widgets_)
         if (widget.type == DesktopWidgetType::FolderMapping)
+        {
             paths.push_back(widget.sourceFolderPath);
+            if (widget.FolderSourceAddress() != widget.sourceFolderPath)
+                paths.push_back(widget.FolderSourceAddress());
+        }
     if (dockFolderPopupOpen_)
+    {
         paths.push_back(dockFolderPopupWidget_.sourceFolderPath);
+        if (dockFolderPopupWidget_.FolderSourceAddress() != dockFolderPopupWidget_.sourceFolderPath)
+            paths.push_back(dockFolderPopupWidget_.FolderSourceAddress());
+    }
     for (const auto& [host, preview] : inactiveInlineFolderPreviews_)
+    {
         paths.push_back(preview.model.data.sourceFolderPath);
+        if (preview.model.data.FolderSourceAddress() != preview.model.data.sourceFolderPath)
+            paths.push_back(preview.model.data.FolderSourceAddress());
+    }
     const auto added = folderNotifications_.Sync(hwnd_, kFolderChangeMessage,
         kFolderSubscriptionReadyMessage, paths);
     // Close the gap between the preceding enumeration and registration.
@@ -973,16 +985,26 @@ void DesktopApp::ReloadItems(bool reloadLayoutFromDisk,
             {
                 if (!snapshot)
                     EnumerateFolderMappingEntries(widget);
-                else if (const auto folder = snapshot->folders.find(
-                        snowdesktop::shell_refresh::FolderKey(widget.sourceFolderPath));
-                    folder != snapshot->folders.end())
+                else
                 {
-                    EnumerateFolderMappingEntries(widget, true, &folder->second);
-                    if (folder->second.complete)
-                        ApplyPendingFolderPlacements(widget, widget.id, {});
+                    if (widget.FolderSourceAddress() != widget.sourceFolderPath)
+                    {
+                        const auto library = snapshot->folders.find(
+                            snowdesktop::shell_refresh::FolderKey(widget.FolderSourceAddress()));
+                        if (library != snapshot->folders.end())
+                            EnumerateFolderMappingEntries(widget, true, &library->second);
+                    }
+                    const auto folder = snapshot->folders.find(
+                        snowdesktop::shell_refresh::FolderKey(widget.sourceFolderPath));
+                    if (folder != snapshot->folders.end())
+                    {
+                        EnumerateFolderMappingEntries(widget, true, &folder->second);
+                        if (folder->second.complete && ApplyPendingFolderPlacements(widget, widget.id, {}))
+                            SaveLibraryFolderOrder(widget);
+                    }
+                    else if (!incremental)
+                        QueueFolderRead(widget.sourceFolderPath);
                 }
-                else if (!incremental)
-                    QueueFolderRead(widget.sourceFolderPath);
             }
         }
     }

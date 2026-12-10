@@ -1470,13 +1470,24 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
         }
         else if (wh == WidgetHit::LibraryLocationTab)
         {
-            if (auto* mapping = dynamic_cast<FolderMapping*>(wc); mapping && mapping->BeginLibraryTabPress(pt))
+            const auto begin = [&](FolderMapping& mapping) {
+                if (!mapping.BeginLibraryTabPress(pt)) return false;
+                mapping.SetSearchFocused(false);
+                return true;
+            };
+            auto* mapping = dynamic_cast<FolderMapping*>(wc);
+            auto* group = dynamic_cast<FileGroup*>(wc);
+            if ((mapping && begin(*mapping)) || (group && group->WithHostedLibraryView(begin)))
             {
-                mapping->SetSearchFocused(false);
+                if (group)
+                {
+                    group->SetSearchFocused(false);
+                    group->InvalidateHostedView();
+                }
                 mouseDownWidgetIndex_ = wi;
                 mouseDownHit_ = nullptr;
                 snowdesktop::private_pointer::SetPointerCapture(interactionCaptureHwnd);
-                InvalidateWidgetControls(*mapping);
+                InvalidateWidgetControls(*wc);
             }
             return;
         }

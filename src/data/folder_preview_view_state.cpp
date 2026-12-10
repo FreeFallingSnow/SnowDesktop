@@ -34,8 +34,17 @@ void ViewPreferences::Load()
                 if (member.IsString() && !member.string.empty())
                     order.push_back(Utf8ToWide(member.string));
         }
+    if (const auto* names = root.Find("libraryTabNames"); names && names->IsObject())
+        for (const auto& [address, members] : names->object)
+        {
+            if (address.empty() || !members.IsObject()) continue;
+            for (const auto& [path, name] : members.object)
+                if (!path.empty() && name.IsString() && !name.string.empty())
+                    tabNames_[Utf8ToWide(address)].emplace(Utf8ToWide(path), Utf8ToWide(name.string));
+        }
     for (const auto& [key, value] : root.object)
     {
+        if (key == "libraryOrders" || key == "libraryTabNames") continue;
         const auto* pathValue = value.Find("path");
         if (key.empty() || !pathValue || !pathValue->IsString()) continue;
         auto path = Utf8ToWide(pathValue->string);
@@ -73,7 +82,7 @@ bool ViewPreferences::Set(const std::wstring& key, SavedView view)
     auto updated = entries_;
     if (!view.page) updated.erase(key);
     else updated.insert_or_assign(key, std::move(view));
-    if (!Write(updated, orders_)) return false;
+    if (!Write(updated, orders_, tabNames_)) return false;
     entries_ = std::move(updated);
     return true;
 }
@@ -92,12 +101,38 @@ bool ViewPreferences::SetLibraryOrder(const std::wstring& address, std::vector<s
     if (LibraryOrder(address) == order) return true;
     auto updated = orders_;
     updated.insert_or_assign(address, std::move(order));
-    if (!Write(entries_, updated)) return false;
+    if (!Write(entries_, updated, tabNames_)) return false;
     orders_ = std::move(updated);
     return true;
 }
 
-bool ViewPreferences::Write(const Views& views, const Orders& orders)
+std::wstring ViewPreferences::LibraryTabName(const std::wstring& address, const std::wstring& path)
+{
+    Load();
+    const auto library = tabNames_.find(address);
+    if (library == tabNames_.end()) return {};
+    const auto name = library->second.find(path);
+    return name == library->second.end() ? std::wstring{} : name->second;
+}
+
+bool ViewPreferences::SetLibraryTabName(const std::wstring& address, const std::wstring& path, std::wstring name)
+{
+    if (address.empty() || path.empty()) return false;
+    if (LibraryTabName(address, path) == name) return true;
+    auto updated = tabNames_;
+    auto& names = updated[address];
+    if (name.empty())
+    {
+        names.erase(path);
+        if (names.empty()) updated.erase(address);
+    }
+    else names.insert_or_assign(path, std::move(name));
+    if (!Write(entries_, orders_, updated)) return false;
+    tabNames_ = std::move(updated);
+    return true;
+}
+
+bool ViewPreferences::Write(const Views& views, const Orders& orders, const TabNames& tabNames)
 {
     std::ostringstream json;
     json << "{\n";
@@ -118,6 +153,7 @@ bool ViewPreferences::Write(const Views& views, const Orders& orders)
     if (!orders.empty())
     {
         if (!first) json << ",\n";
+        first = false;
         json << "  \"libraryOrders\": {";
         bool firstLibrary = true;
         for (const auto& [address, order] : orders)
@@ -133,6 +169,27 @@ bool ViewPreferences::Write(const Views& views, const Orders& orders)
                 json << "\"" << JsonEscapeUtf8(member) << "\"";
             }
             json << "]";
+        }
+        json << "\n  }";
+    }
+    if (!tabNames.empty())
+    {
+        if (!first) json << ",\n";
+        json << "  \"libraryTabNames\": {";
+        bool firstLibrary = true;
+        for (const auto& [address, names] : tabNames)
+        {
+            if (!firstLibrary) json << ",";
+            firstLibrary = false;
+            json << "\n    \"" << JsonEscapeUtf8(address) << "\": {";
+            bool firstName = true;
+            for (const auto& [path, name] : names)
+            {
+                if (!firstName) json << ", ";
+                firstName = false;
+                json << "\"" << JsonEscapeUtf8(path) << "\": \"" << JsonEscapeUtf8(name) << "\"";
+            }
+            json << "}";
         }
         json << "\n  }";
     }

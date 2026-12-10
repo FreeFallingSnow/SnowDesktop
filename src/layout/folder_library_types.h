@@ -18,8 +18,8 @@ struct LibraryMember
 struct LibraryLocations
 {
     std::vector<LibraryMember> members;
+    std::vector<LibraryMember> subfolders;
     std::wstring displayName;
-    std::wstring defaultSavePath;
     std::wstring definitionPath;
 
     bool operator==(const LibraryLocations&) const = default;

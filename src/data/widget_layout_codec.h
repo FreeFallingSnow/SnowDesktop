@@ -115,7 +115,7 @@ inline void Write(std::ostream& file, const DesktopWidget& w, Escape escape, Enc
          << "\", \"demoIconCategory\": \""
          << escape(w.demoIconCategory)
          << "\", \"dockIconAssetId\": \"" << w.dockIconAssetId
-         << "\", \"sourceFolderPath\": \"" << escape(w.sourceFolderPath)
+         << "\", \"sourceFolderPath\": \"" << escape(w.FolderSourceAddress())
          << "\", \"sourceDesktopItemKey\": \"" << escape(w.sourceDesktopItemKey)
          << "\", \"packageId\": \"" << escape(w.packageId)
          << "\", \"packageSourceProvider\": \""

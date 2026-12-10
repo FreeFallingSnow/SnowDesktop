@@ -268,6 +268,11 @@ void DesktopApp::OnMouseWheel(WPARAM wp, LPARAM lp, std::optional<bool> touchFan
             if (auto* view = GetCategorizedPopupView())
             {
                 CategorizedPopupScope scope(view, GetCategorizedPopupFrame(popup));
+                if (bool tabsChanged = false; view->TryScrollTabs(pt, delta, &tabsChanged))
+                {
+                    if (tabsChanged) InvalidateWidgetControls(*view, true);
+                    return;
+                }
                 const int offset = view->GetScrollOffset();
                 const int maximum = view->GetMaxScrollOffset();
                 const bool searchAtStackEdge = view->UsesFolderSearch() && storage &&
@@ -276,11 +281,6 @@ void DesktopApp::OnMouseWheel(WPARAM wp, LPARAM lp, std::optional<bool> touchFan
                     view->SetFolderSearchScrollOffset(offset - delta / 2);
                 if (searchAtStackEdge || appliedSearchScroll)
                     searchScroll.emplace(offset, maximum);
-                else if (bool tabsChanged = false; view->TryScrollTabs(pt, delta, &tabsChanged))
-                {
-                    if (tabsChanged) InvalidateWidgetControls(*view, true);
-                    return;
-                }
             }
             if (searchScroll)
             {

@@ -75,18 +75,11 @@ FolderMapping* DesktopApp::GetHostedFolderMappingPopupView(const RECT& popup) co
             dockFolderPopupWidget_.libraryLocations))
     {
         auto* view = dockFolderPopupContainer_.get();
-        const LONG top = GetFolderPreviewNavigationRow(popup).ContentTop();
+        const RECT frame = GetCategorizedPopupFrame(popup);
         if (folderPreview_->inlineBounds)
-        {
-            const RECT frame{popup.left, top, popup.right, std::max(top, folderPreview_->inlineContentBottom)};
             view->SetInlinePreviewFrame(frame);
-        }
         else
-        {
-            RECT frame = GetCategorizedPopupFrame(popup);
-            frame.top = std::min<LONG>(frame.bottom, top + GetOpenCollectionPopupLayoutMetrics().controlGap);
             view->SetPopupFrame(&frame);
-        }
         if (view->GetWidgetData()->scrollOffset != popupScrollOffset_)
         {
             view->GetWidgetData()->scrollOffset = popupScrollOffset_;
@@ -138,11 +131,18 @@ RECT DesktopApp::GetCollectionPopupControlsRect(const RECT& popup) const
 
 RECT DesktopApp::GetCategorizedPopupFrame(const RECT& popup) const
 {
+    if (folderPreview_ && folderPreview_->inlineBounds)
+    {
+        const LONG top = GetFolderPreviewNavigationRow(popup).ContentTop();
+        return {popup.left, top, popup.right, std::max(top, folderPreview_->inlineContentBottom)};
+    }
     namespace layout = snowdesktop::collection_popup_layout;
     const auto metrics = GetOpenCollectionPopupLayoutMetrics();
     RECT frame = layout::ResolveBodyRect(popup, metrics);
     // Native storage views still apply their own inner outline inset.
     InflateRect(&frame, layout::ScaleDimension(layout::kHostedBodyInsetCu, metrics.scale), 0);
+    if (folderPreview_ && (dockFolderPopupWidget_.dateHeaders || dockFolderPopupWidget_.libraryLocations))
+        frame.top = std::min<LONG>(frame.bottom, GetFolderPreviewNavigationRow(popup).ContentTop() + metrics.controlGap);
     return frame;
 }
 
@@ -254,7 +254,7 @@ bool DesktopApp::UsesCollectionPopupFan(const DesktopWidget& widget) const
 {
     if ((folderPreview_ && &widget == &dockFolderPopupWidget_) ||
         (widget.type == DesktopWidgetType::FolderMapping &&
-            snowdesktop::item_location::IsLibraryAddress(widget.sourceFolderPath)) ||
+            snowdesktop::item_location::IsLibraryAddress(widget.FolderSourceAddress())) ||
         IsGroupWidgetType(widget.type)) return false;
     namespace layout = snowdesktop::collection_popup_layout;
     if (!popupAnchoredToDock_ || !layout::SupportsFanOnDock(popupDockPosition_) ||

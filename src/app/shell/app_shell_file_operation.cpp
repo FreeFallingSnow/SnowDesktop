@@ -686,10 +686,7 @@ bool DesktopApp::QueueFolderRead(const std::wstring& path)
                      !(dragSession_.IsActive() || dragDropController_.IsExternalDragActive()) ||
                      !((GetAsyncKeyState(VK_LBUTTON) | GetAsyncKeyState(VK_RBUTTON)) & 0x8000)))
                     return;
-                const auto folder = ready.folders.find(
-                    snowdesktop::shell_refresh::FolderKey(dockFolderPopupWidget_.sourceFolderPath));
-                if (folder == ready.folders.end()) return;
-                RefreshDockFolderPopup(&folder->second);
+                ApplyDockFolderPopupSnapshots(ready);
                 POINT point{};
                 if (pointerInteraction && GetCursorPos(&point) && ScreenToClient(hwnd_, &point))
                     RefreshDwellDragTarget(point);
@@ -737,6 +734,15 @@ void DesktopApp::ApplyFolderRefresh(snowdesktop::shell_refresh::Snapshot& snapsh
     for (auto& widget : widgets_)
     {
         if (widget.type != DesktopWidgetType::FolderMapping) continue;
+        if (!widget.sourceLibraryAddress.empty() && widget.sourceLibraryAddress != widget.sourceFolderPath)
+        {
+            const auto library = snapshot.folders.find(snowdesktop::shell_refresh::FolderKey(widget.sourceLibraryAddress));
+            if (library != snapshot.folders.end() && library->second.complete)
+            {
+                EnumerateFolderMappingEntries(widget, true, &library->second);
+                changed.insert(widget.id);
+            }
+        }
         const auto folder = snapshot.folders.find(
             snowdesktop::shell_refresh::FolderKey(widget.sourceFolderPath));
         if (folder == snapshot.folders.end() || !folder->second.complete) continue;
@@ -746,6 +752,7 @@ void DesktopApp::ApplyFolderRefresh(snowdesktop::shell_refresh::Snapshot& snapsh
         // Reconcile the actual outputs before publishing the mapped view and
         // saving its order; alphabetical enumeration is not the chosen drop.
         ApplyPendingFolderPlacements(widget, widget.id, {});
+        if (oldOrder != widget.itemKeys) SaveLibraryFolderOrder(widget);
         orderChanged |= oldOrder != widget.itemKeys;
         changed.insert(widget.id);
     }
@@ -786,13 +793,7 @@ void DesktopApp::ApplyFolderRefresh(snowdesktop::shell_refresh::Snapshot& snapsh
     for (auto& [key, metadata] : snapshot.metadata.folders)
         if (cachePaths.contains(key))
             shellMetadataCache_.folders.insert_or_assign(key, std::move(metadata));
-    if (dockFolderPopupOpen_)
-    {
-        const auto folder = snapshot.folders.find(
-            snowdesktop::shell_refresh::FolderKey(dockFolderPopupWidget_.sourceFolderPath));
-        if (folder != snapshot.folders.end())
-            RefreshDockFolderPopup(&folder->second);
-    }
+    ApplyDockFolderPopupSnapshots(snapshot);
     RefreshInactiveInlineFolderPreviews(snapshot);
     ApplyFileRemovalRefresh(snapshot);
     if (orderChanged) SaveLayoutSlots();
@@ -898,13 +899,7 @@ void DesktopApp::RefreshShellItemsAsync()
         else
             ReloadItems(false, snapshot.get());
         snowdesktop::performance::Value("shell.refresh", "content_only", {}, contentOnly ? 1 : 0);
-        if (dockFolderPopupOpen_)
-        {
-            const auto folder = snapshot->folders.find(
-                snowdesktop::shell_refresh::FolderKey(dockFolderPopupWidget_.sourceFolderPath));
-            if (folder != snapshot->folders.end())
-                RefreshDockFolderPopup(&folder->second);
-        }
+        ApplyDockFolderPopupSnapshots(*snapshot);
         InvalidateFloatingPopupWindow(false);
         InvalidateQuickNavigationWindow();
         if (traceRefresh)
@@ -994,7 +989,11 @@ snowdesktop::shell_refresh::Request DesktopApp::BuildShellRefreshRequest() const
     for (const auto& widget : widgets_)
     {
         if (widget.type == DesktopWidgetType::FolderMapping)
+        {
             request.folders.push_back(widget.sourceFolderPath);
+            if (widget.FolderSourceAddress() != widget.sourceFolderPath)
+                request.folders.push_back(widget.FolderSourceAddress());
+        }
         else if (widget.type == DesktopWidgetType::Collection || widget.type == DesktopWidgetType::FileCategories)
             for (const auto& key : widget.itemKeys) addReference(key);
     }
@@ -1007,7 +1006,11 @@ snowdesktop::shell_refresh::Request DesktopApp::BuildShellRefreshRequest() const
         request.referencedFileFallbacks.emplace(ToUpperInvariant(target), Utf8ToWide(dockContentStorage_.move->source));
     }
     if (dockFolderPopupOpen_)
+    {
         request.folders.push_back(dockFolderPopupWidget_.sourceFolderPath);
+        if (dockFolderPopupWidget_.FolderSourceAddress() != dockFolderPopupWidget_.sourceFolderPath)
+            request.folders.push_back(dockFolderPopupWidget_.FolderSourceAddress());
+    }
     return request;
 }
 

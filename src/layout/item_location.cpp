@@ -158,6 +158,20 @@ bool IsLibraryAddress(std::wstring_view address) noexcept
         _wcsnicmp(address.data() + address.size() - extension.size(), extension.data(), extension.size()) == 0;
 }
 
+bool IsStoredLibraryShortcut(const std::wstring& path)
+{
+    if (!HasLinkExtension(path)) return false;
+    const auto link = LoadShellLink(path);
+    if (!link) return false;
+    if (IsLibraryAddress(ReadRawShellLinkPath(*link.Get()))) return true;
+    PIDLIST_ABSOLUTE target = nullptr;
+    if (FAILED(link->GetIDList(&target)) || !target) return false;
+    std::unique_ptr<std::remove_pointer_t<PIDLIST_ABSOLUTE>, decltype(&CoTaskMemFree)> id(target, CoTaskMemFree);
+    ComPtr<IShellItem> item;
+    return SUCCEEDED(SHCreateItemFromIDList(id.get(), IID_PPV_ARGS(item.GetAddressOf()))) && item &&
+        IsLibraryAddress(ShellDisplayName(*item.Get(), SIGDN_DESKTOPABSOLUTEPARSING));
+}
+
 std::optional<LibraryIdentity> IdentifyLibrary(IShellItem& item)
 {
     // The folder picker returns an IShellItem even when SIGDN_FILESYSPATH
@@ -192,10 +206,6 @@ std::optional<LibraryLocations> ReadLibraryLocations(const std::wstring& address
         auto name = ShellDisplayName(*member.Get(), SIGDN_NORMALDISPLAY);
         result.members.push_back({std::move(path), std::move(name)});
     }
-    ComPtr<IShellItem> defaultLocation;
-    if (SUCCEEDED(library->GetDefaultSaveFolder(DSFT_DETECT, IID_PPV_ARGS(defaultLocation.GetAddressOf()))) &&
-        defaultLocation)
-        result.defaultSavePath = ShellDisplayName(*defaultLocation.Get(), SIGDN_FILESYSPATH);
     return result;
 }
 

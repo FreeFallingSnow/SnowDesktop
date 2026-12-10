@@ -277,8 +277,11 @@ void DesktopApp::ShowItemContextMenu(
             snowdesktop::folder_mapping_visibility::EqualInsensitive(
                 dockEntries_[*dockEntryIndex].reference, item.layoutKey);
         const DWORD attributes = item.isShortcut ? INVALID_FILE_ATTRIBUTES : GetFileAttributesW(path.c_str());
-        const bool folderTarget = item.isShortcut ? item.shortcutTarget.directory :
-            attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+        const bool folderTarget = item.isShortcut
+            ? item.shortcutTarget.directory || snowdesktop::item_location::IsLibraryAddress(item.shortcutTarget.extension) ||
+                snowdesktop::item_location::IsStoredLibraryShortcut(path)
+            : (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0) ||
+                snowdesktop::item_location::IsLibraryAddress(path);
         return snowdesktop::folder_mapping_visibility::CanConvert(
             static_cast<size_t>(std::count_if(items_.begin(), items_.end(),
                 [](const DesktopItem& candidate) { return candidate.selected; })),
@@ -809,7 +812,7 @@ void DesktopApp::ShowItemContextMenu(
             popupAnimation_.ShowImmediately();
             popupAnimation_.Configure(
                 snowdesktop::animation::RuntimePopupEffect() == snowdesktop::animation::Fade,
-                snowdesktop::animation::RuntimeDurationScale() * (dockFolderEntry->fanPopup ? 2.4 : 1.0), !dockFolderEntry->fanPopup);
+                snowdesktop::animation::RuntimeDurationScale(snowdesktop::animation::SpeedScene::CollectionPopup) * (dockFolderEntry->fanPopup ? 2.4 : 1.0), !dockFolderEntry->fanPopup);
         }
         dockFolderPopupWidget_.listMode =
             dockFolderEntry->listMode;
@@ -901,6 +904,8 @@ void DesktopApp::ShowItemContextMenu(
                 widget.title = items_[index].name;
                 widget.showTitle = true;
                 widget.sourceFolderPath = target.path;
+                if (target.kind == snowdesktop::item_location::FolderTargetKind::Library)
+                    widget.sourceLibraryAddress = target.path;
                 widget.sourceDesktopItemKey = key;
                 const std::wstring createdId = widget.id;
                 if (pinnedEntry)

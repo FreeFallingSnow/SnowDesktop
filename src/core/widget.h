@@ -890,7 +890,8 @@ public:
     bool HasLibraryTabPress() const { return libraryTabPress_.has_value(); }
     bool UpdateLibraryTabDrag(POINT point);
     void EndLibraryTabPress(bool commit);
-    bool HandleLibraryTabKey(WPARAM key, bool shift, bool repeated);
+    bool HandleLibraryTabKey(WPARAM key, bool shift, bool repeated, const std::wstring& ownerId);
+    bool OpenLibraryTabContextMenu(POINT point, POINT screenPoint, const std::wstring& ownerId);
     bool FocusLibraryTabs(bool fromFiles = false);
     bool HasLibraryTabFocus() const { return focusedLibraryLocation_.has_value() || focusedLibraryCategory_.has_value(); }
     void ClearLibraryTabFocus();
@@ -963,7 +964,6 @@ private:
     std::vector<std::wstring> LibraryMemberOrder() const;
     LibraryTabs GetLibraryTabs() const;
     void DrawLibraryTabs(ID2D1DeviceContext* context);
-    bool DrawLibraryLocationTooltip(ID2D1DeviceContext* context);
     void EnsureLibraryTabVisible(std::wstring_view location);
     bool SaveLibraryMemberOrder(std::vector<std::wstring> order);
     bool ChangeLibraryLocation(std::wstring_view location, bool save);
@@ -978,7 +978,6 @@ private:
     std::optional<std::wstring> focusedLibraryLocation_;
     std::optional<std::wstring> focusedLibraryCategory_;
     snowdesktop::ScrollContentFadeCache libraryTabFadeCache_;
-    snowdesktop::InlineTooltipBackdrop libraryTooltipBackdrop_;
 
     mutable std::vector<std::wstring> categorySnapshotPaths_;
     mutable std::unordered_map<std::wstring, std::vector<size_t>> entryIndicesByCategory_;
@@ -1201,6 +1200,7 @@ public:
     void EnsureCategoryTabVisible(size_t index) override;
     void InvalidateHostedView();
     ScrollingItemWidget* GetActiveSourceContainer() const;
+    bool WithHostedLibraryView(const std::function<bool(FolderMapping&)>& operation);
     ScrollingItemWidget* GetSourceContainerById(
         const std::wstring& childId) const;
     std::vector<Item*> GetHostedSelectedItemsForSource(

@@ -371,6 +371,7 @@ void DesktopApp::SortWidgetContents(size_t widgetIndex, int mode, bool ascending
         snowdesktop::folder_sort_rules::
             RewriteOrderKeys(
                 w.folderEntries, w.itemKeys);
+        SaveLibraryFolderOrder(w);
     }
     else if (w.type == DesktopWidgetType::FileCategories || w.type == DesktopWidgetType::Collection)
     {

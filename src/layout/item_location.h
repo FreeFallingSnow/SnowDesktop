@@ -42,6 +42,7 @@ struct LibraryIdentity
 // A cheap candidate test for pointer and menu routes. Only the Shell can
 // validate a library definition or a Shell namespace address.
 bool IsLibraryAddress(std::wstring_view address) noexcept;
+bool IsStoredLibraryShortcut(const std::wstring& path);
 std::optional<LibraryIdentity> IdentifyLibrary(IShellItem& item);
 std::optional<LibraryLocations> ReadLibraryLocations(const std::wstring& address);
 

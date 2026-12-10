@@ -516,6 +516,12 @@ struct DesktopWidget
     // Presentation of this component's Dock entrance; retained on the desktop.
     std::string dockIconAssetId;
     std::wstring sourceFolderPath;
+    // A library retains its Shell address while its list binds to a physical directory.
+    std::wstring sourceLibraryAddress;
+    const std::wstring& FolderSourceAddress() const
+    {
+        return sourceLibraryAddress.empty() ? sourceFolderPath : sourceLibraryAddress;
+    }
     // Original icon replaced by an explicit folder/shortcut conversion. This
     // is separate from itemKeys, which orders the mapped directory contents.
     std::wstring sourceDesktopItemKey;
@@ -587,7 +593,7 @@ struct DesktopWidget
     std::vector<std::wstring> childWidgetIds;
     std::vector<FolderEntry> folderEntries;
     std::shared_ptr<const snowdesktop::item_location::LibraryLocations> libraryLocations;
-    // Empty shows the complete library. A physical member path scopes the view.
+    // A tab names a physical folder directly under a library location.
     std::wstring activeLibraryLocation;
 };
 

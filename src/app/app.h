@@ -770,6 +770,16 @@ private:
     void RequestShellRefresh();
     void RequestFolderRefresh(const std::vector<std::wstring>& paths);
     void SyncFolderChangeNotifications();
+    bool BindLibraryContentFolder(DesktopWidget& widget, const std::wstring& path, bool remember,
+        bool inactivePreview = false);
+    bool SaveLibraryFolderOrder(const DesktopWidget& widget);
+    void InvalidateLibraryTabViews(const std::wstring& address);
+    void SetLibraryTabName(const std::wstring& address, const std::wstring& path, std::wstring name);
+    void BeginLibraryTabRename(const std::wstring& address, const std::wstring& path, const std::wstring& label,
+        RECT anchor, const std::wstring& ownerId);
+    void ShowLibraryTabContextMenu(POINT screenPoint, RECT anchor, std::wstring address, std::wstring path,
+        std::wstring label, std::wstring ownerId);
+    std::wstring LibraryFolderOrderKey(const DesktopWidget& widget) const;
     void ApplyFolderRefresh(snowdesktop::shell_refresh::Snapshot& snapshot);
     void RefreshShellItemsAsync();
     snowdesktop::shell_refresh::Request BuildShellRefreshRequest() const;
@@ -3569,6 +3579,7 @@ private:
     void RefreshDockFolderPopup(
         const snowdesktop::shell_refresh::FolderSnapshot* snapshot = nullptr,
         bool present = true);
+    void ApplyDockFolderPopupSnapshots(const snowdesktop::shell_refresh::Snapshot& snapshot);
     void RefreshDockFolderPopupGeometry(bool present = true);
     /** @brief 刷新当前悬浮 Dock 集合弹窗的几何与宿主裁剪。 */
     void RefreshOpenCollectionPopupGeometry();

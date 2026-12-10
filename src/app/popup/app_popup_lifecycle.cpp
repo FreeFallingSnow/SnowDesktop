@@ -313,6 +313,10 @@ void DesktopApp::OpenDockFolderPopupAt(
                 widgets_[widgetIndex].id;
             dockFolderPopupWidget_.title =
                 widgets_[widgetIndex].title;
+            dockFolderPopupWidget_.sourceFolderPath = widgets_[widgetIndex].sourceFolderPath;
+            dockFolderPopupWidget_.sourceLibraryAddress = widgets_[widgetIndex].sourceLibraryAddress;
+            dockFolderPopupWidget_.libraryLocations = widgets_[widgetIndex].libraryLocations;
+            dockFolderPopupWidget_.activeLibraryLocation = widgets_[widgetIndex].activeLibraryLocation;
             dockFolderPopupWidget_.
                 folderSortMode =
                     widgets_[widgetIndex].
@@ -460,7 +464,7 @@ void DesktopApp::StartCollectionPopupAnimation(
         const bool fan = widget && UsesCollectionPopupFan(*widget);
         popupAnimation_.Configure(
             fromFan || snowdesktop::animation::RuntimePopupEffect() == snowdesktop::animation::Fade,
-            snowdesktop::animation::RuntimeDurationScale() *
+            snowdesktop::animation::RuntimeDurationScale(snowdesktop::animation::SpeedScene::CollectionPopup) *
                 (fromFan ? 0.7 : (fan ? 2.4 : 1.0)),
             !fan);
     }
@@ -815,7 +819,7 @@ void DesktopApp::BeginCollectionPopupClose(bool clearSelection)
         const bool fadingIn = popupAnimation_.IsAnimating() &&
             popupAnimation_.GetVisual().opacity < 1.0f;
         popupAnimation_.Configure(fadingIn || effect == snowdesktop::animation::Fade,
-            snowdesktop::animation::RuntimeDurationScale(), true);
+            snowdesktop::animation::RuntimeDurationScale(snowdesktop::animation::SpeedScene::CollectionPopup), true);
     }
     popupAnimation_.Close(now);
     if (popupAnimation_.IsHidden())

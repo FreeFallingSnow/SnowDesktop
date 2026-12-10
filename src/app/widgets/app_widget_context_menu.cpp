@@ -38,6 +38,8 @@ constexpr UINT kReleaseCollectionRenderer = 43789;
 constexpr UINT kLuaStackRelease = 43788;
 constexpr UINT kDockChooseIcon = 43770;
 constexpr UINT kDockRestoreIcon = 43771;
+constexpr UINT kRestoreMappedTabName = 43772;
+constexpr wchar_t kRestoreDefaultNameIcon[] = L"\uF19A"; // Arrow undo, Fluent regular.
 constexpr UINT kDockBeautifyIcon = 43786, kDockInheritIcon = 43787;
 bool ShowWidgetRemovalConfirmation(HWND owner, POINT anchor,
     const std::wstring& widgetTitle)
@@ -236,6 +238,8 @@ void DesktopApp::ShowFileGroupSourceTabContextMenu(
             widgets_[groupIndex].childWidgetIds.end())
         return;
 
+    const auto groupId = widgets_[groupIndex].id;
+    const auto targetId = childId;
     PrepareMenuIconsForPoint(screenPoint);
 
     HMENU menu = CreatePopupMenu();
@@ -248,6 +252,12 @@ void DesktopApp::ShowFileGroupSourceTabContextMenu(
     SetMenuItemIcon(
         menu, kContextWidgetRename, L"\U000F0A39",
         MenuIconFont::FluentRegular);
+    if (widgets_[childIndex].type == DesktopWidgetType::FolderMapping)
+    {
+        const auto state = widgets_[childIndex].customTitle.empty() ? MF_GRAYED : MF_ENABLED;
+        AppendMenuW(menu, MF_STRING | state, kRestoreMappedTabName, _LW("app.library.restoreDefaultName"));
+        SetMenuItemIcon(menu, kRestoreMappedTabName, kRestoreDefaultNameIcon, MenuIconFont::FluentRegular);
+    }
     RestoreInteractionInputFocus();
     const UINT command = ShowModernMenu(menu, screenPoint, hwnd_);
     DestroyMenu(menu);
@@ -255,23 +265,36 @@ void DesktopApp::ShowFileGroupSourceTabContextMenu(
     RestoreDesktopWindowLayer();
 
     if (clipboardTarget && HandleClipboardMenuCommand(command, *clipboardTarget)) return;
+    const auto currentGroup = FindWidgetIndexById(groupId);
+    const auto currentChild = FindWidgetIndexById(targetId);
+    if (currentGroup >= widgets_.size() || currentChild >= widgets_.size()) return;
+    auto& group = widgets_[currentGroup];
+    if (std::ranges::find(group.childWidgetIds, targetId) == group.childWidgetIds.end()) return;
+    if (command == kRestoreMappedTabName)
+    {
+        if (widgets_[currentChild].type != DesktopWidgetType::FolderMapping) return;
+        try
+        {
+            const auto state = CaptureNativeWidgetSettings(targetId);
+            const auto reset = snowdesktop::control_settings::ParseNativeWidgetSettingsPatch(state,
+                snowdesktop::control::Object({{"title", snowdesktop::control::String("")}}));
+            if (!ApplyNativeWidgetSettings(state, reset)) MessageBeep(MB_ICONWARNING);
+        }
+        catch (const snowdesktop::control::Error&) { MessageBeep(MB_ICONWARNING); }
+        return;
+    }
     if (command == kContextWidgetRename)
     {
         ClearSelection();
-        widgets_[childIndex].selected = true;
+        widgets_[currentChild].selected = true;
         keyboardNavInsideWidget_ = true;
-        keyboardNavWidgetIndex_ = groupIndex;
+        keyboardNavWidgetIndex_ = currentGroup;
         const auto it = std::find(
-            widgets_[groupIndex].childWidgetIds.begin(),
-            widgets_[groupIndex].childWidgetIds.end(),
-            childId);
+            group.childWidgetIds.begin(), group.childWidgetIds.end(), targetId);
         keyboardNavMemberIndex_ =
-            it == widgets_[groupIndex].childWidgetIds.end()
+            it == group.childWidgetIds.end()
                 ? 0
-                : static_cast<int>(
-                    std::distance(
-                        widgets_[groupIndex].
-                            childWidgetIds.begin(), it));
+                : static_cast<int>(std::distance(group.childWidgetIds.begin(), it));
         keyboardNavCollectionGroupTabs_ = true;
         BeginRenameSelected();
     }
@@ -279,6 +302,40 @@ void DesktopApp::ShowFileGroupSourceTabContextMenu(
     {
         RestoreInteractionInputFocus();
     }
+}
+
+void DesktopApp::BeginLibraryTabRename(const std::wstring& address, const std::wstring& path,
+    const std::wstring& label, RECT anchor, const std::wstring& ownerId)
+{
+    if (IsRectEmpty(&anchor)) return;
+    if (renameController_.IsActive()) CommitRename(false);
+    const auto* previewHost = ownerId == dockFolderPopupWidget_.id ? GetFolderPreviewComponent() : nullptr;
+    renameController_.BeginLibraryTab(address, path);
+    if (!BeginAdjacentRename(label, anchor, -1, RenameAnchorSide::Below, previewHost ? previewHost->id : ownerId))
+        renameController_.Reset();
+}
+
+void DesktopApp::ShowLibraryTabContextMenu(POINT screenPoint, RECT anchor, std::wstring address,
+    std::wstring path, std::wstring label, std::wstring ownerId)
+{
+    enum : UINT { Rename = 1, RestoreName };
+    const auto key = snowdesktop::shell_refresh::FolderKey(path);
+    const bool hasName = !folderPreviewViews_.LibraryTabName(address, key).empty();
+
+    HMENU menu = CreatePopupMenu();
+    if (!menu) return;
+    PrepareMenuIconsForPoint(screenPoint);
+    AppendMenuW(menu, MF_STRING, Rename, _LW("app.menu.rename"));
+    SetMenuItemIcon(menu, Rename, L"\U000F0A39", MenuIconFont::FluentRegular);
+    AppendMenuW(menu, MF_STRING | (hasName ? MF_ENABLED : MF_GRAYED), RestoreName, _LW("app.library.restoreDefaultName"));
+    SetMenuItemIcon(menu, RestoreName, kRestoreDefaultNameIcon, MenuIconFont::FluentRegular);
+    RestoreInteractionInputFocus();
+    const UINT command = TrackFolderPreviewPathMenu(menu, screenPoint, false);
+    RestoreDesktopWindowLayer();
+    if (command == Rename)
+        BeginLibraryTabRename(address, path, label, anchor, ownerId);
+    else if (command == RestoreName)
+        SetLibraryTabName(address, path, {});
 }
 
 void DesktopApp::ShowLuaLogicalSlotItemContextMenu(

@@ -115,9 +115,7 @@ FolderSnapshot ReadFolder(const std::wstring& path, bool showHiddenItems, Metada
         return result;
     }
 
-    const auto defaultKey = FolderKey(library->defaultSavePath);
-    library->defaultSavePath.clear();
-    std::unordered_set<std::wstring> directories, files;
+    std::unordered_set<std::wstring> directories, subfolders;
     std::erase_if(library->members, [&](const auto& member) {
         return !directories.insert(FolderKey(member.path)).second;
     });
@@ -126,12 +124,10 @@ FolderSnapshot ReadFolder(const std::wstring& path, bool showHiddenItems, Metada
         auto folder = ReadPhysicalFolder(member.path, showHiddenItems, cache);
         member.available = folder.complete &&
             (folder.error == ERROR_SUCCESS || folder.error == ERROR_FILE_NOT_FOUND);
-        if (FolderKey(member.path) == defaultKey) library->defaultSavePath = member.path;
         if (!member.available) continue;
-        for (auto& entry : folder.entries)
-            if (files.insert(FolderKey(entry.fullPath)).second)
-                result.entries.push_back(std::move(entry));
-        result.absoluteIds.merge(folder.absoluteIds);
+        for (const auto& entry : folder.entries)
+            if (entry.isDirectory && subfolders.insert(FolderKey(entry.fullPath)).second)
+                library->subfolders.push_back({entry.fullPath, entry.DisplayName(), true});
     }
     result.libraryLocations = std::make_shared<const item_location::LibraryLocations>(std::move(*library));
     return result;
@@ -139,12 +135,142 @@ FolderSnapshot ReadFolder(const std::wstring& path, bool showHiddenItems, Metada
 
 }
 
+std::wstring DesktopApp::LibraryFolderOrderKey(const DesktopWidget& widget) const
+{
+    const auto path = snowdesktop::shell_refresh::FolderKey(widget.sourceFolderPath);
+    if (&widget == &dockFolderPopupWidget_ && folderPreview_) return path;
+    const auto& owner = &widget == &dockFolderPopupWidget_
+        ? (dockFolderPopupMappingWidgetId_.empty() ? dockFolderPopupSourceId_ : dockFolderPopupMappingWidgetId_)
+        : widget.id;
+    return L"library-mapping:" + owner + L"\n" + path;
+}
+
+void DesktopApp::InvalidateLibraryTabViews(const std::wstring& address)
+{
+    using snowdesktop::shell_refresh::FolderKey;
+    const auto showsLibrary = [&](const DesktopWidget& widget) {
+        return widget.libraryLocations && FolderKey(widget.FolderSourceAddress()) == address;
+    };
+    for (const auto& container : containers_)
+    {
+        if (auto* view = dynamic_cast<FolderMapping*>(container.get());
+            view && view->GetWidgetData() && showsLibrary(*view->GetWidgetData()))
+            InvalidateWidgetControls(*view);
+        else if (auto* group = dynamic_cast<FileGroup*>(container.get()))
+        {
+            const auto* source = group->GetActiveSourceContainer();
+            if (source && source->GetWidgetData() && showsLibrary(*source->GetWidgetData()))
+                InvalidateWidgetControls(*group);
+        }
+    }
+    for (const auto& [host, preview] : inactiveInlineFolderPreviews_)
+        if (showsLibrary(preview.model.data)) (void)QueueDesktopWidgetComposition(host);
+    if (dockFolderPopupContainer_ && showsLibrary(dockFolderPopupWidget_))
+        InvalidateWidgetControls(*dockFolderPopupContainer_);
+}
+
+void DesktopApp::SetLibraryTabName(const std::wstring& address, const std::wstring& path, std::wstring name)
+{
+    constexpr std::wstring_view whitespace = L" \t\r\n";
+    const auto first = name.find_first_not_of(whitespace);
+    if (first == std::wstring::npos) name.clear();
+    else name = name.substr(first, name.find_last_not_of(whitespace) - first + 1);
+    if (folderPreviewViews_.SetLibraryTabName(address, snowdesktop::shell_refresh::FolderKey(path), std::move(name)))
+        InvalidateLibraryTabViews(address);
+    else MessageBeep(MB_ICONWARNING);
+}
+
+bool DesktopApp::SaveLibraryFolderOrder(const DesktopWidget& widget)
+{
+    if (widget.sourceLibraryAddress.empty() || widget.sourceFolderPath.empty() ||
+        snowdesktop::item_location::IsLibraryAddress(widget.sourceFolderPath))
+        return true;
+    if (folderPreviewSort_.Set(LibraryFolderOrderKey(widget),
+        {widget.folderSortMode, widget.folderSortAscending, widget.itemKeys})) return true;
+    MessageBeep(MB_ICONWARNING);
+    return false;
+}
+
+bool DesktopApp::BindLibraryContentFolder(DesktopWidget& widget, const std::wstring& path, bool remember,
+    bool inactivePreview)
+{
+    if (!widget.libraryLocations) return false;
+    const auto& tabs = widget.libraryLocations->subfolders;
+    const auto tab = std::ranges::find(tabs, path, &snowdesktop::item_location::LibraryMember::path);
+    if (tab == tabs.end() && !tabs.empty()) return false;
+    if (tab == tabs.end() && std::ranges::none_of(widget.libraryLocations->members, [&](const auto& member) {
+        return member.path == path && member.available;
+    })) return false;
+
+    if (widget.sourceFolderPath != path)
+    {
+        const bool activePopup = &widget == &dockFolderPopupWidget_;
+        const bool opening = widget.sourceFolderPath == widget.sourceLibraryAddress;
+        if (remember && !opening)
+            folderPreviewViews_.Set(L"library-scroll:" + LibraryFolderOrderKey(widget),
+                {widget.sourceLibraryAddress, snowdesktop::folder_preview::ViewPage{widget.sourceFolderPath,
+                    activePopup ? popupScrollOffset_ : widget.scrollOffset}});
+        if (!inactivePreview) SaveLibraryFolderOrder(widget);
+        for (const auto& entry : widget.folderEntries)
+            if (entry.iconBitmap) EraseD2DIconCacheForBitmap(entry.iconBitmap);
+        widget.folderEntries.clear();
+        widget.sourceFolderPath = path;
+        if (!opening || activePopup)
+        {
+            widget.scrollOffset = 0;
+            if (!inactivePreview)
+                if (const auto saved = folderPreviewViews_.Get(L"library-scroll:" + LibraryFolderOrderKey(widget));
+                    saved && saved->sourceWidgetId == widget.sourceLibraryAddress && saved->page)
+                    widget.scrollOffset = saved->page->scroll;
+        }
+        const auto sort = folderPreviewSort_.Get(inactivePreview
+            ? snowdesktop::shell_refresh::FolderKey(path) : LibraryFolderOrderKey(widget));
+        widget.itemKeys = sort.order;
+        widget.folderSortMode = sort.mode;
+        widget.folderSortAscending = sort.ascending;
+        widget.contentSortColumn = snowdesktop::list_detail_rules::FromLegacyFolderSortMode(sort.mode);
+        widget.contentSortAscending = sort.ascending;
+        if (activePopup)
+        {
+            popupScrollOffset_ = widget.scrollOffset;
+            if (remember && folderPreview_ && !folderPreview_->pages.empty())
+                folderPreview_->pages.back().scroll = widget.scrollOffset;
+            dockFolderPopupLoading_ = true;
+            dockFolderPopupAvailable_ = false;
+        }
+        RequestFolderRefresh({path});
+        SyncFolderChangeNotifications();
+    }
+    widget.activeLibraryLocation = tab == tabs.end() ? std::wstring{} : path;
+    if (remember)
+    {
+        if (&widget == &dockFolderPopupWidget_ && folderPreview_ && !folderPreview_->pages.empty())
+        {
+            folderPreview_->pages.back().libraryLocation = widget.activeLibraryLocation;
+            SaveFolderPreviewView();
+        }
+        else
+        {
+            const auto& owner = &widget == &dockFolderPopupWidget_
+                ? dockFolderPopupMappingWidgetId_ : widget.id;
+            if (!owner.empty())
+                folderPreviewViews_.Set(L"library-selection:" + owner,
+                    {widget.sourceLibraryAddress, snowdesktop::folder_preview::ViewPage{path}});
+        }
+    }
+    return true;
+}
+
 void DesktopApp::EnumerateFolderMappingEntries(DesktopWidget& widget,
     bool enqueueIconLoads, const snowdesktop::shell_refresh::FolderSnapshot* snapshot,
     const snowdesktop::folder_preview::Session* inlinePreview)
 {
-    if (snapshot && snowdesktop::shell_refresh::FolderKey(snapshot->path) !=
-            snowdesktop::shell_refresh::FolderKey(widget.sourceFolderPath))
+    const bool physicalRead = snapshot && snowdesktop::shell_refresh::FolderKey(snapshot->path) ==
+        snowdesktop::shell_refresh::FolderKey(widget.sourceFolderPath);
+    const bool libraryRead = snapshot && snowdesktop::item_location::IsLibraryAddress(snapshot->path) &&
+        snowdesktop::shell_refresh::FolderKey(snapshot->path) ==
+            snowdesktop::shell_refresh::FolderKey(widget.FolderSourceAddress());
+    if (snapshot && !physicalRead && !libraryRead)
     {
         RequestShellRefresh();
         return;
@@ -152,13 +278,64 @@ void DesktopApp::EnumerateFolderMappingEntries(DesktopWidget& widget,
     const bool refreshIcons = false;
     if (!snapshot)
     {
-        RequestFolderRefresh({widget.sourceFolderPath});
+        RequestFolderRefresh({widget.FolderSourceAddress()});
+        if (widget.sourceFolderPath != widget.FolderSourceAddress())
+            RequestFolderRefresh({widget.sourceFolderPath});
         return;
     }
     if (!snapshot->complete)
     {
         WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Widgets, L"Folder enumeration failed; retaining current entries", DiagnosticLogLevel::Warning);
         return;
+    }
+    if (libraryRead && (snapshot->libraryLocations || !widget.sourceLibraryAddress.empty()))
+    {
+        namespace locations = snowdesktop::item_location;
+        widget.sourceLibraryAddress = snapshot->path;
+        const bool changed = widget.libraryLocations && snapshot->libraryLocations
+            ? *widget.libraryLocations != *snapshot->libraryLocations
+            : widget.libraryLocations != snapshot->libraryLocations;
+        widget.libraryLocations = snapshot->libraryLocations;
+        if (changed)
+            folderNotifications_.SetLibraryLocations(widget.sourceLibraryAddress, widget.libraryLocations);
+        if (widget.libraryLocations)
+        {
+            const auto& tabs = widget.libraryLocations->subfolders;
+            auto selected = widget.activeLibraryLocation;
+            if (selected.empty())
+            {
+                const auto& owner = &widget == &dockFolderPopupWidget_
+                    ? dockFolderPopupMappingWidgetId_ : widget.id;
+                if (const auto saved = folderPreviewViews_.Get(L"library-selection:" + owner);
+                    saved && saved->sourceWidgetId == widget.sourceLibraryAddress && saved->page)
+                    selected = saved->page->path;
+            }
+            if (std::ranges::find(tabs, selected, &locations::LibraryMember::path) == tabs.end() && !tabs.empty())
+            {
+                const auto& order = folderPreviewViews_.LibraryOrder(
+                    snowdesktop::shell_refresh::FolderKey(widget.sourceLibraryAddress));
+                const auto saved = std::ranges::find_if(order, [&](const auto& path) {
+                    return std::ranges::find(tabs, path, &locations::LibraryMember::path) != tabs.end();
+                });
+                selected = saved != order.end() ? *saved : tabs.front().path;
+            }
+            if (tabs.empty())
+            {
+                const auto member = std::ranges::find(widget.libraryLocations->members, true,
+                    &locations::LibraryMember::available);
+                if (member != widget.libraryLocations->members.end()) selected = member->path;
+            }
+            if (BindLibraryContentFolder(widget, selected, false, inlinePreview != nullptr))
+            {
+                if (changed) SyncFolderChangeNotifications();
+                return;
+            }
+        }
+        if (!inlinePreview) SaveLibraryFolderOrder(widget);
+        widget.sourceFolderPath = widget.sourceLibraryAddress;
+        widget.activeLibraryLocation.clear();
+        widget.itemKeys.clear();
+        if (changed) SyncFolderChangeNotifications();
     }
     if (inlinePreview || (folderPreview_ && &widget == &dockFolderPopupWidget_))
     {
@@ -168,19 +345,6 @@ void DesktopApp::EnumerateFolderMappingEntries(DesktopWidget& widget,
         widget.folderSortAscending = sort.ascending;
         widget.contentSortAscending = sort.ascending;
         widget.itemKeys = std::move(sort.order);
-    }
-    const bool libraryChanged = widget.libraryLocations && snapshot->libraryLocations
-        ? *widget.libraryLocations != *snapshot->libraryLocations
-        : widget.libraryLocations != snapshot->libraryLocations;
-    widget.libraryLocations = snapshot->libraryLocations;
-    if (!widget.libraryLocations || std::ranges::find(widget.libraryLocations->members,
-            widget.activeLibraryLocation, &snowdesktop::item_location::LibraryMember::path) ==
-        widget.libraryLocations->members.end())
-        widget.activeLibraryLocation.clear();
-    if (libraryChanged)
-    {
-        folderNotifications_.SetLibraryLocations(widget.sourceFolderPath, widget.libraryLocations);
-        SyncFolderChangeNotifications();
     }
     auto previous = std::exchange(widget.folderEntries, snapshot->entries);
     std::unordered_map<std::wstring, size_t> previousByPath;

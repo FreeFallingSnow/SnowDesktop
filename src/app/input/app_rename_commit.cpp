@@ -278,6 +278,13 @@ void DesktopApp::CommitRename(bool cancel)
     InvalidateCollectionPopupContent();
     InvalidateFloatingPopupWindow(false);
 
+    if (renameController_.IsLibraryTab())
+    {
+        if (!cancel) SetLibraryTabName(renameController_.LibraryAddress(), renameController_.Path(), std::move(newName));
+        renameController_.Reset();
+        return;
+    }
+
     if (renameController_.IsFolderEntry())
     {
         CommitFolderEntryRename(newName, cancel);

@@ -653,6 +653,12 @@ bool DesktopApp::HitTestPopupForDrag(POINT client,
         if (!PtInRect(&popup, client))
             return false;
 
+        targetContainer = dockFolderPopupContainer_.get();
+        if (auto* libraryView = dockFolderPopupWidget_.libraryLocations
+                ? GetHostedFolderMappingPopupView(popup) : nullptr;
+            libraryView && libraryView->HitTestLibraryLocationDrop(client, targetSlot, targetRegion))
+            return true;
+
         // 文件夹不能拖入自身弹窗：目标即源文件夹本身或其子目录，
         // 直接整窗标记 Blocked，避免递归复制进自己并清掉 Dock 引用。
         if (IsSelfContainedFolderDrop(
@@ -668,12 +674,6 @@ bool DesktopApp::HitTestPopupForDrag(POINT client,
 
         const RECT content =
             GetCollectionPopupContentRect(popup);
-        auto* libraryView = dockFolderPopupWidget_.libraryLocations
-            ? GetHostedFolderMappingPopupView(popup) : nullptr;
-        targetContainer =
-            dockFolderPopupContainer_.get();
-        if (libraryView && libraryView->HitTestLibraryLocationDrop(client, targetSlot, targetRegion))
-            return true;
         targetSlot = nullptr;
         targetRegion = HitRegion::None;
         // Side padding belongs to the nearest insertion edge. Keep headers,
@@ -684,9 +684,6 @@ bool DesktopApp::HitTestPopupForDrag(POINT client,
         const size_t visibleCount = GetPopupItemCount(dockFolderPopupWidget_);
         if (visibleCount == 0)
         {
-            if (libraryView)
-                return libraryView->BindLibraryDirectoryDrop(content,
-                    dockFolderPopupWidget_.activeLibraryLocation, targetSlot, targetRegion);
             RECT virtualItem =
                 GetCollectionPopupItemRect(
                     popup, 0);
@@ -739,9 +736,6 @@ bool DesktopApp::HitTestPopupForDrag(POINT client,
                 return true;
             }
 
-            if (libraryView)
-                return libraryView->BindLibraryDirectoryDrop(clipped,
-                    dockFolderPopupWidget_.activeLibraryLocation, targetSlot, targetRegion);
             targetSlot = popupDragTarget_.BindPlacement(
                 targetContainer,
                 itemRect, i, SlotFeedbackRole::Popup);
@@ -758,10 +752,6 @@ bool DesktopApp::HitTestPopupForDrag(POINT client,
                     ? HitRegion::SortAfter : HitRegion::SortBefore;
             return true;
         }
-
-        if (libraryView)
-            return libraryView->BindLibraryDirectoryDrop(content,
-                dockFolderPopupWidget_.activeLibraryLocation, targetSlot, targetRegion);
 
         long long bestDistanceSquared =
             std::numeric_limits<

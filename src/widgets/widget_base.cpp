@@ -114,6 +114,9 @@ bool ScrollingItemWidget::BeginCategoryTabDrag(POINT point)
 
 bool ScrollingItemWidget::HasCategoryTabPress() const
 {
+    if (const auto* group = dynamic_cast<const FileGroup*>(this))
+        if (const auto* child = dynamic_cast<const FolderMapping*>(group->GetActiveSourceContainer());
+            child && child->HasLibraryTabPress()) return true;
     const auto* mapping = dynamic_cast<const FolderMapping*>(this);
     return !pressedCategoryTab_.empty() || (mapping && mapping->HasLibraryTabPress());
 }
@@ -121,6 +124,13 @@ bool ScrollingItemWidget::HasCategoryTabPress() const
 bool ScrollingItemWidget::UpdateCategoryTabDrag(POINT point, bool* orderChanged)
 {
     if (orderChanged) *orderChanged = false;
+    if (auto* group = dynamic_cast<FileGroup*>(this); group &&
+        group->WithHostedLibraryView([&](FolderMapping& mapping) {
+            if (!mapping.HasLibraryTabPress()) return false;
+            const bool changed = mapping.UpdateLibraryTabDrag(point);
+            if (orderChanged) *orderChanged = changed;
+            return true;
+        })) return true;
     if (auto* mapping = dynamic_cast<FolderMapping*>(this); mapping && mapping->HasLibraryTabPress())
     {
         const bool changed = mapping->UpdateLibraryTabDrag(point);
@@ -151,6 +161,16 @@ bool ScrollingItemWidget::UpdateCategoryTabDrag(POINT point, bool* orderChanged)
 
 bool ScrollingItemWidget::EndCategoryTabDrag(bool commit)
 {
+    if (auto* group = dynamic_cast<FileGroup*>(this); group &&
+        group->WithHostedLibraryView([&](FolderMapping& mapping) {
+            if (!mapping.HasLibraryTabPress()) return false;
+            mapping.EndLibraryTabPress(commit);
+            return true;
+        }))
+    {
+        group->InvalidateHostedView();
+        return true;
+    }
     if (auto* mapping = dynamic_cast<FolderMapping*>(this); mapping && mapping->HasLibraryTabPress())
     {
         mapping->EndLibraryTabPress(commit);
