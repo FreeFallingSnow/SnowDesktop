@@ -194,7 +194,6 @@ struct GeneralPagePresenter::Impl
     bool dockStorageConfirming = false;
     bool dockStorageHasCustomDirectory = false;
     DesktopContentMigrationStatus dockStorageMigration;
-    SettingsCard dockStorageCard;
 
     muxc::InfoBar nativeDesktopNotice{nullptr};
     muxc::Button enableSoftwareDesktopButton{nullptr};
@@ -359,7 +358,10 @@ struct GeneralPagePresenter::Impl
         dockShortcutRoot.Spacing(0.0);
 
         desktopContentStorageRoot = muxc::StackPanel{};
-        InitializeCard(dockStorageCard, cardStyle, desktopContentStorageRoot, false);
+        muxc::Border storageGroup;
+        muxc::StackPanel storageRows;
+        presenter_controls::InitializeSettingsGroup(storageGroup, nullptr, storageRows, cardStyle);
+        desktopContentStorageRoot.Children().Append(storageGroup);
         dockStorageToggle = muxc::ToggleSwitch{};
         dockStorageBrowse = muxc::Button{};
         dockStorageOpen = muxc::Button{};
@@ -374,7 +376,7 @@ struct GeneralPagePresenter::Impl
         for (auto* row : {&dockStorageToggleRow, &dockStorageDirectoryRow})
         {
             row->SetControlAlignment(mux::HorizontalAlignment::Right);
-            dockStorageCard.content.Children().Append(row->root);
+            storageRows.Children().Append(row->root);
         }
         dockStorageMigrationRow = muxc::Border{};
         muxc::StackPanel migrationContent;
@@ -385,8 +387,8 @@ struct GeneralPagePresenter::Impl
         migrationContent.Children().Append(dockStorageMigrationNotice);
         migrationContent.Children().Append(dockStorageProgress);
         dockStorageMigrationRow.Child(migrationContent);
-        dockStorageCard.content.Children().Append(dockStorageMigrationRow);
-        presenter_controls::UpdateSettingsSubrows(dockStorageCard.content, 0.0);
+        storageRows.Children().Append(dockStorageMigrationRow);
+        presenter_controls::UpdateSettingsSubrows(storageRows, 0.0);
         dockStorageMigrationRow.Visibility(mux::Visibility::Collapsed);
         dockStorageReset = presenter_controls::AddRestoreDefaultAction(dockStorageDirectoryRow,
             L("app.settings.restore_default"), [this] {
