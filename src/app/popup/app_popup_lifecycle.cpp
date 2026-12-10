@@ -474,12 +474,6 @@ void DesktopApp::StartCollectionPopupAnimation(
         PublishCollectionPopupIconBackdrops({});
         popupFanIconDrawings_.clear();
     }
-    if (popupAnchoredToDock_ && !fromFan && !luaWidgetPanelRequest_.modal)
-    {
-        // Dock activation can bypass the Lua panel's outside-press handler.
-        pendingLuaWidgetPanelOpen_.reset();
-        CloseLuaWidgetPanel({}, "dock-popup");
-    }
     if (!(snowdesktop::animation::RuntimePopupEffect() != 0))
     {
         popupAnimation_.ShowImmediately();
