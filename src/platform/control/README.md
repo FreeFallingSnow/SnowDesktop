@@ -656,6 +656,12 @@ folder mapping can use `folderPath` for an absolute directory selected by the
 user. Preview and apply return group references and their children, and
 `desktop.inspect` includes the active child and mapping source when present.
 
+`native-widget` state reports a Folder Mapping source in `sourceFolderPath`.
+Windows Library mappings report a Shell parsing address for the library
+definition. Resolve its locations with the Windows Shell library API before
+passing a location to filesystem operations. Directory mappings report an
+absolute filesystem path.
+
 `desktopComponentCatalog:1` adds `desktop.inspect.componentCatalog` for native
 storage types. Each entry describes the purpose, supported presentations,
 minimum expanded and compact spans, and applicable controls. Read concrete

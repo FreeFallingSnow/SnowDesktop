@@ -651,6 +651,9 @@
 
 ### CF-025 文件观察提前结束
 
+- **库位置与 Dock 共用接线（2026-12-10）**。Task `windows-library-folder-views` 在批次 `78778e0c48d54f0ca529e2080be2c7bf` 修订 0 的 `claim` 先后遇到 `Active file edit conflicts with dock-native-desktop-storage`。涉及拖放、目录快照和输入路径。先依 `task-list -Files` 建立实际归属并认领库解析与视图模块。前台文件观察票据 `6417234dd9fe2aa11e2d70aa83a197b9` 保留等待记录。经用户授权向 Dock 聊天发送一次定向协调，由原认领者接入五个共享文件的补丁。接线前 `git apply --check` 与接线后 `git apply --reverse --check` 均通过。共享路径保持原归属，两项工作复用共同候选。
+  续修批次 `153930843b714e55ae9f1a526ab605ac` 修订 3 在冻结前返回 `Declared inputs changed after ready for windows-library-folder-views; reopen and update plan.`，本轮未创建 Run。核对五文件库接线的逆向补丁仍可应用及自有路径差异后，沿原批次重报修订 4。保留跨任务实际构建依赖，未另起构建。
+
 - **符号解析文件的活动认领（2026-12-10）**。Task `win-m-minimize-animation` 在批次 `56a368ee11984082b999fc1efe1febca` 的首次 `claim` 因 `task-299f33d9dd324fd182193c2a0099b279` 正编辑 `src/taskbar_hook/taskbar_symbol_resolver.cpp` 而拒绝。先认领互不重叠的代码，再改用 Windows 提供的任务栏热键消息与现有 Hook 入口，保留对方的缓存时效修改和 Win+D 符号流程，未为此重交候选。
 
 - **自启优先级接线等待（2026-12-08）**。Task `startup-task-priority-20261208` 在批次 `454f4a09c65442f696f27e2b63ed6d95` 修订 0 认领 `control_global_settings.cpp`、`control_settings_guidance.h`、`settings_ipc_values.h` 和 `settings_search_catalog.h` 时收到 `Newly claimed paths already have changes; review/adopt them explicitly with -AdoptExistingChanges. No claim was changed.`。四个文件仍有 `fusion-center-max-width` 的改动。保留自有补丁及语言条目，撤回本轮编辑后，文件观察票据 `93b0d7f25c5291a81ee9905476c434b8` 返回 `ValueError: observation unavailable; no registration changed.`。随后确认前序批次已启动 Run `ab5a71ed6da043efacdfe1320d79124d`，在新窗口 `84e5e2dcd474482da25b5c9d218d5efc` 恢复无冲突改动。前序提交 `3fe442118` 后，新票据 `5e1cea0380e3de8105b0f8260fcf87aa` 返回 `eligible`，四文件正常认领。建议保留观察失败的具体条件和诊断路径，并评估在同批按补丁接线时保留各自提交边界。未为此另开构建或估算等待成本。

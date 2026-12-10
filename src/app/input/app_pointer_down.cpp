@@ -348,6 +348,11 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
     pendingCtrlToggleWidgetItem_ = nullptr;
     marqueeRect_ = MakeRect(pt.x, pt.y, pt.x, pt.y);
 
+    if (dockFolderPopupContainer_) dockFolderPopupContainer_->ClearLibraryTabFocus();
+    for (const auto& container : containers_)
+        if (auto* mapping = dynamic_cast<FolderMapping*>(container.get()))
+            mapping->ClearLibraryTabFocus();
+
     const auto blurSearch = [this](ScrollingItemWidget& view) {
         const bool focused = view.IsSearchFocused();
         view.SetSearchFocused(false);
@@ -372,6 +377,14 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
                 UpdateHostInputImePosition();
                 if (folderPreview_) RefreshDockFolderPopupGeometry();
                 if (!inlineFolderPreview) InvalidateWidgetControls(*view);
+                return;
+            }
+            if (auto* mapping = dynamic_cast<FolderMapping*>(view); mapping && mapping->BeginLibraryTabPress(pt))
+            {
+                mapping->SetSearchFocused(false);
+                mouseDownHit_ = nullptr;
+                snowdesktop::private_pointer::SetPointerCapture(interactionCaptureHwnd);
+                InvalidateWidgetControls(*mapping);
                 return;
             }
             if (view->BeginCategoryTabDrag(pt))
@@ -1452,6 +1465,18 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
                 }
                 SaveLayoutSlots();
                 InvalidateWidgetControls(*wc);
+            }
+            return;
+        }
+        else if (wh == WidgetHit::LibraryLocationTab)
+        {
+            if (auto* mapping = dynamic_cast<FolderMapping*>(wc); mapping && mapping->BeginLibraryTabPress(pt))
+            {
+                mapping->SetSearchFocused(false);
+                mouseDownWidgetIndex_ = wi;
+                mouseDownHit_ = nullptr;
+                snowdesktop::private_pointer::SetPointerCapture(interactionCaptureHwnd);
+                InvalidateWidgetControls(*mapping);
             }
             return;
         }

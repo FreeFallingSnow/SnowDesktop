@@ -39,6 +39,7 @@
 #include "widget/runtime/widget_item_layout.h"
 #include "widget/view/widget_scroll_rules.h"
 #include "layout/category_collection_rules.h"
+#include "layout/collection_titleless_rules.h"
 #include "desktop/desktop_category_item_rules.h"
 #include <d2d1_1.h>
 #include <imm.h>
@@ -111,10 +112,22 @@ bool ScrollingItemWidget::BeginCategoryTabDrag(POINT point)
     return true;
 }
 
+bool ScrollingItemWidget::HasCategoryTabPress() const
+{
+    const auto* mapping = dynamic_cast<const FolderMapping*>(this);
+    return !pressedCategoryTab_.empty() || (mapping && mapping->HasLibraryTabPress());
+}
+
 bool ScrollingItemWidget::UpdateCategoryTabDrag(POINT point, bool* orderChanged)
 {
     if (orderChanged) *orderChanged = false;
-    if (!HasCategoryTabPress()) return false;
+    if (auto* mapping = dynamic_cast<FolderMapping*>(this); mapping && mapping->HasLibraryTabPress())
+    {
+        const bool changed = mapping->UpdateLibraryTabDrag(point);
+        if (orderChanged) *orderChanged = changed;
+        return true;
+    }
+    if (pressedCategoryTab_.empty()) return false;
     auto* source = CategoryTabSource(this);
     if (!source || !source->GetWidgetData() ||
         source->GetWidgetData()->id != pressedCategorySourceId_) return true;
@@ -138,7 +151,12 @@ bool ScrollingItemWidget::UpdateCategoryTabDrag(POINT point, bool* orderChanged)
 
 bool ScrollingItemWidget::EndCategoryTabDrag(bool commit)
 {
-    if (!HasCategoryTabPress()) return false;
+    if (auto* mapping = dynamic_cast<FolderMapping*>(this); mapping && mapping->HasLibraryTabPress())
+    {
+        mapping->EndLibraryTabPress(commit);
+        return true;
+    }
+    if (pressedCategoryTab_.empty()) return false;
     auto* source = CategoryTabSource(this);
     if (source && source->GetWidgetData() && source->GetWidgetData()->id == pressedCategorySourceId_)
     {
@@ -865,6 +883,28 @@ std::vector<WidgetControlRegion> WidgetContainer::GetControlRegions() const
     return regions;
 }
 
+bool WidgetContainer::DrawAnchoredTooltip(ID2D1DeviceContext* context, const std::wstring& text,
+    RECT anchor, RECT frame, snowdesktop::InlineTooltipBackdrop& backdrop) const
+{
+    if (!app_ || !context || text.empty() || IsRectEmptyRect(anchor) || !app_->dwriteFactory_) return false;
+    const auto* page = app_->GridPageFromPoint({anchor.left, anchor.top});
+    const float scale = page ? static_cast<float>(page->dpiX) / 96.f : 1.f;
+    ComPtr<IDWriteTextFormat> format;
+    if (FAILED(snowdesktop::CreateNativeTooltipTextFormat(app_->dwriteFactory_.Get(), &format, scale, false))) return false;
+    snowdesktop::NativeTooltipTextLayout measured;
+    snowdesktop::NativeTooltipLayoutOptions options;
+    options.scale = scale;
+    options.centered = true;
+    if (FAILED(snowdesktop::MeasureNativeTooltip(app_->dwriteFactory_.Get(), format.Get(), {}, text,
+        std::max(1.f, std::min(280.f * scale, static_cast<float>(frame.right - frame.left) - 8.f * scale)),
+        std::max(1.f, std::min(96.f * scale, static_cast<float>(frame.bottom - frame.top) - 8.f * scale)),
+        measured, options))) return false;
+    const RECT bounds = snowdesktop::collection_titleless_rules::ResolveTooltipBounds(anchor, frame,
+        static_cast<int>(std::ceil(measured.width)), static_cast<int>(std::ceil(measured.height)),
+        static_cast<int>(2.f * scale), static_cast<int>(4.f * scale));
+    return app_->DrawInlineTooltip(context, bounds, measured, scale, backdrop);
+}
+
 void WidgetContainer::AddControlRegion(std::vector<WidgetControlRegion>& regions,
     std::wstring key, std::wstring name, RECT bounds, WidgetHit hit,
     std::string role, std::optional<bool> checked, bool selected) const
@@ -1374,9 +1414,9 @@ RECT ScrollingItemWidget::GetCategorizedSearchBoxRect(
 }
 
 RECT ScrollingItemWidget::GetCategorizedTabsRect(
-    bool visible) const
+    bool visible, const RECT* preceding, bool useCategoryVisibility) const
 {
-    if (categorizedTabsVisibilityOverrideActive_)
+    if (useCategoryVisibility && categorizedTabsVisibilityOverrideActive_)
         visible = categorizedTabsVisible_;
     if (!visible) return {};
     if (IsPopupHosted())
@@ -1386,7 +1426,8 @@ RECT ScrollingItemWidget::GetCategorizedTabsRect(
         const int outlineInset = Cu(layout::kTabSegmentInsetCu);
         const int height = Cu(GetCategorizedSearchBoxHeight());
         const int gap = Cu(layout::kControlGapCu);
-        const RECT search = data_ && IsGroupWidgetType(data_->type) ? RECT{} : GetSearchBoxRect();
+        const RECT search = preceding ? *preceding
+            : data_ && IsGroupWidgetType(data_->type) ? RECT{} : GetSearchBoxRect();
         const LONG top = IsRectEmptyRect(search)
             ? row.top + categorizedTabRowOffset_ * (height + gap) : search.bottom + gap;
         // Segment painters trim 2 CU on each edge. Give the raw tab strip
@@ -1401,7 +1442,7 @@ RECT ScrollingItemWidget::GetCategorizedTabsRect(
         GetBodyRect(), UsesTopTitleBar(), Cu(10.0f), Cu(8.0f), Cu(4.0f));
     if (IsRectEmptyRect(body)) return {};
     const bool groupTabs = data_ && IsGroupWidgetType(data_->type);
-    const RECT search = groupTabs ? RECT{} : GetSearchBoxRect();
+    const RECT search = preceding ? *preceding : groupTabs ? RECT{} : GetSearchBoxRect();
     LONG top = IsRectEmptyRect(search)
         ? body.top
         : search.bottom + Cu(5.0f);

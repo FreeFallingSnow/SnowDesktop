@@ -11,7 +11,11 @@
 
 // Folder-mapping enumeration and automatic file-category collection.
 
-snowdesktop::shell_refresh::FolderSnapshot snowdesktop::shell_refresh::ReadFolder(
+namespace snowdesktop::shell_refresh
+{
+namespace
+{
+FolderSnapshot ReadPhysicalFolder(
     const std::wstring& path, bool showHiddenItems, MetadataCache* cache)
 {
     FolderSnapshot result;
@@ -90,6 +94,51 @@ snowdesktop::shell_refresh::FolderSnapshot snowdesktop::shell_refresh::ReadFolde
     return result;
 }
 
+}
+
+FolderSnapshot ReadFolder(const std::wstring& path, bool showHiddenItems, MetadataCache* cache)
+{
+    if (!item_location::IsLibraryAddress(path))
+        return ReadPhysicalFolder(path, showHiddenItems, cache);
+
+    const DWORD attributes = GetFileAttributesW(path.c_str());
+    if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY))
+        return ReadPhysicalFolder(path, showHiddenItems, cache);
+
+    FolderSnapshot result;
+    result.path = path;
+    result.complete = true;
+    auto library = item_location::ReadLibraryLocations(path);
+    if (!library)
+    {
+        result.error = ERROR_PATH_NOT_FOUND;
+        return result;
+    }
+
+    const auto defaultKey = FolderKey(library->defaultSavePath);
+    library->defaultSavePath.clear();
+    std::unordered_set<std::wstring> directories, files;
+    std::erase_if(library->members, [&](const auto& member) {
+        return !directories.insert(FolderKey(member.path)).second;
+    });
+    for (auto& member : library->members)
+    {
+        auto folder = ReadPhysicalFolder(member.path, showHiddenItems, cache);
+        member.available = folder.complete &&
+            (folder.error == ERROR_SUCCESS || folder.error == ERROR_FILE_NOT_FOUND);
+        if (FolderKey(member.path) == defaultKey) library->defaultSavePath = member.path;
+        if (!member.available) continue;
+        for (auto& entry : folder.entries)
+            if (files.insert(FolderKey(entry.fullPath)).second)
+                result.entries.push_back(std::move(entry));
+        result.absoluteIds.merge(folder.absoluteIds);
+    }
+    result.libraryLocations = std::make_shared<const item_location::LibraryLocations>(std::move(*library));
+    return result;
+}
+
+}
+
 void DesktopApp::EnumerateFolderMappingEntries(DesktopWidget& widget,
     bool enqueueIconLoads, const snowdesktop::shell_refresh::FolderSnapshot* snapshot,
     const snowdesktop::folder_preview::Session* inlinePreview)
@@ -119,6 +168,19 @@ void DesktopApp::EnumerateFolderMappingEntries(DesktopWidget& widget,
         widget.folderSortAscending = sort.ascending;
         widget.contentSortAscending = sort.ascending;
         widget.itemKeys = std::move(sort.order);
+    }
+    const bool libraryChanged = widget.libraryLocations && snapshot->libraryLocations
+        ? *widget.libraryLocations != *snapshot->libraryLocations
+        : widget.libraryLocations != snapshot->libraryLocations;
+    widget.libraryLocations = snapshot->libraryLocations;
+    if (!widget.libraryLocations || std::ranges::find(widget.libraryLocations->members,
+            widget.activeLibraryLocation, &snowdesktop::item_location::LibraryMember::path) ==
+        widget.libraryLocations->members.end())
+        widget.activeLibraryLocation.clear();
+    if (libraryChanged)
+    {
+        folderNotifications_.SetLibraryLocations(widget.sourceFolderPath, widget.libraryLocations);
+        SyncFolderChangeNotifications();
     }
     auto previous = std::exchange(widget.folderEntries, snapshot->entries);
     std::unordered_map<std::wstring, size_t> previousByPath;

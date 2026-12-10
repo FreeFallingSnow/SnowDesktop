@@ -155,6 +155,12 @@ void ScrollingItemWidget::EnsureFolderSearch() const
     for (const auto* source : sources)
     {
         sourceIdentity += source->id + L"\n" + source->title + L"\n" + source->sourceFolderPath + L"\n";
+        if (source->libraryLocations)
+        {
+            sourceIdentity += source->activeLibraryLocation + L"\n";
+            for (const auto& member : source->libraryLocations->members)
+                if (member.available) sourceIdentity += member.path + L"\n";
+        }
         for (const auto& key : source->itemKeys) sourceIdentity += key + L"\n";
         for (const auto& entry : source->folderEntries) sourceIdentity += entry.fullPath + L"\n" + entry.name + L"\n";
     }
@@ -191,7 +197,14 @@ void ScrollingItemWidget::EnsureFolderSearch() const
                         ? _LW("widget.folder_mapping") : _LW("widget.desktop_files")) : source->title;
                 if (source->type == DesktopWidgetType::FolderMapping)
                 {
-                    if (!source->sourceFolderPath.empty()) scope.roots.push_back(source->sourceFolderPath);
+                    if (source->libraryLocations)
+                    {
+                        for (const auto& member : source->libraryLocations->members)
+                            if (member.available && (source->activeLibraryLocation.empty() ||
+                                source->activeLibraryLocation == member.path))
+                                scope.roots.push_back(member.path);
+                    }
+                    else if (!source->sourceFolderPath.empty()) scope.roots.push_back(source->sourceFolderPath);
                 }
                 else for (const auto& key : source->itemKeys)
                 {

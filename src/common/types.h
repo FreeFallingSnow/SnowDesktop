@@ -11,11 +11,13 @@
 #include "constants.h"
 #include "icons/large_icon_config_types.h"
 #include "layout/category_collection_types.h"
+#include "layout/folder_library_types.h"
 #include "layout/folder_sort_types.h"
 #include "layout/list_detail_types.h"
 #include "widget/runtime/widget_bar_placement.h"
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -584,6 +586,9 @@ struct DesktopWidget
     std::vector<MissingDesktopWidgetItem> missingItems;
     std::vector<std::wstring> childWidgetIds;
     std::vector<FolderEntry> folderEntries;
+    std::shared_ptr<const snowdesktop::item_location::LibraryLocations> libraryLocations;
+    // Empty shows the complete library. A physical member path scopes the view.
+    std::wstring activeLibraryLocation;
 };
 
 /** Dock 中的引用类型。Dock 只保存布局引用，不复制实际文件。 */

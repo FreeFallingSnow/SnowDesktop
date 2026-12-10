@@ -251,6 +251,54 @@ bool DesktopApp::OnKeyDown(WPARAM key, bool repeated)
     bool ctrl = (snowdesktop::private_pointer::AsyncKeyState(VK_CONTROL) & 0x8000) != 0;
     bool shift = (snowdesktop::private_pointer::AsyncKeyState(VK_SHIFT) & 0x8000) != 0;
     const bool alt = (snowdesktop::private_pointer::AsyncKeyState(VK_MENU) & 0x8000) != 0;
+    if (!ctrl && !alt && !quickNavigation_->open && luaWidgetPanelRequest_.widgetId.empty() &&
+        !dragSession_.HasContext() && !dragDropController_.IsTransportActive())
+    {
+        FolderMapping* libraryView = popupKeyboardTarget
+            ? dynamic_cast<FolderMapping*>(GetCategorizedPopupView()) : nullptr;
+        if (!libraryView && !popupKeyboardTarget && keyboardNavWidgetIndex_ < widgets_.size())
+        {
+            for (const auto& container : containers_)
+                if (auto* view = dynamic_cast<FolderMapping*>(container.get()); view &&
+                    view->GetWidgetData() == &widgets_[keyboardNavWidgetIndex_])
+                {
+                    libraryView = view;
+                    break;
+                }
+        }
+        if (libraryView && libraryView->GetWidgetData() && libraryView->GetWidgetData()->libraryLocations)
+        {
+            if (key == VK_ESCAPE && libraryView->HasLibraryTabPress())
+            {
+                CancelPointerPressWithoutCaptureRelease();
+                snowdesktop::private_pointer::ReleasePointerCapture();
+                return true;
+            }
+            if (key == VK_ESCAPE) libraryView->ClearLibraryTabFocus();
+            if (!libraryView->IsSearchFocused() && libraryView->HandleLibraryTabKey(key, shift, repeated))
+                return true;
+            const bool nextFromSearch = libraryView->IsSearchFocused() &&
+                !libraryView->IsSearchComposing() && (key == VK_DOWN || (key == VK_TAB && !shift));
+            const bool enterMapping = !previewKeyboardTarget && !shift && key == VK_TAB &&
+                !libraryView->IsSearchFocused();
+            bool firstMappingRow = false;
+            if (!previewKeyboardTarget && !libraryView->IsSearchFocused() && key == VK_UP)
+            {
+                const auto& visible = libraryView->GetVisibleEntryIndices();
+                const auto& entries = libraryView->GetWidgetData()->folderEntries;
+                const size_t firstRow = std::min(visible.size(),
+                    static_cast<size_t>(std::max(1, libraryView->GetMemberColumnCount())));
+                firstMappingRow = visible.empty() ||
+                    std::any_of(visible.begin(), visible.begin() + firstRow,
+                        [&](size_t index) { return index < entries.size() && entries[index].selected; });
+            }
+            if ((nextFromSearch || enterMapping || firstMappingRow) && libraryView->FocusLibraryTabs(firstMappingRow))
+            {
+                if (previewKeyboardTarget) ClearFolderPreviewHeaderFocus();
+                return true;
+            }
+        }
+    }
     if (previewKeyboardTarget && !quickNavigation_->open && luaWidgetPanelRequest_.widgetId.empty() &&
         !dragSession_.HasContext() && !dragDropController_.IsTransportActive())
     {

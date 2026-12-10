@@ -34,6 +34,7 @@ namespace
 std::wstring FolderName(const std::wstring& path)
 {
     const auto value = std::filesystem::path(path).lexically_normal();
+    if (snowdesktop::item_location::IsLibraryAddress(path)) return value.stem().wstring();
     if (!value.filename().empty()) return value.filename().wstring();
     if (!value.parent_path().filename().empty()) return value.parent_path().filename().wstring();
     return path;
@@ -194,14 +195,16 @@ std::optional<DesktopApp::FolderPreviewTarget> DesktopApp::FindFolderPreviewTarg
         target.sourceStamp = snowdesktop::shell_icon_request::Stamp(item);
         target.desktopKey = item.layoutKey;
         target.knownFile = item.fileSize.has_value();
-        target.directoryShortcut = item.shortcutTarget.directory;
+        target.directoryShortcut = item.shortcutTarget.directory ||
+            snowdesktop::item_location::IsLibraryAddress(item.shortcutTarget.extension);
     };
     const auto setFolderEntry = [&](const FolderEntry& entry) {
         target.path = entry.fullPath;
         target.sourceStamp = snowdesktop::shell_icon_request::Stamp(entry);
         target.knownDirectory = entry.isDirectory;
         target.knownFile = !entry.isDirectory;
-        target.directoryShortcut = entry.shortcutTarget.directory;
+        target.directoryShortcut = entry.shortcutTarget.directory ||
+            snowdesktop::item_location::IsLibraryAddress(entry.shortcutTarget.extension);
     };
     const auto resolveInView = [&](ScrollingItemWidget& view) {
         const RECT viewport = view.GetContentViewportRect();
@@ -372,7 +375,7 @@ void DesktopApp::AppendFolderPreviewOpenMenuItem(HMENU menu, POINT point, const 
         const bool directory = attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY);
         const bool directoryShortcut = target->directoryShortcut &&
             _wcsicmp(std::filesystem::path(path).extension().c_str(), L".lnk") == 0;
-        if (!directory && !directoryShortcut) return;
+        if (!directory && !directoryShortcut && !snowdesktop::item_location::IsLibraryAddress(path)) return;
     }
     if (AppendMenuW(menu, MF_STRING, kContextFolderPreviewOpen, _LW("app.folderPreview.open")))
         SetMenuItemIcon(menu, kContextFolderPreviewOpen, snowdesktop::menu_fluent_glyphs::kFolderPreview,
@@ -452,9 +455,10 @@ bool DesktopApp::TryFolderPreviewActivation(POINT point, WPARAM keyState, const 
     if (!forcePreview && !personalizationSettings_.folderDoubleClickPreview) return false;
     auto hit = rendererTarget ? std::move(rendererTarget) : FindFolderPreviewTarget(point, keyboard, duringDrag);
     if (!hit || (fromMenu && !PathsEqualInsensitive(hit->path, menuPath))) return false;
-    if (!hit->rendererId.empty() && !std::filesystem::path(hit->path).is_absolute()) return false;
+    const bool library = snowdesktop::item_location::IsLibraryAddress(hit->path);
+    if (!hit->rendererId.empty() && !std::filesystem::path(hit->path).is_absolute() && !library) return false;
     if (hit->knownFile &&
-        _wcsicmp(std::filesystem::path(hit->path).extension().c_str(), L".lnk") != 0) return false;
+        _wcsicmp(std::filesystem::path(hit->path).extension().c_str(), L".lnk") != 0 && !library) return false;
     auto target = std::move(*hit);
 
     const auto expectedPopupPath = folderPreview_ ? dockFolderPopupWidget_.sourceFolderPath : std::wstring{};
@@ -661,6 +665,7 @@ void DesktopApp::CancelFolderPreviewDragDwell()
     if (dwell.timerArmed) KillTimer(hwnd_, kFolderPreviewDragDwellTimerId);
     if (!dwell.path.empty()) ++dwell.request;
     dwell.path.clear();
+    dwell.libraryViewId.clear();
     dwell.navigation.reset();
     dwell.timerArmed = dwell.requested = false;
 }
@@ -673,6 +678,21 @@ bool DesktopApp::UpdateFolderPreviewDragDwell(POINT point)
     const auto& entries = dragSession_.SourceList().entries;
     const bool files = external ? externalLuaFileDropAvailable_ :
         std::any_of(entries.begin(), entries.end(), [](const auto& entry) { return !entry.filePath.empty(); });
+    const bool overPopup = IsPointOccludedByOpenPopup(point);
+    FolderMapping* libraryView = nullptr;
+    if (dockFolderPopupContainer_ && dockFolderPopupWidget_.libraryLocations)
+    {
+        if (overPopup) libraryView = GetHostedFolderMappingPopupView(GetCollectionPopupRect(dockFolderPopupWidget_));
+        else dockFolderPopupContainer_->RestoreLibraryLocationAfterDrag();
+    }
+    for (const auto& container : containers_)
+        if (auto* view = dynamic_cast<FolderMapping*>(container.get()); view &&
+            view->GetWidgetData() && view->GetWidgetData()->libraryLocations)
+        {
+            const auto frame = view->GetFrameRect();
+            if (overPopup || !PtInRect(&frame, point)) view->RestoreLibraryLocationAfterDrag();
+            else if (!libraryView) libraryView = view;
+        }
     if (!files || !CanCurrentDragUseCollectionPopup() || dockRunningDrag_ ||
         quickNavigation_->open || HasActiveContextMenuSession() || SuppressDesktopWidgetDragTargets() ||
         (!IsPointOccludedByOpenPopup(point) && FindInactiveInlineFolderPreviewHostAtPoint(point)))
@@ -680,6 +700,32 @@ bool DesktopApp::UpdateFolderPreviewDragDwell(POINT point)
         CancelFolderPreviewDragDwell();
         return false;
     }
+
+    if (libraryView)
+        if (const auto location = libraryView->LibraryLocationAt(point);
+            location && !libraryView->LibraryDestination(*location).empty())
+        {
+            const auto& viewId = libraryView->GetWidgetData()->id;
+            if (dwell.libraryViewId != viewId || dwell.path != *location)
+            {
+                CancelFolderPreviewDragDwell();
+                dwell.libraryViewId = viewId;
+                dwell.path = *location;
+                dwell.started = GetTickCount();
+            }
+            if (!dwell.timerArmed && !dwell.requested)
+                dwell.timerArmed = SetTimer(hwnd_, kFolderPreviewDragDwellTimerId,
+                    kCollectionPopupDwellIntervalMs, nullptr) != 0;
+            if (!dwell.requested && GetTickCount() - dwell.started >= kCollectionPopupDwellDelayMs)
+            {
+                if (dwell.timerArmed) KillTimer(hwnd_, kFolderPreviewDragDwellTimerId);
+                dwell.timerArmed = false;
+                dwell.requested = true;
+                libraryView->PreviewLibraryLocation(*location);
+            }
+            return true;
+        }
+    if (!dwell.libraryViewId.empty()) CancelFolderPreviewDragDwell();
 
     std::optional<HeaderControl> navigation;
     std::wstring breadcrumbPath;
@@ -839,6 +885,9 @@ void DesktopApp::ShowFolderPreviewDirectory(const std::wstring& path, bool fromF
     auto& view = dockFolderPopupWidget_;
     if (!keepTemporaryDisplay) view = {};
     snowdesktop::folder_preview::ConfigureDirectoryView(view);
+    view.libraryLocations.reset();
+    view.activeLibraryLocation = folderPreview_->pages.back().libraryLocation;
+    view.showFileCategories = snowdesktop::item_location::IsLibraryAddress(path);
     view.showSearchBox = folderPreview_->searchOpen;
     view.scrollOffset = 0;
     view.type = DesktopWidgetType::FolderMapping;
@@ -1349,7 +1398,15 @@ std::vector<snowdesktop::folder_preview::Breadcrumb> DesktopApp::GetFolderPrevie
     const float scale = row.scale;
     const RECT rect = row.breadcrumb;
     if (IsRectEmpty(&rect)) return {};
-    const auto directory = std::filesystem::path(dockFolderPopupWidget_.sourceFolderPath).lexically_normal();
+    const auto& source = dockFolderPopupWidget_.sourceFolderPath;
+    if (snowdesktop::item_location::IsLibraryAddress(source))
+    {
+        const auto title = dockFolderPopupWidget_.libraryLocations &&
+            !dockFolderPopupWidget_.libraryLocations->displayName.empty()
+            ? dockFolderPopupWidget_.libraryLocations->displayName : FolderName(source);
+        return {{rect, source, title, {}}};
+    }
+    const auto directory = std::filesystem::path(source).lexically_normal();
     auto path = directory.root_path();
     const auto relative = directory.relative_path();
     auto component = relative.begin();
@@ -1690,6 +1747,8 @@ bool DesktopApp::HandleFolderPreviewHeaderKey(WPARAM key, bool shift, bool repea
             }
         }
         if (itemCount != 0 && !firstRowSelected) return false;
+        if (dockFolderPopupContainer_ && dockFolderPopupContainer_->FocusLibraryTabs(true))
+            return true;
     }
 
     const auto row = GetFolderPreviewNavigationRow(panel);
@@ -1733,6 +1792,11 @@ bool DesktopApp::HandleFolderPreviewHeaderKey(WPARAM key, bool shift, bool repea
     else if (key == VK_LEFT) next = std::max(0, index - 1);
     else if (key == VK_RIGHT) next = std::min(last, index + 1);
 
+    if (next > last && dockFolderPopupContainer_ && dockFolderPopupContainer_->FocusLibraryTabs())
+    {
+        folderPreview_->headerFocus.reset();
+        return true;
+    }
     if ((next < 0 || next > last) && itemCount != 0 && SelectDockFolderPopupKeyboardItem(0))
         return true;
     if (key == VK_DOWN) return true;
@@ -1792,6 +1856,7 @@ bool DesktopApp::HandleFolderPreviewHeaderPress(POINT point, bool keyboard)
             const auto& crumb = crumbs[i];
             if (PtInRect(&crumb.bounds, point))
             {
+                if (snowdesktop::item_location::IsLibraryAddress(crumb.path)) return true;
                 if (i != 0 && crumb.hiddenParents.empty()) OpenFolderPreviewPath(crumb.path, false, keyboard);
                 else if (HMENU menu = CreatePopupMenu())
                 {

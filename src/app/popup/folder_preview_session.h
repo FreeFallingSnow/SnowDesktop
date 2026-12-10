@@ -83,6 +83,7 @@ enum class HeaderControl { Back, Home, Breadcrumb, Search };
 struct DragDwell
 {
     std::wstring path;
+    std::wstring libraryViewId;
     std::optional<HeaderControl> navigation;
     POINT point{};
     DWORD started = 0;

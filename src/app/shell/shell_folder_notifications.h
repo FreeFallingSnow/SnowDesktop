@@ -1,6 +1,7 @@
 #pragma once
 
 #include "shell_change_notification.h"
+#include "layout/folder_library_types.h"
 #include <algorithm>
 #include <chrono>
 #include <condition_variable>
@@ -91,6 +92,7 @@ public:
         for (const auto& [path, id] : registrations_) SHChangeNotifyDeregister(id);
         registrations_.clear();
         aliases_.clear();
+        routes_.clear();
         requests_.clear();
         {
             std::lock_guard lock(worker_->mutex);
@@ -102,6 +104,12 @@ public:
         window_ = nullptr;
     }
 
+    void SetLibraryLocations(const std::wstring& source,
+        std::shared_ptr<const item_location::LibraryLocations> locations)
+    {
+        if (locations) libraries_.insert_or_assign(FolderKey(source), std::move(locations));
+    }
+
     std::vector<std::wstring> Sync(HWND window, UINT message, UINT readyMessage,
         const std::vector<std::wstring>& paths)
     {
@@ -111,9 +119,35 @@ public:
         if (window_ != window || message_ != message) Clear();
         window_ = window;
         message_ = message;
-        std::unordered_set<std::wstring> desired;
+        routes_.clear();
+        std::unordered_set<std::wstring> desired, liveLibraries;
+        const auto watch = [&](const std::wstring& folder, const std::wstring& source,
+                               std::wstring definitionName = {}) {
+            const auto path = FolderKey(folder);
+            if (path.empty()) return;
+            desired.insert(path);
+            routes_[path].push_back({source, std::move(definitionName)});
+        };
         for (const auto& path : paths)
-            if (!path.empty()) desired.insert(FolderKey(path));
+        {
+            if (path.empty()) continue;
+            const auto source = FolderKey(path);
+            const auto library = libraries_.find(source);
+            if (library == libraries_.end())
+            {
+                watch(path, source);
+                continue;
+            }
+            if (!liveLibraries.insert(source).second) continue;
+            for (const auto& member : library->second->members)
+                watch(member.path, path);
+            if (!library->second->definitionPath.empty())
+            {
+                const std::filesystem::path definition(library->second->definitionPath);
+                watch(definition.parent_path().wstring(), path, FoldName(definition));
+            }
+        }
+        std::erase_if(libraries_, [&](const auto& entry) { return !liveLibraries.contains(entry.first); });
         std::erase_if(aliases_, [&](const auto& entry) { return !desired.contains(entry.first); });
         std::erase_if(requests_, [&](const auto& entry) { return !desired.contains(entry.first); });
         std::vector<std::wstring> added;
@@ -134,7 +168,7 @@ public:
             if (registrations_.contains(canonical))
             {
                 aliases_.emplace(path, canonical);
-                added.push_back(path);
+                AddSources(added, path);
                 requests_.erase(request);
                 continue;
             }
@@ -149,7 +183,7 @@ public:
             {
                 registrations_.emplace(canonical, id);
                 aliases_.emplace(path, canonical);
-                added.push_back(path);
+                AddSources(added, path);
                 requests_.erase(request);
             }
         }
@@ -194,13 +228,42 @@ public:
                 FolderContainsChange(path, change->target, change->event) ||
                 FolderContainsChange(canonical, change->source, change->event) ||
                 FolderContainsChange(canonical, change->target, change->event))
-                paths.push_back(path);
+                AddSources(paths, path, change);
         return paths;
     }
 
     size_t Size() const { return registrations_.size(); }
 
 private:
+    struct WatchRoute
+    {
+        std::wstring source;
+        std::wstring definitionName;
+    };
+
+    static std::wstring FoldName(const std::filesystem::path& path)
+    {
+        return FolderKey(path.filename().wstring());
+    }
+
+    void AddSources(std::vector<std::wstring>& paths, const std::wstring& watched,
+        const std::optional<ShellChangeNotification>& change = std::nullopt) const
+    {
+        const auto route = routes_.find(watched);
+        if (route == routes_.end()) return;
+        for (const auto& entry : route->second)
+        {
+            if (change && !entry.definitionName.empty() &&
+                (!change->source.empty() || !change->target.empty()) &&
+                change->event != SHCNE_UPDATEDIR &&
+                entry.definitionName != FoldName(change->source) &&
+                entry.definitionName != FoldName(change->target))
+                continue;
+            if (std::find(paths.begin(), paths.end(), entry.source) == paths.end())
+                paths.push_back(entry.source);
+        }
+    }
+
     using Clock = std::chrono::steady_clock;
     struct Job { std::wstring path; unsigned long long id; };
     struct Completion : Job { ResolvedFolder folder; };
@@ -265,6 +328,8 @@ private:
     bool syncing_ = false;
     std::unordered_map<std::wstring, ULONG> registrations_;
     std::unordered_map<std::wstring, std::wstring> aliases_;
+    std::unordered_map<std::wstring, std::shared_ptr<const item_location::LibraryLocations>> libraries_;
+    std::unordered_map<std::wstring, std::vector<WatchRoute>> routes_;
 };
 
 // Keep the whole pending scope until an up-to-date read is applied. An event

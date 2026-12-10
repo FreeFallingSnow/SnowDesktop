@@ -1,8 +1,14 @@
 #pragma once
 
+#include "folder_library_types.h"
+
 #include <windows.h>
 
+#include <optional>
 #include <string>
+#include <string_view>
+
+struct IShellItem;
 
 namespace snowdesktop::item_location
 {
@@ -12,6 +18,7 @@ enum class FolderTargetKind
     None,
     Directory,
     Shortcut,
+    Library,
 };
 
 struct FolderTarget
@@ -25,6 +32,18 @@ struct FolderTarget
         return available && !path.empty();
     }
 };
+
+struct LibraryIdentity
+{
+    std::wstring address;
+    std::wstring displayName;
+};
+
+// A cheap candidate test for pointer and menu routes. Only the Shell can
+// validate a library definition or a Shell namespace address.
+bool IsLibraryAddress(std::wstring_view address) noexcept;
+std::optional<LibraryIdentity> IdentifyLibrary(IShellItem& item);
+std::optional<LibraryLocations> ReadLibraryLocations(const std::wstring& address);
 
 // Returns the path Explorer should reveal. A .lnk resolves to its target when
 // that target has a file-system path; other paths are returned unchanged.

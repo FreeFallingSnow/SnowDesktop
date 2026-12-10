@@ -40,7 +40,8 @@ bool DesktopApp::UsesCategorizedPopupControls(const DesktopWidget& widget) const
 
 ScrollingItemWidget* DesktopApp::GetCategorizedPopupView() const
 {
-    if (folderPreview_ && folderPreview_->searchOpen && dockFolderPopupOpen_)
+    if (dockFolderPopupOpen_ && (dockFolderPopupWidget_.libraryLocations ||
+        (folderPreview_ && folderPreview_->searchOpen)))
         return dockFolderPopupContainer_.get();
     if (auto* group = GetGroupPopupView())
     {
@@ -70,7 +71,8 @@ ScrollingItemWidget* DesktopApp::GetGroupPopupView() const
 FolderMapping* DesktopApp::GetHostedFolderMappingPopupView(const RECT& popup) const
 {
     if (folderPreview_ && dockFolderPopupContainer_ &&
-        (folderPreview_->inlineBounds || dockFolderPopupWidget_.dateHeaders))
+        (folderPreview_->inlineBounds || dockFolderPopupWidget_.dateHeaders ||
+            dockFolderPopupWidget_.libraryLocations))
     {
         auto* view = dockFolderPopupContainer_.get();
         const LONG top = GetFolderPreviewNavigationRow(popup).ContentTop();
@@ -94,7 +96,7 @@ FolderMapping* DesktopApp::GetHostedFolderMappingPopupView(const RECT& popup) co
     }
     const auto* widget = GetOpenPopupWidget();
     if (!widget || widget->type != DesktopWidgetType::FolderMapping ||
-        !widget->dateHeaders || UsesCollectionPopupFan(*widget)) return nullptr;
+        (!widget->dateHeaders && !widget->libraryLocations) || UsesCollectionPopupFan(*widget)) return nullptr;
     auto* view = dynamic_cast<FolderMapping*>(GetCategorizedPopupView());
     if (!view) return nullptr;
     const RECT frame = GetCategorizedPopupFrame(popup);
@@ -251,6 +253,8 @@ RECT DesktopApp::GetCollectionPopupFanWorkArea(const DesktopWidget& widget) cons
 bool DesktopApp::UsesCollectionPopupFan(const DesktopWidget& widget) const
 {
     if ((folderPreview_ && &widget == &dockFolderPopupWidget_) ||
+        (widget.type == DesktopWidgetType::FolderMapping &&
+            snowdesktop::item_location::IsLibraryAddress(widget.sourceFolderPath)) ||
         IsGroupWidgetType(widget.type)) return false;
     namespace layout = snowdesktop::collection_popup_layout;
     if (!popupAnchoredToDock_ || !layout::SupportsFanOnDock(popupDockPosition_) ||

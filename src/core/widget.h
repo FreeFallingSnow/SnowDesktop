@@ -52,6 +52,7 @@ namespace snowdesktop::popup_resize_transition { class Transition; }
 class WidgetEngine;
 class LuaScript;
 namespace snowdesktop { struct WidgetFolderSearchState; }
+namespace snowdesktop { struct LibraryLocationDrop; }
 struct GridPage;
 namespace snowdesktop
 {
@@ -77,6 +78,7 @@ enum class WidgetHit {
     OpenFolderBtn,      ///< FolderMapping：打开源文件夹按钮
     SourceTab,          ///< FileGroup：来源组件标签
     CategoryTab,        ///< FileCategories / FolderMapping：分类标签页
+    LibraryLocationTab, ///< FolderMapping：Windows 库位置标签
     SearchBox,          ///< FileCategories / FolderMapping：搜索框
     SearchMoreBtn,      ///< 搜索结果区块的按需展开按钮
     CollectionOpenBtn,  ///< Collection：紧凑模式主体 / "全部" 马赛克按钮
@@ -334,6 +336,8 @@ protected:
     void AddControlRegion(std::vector<WidgetControlRegion>& regions,
         std::wstring key, std::wstring name, RECT bounds, WidgetHit hit,
         std::string role = "button", std::optional<bool> checked = {}, bool selected = false) const;
+    bool DrawAnchoredTooltip(ID2D1DeviceContext* context, const std::wstring& text,
+        RECT anchor, RECT frame, snowdesktop::InlineTooltipBackdrop& backdrop) const;
     mutable std::vector<std::unique_ptr<Item>> dragSourceCache_;
     mutable std::vector<std::unique_ptr<Item>> slotItemCache_;
 
@@ -519,7 +523,8 @@ public:
     /** @brief 分类滚动组件共用的搜索框布局。 */
     RECT GetCategorizedSearchBoxRect(bool visible) const;
     /** @brief 分类滚动组件共用的标签区布局。 */
-    RECT GetCategorizedTabsRect(bool visible) const;
+    RECT GetCategorizedTabsRect(bool visible, const RECT* preceding = nullptr,
+        bool useCategoryVisibility = true) const;
     /** @brief 分类滚动组件共用的标签条高度（cu）。 */
     float GetCategorizedTabHeight() const;
     /** @brief 按标签条高度联动的标签字号（cu）。 */
@@ -571,7 +576,7 @@ public:
     bool BeginCategoryTabDrag(POINT point);
     bool UpdateCategoryTabDrag(POINT point, bool* orderChanged = nullptr);
     bool EndCategoryTabDrag(bool commit);
-    bool HasCategoryTabPress() const { return !pressedCategoryTab_.empty(); }
+    bool HasCategoryTabPress() const;
     virtual bool TryScrollTabs(POINT pt, int delta, bool* changed = nullptr) { (void)pt; (void)delta; if (changed) *changed = false; return false; }
     virtual void EnsureCategoryTabVisible(size_t index)
     {
@@ -698,8 +703,6 @@ private:
     RECT GetThumbnailIconRect(RECT rect) const;
     void DrawThumbnail(ID2D1DeviceContext* context, const DesktopItem& item,
         RECT rect, bool selected) const;
-    bool DrawTitlelessTooltip(ID2D1DeviceContext* context,
-        const std::wstring& title, RECT anchor) const;
     mutable snowdesktop::InlineTooltipBackdrop titleTooltipBackdrop_;
 };
 
@@ -873,12 +876,31 @@ public:
     void SetInlinePreviewFrame(const RECT& frame);
     bool IsInlinePreview() const { return inlinePreview_; }
     RECT GetSearchBoxRect() const override;
+    RECT GetLibraryTabsRect() const;
+    std::optional<std::wstring> LibraryLocationAt(POINT point) const;
+    std::wstring LibraryDestination(std::wstring_view location) const;
+    bool HitTestLibraryLocationDrop(POINT point, Slot*& slot, HitRegion& region);
+    bool BindLibraryDirectoryDrop(RECT bounds, std::wstring_view location, Slot*& slot, HitRegion& region);
+    HitRegion HitTestDrag(POINT point, Slot*& slot) override;
+    bool SelectLibraryLocation(std::wstring_view location);
+    void PreviewLibraryLocation(std::wstring_view location);
+    void RestoreLibraryLocationAfterDrag();
+    static void CompleteLibraryLocationDrop(DesktopApp& app, const snowdesktop::LibraryLocationDrop& drop);
+    bool BeginLibraryTabPress(POINT point);
+    bool HasLibraryTabPress() const { return libraryTabPress_.has_value(); }
+    bool UpdateLibraryTabDrag(POINT point);
+    void EndLibraryTabPress(bool commit);
+    bool HandleLibraryTabKey(WPARAM key, bool shift, bool repeated);
+    bool FocusLibraryTabs(bool fromFiles = false);
+    bool HasLibraryTabFocus() const { return focusedLibraryLocation_.has_value() || focusedLibraryCategory_.has_value(); }
+    void ClearLibraryTabFocus();
     std::wstring CategoryIdAtPoint(POINT pt) const override;
     bool RevealAllForMemberDrop(const DragSourceList& sources, bool fileBacked) override;
     bool TryScrollTabs(POINT pt, int delta, bool* changed = nullptr) override;
     void EnsureCategoryTabVisible(size_t index) override;
     const std::vector<size_t>& GetVisibleEntryIndices() const;
     const std::vector<std::wstring>& GetVisibleCategoryIds() const;
+    size_t CategoryEntryCount(const std::wstring& categoryId) const;
     void InvalidateFilterCache();
     const CategorySettings& GetCategorySettingsForDisplay() const;
 
@@ -905,11 +927,58 @@ public:
     }
 
 private:
+    struct LibraryTab
+    {
+        std::wstring path;
+        std::wstring label;
+        RECT layout{};
+        RECT visible{};
+    };
+
+    struct LibraryTabs
+    {
+        RECT bounds{};
+        std::vector<LibraryTab> tabs;
+        int totalWidth = 0;
+    };
+
+    struct LibraryTabPress
+    {
+        std::wstring address;
+        std::wstring path;
+        POINT point{};
+        std::vector<std::wstring> order;
+        bool dragging = false;
+        bool inside = true;
+    };
+
+    struct LibraryDragPreview
+    {
+        std::wstring address;
+        std::wstring location;
+        int scroll = 0;
+        int searchScroll = 0;
+    };
+
+    std::vector<std::wstring> LibraryMemberOrder() const;
+    LibraryTabs GetLibraryTabs() const;
+    void DrawLibraryTabs(ID2D1DeviceContext* context);
+    bool DrawLibraryLocationTooltip(ID2D1DeviceContext* context);
+    void EnsureLibraryTabVisible(std::wstring_view location);
+    bool SaveLibraryMemberOrder(std::vector<std::wstring> order);
+    bool ChangeLibraryLocation(std::wstring_view location, bool save);
     void EnsureCategorySnapshot() const;
     std::wstring CachedActiveCategoryId() const;
 
     std::shared_ptr<snowdesktop::popup_resize_transition::Transition> popupResizeTransition_;
     bool inlinePreview_ = false;
+    int libraryTabScroll_ = 0;
+    std::optional<LibraryTabPress> libraryTabPress_;
+    std::optional<LibraryDragPreview> libraryDragPreview_;
+    std::optional<std::wstring> focusedLibraryLocation_;
+    std::optional<std::wstring> focusedLibraryCategory_;
+    snowdesktop::ScrollContentFadeCache libraryTabFadeCache_;
+    snowdesktop::InlineTooltipBackdrop libraryTooltipBackdrop_;
 
     mutable std::vector<std::wstring> categorySnapshotPaths_;
     mutable std::unordered_map<std::wstring, std::vector<size_t>> entryIndicesByCategory_;

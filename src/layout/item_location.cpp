@@ -6,6 +6,10 @@
 #include <shlwapi.h>
 #include <wrl/client.h>
 
+#include <filesystem>
+#include <memory>
+#include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace snowdesktop::item_location
@@ -14,6 +18,55 @@ namespace
 {
 
 using Microsoft::WRL::ComPtr;
+
+std::wstring ShellDisplayName(IShellItem& item, SIGDN format)
+{
+    PWSTR value = nullptr;
+    if (FAILED(item.GetDisplayName(format, &value)) || !value) return {};
+    std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> name(value, CoTaskMemFree);
+    return name.get();
+}
+
+ComPtr<IShellItem> ParseShellAddress(const std::wstring& address)
+{
+    ComPtr<IShellItem> item;
+    if (!address.empty())
+        SHCreateItemFromParsingName(address.c_str(), nullptr, IID_PPV_ARGS(item.GetAddressOf()));
+    return item;
+}
+
+ComPtr<IShellLibrary> LoadLibraryItem(IShellItem& item)
+{
+    ComPtr<IShellLibrary> library;
+    if (FAILED(SHLoadLibraryFromItem(&item, STGM_READ, IID_PPV_ARGS(library.GetAddressOf()))))
+        library.Reset();
+    return library;
+}
+
+std::wstring LibraryDefinitionPath(IShellItem& item, const std::wstring& address)
+{
+    if (auto path = ShellDisplayName(item, SIGDN_FILESYSPATH); !path.empty()) return path;
+    if (std::filesystem::path(address).is_absolute()) return address;
+
+    ComPtr<IShellItem> parent;
+    ComPtr<IShellItem> libraries;
+    int comparison = 0;
+    if (FAILED(item.GetParent(parent.GetAddressOf())) || !parent ||
+        FAILED(SHGetKnownFolderItem(FOLDERID_Libraries, KF_FLAG_DEFAULT, nullptr,
+            IID_PPV_ARGS(libraries.GetAddressOf()))) || !libraries ||
+        FAILED(parent->Compare(libraries.Get(), SICHINT_CANONICAL, &comparison)) || comparison != 0)
+        return {};
+
+    // Built-in libraries can have a GUID as their parent-relative parsing name.
+    // The desktop-absolute parsing address carries the actual definition filename.
+    const auto fileName = std::filesystem::path(address).filename();
+    if (fileName.empty() || !IsLibraryAddress(fileName.native())) return {};
+    PWSTR directory = nullptr;
+    if (FAILED(SHGetKnownFolderPath(FOLDERID_Libraries, KF_FLAG_DEFAULT, nullptr, &directory)) || !directory)
+        return {};
+    std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> location(directory, CoTaskMemFree);
+    return (std::filesystem::path(location.get()) / fileName).wstring();
+}
 
 bool HasLinkExtension(const std::wstring& path)
 {
@@ -61,7 +114,7 @@ std::wstring ReadRawShellLinkPath(IShellLinkW& shellLink)
     return ExpandEnvironmentPath(target.data());
 }
 
-std::wstring ResolveShellLinkTarget(const std::wstring& linkPath)
+std::wstring ResolveShellLinkTarget(const std::wstring& linkPath, bool includeLibrary = false)
 {
     const auto shellLink = LoadShellLink(linkPath);
     if (!shellLink) return {};
@@ -78,10 +131,17 @@ std::wstring ResolveShellLinkTarget(const std::wstring& linkPath)
     PIDLIST_ABSOLUTE targetPidl = nullptr;
     if (SUCCEEDED(shellLink->GetIDList(&targetPidl)) && targetPidl)
     {
+        std::unique_ptr<std::remove_pointer_t<PIDLIST_ABSOLUTE>, decltype(&CoTaskMemFree)>
+            id(targetPidl, CoTaskMemFree);
+        if (includeLibrary)
+        {
+            ComPtr<IShellItem> item;
+            if (SUCCEEDED(SHCreateItemFromIDList(id.get(), IID_PPV_ARGS(item.GetAddressOf()))) && item)
+                if (auto library = IdentifyLibrary(*item.Get())) return std::move(library->address);
+        }
         wchar_t fileSystemPath[MAX_PATH]{};
         const bool converted =
-            SHGetPathFromIDListW(targetPidl, fileSystemPath) != FALSE;
-        CoTaskMemFree(targetPidl);
+            SHGetPathFromIDListW(id.get(), fileSystemPath) != FALSE;
         if (converted && fileSystemPath[0] != L'\0')
             return fileSystemPath;
     }
@@ -90,6 +150,54 @@ std::wstring ResolveShellLinkTarget(const std::wstring& linkPath)
 }
 
 } // namespace
+
+bool IsLibraryAddress(std::wstring_view address) noexcept
+{
+    constexpr std::wstring_view extension = L".library-ms";
+    return address.size() >= extension.size() &&
+        _wcsnicmp(address.data() + address.size() - extension.size(), extension.data(), extension.size()) == 0;
+}
+
+std::optional<LibraryIdentity> IdentifyLibrary(IShellItem& item)
+{
+    // The folder picker returns an IShellItem even when SIGDN_FILESYSPATH
+    // cannot describe its selection. Keep the address that Shell can reopen.
+    const auto address = ShellDisplayName(item, SIGDN_DESKTOPABSOLUTEPARSING);
+    if (!IsLibraryAddress(address) || !LoadLibraryItem(item)) return std::nullopt;
+    return LibraryIdentity{address, ShellDisplayName(item, SIGDN_NORMALDISPLAY)};
+}
+
+std::optional<LibraryLocations> ReadLibraryLocations(const std::wstring& address)
+{
+    const auto item = ParseShellAddress(address);
+    if (!item) return std::nullopt;
+    const auto library = LoadLibraryItem(*item.Get());
+    if (!library) return std::nullopt;
+
+    ComPtr<IShellItemArray> items;
+    DWORD count = 0;
+    if (FAILED(library->GetFolders(LFF_FORCEFILESYSTEM, IID_PPV_ARGS(items.GetAddressOf()))) ||
+        !items || FAILED(items->GetCount(&count))) return std::nullopt;
+
+    LibraryLocations result;
+    result.members.reserve(count);
+    result.displayName = ShellDisplayName(*item.Get(), SIGDN_NORMALDISPLAY);
+    result.definitionPath = LibraryDefinitionPath(*item.Get(), address);
+    for (DWORD index = 0; index < count; ++index)
+    {
+        ComPtr<IShellItem> member;
+        if (FAILED(items->GetItemAt(index, member.GetAddressOf())) || !member) continue;
+        auto path = ShellDisplayName(*member.Get(), SIGDN_FILESYSPATH);
+        if (path.empty()) continue;
+        auto name = ShellDisplayName(*member.Get(), SIGDN_NORMALDISPLAY);
+        result.members.push_back({std::move(path), std::move(name)});
+    }
+    ComPtr<IShellItem> defaultLocation;
+    if (SUCCEEDED(library->GetDefaultSaveFolder(DSFT_DETECT, IID_PPV_ARGS(defaultLocation.GetAddressOf()))) &&
+        defaultLocation)
+        result.defaultSavePath = ShellDisplayName(*defaultLocation.Get(), SIGDN_FILESYSPATH);
+    return result;
+}
 
 std::wstring ReadStoredShortcutPath(const std::wstring& path)
 {
@@ -119,7 +227,7 @@ FolderTarget ResolveFolderTarget(const std::wstring& path)
         return {};
 
     if (HasLinkExtension(path))
-        return ProbeFolderTarget(ResolveShellLinkTarget(path), FolderTargetKind::Shortcut);
+        return ProbeFolderTarget(ResolveShellLinkTarget(path, true), FolderTargetKind::Shortcut);
     return ProbeFolderTarget(path, FolderTargetKind::Directory);
 }
 
@@ -129,6 +237,15 @@ FolderTarget ProbeFolderTarget(const std::wstring& path, FolderTargetKind kind)
         return {};
 
     const DWORD attributes = GetFileAttributesW(path.c_str());
+    if (IsLibraryAddress(path) &&
+        (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_DIRECTORY)))
+    {
+        const auto item = ParseShellAddress(path);
+        if (item)
+            if (auto library = IdentifyLibrary(*item.Get()))
+                return {std::move(library->address), FolderTargetKind::Library, true};
+        return {};
+    }
     if (attributes == INVALID_FILE_ATTRIBUTES &&
         kind != FolderTargetKind::Shortcut)
         return {};

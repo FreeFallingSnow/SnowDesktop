@@ -965,6 +965,10 @@ void DesktopApp::EndDragSession(bool publishDragResult)
     CancelCollectionPopupDwell();
     CancelCollectionGroupTabDwell();
     CancelFolderPreviewDragDwell();
+    if (dockFolderPopupContainer_) dockFolderPopupContainer_->RestoreLibraryLocationAfterDrag();
+    for (const auto& container : containers_)
+        if (auto* mapping = dynamic_cast<FolderMapping*>(container.get()))
+            mapping->RestoreLibraryLocationAfterDrag();
     DockContainer::FinishFreeOrderForDrag(*this, false);
     dragSession_.End();
     SetDesktopStackStorageDrag(false);
