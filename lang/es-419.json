@@ -3273,7 +3273,7 @@
   "settings.desktopContentStorage.linkIntoDock": "Crear acceso directo en el almacenamiento del Dock",
   "settings.desktopContentStorage.confirmEnable": "¿Activar el almacenamiento de archivos del Dock y mover los archivos existentes a la carpeta de abajo? Los elementos vinculados conservan su ubicación. Al desactivar la opción, se devolverán los archivos almacenados. Si no se puede escribir en el escritorio público, sus archivos regresan al escritorio personal.",
   "settings.desktopContentStorage.crossVolume": "Esta carpeta se encuentra en una unidad distinta de la del escritorio de Windows. Durante el traslado se copian primero los archivos y la operación puede tardar más.",
-  "settings.desktopContentStorage.migrationPending": "La migración de archivos del Dock quedó incompleta. Se conservan los archivos disponibles y se volverá a intentar cuando se reinicie SnowDesktop.",
+  "settings.desktopContentStorage.migrationPending": "Algunos archivos aún están pendientes de mover. Se conservan los archivos disponibles y SnowDesktop volverá a intentarlo automáticamente.",
   "app.interact.select_folder_or_library": "Selecciona la carpeta o biblioteca que quieres vincular",
   "app.library.locationUnavailable": "Esta ubicación de la biblioteca no está disponible",
   "settings.animation.submenuEntrance": "Animación al abrir submenús",

@@ -3273,7 +3273,7 @@
   "settings.desktopContentStorage.linkIntoDock": "在 Dock 儲存資料夾建立捷徑",
   "settings.desktopContentStorage.confirmEnable": "要啟用 Dock 檔案儲存並將已收納的檔案移到下方資料夾嗎？對應項目保留在原位置。停用後會放回已儲存的檔案。公用桌面無法寫入時，相關檔案會放回個人桌面。",
   "settings.desktopContentStorage.crossVolume": "此資料夾與 Windows 桌面位於不同磁碟機。移動會先複製檔案，可能需要較長時間。",
-  "settings.desktopContentStorage.migrationPending": "Dock 檔案移轉尚未完成。可用檔案已保留，重新啟動 SnowDesktop 後會再試一次。",
+  "settings.desktopContentStorage.migrationPending": "部分檔案暫未移轉。可用檔案已保留，SnowDesktop 會自動重試。",
   "app.interact.select_folder_or_library": "選擇要對應的資料夾或媒體櫃",
   "app.library.locationUnavailable": "此媒體櫃位置無法使用",
   "settings.animation.submenuEntrance": "子選單展開動畫",

@@ -3273,7 +3273,7 @@
   "settings.desktopContentStorage.linkIntoDock": "Verknüpfung im Dock-Speicher erstellen",
   "settings.desktopContentStorage.confirmEnable": "Dock-Dateispeicher aktivieren und bereits abgelegte Dateien in den folgenden Ordner verschieben? Verknüpfte Elemente bleiben an ihrem Speicherort. Beim Deaktivieren werden gespeicherte Dateien zurückverschoben. Ist der öffentliche Desktop nicht beschreibbar, werden die Dateien auf den persönlichen Desktop zurückgelegt.",
   "settings.desktopContentStorage.crossVolume": "Dieser Ordner liegt auf einem anderen Laufwerk als der Windows-Desktop. Die Dateien werden beim Verschieben zuerst kopiert. Das kann länger dauern.",
-  "settings.desktopContentStorage.migrationPending": "Die Übertragung der Dock-Dateien konnte nicht abgeschlossen werden. Verfügbare Dateien bleiben erhalten. SnowDesktop versucht es beim Neustart erneut.",
+  "settings.desktopContentStorage.migrationPending": "Einige Dateien warten noch auf die Verschiebung. Verfügbare Dateien bleiben erhalten. SnowDesktop versucht es automatisch erneut.",
   "app.interact.select_folder_or_library": "Ordner oder Bibliothek zum Zuordnen auswählen",
   "app.library.locationUnavailable": "Dieser Bibliotheksspeicherort ist nicht verfügbar",
   "settings.animation.submenuEntrance": "Animation beim Öffnen von Untermenüs",

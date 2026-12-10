@@ -3273,7 +3273,7 @@
   "settings.desktopContentStorage.linkIntoDock": "Создать ярлык в папке Dock",
   "settings.desktopContentStorage.confirmEnable": "Включить хранение файлов Dock и переместить собранные файлы в указанную ниже папку? Связанные элементы сохранят свои пути. При отключении файлы будут возвращены на прежние места. Если запись на общий рабочий стол недоступна, его файлы будут возвращены на личный рабочий стол.",
   "settings.desktopContentStorage.crossVolume": "Папка и рабочий стол Windows находятся на разных дисках. Файлы сначала копируются, поэтому перемещение может занять больше времени.",
-  "settings.desktopContentStorage.migrationPending": "Не удалось завершить перенос файлов Dock. Доступные файлы сохранены. SnowDesktop повторит попытку после перезапуска.",
+  "settings.desktopContentStorage.migrationPending": "Некоторые файлы ожидают перемещения. Доступные файлы сохранены, и SnowDesktop повторит попытку автоматически.",
   "app.interact.select_folder_or_library": "Выберите папку или библиотеку для сопоставления",
   "app.library.locationUnavailable": "Это расположение библиотеки недоступно",
   "settings.animation.submenuEntrance": "Анимация открытия подменю",

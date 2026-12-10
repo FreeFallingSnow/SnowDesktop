@@ -3273,7 +3273,7 @@
   "settings.desktopContentStorage.linkIntoDock": "在 Dock 存储文件夹创建快捷方式",
   "settings.desktopContentStorage.confirmEnable": "开启后，将 Dock 及其组件中已收纳的文件移到下方文件夹。映射项保留原位置。关闭时会把存储的文件放回原处。是否继续？公共桌面无法写入时，相关文件会放回个人桌面。",
   "settings.desktopContentStorage.crossVolume": "此文件夹和 Windows 桌面不在同一个盘上。移动会先复制文件，可能需要更长时间。",
-  "settings.desktopContentStorage.migrationPending": "Dock 文件迁移未完成，可用文件已保留。重新启动 SnowDesktop 后会尝试继续。",
+  "settings.desktopContentStorage.migrationPending": "部分文件暂未迁移。可用文件已保留，SnowDesktop 会自动重试。",
   "app.interact.select_folder_or_library": "选择要映射的文件夹或库",
   "app.library.locationUnavailable": "此库位置不可用",
   "settings.animation.submenuEntrance": "子菜单展开动效",
