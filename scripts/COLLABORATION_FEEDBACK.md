@@ -818,6 +818,8 @@
 
 ### CF-038 同批其他测试失败阻止登记实机反馈
 
+- **已激活候选的历史失败反馈（2026-12-11）**。Task `context-submenu-slide-down` 的批次 `d0f428a4e3534a19861d514c5c9b4437` 修订 5、Run `cad4dadc913d4bb3bc58b07ac3e86745` 通过 Release 和 16 项定向检查。用户实测指出“背景没被裁切”。登记续修需求修订 3 后，`acceptance-record -AcceptanceOutcome failed` 绑定原候选时返回 `Candidate requirements are missing or stale; do not infer manual acceptance.`。在原批次的 issue `3b8028b10c474fe08f9a1f6753dead47` 保留反馈原话、候选和运行文件哈希。可评估让历史失败记录绑定捕获时的需求修订，同时保持当前修订的通过判定和运行文件校验。
+
 - **证据（2026-12-01）**。`popup-occlusion-followup` 在批次 `5ebfe21922dc475c999ac3edc53242c0` 修订 3 的 Run `e100bff6b85f49288ddd383c8ab89e6e` 完成标准 Release、激活及本任务三项定向测试。`monitor-scope-checkboxes` 的 `localization_contract` 失败。用户回复「没问题了」，本地 `SnowDesktop.exe` 的 SHA-256 与该 Run 的激活回执一致。
 - **源码与影响**。`Start-TaskAcceptance` 要求批次整体 `outcome=passed`，`Get-RunAcceptanceArtifact` 同样要求 Run 通过。本次由后继 Task `task-4b3aef2ccb8e48408ed7631663b85c9f` 用 `verify` 提交和 `.codex-probes/popup-occlusion-followup/manual-acceptance.json` 保存观察并绑定原候选，复用原构建及定向结果。
 - **新增证据（2026-12-05）**。Task `task-32bb326a6b4742879dbfa2af953762df` 在批次 `6d3827d755fe47e9ad149153a1aee64e` 的 Run `5c3007e086a4436a9bdb8608132cba4f` 完成 Release 构建和激活，四项成员定向检查均通过。另一成员的本地化检查报未使用的 `app.settings.widgets_unsubscribe_and_uninstall`，整批失败。用户确认原滚轮问题已通过，同次激活的 EXE 哈希已核对。按当前源码的整批通过判据，未另启正式验收流程。反馈与文件身份保存在任务证据，源码和实测结论记录在 `96eaf0306`。

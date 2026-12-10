@@ -189,6 +189,8 @@ struct Popup
     int windowWidth = 0;
     int windowHeight = 0;
     POINT panelScreenOrigin{};
+    SIZE presentedSize{};
+    LONG viewportSourceTop = 0;
     std::optional<SubmenuEntrance> entrance;
     RECT workArea{};
     menu_icon::Metrics rowMetrics;
@@ -197,6 +199,12 @@ struct Popup
     RECT quickSeparatorRect{};
     int quickActionRight = 0;
     std::wstring initialInputText;
+
+    POINT ScenePoint(POINT point) const noexcept
+    {
+        point.y += viewportSourceTop;
+        return point;
+    }
 };
 
 class MenuController
@@ -632,6 +640,7 @@ public:
             const POINT screen = touch::ScreenPoint(lParam);
             POINT point = screen;
             ScreenToClient(hwnd, &point);
+            point = popup.ScenePoint(point);
             auto& contact = popup.touchContact;
             if (message == WM_POINTERDOWN && touched && IS_POINTER_PRIMARY_WPARAM(wParam))
             {
@@ -682,6 +691,7 @@ public:
                         contact.Reset();
                         if (tap && ScreenToClient(hwnd, &start))
                         {
+                            start = popup.ScenePoint(start);
                             gMenuTouchTap = MenuTouchTap{contactStart, screen,
                                 popup.touchDownTime, static_cast<DWORD>(GetMessageTime()), slop};
                             if (const int direction = ScrollHintDirection(popup, point))
@@ -715,21 +725,22 @@ public:
             if (touched || (!touch::CanHover() && !snowdesktop::private_pointer::Active())) return 0;
             TRACKMOUSEEVENT tracking{ sizeof(tracking), TME_LEAVE, hwnd, 0 };
             snowdesktop::private_pointer::TrackLeave(&tracking);
-            const POINT point{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
+            const POINT clientPoint{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
             if (rowDragSource_ && rowDragWindow_ == hwnd)
             {
                 if (!(wParam & MK_LBUTTON)) { EndRowPress(); return 0; }
-                if (std::abs(point.x - rowPressPoint_.x) >= GetSystemMetrics(SM_CXDRAG) ||
-                    std::abs(point.y - rowPressPoint_.y) >= GetSystemMetrics(SM_CYDRAG))
+                if (std::abs(clientPoint.x - rowPressPoint_.x) >= GetSystemMetrics(SM_CXDRAG) ||
+                    std::abs(clientPoint.y - rowPressPoint_.y) >= GetSystemMetrics(SM_CYDRAG))
                     rowDragMoved_ = true;
                 RECT bounds{};
                 GetClientRect(hwnd, &bounds);
-                if (rowDragMoved_ && !PtInRect(&bounds, point))
+                if (rowDragMoved_ && !PtInRect(&bounds, clientPoint))
                 {
                     CompleteRowDrag(0);
                     return 0;
                 }
             }
+            const POINT point = popup.ScenePoint(clientPoint);
             const int hover = ScrollHintDirection(popup, point);
             const bool changed = popup.scrollHover != hover;
             popup.scrollHover = hover;
@@ -771,7 +782,7 @@ public:
             if (snowdesktop::private_pointer::Active() && !PtInRect(&client, point))
             { Cancel(); return 0; }
             pointerPressed_ = true;
-            const int index = HitTest(popup, point);
+            const int index = HitTest(popup, popup.ScenePoint(point));
             if (options_.canDragRow && options_.rowDropCommand && index >= 0)
             {
                 const UINT command = (*popup.items)[index].command;
@@ -788,8 +799,9 @@ public:
         }
         case WM_LBUTTONUP:
         {
-            const POINT point{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
-            if (IsMouseReplayFromMenuTouch(hwnd, point)) return 0;
+            const POINT clientPoint{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
+            if (IsMouseReplayFromMenuTouch(hwnd, clientPoint)) return 0;
+            const POINT point = popup.ScenePoint(clientPoint);
             if (!std::exchange(pointerPressed_, false) &&
                 (options_.requirePrimaryPress || touch::IsPromotedTouch())) return 0;
             if (rowDragSource_)
@@ -817,12 +829,12 @@ public:
         case WM_RBUTTONDOWN:
             if (!options_.secondaryCommand) break;
             secondaryPressedItem_ = HitTest(popup,
-                {GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)});
+                popup.ScenePoint({GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)}));
             return 0;
         case WM_RBUTTONUP:
         {
             if (!options_.secondaryCommand) break;
-            const int index = HitTest(popup, {GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)});
+            const int index = HitTest(popup, popup.ScenePoint({GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)}));
             if (index == std::exchange(secondaryPressedItem_, -1))
                 ActivateSecondaryItem(popup, index);
             return 0;
@@ -832,6 +844,7 @@ public:
             const int delta = GET_WHEEL_DELTA_WPARAM(wParam);
             POINT point{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
             ScreenToClient(hwnd, &point);
+            point = popup.ScenePoint(point);
             RECT horizontalTrack = popup.horizontalScrollRect;
             OffsetRect(&horizontalTrack, 0, -popup.scrollOffset);
             if (PtInRect(&horizontalTrack, point) &&
@@ -952,7 +965,7 @@ public:
             POINT point{};
             snowdesktop::private_pointer::CursorPosition(&point);
             ScreenToClient(hwnd, &point);
-            const int index = HitTest(popup, point);
+            const int index = HitTest(popup, popup.ScenePoint(point));
             const bool overTextInput = index >= 0 &&
                 static_cast<size_t>(index) < popup.items->size() &&
                 (*popup.items)[index].textInput;
@@ -1141,17 +1154,12 @@ public:
         GdiFlush();
         ApplyAlphaMask(popup, pixels, panel);
 
-        POINT destination{
-            popup.panelScreenOrigin.x - shadowSize_,
-            popup.panelScreenOrigin.y - shadowSize_,
-        };
         SIZE size{ popup.windowWidth, popup.windowHeight };
         const bool wasVisible = IsWindowVisible(popup.hwnd) != FALSE;
-        const BOOL placed = SetWindowPos(popup.hwnd, nullptr, destination.x, destination.y,
-            size.cx, size.cy, SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOZORDER);
+        const bool placed = PositionPopupViewport(popup, popup.panelScreenOrigin.y);
         const float initialOpacity = !wasVisible && SubmenuIsFading(popup) && !blurEnabled_ ? 0.f : -1.f;
         const bool presented = placed && popup.content.PresentPremultipliedPixels(
-            popup.hwnd, size, pixels, initialOpacity);
+            popup.hwnd, size, pixels, initialOpacity) && AlignPopupScene(popup);
         if (presented && !wasVisible)
             ShowWindow(popup.hwnd, SW_SHOWNOACTIVATE);
 
@@ -1391,11 +1399,10 @@ private:
                     IsWindow(options_.zOrderOwner)
                 ? options_.zOrderOwner
                 : options_.owner);
+        const auto viewport = PopupViewport(*popup, popup->panelScreenOrigin.y);
         popup->hwnd = CreateWindowExW(extendedStyle,
             kMenuWindowClass, L"", WS_POPUP,
-            popup->panelScreenOrigin.x - shadowSize_,
-            popup->panelScreenOrigin.y - shadowSize_,
-            popup->windowWidth, popup->windowHeight,
+            viewport.position.x, viewport.position.y, viewport.size.cx, viewport.size.cy,
             owner, nullptr, GetModuleHandleW(nullptr), popup.get());
         if (!popup->hwnd)
             return false;
@@ -1417,8 +1424,6 @@ private:
                 popup->entrance.reset();
             }
         }
-        if (!ApplyPopupClipRegion(*popup) && popup->entrance && !popup->entrance->Fades())
-            FinishSubmenuEntrance(*popup);
         ApplyWindowAppearance(popup->hwnd);
 
         Popup* rawPopup = popup.get();
@@ -1453,17 +1458,35 @@ private:
         return popup.entrance && popup.entrance->Fades();
     }
 
-    bool MoveSubmenu(Popup& popup, LONG top)
+    SubmenuViewport PopupViewport(const Popup& popup, LONG top) const noexcept
     {
-        if (popup.panelScreenOrigin.y == top)
-            return true;
-        // Move the HWND so its backdrop, composed content and input move together.
-        if (!SetWindowPos(popup.hwnd, nullptr, popup.panelScreenOrigin.x - shadowSize_,
-                top - shadowSize_, 0, 0,
-                SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOZORDER))
+        const LONG offset = popup.entrance && !popup.entrance->Fades()
+            ? popup.entrance->Top(0.0) - top : 0;
+        const LONG inset = offset > 0 ? offset + shadowSize_ : 0;
+        return ResolveSubmenuViewport({popup.panelScreenOrigin.x - shadowSize_, top - shadowSize_},
+            {popup.windowWidth, popup.windowHeight}, inset);
+    }
+
+    bool PositionPopupViewport(Popup& popup, LONG top)
+    {
+        const auto viewport = PopupViewport(popup, top);
+        if (!SetWindowPos(popup.hwnd, nullptr, viewport.position.x, viewport.position.y,
+                viewport.size.cx, viewport.size.cy,
+                SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOZORDER))
             return false;
+        const bool changed = popup.viewportSourceTop != viewport.sourceTop ||
+            popup.presentedSize.cx != viewport.size.cx || popup.presentedSize.cy != viewport.size.cy;
         popup.panelScreenOrigin.y = top;
-        return ApplyPopupClipRegion(popup);
+        popup.viewportSourceTop = viewport.sourceTop;
+        popup.presentedSize = viewport.size;
+        if (changed) ApplyPopupMaterialRegion(popup);
+        return true;
+    }
+
+    bool AlignPopupScene(Popup& popup)
+    {
+        popup.content.SetSrgbRootPose(1.0f, 0.0f, -static_cast<float>(popup.viewportSourceTop));
+        return popup.content.CommitSrgbContent();
     }
 
     bool ApplySubmenuEntrance(Popup& popup, double remaining)
@@ -1477,7 +1500,9 @@ private:
                 static_cast<float>(1.0 - remaining));
             return popup.content.CommitSrgbContent();
         }
-        return MoveSubmenu(popup, popup.entrance->Top(remaining));
+        const LONG top = popup.entrance->Top(remaining);
+        return (popup.panelScreenOrigin.y == top || PositionPopupViewport(popup, top)) &&
+            AlignPopupScene(popup);
     }
 
     void FinishSubmenuEntrance(Popup& popup)
@@ -2005,7 +2030,7 @@ private:
     }
     int ScrollHintDirection(const Popup &popup, POINT point) const
     {
-        if (!popup.scrollBand) return 0;
+        if (!popup.scrollBand || point.y < popup.viewportSourceTop) return 0;
         const auto top = ScrollHintRect(popup, true), bottom = ScrollHintRect(popup, false);
         if (popup.scrollOffset > 0 && PtInRect(&top, point)) return -1;
         if (popup.scrollOffset < MaxScroll(popup) && PtInRect(&bottom, point)) return 1;
@@ -2016,7 +2041,8 @@ private:
     {
         const RECT viewport{
             shadowSize_,
-            shadowSize_ + panelPadding_ + popup.scrollTopBand,
+            std::max(popup.viewportSourceTop, static_cast<LONG>(
+                shadowSize_ + panelPadding_ + popup.scrollTopBand)),
             shadowSize_ + popup.panelWidth,
             shadowSize_ + popup.panelHeight - panelPadding_ - popup.scrollBottomBand,
         };
@@ -3074,15 +3100,7 @@ private:
             SetScrollViewport(popup);
         }
         if (popup.hwnd && IsWindow(popup.hwnd))
-        {
-            SetWindowPos(popup.hwnd, nullptr,
-                popup.panelScreenOrigin.x - shadowSize_,
-                popup.panelScreenOrigin.y - shadowSize_,
-                popup.windowWidth, popup.windowHeight,
-                SWP_NOACTIVATE | SWP_NOZORDER);
-            ApplyPopupClipRegion(popup);
             Render(popup);
-        }
     }
 
     int FirstDetachedPopupDepth() const
@@ -3160,10 +3178,6 @@ private:
                 popup.keyboardItem = movedKeyboardItem;
                 EnsureVisible(popup, movedKeyboardItem);
             }
-            SetWindowPos(popup.hwnd, nullptr,
-                popup.panelScreenOrigin.x - shadowSize_, popup.panelScreenOrigin.y - shadowSize_,
-                popup.windowWidth, popup.windowHeight, SWP_NOACTIVATE | SWP_NOZORDER);
-            ApplyPopupClipRegion(popup);
             Render(popup);
         }
     }
@@ -3249,7 +3263,7 @@ private:
             snowdesktop::private_pointer::CursorPosition(&point) &&
             snowdesktop::private_pointer::WindowAtPoint(point) == popup.hwnd;
         if (overPopup) ScreenToClient(popup.hwnd, &point);
-        const int index = overPopup ? HitTest(popup, point) : -1;
+        const int index = overPopup ? HitTest(popup, popup.ScenePoint(point)) : -1;
         if (index >= 0 && !(*popup.items)[index].separator)
             SetHoveredItem(popup, index, false);
         else
@@ -3688,26 +3702,26 @@ private:
         }
     }
 
-    bool ApplyPopupClipRegion(Popup& popup)
+    void ApplyPopupMaterialRegion(const Popup& popup)
     {
-        const bool sliding = popup.entrance && !popup.entrance->Fades();
-        if (!blurEnabled_ && !sliding)
-            return true;
-
-        HRGN panelRegion = nullptr;
-        if (blurEnabled_)
+        if (!blurEnabled_) return;
+        // Keep the rounded material outline in the full scene's coordinates.
+        const int diameter = panelRadius_ * 2;
+        const LONG panelTop = shadowSize_ - popup.viewportSourceTop;
+        const HRGN panelRegion = CreateRoundRectRgn(shadowSize_, panelTop,
+            shadowSize_ + popup.panelWidth + 1, panelTop + popup.panelHeight + 1, diameter, diameter);
+        if (!panelRegion) return;
+        if (popup.viewportSourceTop > 0)
         {
-            // Keep DWM Acrylic inside the rounded panel.
-            const int diameter = panelRadius_ * 2;
-            panelRegion = CreateRoundRectRgn(shadowSize_, shadowSize_,
-                shadowSize_ + popup.panelWidth + 1,
-                shadowSize_ + popup.panelHeight + 1, diameter, diameter);
-            if (!panelRegion) return false;
+            const HRGN bounds = CreateRectRgn(0, 0, popup.presentedSize.cx, popup.presentedSize.cy);
+            if (bounds)
+            {
+                CombineRgn(panelRegion, panelRegion, bounds, RGN_AND);
+                DeleteObject(bounds);
+            }
         }
-        const LONG offset = sliding ? popup.entrance->Top(0.0) - popup.panelScreenOrigin.y : 0;
-        const LONG inset = offset > 0 ? shadowSize_ + offset : 0;
-        return ApplySubmenuEntranceClip(popup.hwnd,
-            { popup.windowWidth, popup.windowHeight }, inset, panelRegion);
+        if (!SetWindowRgn(popup.hwnd, panelRegion, IsWindowVisible(popup.hwnd)))
+            DeleteObject(panelRegion);
     }
 
     void ApplyWindowAppearance(HWND window)

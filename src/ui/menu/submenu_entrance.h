@@ -24,35 +24,20 @@ inline SubmenuEntranceSettings ResolveSubmenuEntranceSettings(int preference,
     return { effect, animation::RuntimeDurationScale(scene) };
 }
 
-// The displaced HWND keeps the final surface's top edge as its clip boundary.
-// A supplied material region is consumed here or transferred to the HWND.
-inline bool ApplySubmenuEntranceClip(HWND window, SIZE size, LONG inset, HRGN region = nullptr)
+struct SubmenuViewport
 {
-    if (inset > 0)
-    {
-        const HRGN viewport = CreateRectRgn(0, std::min(inset, size.cy), size.cx, size.cy);
-        if (!viewport)
-        {
-            if (region) DeleteObject(region);
-            return false;
-        }
-        if (region)
-        {
-            const int result = CombineRgn(region, region, viewport, RGN_AND);
-            DeleteObject(viewport);
-            if (result == ERROR)
-            {
-                DeleteObject(region);
-                return false;
-            }
-        }
-        else
-            region = viewport;
-    }
-    if (SetWindowRgn(window, region, IsWindowVisible(window)))
-        return true;
-    if (region) DeleteObject(region);
-    return false;
+    POINT position;
+    SIZE size;
+    LONG sourceTop;
+};
+
+inline SubmenuViewport ResolveSubmenuViewport(POINT origin, SIZE size, LONG inset) noexcept
+{
+    // Acrylic follows the HWND bounds. Put the clip into those bounds and
+    // reuse the part of the full-sized scene beginning at sourceTop.
+    origin.y += inset;
+    return {origin, {size.cx, std::max(1L, size.cy - inset)},
+        std::min(inset, std::max(0L, size.cy - 1))};
 }
 
 class SubmenuEntrance

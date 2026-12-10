@@ -641,11 +641,11 @@ using DwmSetWindowAttributeFn = HRESULT(WINAPI*)(
 using DwmExtendFrameIntoClientAreaFn = HRESULT(WINAPI*)(
     HWND, const MARGINS*);
 
-bool PresentLayeredFrame(HWND hwnd, POINT position, SIZE size, HDC dc, BYTE alpha)
+bool PresentLayeredFrame(HWND hwnd, modern_menu::SubmenuViewport viewport, HDC dc, BYTE alpha)
 {
-    POINT source{};
+    POINT source{0, viewport.sourceTop};
     BLENDFUNCTION blend{ AC_SRC_OVER, 0, alpha, AC_SRC_ALPHA };
-    return UpdateLayeredWindow(hwnd, nullptr, &position, &size, dc, &source,
+    return UpdateLayeredWindow(hwnd, nullptr, &viewport.position, &viewport.size, dc, &source,
         0, &blend, ULW_ALPHA) != FALSE;
 }
 
@@ -679,7 +679,7 @@ struct Window::OpeningFrame
     modern_menu::SubmenuEntrance motion;
     POINT target{};
     SIZE size{};
-    LONG shownTop = 0;
+    LONG shownSourceTop = 0;
     BYTE shownAlpha = 255;
     HDC sourceDc = nullptr;
     HBITMAP sourceBitmap = nullptr;
@@ -815,25 +815,17 @@ bool Window::ShowCurrent()
 bool Window::PresentEntrance(double remaining)
 {
     auto& frame = *opening_;
-    if (frame.motion.Fades())
-    {
-        // Reuse the complete premultiplied frame instead of repainting the card.
-        const BYTE alpha = modern_menu::SubmenuEntrance::LayeredAlpha(remaining);
-        if (alpha == frame.shownAlpha) return true;
-        if (!PresentLayeredFrame(hwnd_, frame.target, frame.size, frame.sourceDc, alpha))
-            return false;
-        frame.shownAlpha = alpha;
-        return true;
-    }
-
     const LONG top = frame.motion.Top(remaining);
-    if (top == frame.shownTop) return true;
-    if (!SetWindowPos(hwnd_, nullptr, frame.target.x, top, 0, 0,
-            SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOZORDER))
+    const auto viewport = modern_menu::ResolveSubmenuViewport(
+        {frame.target.x, top}, frame.size, frame.target.y - top);
+    const BYTE alpha = frame.motion.Fades()
+        ? modern_menu::SubmenuEntrance::LayeredAlpha(remaining) : BYTE{255};
+    if (viewport.sourceTop == frame.shownSourceTop && alpha == frame.shownAlpha) return true;
+    // Crop from the existing premultiplied frame and resize in the same update.
+    if (!PresentLayeredFrame(hwnd_, viewport, frame.sourceDc, alpha))
         return false;
-    if (!modern_menu::ApplySubmenuEntranceClip(hwnd_, frame.size, frame.target.y - top))
-        return false;
-    frame.shownTop = top;
+    frame.shownSourceTop = viewport.sourceTop;
+    frame.shownAlpha = alpha;
     return true;
 }
 
@@ -1703,8 +1695,7 @@ bool Window::RenderCurrent(bool playEntrance)
         }
     }
 
-    // Per-pixel alpha owns the rounded outline. The temporary rectangular
-    // region only crops the translated pixels at the final top edge.
+    // Per-pixel alpha owns the rounded outline.
     if (paintObserverForTesting_) paintObserverForTesting_(pixels, width_, height_);
 
     std::optional<modern_menu::SubmenuEntrance> motion;
@@ -1726,29 +1717,26 @@ bool Window::RenderCurrent(bool playEntrance)
     const BYTE alpha = fades ? modern_menu::SubmenuEntrance::LayeredAlpha(remaining) : BYTE{255};
     const POINT position{ destination.x, motion ? motion->Top(remaining) : destination.y };
     const SIZE size{ width_, height_ };
-    bool updated = PresentLayeredFrame(hwnd_, position, size, dc, alpha);
-    if (updated && !modern_menu::ApplySubmenuEntranceClip(hwnd_, size, destination.y - position.y))
+    const auto viewport = modern_menu::ResolveSubmenuViewport(position, size, destination.y - position.y);
+    bool updated = PresentLayeredFrame(hwnd_, viewport, dc, alpha);
+    if (!updated && motion)
     {
         motion.reset();
-        updated = PresentLayeredFrame(hwnd_, destination, size, dc, 255) &&
-            modern_menu::ApplySubmenuEntranceClip(hwnd_, size, 0);
+        updated = PresentLayeredFrame(hwnd_, {destination, size, 0}, dc, 255);
     }
     if (updated)
     {
-        committedPositions_.push_back(motion ? position : destination);
+        committedPositions_.push_back(destination);
         if (motion)
         {
             if (!opening_) opening_ = std::make_unique<OpeningFrame>(*motion);
             opening_->motion = *motion;
             opening_->target = destination;
             opening_->size = size;
-            opening_->shownTop = position.y;
+            opening_->shownSourceTop = viewport.sourceTop;
             opening_->shownAlpha = alpha;
-            if (fades)
-            {
-                opening_->ReplaceBitmap(dc, bitmap, oldBitmap);
-                return true;
-            }
+            opening_->ReplaceBitmap(dc, bitmap, oldBitmap);
+            return true;
         }
         else
             CancelEntrance();
@@ -1951,7 +1939,8 @@ LRESULT CALLBACK Window::WindowProc(
             private_pointer::TrackLeave(&tracking);
             self->pointerTracking_ = true;
         }
-        const POINT point{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
+        const LONG sourceTop = self->opening_ ? self->opening_->shownSourceTop : 0;
+        const POINT point{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) + sourceTop };
         const bool componentHovered =
             PtInRect(&self->previewRect_, point) != FALSE;
         if (componentHovered != self->componentHovered_)
@@ -1989,7 +1978,8 @@ LRESULT CALLBACK Window::WindowProc(
         return 0;
     case WM_LBUTTONUP:
     {
-        const POINT point{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
+        const LONG sourceTop = self->opening_ ? self->opening_->shownSourceTop : 0;
+        const POINT point{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) + sourceTop };
         if (PtInRect(&self->closeRect_, point))
             self->Hide();
         else if (PtInRect(&self->previousButton_, point))
