@@ -406,8 +406,7 @@ void DesktopApp::UpdateDockWindowPreview(POINT clientPoint)
         ResolveDockWindowPreviewTarget(clientPoint, target);
     const bool previewMatchesTarget =
         hasTarget && dockWindowPreviewKey_ == target.targetToken;
-    // The target token covers only the app identity. Update a moved anchor
-    // in place when the preview still belongs to the same app.
+    // Transient anchor geometry does not change the current preview target.
     const DockPreviewHoverTransition transition =
         dockWindowPreviewHover_.UpdateTarget(
             hasTarget ? target.targetToken : std::wstring{},
@@ -429,8 +428,11 @@ void DesktopApp::UpdateDockWindowPreview(POINT clientPoint)
                     previewVisible, previewMatchesTarget,
                     anchorChanged))
         {
-            dockWindowPreview_->UpdateAnchor(
-                target.anchorScreen, DockLayoutForMonitor(MonitorFromRect(&target.anchorScreen, MONITOR_DEFAULTTONEAREST)).position);
+            const HMONITOR monitor = MonitorFromRect(&target.anchorScreen, MONITOR_DEFAULTTONEAREST);
+            const auto layout = DockLayoutForMonitor(monitor);
+            const bool keepPlacement = layout.hoverEffect != 0 && monitor ==
+                MonitorFromRect(&dockWindowPreviewAnchorScreen_, MONITOR_DEFAULTTONEAREST);
+            dockWindowPreview_->UpdateAnchor(target.anchorScreen, layout.position, keepPlacement);
             dockWindowPreviewAnchorScreen_ =
                 target.anchorScreen;
         }

@@ -70,7 +70,7 @@ public:
     void Show(const std::vector<DockWindowPreviewItem>& items,
         RECT anchorScreen, DockPosition dockPosition, bool lightTheme,
         HWND dockLayerOwner = nullptr, bool touchOpened = false, HWND hoveredTitleWindow = nullptr);
-    void UpdateAnchor(RECT anchorScreen, DockPosition dockPosition);
+    void UpdateAnchor(RECT anchorScreen, DockPosition dockPosition, bool keepPlacement = false);
     void SetDockTitleHover(HWND window);
     void SetPinBorderAppearance(const PersonalizationSettings& settings) { windowPins_.SetAppearance(settings); }
     void SetPeekAnchorResolver(std::function<HWND(HWND)> resolver) { peekAnchorResolver_ = std::move(resolver); }

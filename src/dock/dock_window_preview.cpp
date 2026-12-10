@@ -1201,7 +1201,7 @@ void DockWindowPreview::UnregisterThumbnails()
 }
 
 void DockWindowPreview::UpdateAnchor(
-    RECT anchorScreen, DockPosition dockPosition)
+    RECT anchorScreen, DockPosition dockPosition, bool keepPlacement)
 {
     snowdesktop::performance::Scope trace("dock.preview", "anchor");
     if (!hwnd_ || !IsWindowVisible(hwnd_) ||
@@ -1209,6 +1209,7 @@ void DockWindowPreview::UpdateAnchor(
         panelSize_.cx <= 0 || panelSize_.cy <= 0)
         return;
 
+    const bool placementFixed = keepPlacement && dockPosition_ == dockPosition;
     anchorScreen_ = anchorScreen;
     dockPosition_ = dockPosition;
     POINT pointer{};
@@ -1217,7 +1218,15 @@ void DockWindowPreview::UpdateAnchor(
     {
         transitionOriginScreen_ = pointer;
         hasTransitionOrigin_ = true;
+        if (placementFixed && pointerSession_ == PointerSession::AwaitingEntry)
+        {
+            entryOriginScreen_ = pointer;
+            entryOriginKnown_ = true;
+        }
     }
+    // Magnification still moves the Dock hit region and the path into the
+    // preview. Its cards stay where they opened during this pointer move.
+    if (placementFixed) return;
 
     const POINT anchorCenter{
         (anchorScreen_.left + anchorScreen_.right) / 2,
@@ -1250,7 +1259,7 @@ void DockWindowPreview::UpdateAnchor(
             previous.right - previous.left != card.right - card.left ||
             previous.bottom - previous.top != card.bottom - card.top;
         layoutChanged = layoutChanged || sizeChanged;
-        // Translate the existing card surfaces when the magnified anchor moves.
+        // Translate the existing card surfaces to the new placement.
         // A resize needs a new region and tooltip layout.
         SetWindowPos(windows_[index], nullptr,
             desired.left, desired.top,
