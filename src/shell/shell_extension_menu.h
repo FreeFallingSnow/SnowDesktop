@@ -16,7 +16,7 @@
 
 namespace snowdesktop::shell_extensions
 {
-enum class FileMenuScope { All, Builtin, BuiltinWithOpenWith };
+enum class FileMenuScope { All, Builtin, OpenWith };
 
 struct Request
 {
@@ -134,8 +134,8 @@ class Session
     Session(const Session &) = delete;
     Session &operator=(const Session &) = delete;
     std::optional<Reply> Poll();
-    // The budget includes helper startup. A pending result can be polled later.
-    std::optional<Reply> PollForFirstPaint(DWORD budgetMs);
+    // A worker can wait on this endpoint without dispatching unrelated input.
+    std::optional<Reply> WaitForReply(DWORD budgetMs);
     // Transient root headers from the same query; the helper immediately
     // continues reading every cascade. Never executable or cacheable.
     std::optional<Reply> PollRoots();
@@ -157,6 +157,11 @@ class Session
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };
+// File-menu presentation uses installed Shell captions and selection types.
+// The selected action is resolved and executed only after the click.
+std::vector<Entry> BuildBuiltinFileActions(const Request& request);
+void ExecuteBuiltinFileAction(Request request, std::string command, POINT position,
+    HWND owner, std::function<void(bool)> completed);
 // Internal host/settings cache boundary, not a component API. Registry change
 // notifications invalidate the warm worker and settings catalogue generation.
 std::uint64_t MenuCacheGeneration();

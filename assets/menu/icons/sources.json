@@ -191,27 +191,27 @@
     },
     {
       "file": "windows-file-pin-light",
-      "metadata": "Microsoft Fluent System Icons Pin 24 Regular at 21d5d02f724be2aaf586564775fff73a18a76eb6; blue pin head, neutral needle and transparent interior.",
-      "svgSha256": "79969e822ecd9c3efff900d1393f9002eac7b89136ded6ba456357b61c50985d",
-      "pngSha256": "1d8359d346118f90c53191697e430cd836fc15a1d9a444e5a7d98f2fd0162e84"
+      "metadata": "Microsoft Fluent System Icons Pin 24 Regular at 21d5d02f724be2aaf586564775fff73a18a76eb6; neutral outline and transparent interior.",
+      "svgSha256": "0d89af52b2550f1b12b8aa152274ac2eb421ac9e6237f3efbb3eab5421cdc327",
+      "pngSha256": "a085cc7f3f43ef578364fe6a93c136c9112163924f65c6453cc7d8633ef389c0"
     },
     {
       "file": "windows-file-favorite-light",
-      "metadata": "Microsoft Fluent System Icons Star 24 Regular at 21d5d02f724be2aaf586564775fff73a18a76eb6; blue outline and transparent center.",
-      "svgSha256": "cf32f0789a5a0002ba8fd3b2399f43c246ebfb05c4c0524ee1659cbbe046f056",
-      "pngSha256": "b3a40202c7be5cc7678015738b6dbfd7efdc5d87d1940c10787c7280a917e361"
+      "metadata": "Microsoft Fluent System Icons Star 24 Regular at 21d5d02f724be2aaf586564775fff73a18a76eb6; neutral outline and transparent center.",
+      "svgSha256": "0308b14d056159248f77d28baa6b596875715041cd04c36466e30274d949574b",
+      "pngSha256": "78fa4178f84f29bf443b7761c751855a1dc6ebf0fa8bcf9435563872d8e1a85b"
     },
     {
       "file": "windows-file-pin-dark",
-      "metadata": "Microsoft Fluent System Icons Pin 24 Regular at 21d5d02f724be2aaf586564775fff73a18a76eb6; blue pin head, neutral needle and transparent interior.",
-      "svgSha256": "f081b5f25d4bde247ee153c0f232fe827bf25913ec774499484bd0918d4797cd",
-      "pngSha256": "73ad62d5b4da95b66630b163c721f12a32821bd314c5667fdb6339bd2e88eb8f"
+      "metadata": "Microsoft Fluent System Icons Pin 24 Regular at 21d5d02f724be2aaf586564775fff73a18a76eb6; neutral outline and transparent interior.",
+      "svgSha256": "16fd97b95d0ad125967c7f8d848e929bfadd495a5af3996da8a9fab3cf5497c3",
+      "pngSha256": "4992fc8a22737440c3d96bf24798b66c269cbc24dd2ef30a82af83c5f6612af0"
     },
     {
       "file": "windows-file-favorite-dark",
-      "metadata": "Microsoft Fluent System Icons Star 24 Regular at 21d5d02f724be2aaf586564775fff73a18a76eb6; blue outline and transparent center.",
-      "svgSha256": "be7790082bd37a43790cdbf43b5dea152d893be655493ecf38157f093e5afa29",
-      "pngSha256": "d061beb67976276c7f3301918a8b5db9c8db03e327d573a87b1565e29a1d2a24"
+      "metadata": "Microsoft Fluent System Icons Star 24 Regular at 21d5d02f724be2aaf586564775fff73a18a76eb6; neutral outline and transparent center.",
+      "svgSha256": "8fe738df79d994460b28ba5f090e5564ff9095b8d668ff9e935b4de6f1036e42",
+      "pngSha256": "70ff43d82ab3822846e8bc613cd51dc88f3e68cca07b9a81c68ff4f4de6ab6d9"
     }
   ]
 }

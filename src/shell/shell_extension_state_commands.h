@@ -51,6 +51,10 @@ inline const StateCommandPair *StatePairForId(const std::string &id)
 }
 
 inline constexpr std::string_view CompressToCommand = "{7ae6900f-6eb0-44a2-9ca1-db2f7ef352af}";
+inline constexpr std::string_view CompressZipCommand = "{888dca60-fc0a-11cf-8f0f-00c04fd7d062}";
+inline constexpr std::string_view Compress7zCommand = "{21def7e5-832f-44d1-9109-e1161753b062}";
+inline constexpr std::string_view CompressTarCommand = "{3da1a190-b430-49f5-86bf-765d29f7b9f0}";
+inline constexpr std::string_view CompressOptionsCommand = "{812ee37b-5065-4c14-b0d1-a2266454b0c1}";
 inline constexpr std::string_view StartPinCommand = "{470c0ebd-5d73-4d58-9ced-e91e22e23282}";
 
 inline bool IsBuiltinFileVerb(std::string_view verb)

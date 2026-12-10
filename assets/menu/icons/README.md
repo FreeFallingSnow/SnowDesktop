@@ -18,8 +18,8 @@ attribution. No deprecated Color variants or Filled font are distributed.
 | windows-personalization-* | Original artist's brush | Slender handle with a blue tip outline and white fill |
 | widgets-native-* | Apps Add In Regular | Complete plus blue |
 | pin-native-* | Pin Regular | Neutral head and needle; hollow interior |
-| windows-file-pin-* | Pin Regular | Blue head with a neutral needle, used for Start and Quick Access |
-| windows-file-favorite-* | Star Regular | Blue outline with a hollow center |
+| windows-file-pin-* | Pin Regular | Neutral outline used for Start and Quick Access |
+| windows-file-favorite-* | Star Regular | Neutral outline with a hollow center |
 | add-page-native-* | Add Regular | Neutral plus |
 | settings-native-* | Settings Regular | Inner ring blue; hollow center and neutral outer gear |
 | paste-native-* | Clipboard Filled + Regular, Clipboard Paste Regular | Blue paper outline; rear board, paper and clip surfaces white in light menus, graphite in dark menus; neutral clipboard outline |
