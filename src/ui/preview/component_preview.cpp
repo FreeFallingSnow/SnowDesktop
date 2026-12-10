@@ -1,4 +1,5 @@
 #include "component_preview.h"
+#include "diagnostics/performance_trace.h"
 #include "ui/input/private_pointer.h"
 
 #include "ui/menu/menu_icon_render.h"
@@ -643,6 +644,9 @@ using DwmExtendFrameIntoClientAreaFn = HRESULT(WINAPI*)(
 
 bool PresentLayeredFrame(HWND hwnd, modern_menu::SubmenuViewport viewport, HDC dc, BYTE alpha)
 {
+    performance::Scope trace("menu.preview.present", "layered-window");
+    performance::Value("menu.preview.present", "pixels", {},
+        static_cast<double>(viewport.size.cx) * viewport.size.cy);
     POINT source{0, viewport.sourceTop};
     BLENDFUNCTION blend{ AC_SRC_OVER, 0, alpha, AC_SRC_ALPHA };
     return UpdateLayeredWindow(hwnd, nullptr, &viewport.position, &viewport.size, dc, &source,
@@ -686,8 +690,10 @@ struct Window::OpeningFrame
     HGDIOBJ originalBitmap = nullptr;
 };
 
-Window::Window(WallpaperBackdropCaptureHandler captureHandler)
-    : wallpaperBackdropCaptureHandler_(std::move(captureHandler))
+Window::Window(WallpaperBackdropCaptureHandler captureHandler,
+    UiAnimationScheduler* animationScheduler)
+    : animationScheduler_(animationScheduler),
+      wallpaperBackdropCaptureHandler_(std::move(captureHandler))
 {
 }
 
@@ -806,7 +812,10 @@ bool Window::ShowCurrent()
     if (firstFrame && opening_)
     {
         opening_->motion.Start();
-        if (!SetTimer(hwnd_, kEntranceTimer, USER_TIMER_MINIMUM, nullptr))
+        if (animationScheduler_ && animationScheduler_->WaitHandle())
+            entranceFrame_ = animationScheduler_->StartAnimation(UiAnimationSurface::Popup,
+                [this](double) { return AdvanceEntrance(); });
+        if (!entranceFrame_ && !SetTimer(hwnd_, kEntranceTimer, USER_TIMER_MINIMUM, nullptr))
             FinishEntrance();
     }
     return true;
@@ -829,12 +838,15 @@ bool Window::PresentEntrance(double remaining)
     return true;
 }
 
-void Window::AdvanceEntrance()
+bool Window::AdvanceEntrance()
 {
-    if (!opening_) return;
+    if (!opening_) return false;
     const double remaining = opening_->motion.Remaining();
-    if (remaining == 0.0 || !PresentEntrance(remaining))
-        FinishEntrance();
+    if (remaining > 0.0 && PresentEntrance(remaining))
+        return true;
+    entranceFrame_ = 0; // Returning false retires the scheduler callback.
+    FinishEntrance();
+    return false;
 }
 
 void Window::FinishEntrance()
@@ -848,7 +860,10 @@ void Window::FinishEntrance()
 void Window::CancelEntrance()
 {
     if (!opening_) return;
-    KillTimer(hwnd_, kEntranceTimer);
+    if (entranceFrame_)
+        animationScheduler_->Cancel(std::exchange(entranceFrame_, 0));
+    else
+        KillTimer(hwnd_, kEntranceTimer);
     opening_.reset();
 }
 
@@ -1255,6 +1270,7 @@ bool Window::RenderCurrent(bool playEntrance)
 {
     if (!hwnd_ || model_.Empty() || currentCard_ >= model_.cards.size())
         return false;
+    performance::Scope trace("menu.preview.render", playEntrance ? "opening" : "update");
     Card& card = model_.cards[currentCard_];
     const bool barPreview = card.applySettings.barPosition != WidgetBarPosition::Desktop;
     const int padding = Scale(16, dpi_);
@@ -1673,25 +1689,42 @@ bool Window::RenderCurrent(bool playEntrance)
     const unsigned materialAlpha = blurEnabled_
         ? modern_menu::appearance_rules::BlurPanelAlpha(lightTheme_)
         : 255u;
+    const auto background = palette.background;
+    const std::uint32_t backgroundRgb = (static_cast<std::uint32_t>(GetRValue(background)) << 16) |
+        (static_cast<std::uint32_t>(GetGValue(background)) << 8) | GetBValue(background);
+    const auto materialPixel = detail::ComposeSurfacePixel(backgroundRgb,
+        background, 0.0f, materialAlpha, contentAlpha, 1.0f);
     for (int y = 0; y < height_; ++y)
     {
+        const bool cornerRow = y < radius || y >= height_ - radius;
         for (int x = 0; x < width_; ++x)
         {
-            std::uint32_t& pixel = pixels[
-                static_cast<size_t>(y) * width_ + x];
-            const float coverage = detail::RoundedRectangleCoverage(
-                static_cast<float>(x) + 0.5f,
-                static_cast<float>(y) + 0.5f,
-                0.0f, 0.0f, static_cast<float>(width_),
-                static_cast<float>(height_), static_cast<float>(radius));
-            if (coverage <= 0.0f)
+            const size_t index = static_cast<size_t>(y) * width_ + x;
+            auto& pixel = pixels[index];
+            // Straight edges are on integer boundaries, so only corner
+            // pixels need fractional coverage at their pixel centers.
+            if (cornerRow && (x < radius || x >= width_ - radius))
             {
-                pixel = 0;
-                continue;
+                const float coverage = detail::RoundedRectangleCoverage(
+                    static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f,
+                    0.0f, 0.0f, static_cast<float>(width_),
+                    static_cast<float>(height_), static_cast<float>(radius));
+                pixel = coverage > 0.0f ? detail::ComposeSurfacePixel(pixel, background,
+                    controlCoverage[index], materialAlpha, contentAlpha, coverage) : 0;
             }
-            pixel = detail::ComposeSurfacePixel(pixel, palette.background,
-                controlCoverage[static_cast<size_t>(y) * width_ + x],
-                materialAlpha, contentAlpha, coverage);
+            else if (!blurEnabled_)
+            {
+                pixel |= 0xff000000u;
+            }
+            else if (controlCoverage[index] == 0.0f && (pixel & 0xffffffu) == backgroundRgb)
+            {
+                pixel = materialPixel;
+            }
+            else
+            {
+                pixel = detail::ComposeSurfacePixel(pixel, background,
+                    controlCoverage[index], materialAlpha, contentAlpha, 1.0f);
+            }
         }
     }
 
@@ -2011,7 +2044,9 @@ LRESULT CALLBACK Window::WindowProc(
         return 0;
     case WM_TIMER:
         if (wParam == kEntranceTimer)
-            self->AdvanceEntrance();
+        {
+            if (!self->entranceFrame_) self->AdvanceEntrance();
+        }
         else if (wParam == kWallpaperEngineCaptureTimer && self->wallpaperEngineCaptureState_)
             self->FinishWallpaperEngineBackdropCapture(self->wallpaperEngineCaptureState_->generation);
         else if (wParam == self->hoverTimer_ && self->hoverTimer_)

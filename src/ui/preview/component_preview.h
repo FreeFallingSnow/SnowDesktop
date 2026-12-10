@@ -2,6 +2,7 @@
 
 #include "ui/menu/modern_menu.h"
 #include "ui/menu/submenu_entrance.h"
+#include "ui/render/ui_animation_scheduler.h"
 #include "widget/preview/widget_preview_stage.h"
 #include "widget/runtime/widget_bar_placement.h"
 
@@ -164,7 +165,8 @@ class Window
 public:
     using ApplyHandler = std::function<void(const ApplySettings&)>;
 
-    explicit Window(WallpaperBackdropCaptureHandler captureHandler = {});
+    explicit Window(WallpaperBackdropCaptureHandler captureHandler = {},
+        UiAnimationScheduler* animationScheduler = nullptr);
     ~Window();
     Window(const Window&) = delete;
     Window& operator=(const Window&) = delete;
@@ -233,7 +235,7 @@ private:
     bool ShowCurrent();
     bool RenderCurrent(bool playEntrance = false);
     bool PresentEntrance(double remaining);
-    void AdvanceEntrance();
+    bool AdvanceEntrance();
     void FinishEntrance();
     void CancelEntrance();
     WallpaperBackdropLoadResult LoadDesktopWallpaperBackdrop();
@@ -282,6 +284,8 @@ private:
     bool blurEnabled_ = true;
     struct OpeningFrame;
     std::unique_ptr<OpeningFrame> opening_;
+    UiAnimationScheduler* animationScheduler_ = nullptr;
+    UiScheduleToken entranceFrame_ = 0;
     modern_menu::SubmenuEntranceSettings entranceSettings_;
     int menuPanelPaddingDip_ = modern_menu::kSubmenuPanelPaddingDip;
     int panelRadiusDip_ = 10;

@@ -1026,6 +1026,7 @@ void DesktopApp::ConfigureModernMenuEventPump(
         floatingDockKeyboardSessionActive_ && floatingDockVisible_);
     BeginDesktopInteractionTrace(L"menu-configure");
     TraceDesktopInteraction(L"menu-focus-owner", options.owner, 0, 0, 0, true);
+    options.eventPump.animationScheduler = &uiAnimationScheduler_;
     options.eventPump.scheduledWorkHandle =
         uiAnimationScheduler_.WaitHandle();
     options.eventPump.dispatchScheduledWork = [this]() {

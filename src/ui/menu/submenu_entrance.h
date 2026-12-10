@@ -5,7 +5,9 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <optional>
 
 namespace snowdesktop::modern_menu
 {
@@ -59,12 +61,13 @@ public:
 
     bool Enabled() const noexcept { return Fades() || startTop_ < targetTop_; }
     bool Fades() const noexcept { return effect_ == animation::submenu_effect::Fade; }
-    void Start() noexcept { startedAt_ = GetTickCount64(); }
+    void Start() noexcept { startedAt_ = Clock::now(); }
 
     double Remaining() const noexcept
     {
         if (!startedAt_) return 1.0;
-        const double elapsed = static_cast<double>(GetTickCount64() - startedAt_);
+        const double elapsed = std::chrono::duration<double, std::milli>(
+            Clock::now() - *startedAt_).count();
         const double remaining = 1.0 - std::min(1.0, elapsed / durationMs_);
         return remaining * remaining * remaining;
     }
@@ -82,11 +85,13 @@ public:
     }
 
 private:
+    using Clock = std::chrono::steady_clock;
+
     int effect_;
     double durationMs_;
     LONG distance_;
     LONG targetTop_ = 0;
     LONG startTop_ = 0;
-    ULONGLONG startedAt_ = 0;
+    std::optional<Clock::time_point> startedAt_;
 };
 }
