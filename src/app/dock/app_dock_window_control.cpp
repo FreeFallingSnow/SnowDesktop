@@ -11,6 +11,7 @@
 #include "dock/dock_window_order.h"
 #include "diagnostics/performance_trace.h"
 #include "ui/input/private_pointer.h"
+#include "ui/render/native_tooltip_visibility.h"
 
 #include <shellscalingapi.h>
 
@@ -682,6 +683,7 @@ void CALLBACK DesktopApp::DockForegroundWinEventProc(HWINEVENTHOOK,
         DWORD process = 0;
         if (window) GetWindowThreadProcessId(window, &process);
         const bool desktopReordered = event == EVENT_OBJECT_REORDER && window == GetDesktopWindow();
+        if (desktopReordered) snowdesktop::native_tooltip_visibility::QueueFeedbackOrderCheck();
         const bool appWindowChanged = process && process != GetCurrentProcessId() &&
             GetAncestor(window, GA_ROOT) == window &&
             (event == EVENT_OBJECT_SHOW || window == dockForegroundWindow_.load());

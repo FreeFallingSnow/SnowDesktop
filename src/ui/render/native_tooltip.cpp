@@ -25,6 +25,7 @@ namespace
 constexpr UINT_PTR kHoverTimer = 1;
 constexpr unsigned kHoverDelay = 400;
 constexpr UINT kRepairFeedbackPresentation = WM_APP + 0x69e;
+constexpr UINT kCheckFeedbackOrder = WM_APP + 0x69f;
 constexpr UINT_PTR kBackdropVisibilitySubclass = 1;
 bool HighContrast()
 {
@@ -236,14 +237,19 @@ struct NativeTooltip::Impl
                 return true;
             }
         }
-        if ((message == WM_SHOWWINDOW && !wp) ||
-            (message == WM_WINDOWPOSCHANGED && lp &&
-                (reinterpret_cast<const WINDOWPOS*>(lp)->flags & SWP_HIDEWINDOW)))
+        if (message == WM_SHOWWINDOW && !wp)
         {
             // ShowWindow can notify before the veto above, or complete the
             // change without that message. Inspect the settled window pair.
             QueueFeedbackRepair();
             return true;
+        }
+        if (message == WM_WINDOWPOSCHANGED && lp)
+        {
+            const UINT flags = reinterpret_cast<const WINDOWPOS*>(lp)->flags;
+            const bool hidden = (flags & SWP_HIDEWINDOW) != 0;
+            if (hidden || !(flags & SWP_NOZORDER)) QueueFeedbackRepair();
+            return hidden;
         }
         return false;
     }
@@ -279,13 +285,17 @@ struct NativeTooltip::Impl
 
     void RepairFeedbackPresentation()
     {
+        if (RetainsPresentation() && window)
+        {
+            const HWND glass = backdrop.PopupBackdropWindow();
+            const bool hidden = !IsWindowVisible(window) || (glass && !IsWindowVisible(glass));
+            if (hidden || (glass && GetWindow(glass, GW_HWNDPREV) != window))
+                backdrop.SetPopupWindowPairZOrder(window, HWND_TOPMOST, true);
+            if (hidden) backdrop.ShowPopupWindowPair(window);
+        }
+        // SetWindowPos sends notifications during this repair. Keep them
+        // coalesced until both window placements have settled.
         feedbackRepairQueued = false;
-        if (!RetainsPresentation() || !window) return;
-        const HWND glass = backdrop.PopupBackdropWindow();
-        if (IsWindowVisible(window) && (!glass ||
-            (IsWindowVisible(glass) && GetWindow(glass, GW_HWNDPREV) == window))) return;
-        backdrop.SetPopupWindowPairZOrder(window, HWND_TOPMOST, true);
-        backdrop.ShowPopupWindowPair(window);
     }
     void Close()
     {
@@ -578,6 +588,9 @@ struct NativeTooltip::Impl
         case native_tooltip_visibility::kSetFeedbackRetention:
             self->SetFeedbackRetention(wp != FALSE);
             return 0;
+        case kCheckFeedbackOrder:
+            if (self->RetainsPresentation()) self->QueueFeedbackRepair();
+            return 0;
         case kRepairFeedbackPresentation:
             self->RepairFeedbackPresentation();
             return 0;
@@ -644,6 +657,12 @@ struct NativeTooltip::Impl
         return DefWindowProcW(window, message, wp, lp);
     }
 };
+
+void native_tooltip_visibility::QueueFeedbackOrderCheck()
+{
+    for (const HWND window : nativeTooltipWindows)
+        SendMessageW(window, kCheckFeedbackOrder, 0, 0);
+}
 
 NativeTooltip::NativeTooltip() : impl_(std::make_unique<Impl>()) {}
 NativeTooltip::~NativeTooltip() { Close(); }
