@@ -3293,5 +3293,6 @@
   "settings.animation.speed.windowTransition": "Сворачивание и восстановление окон",
   "settings.animation.speed.windowTransition.description": "Включает быструю навигацию, открытую из Dock.",
   "settings.animation.speed.contextMenu": "Контекстные меню",
-  "settings.animation.speed.contextMenu.description": "Включает открытие подменю и предпросмотра компонентов."
+  "settings.animation.speed.contextMenu.description": "Включает открытие подменю и предпросмотра компонентов.",
+  "app.menu.page_navigation": "Переключение страниц"
 }

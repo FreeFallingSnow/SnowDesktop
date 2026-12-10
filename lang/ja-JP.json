@@ -3293,5 +3293,6 @@
   "settings.animation.speed.windowTransition": "ウィンドウの最小化と復元",
   "settings.animation.speed.windowTransition.description": "Dock から開くクイックナビゲーションにも適用します。",
   "settings.animation.speed.contextMenu": "コンテキストメニュー",
-  "settings.animation.speed.contextMenu.description": "サブメニューの展開とコンポーネントプレビューの表示に適用します。"
+  "settings.animation.speed.contextMenu.description": "サブメニューの展開とコンポーネントプレビューの表示に適用します。",
+  "app.menu.page_navigation": "ページ切り替え"
 }

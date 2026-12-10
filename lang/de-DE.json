@@ -3293,5 +3293,6 @@
   "settings.animation.speed.windowTransition": "Fenster minimieren und wiederherstellen",
   "settings.animation.speed.windowTransition.description": "Umfasst auch die vom Dock aus geöffnete Schnellnavigation.",
   "settings.animation.speed.contextMenu": "Kontextmenüs",
-  "settings.animation.speed.contextMenu.description": "Umfasst das Öffnen von Untermenüs und Komponentenvorschauen."
+  "settings.animation.speed.contextMenu.description": "Umfasst das Öffnen von Untermenüs und Komponentenvorschauen.",
+  "app.menu.page_navigation": "Seitennavigation"
 }

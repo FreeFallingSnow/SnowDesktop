@@ -3293,5 +3293,6 @@
   "settings.animation.speed.windowTransition": "Pencereleri küçültme ve geri yükleme",
   "settings.animation.speed.windowTransition.description": "Dock üzerinden açılan hızlı gezinmeyi de kapsar.",
   "settings.animation.speed.contextMenu": "Bağlam menüleri",
-  "settings.animation.speed.contextMenu.description": "Alt menülerin ve bileşen önizlemelerinin açılmasını kapsar."
+  "settings.animation.speed.contextMenu.description": "Alt menülerin ve bileşen önizlemelerinin açılmasını kapsar.",
+  "app.menu.page_navigation": "Sayfa değiştirme"
 }

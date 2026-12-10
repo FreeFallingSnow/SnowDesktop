@@ -3293,5 +3293,6 @@
   "settings.animation.speed.windowTransition": "Window minimize and restore",
   "settings.animation.speed.windowTransition.description": "Includes Quick Navigation opened from the Dock.",
   "settings.animation.speed.contextMenu": "Context menus",
-  "settings.animation.speed.contextMenu.description": "Includes opening submenus and component previews."
+  "settings.animation.speed.contextMenu.description": "Includes opening submenus and component previews.",
+  "app.menu.page_navigation": "Page navigation"
 }

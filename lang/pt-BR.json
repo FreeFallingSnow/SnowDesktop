@@ -3293,5 +3293,6 @@
   "settings.animation.speed.windowTransition": "Minimizar e restaurar janelas",
   "settings.animation.speed.windowTransition.description": "Inclui a navegação rápida aberta pelo Dock.",
   "settings.animation.speed.contextMenu": "Menus de contexto",
-  "settings.animation.speed.contextMenu.description": "Inclui a abertura de submenus e prévias de componentes."
+  "settings.animation.speed.contextMenu.description": "Inclui a abertura de submenus e prévias de componentes.",
+  "app.menu.page_navigation": "Navegar entre páginas"
 }
