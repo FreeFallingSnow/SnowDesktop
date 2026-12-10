@@ -529,8 +529,10 @@ public:
     using Appearance = snowdesktop::modern_menu::Appearance;
 
     WidgetMenuPreview(HWND owner, UINT dpi, bool lightTheme, Appearance appearance,
-        int submenuEffect, BuildModel buildModel, ApplyHandler apply)
-        : owner_(owner), dpi_(dpi), lightTheme_(lightTheme), appearance_(appearance),
+        int submenuEffect, snowdesktop::UiAnimationScheduler& animationScheduler,
+        BuildModel buildModel, ApplyHandler apply)
+        : window({}, &animationScheduler),
+          owner_(owner), dpi_(dpi), lightTheme_(lightTheme), appearance_(appearance),
           entrance_(snowdesktop::modern_menu::ResolveSubmenuEntranceSettings(submenuEffect)),
           buildModel_(std::move(buildModel)), apply_(std::move(apply))
     {
@@ -2128,7 +2130,7 @@ UINT DesktopApp::ShowBarWidgetContextMenu(HMENU menu, POINT screenPoint, HWND ow
     std::optional<ApplySettings> selected;
     WidgetMenuPreview preview(hwnd_, menuIconDpi_, menuLightTheme_,
         static_cast<modern_menu::Appearance>(menuAppearanceStyle_),
-        generalSettings_.contextMenuSubmenuEffect,
+        generalSettings_.contextMenuSubmenuEffect, uiAnimationScheduler_,
         [&](UINT command, const std::wstring& packageId) {
             if (packageId.empty() && allowDock)
             {
@@ -2270,7 +2272,7 @@ void DesktopApp::ShowAddWidgetMenu(POINT screenPoint)
     std::optional<snowdesktop::component_preview::ApplySettings> previewApply;
     WidgetMenuPreview preview(hwnd_, menuIconDpi_, menuLightTheme_,
         static_cast<snowdesktop::modern_menu::Appearance>(menuAppearanceStyle_),
-        generalSettings_.contextMenuSubmenuEffect,
+        generalSettings_.contextMenuSubmenuEffect, uiAnimationScheduler_,
         [&](UINT command, const std::wstring& packageId) {
             return BuildAddWidgetMenuPreview(command, packageId);
         },
@@ -2649,22 +2651,12 @@ void DesktopApp::ShowBackgroundContextMenu(POINT screenPoint)
     HMENU jumpMenu = nullptr;
     if (showPageNavigation)
     {
-        // 当前右键点击的显示器显示的页索引
-        int clickedPageIdx = 0;
-        {
-            auto it = std::ranges::find(savedPageIds_, clickedPageId);
-            if (it != savedPageIds_.end())
-                clickedPageIdx = static_cast<int>(it - savedPageIds_.begin());
-        }
-
-        if (pageOffset_ > 0)
-            AppendMenuW(menu, MF_STRING, kContextPagePrev, _LW("app.menu.prev_page"));
-        if (pageOffset_ < maxOff)
-            AppendMenuW(menu, MF_STRING, kContextPageNext, _LW("app.menu.next_page"));
-
         jumpMenu = CreatePopupMenu();
         if (jumpMenu)
         {
+            const auto clickedPageIt = std::ranges::find(savedPageIds_, clickedPageId);
+            const int clickedPageIdx = clickedPageIt == savedPageIds_.end()
+                ? 0 : static_cast<int>(clickedPageIt - savedPageIds_.begin());
             // 计算当前所有显示器上显示的页面索引
             std::vector<size_t> monitorOrder = BuildMonitorRenderOrder();
             std::unordered_set<int> pagesOnMonitors;
@@ -2690,10 +2682,39 @@ void DesktopApp::ShowBackgroundContextMenu(POINT screenPoint)
                 AppendMenuW(jumpMenu, flags,
                     kContextPageJumpFirst + static_cast<UINT>(i), label.c_str());
             }
-            AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(jumpMenu), _LW("app.menu.goto_page"));
         }
 
-        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        const bool hasPreviousPage = pageOffset_ > 0;
+        const bool hasNextPage = pageOffset_ < maxOff;
+        if (hasPreviousPage || hasNextPage || jumpMenu)
+        {
+            using snowdesktop::background_menu_order::kPageNavigationHeading;
+            AppendMenuW(menu, MF_STRING | MF_GRAYED, kPageNavigationHeading,
+                _LW("app.menu.page_navigation"));
+            SetMenuItemIcon(menu, kPageNavigationHeading, L"\uF18D", MenuIconFont::FluentRegular);
+            SetMenuItemInlineAction(menu, kPageNavigationHeading, kPageNavigationHeading,
+                false, false, false, true);
+
+            const auto appendArrow = [this, menu](UINT command, bool available,
+                const wchar_t* label, const wchar_t* glyph) {
+                AppendMenuW(menu, MF_STRING | (available ? MF_ENABLED : MF_GRAYED),
+                    command, available ? label : L"");
+                if (available)
+                    SetMenuItemIcon(menu, command, glyph, MenuIconFont::FluentRegular);
+                SetMenuItemInlineAction(menu, command, kPageNavigationHeading);
+            };
+            appendArrow(kContextPagePrev, hasPreviousPage, _LW("app.menu.prev_page"), L"\uF15B");
+            appendArrow(kContextPageNext, hasNextPage, _LW("app.menu.next_page"), L"\uF181");
+
+            if (jumpMenu)
+            {
+                const auto jumpId = reinterpret_cast<UINT_PTR>(jumpMenu);
+                AppendMenuW(menu, MF_POPUP, jumpId, _LW("app.menu.goto_page"));
+                SetMenuItemIcon(menu, jumpId, L"\uF7F9", MenuIconFont::FluentRegular);
+                SetMenuItemInlineAction(menu, jumpId, kPageNavigationHeading);
+            }
+            AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        }
     }
 
     const auto pageSnapshot = CapturePageLayoutSnapshot();
@@ -2830,19 +2851,12 @@ void DesktopApp::ShowBackgroundContextMenu(POINT screenPoint)
     }
     SetMenuItemIcon(menu, kContextSettingsCommand, L"",
         MenuIconFont::BuiltinFluentFromLegacy, BuiltinIcon::Settings);
-    if (pageOffset_ > 0)
-        SetMenuItemIcon(menu, kContextPagePrev, L"");
-    if (pageOffset_ < maxOff)
-        SetMenuItemIcon(menu, kContextPageNext, L"");
-    if (jumpMenu)
-        SetMenuItemIcon(menu, reinterpret_cast<UINT_PTR>(jumpMenu), L"");
-
     RestoreInteractionInputFocus();
     bool wallpaperPrefetchStarted = false;
     std::optional<snowdesktop::component_preview::ApplySettings> previewApply;
     WidgetMenuPreview preview(hwnd_, menuIconDpi_, menuLightTheme_,
         static_cast<snowdesktop::modern_menu::Appearance>(menuAppearanceStyle_),
-        generalSettings_.contextMenuSubmenuEffect,
+        generalSettings_.contextMenuSubmenuEffect, uiAnimationScheduler_,
         [&](UINT command, const std::wstring& packageId) {
             return BuildAddWidgetMenuPreview(command, packageId);
         },

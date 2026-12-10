@@ -17,6 +17,7 @@ namespace snowdesktop::background_menu_order
 // author-defined element menus and every nested cascade keep their own order.
 inline constexpr ULONG_PTR kRootTag = 0x53444247;
 inline constexpr UINT kLuaStackSwitchFirst = 50000;
+inline constexpr UINT kPageNavigationHeading = 41412;
 
 inline bool Mark(HMENU menu)
 {
@@ -50,6 +51,8 @@ inline bool ContainsAuthorAction(const modern_menu::Item& item)
 inline Position Resolve(const modern_menu::Item& item)
 {
     if (item.command == kContextDockSettingsSubmenu) return {Group::Dock, 0};
+    if (item.inlineAction && item.inlineGroup == kPageNavigationHeading)
+        return {Group::Pages, 10};
     // Author actions keep their order even when they use a host-like glyph.
     if (ContainsAuthorAction(item)) return {};
     // Only recognize an app cascade by its command and icon, since other
@@ -81,8 +84,6 @@ inline Position Resolve(const modern_menu::Item& item)
     case kContextWidgetKeepWhenHiddenOff: return {Group::Behavior, 20};
     case kContextWidgetPrivacyModeOn:
     case kContextWidgetPrivacyModeOff: return {Group::Behavior, 30};
-    case kContextPagePrev: return {Group::Pages, 10};
-    case kContextPageNext: return {Group::Pages, 20};
     case kContextWindowsDisplaySettings: return {Group::WindowsSettings, 0};
     case kContextWindowsPersonalization: return {Group::WindowsSettings, 10};
     case kContextWidgetEdit:
@@ -106,9 +107,6 @@ inline Position Resolve(const modern_menu::Item& item)
     if (item.glyph == menu_fluent_glyphs::kIconPersonalization) return {Group::Appearance, 0};
     if (HasChild(item, kContextWidgetDemoCategoryFirst)) return {Group::Appearance, 10};
     if (HasChild(item, kContextPinFirstPage)) return {Group::Pages, 0};
-    if (std::ranges::any_of(item.children, [](const auto& child) {
-            return child.command >= kContextPageJumpFirst && child.command <= kContextPageJumpLast;
-        })) return {Group::Pages, 30};
     if (HasChild(item, kContextPageAdd)) return {Group::Pages, 40};
     return {};
 }
@@ -147,6 +145,12 @@ inline void Apply(HMENU root, std::vector<modern_menu::Item>& items,
         if (item.separator) { ++block; continue; }
         if (quickStrip && item.quickAction && !item.inlineAction)
         { quick.push_back(std::move(item)); continue; }
+        if (item.inlineAction && item.inlineGroup == kPageNavigationHeading)
+        {
+            using modern_menu::InlineContent;
+            item.inlineContent = item.inlinePrimary ? InlineContent::Heading
+                : item.label.empty() ? InlineContent::Spacer : InlineContent::IconOnly;
+        }
         const auto position = Resolve(item);
         rows.push_back({std::move(item), position, block});
     }

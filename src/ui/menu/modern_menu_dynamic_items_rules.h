@@ -48,7 +48,7 @@ inline bool SameRootRow(const Item &left, const Item &right)
             i.iconFont, i.quickAction, i.quickIcon, i.inlineAction, i.inlineGroup,
             i.compactInlineAction, i.horizontalScrollAction, i.textInput, i.inputText,
             i.image, i.accessKey, i.measureInlineAction, i.builtinIcon, i.fitInlineActionToContent,
-            i.inlinePrimary);
+            i.inlinePrimary, i.inlineContent);
     };
     return left.children.empty() == right.children.empty() && row(left) == row(right);
 }

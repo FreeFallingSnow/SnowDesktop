@@ -1,6 +1,7 @@
 #include "ui/input/private_pointer.h"
 #include "ui/input/touch_input.h"
 #include "ui/render/app_font.h"
+#include "ui/render/ui_animation_scheduler.h"
 #include "app/render/desktop_backdrop_compositor.h"
 #include "modern_menu.h"
 #include "submenu_entrance.h"
@@ -110,6 +111,12 @@ bool IsSelectable(const Item& item)
     return !item.separator && !item.textInput && item.enabled;
 }
 
+bool IsInlineIconSlot(const Item& item)
+{
+    return item.inlineContent == InlineContent::IconOnly ||
+        item.inlineContent == InlineContent::Spacer;
+}
+
 Appearance ResolveEffectiveAppearance(const Options& options)
 {
     return appearance_rules::ResolveForCurrentWindows(
@@ -192,6 +199,8 @@ struct Popup
     SIZE presentedSize{};
     LONG viewportSourceTop = 0;
     std::optional<SubmenuEntrance> entrance;
+    UiScheduleToken entranceFrame = 0;
+    BYTE entranceAlpha = 1;
     RECT workArea{};
     menu_icon::Metrics rowMetrics;
     std::vector<RECT> itemRects;
@@ -876,7 +885,9 @@ public:
             return 0;
         case WM_TIMER:
             if (wParam == kSubmenuEntranceTimer)
-                AdvanceSubmenuEntrance(popup);
+            {
+                if (!popup.entranceFrame) AdvanceSubmenuEntrance(popup);
+            }
             else if (wParam == kTextCaretTimer)
             {
                 textCaretVisible_ = !textCaretVisible_;
@@ -1050,20 +1061,26 @@ public:
             }
 
             const Item& item = (*popup.items)[i];
+            if (item.inlineContent == InlineContent::Spacer)
+                continue;
             const int savedRowDc = SaveDC(memoryDc);
             IntersectClipRect(memoryDc, clipped.left, clipped.top,
                 clipped.right, clipped.bottom);
             const menu_icon::ItemView view{
-                item.label.c_str(), item.glyph.c_str(),
+                item.inlineContent == InlineContent::IconOnly ? L"" : item.label.c_str(),
+                item.glyph.c_str(),
                 item.separator, !item.children.empty(), item.checked,
                 item.quickIcon, item.image, item.builtinIcon,
             };
             UINT state = 0;
-            if (!item.enabled)
-                state |= ODS_DISABLED | ODS_GRAYED;
-            if (static_cast<int>(i) == popup.hoveredItem ||
-                static_cast<int>(i) == popup.keyboardItem)
-                state |= ODS_SELECTED;
+            if (item.inlineContent != InlineContent::Heading)
+            {
+                if (!item.enabled)
+                    state |= ODS_DISABLED | ODS_GRAYED;
+                if (static_cast<int>(i) == popup.hoveredItem ||
+                    static_cast<int>(i) == popup.keyboardItem)
+                    state |= ODS_SELECTED;
+            }
             HFONT iconFont = item.iconFont == IconFont::FontAwesomeSolid
                 ? fontAwesomeIconFont_ : fluentIconFont_;
             if (item.textInput)
@@ -1211,7 +1228,7 @@ public:
             for (std::size_t index = 0; index < popup.items->size() && index < popup.itemRects.size(); ++index)
             {
                 const auto& item = (*popup.items)[index];
-                if (item.separator) continue;
+                if (item.separator || item.inlineContent == InlineContent::Spacer) continue;
                 const auto separator = item.label.find(L'\t');
                 const auto label = item.label.substr(0, separator);
                 std::uint64_t labelHash = 14695981039346656037ULL;
@@ -1441,12 +1458,7 @@ private:
         if (Render(*rawPopup))
         {
             if (rawPopup->entrance)
-            {
-                rawPopup->entrance->Start();
-                if (!SetTimer(rawPopup->hwnd, kSubmenuEntranceTimer,
-                        USER_TIMER_MINIMUM, nullptr))
-                    FinishSubmenuEntrance(*rawPopup);
-            }
+                StartSubmenuEntrance(*rawPopup);
             return true;
         }
         CloseFromDepth(depth);
@@ -1489,38 +1501,77 @@ private:
         return popup.content.CommitSrgbContent();
     }
 
+    void StartSubmenuEntrance(Popup& popup)
+    {
+        popup.entrance->Start();
+        if (auto* scheduler = options_.eventPump.animationScheduler;
+            scheduler && options_.eventPump.scheduledWorkHandle)
+        {
+            popup.entranceFrame = scheduler->StartAnimation(UiAnimationSurface::Popup,
+                [this, &popup](double) { return AdvanceSubmenuEntrance(popup); });
+        }
+        if (!popup.entranceFrame && !SetTimer(popup.hwnd, kSubmenuEntranceTimer,
+                USER_TIMER_MINIMUM, nullptr))
+            FinishSubmenuEntrance(popup);
+    }
+
+    void StopSubmenuEntranceFrames(Popup& popup)
+    {
+        if (popup.entranceFrame)
+            options_.eventPump.animationScheduler->Cancel(std::exchange(popup.entranceFrame, 0));
+        else if (popup.entrance)
+            KillTimer(popup.hwnd, kSubmenuEntranceTimer);
+    }
+
     bool ApplySubmenuEntrance(Popup& popup, double remaining)
     {
         if (SubmenuIsFading(popup))
         {
+            const BYTE alpha = SubmenuEntrance::LayeredAlpha(remaining);
+            if (blurEnabled_ && alpha == popup.entranceAlpha)
+                return true;
+            performance::Scope trace("menu.entrance.present", "fade");
             if (blurEnabled_)
-                return SetLayeredWindowAttributes(popup.hwnd, 0,
-                    SubmenuEntrance::LayeredAlpha(remaining), LWA_ALPHA) != FALSE;
+            {
+                if (!SetLayeredWindowAttributes(popup.hwnd, 0, alpha, LWA_ALPHA))
+                    return false;
+                popup.entranceAlpha = alpha;
+                return true;
+            }
             popup.content.SetSrgbContentOpacity(reinterpret_cast<std::uintptr_t>(popup.hwnd),
                 static_cast<float>(1.0 - remaining));
             return popup.content.CommitSrgbContent();
         }
         const LONG top = popup.entrance->Top(remaining);
-        return (popup.panelScreenOrigin.y == top || PositionPopupViewport(popup, top)) &&
-            AlignPopupScene(popup);
+        if (popup.panelScreenOrigin.y == top)
+            return true;
+        performance::Scope trace("menu.entrance.present", "slide");
+        if (!PositionPopupViewport(popup, top))
+            return false;
+        performance::Value("menu.entrance.present", "viewport_pixels", {},
+            static_cast<double>(popup.presentedSize.cx) * popup.presentedSize.cy);
+        return AlignPopupScene(popup);
     }
 
     void FinishSubmenuEntrance(Popup& popup)
     {
         if (!popup.entrance)
             return;
-        KillTimer(popup.hwnd, kSubmenuEntranceTimer);
+        StopSubmenuEntranceFrames(popup);
         ApplySubmenuEntrance(popup, 0.0);
         popup.entrance.reset();
     }
 
-    void AdvanceSubmenuEntrance(Popup& popup)
+    bool AdvanceSubmenuEntrance(Popup& popup)
     {
         if (!popup.entrance)
-            return;
+            return false;
         const double remaining = popup.entrance->Remaining();
-        if (remaining == 0.0 || !ApplySubmenuEntrance(popup, remaining))
-            FinishSubmenuEntrance(popup);
+        if (remaining > 0.0 && ApplySubmenuEntrance(popup, remaining))
+            return true;
+        popup.entranceFrame = 0; // Returning false retires the scheduler callback.
+        FinishSubmenuEntrance(popup);
+        return false;
     }
 
     bool UsesQuickActionStrip(const Popup& popup, const Item& item) const
@@ -1606,7 +1657,9 @@ private:
             {
                 width = std::max(width,
                     metrics_.minimumWidth + metrics_.rowHeight);
-                if (item.horizontalScrollAction && screenDc)
+                if (IsInlineIconSlot(item))
+                    inlineWidths[i] = metrics_.rowHeight;
+                else if (item.horizontalScrollAction && screenDc)
                 {
                     HGDIOBJ oldFont = SelectObject(screenDc, textFont_);
                     SIZE labelSize{};
@@ -1659,17 +1712,22 @@ private:
         }
         for (size_t position = 0; position < regularIndices.size(); ++position)
         {
-            const auto &item = (*popup.items)[regularIndices[position]];
-            if ((!item.measureInlineAction && !item.inlinePrimary) || !item.inlineAction)
+            const int index = regularIndices[position];
+            const auto& item = (*popup.items)[index];
+            if (!item.inlineAction ||
+                (!item.measureInlineAction && !item.inlinePrimary && !IsInlineIconSlot(item)))
                 continue;
-            int groupWidth = inlineWidths[regularIndices[position]];
+            int groupWidth = inlineWidths[index];
             while (position + 1 < regularIndices.size())
             {
-                const auto &next = (*popup.items)[regularIndices[position + 1]];
-                if (!next.inlineAction || (!next.measureInlineAction && !next.inlinePrimary) ||
+                const int nextIndex = regularIndices[position + 1];
+                const auto& next = (*popup.items)[nextIndex];
+                if (!next.inlineAction ||
+                    (!next.measureInlineAction && !next.inlinePrimary && !IsInlineIconSlot(next)) ||
                     next.inlineGroup != item.inlineGroup)
                     break;
-                groupWidth += inlineWidths[regularIndices[++position]];
+                groupWidth += inlineWidths[nextIndex];
+                ++position;
             }
             width = std::max(width, groupWidth);
         }
@@ -1802,7 +1860,7 @@ private:
                 {
                     const Item& action =
                         (*popup.items)[regularIndices[i]];
-                    if (action.label.empty())
+                    if (action.label.empty() || IsInlineIconSlot(action))
                         fixedWidth += narrowWidth;
                     else if (action.compactInlineAction)
                         fixedWidth += compactActionWidth(regularIndices[i]);
@@ -1818,16 +1876,13 @@ private:
                 {
                     const int actionIndex = regularIndices[i];
                     const Item& action = (*popup.items)[actionIndex];
-                    const bool flexible = !action.label.empty() &&
-                        !action.compactInlineAction;
+                    const bool narrow = action.label.empty() || IsInlineIconSlot(action);
                     const int requestedWidth =
-                        action.label.empty() ? narrowWidth
-                                             : (action.compactInlineAction
-                                                    ? compactActionWidth(actionIndex)
-                                                    : flexibleWidth);
+                        narrow ? narrowWidth : (action.compactInlineAction
+                            ? compactActionWidth(actionIndex) : flexibleWidth);
                     const int actionWidth = i == runEnd
                         ? shadowSize_ + width - editorInset - left
-                        : (flexible ? flexibleWidth : requestedWidth);
+                        : requestedWidth;
                     popup.itemRects[actionIndex] = {
                         left, contentTop, left + actionWidth,
                         contentTop + metrics_.rowHeight,
@@ -2052,8 +2107,12 @@ private:
         contentPoint.y += popup.scrollOffset;
         for (size_t i = 0; i < popup.itemRects.size(); ++i)
         {
+            const Item& item = (*popup.items)[i];
+            if (item.inlineContent == InlineContent::Heading ||
+                item.inlineContent == InlineContent::Spacer)
+                continue;
             POINT itemPoint = contentPoint;
-            if ((*popup.items)[i].horizontalScrollAction)
+            if (item.horizontalScrollAction)
             {
                 if (!PtInRect(&popup.horizontalScrollRect, contentPoint))
                     continue;
@@ -2147,7 +2206,12 @@ private:
                 info.command = hovered.command;
                 info.itemScreenRect = ItemScreenRect(popup, index);
             }
-            if (!keyboard && !hovered.separator && !hovered.textInput && !hovered.label.empty())
+            if (!keyboard && hovered.inlineContent == InlineContent::IconOnly)
+            {
+                info.clippedTitle = hovered.label;
+                info.itemScreenRect = ItemScreenRect(popup, index);
+            }
+            else if (!keyboard && !hovered.separator && !hovered.textInput && !hovered.label.empty())
             {
                 const bool quick = UsesQuickActionStrip(popup, hovered);
                 const auto tab = hovered.label.find(L'\t');
@@ -3521,6 +3585,7 @@ private:
         while (static_cast<int>(popups_.size()) > depth)
         {
             Popup* popup = popups_.back().get();
+            StopSubmenuEntranceFrames(*popup);
             if (popup->hwnd && IsWindow(popup->hwnd))
                 DestroyWindow(popup->hwnd);
             popups_.pop_back();

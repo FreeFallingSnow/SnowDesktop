@@ -11,6 +11,8 @@
 #include <string>
 #include <vector>
 
+namespace snowdesktop { class UiAnimationScheduler; }
+
 namespace snowdesktop::modern_menu
 {
 
@@ -54,6 +56,14 @@ enum class IconFont
     FontAwesomeSolid,
 };
 
+enum class InlineContent
+{
+    Default,
+    Heading,  // Read-only label in the regular menu style.
+    IconOnly, // Keep the label for hover text and the control snapshot.
+    Spacer,   // Reserve an icon slot without drawing or exposing a control.
+};
+
 struct Item
 {
     UINT command = 0;
@@ -92,6 +102,7 @@ struct Item
     bool childrenPending = false;
     /** The main command in an inline row keeps the regular label and checkmark layout. */
     bool inlinePrimary = false;
+    InlineContent inlineContent = InlineContent::Default;
     friend bool operator==(const Item&, const Item&) = default;
 };
 
@@ -113,6 +124,7 @@ struct HoverInfo
 struct EventPump
 {
     HANDLE scheduledWorkHandle = nullptr;
+    UiAnimationScheduler* animationScheduler = nullptr;
     std::function<void()> dispatchScheduledWork;
     std::function<void()> flushPresentation;
     /** Receives sparse Z-order diagnostics when the observed state changes. */
