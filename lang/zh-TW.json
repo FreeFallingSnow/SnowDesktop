@@ -3258,5 +3258,21 @@
   "settings.logs.export.saved": "已儲存診斷封存檔。",
   "settings.logs.export.partial": "已儲存診斷封存檔，部分檔案無法納入。",
   "settings.logs.export.empty": "沒有可匯出的日誌或當機記錄。",
-  "settings.logs.export.failed": "無法儲存診斷封存檔。"
+  "settings.logs.export.failed": "無法儲存診斷封存檔。",
+  "settings.desktopContentStorage.title": "桌面內容儲存設定",
+  "settings.desktopContentStorage.enabled": "將 Dock 檔案存入獨立資料夾",
+  "settings.desktopContentStorage.description": "啟用後會將已收納的檔案移到此資料夾，停用後會放回原位置。對應項目保留在原位置。",
+  "settings.desktopContentStorage.directory": "儲存資料夾",
+  "settings.desktopContentStorage.chooseDirectory": "選擇資料夾",
+  "settings.desktopContentStorage.invalidDirectory": "請選擇 Windows 桌面以外可用的資料夾。",
+  "settings.desktopContentStorage.nativeEnabled": "可以直接將 Dock 及其集合中的檔案拖到 Windows 桌面。",
+  "settings.desktopContentStorage.nativeDisabled": "若要收納 Dock 檔案並直接拖回 Windows 桌面，請在進階設定中啟用桌面內容儲存。",
+  "settings.desktopContentStorage.dropOnDesktop": "放到 Windows 桌面",
+  "settings.desktopContentStorage.dragInNotice": "在進階設定中啟用桌面內容儲存，即可收納實際檔案。",
+  "settings.desktopContentStorage.moveIntoDock": "移入 Dock 儲存資料夾",
+  "settings.desktopContentStorage.copyIntoDock": "複製到 Dock 儲存資料夾",
+  "settings.desktopContentStorage.linkIntoDock": "在 Dock 儲存資料夾建立捷徑",
+  "settings.desktopContentStorage.confirmEnable": "要啟用 Dock 檔案儲存並將已收納的檔案移到下方資料夾嗎？對應項目保留在原位置。停用後會放回已儲存的檔案。",
+  "settings.desktopContentStorage.crossVolume": "此資料夾與 Windows 桌面位於不同磁碟機。移動會先複製檔案，可能需要較長時間。",
+  "settings.desktopContentStorage.migrationPending": "Dock 檔案移轉尚未完成。可用檔案已保留，重新啟動 SnowDesktop 後會再試一次。"
 }

@@ -3258,5 +3258,21 @@
   "settings.logs.export.saved": "診断アーカイブを保存しました。",
   "settings.logs.export.partial": "診断アーカイブを保存しました。一部のファイルは含まれていません。",
   "settings.logs.export.empty": "エクスポートできるログやクラッシュ記録がありません。",
-  "settings.logs.export.failed": "診断アーカイブを保存できませんでした。"
+  "settings.logs.export.failed": "診断アーカイブを保存できませんでした。",
+  "settings.desktopContentStorage.title": "デスクトップのコンテンツ保存設定",
+  "settings.desktopContentStorage.enabled": "Dock のファイルを別のフォルダーに保存する",
+  "settings.desktopContentStorage.description": "有効にすると Dock に収納済みのファイルをこのフォルダーに移動します。無効にすると元の場所に戻します。参照リンクの項目は元の場所に残ります。",
+  "settings.desktopContentStorage.directory": "保存先フォルダー",
+  "settings.desktopContentStorage.chooseDirectory": "フォルダーを選択",
+  "settings.desktopContentStorage.invalidDirectory": "Windows デスクトップ以外の使用できるフォルダーを選択してください。",
+  "settings.desktopContentStorage.nativeEnabled": "Dock やそのコレクション内のファイルを Windows デスクトップに直接ドラッグできます。",
+  "settings.desktopContentStorage.nativeDisabled": "Dock にファイルを保存して Windows デスクトップにドラッグで戻すには、詳細設定でデスクトップのコンテンツ保存を有効にしてください。",
+  "settings.desktopContentStorage.dropOnDesktop": "Windows デスクトップにドロップ",
+  "settings.desktopContentStorage.dragInNotice": "Dock にファイルを保存するには、詳細設定でデスクトップのコンテンツ保存を有効にしてください。",
+  "settings.desktopContentStorage.moveIntoDock": "Dock の保存先に移動",
+  "settings.desktopContentStorage.copyIntoDock": "Dock の保存先にコピー",
+  "settings.desktopContentStorage.linkIntoDock": "Dock の保存先にショートカットを作成",
+  "settings.desktopContentStorage.confirmEnable": "Dock のファイル保存を有効にして、収納済みのファイルを下のフォルダーに移動しますか？参照リンクの項目は元の場所に残ります。設定を無効にすると保存したファイルが元に戻ります。",
+  "settings.desktopContentStorage.crossVolume": "このフォルダーは Windows デスクトップとは別のドライブにあります。移動の前にコピーが行われるため、時間がかかる場合があります。",
+  "settings.desktopContentStorage.migrationPending": "Dock ファイルの移行が完了しませんでした。利用可能なファイルは保持され、SnowDesktop の再起動後に再試行します。"
 }

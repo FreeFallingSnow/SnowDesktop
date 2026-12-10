@@ -3258,5 +3258,21 @@
   "settings.logs.export.saved": "Diagnosearchiv gespeichert.",
   "settings.logs.export.partial": "Diagnosearchiv gespeichert. Einige Dateien konnten nicht aufgenommen werden.",
   "settings.logs.export.empty": "Es sind keine Protokolle oder Absturzberichte zum Exportieren vorhanden.",
-  "settings.logs.export.failed": "Das Diagnosearchiv konnte nicht gespeichert werden."
+  "settings.logs.export.failed": "Das Diagnosearchiv konnte nicht gespeichert werden.",
+  "settings.desktopContentStorage.title": "Speicher für Desktopinhalte",
+  "settings.desktopContentStorage.enabled": "Dock-Dateien in einem separaten Ordner speichern",
+  "settings.desktopContentStorage.description": "Beim Aktivieren werden bereits im Dock abgelegte Dateien hierher verschoben. Beim Deaktivieren kehren sie an ihren Ursprungsort zurück. Verknüpfte Elemente bleiben an ihrem Speicherort.",
+  "settings.desktopContentStorage.directory": "Speicherordner",
+  "settings.desktopContentStorage.chooseDirectory": "Ordner auswählen",
+  "settings.desktopContentStorage.invalidDirectory": "Wählen Sie einen verfügbaren Ordner außerhalb des Windows-Desktops.",
+  "settings.desktopContentStorage.nativeEnabled": "Sie können Dateien aus dem Dock und seinen Sammlungen direkt auf den Windows-Desktop ziehen.",
+  "settings.desktopContentStorage.nativeDisabled": "Aktivieren Sie in den erweiterten Einstellungen den Speicher für Desktopinhalte, um Dock-Dateien abzulegen und auf den Windows-Desktop zurückzuziehen.",
+  "settings.desktopContentStorage.dropOnDesktop": "Auf dem Windows-Desktop ablegen",
+  "settings.desktopContentStorage.dragInNotice": "Aktivieren Sie den Speicher für Desktopinhalte in den erweiterten Einstellungen, um Dateien im Dock zu speichern.",
+  "settings.desktopContentStorage.moveIntoDock": "In den Dock-Speicher verschieben",
+  "settings.desktopContentStorage.copyIntoDock": "In den Dock-Speicher kopieren",
+  "settings.desktopContentStorage.linkIntoDock": "Verknüpfung im Dock-Speicher erstellen",
+  "settings.desktopContentStorage.confirmEnable": "Dock-Dateispeicher aktivieren und bereits abgelegte Dateien in den folgenden Ordner verschieben? Verknüpfte Elemente bleiben an ihrem Speicherort. Beim Deaktivieren werden gespeicherte Dateien zurückverschoben.",
+  "settings.desktopContentStorage.crossVolume": "Dieser Ordner liegt auf einem anderen Laufwerk als der Windows-Desktop. Die Dateien werden beim Verschieben zuerst kopiert. Das kann länger dauern.",
+  "settings.desktopContentStorage.migrationPending": "Die Übertragung der Dock-Dateien konnte nicht abgeschlossen werden. Verfügbare Dateien bleiben erhalten. SnowDesktop versucht es beim Neustart erneut."
 }

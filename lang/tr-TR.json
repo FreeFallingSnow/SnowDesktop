@@ -3258,5 +3258,21 @@
   "settings.logs.export.saved": "Tanılama arşivi kaydedildi.",
   "settings.logs.export.partial": "Tanılama arşivi kaydedildi. Bazı dosyalar arşive eklenemedi.",
   "settings.logs.export.empty": "Dışa aktarılacak günlük veya çökme kaydı yok.",
-  "settings.logs.export.failed": "Tanılama arşivi kaydedilemedi."
+  "settings.logs.export.failed": "Tanılama arşivi kaydedilemedi.",
+  "settings.desktopContentStorage.title": "Masaüstü içeriğini depolama",
+  "settings.desktopContentStorage.enabled": "Dock dosyalarını ayrı bir klasörde sakla",
+  "settings.desktopContentStorage.description": "Açıldığında Dock’ta toplanmış dosyalar bu klasöre taşınır. Kapatıldığında önceki konumlarına döner. Bağlantılı öğeler konumlarını korur.",
+  "settings.desktopContentStorage.directory": "Depolama klasörü",
+  "settings.desktopContentStorage.chooseDirectory": "Klasör seç",
+  "settings.desktopContentStorage.invalidDirectory": "Windows masaüstünün dışında kullanılabilir bir klasör seçin.",
+  "settings.desktopContentStorage.nativeEnabled": "Dock ve koleksiyonlarındaki dosyaları doğrudan Windows masaüstüne sürükleyebilirsiniz.",
+  "settings.desktopContentStorage.nativeDisabled": "Dosyaları Dock’ta saklamak ve Windows masaüstüne sürüklemek için gelişmiş ayarlarda masaüstü içeriğini depolamayı açın.",
+  "settings.desktopContentStorage.dropOnDesktop": "Windows masaüstüne bırak",
+  "settings.desktopContentStorage.dragInNotice": "Dock’ta dosya saklamak için gelişmiş ayarlarda masaüstü içeriğini depolamayı açın.",
+  "settings.desktopContentStorage.moveIntoDock": "Dock depolama klasörüne taşı",
+  "settings.desktopContentStorage.copyIntoDock": "Dock depolama klasörüne kopyala",
+  "settings.desktopContentStorage.linkIntoDock": "Dock depolama klasöründe kısayol oluştur",
+  "settings.desktopContentStorage.confirmEnable": "Dock dosya depolaması açılsın ve toplanmış dosyalar aşağıdaki klasöre taşınsın mı? Bağlantılı öğeler yerlerinde kalır. Ayar kapatıldığında depolanan dosyalar geri taşınır.",
+  "settings.desktopContentStorage.crossVolume": "Bu klasör, Windows masaüstünden farklı bir sürücüde. Dosyalar önce kopyalanır ve taşıma daha uzun sürebilir.",
+  "settings.desktopContentStorage.migrationPending": "Dock dosyaları tamamen taşınamadı. Kullanılabilir dosyalar korundu. SnowDesktop yeniden başlatıldığında tekrar denenir."
 }

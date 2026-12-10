@@ -3258,5 +3258,21 @@
   "settings.logs.export.saved": "Zapisano archiwum diagnostyczne.",
   "settings.logs.export.partial": "Zapisano archiwum diagnostyczne. Nie udało się uwzględnić niektórych plików.",
   "settings.logs.export.empty": "Brak dzienników lub raportów o awariach do wyeksportowania.",
-  "settings.logs.export.failed": "Nie udało się zapisać archiwum diagnostycznego."
+  "settings.logs.export.failed": "Nie udało się zapisać archiwum diagnostycznego.",
+  "settings.desktopContentStorage.title": "Przechowywanie zawartości pulpitu",
+  "settings.desktopContentStorage.enabled": "Przechowuj pliki Docka w osobnym folderze",
+  "settings.desktopContentStorage.description": "Włączenie przeniesie pliki już zebrane w Docku do tego folderu. Wyłączenie przywróci je do poprzednich lokalizacji. Elementy powiązane pozostaną na swoim miejscu.",
+  "settings.desktopContentStorage.directory": "Folder przechowywania",
+  "settings.desktopContentStorage.chooseDirectory": "Wybierz folder",
+  "settings.desktopContentStorage.invalidDirectory": "Wybierz dostępny folder poza pulpitem Windows.",
+  "settings.desktopContentStorage.nativeEnabled": "Możesz przeciągać pliki z Docka i jego kolekcji bezpośrednio na pulpit Windows.",
+  "settings.desktopContentStorage.nativeDisabled": "Aby przechowywać pliki w Docku i przeciągać je na pulpit Windows, włącz przechowywanie zawartości pulpitu w ustawieniach zaawansowanych.",
+  "settings.desktopContentStorage.dropOnDesktop": "Upuść na pulpicie Windows",
+  "settings.desktopContentStorage.dragInNotice": "Włącz przechowywanie zawartości pulpitu w ustawieniach zaawansowanych, aby zapisywać pliki w Docku.",
+  "settings.desktopContentStorage.moveIntoDock": "Przenieś do folderu Docka",
+  "settings.desktopContentStorage.copyIntoDock": "Skopiuj do folderu Docka",
+  "settings.desktopContentStorage.linkIntoDock": "Utwórz skrót w folderze Docka",
+  "settings.desktopContentStorage.confirmEnable": "Włączyć przechowywanie plików Docka i przenieść zebrane pliki do poniższego folderu? Elementy powiązane pozostaną na swoim miejscu. Wyłączenie przywróci pliki do poprzednich lokalizacji.",
+  "settings.desktopContentStorage.crossVolume": "Ten folder znajduje się na innym dysku niż pulpit Windows. Pliki są najpierw kopiowane, więc przenoszenie może potrwać dłużej.",
+  "settings.desktopContentStorage.migrationPending": "Nie udało się dokończyć przenoszenia plików Docka. Dostępne pliki zostają zachowane. SnowDesktop spróbuje ponownie po ponownym uruchomieniu."
 }

@@ -3258,5 +3258,21 @@
   "settings.logs.export.saved": "L’archive de diagnostic a été enregistrée.",
   "settings.logs.export.partial": "L’archive de diagnostic a été enregistrée. Certains fichiers n’ont pas pu y être ajoutés.",
   "settings.logs.export.empty": "Aucun journal ni rapport de plantage à exporter.",
-  "settings.logs.export.failed": "Impossible d’enregistrer l’archive de diagnostic."
+  "settings.logs.export.failed": "Impossible d’enregistrer l’archive de diagnostic.",
+  "settings.desktopContentStorage.title": "Stockage du contenu du bureau",
+  "settings.desktopContentStorage.enabled": "Stocker les fichiers du Dock dans un dossier distinct",
+  "settings.desktopContentStorage.description": "L’activation déplace les fichiers déjà rangés dans le Dock vers ce dossier. La désactivation les remet à leur emplacement d’origine. Les éléments liés restent à leur emplacement.",
+  "settings.desktopContentStorage.directory": "Dossier de stockage",
+  "settings.desktopContentStorage.chooseDirectory": "Choisir un dossier",
+  "settings.desktopContentStorage.invalidDirectory": "Choisissez un dossier accessible en dehors du bureau Windows.",
+  "settings.desktopContentStorage.nativeEnabled": "Vous pouvez faire glisser les fichiers du Dock et de ses collections directement sur le bureau Windows.",
+  "settings.desktopContentStorage.nativeDisabled": "Pour stocker les fichiers du Dock et les faire glisser sur le bureau Windows, activez le stockage du contenu du bureau dans les paramètres avancés.",
+  "settings.desktopContentStorage.dropOnDesktop": "Déposer sur le bureau Windows",
+  "settings.desktopContentStorage.dragInNotice": "Activez le stockage du contenu du bureau dans les paramètres avancés pour stocker des fichiers dans le Dock.",
+  "settings.desktopContentStorage.moveIntoDock": "Déplacer vers le stockage du Dock",
+  "settings.desktopContentStorage.copyIntoDock": "Copier dans le stockage du Dock",
+  "settings.desktopContentStorage.linkIntoDock": "Créer un raccourci dans le stockage du Dock",
+  "settings.desktopContentStorage.confirmEnable": "Activer le stockage du Dock et déplacer les fichiers déjà rangés dans le dossier ci-dessous ? Les éléments liés restent à leur emplacement. La désactivation remet les fichiers stockés à leur emplacement d’origine.",
+  "settings.desktopContentStorage.crossVolume": "Ce dossier et le bureau Windows se trouvent sur des lecteurs différents. Les fichiers sont d’abord copiés, ce qui peut allonger le déplacement.",
+  "settings.desktopContentStorage.migrationPending": "La migration des fichiers du Dock n’a pas abouti. Les fichiers disponibles sont conservés. SnowDesktop réessaiera au redémarrage."
 }

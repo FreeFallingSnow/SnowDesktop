@@ -3258,5 +3258,21 @@
   "settings.logs.export.saved": "已保存诊断归档。",
   "settings.logs.export.partial": "已保存诊断归档，部分文件未能包含在内。",
   "settings.logs.export.empty": "暂无可导出的日志或崩溃记录。",
-  "settings.logs.export.failed": "无法保存诊断归档。"
+  "settings.logs.export.failed": "无法保存诊断归档。",
+  "settings.desktopContentStorage.title": "桌面内容存储设置",
+  "settings.desktopContentStorage.enabled": "将 Dock 文件存入独立文件夹",
+  "settings.desktopContentStorage.description": "开启后将已收纳的文件移入此文件夹，关闭后放回原位置。映射项保留原位置。",
+  "settings.desktopContentStorage.directory": "存储文件夹",
+  "settings.desktopContentStorage.chooseDirectory": "选择文件夹",
+  "settings.desktopContentStorage.invalidDirectory": "请选择原生桌面以外可用的文件夹。",
+  "settings.desktopContentStorage.nativeEnabled": "可以直接把 Dock 及其集合中的文件拖到原生桌面。",
+  "settings.desktopContentStorage.nativeDisabled": "如需收纳 Dock 文件并直接拖回原生桌面，请在「高级设置 → 桌面内容存储设置」开启。",
+  "settings.desktopContentStorage.dropOnDesktop": "放到原生桌面",
+  "settings.desktopContentStorage.dragInNotice": "在「高级设置 → 桌面内容存储设置」可开启实际文件收纳。",
+  "settings.desktopContentStorage.moveIntoDock": "移入 Dock 存储文件夹",
+  "settings.desktopContentStorage.copyIntoDock": "复制到 Dock 存储文件夹",
+  "settings.desktopContentStorage.linkIntoDock": "在 Dock 存储文件夹创建快捷方式",
+  "settings.desktopContentStorage.confirmEnable": "开启后，将 Dock 及其组件中已收纳的文件移到下方文件夹。映射项保留原位置。关闭时会把存储的文件放回原处。是否继续？",
+  "settings.desktopContentStorage.crossVolume": "此文件夹和 Windows 桌面不在同一个盘上。移动会先复制文件，可能需要更长时间。",
+  "settings.desktopContentStorage.migrationPending": "Dock 文件迁移未完成，可用文件已保留。重新启动 SnowDesktop 后会尝试继续。"
 }

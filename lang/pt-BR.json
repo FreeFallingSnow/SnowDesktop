@@ -3258,5 +3258,21 @@
   "settings.logs.export.saved": "Arquivo de diagnóstico salvo.",
   "settings.logs.export.partial": "Arquivo de diagnóstico salvo. Não foi possível incluir alguns arquivos.",
   "settings.logs.export.empty": "Não há logs nem registros de falhas para exportar.",
-  "settings.logs.export.failed": "Não foi possível salvar o arquivo de diagnóstico."
+  "settings.logs.export.failed": "Não foi possível salvar o arquivo de diagnóstico.",
+  "settings.desktopContentStorage.title": "Armazenamento do conteúdo da área de trabalho",
+  "settings.desktopContentStorage.enabled": "Guardar arquivos do Dock em uma pasta separada",
+  "settings.desktopContentStorage.description": "Ao ativar, os arquivos já guardados no Dock são movidos para esta pasta. Ao desativar, eles voltam ao local de origem. Os itens vinculados mantêm sua localização.",
+  "settings.desktopContentStorage.directory": "Pasta de armazenamento",
+  "settings.desktopContentStorage.chooseDirectory": "Escolher pasta",
+  "settings.desktopContentStorage.invalidDirectory": "Escolha uma pasta disponível fora da área de trabalho do Windows.",
+  "settings.desktopContentStorage.nativeEnabled": "Você pode arrastar arquivos do Dock e de suas coleções diretamente para a área de trabalho do Windows.",
+  "settings.desktopContentStorage.nativeDisabled": "Ative o armazenamento do conteúdo da área de trabalho nas configurações avançadas para guardar arquivos no Dock e arrastá-los para a área de trabalho do Windows.",
+  "settings.desktopContentStorage.dropOnDesktop": "Soltar na área de trabalho do Windows",
+  "settings.desktopContentStorage.dragInNotice": "Ative o armazenamento do conteúdo da área de trabalho nas configurações avançadas para guardar arquivos no Dock.",
+  "settings.desktopContentStorage.moveIntoDock": "Mover para o armazenamento do Dock",
+  "settings.desktopContentStorage.copyIntoDock": "Copiar para o armazenamento do Dock",
+  "settings.desktopContentStorage.linkIntoDock": "Criar atalho no armazenamento do Dock",
+  "settings.desktopContentStorage.confirmEnable": "Ativar o armazenamento de arquivos do Dock e mover os arquivos já guardados para a pasta abaixo? Os itens vinculados ficam onde estão. Ao desativar, os arquivos armazenados retornam ao local de origem.",
+  "settings.desktopContentStorage.crossVolume": "Esta pasta fica em uma unidade diferente da área de trabalho do Windows. Os arquivos são copiados antes de serem movidos, o que pode demorar mais.",
+  "settings.desktopContentStorage.migrationPending": "A migração dos arquivos do Dock não foi concluída. Os arquivos disponíveis foram preservados. O SnowDesktop tentará novamente ao reiniciar."
 }

@@ -3258,5 +3258,21 @@
   "settings.logs.export.saved": "Архив диагностики сохранён.",
   "settings.logs.export.partial": "Архив диагностики сохранён. Некоторые файлы не удалось включить.",
   "settings.logs.export.empty": "Нет журналов или отчётов о сбоях для экспорта.",
-  "settings.logs.export.failed": "Не удалось сохранить архив диагностики."
+  "settings.logs.export.failed": "Не удалось сохранить архив диагностики.",
+  "settings.desktopContentStorage.title": "Хранение содержимого рабочего стола",
+  "settings.desktopContentStorage.enabled": "Хранить файлы Dock в отдельной папке",
+  "settings.desktopContentStorage.description": "При включении собранные в Dock файлы перемещаются в эту папку. При отключении они возвращаются на прежние места. Связанные элементы остаются на своих местах.",
+  "settings.desktopContentStorage.directory": "Папка хранения",
+  "settings.desktopContentStorage.chooseDirectory": "Выбрать папку",
+  "settings.desktopContentStorage.invalidDirectory": "Выберите доступную папку вне рабочего стола Windows.",
+  "settings.desktopContentStorage.nativeEnabled": "Файлы можно перетаскивать из Dock и его коллекций прямо на рабочий стол Windows.",
+  "settings.desktopContentStorage.nativeDisabled": "Чтобы хранить файлы в Dock и перетаскивать их на рабочий стол Windows, включите хранение содержимого рабочего стола в расширенных настройках.",
+  "settings.desktopContentStorage.dropOnDesktop": "Поместить на рабочий стол Windows",
+  "settings.desktopContentStorage.dragInNotice": "Включите хранение содержимого рабочего стола в расширенных настройках, чтобы сохранять файлы в Dock.",
+  "settings.desktopContentStorage.moveIntoDock": "Переместить в папку Dock",
+  "settings.desktopContentStorage.copyIntoDock": "Копировать в папку Dock",
+  "settings.desktopContentStorage.linkIntoDock": "Создать ярлык в папке Dock",
+  "settings.desktopContentStorage.confirmEnable": "Включить хранение файлов Dock и переместить собранные файлы в указанную ниже папку? Связанные элементы сохранят свои пути. При отключении файлы будут возвращены на прежние места.",
+  "settings.desktopContentStorage.crossVolume": "Папка и рабочий стол Windows находятся на разных дисках. Файлы сначала копируются, поэтому перемещение может занять больше времени.",
+  "settings.desktopContentStorage.migrationPending": "Не удалось завершить перенос файлов Dock. Доступные файлы сохранены. SnowDesktop повторит попытку после перезапуска."
 }

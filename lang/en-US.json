@@ -3258,5 +3258,21 @@
   "settings.logs.export.saved": "Diagnostic archive saved.",
   "settings.logs.export.partial": "Diagnostic archive saved. Some files could not be included.",
   "settings.logs.export.empty": "There are no logs or crash records to export.",
-  "settings.logs.export.failed": "Could not save the diagnostic archive."
+  "settings.logs.export.failed": "Could not save the diagnostic archive.",
+  "settings.desktopContentStorage.title": "Desktop content storage",
+  "settings.desktopContentStorage.enabled": "Store Dock files in a separate folder",
+  "settings.desktopContentStorage.description": "Enabling moves files already collected in Dock to this folder. Turning it off returns them to where they came from. Mapped items keep their original locations.",
+  "settings.desktopContentStorage.directory": "Storage folder",
+  "settings.desktopContentStorage.chooseDirectory": "Choose folder",
+  "settings.desktopContentStorage.invalidDirectory": "Choose an available folder outside the Windows desktop.",
+  "settings.desktopContentStorage.nativeEnabled": "You can drag files from Dock and its collections directly to the Windows desktop.",
+  "settings.desktopContentStorage.nativeDisabled": "To store files in Dock and drag them back to the Windows desktop, turn on Desktop content storage in Advanced settings.",
+  "settings.desktopContentStorage.dropOnDesktop": "Drop on the Windows desktop",
+  "settings.desktopContentStorage.dragInNotice": "Enable Desktop content storage in Advanced settings to store files in Dock.",
+  "settings.desktopContentStorage.moveIntoDock": "Move into Dock storage",
+  "settings.desktopContentStorage.copyIntoDock": "Copy into Dock storage",
+  "settings.desktopContentStorage.linkIntoDock": "Create a shortcut in Dock storage",
+  "settings.desktopContentStorage.confirmEnable": "Enable Dock file storage and move existing collected files to the folder below? Mapped items stay where they are. Turning the setting off returns stored files.",
+  "settings.desktopContentStorage.crossVolume": "This folder is on a different drive from the Windows desktop. Moving files involves copying them first and may take longer.",
+  "settings.desktopContentStorage.migrationPending": "Dock file migration could not finish. Available files are kept and migration will retry when SnowDesktop restarts."
 }
