@@ -916,8 +916,11 @@ bool DockWindowTransition::StartExternalMinimize(HWND sourceWindow, RECT dockRec
     externalMinimize_ = true;
     externalMinimizeObserved_ = IsIconic(sourceWindow) != FALSE;
     externalMinimizeDeadline_ = deadline;
-    externalMinimizeObservationDeadline_ = GetTickCount() +
-        snowdesktop::dock_minimize::kRequestTimeoutMs;
+    // Explorer minimizes the group after preparation. Some windows report
+    // their iconic state later than the synchronous handoff deadline.
+    externalMinimizeObservationDeadline_ = GetTickCount64() +
+        (desktopDestination || prepareForShowDesktop ? snowdesktop::dock_minimize::kShowDesktopActionTimeoutMs :
+            snowdesktop::dock_minimize::kRequestTimeoutMs);
     if (!snowdesktop::dock_minimize::RequestIsCurrent(deadline, GetTickCount()) ||
         (awaitingMinimizePresentation_ &&
          !SetPropW(hwnd_, snowdesktop::dock_minimize::kPresentationDeadlineProperty, ULongToHandle(deadline))))
@@ -1490,11 +1493,15 @@ bool DockWindowTransition::ScheduleShowDesktopDockStack(DWORD deadline)
     return awaitingShowDesktopDockStack_;
 }
 
+bool DockWindowTransition::IsWaitingForDesktopSlideOut() const
+{
+    return effect_ == DesktopEdgeSlideEffect && direction_ == DockWindowTransitionDirection::Minimize &&
+        IsActive() && !animationToken_;
+}
+
 std::optional<LARGE_INTEGER> DockWindowTransition::BeginDesktopSlideOut(LARGE_INTEGER beginTime)
 {
-    if (effect_ != DesktopEdgeSlideEffect || direction_ != DockWindowTransitionDirection::Minimize ||
-        !IsActive() || animationToken_)
-        return std::nullopt;
+    if (!IsWaitingForDesktopSlideOut()) return std::nullopt;
     LARGE_INTEGER frequency{};
     if (QueryPerformanceFrequency(&frequency) && frequency.QuadPart > 0 && HasDesktopSlideSource() &&
         (!minimizeObserved_ || IsIconic(sourceWindow_)) &&
@@ -1665,7 +1672,7 @@ bool DockWindowTransition::PrepareMinimizePresentation(double now)
     RemovePropW(hwnd_, snowdesktop::dock_minimize::kPresentationDeadlineProperty);
     animationStartTimeMs_ = MonotonicTimeMilliseconds();
     if (externalMinimize_)
-        externalMinimizeObservationDeadline_ = GetTickCount() + snowdesktop::dock_minimize::kRequestTimeoutMs;
+        externalMinimizeObservationDeadline_ = GetTickCount64() + snowdesktop::dock_minimize::kRequestTimeoutMs;
     minimizeCleanupDeadlineMs_ = animationStartTimeMs_ + animationDurationMs_ + kMinimizeCleanupTimeoutMs;
     if (pendingExternalRestore_) return false; // Poll the original native action before reversal.
     auto request = std::move(minimizeRequest_);
@@ -1878,7 +1885,7 @@ bool DockWindowTransition::Reverse(
             followSourceStack_ = desktopSlide;
             externalMinimize_ = true;
             externalMinimizeDeadline_ = showDesktopDeadline;
-            externalMinimizeObservationDeadline_ = GetTickCount() + snowdesktop::dock_minimize::kRequestTimeoutMs;
+            externalMinimizeObservationDeadline_ = GetTickCount64() + snowdesktop::dock_minimize::kShowDesktopActionTimeoutMs;
             if (SetWindowPos(hwnd_, sourceWindow_, 0, 0, 0, 0,
                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER) &&
                 (desktopSlide || ScheduleShowDesktopDockStack(showDesktopDeadline)))
@@ -2827,8 +2834,7 @@ bool DockWindowTransition::OnAnimationFrame(
             return false;
         }
         if (IsIconic(sourceWindow_)) externalMinimizeObserved_ = true;
-        else if (externalMinimizeObserved_ ||
-            !snowdesktop::dock_minimize::RequestIsCurrent(externalMinimizeObservationDeadline_, GetTickCount()))
+        else if (externalMinimizeObserved_ || GetTickCount64() >= externalMinimizeObservationDeadline_)
         {
             // Another hook can veto the original action; a restore can also
             // arrive before our image reaches the Dock. Do not cover it.

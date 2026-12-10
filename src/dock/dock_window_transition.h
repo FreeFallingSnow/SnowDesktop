@@ -144,6 +144,7 @@ public:
         const DesktopSlideDestinationProvider& desktopDestination, RECT dockRect = {});
     bool ReverseShowDesktop(DockWindowTransitionDirection direction, DWORD deadline, bool slideToEdge);
     bool IsWaitingForShowDesktopDockStack() const noexcept { return awaitingShowDesktopDockStack_; }
+    bool IsWaitingForDesktopSlideOut() const;
     std::optional<LARGE_INTEGER> BeginDesktopSlideOut(LARGE_INTEGER beginTime);
     bool HasDesktopSlideSource() const;
     bool WithdrawPendingMinimize();
@@ -359,7 +360,7 @@ private:
     std::function<void(HWND)> minimizeRequest_;
     bool externalMinimizeObserved_ = false;
     DWORD externalMinimizeDeadline_ = 0;
-    DWORD externalMinimizeObservationDeadline_ = 0;
+    ULONGLONG externalMinimizeObservationDeadline_ = 0;
     bool minimizeObserved_ = false;
     double minimizeCleanupDeadlineMs_ = 0.0;
     RECT imageHostRect_{};
