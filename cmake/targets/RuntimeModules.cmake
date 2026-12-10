@@ -119,9 +119,9 @@ snowdesktop_add_runtime_module(SnowDesktopAppFonts
     LINK_LIBRARIES dwrite gdi32 ole32)
 snowdesktop_add_runtime_module(SnowDesktopNativeUtilities
     SOURCES src/common/utils.cpp src/icons/shell_icon_bitmap.cpp src/icons/shortcut_icon_resource.cpp
-        src/desktop/desktop_icon_settings.cpp
+        src/desktop/desktop_icon_settings.cpp src/platform/explorer_shell_launch.cpp
     LINK_LIBRARIES SnowDesktopRuntimeEnvironment SnowDesktopSettingsPolicy
-        comctl32 d2d1 dwrite gdi32 ole32 shell32 shcore shlwapi windowscodecs xmllite)
+        comctl32 d2d1 dwrite gdi32 ole32 shell32 shcore shlwapi user32 windowscodecs xmllite)
 snowdesktop_add_runtime_module(SnowDesktopLocalization
     SOURCES src/common/l10n.cpp
     LINK_LIBRARIES SnowDesktopJson)

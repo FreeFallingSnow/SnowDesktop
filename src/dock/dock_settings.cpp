@@ -1383,18 +1383,25 @@ bool RequestWindowsSystemLightThemeEnabled(bool enabled)
 
 bool RestartWindowsExplorer(DWORD expectedExplorerProcessId, bool clearDesktopLayout)
 {
-    HWND taskbar = snowdesktop::ExplorerTaskbarWindow();
-    DWORD explorerProcessId = 0;
-    if (!taskbar || !GetWindowThreadProcessId(taskbar, &explorerProcessId) ||
-        explorerProcessId == 0)
+    const DWORD explorerProcessId = snowdesktop::ShellDesktopProcessId();
+    if (!explorerProcessId)
         return !clearDesktopLayout && snowdesktop::LaunchWindowsExplorerIfMissing();
     if (explorerProcessId != expectedExplorerProcessId)
         return !clearDesktopLayout;
 
-    HANDLE explorerProcess = OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE,
+    const HWND taskbar = snowdesktop::ExplorerTaskbarWindow(explorerProcessId);
+    if (!taskbar) return false;
+
+    HANDLE explorerProcess = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE | SYNCHRONIZE,
         FALSE, explorerProcessId);
     if (!explorerProcess)
         return false;
+    if (!snowdesktop::IsWindowsExplorerProcess(explorerProcess) ||
+        snowdesktop::ShellDesktopProcessId() != explorerProcessId)
+    {
+        CloseHandle(explorerProcess);
+        return false;
+    }
 
     DWORD waitResult = WAIT_TIMEOUT;
     if (clearDesktopLayout)
@@ -1420,7 +1427,9 @@ bool RestartWindowsExplorer(DWORD expectedExplorerProcessId, bool clearDesktopLa
         // Give in-process taskbar hooks and the XAML visual tree time to unwind.
         // This private exit message can be unavailable on some Windows builds.
         constexpr UINT kExitExplorerMessage = WM_USER + 436;
-        if (PostMessageW(taskbar, kExitExplorerMessage, 0, 0))
+        DWORD taskbarProcessId = 0;
+        if (GetWindowThreadProcessId(taskbar, &taskbarProcessId) &&
+            taskbarProcessId == explorerProcessId && PostMessageW(taskbar, kExitExplorerMessage, 0, 0))
             waitResult = WaitForSingleObject(explorerProcess, 5000);
     }
     if (waitResult != WAIT_OBJECT_0)

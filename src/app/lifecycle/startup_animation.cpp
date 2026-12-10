@@ -634,7 +634,7 @@ bool MayStartExplorer(const RecoveryPresentation& presentation)
 {
     return !IsShellOperationPending(presentation.phase.load()) &&
         GetTickCount64() >= presentation.retryAfter.load() &&
-        !ExplorerTaskbarWindow() && !GetShellWindow();
+        CanLaunchWindowsExplorer();
 }
 
 void RunRecoveryShellOperation(std::shared_ptr<RecoveryPresentation> presentation, DWORD restartProcessId)
@@ -836,7 +836,7 @@ bool RunRecoveryOverlay(HINSTANCE instance, const std::shared_ptr<RecoveryPresen
             phase == RecoveryPhase::Starting ? labels.starting :
             phase == RecoveryPhase::StartFailed ? labels.startFailed :
             phase == RecoveryPhase::RestartFailed ? labels.restartFailed : labels.waiting;
-        const HWND host = ExplorerTaskbarWindow() || GetShellWindow() ? FindDesktopWindows().host : nullptr;
+        const HWND host = GetShellWindow() ? FindDesktopWindows().host : nullptr;
         const HWND desktopRoot = host ? GetAncestor(host, GA_ROOT) : nullptr;
         if (!shown || lastDesktop != desktopRoot)
         {

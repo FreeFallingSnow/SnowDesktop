@@ -41,6 +41,7 @@
 #include "desktop/windows_desktop_layout.h"
 #include "desktop/windows_desktop_layout_exit.h"
 #include "diagnostics/debug_profile.h"
+#include "platform/explorer_shell_launch.h"
 #include "widget/settings/widget_engine_settings_backend.h"
 #include "widget/settings/widget_settings_service.h"
 #include "platform/http_runtime.h"
@@ -358,9 +359,7 @@ void DesktopApp::ResetDesktopWindowResources()
     // or reset the shared strip to hidden. Device recovery and exit still
     // release every Dock window and its composition resources.
     // WM_DESTROY can arrive before TaskbarCreated marks the replacement.
-    DWORD currentExplorerProcessId = 0;
-    GetWindowThreadProcessId(FindWindowW(L"Shell_TrayWnd", nullptr),
-        &currentExplorerProcessId);
+    const DWORD currentExplorerProcessId = snowdesktop::ShellDesktopProcessId();
     const bool replacingExplorer = explorerDesktopRecreatePending_ ||
         (desktopHostExplorerProcessId_ &&
             currentExplorerProcessId != desktopHostExplorerProcessId_);

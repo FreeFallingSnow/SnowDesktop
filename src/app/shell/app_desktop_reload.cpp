@@ -549,16 +549,13 @@ LRESULT DesktopApp::HandleControlMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
         RestartSystemTaskbarShellVisibilityDetectors();
         windowObservationRevision_.fetch_add(1,
             std::memory_order_relaxed);
-        DWORD currentExplorerProcessId = 0;
-        if (HWND taskbar = FindWindowW(L"Shell_TrayWnd", nullptr))
-            GetWindowThreadProcessId(taskbar, &currentExplorerProcessId);
-        // Explorer can broadcast TaskbarCreated more than once while its shell
-        // windows settle. Rebuild the desktop pipeline once per Explorer PID.
-        if (!currentExplorerProcessId ||
-            currentExplorerProcessId != desktopHostExplorerProcessId_)
-            explorerDesktopRecreatePending_ = true;
+        // Tray proxies and the native taskbar can both broadcast TaskbarCreated.
+        // The registered shell desktop determines whether we need to reattach.
         ObserveExplorerRecovery();
-        RecoverDesktopHostAfterExplorerRestart();
+        if (explorerDesktopRecreatePending_ || ExplorerRecoveryActive())
+            RecoverDesktopHostAfterExplorerRestart();
+        else if (!exitRequested_ && !desktopStartupPresentationPending_)
+            SyncSystemTaskbarSettingsFromWindows();
         TryFinishExplorerRecovery();
         ScheduleReservedLayerSettleCheck();
         ScheduleReservedLayerCheck();

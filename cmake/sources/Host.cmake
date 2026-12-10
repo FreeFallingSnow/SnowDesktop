@@ -414,6 +414,8 @@ set(SNOWDESKTOP_SOURCES
     src/data/stored_zip_archive.h
     src/data/portable_data_migration.cpp
     src/platform/single_instance.cpp
+    src/platform/explorer_shell_launch.cpp
+    src/platform/explorer_shell_launch.h
     src/platform/game_mode_guard.cpp
     src/platform/game_mode_guard.h
     src/platform/force_restart_hotkey.cpp

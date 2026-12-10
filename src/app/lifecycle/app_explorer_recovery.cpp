@@ -14,11 +14,6 @@
 namespace
 {
 namespace layer = snowdesktop::desktop_layer_recovery;
-
-DWORD ExplorerProcessId() noexcept
-{
-    return layer::WindowProcessId(snowdesktop::ExplorerTaskbarWindow());
-}
 }
 
 bool DesktopApp::ExplorerRecoveryActive() const noexcept
@@ -28,7 +23,7 @@ bool DesktopApp::ExplorerRecoveryActive() const noexcept
 
 bool DesktopApp::RestartExplorerWithRecovery(bool clearDesktopLayout)
 {
-    const DWORD processId = ExplorerProcessId();
+    const DWORD processId = snowdesktop::ShellDesktopProcessId();
     if (nativeDesktopArrangeInFlight_ && !customDesktopVisible_) return false;
     if (clearDesktopLayout && (!processId || ExplorerRecoveryActive())) return false;
     if (!clearDesktopLayout && processId && !ExplorerRecoveryActive() &&
@@ -74,7 +69,7 @@ bool DesktopApp::BeginExplorerRecovery(DWORD restartProcessId, bool clearDesktop
 void DesktopApp::ObserveExplorerRecovery()
 {
     if (exitRequested_ || desktopStartupPresentationPending_) return;
-    const DWORD current = ExplorerProcessId();
+    const DWORD current = snowdesktop::ShellDesktopProcessId();
     const DWORD previous = observedExplorerProcessId_ ?
         observedExplorerProcessId_ : desktopHostExplorerProcessId_;
     if (previous && current != previous)
@@ -89,7 +84,7 @@ void DesktopApp::TryFinishExplorerRecovery()
 {
     if (!explorerRecovery_ || exitRequested_ || desktopHostRecoveryInProgress_ ||
         compositionPaintInProgress_ || explorerRecovery_->ShellOperationPending()) return;
-    const DWORD explorer = ExplorerProcessId();
+    const DWORD explorer = snowdesktop::ShellDesktopProcessId();
     if (!explorer) return;
 
     const auto desktop = FindDesktopWindows();
