@@ -361,7 +361,11 @@ bool DesktopApp::ResolveDockWindowPreviewTarget(
                 anchor.bottom = std::max(anchor.bottom, painted.bottom);
             }
         }
-        if (titleGroup.interactive) target.trackedWindows = titleGroup.windows;
+        if (titleGroup.interactive)
+        {
+            target.trackedWindows = titleGroup.windows;
+            target.hoveredTitleWindow = dock->WindowTitleAtPoint(clientPoint);
+        }
     }
     else
     {
@@ -411,6 +415,8 @@ void DesktopApp::UpdateDockWindowPreview(POINT clientPoint)
 
     if (transition.cancelTimer && hwnd_)
         KillTimer(hwnd_, kDockWindowPreviewHoverTimerId);
+    if (previewVisible)
+        dockWindowPreview_->SetDockTitleHover(transition.keepPreviewVisible ? target.hoveredTitleWindow : nullptr);
     if (transition.keepPreviewVisible)
     {
         dockWindowPreview_->KeepVisible();
@@ -574,7 +580,8 @@ void DesktopApp::ShowDockWindowPreview(
         previewItems, target.anchorScreen, DockLayoutForMonitor(monitor).position,
         IsLightContentTheme(),
         target.floatingLayer
-            ? floatingDockHwnd_ : nullptr, byTouch);
+            ? floatingDockHwnd_ : nullptr, byTouch,
+        byTouch ? nullptr : target.hoveredTitleWindow);
     if (!dockWindowPreview_->IsVisible()) return;
     dockTitleTooltip_.Hide();
     dockWindowPreviewHover_.MarkPreviewShown(target.targetToken);

@@ -69,8 +69,9 @@ public:
     void PrepareToolbars(const std::vector<DockWindowPreviewItem>& items);
     void Show(const std::vector<DockWindowPreviewItem>& items,
         RECT anchorScreen, DockPosition dockPosition, bool lightTheme,
-        HWND dockLayerOwner = nullptr, bool touchOpened = false);
+        HWND dockLayerOwner = nullptr, bool touchOpened = false, HWND hoveredTitleWindow = nullptr);
     void UpdateAnchor(RECT anchorScreen, DockPosition dockPosition);
+    void SetDockTitleHover(HWND window);
     void SetPinBorderAppearance(const PersonalizationSettings& settings) { windowPins_.SetAppearance(settings); }
     void SetPeekAnchorResolver(std::function<HWND(HWND)> resolver) { peekAnchorResolver_ = std::move(resolver); }
     void SetPeekActivateCallback(ActivateCallback callback)
@@ -228,6 +229,7 @@ private:
     POINT retainedLeavePoint_{};
     bool retainedLeaveRearmed_ = false;
     bool pointerReconcilePending_ = false;
+    HWND hoveredTitleWindow_ = nullptr;
     int hoveredIndex_ = -1;
     int hoveredCloseIndex_ = -1;
     int hoveredPinIndex_ = -1;

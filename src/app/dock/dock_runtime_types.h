@@ -44,6 +44,7 @@ struct DockWindowPreviewTarget
     std::wstring targetToken;
     RECT anchorScreen{};
     RECT actionAnchorScreen{};
+    HWND hoveredTitleWindow = nullptr;
     bool floatingLayer = false;
     bool windowTitleCapsule = false;
     HMONITOR runningAreaMonitor = nullptr;
