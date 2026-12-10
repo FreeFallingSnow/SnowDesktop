@@ -1,5 +1,6 @@
 #pragma once
 #include "shell_extension_menu.h"
+#include "ui/menu/menu_builtin_icon.h"
 #include <algorithm>
 #include <iterator>
 #include <tuple>
@@ -9,15 +10,26 @@ namespace snowdesktop::shell_extensions::presentation_detail
 inline const wchar_t* BuiltinFileGlyph(std::string_view verb)
 {
     const auto key = StateCommandLower(verb);
-    if (key == "pintostartscreen") return L"\uF133";       // apps
-    if (key == "unpinfromstartscreen") return L"\U000F07F8"; // apps_add_in_off
-    if (key == "pintohome") return L"\uF601";              // pin
-    if (key == "unpinfromhome") return L"\uF603";          // pin_off
-    if (key == "pintohomefile") return L"\uF713";          // star_add
-    if (key == "unpinfromhomefile") return L"\uEBA5";      // star_dismiss
+    if (key == "pintostartscreen" || key == "pintohome") return L"\uF601"; // pin
+    if (key == "unpinfromstartscreen" || key == "unpinfromhome") return L"\uF603"; // pin_off
+    if (key == "pintohomefile") return L"\uF70F"; // star
+    if (key == "unpinfromhomefile") return L"\uEBA5"; // star_dismiss
     if (key == CompressToCommand || key == "windows.compressto") return L"\uF435"; // folder_zip
     if (key == "extract" || key == "windows.compressedfile.extract") return L"\uE651"; // folder_arrow_up
+    if (key == "{888dca60-fc0a-11cf-8f0f-00c04fd7d062}" || // ZIP
+        key == "{21def7e5-832f-44d1-9109-e1161753b062}" || // 7z
+        key == "{3da1a190-b430-49f5-86bf-765d29f7b9f0}")   // TAR
+        return L"\uF139"; // archive
+    if (key == "{812ee37b-5065-4c14-b0d1-a2266454b0c1}") return L"\uF587"; // options
     return nullptr;
+}
+
+inline menu_icon::BuiltinIcon BuiltinFileIcon(std::string_view verb)
+{
+    const auto key = StateCommandLower(verb);
+    if (key == "pintostartscreen" || key == "pintohome") return menu_icon::BuiltinIcon::WindowsFilePin;
+    if (key == "pintohomefile") return menu_icon::BuiltinIcon::WindowsFileFavorite;
+    return menu_icon::BuiltinIcon::None;
 }
 
 inline const wchar_t* CommandGlyph(std::string_view verb)

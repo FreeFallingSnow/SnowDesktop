@@ -28,6 +28,8 @@ enum class BuiltinIcon
     PasteContent,
     WindowsDisplaySettings,
     WindowsPersonalization,
+    WindowsFilePin,
+    WindowsFileFavorite,
 };
 
 // Loads embedded, SVG-derived PNG art at the requested physical pixel size.

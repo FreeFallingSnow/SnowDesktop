@@ -125,6 +125,7 @@ private:
 
 // One fresh COM/menu selection in a supervised child. Explicitly opted-in,
 // healthy ordinary workers have a bounded pool; Start uses a separate pool.
+// The built-in file scope waits within queryTimeoutMs for the first-paint rows.
 // Tokens expire when this object closes; they are never cached.
 class Session
 {

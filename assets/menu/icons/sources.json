@@ -173,9 +173,9 @@
     },
     {
       "file": "windows-personalization-light",
-      "metadata": "SnowDesktop original artist's brush artwork with a blue tapered tip. Context-menu artwork.",
-      "svgSha256": "aea2e1fa0004a151733f7180f34e039a3994b42f390e3b279febd8c5e7729e0e",
-      "pngSha256": "c8ed5fa651e63e0a2f8918a3aebf64a04e88d788c8a1df08b7424d51d0edec69"
+      "metadata": "SnowDesktop original artist’s brush with a blue outline and white fill on the tip. Context-menu artwork.",
+      "svgSha256": "62d929688d7343f54955f565534b1b0375969dcb9a09d4440571f19c8030fec0",
+      "pngSha256": "204892743854aa7da45d96608c6dbced20f2f416db76b9bb2f374a66fc9b02cb"
     },
     {
       "file": "windows-display-dark",
@@ -185,9 +185,33 @@
     },
     {
       "file": "windows-personalization-dark",
-      "metadata": "SnowDesktop original artist's brush artwork with a blue tapered tip. Context-menu artwork.",
-      "svgSha256": "314a4318d6e6b3ecbb09e8ae1807fa48b843a2e5b29c764a7f33c123cd5ae0ab",
-      "pngSha256": "2b7e00b6bdcad1e6ee61b39ddc42940eeaa509ecbea14ca5d08eb90754bb419f"
+      "metadata": "SnowDesktop original artist’s brush with a blue outline and white fill on the tip. Context-menu artwork.",
+      "svgSha256": "cc408defbd263391c6211ea724160120bb8d378ab2fadc43278056b04632bdc8",
+      "pngSha256": "d86826ddc8614ffab938d870deef316262ca97295306dbc030d8de46406fcfa6"
+    },
+    {
+      "file": "windows-file-pin-light",
+      "metadata": "Microsoft Fluent System Icons Pin 24 Regular at 21d5d02f724be2aaf586564775fff73a18a76eb6; blue pin head, neutral needle and transparent interior.",
+      "svgSha256": "fa251120ad3b7d237a16a9aa6d8e79984a3e2cf1f8dabcb944fc3ca4bfdf2dfb",
+      "pngSha256": "1d8359d346118f90c53191697e430cd836fc15a1d9a444e5a7d98f2fd0162e84"
+    },
+    {
+      "file": "windows-file-favorite-light",
+      "metadata": "Microsoft Fluent System Icons Star 24 Regular at 21d5d02f724be2aaf586564775fff73a18a76eb6; blue outline and transparent center.",
+      "svgSha256": "cf32f0789a5a0002ba8fd3b2399f43c246ebfb05c4c0524ee1659cbbe046f056",
+      "pngSha256": "b3a40202c7be5cc7678015738b6dbfd7efdc5d87d1940c10787c7280a917e361"
+    },
+    {
+      "file": "windows-file-pin-dark",
+      "metadata": "Microsoft Fluent System Icons Pin 24 Regular at 21d5d02f724be2aaf586564775fff73a18a76eb6; blue pin head, neutral needle and transparent interior.",
+      "svgSha256": "55a19c75277e977fd7fae5b7e06b1c49f5a0d623cf8533b0161db373b904b4a1",
+      "pngSha256": "73ad62d5b4da95b66630b163c721f12a32821bd314c5667fdb6339bd2e88eb8f"
+    },
+    {
+      "file": "windows-file-favorite-dark",
+      "metadata": "Microsoft Fluent System Icons Star 24 Regular at 21d5d02f724be2aaf586564775fff73a18a76eb6; blue outline and transparent center.",
+      "svgSha256": "be7790082bd37a43790cdbf43b5dea152d893be655493ecf38157f093e5afa29",
+      "pngSha256": "d061beb67976276c7f3301918a8b5db9c8db03e327d573a87b1565e29a1d2a24"
     }
   ]
 }
