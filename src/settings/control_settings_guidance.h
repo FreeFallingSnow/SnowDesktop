@@ -114,12 +114,11 @@ inline constexpr auto Fields<widget_runtime::WidgetHostAppearancePatch> = std::t
 
 template<>
 inline constexpr auto Fields<GeneralSettings> = std::to_array<Description>({
-    {"showAdvancedSettings", "Reveals the advanced settings group, including Runtime Modules. Access to the Agent Operations page is independent."},
     {"agentOperationsEnabled", "Allows local agent requests when enabled by the user in Settings > Agent Operations. This value is read-only over the control interface. Turning it off denies new requests and cancels private input, capture and demo export."},
     {"steamShowRunningStatus", "Shows SnowDesktop as running in Steam when a compatible bridge connects. If the connection fails or is lost, SnowDesktop retries after 30 seconds with a fresh bridge process. Turning this off stops the running-status bridge."},
     {"steamRoomVisible", "Keeps the Steam room service listening in the background for participation. The bridge must be available."},
     {"runtimeModules", "Controls which optional runtime modules may load. Use runtime-services for their actual state."},
-    {"diagnosticLogModules", "Selects which diagnostic modules emit detailed logs. Unknown flag bits are rejected."},
+    {"diagnosticLogModules", "Selects which diagnostic modules emit detailed logs. The mask is saved in the active data profile and can also be changed in Advanced Settings > Detailed Logs. Warnings and errors are recorded regardless of this mask. Unknown flag bits are rejected."},
     {"autoStartEnabled", "Reports the Windows logon-task state. Use the set-auto-start action to change it."},
     {"autoStartPriority", "Reports the enabled shared Windows logon task priority from 0 to 10, or -1 when unavailable. Use set-auto-start-priority to select 7 (Low), 1 (High), or 0 (Realtime). Windows checks task write access. If an elevated update is denied, SnowDesktop can repair its task's access list for the same account. The change takes effect on the next logon launch and follows the task when the selected installation changes. Realtime can reduce system responsiveness."},
     {"softwareDesktopEnabled", "Enables SnowDesktop's desktop presentation. Turning it off restores normal Windows desktop operation."},
@@ -148,7 +147,6 @@ inline constexpr auto Fields<GeneralSettings> = std::to_array<Description>({
     {"quickNavTheme", "Sets the legacy Quick Navigation theme selection used by the surface resolver. 0 is dark, 1 light, 2 dark acrylic and 3 light acrylic."},
     {"collectionPopupTheme", "Sets the legacy collection popup theme selection used by the surface resolver. 0 is dark, 1 light, 2 dark acrylic and 3 light acrylic."},
     {"dockEnabled", "Turns the SnowDesktop Dock on or off. This is the writable source for the desktop.dockEnabled projection. Clearing all display-scope checkboxes turns Dock off after confirmation. Turning Dock back on with this switch restores the saved selection."},
-    {"widgetDeveloperToolsEnabled", "Shows the Component Development Tools entry in Settings."},
     {"calendarDisplay", "Configures the calendar shown by built-in calendar displays and compatible Lua component data."},
     {"language", "Sets the UI language to an installed locale or system. The AI guidance remains in English."},
     {"font", "Selects the application UI font package and family. The selected font is applied after restart."},

@@ -44,7 +44,6 @@ bool IsGeneralShortcutOnlyCommit(
         before.gridPreviewHotkeyVirtualKey != after.gridPreviewHotkeyVirtualKey;
     return shortcutOrGameModeChanged &&
         before.agentOperationsEnabled == after.agentOperationsEnabled &&
-        before.showAdvancedSettings == after.showAdvancedSettings &&
         before.steamShowRunningStatus == after.steamShowRunningStatus &&
         before.steamRoomVisible == after.steamRoomVisible &&
         before.runtimeModules == after.runtimeModules &&
@@ -88,8 +87,6 @@ bool IsGeneralShortcutOnlyCommit(
         before.animationFrameLimit == after.animationFrameLimit &&
         before.animationEnergySaver == after.animationEnergySaver &&
         before.animationOnBattery == after.animationOnBattery &&
-        before.widgetDeveloperToolsEnabled ==
-            after.widgetDeveloperToolsEnabled &&
         std::strcmp(before.language, after.language) == 0;
 }
 
@@ -99,7 +96,6 @@ bool IsGeneralLoggingOnlyCommit(const GeneralSettings& before,
     return before.diagnosticLogModules != after.diagnosticLogModules &&
         before.gameMode == after.gameMode &&
         before.agentOperationsEnabled == after.agentOperationsEnabled &&
-        before.showAdvancedSettings == after.showAdvancedSettings &&
         before.steamShowRunningStatus == after.steamShowRunningStatus &&
         before.steamRoomVisible == after.steamRoomVisible &&
         before.runtimeModules == after.runtimeModules &&
@@ -149,7 +145,6 @@ bool IsGeneralLoggingOnlyCommit(const GeneralSettings& before,
         before.barPanelAppearanceOverride == after.barPanelAppearanceOverride &&
         before.dockEnabled == after.dockEnabled &&
         before.statusBar == after.statusBar &&
-        before.widgetDeveloperToolsEnabled == after.widgetDeveloperToolsEnabled &&
         before.animationMode == after.animationMode &&
         before.popupAnimationEffect == after.popupAnimationEffect &&
         before.widgetHoverExpandEffect == after.widgetHoverExpandEffect &&

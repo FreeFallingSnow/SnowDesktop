@@ -48,6 +48,7 @@ enum class SettingsPage : std::uint8_t
     AgentOperations,
     ScreenTime,
     GameMode,
+    DiagnosticLogs,
 };
 
 /**

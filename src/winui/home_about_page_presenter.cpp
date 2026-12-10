@@ -100,14 +100,11 @@ struct HomeAboutPagePresenter::Impl
     mux::Style navigationCardStyle{nullptr};
     muxc::StackPanel aboutRoot{nullptr};
     muxc::StackPanel debugRoot{nullptr};
+    muxc::StackPanel logsRoot{nullptr};
     muxc::Expander credits{nullptr};
     muxc::HyperlinkButton fullNotices{nullptr};
     winrt::event_token fullNoticesToken{};
 
-    Section advancedSection;
-    controls::SettingRow advancedRow;
-    muxc::ToggleSwitch advancedToggle{nullptr};
-    winrt::event_token advancedToken{};
     Section introductionSection;
     Section authorSection;
     Section copyrightSection;
@@ -138,7 +135,17 @@ struct HomeAboutPagePresenter::Impl
         winrt::event_token token{};
     };
     Section logSection;
-    muxc::TextBlock logHelp{nullptr};
+    Section logExportSection;
+    controls::SettingRow exportLogsRow;
+    muxc::Button exportLogsButton{nullptr};
+    muxc::InfoBar exportLogsInfo{nullptr};
+    winrt::event_token exportLogsToken{};
+    struct LogExportLifetime { Impl* owner; };
+    std::shared_ptr<LogExportLifetime> logExportLifetime =
+        std::make_shared<LogExportLifetime>(LogExportLifetime{this});
+    bool logExportBusy = false;
+    diagnostics::LogExportStatus logExportStatus = diagnostics::LogExportStatus::Cancelled;
+    std::wstring exportedLogsPath;
     controls::SettingRow allLogsRow;
     muxc::ToggleSwitch allLogsToggle{nullptr};
     winrt::event_token allLogsToken{};
@@ -429,15 +436,8 @@ struct HomeAboutPagePresenter::Impl
         credits.IsExpanded(false);
         credits.Content(creditGroups);
         lowerCards.Children().Append(credits);
-        InitializeSection(advancedSection, cardStyle, lowerCards);
-        advancedSection.title.Visibility(mux::Visibility::Collapsed);
-        advancedToggle = muxc::ToggleSwitch{};
-        advancedToggle.HorizontalAlignment(mux::HorizontalAlignment::Right);
-        advancedRow.Initialize(advancedToggle);
-        advancedSection.content.Children().Append(advancedRow.root);
-
         debugRoot = muxc::StackPanel{};
-        debugRoot.Spacing(controls::kSettingsSectionSpacing);
+        debugRoot.Spacing(controls::kSettingsHeadingGap);
         InitializeSection(forceRestartSection, cardStyle, debugRoot);
         forceRestartToggle = muxc::ToggleSwitch{};
         forceRestartToggle.HorizontalAlignment(mux::HorizontalAlignment::Right);
@@ -488,9 +488,22 @@ struct HomeAboutPagePresenter::Impl
         debugProfileSection.content.Children().Append(desktopDirectoryRow.root);
         debugProfileSection.content.Children().Append(clearProfileRow.root);
 
-        InitializeSection(logSection, cardStyle, debugRoot);
-        logHelp = MakeBodyText(0.72);
-        logSection.content.Children().Append(logHelp);
+        logsRoot = muxc::StackPanel{};
+        logsRoot.Spacing(controls::kSettingsHeadingGap);
+        InitializeSection(logExportSection, cardStyle, logsRoot, false);
+        logExportSection.title.Visibility(mux::Visibility::Collapsed);
+        exportLogsButton = muxc::Button{};
+        exportLogsButton.UseSystemFocusVisuals(true);
+        exportLogsRow.Initialize(exportLogsButton);
+        logExportSection.content.Children().Append(exportLogsRow.root);
+        presenter_controls::UpdateSettingsSubrows(logExportSection.content, 0.0);
+        exportLogsInfo = muxc::InfoBar{};
+        presenter_controls::BindInfoBarVisibility(exportLogsInfo);
+        exportLogsInfo.IsClosable(false);
+        logsRoot.Children().Append(exportLogsInfo);
+
+        InitializeSection(logSection, cardStyle, logsRoot, false);
+        logSection.title.Visibility(mux::Visibility::Collapsed);
         allLogsToggle = muxc::ToggleSwitch{};
         allLogsToggle.HorizontalAlignment(mux::HorizontalAlignment::Right);
         allLogsToggle.UseSystemFocusVisuals(true);
@@ -508,6 +521,7 @@ struct HomeAboutPagePresenter::Impl
             logSection.content.Children().Append(entry.row.root);
             logEntries.push_back(std::move(entry));
         }
+        presenter_controls::UpdateSettingsSubrows(logSection.content, 0.0);
 
         InitializeSection(demoModeSection, cardStyle, debugRoot);
         demoModeSection.title.Visibility(mux::Visibility::Collapsed);
@@ -600,11 +614,6 @@ struct HomeAboutPagePresenter::Impl
                 });
         }
 
-        advancedToken = advancedToggle.Toggled([this](const auto&, const auto&) {
-            if (updatingControls || !CanInvokeAbout() || !actions.updateGeneral) return;
-            const bool value = advancedToggle.IsOn();
-            actions.updateGeneral(generation, SettingsUpdateMode::PreviewAndCommit, [value](GeneralSettings& settings) { settings.showAdvancedSettings = value; });
-        });
         checkUpdateToken = checkUpdateButton.Click(
             [this](const auto&, const auto&) {
                 if (packaged)
@@ -626,8 +635,26 @@ struct HomeAboutPagePresenter::Impl
                         SettingsRoute::ForPage(SettingsPage::Debug));
                 }
             });
+        exportLogsToken = exportLogsButton.Click([this](const auto&, const auto&) {
+            if (!CanInvokeLogs() || logExportBusy || !actions.exportLogs)
+                return;
+            logExportBusy = true;
+            RenderLogExport();
+            const std::weak_ptr<LogExportLifetime> weak = logExportLifetime;
+            actions.exportLogs(generation, [weak, expected = generation](
+                diagnostics::LogExportStatus status, std::wstring path) {
+                const auto lifetime = weak.lock();
+                if (!lifetime || lifetime->owner->generation != expected)
+                    return;
+                auto& self = *lifetime->owner;
+                self.logExportBusy = false;
+                self.logExportStatus = status;
+                self.exportedLogsPath = std::move(path);
+                self.RenderLogExport();
+            });
+        });
         allLogsToken = allLogsToggle.Toggled([this](const auto&, const auto&) {
-            if (updatingControls || !CanInvokeDebug() || !actions.updateGeneral) return;
+            if (updatingControls || !CanInvokeLogs() || !actions.updateGeneral) return;
             const bool enabled = allLogsToggle.IsOn();
             actions.updateGeneral(generation, SettingsUpdateMode::Commit,
                 [enabled](GeneralSettings& settings) {
@@ -640,7 +667,7 @@ struct HomeAboutPagePresenter::Impl
             const auto module = entry.descriptor.module;
             const auto toggle = entry.toggle;
             entry.token = toggle.Toggled([this, module, toggle](const auto&, const auto&) {
-                if (updatingControls || !CanInvokeDebug() || !actions.updateGeneral) return;
+                if (updatingControls || !CanInvokeLogs() || !actions.updateGeneral) return;
                 const bool enabled = toggle.IsOn();
                 actions.updateGeneral(generation, SettingsUpdateMode::Commit,
                     [module, enabled](GeneralSettings& settings) {
@@ -783,6 +810,39 @@ struct HomeAboutPagePresenter::Impl
         return CanInvoke() && activePage == SettingsPage::Debug;
     }
 
+    [[nodiscard]] bool CanInvokeLogs() const noexcept
+    {
+        return CanInvoke() && activePage == SettingsPage::DiagnosticLogs;
+    }
+
+    void RenderLogExport()
+    {
+        using Status = diagnostics::LogExportStatus;
+        using Severity = muxc::InfoBarSeverity;
+        exportLogsButton.IsEnabled(!logExportBusy && static_cast<bool>(actions.exportLogs));
+        std::string_view key;
+        auto severity = Severity::Informational;
+        if (logExportBusy)
+            key = "settings.logs.export.busy";
+        else
+        {
+            switch (logExportStatus)
+            {
+            case Status::Cancelled: break;
+            case Status::Saved: key = "settings.logs.export.saved"; severity = Severity::Success; break;
+            case Status::Partial: key = "settings.logs.export.partial"; severity = Severity::Warning; break;
+            case Status::Empty: key = "settings.logs.export.empty"; break;
+            case Status::Failed: key = "settings.logs.export.failed"; severity = Severity::Error; break;
+            }
+        }
+        auto message = L(key);
+        if (!logExportBusy && !exportedLogsPath.empty())
+            message += L"\n" + exportedLogsPath;
+        exportLogsInfo.Severity(severity);
+        exportLogsInfo.Message(message);
+        exportLogsInfo.IsOpen(!key.empty());
+    }
+
     void Invoke(HomeAboutCommand command)
     {
         if (CanInvokeAbout() && actions.invoke)
@@ -910,7 +970,6 @@ struct HomeAboutPagePresenter::Impl
     {
         if (closed)
             return;
-        advancedRow.SetText(L("modules.showAdvanced"), L("modules.showAdvancedDescription"));
         credits.Header(winrt::box_value(L("settings.about.licensesAndCredits", L"Third-party notices and credits")));
         const auto noticeLabel = L("settings.about.thirdparty", L"Third-party notices");
         fullNotices.Content(winrt::box_value(noticeLabel));
@@ -950,10 +1009,14 @@ struct HomeAboutPagePresenter::Impl
             SetAutomation(link.button, text, HomeAboutLinkUri(link.target));
         }
 
-        SetSectionTitle(logSection, "settings.debug.logs.title", L"Detailed logs");
-        logHelp.Text(L("settings.debug.logs.description"));
-        allLogsRow.SetText(L("settings.debug.logs.all"));
-        SetAutomation(allLogsToggle, allLogsRow.label.Text());
+        exportLogsRow.SetText(L("settings.logs.export.title"), L("settings.logs.export.description"));
+        const auto exportLabel = L("settings.logs.export.button");
+        exportLogsButton.Content(winrt::box_value(exportLabel));
+        SetAutomation(exportLogsButton, exportLabel, exportLogsRow.help.Text());
+        muxa::AutomationProperties::SetAutomationId(exportLogsButton, L"diagnostic-logs.export");
+        allLogsRow.SetText(L("settings.debug.logs.all"), L("settings.debug.logs.description"));
+        SetAutomation(allLogsToggle, allLogsRow.label.Text(), allLogsRow.help.Text());
+        RenderLogExport();
         muxa::AutomationProperties::SetAutomationId(allLogsToggle, L"debug.logs.all");
         for (auto& entry : logEntries)
         {
@@ -1052,6 +1115,10 @@ struct HomeAboutPagePresenter::Impl
         environments.clear();
         environmentId.clear();
         animationDiagnosticsStatus.clear();
+        logExportBusy = false;
+        logExportStatus = diagnostics::LogExportStatus::Cancelled;
+        exportedLogsPath.clear();
+        RenderLogExport();
     }
 
     void ApplySnapshot(const SettingsSnapshot& snapshot)
@@ -1070,9 +1137,6 @@ struct HomeAboutPagePresenter::Impl
                 snapshot.domainRevisions.general)
         {
             generalRevision = snapshot.domainRevisions.general;
-            updatingControls = true;
-            advancedToggle.IsOn(snapshot.values.general.showAdvancedSettings);
-            updatingControls = false;
             logModules = snapshot.values.general.diagnosticLogModules;
             snowdesktop::diagnostics::SetLogModules(logModules);
             demoModeEnabled = snapshot.values.general.demoModeEnabled;
@@ -1135,7 +1199,6 @@ struct HomeAboutPagePresenter::Impl
                     if (entry.target == target) return entry.button;
                 return versionButton;
             };
-            if (focusId == "about.showAdvancedSettings") return advancedToggle;
             if (focusId == "about.profile") return link(HomeAboutLink::Bilibili);
             if (focusId == "about.project") return link(HomeAboutLink::SourceRepository);
             if (focusId == "about.website") return link(HomeAboutLink::OfficialWebsite);
@@ -1156,15 +1219,19 @@ struct HomeAboutPagePresenter::Impl
             if (focusId == "debug.environment.rename") return renameEnvironmentButton;
             if (focusId == "debug.desktop") return chooseDesktopButton;
             if (focusId == "debug.clearProfile") return clearProfileButton;
-            for (const auto& entry : logEntries)
-                if (focusId == "debug.logs." + std::string(entry.descriptor.id)) return entry.toggle;
-            if (focusId == "debug.logs" || focusId == "debug.logs.all") return allLogsToggle;
             if (focusId == "debug.demo_mode") return demoModeToggle;
             if (focusId == "debug.initialization") return initializationToggle;
             if (focusId == "debug.animation") return animationToggle;
             if (focusId == "debug.resetUnlock") return resetUnlockButton;
             if (focusId == "debug.crash") return crashExpander;
             return animationToggle;
+        }
+        if (page == SettingsPage::DiagnosticLogs)
+        {
+            if (focusId == "diagnostic-logs.export") return exportLogsButton;
+            for (const auto& entry : logEntries)
+                if (focusId == "debug.logs." + std::string(entry.descriptor.id)) return entry.toggle;
+            return allLogsToggle;
         }
         return nullptr;
     }
@@ -1175,12 +1242,13 @@ struct HomeAboutPagePresenter::Impl
             return;
         closed = true;
         active = false;
+        logExportLifetime.reset();
         try
         {
             for (LinkEntry& link : links)
                 link.button.Click(link.clickToken);
             fullNotices.Click(fullNoticesToken);
-            advancedToggle.Toggled(advancedToken);
+            exportLogsButton.Click(exportLogsToken);
             checkUpdateButton.Click(checkUpdateToken);
             versionButton.Click(versionClickToken);
             allLogsToggle.Toggled(allLogsToken);
@@ -1228,6 +1296,7 @@ void HomeAboutPagePresenter::SetActions(HomeAboutPageActions actions)
     if (impl_ && !impl_->closed)
     {
         impl_->actions = std::move(actions);
+        impl_->RenderLogExport();
     }
 }
 
@@ -1239,6 +1308,11 @@ mux::UIElement HomeAboutPagePresenter::AboutContent() const noexcept
 mux::UIElement HomeAboutPagePresenter::DebugContent() const noexcept
 {
     return impl_ ? impl_->debugRoot : nullptr;
+}
+
+mux::UIElement HomeAboutPagePresenter::DiagnosticLogsContent() const noexcept
+{
+    return impl_ ? impl_->logsRoot : nullptr;
 }
 
 void HomeAboutPagePresenter::ApplySnapshot(
@@ -1264,7 +1338,8 @@ void HomeAboutPagePresenter::Activate(SettingsPage page) noexcept
 {
     if (!impl_ || impl_->closed)
         return;
-    impl_->active = page == SettingsPage::About || page == SettingsPage::Debug;
+    impl_->active = page == SettingsPage::About || page == SettingsPage::Debug ||
+        page == SettingsPage::DiagnosticLogs;
     impl_->activePage = page;
 }
 

@@ -136,7 +136,6 @@ bool LoadGeneralSettings(const wchar_t* path, GeneralSettings& settings)
     else
         settings.diagnosticLogModules = 0;
 
-    settings.showAdvancedSettings = false;
     settings.agentOperationsEnabled = false;
     ReadBoolField(text, "agentOperationsEnabled", settings.agentOperationsEnabled);
     settings.steamShowRunningStatus = false;
@@ -144,7 +143,6 @@ bool LoadGeneralSettings(const wchar_t* path, GeneralSettings& settings)
     settings.steamRoomVisible = false;
     ReadBoolField(text, "steamRoomVisible", settings.steamRoomVisible);
     settings.runtimeModules = {};
-    ReadBoolField(text, "showAdvancedSettings", settings.showAdvancedSettings);
     for (std::size_t i = 0; i < snowdesktop::runtime_modules::kCount; ++i)
     {
         const std::string key = "moduleAllowed_" + std::string(snowdesktop::runtime_modules::kKeys[i]);
@@ -196,8 +194,6 @@ bool LoadGeneralSettings(const wchar_t* path, GeneralSettings& settings)
     if (ReadBoolField(text, "pageNavigationKeyboardEnabled", val))
         settings.pageNavigationKeyboardEnabled = val;
     ReadBoolField(text, "gridPreviewHotkeyEnabled", settings.gridPreviewHotkeyEnabled);
-    if (ReadBoolField(text, "widgetDeveloperToolsEnabled", val))
-        settings.widgetDeveloperToolsEnabled = val;
     if (ReadBoolField(text, "contextMenuExpandQuickActions", val))
         settings.contextMenuExpandQuickActions = val;
     if (ReadBoolField(text, "contextMenuHidePageManagement", val))
@@ -512,12 +508,8 @@ bool SaveGeneralSettings(const wchar_t* path, const GeneralSettings& settings)
     file << "  \"tooltipFontSize\": " << snowdesktop::NormalizeTooltipFontSize(settings.tooltipFontSize) << ",\n";
     file << "  \"collectionPopupTheme\": "
          << settings.collectionPopupTheme << ",\n";
-    file << "  \"widgetDeveloperToolsEnabled\": "
-         << (settings.widgetDeveloperToolsEnabled ? "true" : "false")
-         << ",\n";
     file << "  \"diagnosticLogModules\": "
          << snowdesktop::diagnostics::NormalizeLogModules(settings.diagnosticLogModules) << ",\n";
-    file << "  \"showAdvancedSettings\": " << (settings.showAdvancedSettings ? "true" : "false") << ",\n";
     file << "  \"agentOperationsEnabled\": " << (settings.agentOperationsEnabled ? "true" : "false") << ",\n";
     file << "  \"steamShowRunningStatus\": " << (settings.steamShowRunningStatus ? "true" : "false") << ",\n";
     file << "  \"steamRoomVisible\": " << (settings.steamRoomVisible ? "true" : "false") << ",\n";

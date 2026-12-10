@@ -95,7 +95,7 @@ struct SettingsWindowHostOptions
     /** Parent IPC can defer the acknowledgement while system queries run on
      * a worker. The child still waits before showing authoritative state. */
     std::function<void(std::function<void()>)> refreshExternalStateAsync;
-    std::function<bool()> developerToolsVisible;
+    std::function<std::wstring()> diagnosticLogPath;
     std::function<bool()> debugVisible;
 
     std::wstring windowTitle = L"SnowDesktop Settings";

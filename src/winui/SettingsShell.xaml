@@ -173,17 +173,17 @@
                                    Visibility="Collapsed" />
                     </NavigationViewItem.InfoBadge>
                 </NavigationViewItem>
-                <NavigationViewItem x:Name="AdvancedSettingsItem" Tag="group-advanced" Visibility="Collapsed" IsExpanded="False" SelectsOnInvoked="False">
+                <NavigationViewItem x:Name="AdvancedSettingsItem" Tag="group-advanced" IsExpanded="False" SelectsOnInvoked="False">
                     <NavigationViewItem.MenuItems>
                         <NavigationViewItem x:Name="RuntimeModulesItem" Tag="runtime-modules" />
+                        <NavigationViewItem x:Name="DiagnosticLogsItem" Tag="diagnostic-logs" />
                     </NavigationViewItem.MenuItems>
                 </NavigationViewItem>
             </NavigationView.MenuItems>
             <NavigationView.FooterMenuItems>
                 <NavigationViewItem x:Name="AboutItem" Tag="about" />
                 <NavigationViewItem x:Name="DeveloperItem"
-                                    Tag="developer-tools"
-                                    Visibility="Collapsed">
+                                    Tag="developer-tools">
                     <NavigationViewItem.InfoBadge>
                         <InfoBadge x:Name="DeveloperSkillUpdateBadge"
                                    Style="{StaticResource AttentionDotInfoBadgeStyle}"

@@ -41,7 +41,6 @@ struct GeneralSettings
     // scheduled task remains the source of truth for both fields.
     bool autoStartEnabled = false;
     int autoStartPriority = snowdesktop::kUnavailableAutoStartPriority;
-    bool showAdvancedSettings = false;
     bool agentOperationsEnabled = false;
     bool steamShowRunningStatus = false;
     bool steamRoomVisible = false;
@@ -102,7 +101,6 @@ struct GeneralSettings
     snowdesktop::PopupAppearanceRule barPanelAppearanceOverride;
     bool dockEnabled = kDefaultDockEnabled;
     snowdesktop::StatusBarSettings statusBar;
-    bool widgetDeveloperToolsEnabled = false;
     int animationMode = snowdesktop::animation::DefaultMode;
     int popupAnimationEffect = 2;
     int widgetHoverExpandEffect = snowdesktop::animation::NoEffect;

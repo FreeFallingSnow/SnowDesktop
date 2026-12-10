@@ -694,7 +694,6 @@ constexpr StaticSearchDefinition kStaticSearchDefinitions[] = {
         "settings.backup.full.description"},
     {SettingsPage::BackupAndData, "backup.clearData",
         "settings.backup.clearData", "settings.backup.clearData.description"},
-    {SettingsPage::About, "about.showAdvancedSettings", "modules.showAdvanced", "modules.showAdvancedDescription"},
     {SettingsPage::AgentOperations, "agentOperations.skill", "settings.agentOperations.skill", "settings.agentOperations.description"},
     {SettingsPage::AgentOperations, "agentOperations.access", "settings.agentOperations.access", "settings.agentOperations.access.description"},
     {SettingsPage::RuntimeModules, "runtimeModules.taskbar", "modules.taskbar.name", "modules.taskbar.purpose"},
@@ -738,23 +737,24 @@ constexpr StaticSearchDefinition kStaticSearchDefinitions[] = {
     {SettingsPage::DeveloperTools, "developer.runtime",
         "app.settings.widgets_runtime_diagnostics",
         "settings.developer.tools.description"},
-    {SettingsPage::Debug, "debug.logs.all", "settings.debug.logs.all", "settings.debug.logs.description"},
-    {SettingsPage::Debug, "debug.logs.runtime", "settings.debug.logs.runtime", "settings.debug.logs.description"},
-    {SettingsPage::Debug, "debug.logs.input", "settings.debug.logs.input", "settings.debug.logs.description"},
-    {SettingsPage::Debug, "debug.logs.dock", "settings.debug.logs.dock", "settings.debug.logs.description"},
-    {SettingsPage::Debug, "debug.logs.taskbar", "settings.debug.logs.taskbar", "settings.debug.logs.description"},
-    {SettingsPage::Debug, "debug.logs.tray", "settings.debug.logs.tray", "settings.debug.logs.description"},
-    {SettingsPage::Debug, "debug.logs.shell", "settings.debug.logs.shell", "settings.debug.logs.description"},
-    {SettingsPage::Debug, "debug.logs.icons", "settings.debug.logs.icons", "settings.debug.logs.description"},
-    {SettingsPage::Debug, "debug.logs.layout", "settings.debug.logs.layout", "settings.debug.logs.description"},
-    {SettingsPage::Debug, "debug.logs.widgets", "settings.debug.logs.widgets", "settings.debug.logs.description"},
-    {SettingsPage::Debug, "debug.logs.rendering", "settings.debug.logs.rendering", "settings.debug.logs.description"},
-    {SettingsPage::Debug, "debug.logs.menus", "settings.debug.logs.menus", "settings.debug.logs.description"},
-    {SettingsPage::Debug, "debug.logs.navigation", "settings.debug.logs.navigation", "settings.debug.logs.description"},
-    {SettingsPage::Debug, "debug.logs.system", "settings.debug.logs.system", "settings.debug.logs.description"},
-    {SettingsPage::Debug, "debug.logs.settings", "settings.debug.logs.settings", "settings.debug.logs.description"},
-    {SettingsPage::Debug, "debug.logs.steam", "settings.debug.logs.steam", "settings.debug.logs.description"},
-    {SettingsPage::Debug, "debug.logs.data", "settings.debug.logs.data", "settings.debug.logs.description"},
+    {SettingsPage::DiagnosticLogs, "diagnostic-logs.export", "settings.logs.export.button", "settings.logs.export.description"},
+    {SettingsPage::DiagnosticLogs, "debug.logs.all", "settings.debug.logs.all", "settings.debug.logs.description"},
+    {SettingsPage::DiagnosticLogs, "debug.logs.runtime", "settings.debug.logs.runtime", "settings.debug.logs.description"},
+    {SettingsPage::DiagnosticLogs, "debug.logs.input", "settings.debug.logs.input", "settings.debug.logs.description"},
+    {SettingsPage::DiagnosticLogs, "debug.logs.dock", "settings.debug.logs.dock", "settings.debug.logs.description"},
+    {SettingsPage::DiagnosticLogs, "debug.logs.taskbar", "settings.debug.logs.taskbar", "settings.debug.logs.description"},
+    {SettingsPage::DiagnosticLogs, "debug.logs.tray", "settings.debug.logs.tray", "settings.debug.logs.description"},
+    {SettingsPage::DiagnosticLogs, "debug.logs.shell", "settings.debug.logs.shell", "settings.debug.logs.description"},
+    {SettingsPage::DiagnosticLogs, "debug.logs.icons", "settings.debug.logs.icons", "settings.debug.logs.description"},
+    {SettingsPage::DiagnosticLogs, "debug.logs.layout", "settings.debug.logs.layout", "settings.debug.logs.description"},
+    {SettingsPage::DiagnosticLogs, "debug.logs.widgets", "settings.debug.logs.widgets", "settings.debug.logs.description"},
+    {SettingsPage::DiagnosticLogs, "debug.logs.rendering", "settings.debug.logs.rendering", "settings.debug.logs.description"},
+    {SettingsPage::DiagnosticLogs, "debug.logs.menus", "settings.debug.logs.menus", "settings.debug.logs.description"},
+    {SettingsPage::DiagnosticLogs, "debug.logs.navigation", "settings.debug.logs.navigation", "settings.debug.logs.description"},
+    {SettingsPage::DiagnosticLogs, "debug.logs.system", "settings.debug.logs.system", "settings.debug.logs.description"},
+    {SettingsPage::DiagnosticLogs, "debug.logs.settings", "settings.debug.logs.settings", "settings.debug.logs.description"},
+    {SettingsPage::DiagnosticLogs, "debug.logs.steam", "settings.debug.logs.steam", "settings.debug.logs.description"},
+    {SettingsPage::DiagnosticLogs, "debug.logs.data", "settings.debug.logs.data", "settings.debug.logs.description"},
     {SettingsPage::Debug, "debug.forceRestartHotkey", "settings.debug.forceRestartHotkey",
         "settings.debug.forceRestartHotkey.description"},
     {SettingsPage::Debug, "debug.forceRestartHotkey.hotkey", "app.settings.hotkey",
@@ -867,13 +867,7 @@ inline void PopulateSettingsSearchCatalog(SettingsSearchIndexInput& input,
                         if (!words.empty() && words != std::wstring(key.begin(), key.end()))
                             descriptor.keywords.push_back(words);
                     }
-                descriptor.visible =
-                    definition.page != SettingsPage::DeveloperTools &&
-                        definition.page != SettingsPage::Debug
-                    ? true
-                    : (definition.page == SettingsPage::DeveloperTools
-                        ? input.developerToolsVisible
-                        : input.debugVisible);
+                descriptor.visible = definition.page != SettingsPage::Debug || input.debugVisible;
                 if (descriptor.focusId == "general.advancedFeatures" && !advancedFeaturesVisible) descriptor.visible = false;
                 if (descriptor.focusId == "general.steamRunningStatus" && !steamBridgeAvailable) descriptor.visible = false;
                 if (descriptor.focusId == "general.steamRoom" && !steamRoomAvailable) descriptor.visible = false;

@@ -522,10 +522,6 @@ struct WidgetsPageActions
         std::uint64_t generation,
         SettingsRoute route)> navigate;
 
-    /** Toggles the legacy developer-tools setting; true permits navigation. */
-    std::function<bool(
-        std::uint64_t generation,
-        bool enabled)> setDeveloperToolsEnabled;
 
     /** Reuses SettingsHostActions::ReloadWidgetInstance. */
     std::function<void(

@@ -113,7 +113,7 @@ SD_IPC_FIELDS(GameModeSettings,
     v.hotkeyModifiers, v.hotkeyVirtualKey, v.automatic, v.anyFullscreen,
     v.maskDockWidgets, v.maskStatusInformation, v.games, v.fullscreenExclusions, v.reclaimResources);
 SD_IPC_FIELDS(GeneralSettings,
-    v.showAdvancedSettings, v.agentOperationsEnabled, v.steamShowRunningStatus, v.steamRoomVisible, v.runtimeModules,
+    v.agentOperationsEnabled, v.steamShowRunningStatus, v.steamRoomVisible, v.runtimeModules,
     v.diagnosticLogModules, v.autoStartEnabled, v.autoStartPriority, v.softwareDesktopEnabled, v.demoModeEnabled, v.doubleClickHideDesktop,
     v.desktopIdleHideEnabled, v.desktopIdleHideDelaySeconds, v.desktopIdleHideAutoRestore, v.desktopIdleHidePauseWithWindows,
     v.screenTimeEnabled,
@@ -122,7 +122,7 @@ SD_IPC_FIELDS(GeneralSettings,
     v.desktopPassthroughHotkeyEnabled, v.desktopPassthroughHotkeyModifiers, v.desktopPassthroughHotkeyVirtualKey,
     v.desktopPassthroughHoldAltEnabled, v.pageNavigationKeyboardEnabled,
     v.pageNavigationPreviousModifiers, v.pageNavigationPreviousVirtualKey, v.pageNavigationNextModifiers, v.pageNavigationNextVirtualKey,
-    v.quickNavTheme, v.collectionPopupTheme, v.dockEnabled, v.widgetDeveloperToolsEnabled,
+    v.quickNavTheme, v.collectionPopupTheme, v.dockEnabled,
     v.calendarDisplay, v.language, v.font, v.animationMode, v.popupAnimationEffect, v.animationSpeed,
     v.widgetHoverExpandEffect, v.widgetHoverVisibilityEffect,
     v.animationFrameLimit, v.animationEnergySaver, v.animationOnBattery,
@@ -217,8 +217,7 @@ SD_IPC_FIELDS(WidgetSettingsSearchDescriptor,
     v.instanceId, v.widgetName, v.fields, v.installed,
     v.visible);
 SD_IPC_FIELDS(SettingsSearchIndexInput,
-    v.languageTag, v.staticSettings, v.widgets, v.developerToolsVisible,
-    v.debugVisible, v.advancedSettingsVisible);
+    v.languageTag, v.staticSettings, v.widgets, v.debugVisible);
 SD_IPC_FIELDS(widget_runtime::InteractionValue,
     v.type, v.boolean, v.integer, v.number,
     v.string, v.array, v.object);

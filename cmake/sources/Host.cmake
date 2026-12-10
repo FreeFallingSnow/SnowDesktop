@@ -411,6 +411,7 @@ set(SNOWDESKTOP_SOURCES
     src/system/calendar/calendar_subscriptions.cpp
     src/system/calendar/calendar_display.cpp
     src/data/full_data_backup.cpp
+    src/data/stored_zip_archive.h
     src/data/portable_data_migration.cpp
     src/platform/single_instance.cpp
     src/platform/game_mode_guard.cpp
@@ -443,6 +444,8 @@ set(SNOWDESKTOP_SOURCES
     src/desktop/desktop_icon_settings.cpp
     src/common/utf8.cpp
     src/diagnostics/diagnostic_log.cpp
+    src/diagnostics/diagnostic_log_export.cpp
+    src/diagnostics/diagnostic_log_export.h
     src/platform/operation_feedback.cpp
     src/desktop/desktop_display_settings.h
     src/settings/settings_controller.cpp

@@ -87,6 +87,14 @@ SettingsRoute CanonicalizeSettingsRoute(SettingsRoute route)
 {
     if (route.focusId == "dock.attentionDotSize" || route.focusId == "dock.attentionDotOffset")
         route.page = SettingsPage::AppearanceDesktopIcons;
+    if (route.page == SettingsPage::Debug &&
+        (route.focusId == "debug.logs" || route.focusId.starts_with("debug.logs.")))
+        route.page = SettingsPage::DiagnosticLogs;
+    if (route.page == SettingsPage::About && route.focusId == "about.showAdvancedSettings")
+    {
+        route.page = SettingsPage::RuntimeModules;
+        route.focusId.clear();
+    }
     const bool requestedThemeOverview = route.page == SettingsPage::AppearanceTheme;
     if ((route.page == SettingsPage::Personalization || route.page == SettingsPage::AppearanceTheme) &&
         route.focusId == "personalization.savedThemes") route.page = SettingsPage::ThemeManager;
@@ -321,6 +329,7 @@ bool SettingsRoute::IsValid() const noexcept
     case SettingsPage::QuickNavigation:
     case SettingsPage::ScreenTime:
     case SettingsPage::GameMode:
+    case SettingsPage::DiagnosticLogs:
         break;
     default:
         return false;
@@ -375,6 +384,7 @@ std::string_view SettingsPageKey(SettingsPage page) noexcept
     case SettingsPage::QuickNavigation: return "quick-navigation";
     case SettingsPage::ScreenTime: return "screen-time";
     case SettingsPage::GameMode: return "game-mode";
+    case SettingsPage::DiagnosticLogs: return "diagnostic-logs";
     }
     return "home";
 }

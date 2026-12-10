@@ -211,10 +211,7 @@ struct SettingsShell : SettingsShellT<SettingsShell>
     [[nodiscard]] std::uint64_t CurrentGeneration() const noexcept;
     [[nodiscard]] std::uint64_t CurrentRevision() const noexcept;
 
-    /** Controls whether Developer Tools and Debug exist in navigation. */
-    void SetConditionalPagesVisible(
-        bool developerToolsVisible,
-        bool debugVisible);
+    void SetDebugPageVisible(bool visible);
     /** Shows an accessible attention dot when a selected Agent Skill is stale. */
     void SetAgentSkillUpdateAvailable(bool available);
     void SetControlSkillUpdateAvailable(bool available);
@@ -263,7 +260,6 @@ struct SettingsShell : SettingsShellT<SettingsShell>
 private:
     snowdesktop::winui::RuntimeModulesQuery runtimeModulesQuery_;
     std::unique_ptr<snowdesktop::winui::RuntimeModulesPagePresenter> runtimeModulesPage_;
-    bool advancedSettingsVisible_ = false;
     bool agentOperationsEnabled_ = false;
     snowdesktop::runtime_modules::Policy runtimeModulePolicy_;
     winrt::Microsoft::UI::Xaml::Controls::InfoBar moduleNotice_{nullptr};

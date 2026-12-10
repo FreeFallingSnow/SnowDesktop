@@ -416,6 +416,28 @@ std::optional<std::filesystem::path> ShowSavePathDialog(
         return std::nullopt;
     return DialogResultPath(dialog.get());
 }
+winrt::fire_and_forget ExportLogsInBackground(
+    mud::DispatcherQueue dispatcher, std::filesystem::path source,
+    std::filesystem::path destination, HomeAboutPageActions::LogExportCompletion completed)
+{
+    try
+    {
+        co_await winrt::resume_background();
+        const auto status = diagnostics::ExportLogs(source, destination);
+        std::wstring savedPath;
+        if (status == diagnostics::LogExportStatus::Saved ||
+            status == diagnostics::LogExportStatus::Partial)
+            savedPath = destination.native();
+        (void)dispatcher.TryEnqueue([completed = std::move(completed), status,
+            savedPath = std::move(savedPath)]() mutable {
+            completed(status, std::move(savedPath));
+        });
+    }
+    catch (...)
+    {
+        // The settings dispatcher can shut down while an export finishes.
+    }
+}
 } // namespace
 
 struct SettingsWindowHost::Impl
@@ -444,7 +466,6 @@ struct SettingsWindowHost::Impl
     muw::AppWindowTitleBar appWindowTitleBar{nullptr};
     SettingsSearchIndex searchIndex;
     int searchContextMenuStyle = -1;
-    bool searchAdvancedSettings = false;
     std::shared_ptr<CallbackState> callbacks;
     std::unique_ptr<IWidgetsPageBackend> widgetsPageBackend;
     std::unique_ptr<IBackupDataPageBackend> backupDataPageBackend;
@@ -1143,10 +1164,7 @@ struct SettingsWindowHost::Impl
         if (options.searchInput)
             input = options.searchInput();
 
-        input.developerToolsVisible = options.developerToolsVisible &&
-            options.developerToolsVisible();
         input.debugVisible = DebugPageVisible();
-        input.advancedSettingsVisible = snapshot && snapshot->values.general.showAdvancedSettings;
         const bool advancedFeaturesVisible =
             options.advancedFeatureStatus &&
             options.advancedFeatureStatus().cardVisible;
@@ -1197,12 +1215,10 @@ struct SettingsWindowHost::Impl
             SettingsSearchIndexInput input = BuildSearchInput();
             searchIndex.Rebuild(input);
             const auto snapshot = controller ? controller->Snapshot() : nullptr;
-            searchAdvancedSettings = snapshot && snapshot->values.general.showAdvancedSettings;
             searchContextMenuStyle = snapshot ? snapshot->values.personalization.contextMenuStyle : 0;
             if (shell)
             {
-                shell->SetConditionalPagesVisible(
-                    input.developerToolsVisible, input.debugVisible);
+                shell->SetDebugPageVisible(input.debugVisible);
             }
         }
         catch (...)
@@ -1279,7 +1295,7 @@ struct SettingsWindowHost::Impl
         {
             if (!shell->ApplySnapshot(*snapshot))
                 return;
-            if (searchContextMenuStyle != snapshot->values.personalization.contextMenuStyle || searchAdvancedSettings != snapshot->values.general.showAdvancedSettings)
+            if (searchContextMenuStyle != snapshot->values.personalization.contextMenuStyle)
                 RebuildSearchIndex();
             // Ordinary controller revisions must not touch the Island's window-
             // level backdrop. In particular, continuous Slider/ColorPicker
@@ -1441,34 +1457,6 @@ struct SettingsWindowHost::Impl
         shell->SetControlSkillUpdateAvailable(controlUpdateAvailable);
     }
 
-    bool SetWidgetDeveloperToolsEnabled(std::uint64_t generation, bool enabled)
-    {
-            EditGeneral(
-                generation, SettingsUpdateMode::PreviewAndCommit,
-                [enabled](GeneralSettings& settings) {
-                    settings.widgetDeveloperToolsEnabled = enabled;
-                });
-            const auto snapshot = controller->Snapshot();
-            const bool applied = snapshot &&
-                snapshot->generation == generation &&
-                snapshot->values.general.widgetDeveloperToolsEnabled ==
-                    enabled;
-            if (applied)
-            {
-                // Publish the new toggle state back to the cached Widgets
-                // presenter before another click can derive its next value.
-                // Without this refresh, disabling and then re-enabling from
-                // the same page keeps using the stale pre-click snapshot.
-                if (widgetsPageBackend)
-                    (void)widgetsPageBackend->Refresh();
-                // Keep the conditional NavigationView item and its search
-                // entries in sync before the presenter optionally navigates
-                // to Developer Tools on this same click.
-                RebuildSearchIndex();
-            }
-            return applied;
-    }
-
     void ConfigureWidgetsPageBackend()
     {
         if (!shell || !callbacks || (!widgetEngine && !options.createWidgetsBackend) || widgetsPageBackend)
@@ -1494,12 +1482,8 @@ struct SettingsWindowHost::Impl
                 ? state->owner->controller->Snapshot() : nullptr;
             if (!snapshot || !snapshot->sessionActive)
                 return false;
-            const auto& hostOptions = state->owner->options;
             if (snapshot->route.page == SettingsPage::DeveloperTools)
-            {
-                return hostOptions.developerToolsVisible &&
-                    hostOptions.developerToolsVisible();
-            }
+                return true;
             if (snapshot->route.page == SettingsPage::Debug)
             {
                 return state->owner->DebugPageVisible();
@@ -1660,26 +1644,13 @@ struct SettingsWindowHost::Impl
                 state->owner->RequestRoute(route);
             }
         };
-        actions.setDeveloperToolsEnabled = [weak](
-            std::uint64_t generation, bool enabled) {
-            const auto state = weak.lock();
-            if (!state || !state->alive.load() || !state->owner ||
-                !state->owner->controller ||
-                !state->owner->controller->IsGenerationCurrent(generation))
-            {
-                return false;
-            }
-            return state->owner->SetWidgetDeveloperToolsEnabled(generation, enabled);
-        };
         actions.reloadWidgetInstance = [weak](
                                            std::uint64_t generation,
                                            std::wstring instanceId) {
             const auto state = weak.lock();
             if (!state || !state->alive.load() || !state->owner ||
                 !state->owner->controller ||
-                !state->owner->controller->IsGenerationCurrent(generation) ||
-                !state->owner->options.developerToolsVisible ||
-                !state->owner->options.developerToolsVisible())
+                !state->owner->controller->IsGenerationCurrent(generation))
             {
                 return;
             }
@@ -2138,12 +2109,6 @@ struct SettingsWindowHost::Impl
                 }
                 return;
             }
-            if (topic == usage_guide::Topic::Develop)
-            {
-                if (owner.SetWidgetDeveloperToolsEnabled(generation, true))
-                    owner.RequestRoute(usage_guide::SettingsDestination(*lesson));
-                return;
-            }
             if (!lesson->practice)
             {
                 state->owner->RequestRoute(usage_guide::SettingsDestination(*lesson));
@@ -2593,6 +2558,42 @@ struct SettingsWindowHost::Impl
             {
                 state->owner->EditGeneral(
                     generation, mode, std::move(edit));
+            }
+        };
+        homeAbout.exportLogs = [weak](std::uint64_t generation,
+            HomeAboutPageActions::LogExportCompletion completed) {
+            using Status = diagnostics::LogExportStatus;
+            const auto state = weak.lock();
+            if (!state || !state->alive.load() || !state->owner ||
+                !state->owner->controller ||
+                !state->owner->controller->IsGenerationCurrent(generation))
+            {
+                completed(Status::Cancelled, {});
+                return;
+            }
+            try
+            {
+                auto& owner = *state->owner;
+                const std::filesystem::path source = owner.options.diagnosticLogPath
+                    ? owner.options.diagnosticLogPath() : data_paths::GetDiagnosticLogPath();
+                SYSTEMTIME now{};
+                GetLocalTime(&now);
+                wchar_t name[64]{};
+                swprintf_s(name, L"SnowDesktop-logs-%04u%02u%02u-%02u%02u%02u.zip",
+                    now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond);
+                const auto destination = ShowSavePathDialog(owner.window,
+                    owner.L("settings.logs.export.button"), name,
+                    {{owner.L("app.settings.zip_file_type"), L"*.zip"}}, L"zip");
+                if (!destination || !state->alive.load() || !state->owner)
+                {
+                    completed(Status::Cancelled, {});
+                    return;
+                }
+                ExportLogsInBackground(state->dispatcher, source, *destination, completed);
+            }
+            catch (...)
+            {
+                completed(Status::Failed, {});
             }
         };
         homeAbout.setAnimationDiagnostics = [weak](
@@ -3164,20 +3165,17 @@ struct SettingsWindowHost::Impl
             });
     }
 
-    [[nodiscard]] bool CommitRoute(const SettingsRoute& route,
+    [[nodiscard]] bool CommitRoute(const SettingsRoute& requestedRoute,
         SettingsActionResult* controllerResult = nullptr)
     {
+        const auto route = CanonicalizeSettingsRoute(requestedRoute);
         performance::Scope performanceScope("settings.navigate", SettingsPageKey(route.page));
         if (!controller || !route.IsValid() || shuttingDown)
             return false;
         WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Settings, (L"SettingsUI navigate pid=" +
             std::to_wstring(GetCurrentProcessId()) + L" page=" +
             std::to_wstring(static_cast<int>(route.page))).c_str());
-        if ((route.page == SettingsPage::DeveloperTools &&
-                (!options.developerToolsVisible ||
-                    !options.developerToolsVisible())) ||
-            (route.page == SettingsPage::Debug &&
-                !DebugPageVisible()))
+        if (route.page == SettingsPage::Debug && !DebugPageVisible())
         {
             SetError(L"The requested conditional settings page is hidden.");
             return false;

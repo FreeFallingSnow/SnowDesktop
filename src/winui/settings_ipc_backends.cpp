@@ -304,7 +304,7 @@ struct BackendServer::Impl
         SD_OPTION(windowSupportStatus, window_support::SupportStatus)
         SD_OPTION(appliedFont, app_fonts::Selection)
         SD_OPTION(advancedFeatureStatus, GeneralAdvancedFeatureStatus)
-        SD_OPTION(developerToolsVisible, bool)
+        SD_OPTION(diagnosticLogPath, std::wstring)
         SD_OPTION(debugVisible, bool)
 #undef SD_OPTION
         using Languages = std::vector<std::pair<std::string, std::wstring>>;
@@ -541,7 +541,7 @@ struct BackendServer::Impl
         configured.diagnosticsVisible = [this] {
             const auto current = controller.Snapshot();
             return current && current->sessionActive &&
-                ((current->route.page == SettingsPage::DeveloperTools && options.developerToolsVisible && options.developerToolsVisible()) ||
+                (current->route.page == SettingsPage::DeveloperTools ||
                  (current->route.page == SettingsPage::Debug && options.debugVisible && options.debugVisible()));
         };
         configured.snapshotChanged = [this](auto snapshot) { Notify("widgets.changed", snapshot); };
@@ -620,7 +620,7 @@ SettingsWindowHostOptions CreateRemoteHostOptions(Channel& channel)
     SD_REMOTE_OPTION(windowSupportStatus, window_support::SupportStatus)
     SD_REMOTE_OPTION(appliedFont, app_fonts::Selection)
     SD_REMOTE_OPTION(advancedFeatureStatus, GeneralAdvancedFeatureStatus)
-    SD_REMOTE_OPTION(developerToolsVisible, bool)
+    SD_REMOTE_OPTION(diagnosticLogPath, std::wstring)
     SD_REMOTE_OPTION(debugVisible, bool)
 #undef SD_REMOTE_OPTION
     options.homeAboutStatus = [&channel](Token generation, Token revision) { return TypedChannel{channel}.Call<settings::HomeAboutStatusPatch>("options.homeAboutStatus", generation, revision); };

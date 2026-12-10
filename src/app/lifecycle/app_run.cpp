@@ -1182,18 +1182,7 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
         (void)settingsController_->SynchronizeDesktop(std::move(desktop));
         SyncSystemTaskbarSettingsFromWindows();
     };
-    settingsHostOptions.developerToolsVisible = [this]() {
-        if (settingsController_)
-        {
-            const auto snapshot = settingsController_->Snapshot();
-            if (snapshot && snapshot->sessionActive)
-            {
-                return snapshot->values.general.
-                    widgetDeveloperToolsEnabled;
-            }
-        }
-        return generalSettings_.widgetDeveloperToolsEnabled;
-    };
+    settingsHostOptions.diagnosticLogPath = snowdesktop::data_paths::GetDiagnosticLogPath;
     settingsHostOptions.debugVisible = [this]() {
         return snowdesktop::debug_profile::Enabled() || !initializationExperimentDirectory_.empty();
     };
@@ -1251,18 +1240,7 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
         }
         return instances;
     };
-    settingsHostOptions.widgetsPage.developerOverridesVisible = [this]() {
-        if (settingsController_)
-        {
-            const auto snapshot = settingsController_->Snapshot();
-            if (snapshot && snapshot->sessionActive)
-            {
-                return snapshot->values.general.
-                    widgetDeveloperToolsEnabled;
-            }
-        }
-        return generalSettings_.widgetDeveloperToolsEnabled;
-    };
+    settingsHostOptions.widgetsPage.developerOverridesVisible = [] { return true; };
     settingsHostOptions.widgetsPage.openDevelopmentFolder = [this]() {
         const auto paths = WidgetEngine::GetWidgetPackagePaths();
         if (!snowdesktop::ShellLaunchWorker::ExecuteInteractive(
@@ -1277,18 +1255,6 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
     };
     settingsHostOptions.widgetsPage.developmentProjectCreated = [this](
         const std::filesystem::path& projectRoot) {
-        if (settingsController_)
-        {
-            const auto snapshot = settingsController_->Snapshot();
-            if (snapshot && snapshot->sessionActive)
-            {
-                GeneralSettings general = snapshot->values.general;
-                general.widgetDeveloperToolsEnabled = true;
-                settingsController_->UpdateGeneral(
-                    std::move(general),
-                    snowdesktop::SettingsUpdateMode::PreviewAndCommit);
-            }
-        }
         if (!projectRoot.empty())
         {
             (void)snowdesktop::ShellLaunchWorker::ExecuteInteractive(
@@ -2278,7 +2244,6 @@ snowdesktop::SettingsSearchIndexInput DesktopApp::BuildSettingsSearchInput()
 {
         snowdesktop::SettingsSearchIndexInput input;
         input.languageTag = Locale::Instance().GetEffectiveLanguage();
-        input.developerToolsVisible = generalSettings_.widgetDeveloperToolsEnabled;
         input.debugVisible = snowdesktop::debug_profile::Enabled() || !initializationExperimentDirectory_.empty();
         snowdesktop::PopulateSettingsSearchCatalog(input, [](std::string_view key) {return std::wstring(_LW(std::string(key).c_str()));},
             steamEntitlementService_ && ToGeneralAdvancedFeatureStatus(steamEntitlementService_->Current(),

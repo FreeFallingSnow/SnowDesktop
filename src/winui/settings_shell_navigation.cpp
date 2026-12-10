@@ -65,10 +65,6 @@ bool SettingsShellPageVisibility::Allows(SettingsPage page) const noexcept
 {
     switch (page)
     {
-    case SettingsPage::RuntimeModules:
-        return advancedSettings;
-    case SettingsPage::DeveloperTools:
-        return developerTools;
     case SettingsPage::Debug:
         return debug;
     case SettingsPage::Home:
@@ -80,6 +76,9 @@ bool SettingsShellPageVisibility::Allows(SettingsPage page) const noexcept
     case SettingsPage::WidgetSettings:
     case SettingsPage::BackupAndData:
     case SettingsPage::AgentOperations:
+    case SettingsPage::DeveloperTools:
+    case SettingsPage::RuntimeModules:
+    case SettingsPage::DiagnosticLogs:
     case SettingsPage::About:
     case SettingsPage::Dock:
     case SettingsPage::Taskbar:
@@ -153,9 +152,7 @@ bool SettingsShellNavigationState::ApplyControllerUpdate(
     std::uint64_t revision,
     std::uint64_t generation)
 {
-    const SettingsRoute canonicalRoute = route.page == SettingsPage::RuntimeModules && !visibility_.advancedSettings
-        ? SettingsRoute::ForPage(SettingsPage::About, "about.showAdvancedSettings")
-        : CanonicalizeSettingsRoute(route);
+    const SettingsRoute canonicalRoute = CanonicalizeSettingsRoute(route);
     if (!IsRouteAvailable(canonicalRoute))
         return false;
 
@@ -204,9 +201,7 @@ std::optional<SettingsRoute> SettingsShellNavigationState::PeekBack() const
 
 bool SettingsShellNavigationState::Navigate(const SettingsRoute& route)
 {
-    const SettingsRoute canonicalRoute = route.page == SettingsPage::RuntimeModules && !visibility_.advancedSettings
-        ? SettingsRoute::ForPage(SettingsPage::About, "about.showAdvancedSettings")
-        : CanonicalizeSettingsRoute(route);
+    const SettingsRoute canonicalRoute = CanonicalizeSettingsRoute(route);
     if (!IsRouteAvailable(canonicalRoute) || Route() == canonicalRoute)
         return false;
     Push(canonicalRoute);
@@ -239,18 +234,7 @@ std::optional<SettingsRoute> SettingsShellNavigationState::SetVisibility(
     visibility_ = visibility;
     if (!IsRouteAvailable(active))
     {
-        SettingsPage fallbackPage = SettingsPage::General;
-        if (active.page == SettingsPage::DeveloperTools)
-            fallbackPage = SettingsPage::Widgets;
-        else if (active.page == SettingsPage::RuntimeModules)
-        {
-            history_.assign(1, SettingsRoute::ForPage(SettingsPage::About, "about.showAdvancedSettings"));
-            historyIndex_ = 0;
-            return Route();
-        }
-        else if (active.page == SettingsPage::Debug)
-            fallbackPage = SettingsPage::About;
-        history_.assign(1, SettingsRoute::ForPage(fallbackPage));
+        history_.assign(1, SettingsRoute::ForPage(SettingsPage::About));
         historyIndex_ = 0;
         return Route();
     }

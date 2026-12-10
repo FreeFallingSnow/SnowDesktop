@@ -369,7 +369,7 @@ struct WidgetsPagePresenter::Impl
     muxc::Grid managementActions{nullptr};
     muxc::Button installFileButton{nullptr};
     muxc::Button workshopButton{nullptr};
-    muxcp::ToggleButton selfDevelopButton{nullptr};
+    muxc::Button selfDevelopButton{nullptr};
     muxc::Grid taskPanel{nullptr};
     muxc::StackPanel searchStatusPanel{nullptr};
     muxc::ProgressRing searchStatusRing{nullptr};
@@ -712,7 +712,7 @@ struct WidgetsPagePresenter::Impl
 
         installFileButton = muxc::Button{};
         workshopButton = muxc::Button{};
-        selfDevelopButton = muxcp::ToggleButton{};
+        selfDevelopButton = muxc::Button{};
         int commandColumn = 0;
         for (const muxc::Control& button : {
                  installFileButton.as<muxc::Control>(),
@@ -1159,24 +1159,8 @@ struct WidgetsPagePresenter::Impl
         selfDevelopToken = selfDevelopButton.Click(
             [this](const winrt::Windows::Foundation::IInspectable&,
                 const mux::RoutedEventArgs&) {
-                if (closed || !active ||
-                    !actions.setDeveloperToolsEnabled)
-                {
-                    return;
-                }
-                const bool enable = !developerOverridesVisible;
-                const bool applied =
-                    actions.setDeveloperToolsEnabled(generation, enable);
-                if (applied && enable && actions.navigate)
-                {
-                    SettingsRoute route;
-                    route.page = SettingsPage::DeveloperTools;
-                    actions.navigate(generation, std::move(route));
-                }
-                else if (!applied)
-                {
-                    selfDevelopButton.IsChecked(developerOverridesVisible);
-                }
+                if (!closed && active && actions.navigate)
+                    actions.navigate(generation, SettingsRoute::ForPage(SettingsPage::DeveloperTools));
             });
 
         cancelTaskToken = cancelTaskButton.Click(
@@ -3395,12 +3379,11 @@ struct WidgetsPagePresenter::Impl
                 : mux::Visibility::Collapsed);
         workshopButton.IsEnabled(workshopAvailable &&
             static_cast<bool>(actions.invoke));
-        selfDevelopButton.Visibility(actions.setDeveloperToolsEnabled
+        selfDevelopButton.Visibility(actions.navigate
                 ? mux::Visibility::Visible
                 : mux::Visibility::Collapsed);
         selfDevelopButton.IsEnabled(
-            static_cast<bool>(actions.setDeveloperToolsEnabled));
-        selfDevelopButton.IsChecked(developerOverridesVisible);
+            static_cast<bool>(actions.navigate));
         UpdateManagementToolbarLayout();
     }
 

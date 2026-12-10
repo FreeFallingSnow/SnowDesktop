@@ -766,6 +766,7 @@ void SettingsShell::EnsurePresentersForPage(SettingsPage page)
         break;
     case SettingsPage::About:
     case SettingsPage::Debug:
+    case SettingsPage::DiagnosticLogs:
         ensureHomeAbout();
         break;
     case SettingsPage::Home:
@@ -1141,6 +1142,7 @@ void SettingsShell::RefreshLocalizedText()
     setNavigationLabel(BackupItem(), Localize(snowdesktop::SettingsPageTitleKey(SettingsPage::BackupAndData)));
     setNavigationLabel(AdvancedSettingsItem(), Localize("modules.advanced"));
     setNavigationLabel(RuntimeModulesItem(), Localize("modules.title"));
+    setNavigationLabel(DiagnosticLogsItem(), Localize(snowdesktop::SettingsPageTitleKey(SettingsPage::DiagnosticLogs)));
     setNavigationLabel(AgentOperationsItem(), Localize("settings.agentOperations.title"));
     setNavigationLabel(AboutItem(), Localize("app.settings.about"));
     setNavigationLabel(DeveloperItem(), Localize("app.settings.widgets_developer_tools"));
@@ -1844,8 +1846,6 @@ bool SettingsShell::ApplySnapshot(
         const SettingsRoute previousRoute = navigation_.Route();
         const std::uint64_t previousGeneration = navigation_.Generation();
         runtimeModulePolicy_ = snapshot.values.general.runtimeModules;
-        advancedSettingsVisible_ = snapshot.values.general.showAdvancedSettings;
-        (void)navigation_.SetVisibility({navigation_.Visibility().developerTools, navigation_.Visibility().debug, advancedSettingsVisible_});
         if (!navigation_.ApplyControllerUpdate(
                 snapshot.route, snapshot.revision, snapshot.generation))
         {
@@ -1853,10 +1853,7 @@ bool SettingsShell::ApplySnapshot(
         }
         FontFamily(muxm::FontFamily{snowdesktop::app_fonts::XamlFamily()});
         sessionActive_ = snapshot.sessionActive;
-        advancedSettingsVisible_ = snapshot.values.general.showAdvancedSettings;
-        const auto replacement = navigation_.SetVisibility({navigation_.Visibility().developerTools, navigation_.Visibility().debug, advancedSettingsVisible_});
         RenderConditionalPages();
-        if (replacement && routeRequested_) routeRequested_(*replacement);
         if (runtimeModulesPage_) runtimeModulesPage_->ApplySnapshot(snapshot);
         desktopStyleDockEnabled_ = snapshot.values.general.dockEnabled;
         agentOperationsEnabled_ = snapshot.values.general.agentOperationsEnabled;
@@ -1972,12 +1969,9 @@ std::uint64_t SettingsShell::CurrentRevision() const noexcept
     return navigation_.Revision();
 }
 
-void SettingsShell::SetConditionalPagesVisible(
-    bool developerToolsVisible,
-    bool debugVisible)
+void SettingsShell::SetDebugPageVisible(bool visible)
 {
-    const auto replacement = navigation_.SetVisibility(
-        {developerToolsVisible, debugVisible, advancedSettingsVisible_});
+    const auto replacement = navigation_.SetVisibility({visible});
     RenderConditionalPages();
     if (!searchResults_.empty())
     {
@@ -2363,7 +2357,7 @@ void SettingsShell::HookEvents()
                      SettingsPage::WidgetBehavior,
                      SettingsPage::DesktopStyle, SettingsPage::QuickNavigation, SettingsPage::Dock, SettingsPage::StatusBar, SettingsPage::Taskbar,
                      SettingsPage::Widgets, SettingsPage::Calendar, SettingsPage::ScreenTime, SettingsPage::GameMode, SettingsPage::ContextMenu,
-                     SettingsPage::BackupAndData, SettingsPage::About, SettingsPage::RuntimeModules,
+                     SettingsPage::BackupAndData, SettingsPage::About, SettingsPage::RuntimeModules, SettingsPage::DiagnosticLogs,
                      SettingsPage::DeveloperTools, SettingsPage::AgentOperations, SettingsPage::Debug})
             {
                 if (NavigationItemForPage(page) == item)
@@ -2560,12 +2554,12 @@ void SettingsShell::RenderNavigationSelection(bool revealCurrent)
     const auto selected = NavigationItemForPage(selectedPage);
     if (revealCurrent)
     {
-        if (selectedPage == SettingsPage::RuntimeModules) AdvancedSettingsItem().IsExpanded(true);
         switch (snowdesktop::SettingsPageCategory(selectedPage))
         {
         case snowdesktop::SettingsCategory::DesktopOrganization: DesktopOrganizationItem().IsExpanded(true); break;
         case snowdesktop::SettingsCategory::DesktopLayout: DesktopLayoutItem().IsExpanded(true); break;
         case snowdesktop::SettingsCategory::Appearance: PersonalizationItem().IsExpanded(true); break;
+        case snowdesktop::SettingsCategory::Advanced: AdvancedSettingsItem().IsExpanded(true); break;
         default: break;
         }
     }
@@ -2648,6 +2642,7 @@ void SettingsShell::ApplyNavigationIcons()
         IconDescriptor{AdvancedSettingsItem(), L"ms-appx:///Assets/Settings/Icons/general.svg", L"\xE713"},
         IconDescriptor{AgentOperationsItem(), L"ms-appx:///Assets/Settings/Icons/agent-operations.svg", L"\xE99A"},
         IconDescriptor{RuntimeModulesItem(), L"ms-appx:///Assets/Settings/Icons/widgets.svg", L"\xECA5"},
+        IconDescriptor{DiagnosticLogsItem(), L"ms-appx:///Assets/Settings/Icons/debug.svg", L"\xE7BA"},
         IconDescriptor{AboutItem(),
             L"ms-appx:///Assets/Settings/Icons/about.svg", L"\xE946"},
         IconDescriptor{DeveloperItem(),
@@ -2889,10 +2884,12 @@ void SettingsShell::RenderPageCards(bool forcePageCards)
     const bool leavingHomeAbout = renderedPageRoute_ &&
         (renderedPageRoute_->page == SettingsPage::Home ||
             renderedPageRoute_->page == SettingsPage::About ||
-            renderedPageRoute_->page == SettingsPage::Debug) &&
+            renderedPageRoute_->page == SettingsPage::Debug ||
+            renderedPageRoute_->page == SettingsPage::DiagnosticLogs) &&
         pageRoute.page != SettingsPage::Home &&
         pageRoute.page != SettingsPage::About &&
-        pageRoute.page != SettingsPage::Debug;
+        pageRoute.page != SettingsPage::Debug &&
+        pageRoute.page != SettingsPage::DiagnosticLogs;
     if (leavingHomeAbout && homeAboutPage_)
         homeAboutPage_->Deactivate();
     const bool leavingPageLayout = renderedPageRoute_ &&
@@ -2943,7 +2940,7 @@ void SettingsShell::RenderPageCards(bool forcePageCards)
     muxc::Button moduleManage;
     moduleManage.Content(winrt::box_value(Localize("modules.manage")));
     moduleManage.Click([this](const auto&, const auto&) {
-        RequestRoute(advancedSettingsVisible_ ? SettingsRoute::ForPage(SettingsPage::RuntimeModules) : SettingsRoute::ForPage(SettingsPage::About, "about.showAdvancedSettings"));
+        RequestRoute(SettingsRoute::ForPage(SettingsPage::RuntimeModules));
     });
     moduleNotice_.ActionButton(moduleManage);
     PageCards().Children().Append(moduleNotice_);
@@ -3462,7 +3459,7 @@ void SettingsShell::RenderPageCards(bool forcePageCards)
             PageCards().Children().Append(homeAboutPage_->AboutContent());
             for (const std::string_view focusId : {
                      "about.version", "about.profile", "about.project",
-                     "about.community", "about.thirdparty", "about.showAdvancedSettings"})
+                     "about.community", "about.thirdparty"})
             {
                 RegisterFocusTarget(std::string(focusId),
                     homeAboutPage_->FocusTarget(
@@ -3511,14 +3508,21 @@ void SettingsShell::RenderPageCards(bool forcePageCards)
                     homeAboutPage_->FocusTarget(
                         SettingsPage::Debug, focusId));
             }
-            RegisterFocusTarget("debug.logs.all",
-                homeAboutPage_->FocusTarget(SettingsPage::Debug, "debug.logs.all"));
+            homeAboutPage_->Activate(SettingsPage::Debug);
+        }
+        break;
+    case SettingsPage::DiagnosticLogs:
+        if (homeAboutPage_)
+        {
+            PageCards().Children().Append(homeAboutPage_->DiagnosticLogsContent());
+            for (const auto* id : {"diagnostic-logs.export", "debug.logs", "debug.logs.all"})
+                RegisterFocusTarget(id, homeAboutPage_->FocusTarget(SettingsPage::DiagnosticLogs, id));
             for (const auto& descriptor : snowdesktop::diagnostics::LogModules)
             {
                 const auto focusId = "debug.logs." + std::string(descriptor.id);
-                RegisterFocusTarget(focusId, homeAboutPage_->FocusTarget(SettingsPage::Debug, focusId));
+                RegisterFocusTarget(focusId, homeAboutPage_->FocusTarget(SettingsPage::DiagnosticLogs, focusId));
             }
-            homeAboutPage_->Activate(SettingsPage::Debug);
+            homeAboutPage_->Activate(SettingsPage::DiagnosticLogs);
         }
         break;
     default:
@@ -3691,11 +3695,6 @@ void SettingsShell::ApplyModuleRestrictions()
 
 void SettingsShell::RenderConditionalPages()
 {
-    AdvancedSettingsItem().Visibility(navigation_.Visibility().advancedSettings ? mux::Visibility::Visible : mux::Visibility::Collapsed);
-    DeveloperItem().Visibility(
-        navigation_.Visibility().developerTools
-            ? mux::Visibility::Visible
-            : mux::Visibility::Collapsed);
     DebugItem().Visibility(
         navigation_.Visibility().debug
             ? mux::Visibility::Visible
@@ -4091,6 +4090,7 @@ muxc::NavigationViewItem SettingsShell::NavigationItemForPage(
     case SettingsPage::WidgetSettings: return WidgetsItem();
     case SettingsPage::BackupAndData: return BackupItem();
     case SettingsPage::RuntimeModules: return RuntimeModulesItem();
+    case SettingsPage::DiagnosticLogs: return DiagnosticLogsItem();
     case SettingsPage::AgentOperations: return AgentOperationsItem();
     case SettingsPage::About: return AboutItem();
     case SettingsPage::DeveloperTools: return DeveloperItem();

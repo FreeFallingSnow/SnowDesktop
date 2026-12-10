@@ -6,7 +6,7 @@ namespace snowdesktop
 {
 // Presentation metadata shared by navigation, headings and offline search.
 // Existing SettingsPage values and serialized route keys remain unchanged.
-enum class SettingsCategory { None, DesktopOrganization, DesktopLayout, Appearance };
+enum class SettingsCategory { None, DesktopOrganization, DesktopLayout, Appearance, Advanced };
 
 constexpr SettingsCategory SettingsPageCategory(SettingsPage page) noexcept
 {
@@ -26,6 +26,8 @@ constexpr SettingsCategory SettingsPageCategory(SettingsPage page) noexcept
     case SettingsPage::ThemeManager:
     case SettingsPage::IconLibrary:
         return SettingsCategory::Appearance;
+    case SettingsPage::RuntimeModules: case SettingsPage::DiagnosticLogs:
+        return SettingsCategory::Advanced;
     default: return SettingsCategory::None;
     }
 }
@@ -37,6 +39,7 @@ constexpr std::string_view SettingsCategoryTitleKey(SettingsCategory category) n
     case SettingsCategory::DesktopOrganization: return "settings.nav.group.organization";
     case SettingsCategory::DesktopLayout: return "settings.nav.group.layout";
     case SettingsCategory::Appearance: return "settings.nav.group.appearanceInteraction";
+    case SettingsCategory::Advanced: return "modules.advanced";
     default: return {};
     }
 }
@@ -75,6 +78,7 @@ constexpr std::string_view SettingsPageTitleKey(SettingsPage page) noexcept
     case SettingsPage::About: return "app.settings.about";
     case SettingsPage::DeveloperTools: return "app.settings.widgets_developer_tools";
     case SettingsPage::Debug: return "app.settings.debug";
+    case SettingsPage::DiagnosticLogs: return "settings.debug.logs.title";
     default: return {};
     }
 }
