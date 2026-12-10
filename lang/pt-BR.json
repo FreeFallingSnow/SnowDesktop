@@ -3274,5 +3274,9 @@
   "settings.desktopContentStorage.linkIntoDock": "Criar atalho no armazenamento do Dock",
   "settings.desktopContentStorage.confirmEnable": "Ativar o armazenamento de arquivos do Dock e mover os arquivos já guardados para a pasta abaixo? Os itens vinculados ficam onde estão. Ao desativar, os arquivos armazenados retornam ao local de origem.",
   "settings.desktopContentStorage.crossVolume": "Esta pasta fica em uma unidade diferente da área de trabalho do Windows. Os arquivos são copiados antes de serem movidos, o que pode demorar mais.",
-  "settings.desktopContentStorage.migrationPending": "A migração dos arquivos do Dock não foi concluída. Os arquivos disponíveis foram preservados. O SnowDesktop tentará novamente ao reiniciar."
+  "settings.desktopContentStorage.migrationPending": "A migração dos arquivos do Dock não foi concluída. Os arquivos disponíveis foram preservados. O SnowDesktop tentará novamente ao reiniciar.",
+  "settings.animation.submenuEntrance": "Animação de abertura dos submenus",
+  "settings.animation.submenuEntrance.description": "Usa o modo e a velocidade de animação globais.",
+  "settings.animation.submenuEntrance.slide": "Deslizar ao abrir",
+  "settings.animation.submenuEntrance.fade": "Aparecer gradualmente"
 }

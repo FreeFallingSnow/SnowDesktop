@@ -3274,5 +3274,9 @@
   "settings.desktopContentStorage.linkIntoDock": "Create a shortcut in Dock storage",
   "settings.desktopContentStorage.confirmEnable": "Enable Dock file storage and move existing collected files to the folder below? Mapped items stay where they are. Turning the setting off returns stored files.",
   "settings.desktopContentStorage.crossVolume": "This folder is on a different drive from the Windows desktop. Moving files involves copying them first and may take longer.",
-  "settings.desktopContentStorage.migrationPending": "Dock file migration could not finish. Available files are kept and migration will retry when SnowDesktop restarts."
+  "settings.desktopContentStorage.migrationPending": "Dock file migration could not finish. Available files are kept and migration will retry when SnowDesktop restarts.",
+  "settings.animation.submenuEntrance": "Submenu opening animation",
+  "settings.animation.submenuEntrance.description": "Uses the global animation mode and speed.",
+  "settings.animation.submenuEntrance.slide": "Slide in",
+  "settings.animation.submenuEntrance.fade": "Fade in"
 }

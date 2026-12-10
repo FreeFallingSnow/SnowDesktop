@@ -3274,5 +3274,9 @@
   "settings.desktopContentStorage.linkIntoDock": "Dock depolama klasöründe kısayol oluştur",
   "settings.desktopContentStorage.confirmEnable": "Dock dosya depolaması açılsın ve toplanmış dosyalar aşağıdaki klasöre taşınsın mı? Bağlantılı öğeler yerlerinde kalır. Ayar kapatıldığında depolanan dosyalar geri taşınır.",
   "settings.desktopContentStorage.crossVolume": "Bu klasör, Windows masaüstünden farklı bir sürücüde. Dosyalar önce kopyalanır ve taşıma daha uzun sürebilir.",
-  "settings.desktopContentStorage.migrationPending": "Dock dosyaları tamamen taşınamadı. Kullanılabilir dosyalar korundu. SnowDesktop yeniden başlatıldığında tekrar denenir."
+  "settings.desktopContentStorage.migrationPending": "Dock dosyaları tamamen taşınamadı. Kullanılabilir dosyalar korundu. SnowDesktop yeniden başlatıldığında tekrar denenir.",
+  "settings.animation.submenuEntrance": "Alt menü açılış animasyonu",
+  "settings.animation.submenuEntrance.description": "Genel animasyon modunu ve hızını kullanır.",
+  "settings.animation.submenuEntrance.slide": "Kayarak açıl",
+  "settings.animation.submenuEntrance.fade": "Belirerek açıl"
 }

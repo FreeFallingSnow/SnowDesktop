@@ -3274,5 +3274,9 @@
   "settings.desktopContentStorage.linkIntoDock": "Dock 저장 폴더에 바로 가기 만들기",
   "settings.desktopContentStorage.confirmEnable": "Dock 파일 저장을 켜고 이미 보관된 파일을 아래 폴더로 옮길까요? 연결된 항목은 원래 위치에 유지됩니다. 설정을 끄면 저장된 파일을 원래 위치로 돌려보냅니다.",
   "settings.desktopContentStorage.crossVolume": "이 폴더는 Windows 바탕 화면과 다른 드라이브에 있습니다. 이동하기 전에 파일을 복사하므로 시간이 더 걸릴 수 있습니다.",
-  "settings.desktopContentStorage.migrationPending": "Dock 파일 마이그레이션을 완료하지 못했습니다. 사용 가능한 파일은 유지되며 SnowDesktop을 다시 시작하면 재시도합니다."
+  "settings.desktopContentStorage.migrationPending": "Dock 파일 마이그레이션을 완료하지 못했습니다. 사용 가능한 파일은 유지되며 SnowDesktop을 다시 시작하면 재시도합니다.",
+  "settings.animation.submenuEntrance": "하위 메뉴 열기 애니메이션",
+  "settings.animation.submenuEntrance.description": "전체 애니메이션 모드와 속도를 따릅니다.",
+  "settings.animation.submenuEntrance.slide": "슬라이드 인",
+  "settings.animation.submenuEntrance.fade": "페이드 인"
 }

@@ -3274,5 +3274,9 @@
   "settings.desktopContentStorage.linkIntoDock": "Utwórz skrót w folderze Docka",
   "settings.desktopContentStorage.confirmEnable": "Włączyć przechowywanie plików Docka i przenieść zebrane pliki do poniższego folderu? Elementy powiązane pozostaną na swoim miejscu. Wyłączenie przywróci pliki do poprzednich lokalizacji.",
   "settings.desktopContentStorage.crossVolume": "Ten folder znajduje się na innym dysku niż pulpit Windows. Pliki są najpierw kopiowane, więc przenoszenie może potrwać dłużej.",
-  "settings.desktopContentStorage.migrationPending": "Nie udało się dokończyć przenoszenia plików Docka. Dostępne pliki zostają zachowane. SnowDesktop spróbuje ponownie po ponownym uruchomieniu."
+  "settings.desktopContentStorage.migrationPending": "Nie udało się dokończyć przenoszenia plików Docka. Dostępne pliki zostają zachowane. SnowDesktop spróbuje ponownie po ponownym uruchomieniu.",
+  "settings.animation.submenuEntrance": "Animacja otwierania podmenu",
+  "settings.animation.submenuEntrance.description": "Używa globalnego trybu i szybkości animacji.",
+  "settings.animation.submenuEntrance.slide": "Wsuwanie",
+  "settings.animation.submenuEntrance.fade": "Stopniowe pojawianie się"
 }

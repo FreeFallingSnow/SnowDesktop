@@ -3274,5 +3274,9 @@
   "settings.desktopContentStorage.linkIntoDock": "Dock の保存先にショートカットを作成",
   "settings.desktopContentStorage.confirmEnable": "Dock のファイル保存を有効にして、収納済みのファイルを下のフォルダーに移動しますか？参照リンクの項目は元の場所に残ります。設定を無効にすると保存したファイルが元に戻ります。",
   "settings.desktopContentStorage.crossVolume": "このフォルダーは Windows デスクトップとは別のドライブにあります。移動の前にコピーが行われるため、時間がかかる場合があります。",
-  "settings.desktopContentStorage.migrationPending": "Dock ファイルの移行が完了しませんでした。利用可能なファイルは保持され、SnowDesktop の再起動後に再試行します。"
+  "settings.desktopContentStorage.migrationPending": "Dock ファイルの移行が完了しませんでした。利用可能なファイルは保持され、SnowDesktop の再起動後に再試行します。",
+  "settings.animation.submenuEntrance": "サブメニューを開くアニメーション",
+  "settings.animation.submenuEntrance.description": "全体のアニメーションモードと速度に従います。",
+  "settings.animation.submenuEntrance.slide": "スライドイン",
+  "settings.animation.submenuEntrance.fade": "フェードイン"
 }

@@ -3274,5 +3274,9 @@
   "settings.desktopContentStorage.linkIntoDock": "Crear acceso directo en el almacenamiento del Dock",
   "settings.desktopContentStorage.confirmEnable": "¿Activar el almacenamiento de archivos del Dock y mover los archivos ya recogidos a la carpeta de abajo? Los elementos vinculados se quedan donde están. Al desactivar la opción, se devolverán los archivos guardados.",
   "settings.desktopContentStorage.crossVolume": "Esta carpeta está en una unidad distinta de la del escritorio de Windows. Al mover los archivos se realiza primero una copia y puede tardar más.",
-  "settings.desktopContentStorage.migrationPending": "La migración de archivos del Dock no ha terminado. Los archivos disponibles se conservan y se volverá a intentar al reiniciar SnowDesktop."
+  "settings.desktopContentStorage.migrationPending": "La migración de archivos del Dock no ha terminado. Los archivos disponibles se conservan y se volverá a intentar al reiniciar SnowDesktop.",
+  "settings.animation.submenuEntrance": "Animación al abrir submenús",
+  "settings.animation.submenuEntrance.description": "Usa el modo y la velocidad de animación globales.",
+  "settings.animation.submenuEntrance.slide": "Deslizar al abrir",
+  "settings.animation.submenuEntrance.fade": "Aparecer gradualmente"
 }

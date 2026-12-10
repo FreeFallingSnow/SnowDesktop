@@ -3274,5 +3274,9 @@
   "settings.desktopContentStorage.linkIntoDock": "Créer un raccourci dans le stockage du Dock",
   "settings.desktopContentStorage.confirmEnable": "Activer le stockage du Dock et déplacer les fichiers déjà rangés dans le dossier ci-dessous ? Les éléments liés restent à leur emplacement. La désactivation remet les fichiers stockés à leur emplacement d’origine.",
   "settings.desktopContentStorage.crossVolume": "Ce dossier et le bureau Windows se trouvent sur des lecteurs différents. Les fichiers sont d’abord copiés, ce qui peut allonger le déplacement.",
-  "settings.desktopContentStorage.migrationPending": "La migration des fichiers du Dock n’a pas abouti. Les fichiers disponibles sont conservés. SnowDesktop réessaiera au redémarrage."
+  "settings.desktopContentStorage.migrationPending": "La migration des fichiers du Dock n’a pas abouti. Les fichiers disponibles sont conservés. SnowDesktop réessaiera au redémarrage.",
+  "settings.animation.submenuEntrance": "Animation d’ouverture des sous-menus",
+  "settings.animation.submenuEntrance.description": "Utilise le mode et la vitesse d’animation définis pour l’application.",
+  "settings.animation.submenuEntrance.slide": "Glissement",
+  "settings.animation.submenuEntrance.fade": "Fondu à l’ouverture"
 }
