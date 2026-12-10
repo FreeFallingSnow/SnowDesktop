@@ -417,8 +417,8 @@ void DesktopApp::DrawLuaWidgetPanel(
         }
     }
 
-    const auto& appearance = collectionPopupAppearance_;
-    const auto foreground = (collectionPopupLightTheme_ ? kQuickNavLight : kQuickNavDark).popupTitle;
+    const auto& appearance = GetLuaWidgetPanelAppearance();
+    const auto foreground = (appearance.contentTheme == 1 ? kQuickNavLight : kQuickNavDark).popupTitle;
     const float scale = luaWidgetPanelRequest_.LayoutScale();
     const auto pixels = [this](int value) { return luaWidgetPanelRequest_.LayoutPixels(value); };
     DrawWidgetPanelBackground(ctx, luaWidgetPanelRect_, kLuaWidgetPanelCornerRadius,

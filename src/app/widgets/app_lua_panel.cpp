@@ -69,6 +69,11 @@ void DesktopApp::ForgetLuaWidgetPanelCapture(
     luaWidgetPanelMouseDown_ = false;
 }
 
+const PersonalizationSettings& DesktopApp::GetLuaWidgetPanelAppearance() const
+{
+    return luaWidgetPanelRequest_.barPopupEdge ? barPanelPopupAppearance_ : collectionPopupAppearance_;
+}
+
 void DesktopApp::OpenLuaWidgetPanel(
     const LuaWidgetPanelRequest& request)
 {
@@ -152,8 +157,6 @@ void DesktopApp::OpenLuaWidgetPanel(
         }
         return;
     }
-    if (widgetEngine_)
-        widgetEngine_->SetPanelTheme(collectionPopupAppearance_);
     // An action inside the current panel inherits its original opener.
     if (request.panelGesture && sameSurface && !luaWidgetPanelFinalizing_ &&
         luaWidgetPanelAnimation_.IsInteractive())
@@ -207,10 +210,13 @@ void DesktopApp::OpenLuaWidgetPanel(
         return;
     }
     snowdesktop::performance::Scope trace("popup", "lua-panel.open");
-    if (widgetEngine_)
-        widgetEngine_->PrepareWidgetPanelFocus(request.widgetId, request.focusOnOpen);
     AdvanceFloatingPopupContentGeneration();
     luaWidgetPanelRequest_ = request;
+    if (widgetEngine_)
+    {
+        widgetEngine_->SetPanelTheme(GetLuaWidgetPanelAppearance());
+        widgetEngine_->PrepareWidgetPanelFocus(request.widgetId, request.focusOnOpen);
+    }
     luaWidgetPanelAnchorPoint_ = anchor;
     luaWidgetPanelRect_ = GetLuaWidgetPanelRect();
     luaWidgetPanelMouseDown_ = false;

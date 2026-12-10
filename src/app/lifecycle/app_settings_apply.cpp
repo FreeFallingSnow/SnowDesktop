@@ -2501,9 +2501,10 @@ void DesktopApp::ApplyCollectionPopupAppearance()
         InvalidateFloatingDockWindow(false);
         if (hwnd_) InvalidateRect(hwnd_, nullptr, FALSE);
     }
+    barPanelPopupAppearance_ = snowdesktop::ResolvePopupRuleTheme(
+        generalSettings_.barPanelAppearanceOverride, collectionPopupAppearance_);
     if (systemPanel_)
-        systemPanel_->SetAppearance(snowdesktop::ResolvePopupRuleTheme(
-            generalSettings_.barPanelAppearanceOverride, collectionPopupAppearance_));
+        systemPanel_->SetAppearance(barPanelPopupAppearance_);
     collectionPopupLightTheme_ =
         collectionPopupAppearance_.contentTheme == 1;
     collectionPopupGlassTheme_ =
@@ -2513,7 +2514,7 @@ void DesktopApp::ApplyCollectionPopupAppearance()
         4.0f, 48.0f);
 
     if (widgetEngine_)
-        widgetEngine_->SetPanelTheme(collectionPopupAppearance_);
+        widgetEngine_->SetPanelTheme(GetLuaWidgetPanelAppearance());
     ResetLuaWidgetPanelAnimationCache();
     if (luaWidgetPanelAnimation_.IsAnimating())
         EnsureUiAnimationFrame();

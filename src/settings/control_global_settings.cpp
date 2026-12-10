@@ -85,6 +85,10 @@ void Enrich(Value& schema, const std::string& path)
         Choices(schema, "gradientDirection", {0, 1, 2, 3}); Choices(schema, "backgroundSource", {0, 1, 2}); Choices(schema, "filterMode", {0, 1, 2});
     }
     if (Child(schema, "appearance") && Child(schema, "mode")) Range(schema, "mode", -2, path.find("statusBar") != path.npos ? kStatusBarThemeTransparentGlass : 4);
+    if (path == "general.barPanelAppearanceOverride")
+        schema.object["description"] = String(
+            "Controls the appearance of built-in status bar panels and component panels anchored to the Dock or status bar. "
+            "When disabled, these panels inherit the shared popup theme. Dock collection popups use the shared popup theme.");
     if (path == "general.tooltipAppearanceOverride.theme" || path == "general.barPanelAppearanceOverride.theme")
         Choices(schema, "mode", {-1, 0, 1, 2, 3, 4});
     if (Child(schema, "appearance") && Child(schema, "themeMode") && Child(schema, "contentTheme"))

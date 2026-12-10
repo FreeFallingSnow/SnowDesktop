@@ -2925,6 +2925,7 @@ private:
     RECT GetLuaWidgetPanelVisualRect() const;
     RECT GetLuaWidgetPanelContentRect() const;
     RECT GetLuaWidgetPanelCloseRect() const;
+    const PersonalizationSettings& GetLuaWidgetPanelAppearance() const;
     void DrawLuaWidgetPanel(
         ID2D1DeviceContext* ctx,
         bool applyAnimation = true);
@@ -4160,6 +4161,7 @@ private:
     float collectionPopupBlurRadius_ = 24.0f;
     PersonalizationSettings collectionPopupAppearance_ =
         MakeCollectionPopupAppearancePreset(kAppearancePresetDark);
+    PersonalizationSettings barPanelPopupAppearance_ = collectionPopupAppearance_;
     bool desktopIconsHidden_ = false;
     // Engaged while a drag temporarily shows hidden desktop items.
     std::optional<bool> restoreDesktopIconsHiddenAfterDrag_;
