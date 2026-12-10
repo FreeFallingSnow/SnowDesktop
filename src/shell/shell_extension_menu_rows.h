@@ -15,7 +15,7 @@ inline const wchar_t* BuiltinFileGlyph(std::string_view verb)
     if (key == "pintohomefile") return L"\uF70F"; // star
     if (key == "unpinfromhomefile") return L"\uEBA5"; // star_dismiss
     if (key == CompressToCommand || key == "windows.compressto") return L"\uF435"; // folder_zip
-    if (key == "extract" || key == "windows.compressedfile.extract") return L"\uE651"; // folder_arrow_up
+    if (IsBuiltinFileExtractKey(key)) return L"\uE651"; // folder_arrow_up
     if (key == CompressZipCommand || key == Compress7zCommand || key == CompressTarCommand)
         return L"\uF139"; // archive
     if (key == CompressOptionsCommand) return L"\uF587"; // options

@@ -247,6 +247,8 @@
 
 ### CF-011 独立检查等待共享编辑屏障
 
+- **文件菜单冻结检查点提交遇到 Git 租约（2026-12-11）**。Task `task-93bf660b53e14b45b479028ef44c5ef8` 在批次 `1855e41d12354ffb9c629051f89f4e81` 修订 2、Run `6b434b59b4f449d0a20b13228fda651f` 建成并激活后，`commit` 两次返回 `A cooperating Git transaction is running. Retry; shared index was not changed.`。沿用同一认领路径和冻结检查点保存为 `ae332b785`，回执确认其他暂存项无变化。未因提交争用重报构建。
+
 - **文件右键菜单迭代等待已封口批次（2026-12-10）**。Task `task-f1fd9a599a404ee899b49e1277cf7635` 的 `begin` 等待已封口批次 `978d980d71d6480fb7a5547203d9e3ee`。前批因需求修订变化重报计划，原前台进程在 Run `c166eac0a27247f2aba0643a0ac07e7b` 捕获输入后进入批次 `09ca2f50dd9b456fb819a1d257b08b6d`。等待期间在忽略目录准备源码和图标。检出的 `scripts/test.bat list` 报缺少启用 `BUILD_TESTING` 的生成清单，改查既有结果和 CMake 声明。未为准备改动或查询测试清单单独构建。
 
 - **跨批次语言键阻止文档计划拆分（2026-12-09）**。Task `widget-source-switch-banner` 在批次 `1c40c1406d5240dab069955bb9728c29` 修订 0 登记 `docs/none -Independent`，轻量检查通过，仍随同行候选等待 Run `4223d22df8a341718095749468e6b1f7`。冻结时该 Task 的语言键仍待在前序批次 `4bb482453bf94a1cb26aa9378d469a43` 提交。`Get-IndependentSplitBlocker` 会因同 Task 的待提交语言键保留共同屏障，建议核对该限制能否根据当前计划的输入范围判定。本任务未为文档请求产品构建。

@@ -54,8 +54,6 @@ constexpr unsigned kMaximumWarmQueries = 8;
 // Management keeps lighter root metadata, while retained vendor callbacks are
 // still bounded by both this query count and the same five-minute lifetime.
 constexpr unsigned kMaximumMetadataQueries = 32;
-constexpr auto CompressToRegistry = L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\CommandStore\\shell\\Windows.CompressTo";
-constexpr auto ExtractRegistry = L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\CommandStore\\shell\\Windows.CompressedFile.extract";
 unsigned MaximumWorkerQueries(const Request& request)
 {
     return request.rootMetadataOnly ? kMaximumMetadataQueries : kMaximumWarmQueries;
@@ -1049,7 +1047,9 @@ struct Host
                 candidates.push_back({registration.verbs.front(), registration.id, {}});
         if (request.fileMenuScope != FileMenuScope::All && !request.background)
         {
-            const auto handler = RegistryString(CompressToRegistry, L"ExplorerCommandHandler", HKEY_LOCAL_MACHINE);
+            const auto handler = RegistryString(
+                L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\CommandStore\\shell\\Windows.CompressTo",
+                L"ExplorerCommandHandler", HKEY_LOCAL_MACHINE);
             if (StateCommandLower(Utf8(handler)) == CompressToCommand && HandlerEnabled(handler))
                 candidates.push_back({Utf8(handler), {}, {}});
         }
@@ -1318,7 +1318,6 @@ struct Host
         {
             // ShellLink can expose the target document's Open With command.
             // Keep the original link selection so the aggregate owns its token.
-            providers.Load(request);
             if (FAILED(native->folder->GetUIObjectOf(window, 1, &child, IID_IContextMenu, nullptr,
                     reinterpret_cast<void **>(native->context.GetAddressOf()))))
                 return unavailable;
@@ -1360,7 +1359,6 @@ struct Host
         }
         ReleaseMenu();
         progress("validate paths");
-        if (request.fileMenuScope == FileMenuScope::OpenWith) return QueryOpenWith(request);
         const bool builtin = request.fileMenuScope != FileMenuScope::All;
         if (request.paths.empty() || request.paths.size() > 256)
             return {};
@@ -1613,6 +1611,12 @@ struct Host
             });
         if (!builtin) NvidiaCompatibility(request, reply);
         AppendExplorerCommands(request, native->folder.Get(), raw, packages, reply);
+        if (request.fileMenuScope == FileMenuScope::BuiltinWithOpenWith)
+        {
+            auto openWith = QueryOpenWith(request);
+            reply.entries.insert(reply.entries.begin(), std::make_move_iterator(openWith.entries.begin()),
+                std::make_move_iterator(openWith.entries.end()));
+        }
         if (count >= kMaximumEntries)
             return {};
         IdentifyEntries(reply.entries);
@@ -2010,83 +2014,6 @@ struct Host
 };
 } // namespace
 
-std::vector<Entry> BuildBuiltinFileActions(const Request& request)
-{
-    if (request.background || request.paths.empty() || request.paths.size() > 256) return {};
-    const auto shell = GetModuleHandleW(L"shell32.dll");
-    if (!shell) return {};
-    size_t folders = 0, files = 0;
-    for (const auto& path : request.paths)
-    {
-        const auto attributes = GetFileAttributesW(path.c_str());
-        if (attributes == INVALID_FILE_ATTRIBUTES) continue;
-        if (attributes & FILE_ATTRIBUTE_DIRECTORY) ++folders;
-        else ++files;
-    }
-
-    const auto caption = [](HMODULE module, UINT id, std::string_view command) {
-        Entry entry;
-        wchar_t buffer[256]{};
-        if (module && LoadStringW(module, id, buffer, static_cast<int>(std::size(buffer))))
-        {
-            auto label = DecodeMenuLabel(buffer);
-            entry.label = std::move(label.text);
-            entry.accessKey = label.accessKey;
-            entry.key = command;
-        }
-        return entry;
-    };
-    std::vector<Entry> rows;
-    const auto add = [&](UINT resource, std::string_view command) {
-        auto entry = caption(shell, resource, command);
-        if (!entry.label.empty()) rows.push_back(std::move(entry));
-    };
-    const auto extension = Lower(PathFindExtensionW(request.paths.front().c_str()));
-    if (request.paths.size() == 1 && (folders || extension == L".exe" ||
-        extension == L".lnk" || extension == L".appref-ms"))
-    {
-        add(51606, "pintostartscreen");
-        add(51609, "unpinfromstartscreen");
-    }
-    if (folders == request.paths.size() && !RegistryString(L"Folder\\shell\\pintohome", L"MUIVerb").empty())
-    {
-        add(51601, "pintohome");
-        add(51605, "unpinfromhome");
-    }
-    if (files == request.paths.size() && !RegistryString(L"*\\shell\\pintohomefile", L"MUIVerb").empty())
-    {
-        add(51608, "pintohomefile");
-        add(51603, "unpinfromhomefile");
-    }
-
-    if (StateCommandLower(Utf8(RegistryString(CompressToRegistry, L"ExplorerCommandHandler",
-            HKEY_LOCAL_MACHINE))) == CompressToCommand)
-    {
-        const HMODULE explorer = LoadLibraryExW(L"Windows.UI.FileExplorer.dll", nullptr,
-            LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_SEARCH_SYSTEM32);
-        if (explorer)
-        {
-            auto row = caption(explorer, 52484, CompressToCommand);
-            if (row.label.empty()) row = caption(explorer, 51797, CompressToCommand);
-            row.children = {caption(explorer, 51798, CompressZipCommand),
-                caption(explorer, 51799, Compress7zCommand), caption(explorer, 51800, CompressTarCommand),
-                caption(explorer, 51801, CompressOptionsCommand)};
-            FreeLibrary(explorer);
-            std::erase_if(row.children, [](const auto& child) { return child.label.empty(); });
-            if (!row.label.empty() && !row.children.empty()) rows.push_back(std::move(row));
-        }
-    }
-    constexpr std::array<std::wstring_view, 10> additionalArchives{
-        L".7z", L".rar", L".tar", L".gz", L".tgz", L".bz2", L".tbz2", L".xz", L".txz", L".zst"};
-    if (!folders && request.paths.size() == 1 &&
-        (extension == L".zip" ||
-            (std::find(additionalArchives.begin(), additionalArchives.end(),
-                std::wstring_view(extension)) != additionalArchives.end() &&
-             !RegistryString(ExtractRegistry, L"ExplorerCommandHandler", HKEY_LOCAL_MACHINE).empty())))
-        add(37514, "extract");
-    return rows;
-}
-
 std::uint64_t MenuCacheGeneration() { return Caches().generation; }
 bool TakeMenuRegistryChanges() { auto &state = Caches(); state.Poll(); return std::exchange(state.dirty, false); }
 std::vector<HANDLE> MenuRegistryWaitHandles(bool &complete)
@@ -2354,7 +2281,7 @@ void Session::ReleaseIdleWorker() { Impl::idle.clear(); }
 unsigned Session::SelectionContexts() const noexcept { return impl_->selectionContexts; }
 DWORD Session::ProcessId() const noexcept { return impl_->process->ProcessId(); }
 std::optional<Reply> Session::PollRoots() { return impl_->rootMetadataOnly ? std::optional<Reply>{} : std::exchange(impl_->roots, {}); }
-std::optional<Reply> Session::WaitForReply(DWORD budgetMs)
+std::optional<Reply> Session::PollForFirstPaint(DWORD budgetMs)
 {
     const auto deadline = impl_->started + std::min(budgetMs, impl_->timeout);
     while (!impl_->delivered && !impl_->reply)
@@ -2477,66 +2404,21 @@ HRESULT ExtractWindowsArchive(const std::wstring& path, HWND owner)
 }
 } // namespace
 
-void ExecuteBuiltinFileAction(Request request, std::string command, POINT position,
-    HWND owner, std::function<void(bool)> completed)
+
+void ExtractArchiveFromMenu(std::wstring path, HWND owner, std::function<void(bool)> completed)
 {
     const auto origin = ShellInvocationOwner::Capture(owner);
     try
     {
-        std::thread([request = std::move(request), command = std::move(command), position, origin, completed]() mutable {
-            bool succeeded = false;
-            const auto apartment = OleInitialize(nullptr);
-            if (SUCCEEDED(apartment))
+        std::thread([path = std::move(path), origin, completed] {
+            HRESULT result = OleInitialize(nullptr);
+            if (SUCCEEDED(result))
             {
-                try
-                {
-                    if (command == "extract" && request.paths.size() == 1)
-                    {
-                        const auto result = ExtractWindowsArchive(request.paths.front(), origin.Resolve());
-                        succeeded = SUCCEEDED(result) || result == HRESULT_FROM_WIN32(ERROR_CANCELLED);
-                    }
-                    else
-                    {
-                        const auto* state = StatePairForVerb(command);
-                        request.startPinOnly = state && state->id == "state:start-pin";
-                        request.fileMenuScope = request.startPinOnly ? FileMenuScope::All : FileMenuScope::Builtin;
-                        Session session(request);
-                        if (auto reply = session.WaitForReply(8000); reply && reply->ok)
-                        {
-                            const auto matching = [&](const auto& entry) {
-                                return entry.enabled && entry.token && StateCommandLower(entry.key) == command;
-                            };
-                            for (const auto& entry : reply->entries)
-                            {
-                                if (matching(entry))
-                                {
-                                    session.Invoke(entry.token, position, origin.Resolve());
-                                    succeeded = true;
-                                    break;
-                                }
-                                if (StateCommandLower(entry.key) != CompressToCommand) continue;
-                                const auto child = std::find_if(entry.children.begin(), entry.children.end(), matching);
-                                if (child == entry.children.end()) continue;
-                                session.Invoke(child->token, position, origin.Resolve());
-                                succeeded = true;
-                                break;
-                            }
-                            // If Windows exposes only the opposite verb,
-                            // the requested pin state is already in effect.
-                            if (!succeeded && state)
-                            {
-                                const auto opposite = command == state->forward ? state->reverse : state->forward;
-                                succeeded = std::any_of(reply->entries.begin(), reply->entries.end(), [&](const auto& entry) {
-                                    return entry.enabled && entry.token && StateCommandLower(entry.key) == opposite;
-                                });
-                            }
-                        }
-                    }
-                }
-                catch (...) {}
+                try { result = ExtractWindowsArchive(path, origin.Resolve()); }
+                catch (...) { result = E_FAIL; }
                 OleUninitialize();
             }
-            if (completed) completed(succeeded);
+            if (completed) completed(SUCCEEDED(result) || result == HRESULT_FROM_WIN32(ERROR_CANCELLED));
         }).detach();
     }
     catch (...)

@@ -57,13 +57,18 @@ inline constexpr std::string_view CompressTarCommand = "{3da1a190-b430-49f5-86bf
 inline constexpr std::string_view CompressOptionsCommand = "{812ee37b-5065-4c14-b0d1-a2266454b0c1}";
 inline constexpr std::string_view StartPinCommand = "{470c0ebd-5d73-4d58-9ced-e91e22e23282}";
 
+inline bool IsBuiltinFileExtractKey(std::string_view normalizedKey)
+{
+    return normalizedKey == "extract" || normalizedKey == "windows.compressedfile.extract";
+}
+
 inline bool IsBuiltinFileVerb(std::string_view verb)
 {
     const auto key = StateCommandLower(verb);
     if (const auto* pair = StatePairForVerb(key))
         return pair->id != "state:taskbar-pin";
-    return key == "extract" || key == "windows.compressto" || key == CompressToCommand ||
-        key == "windows.compressedfile.extract" || key == StartPinCommand;
+    return IsBuiltinFileExtractKey(key) || key == "windows.compressto" ||
+        key == CompressToCommand || key == StartPinCommand;
 }
 
 inline bool IsBuiltinFileCommandId(const std::string& id)
