@@ -353,6 +353,8 @@
 
 ### CF-013 共享资源的键级编辑与提交粒度不闭合
 
+- **场景倍率译文提交争用（2026-12-11）**。Task `context-submenu-slide-down` 的 Run `cad4dadc913d4bb3bc58b07ac3e86745` 已编译并激活 Release，源码保存在 `38ab32ec4`。旧 Run 执行定向测试期间，语言编辑批次 `051b383e48ce450ba218e45e2749fe50` 修订 0 对 26 份已应用的请求调用 `commit -ResourceRequests`，多次返回 `[Errno 32] Collaboration lease is occupied`，指向 `state.lock`。工作区的 13 个语言目录已用现成的本地化契约可执行文件检查通过。保留原回执，按同一命令有界重试后保存为 `9c8641f5a`，未为提交启动构建。
+
 - **重开后叠加认领的续证（2026-12-10）**。Task `settings-diagnostics-export` 在批次 `8bcd9e497cd64de28da5897d9317094e` 通过逐键事务更新 13 个语言文件。修订 1 为处理源码轻量检查重开后，`claim -Add -Files src/diagnostics/diagnostic_log_export.cpp` 因继承整目录 `lang` 认领而返回 `Uncommitted language key belongs to settings-diagnostics-export: lang/en-US.json:app.settings.about_description`。源码确认 `Assert-NoResourceCommitConflict` 按合并后的路径检查，错误未提示可用不含 `lang` 的完整源码清单替换旧认领。已用该方式恢复，保留语言回执并沿用原构建计划。后续可在错误中提示整目录认领与键级事务的区别及恢复命令。未为反馈另启构建。
 
 - **飞书刷新译文提交续证（2026-12-09）**。Task `task-a63e26b17bdc4c2d89eee4d28589773d` 在批次 `90043a316af04801957d86ccf566471e` 修订 2、Run `cb4dd7b7534949bb88331291673086bb` 构建成功并执行定向检查期间，对十三份语言请求执行 `commit -ResourceRequests`，多次返回 `[Errno 32] Collaboration lease is occupied`，均指向 `state.lock`。源码先保存在 `d02830d8d`，原语言回执保留。等既有验证退出后用同一请求重试，未为键级提交另起构建。
