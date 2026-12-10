@@ -569,7 +569,16 @@ void DockEntryItem::Draw(ID2D1DeviceContext* context, RECT rect, int state)
             }
         }
         const auto titles = dock ? dock->EntryTitleGroup(entryIndex_) : DockContainer::WindowTitleGroup{};
-        const RECT icon = titles.Visible() ? dock->DrawWindowTitleGroup(context, bounds_, rect, titles) : rect;
+        RECT titleBase = bounds_;
+        if (titles.Visible() && state == 3)
+        {
+            // Keep the resting plate and title inside the moving drag preview.
+            // Preserve the base size so magnification still uses the same icon size.
+            OffsetRect(&titleBase,
+                (rect.left + rect.right - bounds_.left - bounds_.right) / 2,
+                (rect.top + rect.bottom - bounds_.top - bounds_.bottom) / 2);
+        }
+        const RECT icon = titles.Visible() ? dock->DrawWindowTitleGroup(context, titleBase, rect, titles) : rect;
         const int iconSize = dock ? dock->GetElementIconSize(bounds_, rect) : 0;
         app_->DrawDockEntry(context, *entry, icon, state,
             iconSize,
