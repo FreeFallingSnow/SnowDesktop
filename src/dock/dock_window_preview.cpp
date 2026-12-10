@@ -330,34 +330,90 @@ DockWindowPreviewGrid CalculateDockWindowPreviewGrid(
     return result;
 }
 
+static std::vector<size_t> FindEvenPreviewRowEnds(
+    const std::vector<int>& widths, size_t rows, int maximumWidth, int gap)
+{
+    if (rows == 1) return {widths.size()};
+    const size_t shortCount = widths.size() / rows;
+    const size_t extraRows = widths.size() % rows;
+    std::vector<std::int64_t> offsets(widths.size() + 1);
+    for (size_t index = 0; index < widths.size(); ++index)
+        offsets[index + 1] = offsets[index] + widths[index] + gap;
+    const auto fits = [&](size_t start, size_t end) {
+        return offsets[end] - offsets[start] - gap <= maximumWidth;
+    };
+
+    // A row contains shortCount or shortCount + 1 cards. Work backward so
+    // adding a card to an early row cannot leave an uneven suffix.
+    std::vector<std::vector<bool>> canFinish(rows + 1, std::vector<bool>(extraRows + 1));
+    canFinish[rows][extraRows] = true;
+    for (size_t remaining = rows; remaining > 0; --remaining)
+    {
+        const size_t row = remaining - 1;
+        for (size_t extra = 0; extra <= extraRows; ++extra)
+        {
+            const size_t start = row * shortCount + extra;
+            const size_t end = start + shortCount;
+            canFinish[row][extra] = (canFinish[row + 1][extra] && fits(start, end)) ||
+                (extra < extraRows && canFinish[row + 1][extra + 1] && fits(start, end + 1));
+        }
+    }
+    if (!canFinish[0][0]) return {};
+
+    std::vector<size_t> ends(rows);
+    size_t extra = 0;
+    size_t start = 0;
+    for (size_t row = 0; row < rows; ++row)
+    {
+        size_t end = start + shortCount;
+        if (extra < extraRows && canFinish[row + 1][extra + 1] && fits(start, end + 1))
+        {
+            ++end;
+            ++extra;
+        }
+        ends[row] = end;
+        start = end;
+    }
+    return ends;
+}
+
 static void ArrangeDockWindowPreviewCards(DockWindowPreviewLayout& layout, int maximumWidth, int gap)
 {
-    // Pack from the right to find how early each suffix can start while
-    // still fitting in its remaining rows.
     const auto rows = static_cast<size_t>(layout.rows);
-    std::vector<size_t> earliestRowStarts(rows);
-    int rowWidth = 0;
-    size_t suffixRow = rows - 1;
     const size_t count = layout.cardWidths.size();
-    for (size_t index = count; index > 0; --index)
+    const auto evenRowEnds = FindEvenPreviewRowEnds(layout.cardWidths, rows, maximumWidth, gap);
+    std::vector<size_t> earliestRowStarts;
+    if (evenRowEnds.empty())
     {
-        const int width = layout.cardWidths[index - 1];
-        if (rowWidth && width > maximumWidth - rowWidth - gap)
+        // If the widths prevent an even split, pack from the right to find
+        // how early each suffix can start and still fit in the remaining rows.
+        earliestRowStarts.resize(rows);
+        int rowWidth = 0;
+        size_t suffixRow = rows - 1;
+        for (size_t index = count; index > 0; --index)
         {
-            earliestRowStarts[suffixRow--] = index;
-            rowWidth = 0;
+            const int width = layout.cardWidths[index - 1];
+            if (rowWidth && width > maximumWidth - rowWidth - gap)
+            {
+                earliestRowStarts[suffixRow--] = index;
+                rowWidth = 0;
+            }
+            rowWidth += rowWidth ? gap + width : width;
         }
-        rowWidth += rowWidth ? gap + width : width;
     }
 
     layout.cardRects.reserve(count);
     size_t rowStart = 0;
     for (size_t row = 0; row < rows; ++row)
     {
-        const size_t remainingRows = rows - row;
-        const size_t balancedCount = (count - rowStart + remainingRows - 1) / remainingRows;
-        size_t end = rowStart + balancedCount;
-        if (row + 1 < rows) end = std::max(end, earliestRowStarts[row + 1]);
+        size_t end = count;
+        if (!evenRowEnds.empty()) end = evenRowEnds[row];
+        else if (row + 1 < rows)
+        {
+            const size_t remainingRows = rows - row;
+            const size_t balancedCount = (count - rowStart + remainingRows - 1) / remainingRows;
+            end = std::max(rowStart + balancedCount, earliestRowStarts[row + 1]);
+        }
 
         const int top = static_cast<int>(row) * (layout.cardHeight + gap);
         int right = 0;
@@ -912,6 +968,9 @@ void DockWindowPreview::Show(
         return;
     }
 
+    // An item refresh supplies the live hit anchor, which can move while
+    // the preview remains at its opening position.
+    if (!sameGroup || newAnchor) placementAnchorScreen_ = anchorScreen;
     anchorScreen_ = anchorScreen;
     dockPosition_ = dockPosition;
     lightTheme_ = lightTheme;
@@ -920,8 +979,8 @@ void DockWindowPreview::Show(
     hoveredCloseIndex_ = -1;
     hoveredPinIndex_ = -1;
     const POINT anchorCenter{
-        (anchorScreen.left + anchorScreen.right) / 2,
-        (anchorScreen.top + anchorScreen.bottom) / 2
+        (placementAnchorScreen_.left + placementAnchorScreen_.right) / 2,
+        (placementAnchorScreen_.top + placementAnchorScreen_.bottom) / 2
     };
     transitionOriginScreen_ = anchorCenter;
     hasTransitionOrigin_ = true;
@@ -959,7 +1018,7 @@ void DockWindowPreview::Show(
     StartToolbarTracking();
     Layout(context.workArea, dpi_);
     panelRect_ = ResolveDockWindowPreviewPanelPlacement(
-        anchorScreen_, dockPosition_, panelSize_,
+        placementAnchorScreen_, dockPosition_, panelSize_,
         context.workArea, dpi_);
     if (startSlide)
     {
@@ -1227,24 +1286,30 @@ void DockWindowPreview::UpdateAnchor(
     // Magnification still moves the Dock hit region and the path into the
     // preview. Its cards stay where they opened during this pointer move.
     if (placementFixed) return;
+    placementAnchorScreen_ = anchorScreen;
 
     const POINT anchorCenter{
-        (anchorScreen_.left + anchorScreen_.right) / 2,
-        (anchorScreen_.top + anchorScreen_.bottom) / 2
+        (placementAnchorScreen_.left + placementAnchorScreen_.right) / 2,
+        (placementAnchorScreen_.top + placementAnchorScreen_.bottom) / 2
     };
     const DockWindowPreviewMonitorContext context =
         ResolveDockWindowPreviewMonitorContext(anchorCenter);
-    bool layoutChanged = context.dpi != dpi_;
-    if (context.dpi != dpi_)
+    const bool layoutChanged = context.dpi != dpi_;
+    if (layoutChanged)
     {
         // 跨监视器 DPI 变化：卡片与缩略图目标必须按新 DPI 重新布局。
         dpi_ = context.dpi;
         Layout(context.workArea, dpi_);
         RegisterThumbnails();
     }
+    PositionCards(context.workArea, layoutChanged);
+}
+
+void DockWindowPreview::PositionCards(RECT monitorWorkArea, bool layoutChanged)
+{
     panelRect_ = ResolveDockWindowPreviewPanelPlacement(
-        anchorScreen_, dockPosition_, panelSize_,
-        context.workArea, dpi_);
+        placementAnchorScreen_, dockPosition_, panelSize_,
+        monitorWorkArea, dpi_);
     const LONG left = panelRect_.left + slideOffset_.x;
     const LONG top = panelRect_.top + slideOffset_.y;
     for (size_t index = 0; index < windows_.size(); ++index)
@@ -1415,8 +1480,8 @@ void DockWindowPreview::RemoveWindow(HWND window)
     }
     ReleaseThumbnails(measuredThumbnails_);
     if (popup) DestroyWindow(popup);
-    const POINT anchorCenter{(anchorScreen_.left + anchorScreen_.right) / 2,
-        (anchorScreen_.top + anchorScreen_.bottom) / 2};
+    const POINT anchorCenter{(placementAnchorScreen_.left + placementAnchorScreen_.right) / 2,
+        (placementAnchorScreen_.top + placementAnchorScreen_.bottom) / 2};
     const auto context = ResolveDockWindowPreviewMonitorContext(anchorCenter);
     dpi_ = context.dpi;
     StartToolbarTracking();
@@ -1424,9 +1489,7 @@ void DockWindowPreview::RemoveWindow(HWND window)
     RegisterThumbnails();
     // Reuse the surviving native cards and their Dock owner. Moving in the
     // current Z band must not renegotiate or lower the owner's promotion.
-    UpdateAnchor(anchorScreen_, dockPosition_);
-    UpdateToolbarTooltips();
-    RefreshPointerTracking(true);
+    PositionCards(context.workArea, true);
 }
 
 void DockWindowPreview::Hide()
@@ -1465,6 +1528,7 @@ void DockWindowPreview::Hide()
     thumbnailRects_.clear();
     panelSize_ = {};
     panelRect_ = {};
+    placementAnchorScreen_ = {};
     hoveredIndex_ = -1;
     hoveredCloseIndex_ = -1;
     hoveredPinIndex_ = -1;

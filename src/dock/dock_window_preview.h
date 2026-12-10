@@ -121,6 +121,7 @@ private:
     bool EnsureWindows(size_t count);
     void StepTouchPage(int direction);
     void Layout(RECT monitorWorkArea, UINT dpi, bool reuseThumbnails = false);
+    void PositionCards(RECT monitorWorkArea, bool layoutChanged);
     void RegisterThumbnails();
     void UnregisterThumbnails();
     void Paint(HWND window);
@@ -197,6 +198,7 @@ private:
     std::vector<HTHUMBNAIL> measuredThumbnails_;
     SIZE panelSize_{};
     RECT anchorScreen_{};
+    RECT placementAnchorScreen_{};
     HMONITOR pointerInteractionMonitor_ = nullptr;
     struct PointerReceipt
     {
