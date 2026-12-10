@@ -725,7 +725,11 @@ bool DecodeDockContentStorage(const JsonValue& root, dock_content_storage::State
     if (!ReadInteger(*value, "completed", "dockContentStorage.completed", state.completed, error) ||
         !ReadInteger(*value, "total", "dockContentStorage.total", state.total, error)) return false;
     if (state.completed < 0 || state.total < state.completed)
-        return Fail(error, "dockContentStorage", "invalid migration counts");
+    {
+        state.completed = 0;
+        state.total = 0;
+        state.reconciledEnabled.reset();
+    }
     if (const auto* homes = value->Find("homes"))
     {
         if (!homes->IsObject()) return Fail(error, "dockContentStorage.homes", "must be an object");
@@ -735,20 +739,29 @@ bool DecodeDockContentStorage(const JsonValue& root, dock_content_storage::State
             state.homes.emplace(key, home.string);
         }
     }
-    if (const auto* move = value->Find("move"))
-    {
-        if (!move->IsObject()) return Fail(error, "dockContentStorage.move", "must be an object");
-        auto& record = state.move.emplace();
+    const auto decodeMove = [&](const JsonValue& move, dock_content_storage::Move& record,
+        const std::string& field) {
+        if (!move.IsObject()) return Fail(error, field, "must be an object");
         int phase = 0;
-        for (const auto& [key, field] : std::initializer_list<std::pair<const char*, std::string*>>{
+        for (const auto& [key, member] : std::initializer_list<std::pair<const char*, std::string*>>{
             {"source", &record.source}, {"target", &record.target}, {"stagingDirectory", &record.stagingDirectory},
             {"home", &record.home}, {"sourceStamp", &record.sourceStamp}, {"targetStamp", &record.targetStamp}})
-            if (!ReadString(*move, key, std::string("dockContentStorage.move.") + key, *field, error)) return false;
-        if (!ReadBoolean(*move, "storing", "dockContentStorage.move.storing", record.storing, error) ||
-            !ReadInteger(*move, "phase", "dockContentStorage.move.phase", phase, error)) return false;
+            if (!ReadString(move, key, field + "." + key, *member, error)) return false;
+        if (!ReadBoolean(move, "storing", field + ".storing", record.storing, error) ||
+            !ReadInteger(move, "phase", field + ".phase", phase, error)) return false;
         if (phase < 0 || phase > static_cast<int>(dock_content_storage::MovePhase::Committed))
-            return Fail(error, "dockContentStorage.move.phase", "unsupported phase");
+            return Fail(error, field + ".phase", "unsupported phase");
         record.phase = static_cast<dock_content_storage::MovePhase>(phase);
+        return true;
+    };
+    if (const auto* move = value->Find("move"); move &&
+        !decodeMove(*move, state.move.emplace(), "dockContentStorage.move")) return false;
+    if (const auto* deferred = value->Find("deferredMoves"))
+    {
+        if (!deferred->IsArray()) return Fail(error, "dockContentStorage.deferredMoves", "must be an array");
+        for (const auto& move : deferred->array)
+            if (!decodeMove(move, state.deferredMoves.emplace_back(), "dockContentStorage.deferredMoves"))
+                return false;
     }
     return true;
 }
@@ -1138,9 +1151,7 @@ std::string SerializeDockContentStorage(const dock_content_storage::State& state
     homes.type = JsonValue::Type::Object;
     for (const auto& [path, home] : state.homes) homes.object.emplace(path, stringValue(home));
     root.object["homes"] = std::move(homes);
-    if (state.move)
-    {
-        const auto& move = *state.move;
+    const auto encodeMove = [&](const dock_content_storage::Move& move) {
         JsonValue record;
         record.type = JsonValue::Type::Object;
         record.object["source"] = stringValue(move.source);
@@ -1151,7 +1162,15 @@ std::string SerializeDockContentStorage(const dock_content_storage::State& state
         record.object["targetStamp"] = stringValue(move.targetStamp);
         record.object["storing"] = BooleanValue(move.storing);
         record.object["phase"] = NumberValue(static_cast<int>(move.phase));
-        root.object["move"] = std::move(record);
+        return record;
+    };
+    if (state.move) root.object["move"] = encodeMove(*state.move);
+    if (!state.deferredMoves.empty())
+    {
+        JsonValue deferred;
+        deferred.type = JsonValue::Type::Array;
+        for (const auto& move : state.deferredMoves) deferred.array.push_back(encodeMove(move));
+        root.object["deferredMoves"] = std::move(deferred);
     }
     std::ostringstream output;
     WriteJsonValue(output, root);

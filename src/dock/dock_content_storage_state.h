@@ -1,8 +1,11 @@
 #pragma once
 
+#include <cstdint>
 #include <map>
 #include <optional>
 #include <string>
+#include <unordered_set>
+#include <vector>
 
 namespace snowdesktop::dock_content_storage
 {
@@ -25,8 +28,13 @@ struct State
 {
     std::map<std::string, std::string> homes;
     std::optional<Move> move;
+    std::vector<Move> deferredMoves;
     std::optional<bool> reconciledEnabled = false;
     int completed = 0;
     int total = 0;
+    // The host uses these deadlines only while it is running.
+    std::uint64_t retryAfter = 0;
+    std::uint64_t nextDirectoryCheck = 0;
+    std::unordered_set<std::string> inaccessiblePaths;
 };
 }

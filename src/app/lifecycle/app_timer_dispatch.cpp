@@ -587,8 +587,10 @@ void DesktopApp::OnTimer(WPARAM timerId)
             ApplyPendingRenames();
             if (shellDockFolderPopupRefreshPending_)
                 RefreshDockFolderPopup();
+            if (!dockContentStorage_.reconciledEnabled.has_value())
+                ContinueDockContentMigration();
         }
-        if (shellReloadPending_)
+        if (shellReloadPending_ && shellFileOperationInFlight_ == 0)
             RefreshShellItemsAsync();
     }
     else if (timerId == kRecycleBinPollTimerId)
@@ -617,6 +619,10 @@ void DesktopApp::OnTimer(WPARAM timerId)
     }
     else if (timerId == kDesktopHostWatchTimerId)
     {
+        const auto tick = GetTickCount64();
+        if ((dockContentStorage_.retryAfter != 0 && tick >= dockContentStorage_.retryAfter) ||
+            (generalSettings_.dockContentStorageEnabled && tick >= dockContentStorage_.nextDirectoryCheck))
+            ContinueDockContentMigration();
         // Sample before maintenance can request more windows/hooks. The timer
         // already exists, so recovery remains reachable when USER creation fails.
         static snowdesktop::user_object_recovery::Monitor resourceRecovery;

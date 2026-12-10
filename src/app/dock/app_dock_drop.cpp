@@ -11,6 +11,21 @@
 
 // Dock insertion, collection drops and restoration to the desktop.
 
+namespace
+{
+bool HasStoredComponentContent(DockEntryType type)
+{
+    return IsLogicalDockEntryType(type) && type != DockEntryType::FolderMapping;
+}
+
+void InvalidateContentReconciliation(snowdesktop::dock_content_storage::State& storage)
+{
+    if (storage.reconciledEnabled.has_value()) storage.completed = 0;
+    storage.total = storage.completed;
+    storage.reconciledEnabled.reset();
+}
+}
+
 bool DockContainer::PreviewFreeOrderForDrag(DesktopApp& app)
 {
     auto& session = app.dragSession_;
@@ -281,6 +296,13 @@ DropReceipt DesktopApp::CommitDockDrop(const std::vector<Item*>& sourceItems,
     }
     SelectDockDropResults(additions, selectionRevision);
     RefreshCollectedKeysCache();
+    if (generalSettings_.dockContentStorageEnabled && std::ranges::any_of(additions, [](const auto& entry) {
+            return HasStoredComponentContent(entry.type);
+        }))
+    {
+        InvalidateContentReconciliation(dockContentStorage_);
+        RequestShellRefresh();
+    }
     InvalidateDockContainers();
     InvalidateDragStaticScene();
     return {action};
@@ -557,6 +579,13 @@ bool DesktopApp::MoveDockItemsToDesktop(
     }
     NormalizeDockRecycleBinPosition();
     LayoutItems();
+    if (generalSettings_.dockContentStorageEnabled && std::ranges::any_of(landings, [](const auto& landing) {
+            return landing.accepted && HasStoredComponentContent(landing.type);
+        }))
+    {
+        InvalidateContentReconciliation(dockContentStorage_);
+        RequestShellRefresh();
+    }
     return true;
 }
 

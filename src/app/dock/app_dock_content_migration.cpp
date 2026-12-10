@@ -5,7 +5,9 @@
 #include "shell/staged_file_move.h"
 #include "desktop/desktop_item_reference_migration.h"
 #include "desktop/desktop_content_directory.h"
+#include "dock/dock_drop_model.h"
 #include "dock/dock_pin_cleanup.h"
+#include "shell/shell_item_visibility.h"
 #include "settings/settings_controller.h"
 #include "settings/settings_snapshot.h"
 #include <filesystem>
@@ -18,6 +20,8 @@ namespace fs = std::filesystem;
 namespace desktopContent = snowdesktop::desktop_content_directory;
 using namespace snowdesktop::staged_file_move;
 constexpr wchar_t kStagePrefix[] = L".SnowDesktopDock-";
+constexpr std::uint64_t kRetryDelayMs = 30000;
+constexpr std::uint64_t kDirectoryCheckIntervalMs = 10000;
 
 std::string StorageKey(const std::wstring& path)
 {
@@ -97,28 +101,54 @@ void DesktopApp::DeferDockContentMigration()
 {
     dockContentMigrationInFlight_ = false;
     dockContentMigrationDeferred_ = true;
+    auto& state = dockContentStorage_;
+    const bool storing = state.move ? state.move->storing : generalSettings_.dockContentStorageEnabled;
+    state.retryAfter = GetTickCount64() + kRetryDelayMs;
+    state.reconciledEnabled.reset();
+    if (state.move && !exitRequested_)
+    {
+        state.deferredMoves.push_back(std::move(*state.move));
+        state.move.reset();
+        if (SaveLayoutSlots(false)) dockContentMigrationDeferred_ = false;
+        else
+        {
+            state.move = std::move(state.deferredMoves.back());
+            state.deferredMoves.pop_back();
+        }
+    }
     if (settingsController_)
-        settingsController_->SetDesktopContentMigrationStatus({dockContentStorage_.completed,
-            dockContentStorage_.total, false, true, generalSettings_.dockContentStorageEnabled});
-    ShowBalloonNotification(L"SnowDesktop", _LW("settings.desktopContentStorage.migrationPending"));
+        settingsController_->SetDesktopContentMigrationStatus({state.completed, state.total, false, true, storing});
     RequestShellRefresh();
 }
 
 void DesktopApp::ContinueDockContentMigration()
 {
-    if (exitRequested_ || dockContentMigrationInFlight_ || dockContentMigrationDeferred_ ||
-        !desktopItemsReady_ || layoutReload_.Pending() || dragSession_.HasContext() ||
-        shellFileOperationInFlight_ != 0 || HasActiveContextMenuSession()) return;
+    if (exitRequested_ || dockContentMigrationInFlight_ || !desktopItemsReady_ || layoutReload_.Pending() ||
+        mouseDown_ || dragSession_.HasContext() || dragDropController_.IsTransportActive() ||
+        renameController_.IsActive() || shellFileOperationInFlight_ != 0 || HasActiveContextMenuSession()) return;
+    const auto now = GetTickCount64();
+    auto& deferred = dockContentStorage_.deferredMoves;
+    auto& retryAfter = dockContentStorage_.retryAfter;
+    auto& inaccessible = dockContentStorage_.inaccessiblePaths;
+    if (dockContentMigrationDeferred_ && now < retryAfter) return;
+    dockContentMigrationDeferred_ = false;
+    if (retryAfter && now >= retryAfter)
+    {
+        retryAfter = 0;
+        inaccessible.clear();
+    }
     const bool enabled = generalSettings_.dockContentStorageEnabled;
-    const auto reportProgress = [&](bool running) {
+    auto& nextCheck = dockContentStorage_.nextDirectoryCheck;
+    const bool checkDirectory = now >= nextCheck;
+    const auto reportProgress = [&](bool running, bool failed = false) {
         if (settingsController_)
             settingsController_->SetDesktopContentMigrationStatus({
-                dockContentStorage_.completed, dockContentStorage_.total, running, false, enabled});
+                dockContentStorage_.completed, dockContentStorage_.total, running, failed,
+                dockContentStorage_.move ? dockContentStorage_.move->storing : enabled});
     };
-    // An unstarted copy can outlive files moved manually outside SnowDesktop.
-    // Retire it only when no source, destination or staged data can be resumed.
-    if (const auto& pending = dockContentStorage_.move;
-        pending && pending->phase == storage::MovePhase::Copying && pending->targetStamp.empty())
+    // Files can be moved manually outside SnowDesktop while a journal is pending.
+    // Retire it only when there is no source, destination or staged data left.
+    if (const auto& pending = dockContentStorage_.move; pending)
     {
         const fs::path source(Utf8ToWide(pending->source));
         const fs::path target(Utf8ToWide(pending->target));
@@ -127,13 +157,14 @@ void DesktopApp::ContinueDockContentMigration()
             IsMissingMigrationPath(target) && IsMissingMigrationPath(stage))
         {
             dockContentStorage_.homes.erase(StorageKey(source.wstring()));
+            dockContentStorage_.homes.erase(StorageKey(target.wstring()));
             dockContentStorage_.move.reset();
             dockContentStorage_.reconciledEnabled.reset();
         }
     }
     if (!dockContentStorage_.move)
     {
-        if (dockContentStorage_.reconciledEnabled == enabled &&
+        if (!checkDirectory && deferred.empty() && inaccessible.empty() && dockContentStorage_.reconciledEnabled == enabled &&
             (enabled || dockContentStorage_.homes.empty()))
         {
             reportProgress(false);
@@ -141,9 +172,45 @@ void DesktopApp::ContinueDockContentMigration()
         }
         fs::path source;
         std::string home;
+        bool storing = enabled;
+        const bool wasReconciled = dockContentStorage_.reconciledEnabled == enabled;
+        const bool count = !enabled || wasReconciled || dockContentStorage_.total <= dockContentStorage_.completed;
+        int remaining = static_cast<int>(deferred.size() + inaccessible.size());
+        auto reserved = inaccessible;
+        for (const auto& pending : deferred)
+        {
+            reserved.insert(StorageKey(Utf8ToWide(pending.source)));
+            reserved.insert(StorageKey(Utf8ToWide(pending.target)));
+        }
+        std::unordered_set<std::string> owned;
+        std::unordered_set<std::string> referenced;
+        const fs::path desktop = snowdesktop::desktop_source::Directory();
+        std::error_code storageError;
+        const auto configured = desktopContent::Directory(generalSettings_.dockContentStorageDirectory);
+        const fs::path storageDirectory = !configured.empty() && desktopContent::ValidDirectory(configured)
+            ? fs::weakly_canonical(configured, storageError) : fs::path{};
+        const bool hasStorageDirectory = !storageError && !storageDirectory.empty() &&
+            desktopContent::ValidDirectory(storageDirectory.wstring());
+        std::vector<std::wstring> referencedPaths;
+        const auto reference = [&](const std::wstring& path) {
+            if (!path.empty() && referenced.insert(StorageKey(path)).second) referencedPaths.push_back(path);
+        };
+        for (const auto& entry : dockEntries_)
+            if (entry.type == DockEntryType::DesktopItem) reference(entry.reference);
+        for (const auto& entry : layoutRecords_)
+            reference(entry.first);
+        for (const auto& widget : widgets_)
+        {
+            if (widget.type == DesktopWidgetType::Collection || widget.type == DesktopWidgetType::FileCategories)
+                for (const auto& key : widget.itemKeys) reference(key);
+            if (widget.type == DesktopWidgetType::FolderMapping)
+            {
+                reference(widget.sourceFolderPath);
+                reference(widget.sourceDesktopItemKey);
+            }
+        }
         if (enabled)
         {
-            const auto desktop = snowdesktop::desktop_source::Directory();
             const auto desktops = snowdesktop::debug_profile::Enabled()
                 ? std::vector<fs::path>{desktop} : snowdesktop::desktop_source::SystemDesktops();
             // Explicit mappings keep their underlying desktop file. A folder
@@ -164,40 +231,151 @@ void DesktopApp::ContinueDockContentMigration()
                                 PathsEqualInsensitive(widget.sourceDesktopItemKey, path));
                     });
             };
-            const bool count = dockContentStorage_.total == 0;
-            std::unordered_set<std::string> pending;
-            const auto consider = [&](const auto& path) {
+            const auto consider = [&](const std::wstring& path) {
+                const auto key = StorageKey(path);
+                if (!owned.insert(key).second || reserved.contains(key)) return;
                 if ((!source.empty() && !count) || !eligible(path)) return;
                 if (source.empty()) source = path;
-                if (count) pending.insert(StorageKey(path));
+                ++remaining;
             };
             for (const auto& entry : dockEntries_)
-                if (entry.type == DockEntryType::DesktopItem) consider(entry.reference);
+                if (entry.type == DockEntryType::DesktopItem && !entry.keepOnDesktop) consider(entry.reference);
             for (const auto& widget : widgets_)
-                if ((source.empty() || count) && (widget.type == DesktopWidgetType::Collection || widget.type == DesktopWidgetType::FileCategories) &&
+                if ((widget.type == DesktopWidgetType::Collection || widget.type == DesktopWidgetType::FileCategories) &&
                     IsDockContentWidget(widget))
                     for (const auto& path : widget.itemKeys)
                         consider(path);
-            if (count) dockContentStorage_.total = static_cast<int>(pending.size());
             home = WideToUtf8(source.parent_path().wstring());
         }
-        else
-        {
-            std::erase_if(dockContentStorage_.homes, [](const auto& entry) {
-                const auto path = Utf8ToWide(entry.first);
-                return PathsEqualInsensitive(fs::path(path).parent_path().wstring(), Utf8ToWide(entry.second)) ||
-                    IsMissingMigrationPath(path);
-            });
-            if (!dockContentStorage_.homes.empty())
+        const auto pruned = std::erase_if(dockContentStorage_.homes, [&](const auto& entry) {
+            if (reserved.contains(entry.first)) return false;
+            const auto path = Utf8ToWide(entry.first);
+            return PathsEqualInsensitive(fs::path(path).parent_path().wstring(), Utf8ToWide(entry.second)) ||
+                IsMissingMigrationPath(path);
+        });
+        // The storage switch can stay on while a component and its files return to the desktop.
+        const auto considerReturn = [&](const std::wstring& path, const std::string& key, const std::string& origin) {
+            if (owned.contains(key) || reserved.contains(key)) return;
+            if (source.empty())
             {
-                dockContentStorage_.total = dockContentStorage_.completed + static_cast<int>(dockContentStorage_.homes.size());
-                const auto& [path, origin] = *dockContentStorage_.homes.begin();
-                source = Utf8ToWide(path);
+                source = path;
                 home = origin;
+                storing = false;
+            }
+            ++remaining;
+        };
+        for (const auto& [key, origin] : dockContentStorage_.homes)
+        {
+            if (!source.empty() && !count) break;
+            const auto path = Utf8ToWide(key);
+            if (enabled && hasStorageDirectory && !referenced.contains(key) &&
+                PathsEqualInsensitive(fs::path(path).parent_path().wstring(), storageDirectory.wstring())) continue;
+            considerReturn(path, key, origin);
+        }
+        // A real file in the storage folder can be returned even if a previous
+        // version never recorded its original path. Mapped locations remain in place.
+        if (hasStorageDirectory && !desktop.empty())
+        {
+            const auto fallback = WideToUtf8(desktop.wstring());
+            for (const auto& path : referencedPaths)
+            {
+                if (!source.empty() && !count) break;
+                const auto key = StorageKey(path);
+                if (dockContentStorage_.homes.contains(key) || owned.contains(key) || reserved.contains(key) ||
+                    !PathsEqualInsensitive(fs::path(path).parent_path().wstring(), storageDirectory.wstring()) ||
+                    GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES ||
+                    std::ranges::any_of(widgets_, [&](const auto& widget) {
+                        return widget.type == DesktopWidgetType::FolderMapping &&
+                            (PathsEqualInsensitive(widget.sourceFolderPath, path) ||
+                                PathsEqualInsensitive(widget.sourceDesktopItemKey, path));
+                    })) continue;
+                considerReturn(path, key, fallback);
             }
         }
+        if (wasReconciled && !source.empty()) dockContentStorage_.completed = 0;
+        if (count) dockContentStorage_.total = dockContentStorage_.completed + remaining;
         if (source.empty())
         {
+            if (checkDirectory)
+            {
+                nextCheck = now + kDirectoryCheckIntervalMs;
+                const bool mappedStorage = hasStorageDirectory && std::ranges::any_of(widgets_, [&](const auto& widget) {
+                    return widget.type == DesktopWidgetType::FolderMapping &&
+                        PathsEqualInsensitive(widget.sourceFolderPath, storageDirectory.wstring());
+                });
+                if (enabled && hasStorageDirectory && !mappedStorage)
+                {
+                    const auto revision = layoutPassRevision_;
+                    shellModelWork_.Submit(L"desktop-content-inventory",
+                        [storageDirectory, referenced = std::move(referenced), reserved = std::move(reserved)] {
+                            snowdesktop::shell_refresh::Request request;
+                            std::error_code error;
+                            for (fs::directory_iterator it(storageDirectory, error), end;
+                                it != end && !error; it.increment(error))
+                            {
+                                const auto path = it->path().wstring();
+                                const auto key = StorageKey(path);
+                                if (reserved.contains(key) || referenced.contains(key) ||
+                                    it->path().filename().wstring().starts_with(kStagePrefix) ||
+                                    snowdesktop::shell_item_visibility::IsAlwaysHidden(path)) continue;
+                                const auto attributes = GetFileAttributesW(path.c_str());
+                                if (attributes != INVALID_FILE_ATTRIBUTES && !(attributes & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM)))
+                                    request.referencedFiles.push_back(path);
+                            }
+                            std::ranges::sort(request.referencedFiles);
+                            snowdesktop::shell_refresh::Snapshot snapshot;
+                            if (!request.referencedFiles.empty()) snowdesktop::shell_refresh::ReadReferencedFiles(request, snapshot);
+                            return std::move(snapshot.desktopItems);
+                        }, [this, revision, desktop, configured](std::vector<DesktopItem> discovered) {
+                            if (discovered.empty() || !generalSettings_.dockContentStorageEnabled ||
+                                revision != layoutPassRevision_ || layoutReload_.Pending() ||
+                                configured != desktopContent::Directory(generalSettings_.dockContentStorageDirectory)) return;
+                            const auto hasCapacity = DockDropServices().capacity;
+                            std::erase_if(discovered, [](const auto& item) {
+                                return GetFileAttributesW(item.parsingName.c_str()) == INVALID_FILE_ATTRIBUTES;
+                            });
+                            while (!discovered.empty() && !hasCapacity(discovered.size())) discovered.pop_back();
+                            std::vector<std::wstring> paths;
+                            for (const auto& item : discovered) paths.push_back(item.parsingName);
+                            if (!AddMaterializedItemsToDock(paths, dockEntries_.size())) return;
+                            for (auto& item : discovered)
+                            {
+                                if (!desktop.empty()) dockContentStorage_.homes.try_emplace(
+                                    StorageKey(item.parsingName), WideToUtf8(desktop.wstring()));
+                                item.gridCell.pageId = kDockPageId;
+                                if (FindItemIndexByKey(item.layoutKey) >= items_.size()) items_.push_back(std::move(item));
+                            }
+                            RefreshDesktopItemIndexCache();
+                            RefreshCollectedKeysCache();
+                            LayoutItems();
+                            if (!SaveLayoutSlots(false)) { DeferDockContentMigration(); return; }
+                            RequestShellRefresh();
+                        }, controlHwnd_ ? controlHwnd_ : hwnd_, kBackgroundShellReadyMessage);
+                }
+            }
+            if (!deferred.empty())
+            {
+                if (retryAfter != 0)
+                {
+                    reportProgress(false, true);
+                    return;
+                }
+                dockContentStorage_.move = std::move(deferred.front());
+                deferred.erase(deferred.begin());
+                if (!SaveLayoutSlots(false)) { DeferDockContentMigration(); return; }
+                ContinueDockContentMigration();
+                return;
+            }
+            if (!inaccessible.empty())
+            {
+                reportProgress(false, true);
+                return;
+            }
+            if (wasReconciled && !pruned)
+            {
+                reportProgress(false);
+                return;
+            }
             dockContentStorage_.reconciledEnabled = enabled;
             dockContentStorage_.total = dockContentStorage_.completed;
             if (!SaveLayoutSlots(false)) DeferDockContentMigration();
@@ -206,20 +384,25 @@ void DesktopApp::ContinueDockContentMigration()
         }
         const auto index = FindItemIndexByKey(source.wstring());
         if (index < items_.size()) source = items_[index].parsingName;
-        const fs::path destination = enabled
+        const auto postponeSource = [&] {
+            inaccessible.insert(StorageKey(source.wstring()));
+            DeferDockContentMigration();
+            dockContentMigrationDeferred_ = false;
+        };
+        const fs::path destination = storing
             ? fs::path(desktopContent::PrepareDirectory(generalSettings_.dockContentStorageDirectory))
             : ReturnDirectory(Utf8ToWide(home), source);
         const DWORD destinationAttributes = destination.empty() ? INVALID_FILE_ATTRIBUTES : GetFileAttributesW(destination.c_str());
         if (destinationAttributes == INVALID_FILE_ATTRIBUTES || !(destinationAttributes & FILE_ATTRIBUTE_DIRECTORY))
-        { DeferDockContentMigration(); return; }
+        { postponeSource(); return; }
         const auto stamp = FileIdentity(source, true);
         const auto target = UniqueDestination(destination, source.filename());
         const auto stage = StageDirectory(destination, kStagePrefix);
         storage::Move move{WideToUtf8(source.wstring()), WideToUtf8(target.wstring()),
-            WideToUtf8(stage.wstring()), home, stamp, {}, enabled};
+            WideToUtf8(stage.wstring()), home, stamp, {}, storing};
         if (!ValidMove(move, source, target, stage))
         {
-            DeferDockContentMigration();
+            postponeSource();
             return;
         }
         dockContentStorage_.reconciledEnabled.reset();
@@ -352,7 +535,7 @@ void DesktopApp::ContinueDockContentMigration()
     const auto attr = GetFileAttributesW(source.c_str());
     if (attr == INVALID_FILE_ATTRIBUTES)
     {
-        if (GetLastError() == ERROR_FILE_NOT_FOUND) finish(true);
+        if (GetLastError() == ERROR_FILE_NOT_FOUND || IsMissingMigrationPath(source)) finish(true);
         else DeferDockContentMigration();
         return;
     }

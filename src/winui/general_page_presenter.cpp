@@ -181,7 +181,7 @@ struct GeneralPagePresenter::Impl
     muxc::Button dockStorageBrowse{nullptr};
     muxc::Button dockStorageOpen{nullptr};
     muxc::Button dockStorageReset{nullptr};
-    muxc::Border dockStorageMigrationRow{nullptr};
+    muxc::StackPanel dockStorageMigrationPanel{nullptr};
     muxc::InfoBar dockStorageMigrationNotice{nullptr};
     muxc::ProgressBar dockStorageProgress{nullptr};
     SettingRow dockStorageToggleRow;
@@ -358,10 +358,10 @@ struct GeneralPagePresenter::Impl
         dockShortcutRoot.Spacing(0.0);
 
         desktopContentStorageRoot = muxc::StackPanel{};
+        desktopContentStorageRoot.Spacing(presenter_controls::kSettingsHeadingGap);
         muxc::Border storageGroup;
         muxc::StackPanel storageRows;
         presenter_controls::InitializeSettingsGroup(storageGroup, nullptr, storageRows, cardStyle);
-        desktopContentStorageRoot.Children().Append(storageGroup);
         dockStorageToggle = muxc::ToggleSwitch{};
         dockStorageBrowse = muxc::Button{};
         dockStorageOpen = muxc::Button{};
@@ -378,18 +378,17 @@ struct GeneralPagePresenter::Impl
             row->SetControlAlignment(mux::HorizontalAlignment::Right);
             storageRows.Children().Append(row->root);
         }
-        dockStorageMigrationRow = muxc::Border{};
-        muxc::StackPanel migrationContent;
-        migrationContent.Spacing(8.0);
+        dockStorageMigrationPanel = muxc::StackPanel{};
+        dockStorageMigrationPanel.Spacing(8.0);
         dockStorageMigrationNotice = muxc::InfoBar{};
         dockStorageMigrationNotice.IsClosable(false);
         dockStorageProgress = muxc::ProgressBar{};
-        migrationContent.Children().Append(dockStorageMigrationNotice);
-        migrationContent.Children().Append(dockStorageProgress);
-        dockStorageMigrationRow.Child(migrationContent);
-        storageRows.Children().Append(dockStorageMigrationRow);
+        dockStorageMigrationPanel.Children().Append(dockStorageMigrationNotice);
+        dockStorageMigrationPanel.Children().Append(dockStorageProgress);
+        dockStorageMigrationPanel.Visibility(mux::Visibility::Collapsed);
+        desktopContentStorageRoot.Children().Append(dockStorageMigrationPanel);
+        desktopContentStorageRoot.Children().Append(storageGroup);
         presenter_controls::UpdateSettingsSubrows(storageRows, 0.0);
-        dockStorageMigrationRow.Visibility(mux::Visibility::Collapsed);
         dockStorageReset = presenter_controls::AddRestoreDefaultAction(dockStorageDirectoryRow,
             L("app.settings.restore_default"), [this] {
                 CommitGeneral([](GeneralSettings& settings) { settings.dockContentStorageDirectory.clear(); });
@@ -1525,7 +1524,7 @@ struct GeneralPagePresenter::Impl
         dockStorageBrowse.IsEnabled(!status.running);
         dockStorageReset.IsEnabled(!status.running && dockStorageHasCustomDirectory);
         const bool visible = status.running || status.failed || status.total > 0;
-        dockStorageMigrationRow.Visibility(visible ? mux::Visibility::Visible : mux::Visibility::Collapsed);
+        dockStorageMigrationPanel.Visibility(visible ? mux::Visibility::Visible : mux::Visibility::Collapsed);
         if (!visible)
         {
             dockStorageMigrationNotice.IsOpen(false);
