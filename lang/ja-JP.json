@@ -1901,7 +1901,7 @@
   "settings.desktopStyle.side.animations": "推奨：単一アイコンの軽い拡大と起動時の軽い伸縮。",
   "app.operation.errorCode": "エラーコード：{0}",
   "app.operation.openFailed": "この項目を開けませんでした。以下の対象パスとエラーの詳細を確認してください。",
-  "app.operation.layoutUnsaved": "レイアウトの変更を保存できませんでした。このセッションでは表示されますが、終了すると失われる可能性があります。以下の詳細を確認し、もう一度保存してください。",
+  "app.operation.layoutUnsaved": "レイアウトの変更を保存できませんでした。SnowDesktop を終了すると変更が失われる可能性があります。詳細は診断ログを確認してください。",
   "app.operation.layoutLoadFailed": "保存済みのレイアウトを読み込めませんでした。以下の詳細を確認してください。",
   "app.operation.layoutRecovered": "現在のレイアウトファイルを読み込めなかったため、バックアップから復元しました。最近の変更の一部が含まれていない可能性があります。",
   "app.operation.startFailed": "SnowDesktop を起動できませんでした。以下の詳細を確認してください。",
@@ -3296,5 +3296,6 @@
   "settings.animation.widgets": "ウィジェットのアニメーション",
   "app.overlay.application_already_on_desktop": "このアプリはすでにデスクトップにあります。",
   "app.overlay.application_already_in_dock": "このアプリはすでにDockに固定されています。",
-  "settings.desktopContentStorage.chooseEmptyLocation": "SnowDesktopOutSide が空のフォルダーであるか、その名前が使われていない場所を選択してください。"
+  "settings.desktopContentStorage.chooseEmptyLocation": "SnowDesktopOutSide が空のフォルダーであるか、その名前が使われていない場所を選択してください。",
+  "app.operation.continueWithoutSaving": "保存せずに続行"
 }

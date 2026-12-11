@@ -1901,7 +1901,7 @@
   "settings.desktopStyle.side.animations": "Empfohlen: ein Symbol leicht vergrößern und beim Start sanft skalieren.",
   "app.operation.errorCode": "Fehlercode: {0}",
   "app.operation.openFailed": "Das Element konnte nicht geöffnet werden. Ziel und Fehlerdetails finden Sie unten.",
-  "app.operation.layoutUnsaved": "Die Layoutänderungen konnten nicht gespeichert werden. Sie bleiben in dieser Sitzung sichtbar, können aber beim Beenden verloren gehen. Prüfen Sie die Details und speichern Sie erneut.",
+  "app.operation.layoutUnsaved": "Layoutänderungen konnten nicht gespeichert werden. Sie können beim Schließen von SnowDesktop verloren gehen. Details stehen im Diagnoseprotokoll.",
   "app.operation.layoutLoadFailed": "Das gespeicherte Layout konnte nicht geladen werden. Details finden Sie unten.",
   "app.operation.layoutRecovered": "Das Layout wurde aus einer Sicherung wiederhergestellt, da die aktuelle Datei nicht geladen werden konnte. Neuere Änderungen fehlen möglicherweise.",
   "app.operation.startFailed": "SnowDesktop konnte nicht gestartet werden. Details finden Sie unten.",
@@ -3296,5 +3296,6 @@
   "settings.animation.widgets": "Widget-Animationen",
   "app.overlay.application_already_on_desktop": "Diese App ist bereits auf dem Desktop.",
   "app.overlay.application_already_in_dock": "Diese App ist bereits im Dock angeheftet.",
-  "settings.desktopContentStorage.chooseEmptyLocation": "Wählen Sie einen Speicherort, an dem SnowDesktopOutSide ein leerer Ordner ist oder der Name noch nicht verwendet wird."
+  "settings.desktopContentStorage.chooseEmptyLocation": "Wählen Sie einen Speicherort, an dem SnowDesktopOutSide ein leerer Ordner ist oder der Name noch nicht verwendet wird.",
+  "app.operation.continueWithoutSaving": "Ohne Speichern fortfahren"
 }

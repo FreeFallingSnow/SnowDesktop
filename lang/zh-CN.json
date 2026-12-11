@@ -1901,7 +1901,7 @@
   "settings.desktopStyle.side.animations": "推荐动画：单图标轻微放大与启动轻微缩放。",
   "app.operation.errorCode": "错误码：{0}",
   "app.operation.openFailed": "无法打开此项目，请查看下方目标路径和错误详情。",
-  "app.operation.layoutUnsaved": "布局修改未能保存。本次运行中仍会显示这些修改，但退出后可能丢失。请查看下方详情，处理后重新保存。",
+  "app.operation.layoutUnsaved": "布局修改未能保存，关闭 SnowDesktop 后可能丢失。详情见诊断日志。",
   "app.operation.layoutLoadFailed": "无法加载已保存的布局，请查看下方详情。",
   "app.operation.layoutRecovered": "当前布局文件无法加载，已从备份恢复。最近的部分修改可能未保留。",
   "app.operation.startFailed": "SnowDesktop 无法启动，请查看下方详情。",
@@ -3296,5 +3296,6 @@
   "settings.animation.widgets": "组件动效",
   "app.overlay.application_already_on_desktop": "此应用已在桌面上",
   "app.overlay.application_already_in_dock": "此应用已固定到 Dock",
-  "settings.desktopContentStorage.chooseEmptyLocation": "请选择一个位置，确保其中的 SnowDesktopOutSide 是空文件夹，或这个名称尚未被占用。"
+  "settings.desktopContentStorage.chooseEmptyLocation": "请选择一个位置，确保其中的 SnowDesktopOutSide 是空文件夹，或这个名称尚未被占用。",
+  "app.operation.continueWithoutSaving": "不保存并继续"
 }

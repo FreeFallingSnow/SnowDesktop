@@ -1901,7 +1901,7 @@
   "settings.desktopStyle.side.animations": "Recomendación: ampliación suave de un icono y un ligero cambio de tamaño al abrir.",
   "app.operation.errorCode": "Código de error: {0}",
   "app.operation.openFailed": "No se ha podido abrir el elemento. Consulta el destino y los detalles del error a continuación.",
-  "app.operation.layoutUnsaved": "No se han podido guardar los cambios de distribución. Siguen visibles durante esta sesión, pero podrían perderse al salir. Consulta los detalles e intenta guardarlos de nuevo.",
+  "app.operation.layoutUnsaved": "No se han podido guardar los cambios de distribución. Podrían perderse al cerrar SnowDesktop. Consulta el registro de diagnóstico para más detalles.",
   "app.operation.layoutLoadFailed": "No se ha podido cargar la distribución guardada. Consulta los detalles a continuación.",
   "app.operation.layoutRecovered": "Se ha restaurado la distribución desde una copia de seguridad porque no se pudo cargar el archivo actual. Es posible que falten algunos cambios recientes.",
   "app.operation.startFailed": "SnowDesktop no se ha podido iniciar. Consulta los detalles a continuación.",
@@ -3296,5 +3296,6 @@
   "settings.animation.widgets": "Animaciones de widgets",
   "app.overlay.application_already_on_desktop": "Esta aplicación ya está en el escritorio.",
   "app.overlay.application_already_in_dock": "Esta aplicación ya está anclada al Dock.",
-  "settings.desktopContentStorage.chooseEmptyLocation": "Elige una ubicación en la que SnowDesktopOutSide sea una carpeta vacía o ese nombre esté libre."
+  "settings.desktopContentStorage.chooseEmptyLocation": "Elige una ubicación en la que SnowDesktopOutSide sea una carpeta vacía o ese nombre esté libre.",
+  "app.operation.continueWithoutSaving": "Continuar sin guardar"
 }

@@ -1901,7 +1901,7 @@
   "settings.desktopStyle.side.animations": "Zalecane: delikatne rozszerzenie pojedynczej ikony i subtelny efekt skali startowej.",
   "app.operation.errorCode": "Kod błędu: {0}",
   "app.operation.openFailed": "Element nie może być otwarty. zobacz poniższe szczegóły celu i błędu.",
-  "app.operation.layoutUnsaved": "Zmiany w układzie nie mogą być zapisane. są one nadal widoczne w tej sesji, ale mogą zostać utracone po wyjściu. sprawdź poniższe szczegóły i spróbuj ponownie zaoszczędzić.",
+  "app.operation.layoutUnsaved": "Nie udało się zapisać zmian układu. Mogą zostać utracone po zamknięciu SnowDesktop. Szczegóły są w dzienniku diagnostycznym.",
   "app.operation.layoutLoadFailed": "Nie można przechowywać układu. zobacz poniższe szczegóły.",
   "app.operation.layoutRecovered": "Rozkład został przywrócony z kopii zapasowej, ponieważ bieżący plik nie mógł być ładowany. niektóre ostatnie zmiany mogą brakować.",
   "app.operation.startFailed": "SnowDesktop nie mogła się rozpocząć. zobacz poniższe szczegóły.",
@@ -3296,5 +3296,6 @@
   "settings.animation.widgets": "Animacje widżetów",
   "app.overlay.application_already_on_desktop": "Ta aplikacja jest już na pulpicie.",
   "app.overlay.application_already_in_dock": "Ta aplikacja jest już przypięta do Docka.",
-  "settings.desktopContentStorage.chooseEmptyLocation": "Wybierz lokalizację, w której SnowDesktopOutSide jest pustym folderem lub ta nazwa jest wolna."
+  "settings.desktopContentStorage.chooseEmptyLocation": "Wybierz lokalizację, w której SnowDesktopOutSide jest pustym folderem lub ta nazwa jest wolna.",
+  "app.operation.continueWithoutSaving": "Kontynuuj bez zapisywania"
 }

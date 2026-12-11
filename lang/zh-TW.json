@@ -1901,7 +1901,7 @@
   "settings.desktopStyle.side.animations": "建議動畫：單一圖示輕微放大與啟動輕微縮放。",
   "app.operation.errorCode": "錯誤碼：{0}",
   "app.operation.openFailed": "無法開啟此項目，請查看下方目標路徑與錯誤詳情。",
-  "app.operation.layoutUnsaved": "配置變更未能儲存。本次執行中仍會顯示這些變更，但結束後可能遺失。請查看下方詳情，處理後重新儲存。",
+  "app.operation.layoutUnsaved": "版面配置變更未能儲存，關閉 SnowDesktop 後可能遺失。詳情請查看診斷記錄。",
   "app.operation.layoutLoadFailed": "無法載入已儲存的配置，請查看下方詳情。",
   "app.operation.layoutRecovered": "目前的配置檔案無法載入，已從備份還原。最近的部分變更可能未保留。",
   "app.operation.startFailed": "SnowDesktop 無法啟動，請查看下方詳情。",
@@ -3296,5 +3296,6 @@
   "settings.animation.widgets": "元件動畫",
   "app.overlay.application_already_on_desktop": "此應用程式已在桌面上",
   "app.overlay.application_already_in_dock": "此應用程式已釘選到 Dock",
-  "settings.desktopContentStorage.chooseEmptyLocation": "請選擇一個位置，確定其中的 SnowDesktopOutSide 是空資料夾，或這個名稱尚未被占用。"
+  "settings.desktopContentStorage.chooseEmptyLocation": "請選擇一個位置，確定其中的 SnowDesktopOutSide 是空資料夾，或這個名稱尚未被占用。",
+  "app.operation.continueWithoutSaving": "不儲存並繼續"
 }

@@ -1901,7 +1901,7 @@
   "settings.desktopStyle.side.animations": "Önerilen: nazik tek iyonlu genişleme ve ince bir fırlatma ölçeği etkisi.",
   "app.operation.errorCode": "Hata kodu: {0}",
   "app.operation.openFailed": "Öğe açılamadı. Aşağıdaki hedef ve hata ayrıntılarına bakın.",
-  "app.operation.layoutUnsaved": "Düzen değişiklikleri kaydedilemedi. Bu oturumda hala görünürler ancak çıktığınızda kaybolabilirler. Aşağıdaki ayrıntıları kontrol edin ve tekrar kaydetmeyi deneyin.",
+  "app.operation.layoutUnsaved": "Düzen değişiklikleri kaydedilemedi. SnowDesktop kapatıldığında değişiklikler kaybolabilir. Ayrıntılar için tanılama günlüğüne bakın.",
   "app.operation.layoutLoadFailed": "Kaydedilen düzen yüklenemedi. Aşağıdaki ayrıntılara bakın.",
   "app.operation.layoutRecovered": "Düzen, mevcut dosya yüklenemediği için bir yedeklemeden geri yüklendi. Son zamanlarda yapılan bazı değişiklikler eksik olabilir.",
   "app.operation.startFailed": "SnowDesktop başlatılamadı. Aşağıdaki ayrıntılara bakın.",
@@ -3296,5 +3296,6 @@
   "settings.animation.widgets": "Widget animasyonları",
   "app.overlay.application_already_on_desktop": "Bu uygulama zaten masaüstünde.",
   "app.overlay.application_already_in_dock": "Bu uygulama zaten Dock'a sabitlenmiş.",
-  "settings.desktopContentStorage.chooseEmptyLocation": "SnowDesktopOutSide’ın boş bir klasör olduğu veya bu adın kullanılmadığı bir konum seçin."
+  "settings.desktopContentStorage.chooseEmptyLocation": "SnowDesktopOutSide’ın boş bir klasör olduğu veya bu adın kullanılmadığı bir konum seçin.",
+  "app.operation.continueWithoutSaving": "Kaydetmeden devam et"
 }

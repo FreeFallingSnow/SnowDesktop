@@ -1901,7 +1901,7 @@
   "settings.desktopStyle.side.animations": "Рекомендуется: мягкое одноиконовое расширение и тонкий эффект масштаба запуска.",
   "app.operation.errorCode": "Код ошибки: {0}",
   "app.operation.openFailed": "Статья не могла быть открыта. см. подробности цели и ошибки ниже.",
-  "app.operation.layoutUnsaved": "Изменения в расположении не могут быть сохранены. они все еще видны на этой сессии, но могут быть потеряны при выходе.",
+  "app.operation.layoutUnsaved": "Не удалось сохранить изменения раскладки. Они могут быть потеряны при закрытии SnowDesktop. Подробности в журнале диагностики.",
   "app.operation.layoutLoadFailed": "Сохраненное расположение не могло быть загружено. см. подробности ниже.",
   "app.operation.layoutRecovered": "Расположение было восстановлено из резервного копирования, потому что текущий файл не мог быть загружен.",
   "app.operation.startFailed": "SnowDesktop не может начаться. см. подробности ниже.",
@@ -3296,5 +3296,6 @@
   "settings.animation.widgets": "Анимации виджетов",
   "app.overlay.application_already_on_desktop": "Это приложение уже есть на рабочем столе.",
   "app.overlay.application_already_in_dock": "Это приложение уже закреплено в Dock.",
-  "settings.desktopContentStorage.chooseEmptyLocation": "Выберите папку, в которой SnowDesktopOutSide является пустой папкой или это имя ещё не занято."
+  "settings.desktopContentStorage.chooseEmptyLocation": "Выберите папку, в которой SnowDesktopOutSide является пустой папкой или это имя ещё не занято.",
+  "app.operation.continueWithoutSaving": "Продолжить без сохранения"
 }
