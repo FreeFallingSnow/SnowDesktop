@@ -178,6 +178,8 @@ struct Options
     /** Host-internal companion (for example a component preview), kept above
      * every visible cascade without changing focus or native ownership. */
     std::function<HWND()> zOrderCompanion;
+    /** Host-internal companion dismissal. Return true to consume Escape. */
+    std::function<bool()> dismissCompanionOnEscape;
     POINT anchor{};
     UINT dpi = USER_DEFAULT_SCREEN_DPI;
     bool lightTheme = true;

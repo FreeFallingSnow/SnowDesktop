@@ -2504,6 +2504,8 @@ private:
     {
         // One physical press should never dismiss more than one level.
         if (keyFlags & (1LL << 30)) return true;
+        if (options_.dismissCompanionOnEscape && options_.dismissCompanionOnEscape())
+            return true;
         if (popups_.size() > 1)
         {
             // A mouse-opened child can be visible without owning keyboard focus.

@@ -739,15 +739,11 @@ bool Window::Show(const Model& model, const modern_menu::HoverInfo& anchor,
     HWND owner, UINT dpi, bool lightTheme, ApplyHandler onApply,
     modern_menu::Appearance appearance, modern_menu::SubmenuEntranceSettings entrance)
 {
-    if (model.Empty())
-    {
-        ScheduleHide();
-        return false;
-    }
+    CancelScheduledShow();
+    if (model.Empty()) return false;
     if (!EnsureCreated(owner))
         return false;
 
-    CancelHoverTransition();
     dpi_ = dpi ? dpi : USER_DEFAULT_SCREEN_DPI;
     const modern_menu::Appearance effectiveAppearance =
         modern_menu::appearance_rules::ResolveForCurrentWindows(
@@ -871,13 +867,8 @@ void Window::ScheduleShow(const Model& model,
     const modern_menu::HoverInfo& anchor)
 {
     if (!IsOpen()) return;
-    if (model.Empty())
-    {
-        ScheduleHide();
-        return;
-    }
-
-    CancelHoverTransition();
+    CancelScheduledShow();
+    if (model.Empty()) return;
     if (ModelIdentity(model) == modelIdentity_)
     {
         anchor_ = anchor;
@@ -887,16 +878,6 @@ void Window::ScheduleShow(const Model& model,
     pendingModel_ = model;
     pendingAnchor_ = anchor;
     StartHoverTimer(modern_menu::kSubmenuOpenDelayMs);
-}
-
-void Window::ScheduleHide()
-{
-    CancelHoverTransition();
-    if (!IsOpen()) return;
-    if (!IsWindowVisible(anchor_.popupWindow))
-        Hide();
-    else
-        StartHoverTimer(modern_menu::kSubmenuCloseDelayMs);
 }
 
 bool Window::IsOpen() const
@@ -912,7 +893,7 @@ void Window::StartHoverTimer(UINT delay)
     hoverTimer_ = SetTimer(hwnd_, nextHoverTimerId_, delay, nullptr);
 }
 
-void Window::CancelHoverTransition()
+void Window::CancelScheduledShow()
 {
     if (hoverTimer_)
         KillTimer(hwnd_, std::exchange(hoverTimer_, 0));
@@ -922,7 +903,7 @@ void Window::CancelHoverTransition()
 
 void Window::Hide()
 {
-    CancelHoverTransition();
+    CancelScheduledShow();
     CancelEntrance();
     if (hwnd_ && IsWindow(hwnd_))
     {
@@ -939,7 +920,7 @@ void Window::Hide()
 
 void Window::Close()
 {
-    CancelHoverTransition();
+    CancelScheduledShow();
     CancelEntrance();
     CancelWallpaperEngineBackdropCapture();
     if (hwnd_ && IsWindow(hwnd_)) DestroyWindow(hwnd_);
@@ -1831,16 +1812,6 @@ void Window::ApplyCurrent()
         onApply_(settings);
 }
 
-bool Window::PointerInsidePreviewOrAnchor() const
-{
-    if (!IsWindowVisible(anchor_.popupWindow)) return false;
-    POINT point{};
-    if (!private_pointer::CursorPosition(&point)) return false;
-    const HWND hit = private_pointer::WindowAtPoint(point);
-    return hit == hwnd_ ||
-        (hit == anchor_.popupWindow && PtInRect(&anchor_.itemScreenRect, point));
-}
-
 void Window::ApplyWindowAppearance()
 {
     if (!hwnd_) return;
@@ -1965,7 +1936,7 @@ LRESULT CALLBACK Window::WindowProc(
     {
     case WM_MOUSEMOVE:
     {
-        self->CancelHoverTransition();
+        self->CancelScheduledShow();
         if (!self->pointerTracking_)
         {
             TRACKMOUSEEVENT tracking{ sizeof(tracking), TME_LEAVE,
@@ -2001,9 +1972,6 @@ LRESULT CALLBACK Window::WindowProc(
             self->componentHovered_ = false;
             self->RenderCurrent();
         }
-        // The next menu row may already have scheduled its replacement.
-        if (!self->hoverTimer_)
-            self->ScheduleHide();
         return 0;
     case WM_CANCELMODE:
         self->pointerTracking_ = false;
@@ -2038,7 +2006,11 @@ LRESULT CALLBACK Window::WindowProc(
         return 0;
     }
     case WM_KEYDOWN:
-        if (wParam == VK_LEFT) self->SelectRelative(-1);
+        if (wParam == VK_ESCAPE)
+        {
+            if (!(lParam & (1LL << 30))) self->Hide();
+        }
+        else if (wParam == VK_LEFT) self->SelectRelative(-1);
         else if (wParam == VK_RIGHT) self->SelectRelative(1);
         else if (wParam == VK_RETURN || wParam == VK_SPACE)
             self->ApplyCurrent();
@@ -2054,7 +2026,7 @@ LRESULT CALLBACK Window::WindowProc(
         {
             Model model = std::move(self->pendingModel_);
             const auto anchor = self->pendingAnchor_;
-            self->CancelHoverTransition();
+            self->CancelScheduledShow();
 
             POINT point{};
             if (!model.Empty() && IsWindowVisible(anchor.popupWindow) &&
@@ -2063,8 +2035,6 @@ LRESULT CALLBACK Window::WindowProc(
                         PtInRect(&anchor.itemScreenRect, point) &&
                         private_pointer::WindowAtPoint(point) == anchor.popupWindow)))
                 self->ShowModel(std::move(model), anchor);
-            else if (!self->PointerInsidePreviewOrAnchor())
-                self->Hide();
         }
         return 0;
     case kWallpaperEngineFrameReady:

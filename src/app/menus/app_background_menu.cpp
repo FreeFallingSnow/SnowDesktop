@@ -546,7 +546,16 @@ public:
         if (const Model* model = FindModel(hover.command, widgets, page))
             window.ScheduleShow(*model, hover);
         else
-            window.ScheduleHide();
+            window.CancelScheduledShow();
+    }
+
+    void ConfigureEscape(snowdesktop::modern_menu::Options& options)
+    {
+        options.dismissCompanionOnEscape = [this] {
+            if (!window.IsOpen()) return false;
+            window.Hide();
+            return true;
+        };
     }
 
     bool Activate(UINT command, const std::vector<LuaWidgetMenuEntry>& widgets,
@@ -2220,7 +2229,10 @@ UINT DesktopApp::ShowBarWidgetContextMenu(HMENU menu, POINT screenPoint, HWND ow
             luaWidgets = FilterLuaWidgetMenuEntries(allLuaWidgets, search, filter);
             refresh(items);
         }, shellRequest, [&] { return preview.window.Handle(); }, false, 0, 0,
-        prepare, false, exitReason, configure);
+        prepare, false, exitReason, [&](auto& options) {
+            if (configure) configure(options);
+            preview.ConfigureEscape(options);
+        });
     preview.window.Close();
     if (!selected && allowDock)
     {
@@ -2286,6 +2298,7 @@ void DesktopApp::ShowAddWidgetMenu(POINT screenPoint)
     snowdesktop::modern_menu::Options options;
     options.owner = hwnd_;
     options.zOrderCompanion = [&]() { return preview.window.Handle(); };
+    preview.ConfigureEscape(options);
     options.anchor = screenPoint;
     options.dpi = menuIconDpi_;
     options.lightTheme = menuLightTheme_;
@@ -3074,7 +3087,8 @@ void DesktopApp::ShowBackgroundContextMenu(POINT screenPoint)
                 ? window : actionTooltip.Window();
         }, false,
         kContextPageRename, kContextPageRenameCancel,
-        prepareWidgetSubmenu);
+        prepareWidgetSubmenu, false, nullptr,
+        [&](auto& options) { preview.ConfigureEscape(options); });
     actionTooltip.Close();
     preview.window.Close();
 

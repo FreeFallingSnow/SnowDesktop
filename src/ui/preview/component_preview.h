@@ -180,8 +180,8 @@ public:
         modern_menu::SubmenuEntranceSettings entrance = {});
     /** Switch an open preview after the same dwell delay as a submenu. */
     void ScheduleShow(const Model& model, const modern_menu::HoverInfo& anchor);
-    /** Delay dismissal long enough for the pointer to cross the menu gap. */
-    void ScheduleHide();
+    /** Cancel a pending preview switch. */
+    void CancelScheduledShow();
     void Hide();
     void Close();
     bool IsOpen() const;
@@ -245,9 +245,7 @@ private:
     void SelectRelative(int delta);
     void SetOption(OptionSetting setting, bool value);
     void ApplyCurrent();
-    bool PointerInsidePreviewOrAnchor() const;
     void StartHoverTimer(UINT delay);
-    void CancelHoverTransition();
     std::wstring ModelIdentity(const Model& model) const;
     void ApplyWindowAppearance();
     POINT ResolvePosition(const RECT& menuBounds, UINT dpi) const;
