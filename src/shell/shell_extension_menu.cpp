@@ -12,10 +12,13 @@
 #include "ui/menu/native_menu_theme.h"
 #include "settings/settings_process.h"
 #include "settings/settings_ipc_typed.h"
+#include "platform/operation_feedback.h"
 #include "shell_context_menu_invoke.h"
 #include "shell_context_menu_site.h"
 #include "shell_native_menu_projection.h"
 #include "shell_start_pin.h"
+#include "shortcut_category_target.h"
+#include "layout/item_location.h"
 #include <algorithm>
 #include <atomic>
 #include <array>
@@ -56,6 +59,20 @@ constexpr unsigned kMaximumWarmQueries = 8;
 constexpr unsigned kMaximumMetadataQueries = 32;
 constexpr auto CompressToRegistry = L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\CommandStore\\shell\\Windows.CompressTo";
 constexpr auto ExtractRegistry = L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\CommandStore\\shell\\Windows.CompressedFile.extract";
+enum class ArchiveCompression { Zip, SevenZip, Tar, Options };
+
+std::optional<ArchiveCompression> ArchiveCompressionForVerb(std::string_view verb)
+{
+    const auto key = StateCommandLower(verb);
+    if (key == CompressZipCommand) return ArchiveCompression::Zip;
+    if (key == Compress7zCommand) return ArchiveCompression::SevenZip;
+    if (key == CompressTarCommand) return ArchiveCompression::Tar;
+    if (key == CompressOptionsCommand) return ArchiveCompression::Options;
+    return std::nullopt;
+}
+
+void CompressArchiveFromMenu(std::vector<std::wstring> paths, ArchiveCompression format, HWND owner);
+
 unsigned MaximumWorkerQueries(const Request& request)
 {
     return request.rootMetadataOnly ? kMaximumMetadataQueries : kMaximumWarmQueries;
@@ -363,6 +380,25 @@ std::wstring RegistryString(const std::wstring &key, const wchar_t *name = nullp
         return expanded;
     }
     return value;
+}
+
+std::wstring ArchiveTarExecutable()
+{
+    wchar_t directory[MAX_PATH]{};
+    const UINT size = GetSystemDirectoryW(directory, static_cast<UINT>(std::size(directory)));
+    if (!size || size >= std::size(directory)) return {};
+    const auto executable = std::filesystem::path(directory) / L"tar.exe";
+    const auto attributes = GetFileAttributesW(executable.c_str());
+    return attributes != INVALID_FILE_ATTRIBUTES && !(attributes & FILE_ATTRIBUTE_DIRECTORY)
+        ? executable.wstring() : std::wstring{};
+}
+
+std::wstring RegisteredCompressToHandler()
+{
+    auto handler = RegistryString(CompressToRegistry, L"ExplorerCommandHandler", HKEY_LOCAL_MACHINE);
+    if (StateCommandLower(Utf8(handler)) != CompressToCommand || !HandlerEnabled(handler) ||
+        ArchiveTarExecutable().empty()) return {};
+    return handler;
 }
 std::set<std::wstring> MenuProviderClasses(const Request& request)
 {
@@ -895,9 +931,16 @@ struct Host
             entry.key = Utf8(verb);
             if (depth == 0 && request && openWithMenu != (lstrcmpiW(verb.c_str(), L"openas") == 0))
                 continue;
-            if (depth == 0 && request && !request->background && !request->startPinOnly && !openWithMenu &&
-                IsBuiltinFileVerb(entry.key) != (request->fileMenuScope != FileMenuScope::All))
-                continue;
+            if (depth == 0 && request && !request->background && !request->startPinOnly && !openWithMenu)
+            {
+                const bool builtin = request->fileMenuScope != FileMenuScope::All;
+                if (IsBuiltinFileVerb(entry.key) != builtin) continue;
+                if (builtin)
+                {
+                    const auto key = StateCommandLower(entry.key);
+                    if (key == CompressToCommand || key == "windows.compressto") continue;
+                }
+            }
             if (depth == 0 && request && request->context == Context::Desktop &&
                 IsBuiltinDesktopSettingVerb(entry.key))
                 continue;
@@ -1081,12 +1124,14 @@ struct Host
                 candidates.push_back({registration.verbs.front(), registration.id, {}});
         if (request.fileMenuScope != FileMenuScope::All && !request.background)
         {
-            const auto handler = RegistryString(CompressToRegistry, L"ExplorerCommandHandler", HKEY_LOCAL_MACHINE);
-            if (StateCommandLower(Utf8(handler)) == CompressToCommand && HandlerEnabled(handler))
+            const auto handler = RegisteredCompressToHandler();
+            if (!handler.empty())
                 candidates.push_back({Utf8(handler), {}, {}});
         }
         const auto append = [&](Candidate& candidate, bool allowSlow) {
             const auto provider = "verb:" + candidate.activationKey;
+            const bool windowsCompress = request.fileMenuScope != FileMenuScope::All &&
+                StateCommandLower(candidate.activationKey) == CompressToCommand;
             if (request.visibleMenuProviders && std::none_of(request.visibleMenuProviders->begin(), request.visibleMenuProviders->end(),
                     [&](const auto& id) { return id == "*" || id == provider || id == candidate.registrationId; })) return true;
             if (!candidate.source)
@@ -1103,7 +1148,8 @@ struct Host
                 source->paths = request.paths; source->folder = folder;
                 source->directory = request.background ? request.paths.front() :
                     std::filesystem::path(request.paths.front()).parent_path().wstring();
-                if (FAILED(source->site.InitializeSelection(folder, window, static_cast<UINT>(children.size()), children.data())))
+                if (!windowsCompress && FAILED(source->site.InitializeSelection(folder, window,
+                        static_cast<UINT>(children.size()), children.data())))
                     return true;
             }
             auto& source = candidate.source;
@@ -1113,16 +1159,24 @@ struct Host
             // Keep the recursion statically typed for the MSVC 19.52 front end.
             const auto read = [&](const auto& self, IExplorerCommand* current, int depth) -> std::optional<Entry> {
                 if (depth > 8 || count >= kMaximumEntries) return {};
-                source->site.Attach(current);
+                if (!windowsCompress) source->site.Attach(current);
                 EXPCMDSTATE state = ECS_HIDDEN;
                 MenuTiming stateTiming("packaged_commands.state");
                 const HRESULT hr = ReadExplorerCommandState(current, selection.Get(), allowSlow, state);
                 stateTiming.Record(hr == E_PENDING ? "pending" : allowSlow ? "deferred.complete" : "fast.complete");
                 if (hr == E_PENDING && !allowSlow) { pending = true; return {}; }
-                if (FAILED(hr) || (state & ECS_HIDDEN)) return {};
+                const bool compressionContainer = windowsCompress && depth == 0 && hr == E_NOTIMPL;
+                if (!compressionContainer && (FAILED(hr) || (state & ECS_HIDDEN))) return {};
+                EXPCMDFLAGS flags = ECF_DEFAULT; current->GetFlags(&flags);
+                // Windows' compression group can report E_NOTIMPL for its own
+                // state while its format commands correctly report availability.
+                if (compressionContainer)
+                {
+                    if (!(flags & ECF_HASSUBCOMMANDS)) return {};
+                    state = ECS_ENABLED;
+                }
                 ++count;
                 Entry entry; entry.enabled = !(state & ECS_DISABLED); entry.checked = (state & ECS_CHECKED) != 0;
-                EXPCMDFLAGS flags = ECF_DEFAULT; current->GetFlags(&flags);
                 if (flags & ECF_ISSEPARATOR) { entry.separator = true; return entry; }
                 PWSTR title = nullptr;
                 if (FAILED(current->GetTitle(selection.Get(), &title)) || !title) return {};
@@ -1131,6 +1185,7 @@ struct Host
                 GUID canonical{};
                 if (SUCCEEDED(current->GetCanonicalName(&canonical)) && !IsEqualGUID(canonical, GUID_NULL))
                 { wchar_t text[40]{}; StringFromGUID2(canonical, text, 40); entry.key = Utf8(text); }
+                if (windowsCompress && depth != 0 && !ArchiveCompressionForVerb(entry.key)) return {};
                 PWSTR icon = nullptr;
                 if (SUCCEEDED(current->GetIcon(selection.Get(), &icon)) && icon)
                 { LoadMenuCommandIcon(entry, icon); CoTaskMemFree(icon); }
@@ -1148,6 +1203,9 @@ struct Host
                             }
                             if (pending) break;
                         }
+                    if (windowsCompress && depth == 0 && std::none_of(entry.children.begin(), entry.children.end(),
+                        [](const auto& child) { return child.enabled && child.token && ArchiveCompressionForVerb(child.key); }))
+                        return {};
                     if (entry.children.empty()) entry.enabled = false;
                 }
                 else if (!request.rootMetadataOnly)
@@ -1403,10 +1461,11 @@ struct Host
         if (request.startPinOnly && (request.background || request.catalogueOnly || request.paths.size() != 1 ||
             !request.sourceClsid.empty() || !request.sourceKey.empty())) return {};
         if (request.originalShortcutOnly && !CanQueryOriginalShortcutObjects(request)) return {};
+        const bool compressOnly = builtin && !request.background && request.paths.size() > 1;
         progress("load registered menu providers");
         const auto packages = !builtin && !request.startPinOnly && !request.originalShortcutOnly && request.sourceClsid.empty()
             ? ReadPackagedMenuCommands() : std::vector<Registration>{};
-        providers.Load(request, packages);
+        if (!compressOnly) providers.Load(request, packages);
         std::vector<std::unique_ptr<Pidl>> pidls;
         std::vector<PCIDLIST_ABSOLUTE> raw;
         for (const auto &path : request.paths)
@@ -1417,6 +1476,13 @@ struct Host
                 return {};
             raw.push_back(id->value);
             pidls.push_back(std::move(id));
+        }
+        if (compressOnly)
+        {
+            Reply reply{true, {}, {}};
+            AppendExplorerCommands(request, nullptr, raw, {}, reply);
+            IdentifyEntries(reply.entries);
+            return reply;
         }
         const std::wstring directory = request.background
                                            ? request.paths.front()
@@ -2060,16 +2126,20 @@ std::vector<Entry> BuildBuiltinFilePlaceholders(const Request& request)
     const auto shell = GetModuleHandleW(L"shell32.dll");
     if (!shell) return {};
 
-    size_t folders = 0, files = 0;
-    for (const auto& path : request.paths)
-    {
-        const auto attributes = GetFileAttributesW(path.c_str());
-        if (attributes == INVALID_FILE_ATTRIBUTES) continue;
-        if (attributes & FILE_ATTRIBUTE_DIRECTORY) ++folders;
-        else ++files;
-    }
-    const auto extension = Lower(PathFindExtensionW(request.paths.front().c_str()));
     const bool single = request.paths.size() == 1;
+    const auto& first = request.paths.front();
+    const auto extension = single ? Lower(PathFindExtensionW(first.c_str())) : std::wstring{};
+    const auto attributes = single ? GetFileAttributesW(first.c_str()) : INVALID_FILE_ATTRIBUTES;
+    if (single && attributes == INVALID_FILE_ATTRIBUTES) return {};
+    bool folder = single && ((attributes & FILE_ATTRIBUTE_DIRECTORY) || item_location::IsLibraryAddress(extension));
+    if (extension == L".lnk" && !folder)
+    {
+        const auto link = category_collection_rules::LoadFileShellLink(first);
+        wchar_t target[32768]{};
+        WIN32_FIND_DATAW saved{};
+        folder = (link && link->GetPath(target, static_cast<int>(std::size(target)), &saved, SLGP_RAWPATH) == S_OK &&
+            (saved.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) || item_location::IsStoredLibraryShortcut(first);
+    }
     std::vector<Entry> rows;
     const auto add = [&](HMODULE module, UINT resource, std::string_view key) {
         wchar_t title[256]{};
@@ -2083,15 +2153,21 @@ std::vector<Entry> BuildBuiltinFilePlaceholders(const Request& request)
         rows.push_back(std::move(row));
         return true;
     };
-    if (single && (folders || extension == L".exe" || extension == L".lnk" || extension == L".appref-ms"))
-        add(shell, 51606, "pintostartscreen");
-    if (folders == request.paths.size() && !RegistryString(L"Folder\\shell\\pintohome", L"MUIVerb").empty())
-        add(shell, 51601, "pintohome");
-    if (files == request.paths.size() && !RegistryString(L"*\\shell\\pintohomefile", L"MUIVerb").empty())
-        add(shell, 51608, "pintohomefile");
+    if (single)
+    {
+        PERCEIVED type = PERCEIVED_TYPE_UNSPECIFIED;
+        PERCEIVEDFLAG flags = 0;
+        const bool archive = !extension.empty() &&
+            SUCCEEDED(AssocGetPerceivedType(extension.c_str(), &type, &flags, nullptr)) && type == PERCEIVED_TYPE_COMPRESSED;
+        if (folder || archive || extension == L".exe" || extension == L".lnk" || extension == L".appref-ms")
+            add(shell, 51606, "pintostartscreen");
+        if (folder && !RegistryString(L"Folder\\shell\\pintohome", L"MUIVerb").empty())
+            add(shell, 51601, "pintohome");
+        if (!folder && !RegistryString(L"*\\shell\\pintohomefile", L"MUIVerb").empty())
+            add(shell, 51608, "pintohomefile");
+    }
 
-    if (StateCommandLower(Utf8(RegistryString(CompressToRegistry, L"ExplorerCommandHandler",
-            HKEY_LOCAL_MACHINE))) == CompressToCommand)
+    if (!RegisteredCompressToHandler().empty())
     {
         const HMODULE explorer = LoadLibraryExW(L"Windows.UI.FileExplorer.dll", nullptr,
             LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_SEARCH_SYSTEM32);
@@ -2103,7 +2179,7 @@ std::vector<Entry> BuildBuiltinFilePlaceholders(const Request& request)
     }
     constexpr std::array<std::wstring_view, 10> additionalArchives{
         L".7z", L".rar", L".tar", L".gz", L".tgz", L".bz2", L".tbz2", L".xz", L".txz", L".zst"};
-    if (single && files == 1 && (extension == L".zip" ||
+    if (single && !folder && (extension == L".zip" ||
             (std::find(additionalArchives.begin(), additionalArchives.end(),
                 std::wstring_view(extension)) != additionalArchives.end() &&
              !RegistryString(ExtractRegistry, L"ExplorerCommandHandler", HKEY_LOCAL_MACHINE).empty())))
@@ -2142,6 +2218,8 @@ struct Session::Impl
     std::optional<Reply> roots;
     unsigned selectionContexts = 0;
     std::set<UINT> statefulTokens;
+    std::map<UINT, ArchiveCompression> archiveTokens;
+    std::vector<std::wstring> archivePaths;
     std::string stage;
     std::filesystem::path sampleDirectory;
     std::vector<std::filesystem::path> retiredSamples;
@@ -2301,6 +2379,8 @@ Session::Session(const Request &request, DWORD queryTimeoutMs, bool usePreparedW
         impl_->started = GetTickCount64();
         impl_->delivered = impl_->succeeded = false;
         impl_->statefulTokens.clear();
+        impl_->archiveTokens.clear();
+        impl_->archivePaths = builtin ? request.paths : std::vector<std::wstring>{};
         impl_->reply.reset();
         impl_->roots.reset();
         impl_->selectionContexts = 0;
@@ -2410,8 +2490,13 @@ std::optional<Reply> Session::Poll()
         for (auto &entry : impl_->reply->entries) { entry.token = 0; entry.children.clear(); }
     std::function<void(const std::vector<Entry> &)> identify = [&](const auto &entries) {
         for (const auto &entry : entries)
-        { if (entry.token && !entry.native && StatePairForVerb(entry.key)) impl_->statefulTokens.insert(entry.token);
-          identify(entry.children); }
+        {
+            if (entry.token && !entry.native && StatePairForVerb(entry.key)) impl_->statefulTokens.insert(entry.token);
+            if (impl_->builtinFileOnly && entry.enabled && entry.token && !entry.native)
+                if (const auto format = ArchiveCompressionForVerb(entry.key))
+                    impl_->archiveTokens.emplace(entry.token, *format);
+            identify(entry.children);
+        }
     };
     identify(impl_->reply->entries);
     MenuTrace("query", impl_->succeeded ? "success" : "failure", double(GetTickCount64() - impl_->started), static_cast<unsigned>(impl_->reply->entries.size()));
@@ -2420,6 +2505,15 @@ std::optional<Reply> Session::Poll()
 void Session::Invoke(UINT token, POINT position, HWND owner)
 {
     if (impl_->rootMetadataOnly) throw settings_ipc::ProtocolError("metadata menu cannot execute commands");
+    if (impl_->delivered && !impl_->archivePaths.empty())
+    {
+        if (const auto archive = impl_->archiveTokens.find(token); archive != impl_->archiveTokens.end())
+        {
+            impl_->succeeded = false;
+            CompressArchiveFromMenu(std::move(impl_->archivePaths), archive->second, owner);
+            return;
+        }
+    }
     if (!impl_->delivered || !impl_->process->Running())
         throw settings_ipc::ProtocolError("Shell command session is no longer available");
     MenuTiming timing("invoke_ack");
@@ -2454,6 +2548,183 @@ void Session::Invoke(UINT token, POINT position, HWND owner)
 }
 namespace
 {
+struct CompressionFormatInfo
+{
+    const wchar_t* extension;
+    const wchar_t* tarOption;
+};
+
+constexpr CompressionFormatInfo CompressionFormats[] = {
+    {L".zip", L"--format=zip"}, {L".7z", L"--format=7zip"}, {L".tar", L"--format=pax"},
+};
+
+HRESULT ChooseArchiveDestination(HWND owner, const std::wstring& name, std::filesystem::path& destination,
+    ArchiveCompression& format)
+{
+    ComPtr<IFileSaveDialog> dialog;
+    auto result = CoCreateInstance(CLSID_FileSaveDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog));
+    if (FAILED(result)) return result;
+    constexpr COMDLG_FILTERSPEC filters[] = {{L"ZIP (*.zip)", L"*.zip"},
+        {L"7z (*.7z)", L"*.7z"}, {L"TAR (*.tar)", L"*.tar"}};
+    FILEOPENDIALOGOPTIONS flags{};
+    if (FAILED(result = dialog->GetOptions(&flags)) ||
+        FAILED(result = dialog->SetOptions(flags | FOS_FORCEFILESYSTEM | FOS_OVERWRITEPROMPT | FOS_NOCHANGEDIR)) ||
+        FAILED(result = dialog->SetFileTypes(static_cast<UINT>(std::size(filters)), filters)) ||
+        FAILED(result = dialog->SetDefaultExtension(L"zip")) ||
+        FAILED(result = dialog->SetFileName(name.c_str()))) return result;
+    ComPtr<IShellItem> folder;
+    if (SUCCEEDED(SHCreateItemFromParsingName(destination.c_str(), nullptr, IID_PPV_ARGS(&folder))))
+        dialog->SetFolder(folder.Get());
+    const auto resource = RegistryString(CompressToRegistry, L"MUIVerb", HKEY_LOCAL_MACHINE);
+    wchar_t title[256]{};
+    if (!resource.empty() && SUCCEEDED(SHLoadIndirectString(resource.c_str(), title,
+            static_cast<UINT>(std::size(title)), nullptr))) dialog->SetTitle(title);
+    if (FAILED(result = dialog->Show(owner))) return result;
+    ComPtr<IShellItem> item;
+    PWSTR path = nullptr;
+    if (FAILED(result = dialog->GetResult(&item)) || FAILED(result = item->GetDisplayName(SIGDN_FILESYSPATH, &path)))
+        return result;
+    std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> ownedPath(path, CoTaskMemFree);
+    destination = std::filesystem::path(ownedPath.get()).lexically_normal();
+    const auto extension = Lower(destination.extension().native());
+    for (size_t index = 0; index < std::size(CompressionFormats); ++index)
+    {
+        if (extension != CompressionFormats[index].extension) continue;
+        format = static_cast<ArchiveCompression>(index);
+        return S_OK;
+    }
+    return E_INVALIDARG;
+}
+
+std::wstring QuoteArchivePath(std::wstring_view path)
+{
+    // Win32 paths cannot contain quotes. A directory root can end in a
+    // backslash, which needs escaping before the closing argv quote.
+    auto afterText = path.size();
+    while (afterText && path[afterText - 1] == L'\\') --afterText;
+    return L"\"" + std::wstring(path) + std::wstring(path.size() - afterText, L'\\') + L"\"";
+}
+
+std::filesystem::path SharedArchiveParent(const std::vector<std::filesystem::path>& paths)
+{
+    auto parent = paths.front().parent_path();
+    for (const auto& path : paths)
+    {
+        const auto name = Lower(path.native());
+        while (!parent.empty())
+        {
+            auto prefix = Lower(parent.native());
+            if (!prefix.ends_with(L'\\')) prefix += L'\\';
+            if (name.starts_with(prefix)) break;
+            if (parent == parent.root_path()) return {};
+            parent = parent.parent_path();
+        }
+    }
+    return parent;
+}
+
+HRESULT CompressWindowsArchive(const std::vector<std::wstring>& selection, ArchiveCompression format, HWND owner)
+{
+    if (selection.empty()) return E_INVALIDARG;
+    const auto executable = ArchiveTarExecutable();
+    if (executable.empty()) return HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
+    std::vector<std::filesystem::path> paths;
+    paths.reserve(selection.size());
+    for (const auto& source : selection)
+    {
+        auto path = std::filesystem::path(source).lexically_normal();
+        if (!path.is_absolute() || path.filename().empty() || path.native().find(L'"') != std::wstring::npos)
+            return E_INVALIDARG;
+        paths.push_back(std::move(path));
+    }
+
+    const auto& first = paths.front();
+    const auto flags = GetFileAttributesW(first.c_str());
+    if (flags == INVALID_FILE_ATTRIBUTES) return HRESULT_FROM_WIN32(GetLastError());
+    const auto name = (flags & FILE_ATTRIBUTE_DIRECTORY ? first.filename() : first.stem()).wstring();
+    const bool chooseDestination = format == ArchiveCompression::Options;
+    auto destination = first.parent_path();
+    if (chooseDestination)
+    {
+        const auto result = ChooseArchiveDestination(owner, name, destination, format);
+        if (FAILED(result)) return result;
+    }
+    const auto& info = CompressionFormats[static_cast<size_t>(format)];
+    const auto outputDirectory = chooseDestination ? destination.parent_path() : destination;
+    const bool replaceDestination = chooseDestination && GetFileAttributesW(destination.c_str()) != INVALID_FILE_ATTRIBUTES;
+    auto outputPrefix = Lower(outputDirectory.native());
+    if (!outputPrefix.ends_with(L'\\')) outputPrefix += L'\\';
+    for (const auto& path : paths)
+    {
+        const DWORD attributes = GetFileAttributesW(path.c_str());
+        if (attributes == INVALID_FILE_ATTRIBUTES) return HRESULT_FROM_WIN32(GetLastError());
+        const auto key = Lower(path.native());
+        if ((chooseDestination && key == Lower(destination.native())) ||
+            ((attributes & FILE_ATTRIBUTE_DIRECTORY) && outputPrefix.starts_with(key + L'\\')))
+            return E_INVALIDARG;
+    }
+
+    GUID id{};
+    const auto generated = CoCreateGuid(&id);
+    if (FAILED(generated)) return generated;
+    wchar_t idText[40]{};
+    if (!StringFromGUID2(id, idText, static_cast<int>(std::size(idText)))) return E_FAIL;
+    const auto temporary = outputDirectory / (std::wstring(L".SnowDesktop-") + idText + L".tmp");
+    const HANDLE file = CreateFileW(temporary.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return HRESULT_FROM_WIN32(GetLastError());
+    CloseHandle(file);
+    struct TemporaryFile
+    {
+        const std::filesystem::path& path;
+        ~TemporaryFile() { DeleteFileW(path.c_str()); }
+    } cleanup{temporary};
+
+    // Use native Unicode argv, with each entry relative to its parent so the
+    // archive never contains absolute paths from the selected machine.
+    auto command = QuoteArchivePath(executable) + L" " + info.tarOption + L" -cf " + QuoteArchivePath(temporary.native());
+    std::set<std::wstring> names;
+    const bool repeatedName = std::any_of(paths.begin(), paths.end(), [&](const auto& path) {
+        return !names.insert(Lower(path.filename().native())).second;
+    });
+    const auto sharedParent = repeatedName ? SharedArchiveParent(paths) : std::filesystem::path{};
+    if (repeatedName && sharedParent.empty()) return HRESULT_FROM_WIN32(ERROR_DUP_NAME);
+    auto sharedPrefix = sharedParent.native();
+    if (!sharedPrefix.empty() && !sharedPrefix.ends_with(L'\\')) sharedPrefix += L'\\';
+    for (const auto& path : paths)
+    {
+        const auto parent = repeatedName ? sharedParent : path.parent_path();
+        const auto relative = repeatedName ? std::filesystem::path(path.native().substr(sharedPrefix.size())) : path.filename();
+        if (relative.empty()) return E_INVALIDARG;
+        command += L" -C " + QuoteArchivePath(parent.native()) + L" " + QuoteArchivePath(L"./" + relative.generic_wstring());
+    }
+    if (command.size() >= 32767) return HRESULT_FROM_WIN32(ERROR_FILENAME_EXCED_RANGE);
+    STARTUPINFOW startup{sizeof(startup)};
+    PROCESS_INFORMATION process{};
+    if (!CreateProcessW(executable.c_str(), command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW,
+            nullptr, outputDirectory.c_str(), &startup, &process)) return HRESULT_FROM_WIN32(GetLastError());
+    CloseHandle(process.hThread);
+    const auto waited = WaitForSingleObject(process.hProcess, INFINITE);
+    DWORD exitCode = 1;
+    const bool succeeded = waited == WAIT_OBJECT_0 && GetExitCodeProcess(process.hProcess, &exitCode) && !exitCode;
+    CloseHandle(process.hProcess);
+    if (!succeeded) return E_FAIL;
+
+    if (chooseDestination)
+        return MoveFileExW(temporary.c_str(), destination.c_str(),
+            MOVEFILE_WRITE_THROUGH | (replaceDestination ? MOVEFILE_REPLACE_EXISTING : 0u))
+            ? S_OK : HRESULT_FROM_WIN32(GetLastError());
+    for (unsigned suffix = 1; suffix < 1000; ++suffix)
+    {
+        auto outputName = name;
+        if (suffix > 1) outputName += L" (" + std::to_wstring(suffix) + L")";
+        destination = outputDirectory / (outputName + info.extension);
+        if (MoveFileExW(temporary.c_str(), destination.c_str(), MOVEFILE_WRITE_THROUGH)) return S_OK;
+        const auto error = GetLastError();
+        if (error != ERROR_ALREADY_EXISTS && error != ERROR_FILE_EXISTS) return HRESULT_FROM_WIN32(error);
+    }
+    return HRESULT_FROM_WIN32(ERROR_FILE_EXISTS);
+}
+
 HRESULT ExtractWindowsArchive(const std::wstring& path, HWND owner)
 {
     const auto attributes = GetFileAttributesW(path.c_str());
@@ -2499,8 +2770,29 @@ HRESULT ExtractWindowsArchive(const std::wstring& path, HWND owner)
     status = operation->GetAnyOperationsAborted(&cancelled);
     return SUCCEEDED(status) && cancelled ? HRESULT_FROM_WIN32(ERROR_CANCELLED) : status;
 }
+void CompressArchiveFromMenu(std::vector<std::wstring> paths, ArchiveCompression format, HWND owner)
+{
+    const auto origin = ShellInvocationOwner::Capture(owner);
+    const auto source = paths.front();
+    try
+    {
+        std::thread([paths = std::move(paths), format, origin] {
+            HRESULT result = OleInitialize(nullptr);
+            if (SUCCEEDED(result))
+            {
+                try { result = CompressWindowsArchive(paths, format, origin.Resolve()); }
+                catch (...) { result = E_FAIL; }
+                OleUninitialize();
+            }
+            if (FAILED(result)) operation_feedback::Report({"app.operation.fileFailed", paths.front(), static_cast<DWORD>(result)});
+        }).detach();
+    }
+    catch (...)
+    {
+        operation_feedback::Report({"app.operation.fileFailed", source, ERROR_NOT_ENOUGH_MEMORY});
+    }
+}
 } // namespace
-
 
 void ExtractArchiveFromMenu(std::wstring path, HWND owner, std::function<void(bool)> completed)
 {
