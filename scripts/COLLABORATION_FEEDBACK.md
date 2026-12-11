@@ -170,6 +170,8 @@
 
 ### CF-010 等待结束回执过大
 
+- **无参状态查询续证（2026-12-11）**。Task `task-40cc1ed8346948cca031bef8ebec6ed0` 用 `scripts/build.bat status` 核对活动候选时，回执展开历史账本并被工具截断（chunk `267ae2`）。当时可见候选 `6d3706fad9364667b5b018aac4455db0` 正在构建。随后沿用本任务批次 `31d0d91b988d4301ac41d1b2ff19d23e` 的定向回执和原等待进程。共享反馈路径冲突期间保留了原任务旁证，归还后在同一任务合入。下一步仍是让无参状态默认精简，保留按需读取完整账本的入口。
+
 - **位置参数未限定 Task 查询（2026-12-11）**：翻页菜单 Task `task-98b2b1c51e1c4a238303b45fbb00905f` 在续修批次 `c7fcf2ed4b2943d7afd0873157a56f3f` 修订 3 使用 `scripts/build.bat task-list <Task ID>` 读取修订。调用误把位置参数当作范围，CLI 接受后返回完整任务历史，工具截断回执（chunk `72c0a3`）。源码确认该入口仅以 `-Files` 限定范围。改用 `status ID -Batch` 的精简回执。后续可拒绝未使用的位置参数，并提示单 Task 查询入口。没有因此追加构建。
 
 - **无参状态查询续证（2026-12-10）**。Task `win-d-multi-window-animation` 使用 `scripts/build.bat status` 核对活动候选，输出历史账本并被截断。`begin` 返回 `7fa554c1ad624afb8b0d00180bb53a8b`，随后定向 `status -Batch 7fa554c1ad624afb8b0d00180bb53a8b` 确认该批次正在编辑，候选 `d8c7a85e91974a3fbe5bf0937671e4df` 已冻结且在 Run `2eafe99daa784ff0bf2f874d0d74574a` 中构建。无参状态默认精简仍待处理，未为本条反馈执行构建。
