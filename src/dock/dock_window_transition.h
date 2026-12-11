@@ -204,9 +204,8 @@ private:
     std::shared_ptr<RemoteAnimation> remoteAnimation_;
     friend struct DockWindowTransitionTestAccess;
     struct PresentationBarrier;
-    struct RestoreCloak;
     struct RetiredScene;
-    enum class RestorePresentationPhase { None, BuildingImage, PreparedImage, AlignedImage, ExposedSource, TransparentOverlay };
+    enum class RestorePresentationPhase { None, BackgroundReady, BuildingImage, PreparedImage, AlignedImage, ExposedSource, TransparentOverlay };
     static constexpr ULONGLONG kAnimationDurationMs = 240;
     static constexpr ULONGLONG
         kMinimumReverseDurationMs = 80;
@@ -269,8 +268,13 @@ private:
     void AdvanceRestoreImageBuild(double nowMilliseconds);
     bool BeginPresentationBarrier(RestorePresentationPhase phase);
     bool AcquireSourceCloak(bool nativeRestorePending = false);
-    bool BeginRestoreCloak();
-    static void CALLBACK RunRestoreCloak(PTP_CALLBACK_INSTANCE instance, void* context);
+    bool BeginRestoreBackground();
+    bool PositionRestoreBackground(RECT bounds);
+    std::optional<HRESULT> AcknowledgeRestoreBackground(double nowMilliseconds);
+    bool AwaitingRestoreBackground() const noexcept
+    {
+        return restorePresentationPhase_ == RestorePresentationPhase::BackgroundReady;
+    }
     bool PrepareMinimizePresentation(double nowMilliseconds);
     void ClearExternalPresentationWait();
     bool SourceIdentityCurrent() const;
@@ -316,6 +320,9 @@ private:
         compositionTarget_;
     Microsoft::WRL::ComPtr<IDCompositionVisual2>
         compositionVisual_;
+    Microsoft::WRL::ComPtr<IDCompositionVisual2> restoreRoot_;
+    snowdesktop::dock_thumbnail::SharedVisual restoreBackground_;
+    RECT restoreBackgroundBounds_{};
     Microsoft::WRL::ComPtr<IDCompositionScaleTransform>
         compositionScaleTransform_;
     Microsoft::WRL::ComPtr<IDCompositionEffectGroup>
@@ -387,7 +394,6 @@ private:
     bool restoreRequested_ = false;
     bool restoreActivated_ = false;
     std::shared_ptr<PresentationBarrier> presentationBarrier_;
-    std::shared_ptr<RestoreCloak> restoreCloak_;
     RestorePresentationPhase restorePresentationPhase_ = RestorePresentationPhase::None;
     double presentationBarrierDeadlineMs_ = 0.0;
     bool restorePresentationAcknowledged_ = false;

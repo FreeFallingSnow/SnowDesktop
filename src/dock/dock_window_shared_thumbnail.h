@@ -35,8 +35,14 @@ struct Api
     using Create = HRESULT(WINAPI*)(HWND, HWND, DWORD,
         DWM_THUMBNAIL_PROPERTIES*, void*, void**, HTHUMBNAIL*);
     using QuerySize = HRESULT(WINAPI*)(HWND, BOOL, SIZE*);
+    using CreateDesktop = HRESULT(WINAPI*)(HWND, void*, void**, HTHUMBNAIL*);
+    using UpdateDesktop = HRESULT(WINAPI*)(HTHUMBNAIL, HWND*, DWORD, HWND*, DWORD, RECT*, SIZE*, DWORD);
+    using UpdateLegacyDesktop = HRESULT(WINAPI*)(HTHUMBNAIL, HWND*, DWORD, HWND*, DWORD, RECT*, SIZE*);
     Create create = nullptr;
     QuerySize querySize = nullptr;
+    CreateDesktop createDesktop = nullptr;
+    UpdateDesktop updateDesktop = nullptr;
+    UpdateLegacyDesktop updateLegacyDesktop = nullptr;
 
     static Api Load() noexcept
     {
@@ -54,6 +60,13 @@ struct Api
         Api api;
         api.create = reinterpret_cast<Create>(GetProcAddress(module, MAKEINTRESOURCEA(147)));
         api.querySize = reinterpret_cast<QuerySize>(GetProcAddress(module, MAKEINTRESOURCEA(162)));
+        api.createDesktop = reinterpret_cast<CreateDesktop>(GetProcAddress(module, MAKEINTRESOURCEA(163)));
+        const auto updateDesktop = GetProcAddress(module, MAKEINTRESOURCEA(164));
+        // The multi-window visual adds a flags argument to the original ABI.
+        if (info.dwBuildNumber >= 22000)
+            api.updateDesktop = reinterpret_cast<UpdateDesktop>(updateDesktop);
+        else
+            api.updateLegacyDesktop = reinterpret_cast<UpdateLegacyDesktop>(updateDesktop);
         return api;
     }
 };
@@ -138,18 +151,39 @@ public:
         HRESULT hr = create(destination, source, 2, &properties, device, &raw, &thumbnail_);
         Microsoft::WRL::ComPtr<IUnknown> returned;
         returned.Attach(static_cast<IUnknown*>(raw));
-        if (SUCCEEDED(hr)) hr = returned ? returned.As(&image_) : E_UNEXPECTED;
-        // DWM returns a shared visual whose transform/clip setters are not
-        // writable on all Windows builds. Animate an ordinary visual owned by
-        // our device, with the DWM visual as its child.
-        Microsoft::WRL::ComPtr<IDCompositionDesktopDevice> composition;
-        Microsoft::WRL::ComPtr<IDCompositionVisual2> wrapper;
-        if (SUCCEEDED(hr)) hr = device->QueryInterface(IID_PPV_ARGS(&composition));
-        if (SUCCEEDED(hr)) hr = composition->CreateVisual(&wrapper);
-        if (SUCCEEDED(hr)) hr = wrapper.As(&visual);
-        if (SUCCEEDED(hr)) hr = visual->AddVisual(image_.Get(), TRUE, nullptr);
+        if (SUCCEEDED(hr)) hr = Wrap(device, returned.Get());
         if (FAILED(hr)) Reset();
         return hr;
+    }
+
+    HRESULT CreateDesktopRegion(HWND destination, IUnknown* device) noexcept
+    {
+        Reset();
+        const auto& api = WindowImageApi();
+        if (!destination || !device || !api.createDesktop || (!api.updateDesktop && !api.updateLegacyDesktop))
+            return E_NOTIMPL;
+        void* raw = nullptr;
+        HRESULT hr = api.createDesktop(destination, device, &raw, &thumbnail_);
+        Microsoft::WRL::ComPtr<IUnknown> returned;
+        returned.Attach(static_cast<IUnknown*>(raw));
+        if (SUCCEEDED(hr)) hr = Wrap(device, returned.Get());
+        if (FAILED(hr)) Reset();
+        return hr;
+    }
+
+    HRESULT UpdateDesktopRegion(HWND excluded, RECT bounds) noexcept
+    {
+        if (!thumbnail_ || !excluded || IsRectEmpty(&bounds)) return E_INVALIDARG;
+        const auto& api = WindowImageApi();
+        RECT source = bounds;
+        const SIZE expectedSize{bounds.right - bounds.left, bounds.bottom - bounds.top};
+        SIZE size = expectedSize;
+        const HRESULT result = api.updateDesktop ?
+            api.updateDesktop(thumbnail_, nullptr, 0, &excluded, 1, &source, &size, 1) :
+            api.updateLegacyDesktop(thumbnail_, nullptr, 0, &excluded, 1, &source, &size);
+        if (FAILED(result)) return result;
+        return size.cx == expectedSize.cx && size.cy == expectedSize.cy &&
+            EqualRect(&source, &bounds) ? S_OK : E_UNEXPECTED;
     }
 
     void Reset() noexcept
@@ -163,6 +197,20 @@ public:
     Microsoft::WRL::ComPtr<IDCompositionVisual3> visual;
 
 private:
+    HRESULT Wrap(IUnknown* device, IUnknown* raw) noexcept
+    {
+        if (!raw) return E_UNEXPECTED;
+        // Transform and clip an owned wrapper. The shared visual can be read-only.
+        HRESULT hr = raw->QueryInterface(IID_PPV_ARGS(&image_));
+        Microsoft::WRL::ComPtr<IDCompositionDesktopDevice> composition;
+        Microsoft::WRL::ComPtr<IDCompositionVisual2> wrapper;
+        if (SUCCEEDED(hr)) hr = device->QueryInterface(IID_PPV_ARGS(&composition));
+        if (SUCCEEDED(hr)) hr = composition->CreateVisual(&wrapper);
+        if (SUCCEEDED(hr)) hr = wrapper.As(&visual);
+        if (SUCCEEDED(hr)) hr = visual->AddVisual(image_.Get(), TRUE, nullptr);
+        return hr;
+    }
+
     Microsoft::WRL::ComPtr<IDCompositionVisual2> image_;
     HTHUMBNAIL thumbnail_ = nullptr;
 };
