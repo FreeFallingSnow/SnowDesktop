@@ -786,6 +786,8 @@ private:
     void ShowLibraryTabContextMenu(POINT screenPoint, RECT anchor, std::wstring address, std::wstring path,
         std::wstring label, std::wstring ownerId);
     std::wstring LibraryFolderOrderKey(const DesktopWidget& widget, const std::wstring& directory = {}) const;
+    const std::wstring& LibrarySelectionOwner(const DesktopWidget& widget) const;
+    std::wstring SavedLibraryLocation(const DesktopWidget& widget);
     void ApplyFolderRefresh(snowdesktop::shell_refresh::Snapshot& snapshot);
     void RefreshShellItemsAsync();
     snowdesktop::shell_refresh::Request BuildShellRefreshRequest() const;
@@ -1142,6 +1144,9 @@ private:
     bool CommitNativeDockFileDrop(const DragSourceList& sources, DropAction action, POINT screenPoint);
     void CompleteDockFileMove(const DragSourceList& sources, const std::vector<std::wstring>& paths);
     void ContinueDockContentMigration();
+    std::wstring ActiveDesktopContentDirectory() const;
+    bool RecoverDesktopContentReferences(bool completeRead);
+    void RebindDesktopContentPath(const std::wstring& oldKey, const std::wstring& destination);
     bool IsStoredDesktopContentPath(const std::wstring& path) const;
     using DockMiddleClickEntry = std::pair<DockEntryType, std::wstring>;
     std::optional<DockMiddleClickEntry> DockMiddleClickEntryAtPoint(const DockContainer& dock, POINT point) const;
@@ -4224,6 +4229,8 @@ private:
     std::vector<GridPage> gridPages_;
     std::vector<DesktopWidget> widgets_;
     std::vector<DockEntry> dockEntries_;
+    std::wstring desktopContentManagedDirectory_;
+    std::unordered_map<std::wstring, std::string> desktopContentFileIdentities_;
     bool dockContentMigrationInFlight_ = false;
     std::uint64_t nextDesktopContentCheck_ = 0;
     // Folder classification participates in Dock layout, hit-testing and
@@ -4939,6 +4946,8 @@ private:
     };
     std::optional<NativeSearchTextDropPreview> nativeSearchTextDropPreview_;
     std::vector<std::wstring> externalFileDropPaths_;
+    std::unordered_map<std::wstring, std::optional<std::wstring>> searchDropHandoffPaths_;
+    std::unordered_map<std::wstring, std::optional<FILE_ID_INFO>> searchDropDirectoryIds_;
     DWORD ExternalFileDropPreferredEffect(POINT point) const;
     HRESULT HandleOleDragEnter(IDataObject* dataObject,
         DWORD keyState, POINTL point, DWORD* effect) override;
@@ -5068,6 +5077,8 @@ private:
      */
     DWORD ChooseDropEffect(DWORD keyState, DWORD allowed) const;
     static std::optional<std::wstring> ResolveFileHandoffPath(const std::wstring& path);
+    std::optional<std::wstring> SearchDropHandoffPath(const std::wstring& path);
+    bool SearchDropReturnsToSource(const std::vector<std::wstring>& paths, const std::wstring& directory);
 
     /** @brief 回收站状态异步查询共享状态（防并发查询） */
     std::shared_ptr<RecycleBinPollState> recycleBinPollState_;

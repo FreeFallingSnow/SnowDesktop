@@ -2,6 +2,7 @@
 #include "app/navigation/quick_navigation_state.h"
 #include "common/l10n.h"
 #include "widget/runtime/widget_engine.h"
+#include "widgets/widget_folder_search.h"
 #include "platform/single_instance.h"
 #include "steam/steam_room_status.h"
 #include "app/shell/icon_load_task.h"
@@ -182,8 +183,8 @@ void DesktopApp::SyncFolderChangeNotifications()
     std::vector<std::wstring> paths;
     if (snowdesktop::debug_profile::Enabled())
         paths.push_back(snowdesktop::desktop_source::Directory());
-    if (generalSettings_.dockContentStorageEnabled)
-        paths.push_back(snowdesktop::desktop_content_directory::Directory(generalSettings_.dockContentStorageDirectory));
+    const auto storage = ActiveDesktopContentDirectory();
+    if (!storage.empty()) paths.push_back(storage);
     const auto addFolder = [&](const DesktopWidget& widget) {
         paths.push_back(widget.sourceFolderPath);
         const auto& address = widget.FolderSourceAddress();
@@ -1022,14 +1023,16 @@ void DesktopApp::ReloadItems(bool reloadLayoutFromDisk,
         RequestShellRefresh();
         return;
     }
+    const bool storageOwnershipChanged = RecoverDesktopContentReferences(!incremental);
     std::optional<StartupDesktopLayout> startupLayout;
-    if (retainedItems)
+    if (retainedItems && !storageOwnershipChanged)
         startupLayout.emplace(StartupDesktopLayout{
             items_.data(), widgets_.data(), StartupDesktopLayout::Slots(items_), StartupDesktopLayout::Slots(widgets_),
             StartupDesktopLayout::DockPlacements(dockEntries_), gridPages_, dockAreas_, savedPageIds_});
     const auto startingLayoutRevision = layoutPassRevision_;
     bool ownershipChanged = snowdesktop::desktop_membership_recovery::Reconcile(widgets_, items_, dockEntries_,
         snowdesktop::desktop_membership_recovery::NowSeconds(), !incremental);
+    ownershipChanged |= storageOwnershipChanged;
     snowdesktop::startup_diagnostics::Call(L"InitializeGridFromWindows", [&] { InitializeGridFromWindows(); });
     // Revalidate against the new snapshot without losing the last confirmed
     // section/pinned identity while asynchronous Shell queries are pending.
@@ -1344,7 +1347,7 @@ void DesktopApp::ReloadItems(bool reloadLayoutFromDisk,
         ScheduleIconCustomizationCleanup();
     }
     BeginNewItemRename(newItemRename);
-    if (!incremental || generalSettings_.dockContentStorageEnabled) ContinueDockContentMigration();
+    if (!incremental || !ActiveDesktopContentDirectory().empty()) ContinueDockContentMigration();
 }
 
 void DesktopApp::EnqueueIconLoad(IconLoadTask task)
@@ -1585,6 +1588,7 @@ bool DesktopApp::OnIconLoaded(WPARAM /*wParam*/, LPARAM lParam)
         return false;
     }
     bool matched = false;
+    bool folderIconPresented = true;
     DesktopItem* changedDesktopItem = nullptr;
     bool iconChanged = false;
     bool systemIconChanged = false;
@@ -1688,6 +1692,33 @@ bool DesktopApp::OnIconLoaded(WPARAM /*wParam*/, LPARAM lParam)
                         phase2.phase = IconLoadPhase::Phase2;
                         EnqueueIconLoad(std::move(phase2));
                     }
+                    if (entries != &widget.folderEntries)
+                    {
+                        // Hidden members still need their cache filled. Only a
+                        // search that presents this result needs repainting.
+                        const auto searchShowsIcon = [&](const ScrollingItemWidget* view) {
+                            return view && view->IsSearchActive() && view->folderSearch_ &&
+                                std::ranges::any_of(view->folderSearch_->rows, [&](const auto& row) {
+                                    return row.sourceId == widget.id && row.recursive &&
+                                        PathsEqualInsensitive(row.recursive->fullPath, entry.fullPath);
+                                });
+                        };
+                        if (dockFolderPopup)
+                        {
+                            if (&widget == &dockFolderPopupWidget_)
+                                folderIconPresented = searchShowsIcon(dockFolderPopupContainer_.get());
+                            else if (const auto preview = inactiveInlineFolderPreviews_.find(result->inlinePreviewHostId);
+                                preview != inactiveInlineFolderPreviews_.end())
+                                folderIconPresented = searchShowsIcon(preview->second.model.view.get());
+                            else
+                                folderIconPresented = false;
+                        }
+                        else
+                            folderIconPresented = std::ranges::any_of(containers_, [&](const auto& container) {
+                                return searchShowsIcon(dynamic_cast<const ScrollingItemWidget*>(container.get()));
+                            });
+                        if (!folderIconPresented) return true;
+                    }
                     if (inlinePreviewResult)
                     {
                         InvalidateDragStaticScene(false);
@@ -1763,7 +1794,7 @@ bool DesktopApp::OnIconLoaded(WPARAM /*wParam*/, LPARAM lParam)
     }
 
     bool membershipChanged = false;
-    if (matched && !inlinePreviewResult && result->phase == IconLoadPhase::Shortcut)
+    if (matched && folderIconPresented && !inlinePreviewResult && result->phase == IconLoadPhase::Shortcut)
     {
         if (result->isDesktopItem)
         {
