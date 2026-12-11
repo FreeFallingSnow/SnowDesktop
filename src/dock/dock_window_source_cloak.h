@@ -156,13 +156,15 @@ inline void CALLBACK CheckRestorePopupActivation(HWND window, UINT, UINT_PTR tim
         RememberRestorePopup(watch, window);
         return;
     }
-    // Windows selected the same previously visible popup again, but it
-    // remained app-cloaked after a focus round trip through the restore source.
-    if (flags != DWM_CLOAKED_APP || window != watch.popup || !watch.returnedToSource ||
-        GetPropW(window, RestorePopupProperty) != token) return;
+    // The restore source can activate a new task popup whose first frame is
+    // already cloaked. A known popup must have passed focus back to the source
+    // before recovery is repeated. Either case must still own the foreground.
+    const bool knownPopup = window == watch.popup && GetPropW(window, RestorePopupProperty) == token;
+    if (flags != DWM_CLOAKED_APP || (knownPopup && !watch.returnedToSource) ||
+        GetForegroundWindow() != window) return;
     const BOOL uncloak = FALSE;
     if (SUCCEEDED(DwmSetWindowAttribute(window, DWMWA_CLOAK, &uncloak, sizeof(uncloak))))
-        watch.returnedToSource = false;
+        RememberRestorePopup(watch, window);
 }
 
 inline void ScheduleRestorePopupCheck(HWND window, HANDLE token) noexcept
@@ -192,7 +194,10 @@ inline void ObserveRestorePopupActivation(HWND window, HWND previous) noexcept
             watch.returnedToSource = true;
         return;
     }
-    if ((previous == watch.source || window == watch.popup) && IsRestorePopup(window, watch.source))
+    // The popup may not have its final owner, style, or visibility until the
+    // activation has run. Validate those properties in the foreground check.
+    if ((previous == watch.source || GetForegroundWindow() == watch.source || window == watch.popup) &&
+        GetWindowThreadProcessId(window, nullptr) == GetCurrentThreadId() && GetAncestor(window, GA_ROOT) == window)
         ScheduleRestorePopupCheck(window, watch.token);
 }
 
