@@ -124,6 +124,17 @@ extern "C" __declspec(dllexport) void CALLBACK SnowDesktopShowDesktopMinimizeEve
 extern "C" __declspec(dllexport) LRESULT CALLBACK SnowDesktopDockMinimizeHook(
     int code, WPARAM wParam, LPARAM lParam)
 {
+    if (code == HCBT_ACTIVATE && lParam)
+    {
+        const LRESULT next = CallNextHookEx(nullptr, code, wParam, lParam);
+        if (!next)
+        {
+            const auto& activation = *reinterpret_cast<const CBTACTIVATESTRUCT*>(lParam);
+            snowdesktop::dock_source_cloak::ObserveRestorePopupActivation(
+                reinterpret_cast<HWND>(wParam), activation.hWndActive);
+        }
+        return next;
+    }
     if (code != HCBT_MINMAX)
         return CallNextHookEx(nullptr, code, wParam, lParam);
 

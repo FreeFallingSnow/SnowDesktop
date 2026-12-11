@@ -18,6 +18,10 @@ inline constexpr wchar_t ResultProperty[] = L"SnowDesktop.Dock.SourceCloak.Resul
 inline constexpr wchar_t AckProperty[] = L"SnowDesktop.Dock.SourceCloak.Ack.v5";
 inline constexpr wchar_t RecoveryProperty[] = L"SnowDesktop.Dock.SourceCloak.Recovery.v1";
 inline constexpr wchar_t TimerProperty[] = L"SnowDesktop.Dock.SourceCloak.Timer.v1";
+inline constexpr wchar_t RestoreSourceProperty[] = L"SnowDesktop.Dock.RestorePopup.Source.v1";
+inline constexpr wchar_t RestorePopupProperty[] = L"SnowDesktop.Dock.RestorePopup.Window.v1";
+inline constexpr wchar_t RestorePopupCheckProperty[] = L"SnowDesktop.Dock.RestorePopup.Check.v1";
+inline constexpr UINT kRestorePopupCheckDelayMs = 35;
 
 struct Owner
 {
@@ -78,6 +82,123 @@ inline bool IsLiveOwner(Owner owner) noexcept
         GetWindowThreadProcessId(owner.window, &process) && process &&
         owner.process == reinterpret_cast<HANDLE>(static_cast<UINT_PTR>(process)) &&
         GetPropW(owner.window, HostTokenProperty) == owner.token;
+}
+
+struct RestorePopupWatch
+{
+    HWND source = nullptr;
+    HWND receiver = nullptr;
+    HWND popup = nullptr;
+    HANDLE token = nullptr;
+    bool returnedToSource = false;
+};
+inline thread_local RestorePopupWatch restorePopupWatch;
+
+inline bool CanObserveRestorePopup(const RestorePopupWatch& watch) noexcept
+{
+    return watch.source && GetPropW(watch.source, RestoreSourceProperty) == watch.token &&
+        GetPropW(watch.source, dock_minimize::kTargetProperty) == watch.receiver &&
+        dock_minimize::HasLiveOwner(watch.receiver) && !IsIconic(watch.source) &&
+        !GetPropW(watch.source, TokenProperty);
+}
+
+inline bool IsRestorePopup(HWND window, HWND source) noexcept
+{
+    if (!window || window == source || GetAncestor(window, GA_ROOT) != window ||
+        GetWindowThreadProcessId(window, nullptr) != GetCurrentThreadId() ||
+        GetPropW(window, TokenProperty)) return false;
+    const LONG_PTR style = GetWindowLongPtrW(window, GWL_STYLE);
+    const LONG_PTR extendedStyle = GetWindowLongPtrW(window, GWL_EXSTYLE);
+    const HWND owner = GetWindow(window, GW_OWNER);
+    return (style & WS_POPUP) && (extendedStyle & WS_EX_APPWINDOW) &&
+        !(extendedStyle & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)) && owner &&
+        GetWindowThreadProcessId(owner, nullptr) == GetCurrentThreadId() && !IsWindowVisible(owner);
+}
+
+inline void BeginRestorePopupWatch(HWND source, Owner owner) noexcept
+{
+    auto& watch = restorePopupWatch;
+    if (watch.source && GetPropW(watch.source, RestoreSourceProperty) == watch.token)
+        RemovePropW(watch.source, RestoreSourceProperty);
+    if (watch.popup && GetPropW(watch.popup, RestorePopupProperty) == watch.token)
+        RemovePropW(watch.popup, RestorePopupProperty);
+    watch = {};
+
+    const HWND receiver = reinterpret_cast<HWND>(GetPropW(source, dock_minimize::kTargetProperty));
+    if (dock_minimize::HasLiveOwner(receiver) && SetPropW(source, RestoreSourceProperty, owner.token))
+        watch = {source, receiver, nullptr, owner.token};
+}
+
+inline void RememberRestorePopup(RestorePopupWatch& watch, HWND window) noexcept
+{
+    if (!SetPropW(window, RestorePopupProperty, watch.token)) return;
+    if (watch.popup && watch.popup != window && GetPropW(watch.popup, RestorePopupProperty) == watch.token)
+        RemovePropW(watch.popup, RestorePopupProperty);
+    watch.popup = window;
+    watch.returnedToSource = false;
+}
+
+inline void CALLBACK CheckRestorePopupActivation(HWND window, UINT, UINT_PTR timer, DWORD) noexcept
+{
+    KillTimer(window, timer);
+    const HANDLE token = RemovePropW(window, RestorePopupCheckProperty);
+    auto& watch = restorePopupWatch;
+    // CBT runs before activation takes effect. The timer runs on the same
+    // thread after Windows has had a chance to finish the foreground change.
+    if (!token || token != watch.token || !CanObserveRestorePopup(watch) || !IsRestorePopup(window, watch.source) ||
+        !IsWindowVisible(window) || !IsWindowEnabled(window) || IsIconic(window)) return;
+
+    const HWND foreground = GetForegroundWindow();
+    const bool witnessedReturn = window == watch.popup && watch.returnedToSource &&
+        GetPropW(window, RestorePopupProperty) == token;
+    if (foreground != window && (foreground != watch.source || !witnessedReturn)) return;
+    DWORD flags = 0;
+    if (FAILED(DwmGetWindowAttribute(window, DWMWA_CLOAKED, &flags, sizeof(flags)))) return;
+    if (!flags)
+    {
+        if (foreground == window) RememberRestorePopup(watch, window);
+        return;
+    }
+    // A witnessed task popup kept its visible style, yet acquired an app
+    // cloak after focus passed back to its recently restored window.
+    if (flags != DWM_CLOAKED_APP || !witnessedReturn) return;
+    const BOOL uncloak = FALSE;
+    if (SUCCEEDED(DwmSetWindowAttribute(window, DWMWA_CLOAK, &uncloak, sizeof(uncloak))) && foreground == window)
+        watch.returnedToSource = false;
+}
+
+inline void ScheduleRestorePopupCheck(HWND window, HANDLE token) noexcept
+{
+    if (!SetPropW(window, RestorePopupCheckProperty, token)) return;
+    // A successful restore came through StartRecoveryTimer, which pins the
+    // hook module before it runs source-thread callbacks.
+    const UINT_PTR timer = reinterpret_cast<UINT_PTR>(&CheckRestorePopupActivation);
+    if (!SetTimer(window, timer, kRestorePopupCheckDelayMs, CheckRestorePopupActivation))
+        RemovePropW(window, RestorePopupCheckProperty);
+}
+
+inline void ObserveRestorePopupActivation(HWND window, HWND previous) noexcept
+{
+    auto& watch = restorePopupWatch;
+    if (!CanObserveRestorePopup(watch)) return;
+    if (window == watch.source)
+    {
+        if (previous != watch.popup && GetForegroundWindow() == previous && IsWindowVisible(previous) &&
+            IsWindowEnabled(previous) && !IsIconic(previous) && IsRestorePopup(previous, watch.source))
+        {
+            DWORD flags = 0;
+            if (SUCCEEDED(DwmGetWindowAttribute(previous, DWMWA_CLOAKED, &flags, sizeof(flags))) && !flags)
+                RememberRestorePopup(watch, previous);
+        }
+        if (previous && previous == watch.popup && GetPropW(previous, RestorePopupProperty) == watch.token)
+        {
+            watch.returnedToSource = true;
+            ScheduleRestorePopupCheck(previous, watch.token);
+        }
+        return;
+    }
+    if ((previous == watch.source || window == watch.popup) && IsRestorePopup(window, watch.source))
+        ScheduleRestorePopupCheck(window, watch.token);
 }
 
 inline DWORD TaskWindowCloakFlags(HWND source, DWORD flags) noexcept
@@ -268,6 +389,8 @@ inline void HandleCommand(HWND source, const dock_minimize::CloakRequest& reques
     if ((!restore && cloak && FAILED(hr) && GetPropW(source, RecoveryProperty) != owner.token) ||
         (!cloak && SUCCEEDED(hr))) StopRecoveryTimer(source);
     if (!SameOwner(source, owner)) return;
+    if (restore && hr == S_OK && owner.process != ULongToHandle(GetCurrentProcessId()))
+        BeginRestorePopupWatch(source, owner);
     // Invalidate before changing the payload, then publish the request ID last.
     // A reader checks the ID on both sides of its payload read.
     RemovePropW(source, AckProperty);
