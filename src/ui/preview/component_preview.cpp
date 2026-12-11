@@ -1920,9 +1920,10 @@ POINT Window::ResolvePosition(const RECT& menuBounds, UINT dpi) const
 {
     const int overlap = Scale(modern_menu::kSubmenuOverlapDip, dpi);
     const int panelPadding = Scale(menuPanelPaddingDip_, dpi);
+    const LONG remainingSlideY = anchor_.remainingSlideY;
     const POINT monitorPoint{
         (menuBounds.left + menuBounds.right) / 2,
-        (menuBounds.top + menuBounds.bottom) / 2,
+        (menuBounds.top + menuBounds.bottom) / 2 + remainingSlideY,
     };
     MONITORINFO info{ sizeof(info) };
     if (!GetMonitorInfoW(MonitorFromPoint(monitorPoint,
@@ -1939,7 +1940,7 @@ POINT Window::ResolvePosition(const RECT& menuBounds, UINT dpi) const
             static_cast<int>(info.rcWork.right) - width_));
     const int anchorTop = IsRectEmpty(&anchor_.itemScreenRect)
         ? menuBounds.top : anchor_.itemScreenRect.top - panelPadding;
-    const int top = std::clamp(anchorTop,
+    const int top = std::clamp(anchorTop + static_cast<int>(remainingSlideY),
         static_cast<int>(info.rcWork.top),
         std::max(static_cast<int>(info.rcWork.top),
             static_cast<int>(info.rcWork.bottom) - height_));

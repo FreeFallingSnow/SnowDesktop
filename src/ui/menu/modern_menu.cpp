@@ -1216,12 +1216,18 @@ public:
             pane.nativeControlKey = paneKey;
             pane.name = L"Menu"; pane.bounds = {popup.panelScreenOrigin.x, popup.panelScreenOrigin.y,
                 popup.panelScreenOrigin.x + popup.panelWidth, popup.panelScreenOrigin.y + popup.panelHeight};
-            pane.clip = pane.bounds; result.push_back(std::move(pane));
+            RECT windowBounds{};
+            GetWindowRect(popup.hwnd, &windowBounds);
+            RECT visiblePanel{};
+            IntersectRect(&visiblePanel, &pane.bounds, &windowBounds);
+            pane.clip = visiblePanel;
+            result.push_back(std::move(pane));
             const LONG originX = popup.panelScreenOrigin.x - shadowSize_;
             const LONG originY = popup.panelScreenOrigin.y - shadowSize_ - popup.scrollOffset;
-            const RECT viewport{popup.panelScreenOrigin.x, popup.panelScreenOrigin.y + panelPadding_ + popup.scrollTopBand,
+            RECT viewport{popup.panelScreenOrigin.x, popup.panelScreenOrigin.y + panelPadding_ + popup.scrollTopBand,
                 popup.panelScreenOrigin.x + popup.panelWidth,
                 popup.panelScreenOrigin.y + popup.panelHeight - panelPadding_ - popup.scrollBottomBand};
+            IntersectRect(&viewport, &viewport, &visiblePanel);
             std::vector<std::string> ids(popup.items->size());
             std::vector<std::string> keys(popup.items->size());
             std::unordered_map<std::string, unsigned> occurrences;
@@ -2191,6 +2197,8 @@ private:
         info.depth = popup.depth;
         info.keyboard = keyboard;
         info.popupWindow = popup.hwnd;
+        if (popup.entrance && !popup.entrance->Fades())
+            info.remainingSlideY = popup.entrance->Top(0.0) - popup.panelScreenOrigin.y;
         info.popupScreenRect = {
             popup.panelScreenOrigin.x,
             popup.panelScreenOrigin.y,
@@ -2502,9 +2510,10 @@ private:
 
     bool SelectByAccessKey(wchar_t character)
     {
-        Popup* popup = ActivePopup();
-        if (!popup || character < L' ')
+        Popup* active = ActivePopup();
+        if (!active || character < L' ')
             return false;
+        Popup* popup = active;
         // Hover can display a cascade while arrow navigation still belongs
         // to its parent. Search the open branch while its anchor is current.
         while (HasOpenChild(*popup))
@@ -2515,12 +2524,21 @@ private:
             popup = child;
         }
         const auto target = std::towlower(character);
-        std::vector<int> matches;
-        for (const int index : popup->navigationOrder)
+        const auto findMatches = [target](const Popup& candidate) {
+            std::vector<int> matches;
+            for (const int index : candidate.navigationOrder)
+            {
+                const auto& item = (*candidate.items)[index];
+                if (IsSelectable(item) && item.accessKey && std::towlower(item.accessKey) == target)
+                    matches.push_back(index);
+            }
+            return matches;
+        };
+        auto matches = findMatches(*popup);
+        if (matches.empty() && popup != active)
         {
-            const auto& item = (*popup->items)[index];
-            if (IsSelectable(item) && item.accessKey && std::towlower(item.accessKey) == target)
-                matches.push_back(index);
+            popup = active;
+            matches = findMatches(*popup);
         }
         if (matches.empty())
             return false;

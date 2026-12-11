@@ -115,6 +115,8 @@ struct HoverInfo
     int depth = 0;
     bool keyboard = false;
     std::wstring clippedTitle;
+    /// Screen-space distance to the settled menu position during a slide.
+    LONG remainingSlideY = 0;
 };
 
 /**
