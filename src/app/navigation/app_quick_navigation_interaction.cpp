@@ -1270,7 +1270,8 @@ void DesktopApp::ShowQuickNavigationAppContextMenu(
             CloseQuickNavigationThenRunAsAdministrator(entry.parsingName);
         break;
     case kAppCreateShortcut:
-        CreateDesktopShortcutForApp(entry);
+        ShowOperationHint(OperationHint::ActionResult, CreateDesktopShortcutForApp(entry)
+            ? _LW("app.overlay.shortcut_created") : _LW("app.overlay.shortcut_create_failed"), screenPoint);
         break;
     case kAppReveal:
         snowdesktop::item_location::Reveal(
@@ -1373,11 +1374,13 @@ void DesktopApp::ShowQuickNavigationEverythingContextMenu(
             hwnd_, entry.path);
         break;
     case kEverythingCopyPath:
-        CopyTextToClipboard(entry.path);
+        ShowOperationHint(OperationHint::ActionResult, CopyTextToClipboard(entry.path)
+            ? _LW("app.overlay.path_copied") : _LW("quickNav.copyFailed"), screenPoint);
         break;
     case kEverythingCreateShortcut:
-        CreateDesktopShortcutForPath(entry.path, entry.isDirectory,
-            entry.name.empty() ? FileNameFromPath(entry.path) : entry.name);
+        ShowOperationHint(OperationHint::ActionResult, CreateDesktopShortcutForPath(entry.path, entry.isDirectory,
+            entry.name.empty() ? FileNameFromPath(entry.path) : entry.name)
+            ? _LW("app.overlay.shortcut_created") : _LW("app.overlay.shortcut_create_failed"), screenPoint);
         break;
     case kContextFavoriteQuickNavigationCommand:
         if (!ToggleQuickNavigationFavorite(favorite))

@@ -472,9 +472,9 @@ void DesktopApp::ShowOperationHint(OperationHint kind, const wchar_t* message, P
     const LONG height = static_cast<LONG>(std::ceil(measured.height));
     const LONG x = work.left + (work.right - work.left - width) / 2;
     const LONG y = std::min(work.top + static_cast<LONG>(32.f * scale), work.bottom - height);
-    const bool shortcutDrop = kind == OperationHint::ApplicationShortcutDrop;
+    const bool actionResult = kind == OperationHint::ActionResult;
     HWND hintOwner = hwnd_;
-    if (!customDesktopVisible_ && (kind == OperationHint::DesktopHidden || shortcutDrop))
+    if (!customDesktopVisible_ && (kind == OperationHint::DesktopHidden || actionResult))
     {
         const auto visible = std::ranges::find_if(persistentDockHosts_, [&](const auto& host) {
             return host && host->hwnd && IsWindowVisible(host->hwnd) && MonitorFromWindow(host->hwnd, MONITOR_DEFAULTTONULL) == monitor;
@@ -486,16 +486,16 @@ void DesktopApp::ShowOperationHint(OperationHint kind, const wchar_t* message, P
     operationHint_.ShowAt(message, {x, y, x + width, y + height}, measured, true);
     uiAnimationScheduler_.Cancel(std::exchange(operationHintDismissToken_, 0));
     snowdesktop::native_tooltip_visibility::SetFeedbackRetention(operationHint_.Window(),
-        kind == OperationHint::WidgetAdded || kind == OperationHint::DesktopHidden || shortcutDrop);
+        kind == OperationHint::WidgetAdded || kind == OperationHint::DesktopHidden || actionResult);
     operationHintKind_ = kind;
-    if (shortcutDrop)
+    if (actionResult)
     {
-        constexpr UINT kShortcutDropHintMs = 2500;
+        constexpr UINT kActionResultHintMs = 2500;
         operationHintDismissToken_ = uiAnimationScheduler_.ScheduleOnce(
-            kShortcutDropHintMs, [this](snowdesktop::UiScheduleToken token) {
+            kActionResultHintMs, [this](snowdesktop::UiScheduleToken token) {
                 if (operationHintDismissToken_ != token) return;
                 operationHintDismissToken_ = 0;
-                ClearOperationHint(OperationHint::ApplicationShortcutDrop);
+                ClearOperationHint(OperationHint::ActionResult);
             });
         if (!operationHintDismissToken_) ClearOperationHint(kind);
     }

@@ -1,5 +1,6 @@
 #include "desktop/desktop_content_directory.h"
 #include "app/app.h"
+#include "common/l10n.h"
 #include "common/utils.h"
 #include "widgets/collection_group_rules.h"
 #include "desktop/desktop_source.h"
@@ -123,6 +124,13 @@ DropReceipt DesktopApp::CommitDockDrop(const std::vector<Item*>& sourceItems,
     std::optional<DockEntrySection> section, std::optional<std::uint64_t> selectionRevision)
 {
     if (!targetDock || sourceItems.empty()) return {};
+    const auto showResult = [this, monitor = targetDock->GetMonitor()](const wchar_t* text) {
+        MONITORINFO info{sizeof(MONITORINFO)};
+        if (!GetMonitorInfoW(monitor, &info)) return;
+        const auto& work = info.rcWork;
+        ShowOperationHint(OperationHint::ActionResult, text,
+            {work.left + (work.right - work.left) / 2, work.top + (work.bottom - work.top) / 2});
+    };
     auto services = DockDropServices();
     if (dockSettings_.freeItemOrder) services.dropSection = section.value_or(targetDock->GetSectionAtPoint(lastMousePoint_));
     if ((mods & (MK_CONTROL | MK_ALT)) != 0)
@@ -136,8 +144,10 @@ DropReceipt DesktopApp::CommitDockDrop(const std::vector<Item*>& sourceItems,
         }
         if (files.size() != sourceItems.size())
         {
-            if (!files.empty()) return CommitDockDrop(files, origin, targetDock, insertIndex, mods, allowed, section, selectionRevision);
-            return {};
+            const auto receipt = files.empty() ? DropReceipt{} :
+                CommitDockDrop(files, origin, targetDock, insertIndex, mods, allowed, section, selectionRevision);
+            showResult(_LW("app.overlay.dock_widget_mapping_unavailable"));
+            return receipt;
         }
     }
 
@@ -249,6 +259,14 @@ DropReceipt DesktopApp::CommitDockDrop(const std::vector<Item*>& sourceItems,
         [](const auto& entry) { return entry.keepOnDesktop; }) ? DropAction::Copy : DropAction::Move;
     if (additions.empty() || !(allowed & DropEffectFromAction(action))) return {};
 
+    const bool alreadyInDock = std::ranges::all_of(additions, [&](const auto& addition) {
+        if (addition.type != DockEntryType::DesktopItem) return false;
+        const auto key = services.normalize(addition.reference);
+        return std::ranges::any_of(dockEntries_, [&](const auto& pin) {
+            return pin.type == DockEntryType::DesktopItem && pin.keepOnDesktop == addition.keepOnDesktop &&
+                services.normalize(pin.reference) == key;
+        });
+    });
     services.capacity = [targetDock](size_t count) { return targetDock->HasCapacity(count); };
     if (!snowdesktop::dock_drop_model::Pin({dockEntries_, widgets_}, additions, insertIndex, services))
     {
@@ -259,6 +277,7 @@ DropReceipt DesktopApp::CommitDockDrop(const std::vector<Item*>& sourceItems,
     RefreshCollectedKeysCache();
     InvalidateDockContainers();
     InvalidateDragStaticScene();
+    if (alreadyInDock) showResult(_LW("app.overlay.items_already_in_dock"));
     return {action};
 }
 

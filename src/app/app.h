@@ -628,7 +628,7 @@ private:
         const snowdesktop::NativeTooltipTextLayout& measured, float scale,
         snowdesktop::InlineTooltipBackdrop& backdrop, const RECT* updateRect = nullptr);
     void ClearInlineTooltipBackdrop(std::uintptr_t ownerKey);
-    enum class OperationHint { None, DesktopHidden, WidgetAdded, QuickNavigationDrag, ApplicationShortcutDrop };
+    enum class OperationHint { None, DesktopHidden, WidgetAdded, QuickNavigationDrag, ActionResult };
     void ShowOperationHint(OperationHint kind, const wchar_t* message, POINT screenPoint);
     void ClearOperationHint(OperationHint kind);
     /** @brief 绘制组件面板背景（玻璃填充、色调与描边）。 */

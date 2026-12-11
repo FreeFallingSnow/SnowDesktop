@@ -24,6 +24,20 @@ namespace
 {
 namespace content = snowdesktop::external_drop_content;
 
+bool WidgetOwnsDesktopShortcut(const DesktopWidget& widget, const std::wstring& desktopKey)
+{
+    return std::ranges::any_of(widget.itemKeys, [&](const auto& key) {
+        return PathsEqualInsensitive(key, desktopKey);
+    });
+}
+
+std::wstring ShortcutOwnerTitle(const DesktopWidget& widget)
+{
+    if (!widget.title.empty()) return widget.title;
+    return widget.type == DesktopWidgetType::FileCategories
+        ? _LW("widget.desktop_files") : _LW("widget.collection");
+}
+
 content::Paths DownloadSlotUrls(const content::Paths& urls, std::stop_token stop)
 {
     for (const auto& url : urls)
@@ -225,7 +239,7 @@ bool DesktopApp::CommitExternalApplicationShortcut(const content::ApplicationSou
         if (GetMonitorInfoW(dockMonitor, &monitor))
         {
             const auto& work = monitor.rcWork;
-            ShowOperationHint(OperationHint::ApplicationShortcutDrop,
+            ShowOperationHint(OperationHint::ActionResult,
                 _LW("app.overlay.application_already_in_dock"),
                 {work.left + (work.right - work.left) / 2, work.top + (work.bottom - work.top) / 2});
         }
@@ -265,10 +279,28 @@ bool DesktopApp::CommitExternalApplicationShortcut(const content::ApplicationSou
             const RECT& work = page->workArea;
             const POINT screenPoint{virtualLeft_ + work.left + (work.right - work.left) / 2,
                 virtualTop_ + work.top + (work.bottom - work.top) / 2};
-            ShowOperationHint(OperationHint::ApplicationShortcutDrop,
-                existing.empty() ? _LW("app.overlay.application_already_in_dock")
-                                 : _LW("app.overlay.application_already_on_desktop"),
-                screenPoint);
+            std::wstring message;
+            if (!existing.empty())
+            {
+                const auto itemIndex = FindItemIndexByKey(existing);
+                const auto& desktopKey = itemIndex < items_.size() ? items_[itemIndex].layoutKey : existing;
+                const auto owner = std::ranges::find_if(widgets_, [&](const auto& widget) {
+                    return (widget.type == DesktopWidgetType::Collection || widget.type == DesktopWidgetType::FileCategories) &&
+                        WidgetOwnsDesktopShortcut(widget, desktopKey);
+                });
+                if (owner != widgets_.end())
+                    message = _LFW("app.overlay.application_already_in_widget", ShortcutOwnerTitle(*owner));
+            }
+            if (message.empty())
+            {
+                const bool inDockOnly = existing.empty() || std::ranges::any_of(dockEntries_, [&](const auto& entry) {
+                    return entry.type == DockEntryType::DesktopItem && !entry.keepOnDesktop &&
+                        PathsEqualInsensitive(entry.reference, existing);
+                });
+                message = inDockOnly ? _LW("app.overlay.application_already_in_dock")
+                                     : _LW("app.overlay.application_already_on_desktop");
+            }
+            ShowOperationHint(OperationHint::ActionResult, message.c_str(), screenPoint);
         }
         if (completion) completion(true);
         return true;
@@ -697,7 +729,9 @@ DWORD DesktopApp::DropExternalSlotContent(IDataObject* dataObject,
                 }
                 if (!content::FindMatchingApplicationShortcut(*application, members).empty())
                 {
+                    const auto text = _LFW("app.overlay.application_already_in_widget", ShortcutOwnerTitle(widget));
                     completed(true);
+                    ShowOperationHint(OperationHint::ActionResult, text.c_str(), resolved.dropScreenPoint);
                     return true;
                 }
 
@@ -719,12 +753,7 @@ DWORD DesktopApp::DropExternalSlotContent(IDataObject* dataObject,
                     entry.desktopKey = desktopKey;
                     entry.filePath = existing;
                     entry.displayName = items_[itemIndex].name;
-                    const auto ownsShortcut = [&desktopKey](const DesktopWidget& candidate) {
-                        return std::ranges::any_of(candidate.itemKeys, [&](const auto& key) {
-                            return PathsEqualInsensitive(key, desktopKey);
-                        });
-                    };
-                    const bool wasOwnedByTarget = ownsShortcut(widget);
+                    const bool wasOwnedByTarget = WidgetOwnsDesktopShortcut(widget, desktopKey);
                     const auto pin = std::ranges::find_if(dockEntries_, [&](const auto& candidate) {
                         return candidate.type == DockEntryType::DesktopItem && !candidate.keepOnDesktop &&
                             PathsEqualInsensitive(candidate.reference, existing);
@@ -747,14 +776,12 @@ DWORD DesktopApp::DropExternalSlotContent(IDataObject* dataObject,
                     // The existing shortcut is reassigned synchronously. Some widget
                     // targets filter the offered desktop keys even when the drop is handled.
                     const auto targetIndex = FindWidgetIndexById(resolved.widgetId);
-                    if (!wasOwnedByTarget && targetIndex < widgets_.size() && ownsShortcut(widgets_[targetIndex]))
+                    if (!wasOwnedByTarget && targetIndex < widgets_.size() &&
+                        WidgetOwnsDesktopShortcut(widgets_[targetIndex], desktopKey))
                     {
-                        const auto& target = widgets_[targetIndex];
-                        const std::wstring title = target.title.empty()
-                            ? _LW(target.type == DesktopWidgetType::FileCategories ? "widget.desktop_files" : "widget.collection")
-                            : target.title;
-                        const auto text = _LFW("app.overlay.application_collected_by_widget", title);
-                        ShowOperationHint(OperationHint::ApplicationShortcutDrop, text.c_str(), resolved.dropScreenPoint);
+                        const auto text = _LFW("app.overlay.application_collected_by_widget",
+                            ShortcutOwnerTitle(widgets_[targetIndex]));
+                        ShowOperationHint(OperationHint::ActionResult, text.c_str(), resolved.dropScreenPoint);
                     }
                     return true;
                 }

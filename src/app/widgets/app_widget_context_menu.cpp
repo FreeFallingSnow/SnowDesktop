@@ -613,6 +613,10 @@ void DesktopApp::DeleteWidgetFromContextMenu(const std::wstring& widgetId,
     if (bound < widgets_.size()) widgets_[bound].collectionRendererId.clear();
     const auto deletedBarPlacement = widgets_[widgetIndex].barPlacement;
     const bool deletedLuaInstance = widgets_[widgetIndex].HasLuaRenderer();
+    const bool releasedGroupChildren = (type == DesktopWidgetType::CollectionGroup || type == DesktopWidgetType::FileGroup) &&
+        std::ranges::any_of(widgets_[widgetIndex].childWidgetIds, [&](const auto& id) {
+            return FindWidgetIndexById(id) < widgets_.size();
+        });
     if (widgets_[widgetIndex].type == DesktopWidgetType::CollectionGroup)
     {
         if (popupWidgetIndex_ < widgets_.size() &&
@@ -667,7 +671,8 @@ void DesktopApp::DeleteWidgetFromContextMenu(const std::wstring& widgetId,
     if (deletedBarPlacement.OnBar() && !snowdesktop::IsDockWidgetPosition(deletedBarPlacement.position))
         UpdateBarWidgetStatusOrder(deletedWidgetId, nullptr);
     if (deletedBarPlacement.OnBar()) RefreshBarWidgetPresentation();
-    SaveLayoutSlots();
+    if (SaveLayoutSlots() && releasedGroupChildren)
+        ShowOperationHint(OperationHint::ActionResult, _LW("app.overlay.group_dissolved"), screenPoint);
     InvalidateRect(hwnd_, nullptr, TRUE);
 }
 
