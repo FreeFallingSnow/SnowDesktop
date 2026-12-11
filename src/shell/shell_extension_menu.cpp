@@ -13,6 +13,7 @@
 #include "settings/settings_process.h"
 #include "settings/settings_ipc_typed.h"
 #include "platform/operation_feedback.h"
+#include "common/l10n.h"
 #include "shell_context_menu_invoke.h"
 #include "shell_context_menu_site.h"
 #include "shell_native_menu_projection.h"
@@ -39,6 +40,7 @@
 #include <thread>
 #include <utility>
 #include <wrl/client.h>
+#include <wrl/implements.h>
 
 namespace snowdesktop::shell_extensions
 {
@@ -50,6 +52,7 @@ constexpr std::uint64_t kMenuSignatureSeed = 14695981039346656037ull;
 std::atomic<unsigned> sessions{0};
 std::atomic<unsigned> startPinSessions{0};
 std::atomic<unsigned> builtinFileSessions{0};
+std::atomic<unsigned> builtinArchiveSessions{0};
 std::atomic<unsigned> openWithSessions{0};
 std::atomic<unsigned> metadataSessions{0};
 constexpr unsigned kMaximumMetadataSessions = 3;
@@ -60,7 +63,11 @@ constexpr unsigned kMaximumWarmQueries = 8;
 constexpr unsigned kMaximumMetadataQueries = 32;
 constexpr auto CompressToRegistry = L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\CommandStore\\shell\\Windows.CompressTo";
 constexpr auto ExtractRegistry = L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\CommandStore\\shell\\Windows.CompressedFile.extract";
-enum class ArchiveCompression { Zip, SevenZip, Tar, Options };
+constexpr std::array<std::wstring_view, 11> AdditionalArchiveExtensions{
+    L".7z", L".rar", L".tar", L".gz", L".tgz", L".bz2", L".tbz2", L".xz", L".txz", L".zst", L".tzst"};
+constexpr auto ZipExtractClass = L"{b8cdcb65-b1bf-4b42-9428-1dfdb7ee92af}";
+constexpr auto ArchiveExtractClass = L"{ee07cef5-3441-4cfb-870a-4002c724783a}";
+enum class ArchiveCompression { Zip, SevenZip, Tar, TarGzip, TarBzip2, TarXz, TarZstd, Options };
 
 std::optional<ArchiveCompression> ArchiveCompressionForVerb(std::string_view verb)
 {
@@ -400,6 +407,13 @@ std::wstring RegisteredCompressToHandler()
     if (StateCommandLower(Utf8(handler)) != CompressToCommand || !HandlerEnabled(handler) ||
         ArchiveTarExecutable().empty()) return {};
     return handler;
+}
+bool HasArchiveExtractRegistration(std::wstring_view extension)
+{
+    if (extension == L".zip") return HandlerEnabled(ZipExtractClass);
+    return std::ranges::find(AdditionalArchiveExtensions, extension) != AdditionalArchiveExtensions.end() &&
+        HandlerEnabled(ArchiveExtractClass) &&
+        !RegistryString(ExtractRegistry, L"ExplorerCommandHandler", HKEY_LOCAL_MACHINE).empty();
 }
 std::set<std::wstring> MenuProviderClasses(const Request& request)
 {
@@ -939,7 +953,8 @@ struct Host
                 if (builtin)
                 {
                     const auto key = StateCommandLower(entry.key);
-                    if (key == CompressToCommand || key == "windows.compressto") continue;
+                    if (key == CompressToCommand || key == "windows.compressto" ||
+                        IsBuiltinFileExtractKey(key)) continue;
                 }
             }
             if (depth == 0 && request && request->context == Context::Desktop &&
@@ -1128,7 +1143,7 @@ struct Host
         for (const auto& registration : packages)
             if (registration.systemEnabled && !registration.verbs.empty() && Applies(registration, request))
                 candidates.push_back({registration.verbs.front(), registration.id, {}});
-        if (request.fileMenuScope != FileMenuScope::All && !request.background)
+        if (request.fileMenuScope == FileMenuScope::BuiltinArchive && !request.background)
         {
             const auto handler = RegisteredCompressToHandler();
             if (!handler.empty())
@@ -1136,7 +1151,7 @@ struct Host
         }
         const auto append = [&](Candidate& candidate, bool allowSlow) {
             const auto provider = "verb:" + candidate.activationKey;
-            const bool windowsCompress = request.fileMenuScope != FileMenuScope::All &&
+            const bool windowsCompress = request.fileMenuScope == FileMenuScope::BuiltinArchive &&
                 StateCommandLower(candidate.activationKey) == CompressToCommand;
             if (request.visibleMenuProviders && std::none_of(request.visibleMenuProviders->begin(), request.visibleMenuProviders->end(),
                     [&](const auto& id) { return id == "*" || id == provider || id == candidate.registrationId; })) return true;
@@ -1475,11 +1490,13 @@ struct Host
             timing.Record("complete", static_cast<unsigned>(reply.entries.size()));
             return reply;
         }
-        const bool compressOnly = builtin && !request.background && request.paths.size() > 1;
+        const bool archiveOnly = request.fileMenuScope == FileMenuScope::BuiltinArchive;
         progress("load registered menu providers");
         const auto packages = !builtin && !request.startPinOnly && !request.originalShortcutOnly && request.sourceClsid.empty()
             ? ReadPackagedMenuCommands() : std::vector<Registration>{};
-        if (!compressOnly) providers.Load(request, packages);
+        // The state query still uses the Shell aggregate for the exact pin
+        // verb. Keep its provider initialization isolated from archive work.
+        if (!archiveOnly) providers.Load(request, packages);
         std::vector<std::unique_ptr<Pidl>> pidls;
         std::vector<PCIDLIST_ABSOLUTE> raw;
         for (const auto &path : request.paths)
@@ -1491,10 +1508,34 @@ struct Host
             raw.push_back(id->value);
             pidls.push_back(std::move(id));
         }
-        if (compressOnly)
+        if (archiveOnly)
         {
             Reply reply{true, {}, {}};
             AppendExplorerCommands(request, nullptr, raw, {}, reply);
+            if (raw.size() == 1)
+            {
+                const auto& path = request.paths.front();
+                const auto extension = Lower(PathFindExtensionW(path.c_str()));
+                if (!(GetFileAttributesW(path.c_str()) & FILE_ATTRIBUTE_DIRECTORY) &&
+                    HasArchiveExtractRegistration(extension))
+                {
+                    ComPtr<IShellItem> archive;
+                    ComPtr<IEnumShellItems> members;
+                    wchar_t title[256]{};
+                    if (SUCCEEDED(SHCreateItemFromIDList(raw.front(), IID_PPV_ARGS(&archive))) &&
+                        SUCCEEDED(archive->BindToHandler(nullptr, BHID_EnumItems, IID_PPV_ARGS(&members))) && members &&
+                        LoadStringW(GetModuleHandleW(L"shell32.dll"), 37514, title, static_cast<int>(std::size(title))))
+                    {
+                        auto label = DecodeMenuLabel(title);
+                        Entry item;
+                        item.key = "extract";
+                        item.label = std::move(label.text);
+                        item.accessKey = label.accessKey;
+                        item.token = next++;
+                        reply.entries.push_back(std::move(item));
+                    }
+                }
+            }
             IdentifyEntries(reply.entries);
             return reply;
         }
@@ -2142,6 +2183,7 @@ std::vector<Entry> BuildBuiltinFilePlaceholders(const Request& request)
     bool folder = single && ((attributes & FILE_ATTRIBUTE_DIRECTORY) || item_location::IsLibraryAddress(extension));
     bool showFileStatePlaceholders = single;
     bool showStartPinPlaceholder = false;
+    auto startExtension = extension;
     if (extension == L".lnk" && !folder)
     {
         const auto link = category_collection_rules::LoadFileShellLink(first);
@@ -2158,6 +2200,8 @@ std::vector<Entry> BuildBuiltinFilePlaceholders(const Request& request)
             const bool filesystemTarget = link &&
                 link->GetPath(target, static_cast<int>(std::size(target)), &saved, SLGP_RAWPATH) == S_OK &&
                 std::filesystem::path(target).is_absolute();
+            if (filesystemTarget)
+                startExtension = Lower(PathFindExtensionW(target));
             folder = (filesystemTarget && (saved.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) ||
                 item_location::IsStoredLibraryShortcut(first);
             showFileStatePlaceholders = filesystemTarget || folder;
@@ -2183,12 +2227,14 @@ std::vector<Entry> BuildBuiltinFilePlaceholders(const Request& request)
     {
         PERCEIVED type = PERCEIVED_TYPE_UNSPECIFIED;
         PERCEIVEDFLAG flags = 0;
-        const bool archive = !extension.empty() &&
-            SUCCEEDED(AssocGetPerceivedType(extension.c_str(), &type, &flags, nullptr)) && type == PERCEIVED_TYPE_COMPRESSED;
-        const auto fileClass = extension.empty() ? std::wstring{} : RegistryString(extension);
+        const bool archive = !startExtension.empty() &&
+            SUCCEEDED(AssocGetPerceivedType(startExtension.c_str(), &type, &flags, nullptr)) &&
+            type == PERCEIVED_TYPE_COMPRESSED;
+        const auto fileClass = startExtension.empty() ? std::wstring{} : RegistryString(startExtension);
         const auto registeredStartPin = !fileClass.empty() &&
             StateCommandLower(Utf8(RegistryString(fileClass + L"\\shellex\\ContextMenuHandlers\\PintoStartScreen"))) == StartPinCommand;
-        showStartPinPlaceholder = folder || archive || registeredStartPin || extension == L".lnk" || extension == L".appref-ms";
+        showStartPinPlaceholder = folder || archive || registeredStartPin ||
+            startExtension == L".exe" || startExtension == L".appref-ms";
     }
     if (showStartPinPlaceholder) add(shell, 51606, "pintostartscreen");
     if (showFileStatePlaceholders)
@@ -2209,12 +2255,7 @@ std::vector<Entry> BuildBuiltinFilePlaceholders(const Request& request)
             FreeLibrary(explorer);
         }
     }
-    constexpr std::array<std::wstring_view, 10> additionalArchives{
-        L".7z", L".rar", L".tar", L".gz", L".tgz", L".bz2", L".tbz2", L".xz", L".txz", L".zst"};
-    if (single && !folder && (extension == L".zip" ||
-            (std::find(additionalArchives.begin(), additionalArchives.end(),
-                std::wstring_view(extension)) != additionalArchives.end() &&
-             !RegistryString(ExtractRegistry, L"ExplorerCommandHandler", HKEY_LOCAL_MACHINE).empty())))
+    if (single && !folder && HasArchiveExtractRegistration(extension))
         add(shell, 37514, "extract");
     return rows;
 }
@@ -2285,6 +2326,7 @@ struct Session::Impl
     static std::atomic<unsigned>& SessionCounter(FileMenuScope scope, bool startPin, bool metadata)
     {
         if (scope == FileMenuScope::Builtin) return builtinFileSessions;
+        if (scope == FileMenuScope::BuiltinArchive) return builtinArchiveSessions;
         if (scope == FileMenuScope::OpenWith) return openWithSessions;
         return startPin ? startPinSessions : metadata ? metadataSessions : sessions;
     }
@@ -2419,7 +2461,7 @@ Session::Session(const Request &request, DWORD queryTimeoutMs, bool usePreparedW
         impl_->delivered = impl_->succeeded = false;
         impl_->statefulTokens.clear();
         impl_->archiveTokens.clear();
-        impl_->archivePaths = request.fileMenuScope == FileMenuScope::Builtin ? request.paths : std::vector<std::wstring>{};
+        impl_->archivePaths = request.fileMenuScope == FileMenuScope::BuiltinArchive ? request.paths : std::vector<std::wstring>{};
         impl_->reply.reset();
         impl_->roots.reset();
         impl_->selectionContexts = 0;
@@ -2500,19 +2542,6 @@ void Session::ReleaseIdleWorker() { Impl::idle.clear(); }
 unsigned Session::SelectionContexts() const noexcept { return impl_->selectionContexts; }
 DWORD Session::ProcessId() const noexcept { return impl_->process->ProcessId(); }
 std::optional<Reply> Session::PollRoots() { return impl_->rootMetadataOnly ? std::optional<Reply>{} : std::exchange(impl_->roots, {}); }
-std::optional<Reply> Session::PollForFirstPaint(DWORD budgetMs)
-{
-    const auto deadline = impl_->started + std::min(budgetMs, impl_->timeout);
-    while (!impl_->delivered && !impl_->reply)
-    {
-        const auto now = GetTickCount64();
-        if (!impl_->channel.DispatchIncoming(now < deadline ? static_cast<DWORD>(deadline - now) : 0) ||
-            now >= deadline)
-            break;
-    }
-    return Poll();
-}
-
 std::optional<Reply> Session::Poll()
 {
     if (impl_->delivered)
@@ -2534,7 +2563,7 @@ std::optional<Reply> Session::Poll()
         for (const auto &entry : entries)
         {
             if (entry.token && !entry.native && StatePairForVerb(entry.key)) impl_->statefulTokens.insert(entry.token);
-            if (impl_->fileMenuScope == FileMenuScope::Builtin && entry.enabled && entry.token && !entry.native)
+            if (impl_->fileMenuScope == FileMenuScope::BuiltinArchive && entry.enabled && entry.token && !entry.native)
                 if (const auto format = ArchiveCompressionForVerb(entry.key))
                     impl_->archiveTokens.emplace(entry.token, *format);
             identify(entry.children);
@@ -2593,26 +2622,71 @@ namespace
 struct CompressionFormatInfo
 {
     const wchar_t* extension;
+    const wchar_t* tarFlags;
     const wchar_t* tarOptions;
+    const wchar_t* levelOption;
 };
 
 constexpr CompressionFormatInfo CompressionFormats[] = {
-    {L".zip", L"--format=zip --options zip:hdrcharset=UTF-8"},
-    {L".7z", L"--format=7zip"},
-    {L".tar", L"--format=pax --options hdrcharset=UTF-8"},
+    {L".zip", L"--format=zip", L"zip:hdrcharset=UTF-8", L"zip:compression-level="},
+    {L".7z", L"--format=7zip", L"", L"7zip:compression-level="},
+    {L".tar", L"--format=pax", L"hdrcharset=UTF-8", nullptr},
+    {L".tar.gz", L"--format=pax -z", L"hdrcharset=UTF-8", L"gzip:compression-level="},
+    {L".tar.bz2", L"--format=pax -j", L"hdrcharset=UTF-8", L"bzip2:compression-level="},
+    {L".tar.xz", L"--format=pax -J", L"hdrcharset=UTF-8", L"xz:compression-level="},
+    {L".tar.zst", L"--format=pax --zstd", L"hdrcharset=UTF-8", L"zstd:compression-level="},
+};
+static_assert(std::size(CompressionFormats) == static_cast<size_t>(ArchiveCompression::Options));
+
+constexpr DWORD ArchiveLevelGroup = 1000;
+constexpr DWORD ArchiveLevelCombo = 1001;
+
+class ArchiveFormatSelection final :
+    public Microsoft::WRL::RuntimeClass<Microsoft::WRL::RuntimeClassFlags<Microsoft::WRL::ClassicCom>, IFileDialogEvents>
+{
+public:
+    IFACEMETHODIMP OnTypeChange(IFileDialog* dialog) override
+    {
+        UINT index = 0;
+        const auto result = dialog->GetFileTypeIndex(&index);
+        if (FAILED(result) || !index || index > std::size(CompressionFormats)) return E_INVALIDARG;
+        const auto& format = CompressionFormats[index - 1];
+        ComPtr<IFileDialogCustomize> controls;
+        if (SUCCEEDED(dialog->QueryInterface(IID_PPV_ARGS(&controls))))
+            controls->SetControlState(ArchiveLevelCombo, format.levelOption ? CDCS_ENABLEDVISIBLE : CDCS_VISIBLE);
+        return dialog->SetDefaultExtension(format.extension + 1);
+    }
+    IFACEMETHODIMP OnFileOk(IFileDialog*) override { return S_OK; }
+    IFACEMETHODIMP OnFolderChanging(IFileDialog*, IShellItem*) override { return S_OK; }
+    IFACEMETHODIMP OnFolderChange(IFileDialog*) override { return S_OK; }
+    IFACEMETHODIMP OnSelectionChange(IFileDialog*) override { return S_OK; }
+    IFACEMETHODIMP OnShareViolation(IFileDialog*, IShellItem*, FDE_SHAREVIOLATION_RESPONSE* response) override
+    {
+        *response = FDESVR_DEFAULT;
+        return S_OK;
+    }
+    IFACEMETHODIMP OnOverwrite(IFileDialog*, IShellItem*, FDE_OVERWRITE_RESPONSE* response) override
+    {
+        *response = FDEOR_DEFAULT;
+        return S_OK;
+    }
 };
 
 HRESULT ChooseArchiveDestination(HWND owner, const std::wstring& name, std::filesystem::path& destination,
-    ArchiveCompression& format)
+    ArchiveCompression& format, const std::wstring& levelLabel, DWORD& level)
 {
     ComPtr<IFileSaveDialog> dialog;
     auto result = CoCreateInstance(CLSID_FileSaveDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog));
     if (FAILED(result)) return result;
     constexpr COMDLG_FILTERSPEC filters[] = {{L"ZIP (*.zip)", L"*.zip"},
-        {L"7z (*.7z)", L"*.7z"}, {L"TAR (*.tar)", L"*.tar"}};
+        {L"7z (*.7z)", L"*.7z"}, {L"TAR (*.tar)", L"*.tar"},
+        {L"TAR + gzip (*.tar.gz)", L"*.tar.gz"}, {L"TAR + bzip2 (*.tar.bz2)", L"*.tar.bz2"},
+        {L"TAR + XZ (*.tar.xz)", L"*.tar.xz"}, {L"TAR + Zstandard (*.tar.zst)", L"*.tar.zst"}};
+    static_assert(std::size(filters) == std::size(CompressionFormats));
     FILEOPENDIALOGOPTIONS flags{};
     if (FAILED(result = dialog->GetOptions(&flags)) ||
-        FAILED(result = dialog->SetOptions(flags | FOS_FORCEFILESYSTEM | FOS_OVERWRITEPROMPT | FOS_NOCHANGEDIR)) ||
+        FAILED(result = dialog->SetOptions(flags | FOS_FORCEFILESYSTEM | FOS_OVERWRITEPROMPT |
+            FOS_NOCHANGEDIR | FOS_STRICTFILETYPES)) ||
         FAILED(result = dialog->SetFileTypes(static_cast<UINT>(std::size(filters)), filters)) ||
         FAILED(result = dialog->SetDefaultExtension(L"zip")) ||
         FAILED(result = dialog->SetFileName(name.c_str()))) return result;
@@ -2623,21 +2697,35 @@ HRESULT ChooseArchiveDestination(HWND owner, const std::wstring& name, std::file
     wchar_t title[256]{};
     if (!resource.empty() && SUCCEEDED(SHLoadIndirectString(resource.c_str(), title,
             static_cast<UINT>(std::size(title)), nullptr))) dialog->SetTitle(title);
-    if (FAILED(result = dialog->Show(owner))) return result;
+    ComPtr<IFileDialogCustomize> controls;
+    if (FAILED(result = dialog.As(&controls)) ||
+        FAILED(result = controls->StartVisualGroup(ArchiveLevelGroup, levelLabel.c_str())) ||
+        FAILED(result = controls->AddComboBox(ArchiveLevelCombo))) return result;
+    for (DWORD value = 1; value <= 9; ++value)
+        if (FAILED(result = controls->AddControlItem(ArchiveLevelCombo, value, std::to_wstring(value).c_str()))) return result;
+    if (FAILED(result = controls->SetSelectedControlItem(ArchiveLevelCombo, 5)) ||
+        FAILED(result = controls->EndVisualGroup())) return result;
+    auto events = Microsoft::WRL::Make<ArchiveFormatSelection>();
+    if (!events) return E_OUTOFMEMORY;
+    DWORD cookie = 0;
+    if (FAILED(result = dialog->Advise(events.Get(), &cookie))) return result;
+    result = dialog->Show(owner);
+    dialog->Unadvise(cookie);
+    if (FAILED(result)) return result;
+    if (FAILED(result = controls->GetSelectedControlItem(ArchiveLevelCombo, &level))) return result;
     ComPtr<IShellItem> item;
     PWSTR path = nullptr;
     if (FAILED(result = dialog->GetResult(&item)) || FAILED(result = item->GetDisplayName(SIGDN_FILESYSPATH, &path)))
         return result;
     std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> ownedPath(path, CoTaskMemFree);
     destination = std::filesystem::path(ownedPath.get()).lexically_normal();
-    const auto extension = Lower(destination.extension().native());
-    for (size_t index = 0; index < std::size(CompressionFormats); ++index)
-    {
-        if (extension != CompressionFormats[index].extension) continue;
-        format = static_cast<ArchiveCompression>(index);
-        return S_OK;
-    }
-    return E_INVALIDARG;
+    UINT selected = 0;
+    if (FAILED(result = dialog->GetFileTypeIndex(&selected))) return result;
+    if (!selected || selected > std::size(CompressionFormats)) return E_INVALIDARG;
+    format = static_cast<ArchiveCompression>(selected - 1);
+    const auto suffix = CompressionFormats[selected - 1].extension;
+    if (!Lower(destination.filename().native()).ends_with(suffix)) return E_INVALIDARG;
+    return S_OK;
 }
 
 std::wstring QuoteArchivePath(std::wstring_view path)
@@ -2667,7 +2755,8 @@ std::filesystem::path SharedArchiveParent(const std::vector<std::filesystem::pat
     return parent;
 }
 
-HRESULT CompressWindowsArchive(const std::vector<std::wstring>& selection, ArchiveCompression format, HWND owner)
+HRESULT CompressWindowsArchive(const std::vector<std::wstring>& selection, ArchiveCompression format, HWND owner,
+    const std::wstring& levelLabel)
 {
     if (selection.empty()) return E_INVALIDARG;
     const auto executable = ArchiveTarExecutable();
@@ -2688,9 +2777,10 @@ HRESULT CompressWindowsArchive(const std::vector<std::wstring>& selection, Archi
     const auto name = (flags & FILE_ATTRIBUTE_DIRECTORY ? first.filename() : first.stem()).wstring();
     const bool chooseDestination = format == ArchiveCompression::Options;
     auto destination = first.parent_path();
+    DWORD level = 0;
     if (chooseDestination)
     {
-        const auto result = ChooseArchiveDestination(owner, name, destination, format);
+        const auto result = ChooseArchiveDestination(owner, name, destination, format, levelLabel, level);
         if (FAILED(result)) return result;
     }
     const auto& info = CompressionFormats[static_cast<size_t>(format)];
@@ -2723,7 +2813,15 @@ HRESULT CompressWindowsArchive(const std::vector<std::wstring>& selection, Archi
         ~TemporaryFile() { DeleteFileW(path.c_str()); }
     } cleanup{temporary};
 
-    auto command = QuoteArchivePath(executable) + L" " + info.tarOptions + L" -cf " + QuoteArchivePath(temporary.native());
+    auto command = QuoteArchivePath(executable) + L" " + info.tarFlags;
+    std::wstring tarOptions = info.tarOptions;
+    if (level && info.levelOption)
+    {
+        if (!tarOptions.empty()) tarOptions += L',';
+        tarOptions += std::wstring(info.levelOption) + std::to_wstring(level);
+    }
+    if (!tarOptions.empty()) command += L" --options " + tarOptions;
+    command += L" -cf " + QuoteArchivePath(temporary.native());
     std::set<std::wstring> names;
     const bool repeatedName = std::any_of(paths.begin(), paths.end(), [&](const auto& path) {
         return !names.insert(Lower(path.filename().native())).second;
@@ -2777,7 +2875,8 @@ HRESULT CompressWindowsArchive(const std::vector<std::wstring>& selection, Archi
     return HRESULT_FROM_WIN32(ERROR_FILE_EXISTS);
 }
 
-HRESULT ExtractWindowsArchive(const std::wstring& path, HWND owner)
+HRESULT ExtractWindowsArchive(const std::wstring& path, HWND owner, const std::wstring& extractLabel,
+    const std::wstring& showExtractedLabel)
 {
     const auto attributes = GetFileAttributesW(path.c_str());
     if (attributes == INVALID_FILE_ATTRIBUTES) return HRESULT_FROM_WIN32(GetLastError());
@@ -2790,13 +2889,13 @@ HRESULT ExtractWindowsArchive(const std::wstring& path, HWND owner)
     status = archive->BindToHandler(nullptr, BHID_EnumItems, IID_PPV_ARGS(&contents));
     if (FAILED(status)) return status;
 
-    ComPtr<IFileOpenDialog> dialog;
-    status = CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog));
+    ComPtr<IFileSaveDialog> dialog;
+    status = CoCreateInstance(CLSID_FileSaveDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog));
     if (FAILED(status)) return status;
     FILEOPENDIALOGOPTIONS options{};
     status = dialog->GetOptions(&options);
     if (FAILED(status)) return status;
-    status = dialog->SetOptions(options | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM |
+    status = dialog->SetOptions((options & ~FOS_OVERWRITEPROMPT) | FOS_FORCEFILESYSTEM |
         FOS_PATHMUSTEXIST | FOS_NOCHANGEDIR);
     if (FAILED(status)) return status;
     wchar_t title[256]{};
@@ -2804,11 +2903,40 @@ HRESULT ExtractWindowsArchive(const std::wstring& path, HWND owner)
         dialog->SetTitle(title);
     ComPtr<IShellItem> parent;
     if (SUCCEEDED(archive->GetParent(&parent))) dialog->SetFolder(parent.Get());
+    const std::filesystem::path source(path);
+    auto name = source.stem();
+    const auto extension = Lower(source.extension().native());
+    if (Lower(name.extension().native()) == L".tar" &&
+        (extension == L".gz" || extension == L".bz2" || extension == L".xz" || extension == L".zst"))
+        name = name.stem();
+    ComPtr<IFileDialogCustomize> controls;
+    constexpr DWORD showExtracted = 1000;
+    if (FAILED(status = dialog->SetFileName(name.c_str())) ||
+        FAILED(status = dialog->SetOkButtonLabel(extractLabel.c_str())) ||
+        FAILED(status = dialog.As(&controls)) ||
+        FAILED(status = controls->AddCheckButton(showExtracted, showExtractedLabel.c_str(), TRUE))) return status;
     status = dialog->Show(owner);
     if (FAILED(status)) return status;
+    BOOL open = FALSE;
+    if (FAILED(controls->GetCheckButtonState(showExtracted, &open))) open = FALSE;
 
     ComPtr<IShellItem> destination;
     status = dialog->GetResult(&destination);
+    if (FAILED(status)) return status;
+    PWSTR destinationName = nullptr;
+    status = destination->GetDisplayName(SIGDN_FILESYSPATH, &destinationName);
+    if (FAILED(status)) return status;
+    const std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> destinationPath(destinationName, CoTaskMemFree);
+    if (!CreateDirectoryW(destinationPath.get(), nullptr))
+    {
+        const auto error = GetLastError();
+        if (error != ERROR_ALREADY_EXISTS) return HRESULT_FROM_WIN32(error);
+        const auto attributes = GetFileAttributesW(destinationPath.get());
+        if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_DIRECTORY))
+            return HRESULT_FROM_WIN32(error);
+    }
+    status = SHCreateItemFromParsingName(destinationPath.get(), nullptr,
+        IID_PPV_ARGS(destination.ReleaseAndGetAddressOf()));
     if (FAILED(status)) return status;
     ComPtr<IFileOperation> operation;
     status = CoCreateInstance(CLSID_FileOperation, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&operation));
@@ -2820,7 +2948,11 @@ HRESULT ExtractWindowsArchive(const std::wstring& path, HWND owner)
     if (FAILED(status)) return status;
     BOOL cancelled = FALSE;
     status = operation->GetAnyOperationsAborted(&cancelled);
-    return SUCCEEDED(status) && cancelled ? HRESULT_FROM_WIN32(ERROR_CANCELLED) : status;
+    if (FAILED(status)) return status;
+    if (cancelled) return HRESULT_FROM_WIN32(ERROR_CANCELLED);
+    if (open)
+        ShellExecuteW(owner, L"open", destinationPath.get(), nullptr, nullptr, SW_SHOWNORMAL);
+    return S_OK;
 }
 void CompressArchiveFromMenu(std::vector<std::wstring> paths, ArchiveCompression format, HWND owner)
 {
@@ -2828,11 +2960,12 @@ void CompressArchiveFromMenu(std::vector<std::wstring> paths, ArchiveCompression
     const auto source = paths.front();
     try
     {
-        std::thread([paths = std::move(paths), format, origin] {
+        std::thread([paths = std::move(paths), format, origin,
+            levelLabel = std::wstring(_LW("app.menu.archive.compressionLevel"))] {
             HRESULT result = OleInitialize(nullptr);
             if (SUCCEEDED(result))
             {
-                try { result = CompressWindowsArchive(paths, format, origin.Resolve()); }
+                try { result = CompressWindowsArchive(paths, format, origin.Resolve(), levelLabel); }
                 catch (...) { result = E_FAIL; }
                 OleUninitialize();
             }
@@ -2851,11 +2984,13 @@ void ExtractArchiveFromMenu(std::wstring path, HWND owner, std::function<void(bo
     const auto origin = ShellInvocationOwner::Capture(owner);
     try
     {
-        std::thread([path = std::move(path), origin, completed] {
+        std::thread([path = std::move(path), origin, completed,
+            extractLabel = std::wstring(_LW("app.menu.archive.extract")),
+            showExtractedLabel = std::wstring(_LW("app.menu.archive.showExtracted"))] {
             HRESULT result = OleInitialize(nullptr);
             if (SUCCEEDED(result))
             {
-                try { result = ExtractWindowsArchive(path, origin.Resolve()); }
+                try { result = ExtractWindowsArchive(path, origin.Resolve(), extractLabel, showExtractedLabel); }
                 catch (...) { result = E_FAIL; }
                 OleUninitialize();
             }

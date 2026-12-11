@@ -16,7 +16,7 @@
 
 namespace snowdesktop::shell_extensions
 {
-enum class FileMenuScope { All, Builtin, OpenWith };
+enum class FileMenuScope { All, Builtin, OpenWith, BuiltinArchive };
 
 struct Request
 {
@@ -135,8 +135,6 @@ class Session
     Session(const Session &) = delete;
     Session &operator=(const Session &) = delete;
     std::optional<Reply> Poll();
-    // The budget includes helper startup. A pending result can be polled later.
-    std::optional<Reply> PollForFirstPaint(DWORD budgetMs);
     // Transient root headers from the same query; the helper immediately
     // continues reading every cascade. Never executable or cacheable.
     std::optional<Reply> PollRoots();
