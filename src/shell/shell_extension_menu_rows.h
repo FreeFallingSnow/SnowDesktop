@@ -1,6 +1,8 @@
 #pragma once
+#include "common/l10n.h"
 #include "shell_extension_menu.h"
 #include "ui/menu/menu_builtin_icon.h"
+#include "ui/menu/menu_label.h"
 #include <algorithm>
 #include <iterator>
 #include <tuple>
@@ -52,6 +54,46 @@ inline menu_icon::BuiltinIcon BuiltinFileIcon(std::string_view verb)
     if (key == "pintostartscreen" || key == "pintohome") return menu_icon::BuiltinIcon::WindowsFilePin;
     if (key == "pintohomefile") return menu_icon::BuiltinIcon::WindowsFileFavorite;
     return menu_icon::BuiltinIcon::None;
+}
+
+inline MenuLabel BuiltinFileLabel(std::string_view verb)
+{
+    const auto key = StateCommandLower(verb);
+    constexpr struct
+    {
+        std::string_view verb;
+        const char* translation;
+        wchar_t accessKey;
+    } captions[] = {
+        {"pintostartscreen", "settings.contextMenu.pinToStart", L'P'},
+        {StartPinCommand, "settings.contextMenu.pinToStart", L'P'},
+        {"unpinfromstartscreen", "app.menu.unpinFromStart", L'N'},
+        {"pintohome", "app.menu.pinToQuickAccess", L'Q'},
+        {"unpinfromhome", "app.menu.unpinFromQuickAccess", L'U'},
+        {"pintohomefile", "app.menu.addToFavorites", L'F'},
+        {"unpinfromhomefile", "app.menu.removeFromFavorites", L'F'},
+        {"extract", "app.menu.archive.extractAll", L'T'},
+        {"windows.compressedfile.extract", "app.menu.archive.extractAll", L'T'},
+        {CompressToCommand, "app.menu.archive.compressTo", 0},
+        {"windows.compressto", "app.menu.archive.compressTo", 0},
+        {CompressOptionsCommand, "app.menu.archive.otherOptions", 0},
+    };
+    for (const auto& caption : captions)
+    {
+        if (key != caption.verb) continue;
+        MenuLabel result{_LW(caption.translation), caption.accessKey};
+        if (caption.accessKey)
+        {
+            result.text += L" (";
+            result.text += caption.accessKey;
+            result.text += L')';
+        }
+        return result;
+    }
+    if (key == CompressZipCommand) return {_LFW("app.menu.archive.formatFile", L"ZIP"), 0};
+    if (key == Compress7zCommand) return {_LFW("app.menu.archive.formatFile", L"7z"), 0};
+    if (key == CompressTarCommand) return {_LFW("app.menu.archive.formatFile", L"TAR"), 0};
+    return {};
 }
 
 inline const wchar_t* CommandGlyph(std::string_view verb)

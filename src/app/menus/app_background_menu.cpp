@@ -2765,11 +2765,12 @@ void DesktopApp::ShowBackgroundContextMenu(POINT screenPoint)
     const bool win11Icons = !snowdesktop::modern_menu::appearance_rules::IsWin10Style(
         static_cast<Appearance>(menuAppearanceStyle_));
     const auto appendWindowsSettings = [&](UINT command, const wchar_t* registration, const wchar_t* glyph,
-        BuiltinIcon icon) {
-        const auto title = WindowsDesktopSettingsValue(registration, nullptr);
-        wchar_t label[256]{};
-        if (title.empty() || FAILED(SHLoadIndirectString(title.c_str(), label, static_cast<UINT>(std::size(label)), nullptr)) ||
-            !*label || !AppendMenuW(menu, MF_STRING, command, label)) return;
+        BuiltinIcon icon, const wchar_t* title, wchar_t accessKey) {
+        std::wstring label(title);
+        label += L" (&";
+        label += accessKey;
+        label += L')';
+        if (!AppendMenuW(menu, MF_STRING, command, label.c_str())) return;
         if (!win11Icons)
         {
             snowdesktop::shell_extensions::Entry artwork;
@@ -2787,9 +2788,11 @@ void DesktopApp::ShowBackgroundContextMenu(POINT screenPoint)
     };
     const int beforeWindowsSettings = GetMenuItemCount(menu);
     appendWindowsSettings(kContextWindowsDisplaySettings, L"DesktopBackground\\shell\\Display",
-        snowdesktop::menu_fluent_glyphs::kWindowsDisplaySettings, BuiltinIcon::WindowsDisplaySettings);
+        snowdesktop::menu_fluent_glyphs::kWindowsDisplaySettings, BuiltinIcon::WindowsDisplaySettings,
+        _LW("app.menu.display_settings"), L'D');
     appendWindowsSettings(kContextWindowsPersonalization, L"DesktopBackground\\shell\\Personalize",
-        snowdesktop::menu_fluent_glyphs::kWindowsPersonalization, BuiltinIcon::WindowsPersonalization);
+        snowdesktop::menu_fluent_glyphs::kWindowsPersonalization, BuiltinIcon::WindowsPersonalization,
+        _LW("settings.nav.personalization"), L'R');
     if (GetMenuItemCount(menu) > beforeWindowsSettings)
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, kContextSettingsCommand, _LW("app.menu.settings"));

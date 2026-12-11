@@ -362,10 +362,11 @@ class Presentation
         for (const auto& entry : entries)
         {
             const auto position = presentation_detail::BuiltinFilePositionForVerb(entry.key);
+            auto label = presentation_detail::BuiltinFileLabel(entry.key);
             modern_menu::Item row;
             row.command = ++nextCommand_;
-            row.label = entry.label;
-            row.accessKey = entry.accessKey;
+            row.label = std::move(label.text);
+            row.accessKey = label.accessKey;
             if (const auto glyph = presentation_detail::BuiltinFileGlyph(entry.key)) row.glyph = glyph;
             row.builtinIcon = presentation_detail::BuiltinFileIcon(entry.key);
             row.enabled = false;
@@ -662,6 +663,15 @@ class Presentation
             }
             item.label = e.label;
             item.accessKey = e.accessKey;
+            if (builtin)
+            {
+                auto label = presentation_detail::BuiltinFileLabel(e.key);
+                if (!label.text.empty())
+                {
+                    item.label = std::move(label.text);
+                    item.accessKey = label.accessKey;
+                }
+            }
             item.enabled = e.enabled;
             item.checked = e.checked;
             item.separator = e.separator;

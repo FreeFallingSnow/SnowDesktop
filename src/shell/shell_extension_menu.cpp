@@ -1090,13 +1090,6 @@ struct Host
         if (!pinned.items) return;
 
         // Only items shown as pinned by Home can use the reverse command.
-        // Both actions use Windows' own handler and localized Shell captions.
-        constexpr int unpinFolderLabel = 51605;
-        constexpr int removeFavoriteLabel = 51603;
-        wchar_t title[256]{};
-        const auto shell = GetModuleHandleW(L"shell32.dll");
-        if (!shell || !LoadStringW(shell, pinned.folders ? unpinFolderLabel : removeFavoriteLabel, title,
-                static_cast<int>(std::size(title)))) return;
         CLSID clsid{};
         Command action;
         ComPtr<IObjectWithSelection> target;
@@ -1106,11 +1099,8 @@ struct Host
 
         const auto* pair = StatePairForVerb(pinned.folders ? "pintohome" : "pintohomefile");
         std::erase_if(reply.entries, [pair](const Entry& entry) { return StatePairForVerb(entry.key) == pair; });
-        auto decoded = DecodeMenuLabel(title);
         Entry entry;
         entry.key = pair->reverse;
-        entry.label = std::move(decoded.text);
-        entry.accessKey = decoded.accessKey;
         entry.token = next++;
         action.source = &source;
         commands.emplace(entry.token, std::move(action));
@@ -1199,10 +1189,13 @@ struct Host
                 ++count;
                 Entry entry; entry.enabled = !(state & ECS_DISABLED); entry.checked = (state & ECS_CHECKED) != 0;
                 if (flags & ECF_ISSEPARATOR) { entry.separator = true; return entry; }
-                PWSTR title = nullptr;
-                if (FAILED(current->GetTitle(selection.Get(), &title)) || !title) return {};
-                const auto decoded = DecodeMenuLabel(title); CoTaskMemFree(title);
-                entry.label = decoded.text; entry.accessKey = decoded.accessKey;
+                if (!windowsCompress)
+                {
+                    PWSTR title = nullptr;
+                    if (FAILED(current->GetTitle(selection.Get(), &title)) || !title) return {};
+                    const auto decoded = DecodeMenuLabel(title); CoTaskMemFree(title);
+                    entry.label = decoded.text; entry.accessKey = decoded.accessKey;
+                }
                 GUID canonical{};
                 if (SUCCEEDED(current->GetCanonicalName(&canonical)) && !IsEqualGUID(canonical, GUID_NULL))
                 { wchar_t text[40]{}; StringFromGUID2(canonical, text, 40); entry.key = Utf8(text); }
@@ -1521,16 +1514,11 @@ struct Host
                 {
                     ComPtr<IShellItem> archive;
                     ComPtr<IEnumShellItems> members;
-                    wchar_t title[256]{};
                     if (SUCCEEDED(SHCreateItemFromIDList(raw.front(), IID_PPV_ARGS(&archive))) &&
-                        SUCCEEDED(archive->BindToHandler(nullptr, BHID_EnumItems, IID_PPV_ARGS(&members))) && members &&
-                        LoadStringW(GetModuleHandleW(L"shell32.dll"), 37514, title, static_cast<int>(std::size(title))))
+                        SUCCEEDED(archive->BindToHandler(nullptr, BHID_EnumItems, IID_PPV_ARGS(&members))) && members)
                     {
-                        auto label = DecodeMenuLabel(title);
                         Entry item;
                         item.key = "extract";
-                        item.label = std::move(label.text);
-                        item.accessKey = label.accessKey;
                         item.token = next++;
                         reply.entries.push_back(std::move(item));
                     }
@@ -2172,8 +2160,6 @@ struct Host
 std::vector<Entry> BuildBuiltinFilePlaceholders(const Request& request)
 {
     if (request.background || request.paths.empty() || request.paths.size() > 256) return {};
-    const auto shell = GetModuleHandleW(L"shell32.dll");
-    if (!shell) return {};
 
     const bool single = request.paths.size() == 1;
     const auto& first = request.paths.front();
@@ -2211,17 +2197,11 @@ std::vector<Entry> BuildBuiltinFilePlaceholders(const Request& request)
         }
     }
     std::vector<Entry> rows;
-    const auto add = [&](HMODULE module, UINT resource, std::string_view key) {
-        wchar_t title[256]{};
-        if (!LoadStringW(module, resource, title, static_cast<int>(std::size(title)))) return false;
-        auto label = DecodeMenuLabel(title);
+    const auto add = [&](std::string_view key) {
         Entry row;
         row.key = key;
-        row.label = std::move(label.text);
-        row.accessKey = label.accessKey;
         row.enabled = false;
         rows.push_back(std::move(row));
-        return true;
     };
     if (showFileStatePlaceholders)
     {
@@ -2236,27 +2216,18 @@ std::vector<Entry> BuildBuiltinFilePlaceholders(const Request& request)
         showStartPinPlaceholder = folder || archive || registeredStartPin ||
             startExtension == L".exe" || startExtension == L".appref-ms";
     }
-    if (showStartPinPlaceholder) add(shell, 51606, "pintostartscreen");
+    if (showStartPinPlaceholder) add("pintostartscreen");
     if (showFileStatePlaceholders)
     {
         if (folder && !RegistryString(L"Folder\\shell\\pintohome", L"MUIVerb").empty())
-            add(shell, 51601, "pintohome");
+            add("pintohome");
         if (!folder && extension != L".url" && !RegistryString(L"*\\shell\\pintohomefile", L"MUIVerb").empty())
-            add(shell, 51608, "pintohomefile");
+            add("pintohomefile");
     }
 
-    if (!RegisteredCompressToHandler().empty())
-    {
-        const HMODULE explorer = LoadLibraryExW(L"Windows.UI.FileExplorer.dll", nullptr,
-            LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_SEARCH_SYSTEM32);
-        if (explorer)
-        {
-            if (!add(explorer, 52484, CompressToCommand)) add(explorer, 51797, CompressToCommand);
-            FreeLibrary(explorer);
-        }
-    }
+    if (!RegisteredCompressToHandler().empty()) add(CompressToCommand);
     if (single && !folder && HasArchiveExtractRegistration(extension))
-        add(shell, 37514, "extract");
+        add("extract");
     return rows;
 }
 
@@ -2673,7 +2644,7 @@ public:
 };
 
 HRESULT ChooseArchiveDestination(HWND owner, const std::wstring& name, std::filesystem::path& destination,
-    ArchiveCompression& format, const std::wstring& levelLabel, DWORD& level)
+    ArchiveCompression& format, const std::wstring& dialogTitle, const std::wstring& levelLabel, DWORD& level)
 {
     ComPtr<IFileSaveDialog> dialog;
     auto result = CoCreateInstance(CLSID_FileSaveDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog));
@@ -2693,10 +2664,7 @@ HRESULT ChooseArchiveDestination(HWND owner, const std::wstring& name, std::file
     ComPtr<IShellItem> folder;
     if (SUCCEEDED(SHCreateItemFromParsingName(destination.c_str(), nullptr, IID_PPV_ARGS(&folder))))
         dialog->SetFolder(folder.Get());
-    const auto resource = RegistryString(CompressToRegistry, L"MUIVerb", HKEY_LOCAL_MACHINE);
-    wchar_t title[256]{};
-    if (!resource.empty() && SUCCEEDED(SHLoadIndirectString(resource.c_str(), title,
-            static_cast<UINT>(std::size(title)), nullptr))) dialog->SetTitle(title);
+    if (FAILED(result = dialog->SetTitle(dialogTitle.c_str()))) return result;
     ComPtr<IFileDialogCustomize> controls;
     if (FAILED(result = dialog.As(&controls)) ||
         FAILED(result = controls->StartVisualGroup(ArchiveLevelGroup, levelLabel.c_str())) ||
@@ -2756,7 +2724,7 @@ std::filesystem::path SharedArchiveParent(const std::vector<std::filesystem::pat
 }
 
 HRESULT CompressWindowsArchive(const std::vector<std::wstring>& selection, ArchiveCompression format, HWND owner,
-    const std::wstring& levelLabel)
+    const std::wstring& dialogTitle, const std::wstring& levelLabel)
 {
     if (selection.empty()) return E_INVALIDARG;
     const auto executable = ArchiveTarExecutable();
@@ -2780,7 +2748,7 @@ HRESULT CompressWindowsArchive(const std::vector<std::wstring>& selection, Archi
     DWORD level = 0;
     if (chooseDestination)
     {
-        const auto result = ChooseArchiveDestination(owner, name, destination, format, levelLabel, level);
+        const auto result = ChooseArchiveDestination(owner, name, destination, format, dialogTitle, levelLabel, level);
         if (FAILED(result)) return result;
     }
     const auto& info = CompressionFormats[static_cast<size_t>(format)];
@@ -2875,7 +2843,7 @@ HRESULT CompressWindowsArchive(const std::vector<std::wstring>& selection, Archi
     return HRESULT_FROM_WIN32(ERROR_FILE_EXISTS);
 }
 
-HRESULT ExtractWindowsArchive(const std::wstring& path, HWND owner, const std::wstring& extractLabel,
+HRESULT ExtractWindowsArchive(const std::wstring& path, HWND owner, std::wstring dialogTitle, const std::wstring& extractLabel,
     const std::wstring& showExtractedLabel)
 {
     const auto attributes = GetFileAttributesW(path.c_str());
@@ -2898,9 +2866,8 @@ HRESULT ExtractWindowsArchive(const std::wstring& path, HWND owner, const std::w
     status = dialog->SetOptions((options & ~FOS_OVERWRITEPROMPT) | FOS_FORCEFILESYSTEM |
         FOS_PATHMUSTEXIST | FOS_NOCHANGEDIR);
     if (FAILED(status)) return status;
-    wchar_t title[256]{};
-    if (LoadStringW(GetModuleHandleW(L"shell32.dll"), 37514, title, static_cast<int>(std::size(title))))
-        dialog->SetTitle(title);
+    if (dialogTitle.ends_with(L'…')) dialogTitle.pop_back();
+    if (FAILED(status = dialog->SetTitle(dialogTitle.c_str()))) return status;
     ComPtr<IShellItem> parent;
     if (SUCCEEDED(archive->GetParent(&parent))) dialog->SetFolder(parent.Get());
     const std::filesystem::path source(path);
@@ -2931,8 +2898,8 @@ HRESULT ExtractWindowsArchive(const std::wstring& path, HWND owner, const std::w
     {
         const auto error = GetLastError();
         if (error != ERROR_ALREADY_EXISTS) return HRESULT_FROM_WIN32(error);
-        const auto attributes = GetFileAttributesW(destinationPath.get());
-        if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_DIRECTORY))
+        const auto destinationAttributes = GetFileAttributesW(destinationPath.get());
+        if (destinationAttributes == INVALID_FILE_ATTRIBUTES || !(destinationAttributes & FILE_ATTRIBUTE_DIRECTORY))
             return HRESULT_FROM_WIN32(error);
     }
     status = SHCreateItemFromParsingName(destinationPath.get(), nullptr,
@@ -2961,11 +2928,12 @@ void CompressArchiveFromMenu(std::vector<std::wstring> paths, ArchiveCompression
     try
     {
         std::thread([paths = std::move(paths), format, origin,
+            dialogTitle = std::wstring(_LW("app.menu.archive.otherOptions")),
             levelLabel = std::wstring(_LW("app.menu.archive.compressionLevel"))] {
             HRESULT result = OleInitialize(nullptr);
             if (SUCCEEDED(result))
             {
-                try { result = CompressWindowsArchive(paths, format, origin.Resolve(), levelLabel); }
+                try { result = CompressWindowsArchive(paths, format, origin.Resolve(), dialogTitle, levelLabel); }
                 catch (...) { result = E_FAIL; }
                 OleUninitialize();
             }
@@ -2985,12 +2953,13 @@ void ExtractArchiveFromMenu(std::wstring path, HWND owner, std::function<void(bo
     try
     {
         std::thread([path = std::move(path), origin, completed,
+            dialogTitle = std::wstring(_LW("app.menu.archive.extractAll")),
             extractLabel = std::wstring(_LW("app.menu.archive.extract")),
             showExtractedLabel = std::wstring(_LW("app.menu.archive.showExtracted"))] {
             HRESULT result = OleInitialize(nullptr);
             if (SUCCEEDED(result))
             {
-                try { result = ExtractWindowsArchive(path, origin.Resolve(), extractLabel, showExtractedLabel); }
+                try { result = ExtractWindowsArchive(path, origin.Resolve(), dialogTitle, extractLabel, showExtractedLabel); }
                 catch (...) { result = E_FAIL; }
                 OleUninitialize();
             }
