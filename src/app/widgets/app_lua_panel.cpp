@@ -89,8 +89,8 @@ void DesktopApp::OpenLuaWidgetPanel(
         statusBarActivationMonitor_ = nullptr;
         pendingNativeBarPanelOpen_ = {};
     }
-    const auto dismissDockPopup = [&] {
-        if (!popupAnchoredToDock_ || !IsCollectionPopupHostedByFloatingWindow()) return;
+    const auto dismissCollectionPopup = [this, openedFromBar = request.barPopupEdge.has_value()] {
+        if ((!openedFromBar && !popupAnchoredToDock_) || !IsCollectionPopupHostedByFloatingWindow()) return;
         pendingCollectionPopupOpen_.reset();
         CloseCollectionPopup(true, false);
     };
@@ -141,7 +141,7 @@ void DesktopApp::OpenLuaWidgetPanel(
             CloseLuaWidgetPanel(request.widgetId, "bar-toggle");
         else
         {
-            dismissDockPopup();
+            dismissCollectionPopup();
             if (request.focusOnOpen != luaWidgetPanelRequest_.focusOnOpen)
             {
                 luaWidgetPanelRequest_.focusOnOpen = request.focusOnOpen;
@@ -217,7 +217,7 @@ void DesktopApp::OpenLuaWidgetPanel(
     }
     snowdesktop::performance::Scope trace("popup", "lua-panel.open");
     // A bar opener can reach this path without a collection outside press.
-    dismissDockPopup();
+    dismissCollectionPopup();
     AdvanceFloatingPopupContentGeneration();
     luaWidgetPanelRequest_ = request;
     if (widgetEngine_)
