@@ -327,6 +327,10 @@
 
 ### CF-012 观察等待默认超时导致模型轮询
 
+- **先排队的候选由更新版本覆盖（2026-12-11）**。翻页按钮对齐 Task `task-a728782c99bd4e29a6bbfe26d1582c5c` 的批次 `2371b5cf9a514843aeb2daf723f37193` 修订 0、Run `091a499338ba4586bcd68f6a5c1e1abb` 先登记并报 `Candidate slot is busy; existing materialization/executor retains its files.`。稍后登记的 Run `13d67e850a5d4fb185e4072451ca3854` 先完成激活。原 Run 构建通过，激活回执为 `superseded`。核对两份快照中本任务两处文件的 SHA-256，以及正在使用的程序哈希后保存 Git。后续可评估在排队时提示已涵盖同一任务文件的激活候选。
+
+- **用户调整排队候选的入口图标（2026-12-11）**。Task `task-c0612c111c9544d0baf919b8fa23b051` 的批次 `1fab4dc042814bdabd239a9841d6ba12` 修订 0、Run `ee8a6a71e5f64e3590a5a86bbeb04750` 仍在排队时，用户要求改用标准子菜单箭头。核对单一参与者后发出 `run cancel`，原前台会话返回 `cancelled`、`productBuild=null`。新批次 `5b47dbc411df4450885bae2198b7b92c` 承接修改。后续可评估明确标出未编译候选的修订和取消入口。
+
 - **候选取得编译槽顺序续证（2026-12-11）**。Task `dock-start-app-storage-routing` 的批次 `3ba6901e95164b92a45b55e2dd1deb73` 修订 0、Run `41c94c1564264ce98c4e9e3bfd16aeca` 于 12:17:15（Asia/Shanghai）创建。随后创建的 Run `6ac2e6bb48634346b21d2225db094fe2` 于 12:26:15 进入请求记录。定向 `run status` 确认后者已运行，前者仍报 `Candidate slot is busy; existing materialization/executor retains its files.`。影响在进入资源队列前的候选槽竞争。保留原观察和测试范围，未取消、重提或增加构建。槽获取顺序的原因尚未确认。
 
 - **候选取得编译槽顺序续证（2026-12-09）**。Task `widget-source-switch-banner` 的版本文案批次 `4bb482453bf94a1cb26aa9378d469a43` 先登记 Run `f50a87d54e8c44f2b4b74bc1d535db12`；用户追加同类排查后，批次 `03518b6e3a994bfab4c8a7184c640cf4` 再登记 Run `7a5109ff34c44d0386f35ec35f1a9e03`。前序占用者结束后，定向 `run status` 确认后者已进入编译、前者仍报告 `Candidate slot is busy; existing materialization/executor retains its files.`。后者随后构建并激活成功。先登记的候选还承担共享测试，保留原会话，未取消或重提候选。可在编译槽回执中说明候选取得顺序与可复用的检查。
@@ -673,6 +677,8 @@
 - **空闲桌面补证（2026-11-17）**：Task `idle-desktop-visibility`，批次 `c2f3cda8ee704e2b8e14946249f7e1d7` 修订 0、Run `c3bb18646e63485a8b58f91e2e55e900`，入口 `ready-and-wait`。本任务改动四个文件，产品日志 `c2f3cda8ee704e2b8e14946249f7e1d7.log.product.log` 还记录未改动的 `settings_window_host.cpp` 编译。源码确认修改的 `desktop_idle_hide.h` 由 `app/app.h` 包含。产品 `build-targets` 阶段记录 671.979 秒（Run 的 `stages.*.jsonl`），设置目标的实际失效链和单独成本待核对。Release 和三项定向测试通过，直接复用原 Run 记录。
 
 ### CF-025 文件观察提前结束
+
+- **同一菜单文件的前序归属释放（2026-12-11）**。Task `task-c0612c111c9544d0baf919b8fa23b051` 保存标准箭头版本后，需要修改 `src/ui/menu/modern_menu.cpp` 接入左侧标题。该文件由 `builtin-menu-state-latency` 在 Run `cfcdcf1df15548cfad714dea405668c6` 中持有。原前台文件票据 `f21601aa4b38ffa2f2956fc11c04716f` 返回 `eligible` 后，续修批次 `2d70ce2157ca48dd98d6d82cc26ef01d` 修订 2 原子认领并完成接线，和前批原生对话框失败项的补验共享 Run `506b07f1d9c5401db096256cc09f7089`。完整保留两个 Run 的归属和结果。
 
 - **冻结提交被其他认领路径的修改挡住（2026-12-11）**：翻页菜单 Task `task-98b2b1c51e1c4a238303b45fbb00905f` 的续修批次 `c7fcf2ed4b2943d7afd0873157a56f3f` 修订 3、Run `aafebe9385c6415fa4c07d03dd32cab8` 通过 Release 与定向测试。提交仅列 `src/app/menus/app_background_menu.cpp`，因仍在原认领范围内的 `modern_menu.cpp` 已由动效任务接手续改，返回 `Claimed source changed after ready; frozen Git checkpoint refused.`。在批次 `31d0d91b988d4301ac41d1b2ff19d23e` 只重新认领待提交源码，并与原候选比对 SHA-256 后保存为 `c97c5e8ea`。没有因此重新编译。后续可评估按提交路径核对冻结摘要和交接状态，保留其他认领路径的证据。
 
