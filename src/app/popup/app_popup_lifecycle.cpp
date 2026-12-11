@@ -605,8 +605,6 @@ void DesktopApp::FinalizeCloseCollectionPopup()
     const RECT previewBounds = folderPreview_ ? popupRect_ : RECT{};
     const bool temporaryPreview = folderPreview_ && folderPreview_->IsTemporary();
     DiscardFolderPreview();
-    if (dockFolderPopupOpen_ && !folderPreview_ && dockFolderPopupAvailable_ && !dockFolderPopupLoading_)
-        BindLibraryContentFolder(dockFolderPopupWidget_, dockFolderPopupWidget_.sourceFolderPath, true);
     const bool collectAllDesktopBackdrops = !IsCollectionPopupHostedByFloatingWindow() ||
         dragSession_.HasContext() || dragDropController_.IsExternalDragActive();
     if (listTitleHoverPopup_) ClearListTitleHover();
@@ -618,6 +616,13 @@ void DesktopApp::FinalizeCloseCollectionPopup()
         searchView->EndSearchPointerSelection();
         searchView->SetSearchFocused(false);
         searchView->SetPopupFrame(nullptr);
+    }
+    if (dockFolderPopupOpen_ && !folderPreview_)
+    {
+        if (dockFolderPopupContainer_)
+            dockFolderPopupContainer_->RestoreLibraryLocationAfterDrag();
+        if (dockFolderPopupAvailable_ && !dockFolderPopupLoading_)
+            BindLibraryContentFolder(dockFolderPopupWidget_, dockFolderPopupWidget_.sourceFolderPath, true);
     }
     // A date-grouped folder can have projected its live view even when a
     // later menu action hides every categorized control before closing.
