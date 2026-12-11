@@ -357,6 +357,8 @@
 
 ### CF-013 共享资源的键级编辑与提交粒度不闭合
 
+- **资源准备遇到 Git 租约（2026-12-11）**。Task `desktop-content-status-dismiss` 的续修批次 `c7fcf2ed4b2943d7afd0873157a56f3f` 修订 2，连续 `resource prepare` 在保有两份已应用回执后返回 `[Errno 32] Collaboration lease is occupied`，指向 `git.lock`。保留已应用回执，对同批剩余语言执行有界重试，无需重复登记或构建。该错误出现在准备阶段，建议为准备和应用入口统一提供保持锁顺序的有界等待。
+
 - **三类倍率译文提交争用（2026-12-11）**。Task `animation-speed-disclosure-layout` 的批次 `4743175ceece444eae66b438aa61425f` 修订 0、Run `4d9916f5c4e448318e725e425e5da9ac` 通过 Release 和四项定向回归。源码已保存为 `dbca1063a`。测试执行期间，对 13 份逐键请求进行有界重试时多次遇到 `[Errno 32] Collaboration lease is occupied`，指向 `state.lock`。同一组请求在原 Run 完成后重试成功，译文提交为 `1ae5e9360`。保持原键归属，未为提交另开构建。
 
 - **场景倍率译文提交争用（2026-12-11）**。Task `context-submenu-slide-down` 的 Run `cad4dadc913d4bb3bc58b07ac3e86745` 已编译并激活 Release，源码保存在 `38ab32ec4`。旧 Run 执行定向测试期间，语言编辑批次 `051b383e48ce450ba218e45e2749fe50` 修订 0 对 26 份已应用的请求调用 `commit -ResourceRequests`，多次返回 `[Errno 32] Collaboration lease is occupied`，指向 `state.lock`。工作区的 13 个语言目录已用现成的本地化契约可执行文件检查通过。保留原回执，按同一命令有界重试后保存为 `9c8641f5a`，未为提交启动构建。
