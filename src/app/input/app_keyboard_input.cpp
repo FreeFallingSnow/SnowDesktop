@@ -161,17 +161,18 @@ bool DesktopApp::SelectDockFolderPopupKeyboardItem(size_t visibleIndex, bool pre
     if (auto* search = dockFolderPopupContainer_.get(); snowdesktop::IsLibraryFolderSearch(search))
     {
         GetHostedFolderMappingPopupView(popupRect_);
-        auto* item = search->FolderSearchItem(visibleIndex, true);
-        if (!item) return false;
+        if (visibleIndex >= search->FolderSearchCount()) return false;
+        const auto entry = search->folderSearch_->rows[visibleIndex].recursive;
+        if (!entry) return false;
         search->SetSearchFocused(false);
         ClearSelection();
-        item->SetSelected(true);
+        entry->selected = true;
         keyboardNavWidgetIndex_ = FindWidgetIndexById(dockFolderPopupMappingWidgetId_);
         keyboardNavInsideWidget_ = keyboardNavWidgetIndex_ < widgets_.size();
         keyboardNavMemberIndex_ = static_cast<int>(visibleIndex);
         keyboardNavVisualFocus_ = true;
         const RECT content = search->GetContentViewportRect();
-        const RECT bounds = item->GetBounds();
+        const RECT bounds = search->FolderSearchItemRect(visibleIndex);
         int scroll = search->GetFolderSearchScrollOffset();
         if (bounds.top < content.top) scroll += bounds.top - content.top;
         else if (bounds.bottom > content.bottom) scroll += bounds.bottom - content.bottom;
@@ -544,9 +545,7 @@ bool DesktopApp::OnKeyDown(WPARAM key, bool repeated)
             else if (key == VK_END) next = count - 1;
             else if (!selected.empty())
             {
-                const int columns = std::max(1, popupLibrarySearch->GetMemberColumnCount());
-                next = std::clamp(next + (key == VK_UP ? -columns : key == VK_DOWN ? columns :
-                    key == VK_LEFT ? -1 : 1), 0, count - 1);
+                next = std::clamp(next + (key == VK_UP || key == VK_LEFT ? -1 : 1), 0, count - 1);
             }
             SelectDockFolderPopupKeyboardItem(static_cast<size_t>(next));
             return true;

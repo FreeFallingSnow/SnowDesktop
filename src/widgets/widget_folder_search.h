@@ -44,6 +44,7 @@ struct WidgetFolderSearchState
         size_t total = 0;
         std::wstring key;
         bool recursive = false;
+        bool useSearchResultLayout = false;
     };
     std::wstring identity;
     std::wstring sourceIdentity;

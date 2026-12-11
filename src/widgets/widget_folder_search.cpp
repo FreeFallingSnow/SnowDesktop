@@ -2,6 +2,7 @@
 #include "widget_folder_search.h"
 #include "app/app.h"
 #include "app/shell/shell_refresh_snapshot.h"
+#include "shell/shell_item_visibility.h"
 #include "common/utils.h"
 #include "common/l10n.h"
 #include "navigation/search_match.h"
@@ -115,12 +116,12 @@ void SortSearchSection(std::vector<State::Row>& rows, size_t first,
 }
 
 snowdesktop::widget_item_layout::Layout SearchLayout(
-    const ScrollingItemWidget& widget, bool recursive = false)
+    const ScrollingItemWidget& widget, const State::Section& section)
 {
     const auto* data = widget.GetWidgetData();
     const RECT content = widget.GetContentViewportRect();
     const auto metrics = widget.GetItemVisualMetrics();
-    if (recursive)
+    if (section.recursive || section.useSearchResultLayout)
         return snowdesktop::widget_item_layout::ResolveList(content, widget.Cu(52.0f), {}, 1);
     if (data->listMode)
         return snowdesktop::widget_item_layout::ResolveList(content,
@@ -468,7 +469,8 @@ void ScrollingItemWidget::EnsureFolderSearch() const
         }
         if (rows.size() > first)
             sections.push_back({sources.size() > 1 || !scope.libraryMember.empty() ? scope.title : L"",
-                first, rows.size() - first, rows.size() - first, SectionSourceKey(scope) + L"\ndirect", false});
+                first, rows.size() - first, rows.size() - first, SectionSourceKey(scope) + L"\ndirect", false,
+                !scope.libraryMember.empty()});
     }
     std::unordered_set<std::wstring> libraryRecursivePaths;
     for (const auto& scope : state.sources)
@@ -476,7 +478,8 @@ void ScrollingItemWidget::EnsureFolderSearch() const
         const size_t first = rows.size();
         for (const auto& result : state.results)
         {
-            if (directPaths.contains(ToUpperInvariant(result.path)) ||
+            if ((state.hasLibrarySources && snowdesktop::shell_item_visibility::IsAlwaysHidden(result.path)) ||
+                directPaths.contains(ToUpperInvariant(result.path)) ||
                 !std::any_of(scope.roots.begin(), scope.roots.end(), [&](const auto& root) { return Inside(result.path, root); })) continue;
             const std::wstring key = scope.id + L"\n" + ToUpperInvariant(result.path);
             if (!scope.libraryMember.empty() && !libraryRecursivePaths.insert(key).second) continue;
@@ -494,10 +497,11 @@ void ScrollingItemWidget::EnsureFolderSearch() const
         if (rows.size() > first) sections.push_back({scope.title, first, rows.size() - first,
             rows.size() - first, SectionSourceKey(scope) + L"\nrecursive", true});
     }
-    // Keep each source's title and contents together, with the active tab first.
+    // Keep tab results together before the separate Everything results in library searches.
     std::unordered_map<std::wstring, size_t> sourceRanks;
     for (size_t i = 0; i < state.sources.size(); ++i) sourceRanks.emplace(SectionSourceKey(state.sources[i]), i);
     std::stable_sort(sections.begin(), sections.end(), [&](const auto& left, const auto& right) {
+        if (state.hasLibrarySources && left.recursive != right.recursive) return !left.recursive;
         const auto rank = [&](const auto& section) {
             return sourceRanks.at(section.key.substr(0, section.key.rfind(L'\n')));
         };
@@ -556,7 +560,7 @@ int ScrollingItemWidget::FolderSearchContentHeight() const
     for (const auto& section : folderSearch_->sections)
     {
         if (!section.title.empty()) height += Cu(data_->listMode ? 28.0f : 36.0f);
-        height += snowdesktop::widget_item_layout::ContentHeight(SearchLayout(*this, section.recursive), section.count);
+        height += snowdesktop::widget_item_layout::ContentHeight(SearchLayout(*this, section), section.count);
         if (section.count < section.total) height += Cu(30.0f);
     }
     if (folderSearch_->pending && !folderSearch_->rows.empty()) height += Cu(30.0f);
@@ -571,7 +575,7 @@ RECT ScrollingItemWidget::FolderSearchItemRect(size_t index) const
     const int scroll = GetFolderSearchScrollOffset();
     for (const auto& section : folderSearch_->sections)
     {
-        const auto layout = SearchLayout(*this, section.recursive);
+        const auto layout = SearchLayout(*this, section);
         if (!section.title.empty()) y += Cu(data_->listMode ? 28.0f : 36.0f);
         if (index >= section.first && index - section.first < section.count)
         {
@@ -633,7 +637,7 @@ std::vector<std::unique_ptr<Slot>> ScrollingItemWidget::BuildFolderSearchSlots()
     int y = 0;
     for (const auto& section : folderSearch_->sections)
     {
-        const auto layout = SearchLayout(*this, section.recursive);
+        const auto layout = SearchLayout(*this, section);
         if (!section.title.empty()) y += Cu(data_->listMode ? 28.0f : 36.0f);
         const int height = snowdesktop::widget_item_layout::ContentHeight(layout, section.count);
         if (y < scroll + visibleHeight && y + height > scroll)
@@ -731,7 +735,7 @@ RECT ScrollingItemWidget::GetFolderSearchMoreRect(size_t sectionIndex) const
     {
         const auto& section = folderSearch_->sections[i];
         if (!section.title.empty()) y += Cu(data_->listMode ? 28.0f : 36.0f);
-        y += snowdesktop::widget_item_layout::ContentHeight(SearchLayout(*this, section.recursive), section.count);
+        y += snowdesktop::widget_item_layout::ContentHeight(SearchLayout(*this, section), section.count);
         if (i == sectionIndex)
             return section.count < section.total ? RECT{content.left, y, content.right, y + Cu(30.0f)} : RECT{};
         if (section.count < section.total) y += Cu(30.0f);
@@ -806,7 +810,7 @@ void ScrollingItemWidget::DrawFolderSearch(ID2D1DeviceContext* context)
                     DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
                 y += height;
             }
-            y += snowdesktop::widget_item_layout::ContentHeight(SearchLayout(*this, section.recursive), section.count);
+            y += snowdesktop::widget_item_layout::ContentHeight(SearchLayout(*this, section), section.count);
             if (section.count < section.total)
             {
                 const RECT more = GetFolderSearchMoreRect(i);
