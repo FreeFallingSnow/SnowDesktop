@@ -90,16 +90,22 @@ struct RestorePopupWatch
     HWND receiver = nullptr;
     HWND popup = nullptr;
     HANDLE token = nullptr;
+    HWND foreground = nullptr;
+    HWINEVENTHOOK foregroundHook = nullptr;
     bool returnedToSource = false;
 };
 inline thread_local RestorePopupWatch restorePopupWatch;
 
-inline bool CanObserveRestorePopup(const RestorePopupWatch& watch) noexcept
+inline bool RestorePopupWatchIsCurrent(const RestorePopupWatch& watch) noexcept
 {
     return watch.source && GetPropW(watch.source, RestoreSourceProperty) == watch.token &&
         GetPropW(watch.source, dock_minimize::kTargetProperty) == watch.receiver &&
-        dock_minimize::HasLiveOwner(watch.receiver) && !IsIconic(watch.source) &&
-        !GetPropW(watch.source, TokenProperty);
+        dock_minimize::HasLiveOwner(watch.receiver);
+}
+
+inline bool CanObserveRestorePopup(const RestorePopupWatch& watch) noexcept
+{
+    return RestorePopupWatchIsCurrent(watch) && !IsIconic(watch.source) && !GetPropW(watch.source, TokenProperty);
 }
 
 inline bool IsRestorePopup(HWND window, HWND source) noexcept
@@ -115,18 +121,31 @@ inline bool IsRestorePopup(HWND window, HWND source) noexcept
         GetWindowThreadProcessId(owner, nullptr) == GetCurrentThreadId() && !IsWindowVisible(owner);
 }
 
-inline void BeginRestorePopupWatch(HWND source, Owner owner) noexcept
+inline void ClearRestorePopupWatch(RestorePopupWatch& watch) noexcept
 {
-    auto& watch = restorePopupWatch;
+    if (watch.foregroundHook) UnhookWinEvent(watch.foregroundHook);
     if (watch.source && GetPropW(watch.source, RestoreSourceProperty) == watch.token)
         RemovePropW(watch.source, RestoreSourceProperty);
     if (watch.popup && GetPropW(watch.popup, RestorePopupProperty) == watch.token)
         RemovePropW(watch.popup, RestorePopupProperty);
     watch = {};
+}
 
+inline void CALLBACK ObserveRestoreForeground(
+    HWINEVENTHOOK hook, DWORD, HWND window, LONG object, LONG child, DWORD, DWORD) noexcept;
+
+inline void BeginRestorePopupWatch(HWND source, Owner owner) noexcept
+{
+    auto& watch = restorePopupWatch;
+    ClearRestorePopupWatch(watch);
     const HWND receiver = reinterpret_cast<HWND>(GetPropW(source, dock_minimize::kTargetProperty));
-    if (dock_minimize::HasLiveOwner(receiver) && SetPropW(source, RestoreSourceProperty, owner.token))
-        watch = {source, receiver, nullptr, owner.token};
+    if (!dock_minimize::HasLiveOwner(receiver) || !SetPropW(source, RestoreSourceProperty, owner.token)) return;
+    watch = {source, receiver, nullptr, owner.token, source};
+    // Keep the hook on the restored window's thread. Foreground changes can
+    // originate in another process, such as Explorer when a task is selected.
+    watch.foregroundHook = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND,
+        nullptr, ObserveRestoreForeground, 0, 0, WINEVENT_OUTOFCONTEXT);
+    if (!watch.foregroundHook) ClearRestorePopupWatch(watch);
 }
 
 inline void RememberRestorePopup(RestorePopupWatch& watch, HWND window) noexcept
@@ -143,8 +162,8 @@ inline void CALLBACK CheckRestorePopupActivation(HWND window, UINT, UINT_PTR tim
     KillTimer(window, timer);
     const HANDLE token = RemovePropW(window, RestorePopupCheckProperty);
     auto& watch = restorePopupWatch;
-    // CBT runs before activation takes effect. The timer runs on the same
-    // thread after Windows has had a chance to finish the foreground change.
+    // Let the app finish its activation and presentation changes, then check
+    // the exact popup on its own UI thread.
     if (!token || token != watch.token || !CanObserveRestorePopup(watch) || !IsRestorePopup(window, watch.source) ||
         GetForegroundWindow() != window || !IsWindowVisible(window) || !IsWindowEnabled(window) || IsIconic(window))
         return;
@@ -177,27 +196,29 @@ inline void ScheduleRestorePopupCheck(HWND window, HANDLE token) noexcept
         RemovePropW(window, RestorePopupCheckProperty);
 }
 
-inline void ObserveRestorePopupActivation(HWND window, HWND previous) noexcept
+inline void CALLBACK ObserveRestoreForeground(
+    HWINEVENTHOOK hook, DWORD, HWND window, LONG object, LONG child, DWORD, DWORD) noexcept
 {
     auto& watch = restorePopupWatch;
+    if (hook != watch.foregroundHook) return;
+    if (!RestorePopupWatchIsCurrent(watch))
+    {
+        ClearRestorePopupWatch(watch);
+        return;
+    }
+    if (!window || object != OBJID_WINDOW || child != CHILDID_SELF || GetForegroundWindow() != window ||
+        GetWindowThreadProcessId(window, nullptr) != GetCurrentThreadId() || GetAncestor(window, GA_ROOT) != window)
+        return;
+    const HWND previous = watch.foreground;
+    watch.foreground = window;
     if (!CanObserveRestorePopup(watch)) return;
     if (window == watch.source)
     {
-        if (previous != watch.popup && GetForegroundWindow() == previous && IsWindowVisible(previous) &&
-            IsWindowEnabled(previous) && !IsIconic(previous) && IsRestorePopup(previous, watch.source))
-        {
-            DWORD flags = 0;
-            if (SUCCEEDED(DwmGetWindowAttribute(previous, DWMWA_CLOAKED, &flags, sizeof(flags))) && !flags)
-                RememberRestorePopup(watch, previous);
-        }
         if (previous && previous == watch.popup && GetPropW(previous, RestorePopupProperty) == watch.token)
             watch.returnedToSource = true;
         return;
     }
-    // The popup may not have its final owner, style, or visibility until the
-    // activation has run. Validate those properties in the foreground check.
-    if ((previous == watch.source || GetForegroundWindow() == watch.source || window == watch.popup) &&
-        GetWindowThreadProcessId(window, nullptr) == GetCurrentThreadId() && GetAncestor(window, GA_ROOT) == window)
+    if (previous == watch.source || window == watch.popup)
         ScheduleRestorePopupCheck(window, watch.token);
 }
 
