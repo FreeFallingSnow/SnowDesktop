@@ -3298,5 +3298,12 @@
   "app.overlay.application_already_in_dock": "Ta aplikacja jest już przypięta do Docka.",
   "settings.desktopContentStorage.chooseEmptyLocation": "Wybierz lokalizację, w której SnowDesktopOutSide jest pustym folderem lub ta nazwa jest wolna.",
   "app.operation.continueWithoutSaving": "Kontynuuj bez zapisywania",
-  "app.overlay.application_collected_by_widget": "Przeniesiono skrót do „{0}”."
+  "app.overlay.application_collected_by_widget": "Przeniesiono skrót do „{0}”.",
+  "app.overlay.application_already_in_widget": "Ta aplikacja jest już w „{0}”.",
+  "app.overlay.items_already_in_dock": "Wybrane elementy są już w Docku.",
+  "app.overlay.dock_widget_mapping_unavailable": "Widżetów zajmujących jedną komórkę nie można dodawać do Docka jako odnośników.",
+  "app.overlay.group_dissolved": "Grupę rozwiązano. Jej widżety zostały zachowane.",
+  "app.overlay.path_copied": "Skopiowano ścieżkę.",
+  "app.overlay.shortcut_created": "Utworzono skrót na pulpicie.",
+  "app.overlay.shortcut_create_failed": "Nie udało się utworzyć skrótu."
 }

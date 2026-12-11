@@ -3298,5 +3298,12 @@
   "app.overlay.application_already_in_dock": "このアプリはすでにDockに固定されています。",
   "settings.desktopContentStorage.chooseEmptyLocation": "SnowDesktopOutSide が空のフォルダーであるか、その名前が使われていない場所を選択してください。",
   "app.operation.continueWithoutSaving": "保存せずに続行",
-  "app.overlay.application_collected_by_widget": "ショートカットを「{0}」に移動しました。"
+  "app.overlay.application_collected_by_widget": "ショートカットを「{0}」に移動しました。",
+  "app.overlay.application_already_in_widget": "このアプリはすでに「{0}」にあります。",
+  "app.overlay.items_already_in_dock": "選択した項目はすでに Dock にあります。",
+  "app.overlay.dock_widget_mapping_unavailable": "1 マスのウィジェットはリンクとして Dock に追加できません。",
+  "app.overlay.group_dissolved": "グループを解除しました。ウィジェットは保持されています。",
+  "app.overlay.path_copied": "パスをコピーしました。",
+  "app.overlay.shortcut_created": "デスクトップにショートカットを作成しました。",
+  "app.overlay.shortcut_create_failed": "ショートカットを作成できませんでした。"
 }

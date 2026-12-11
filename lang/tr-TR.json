@@ -3298,5 +3298,12 @@
   "app.overlay.application_already_in_dock": "Bu uygulama zaten Dock'a sabitlenmiş.",
   "settings.desktopContentStorage.chooseEmptyLocation": "SnowDesktopOutSide’ın boş bir klasör olduğu veya bu adın kullanılmadığı bir konum seçin.",
   "app.operation.continueWithoutSaving": "Kaydetmeden devam et",
-  "app.overlay.application_collected_by_widget": "Kısayol “{0}” bileşenine taşındı."
+  "app.overlay.application_collected_by_widget": "Kısayol “{0}” bileşenine taşındı.",
+  "app.overlay.application_already_in_widget": "Bu uygulama zaten “{0}” içinde.",
+  "app.overlay.items_already_in_dock": "Seçilen öğeler zaten Dock’ta.",
+  "app.overlay.dock_widget_mapping_unavailable": "Tek hücreli bileşenler Dock’a bağlantı olarak eklenemez.",
+  "app.overlay.group_dissolved": "Grup dağıtıldı, bileşenleri korundu.",
+  "app.overlay.path_copied": "Yol kopyalandı.",
+  "app.overlay.shortcut_created": "Masaüstü kısayolu oluşturuldu.",
+  "app.overlay.shortcut_create_failed": "Kısayol oluşturulamadı."
 }

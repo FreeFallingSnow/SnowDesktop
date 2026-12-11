@@ -3298,5 +3298,12 @@
   "app.overlay.application_already_in_dock": "Это приложение уже закреплено в Dock.",
   "settings.desktopContentStorage.chooseEmptyLocation": "Выберите папку, в которой SnowDesktopOutSide является пустой папкой или это имя ещё не занято.",
   "app.operation.continueWithoutSaving": "Продолжить без сохранения",
-  "app.overlay.application_collected_by_widget": "Ярлык перемещён в «{0}»."
+  "app.overlay.application_collected_by_widget": "Ярлык перемещён в «{0}».",
+  "app.overlay.application_already_in_widget": "Это приложение уже есть в «{0}».",
+  "app.overlay.items_already_in_dock": "Выбранные элементы уже есть в Dock.",
+  "app.overlay.dock_widget_mapping_unavailable": "Виджеты размером в одну ячейку нельзя добавить в Dock как ссылки.",
+  "app.overlay.group_dissolved": "Группа расформирована, её виджеты сохранены.",
+  "app.overlay.path_copied": "Путь скопирован.",
+  "app.overlay.shortcut_created": "Ярлык создан на рабочем столе.",
+  "app.overlay.shortcut_create_failed": "Не удалось создать ярлык."
 }

@@ -3298,5 +3298,12 @@
   "app.overlay.application_already_in_dock": "此应用已固定到 Dock",
   "settings.desktopContentStorage.chooseEmptyLocation": "请选择一个位置，确保其中的 SnowDesktopOutSide 是空文件夹，或这个名称尚未被占用。",
   "app.operation.continueWithoutSaving": "不保存并继续",
-  "app.overlay.application_collected_by_widget": "快捷方式已收纳到“{0}”"
+  "app.overlay.application_collected_by_widget": "快捷方式已收纳到“{0}”",
+  "app.overlay.application_already_in_widget": "此应用已在“{0}”中",
+  "app.overlay.items_already_in_dock": "所选项目已在 Dock 中",
+  "app.overlay.dock_widget_mapping_unavailable": "单格组件无法建立 Dock 映射",
+  "app.overlay.group_dissolved": "已解散组件组，组内组件已保留",
+  "app.overlay.path_copied": "路径已复制",
+  "app.overlay.shortcut_created": "已创建桌面快捷方式",
+  "app.overlay.shortcut_create_failed": "无法创建快捷方式"
 }

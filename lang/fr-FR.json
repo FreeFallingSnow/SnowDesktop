@@ -3298,5 +3298,12 @@
   "app.overlay.application_already_in_dock": "Cette application est déjà épinglée au Dock.",
   "settings.desktopContentStorage.chooseEmptyLocation": "Choisissez un emplacement où SnowDesktopOutSide est un dossier vide ou un nom encore inutilisé.",
   "app.operation.continueWithoutSaving": "Continuer sans enregistrer",
-  "app.overlay.application_collected_by_widget": "Le raccourci a été déplacé dans « {0} »."
+  "app.overlay.application_collected_by_widget": "Le raccourci a été déplacé dans « {0} ».",
+  "app.overlay.application_already_in_widget": "Cette application est déjà dans « {0} ».",
+  "app.overlay.items_already_in_dock": "Les éléments sélectionnés sont déjà dans le Dock.",
+  "app.overlay.dock_widget_mapping_unavailable": "Les widgets d’une seule case ne peuvent pas être ajoutés au Dock comme liens.",
+  "app.overlay.group_dissolved": "Groupe supprimé. Ses widgets ont été conservés.",
+  "app.overlay.path_copied": "Chemin copié.",
+  "app.overlay.shortcut_created": "Raccourci créé sur le bureau.",
+  "app.overlay.shortcut_create_failed": "Impossible de créer le raccourci."
 }

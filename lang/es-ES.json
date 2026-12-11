@@ -3298,5 +3298,12 @@
   "app.overlay.application_already_in_dock": "Esta aplicación ya está anclada al Dock.",
   "settings.desktopContentStorage.chooseEmptyLocation": "Elige una ubicación en la que SnowDesktopOutSide sea una carpeta vacía o ese nombre esté libre.",
   "app.operation.continueWithoutSaving": "Continuar sin guardar",
-  "app.overlay.application_collected_by_widget": "Se ha movido el acceso directo a «{0}»."
+  "app.overlay.application_collected_by_widget": "Se ha movido el acceso directo a «{0}».",
+  "app.overlay.application_already_in_widget": "Esta aplicación ya está en «{0}».",
+  "app.overlay.items_already_in_dock": "Los elementos seleccionados ya están en el Dock.",
+  "app.overlay.dock_widget_mapping_unavailable": "Los widgets de una sola celda no se pueden añadir al Dock como enlaces.",
+  "app.overlay.group_dissolved": "Se ha eliminado el grupo y se han conservado sus widgets.",
+  "app.overlay.path_copied": "Ruta copiada.",
+  "app.overlay.shortcut_created": "Se ha creado el acceso directo en el escritorio.",
+  "app.overlay.shortcut_create_failed": "No se ha podido crear el acceso directo."
 }

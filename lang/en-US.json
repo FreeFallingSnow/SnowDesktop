@@ -3298,5 +3298,12 @@
   "app.overlay.application_already_in_dock": "This app is already pinned to the Dock.",
   "settings.desktopContentStorage.chooseEmptyLocation": "Choose a location where SnowDesktopOutSide is an empty folder or the name is unused.",
   "app.operation.continueWithoutSaving": "Continue without saving",
-  "app.overlay.application_collected_by_widget": "Shortcut moved to “{0}”."
+  "app.overlay.application_collected_by_widget": "Shortcut moved to “{0}”.",
+  "app.overlay.application_already_in_widget": "This app is already in “{0}”.",
+  "app.overlay.items_already_in_dock": "The selected items are already in the Dock.",
+  "app.overlay.dock_widget_mapping_unavailable": "Single-cell widgets can’t be added to the Dock as linked entries.",
+  "app.overlay.group_dissolved": "Group removed. Its widgets were kept.",
+  "app.overlay.path_copied": "Path copied.",
+  "app.overlay.shortcut_created": "Desktop shortcut created.",
+  "app.overlay.shortcut_create_failed": "Couldn’t create the shortcut."
 }

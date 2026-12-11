@@ -3298,5 +3298,12 @@
   "app.overlay.application_already_in_dock": "Diese App ist bereits im Dock angeheftet.",
   "settings.desktopContentStorage.chooseEmptyLocation": "Wählen Sie einen Speicherort, an dem SnowDesktopOutSide ein leerer Ordner ist oder der Name noch nicht verwendet wird.",
   "app.operation.continueWithoutSaving": "Ohne Speichern fortfahren",
-  "app.overlay.application_collected_by_widget": "Die Verknüpfung wurde zu „{0}“ verschoben."
+  "app.overlay.application_collected_by_widget": "Die Verknüpfung wurde zu „{0}“ verschoben.",
+  "app.overlay.application_already_in_widget": "Diese App ist bereits in „{0}“.",
+  "app.overlay.items_already_in_dock": "Die ausgewählten Elemente sind bereits im Dock.",
+  "app.overlay.dock_widget_mapping_unavailable": "Ein-Zellen-Widgets können nicht als Verknüpfung zum Dock hinzugefügt werden.",
+  "app.overlay.group_dissolved": "Die Gruppe wurde aufgelöst. Ihre Widgets bleiben erhalten.",
+  "app.overlay.path_copied": "Pfad kopiert.",
+  "app.overlay.shortcut_created": "Desktopverknüpfung erstellt.",
+  "app.overlay.shortcut_create_failed": "Die Verknüpfung konnte nicht erstellt werden."
 }

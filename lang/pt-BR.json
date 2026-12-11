@@ -3298,5 +3298,12 @@
   "app.overlay.application_already_in_dock": "Este aplicativo já está fixado no Dock.",
   "settings.desktopContentStorage.chooseEmptyLocation": "Escolha um local onde SnowDesktopOutSide seja uma pasta vazia ou esse nome ainda esteja disponível.",
   "app.operation.continueWithoutSaving": "Continuar sem salvar",
-  "app.overlay.application_collected_by_widget": "O atalho foi movido para “{0}”."
+  "app.overlay.application_collected_by_widget": "O atalho foi movido para “{0}”.",
+  "app.overlay.application_already_in_widget": "Este aplicativo já está em “{0}”.",
+  "app.overlay.items_already_in_dock": "Os itens selecionados já estão no Dock.",
+  "app.overlay.dock_widget_mapping_unavailable": "Widgets de uma célula não podem ser adicionados ao Dock como links.",
+  "app.overlay.group_dissolved": "O grupo foi desfeito e seus widgets foram mantidos.",
+  "app.overlay.path_copied": "Caminho copiado.",
+  "app.overlay.shortcut_created": "Atalho criado na área de trabalho.",
+  "app.overlay.shortcut_create_failed": "Não foi possível criar o atalho."
 }
