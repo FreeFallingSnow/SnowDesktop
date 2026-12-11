@@ -151,6 +151,8 @@ DesktopApp::CaptureExternalSlotDestination(POINT point, DWORD keyState)
     }
 
     ExternalSlotDestination result;
+    result.dropScreenPoint = point;
+    ClientToScreen(hwnd_, &result.dropScreenPoint);
     if (auto* lua = dynamic_cast<LuaLogicalSlotContainer*>(target))
     {
         result.luaWidgetId = lua->WidgetId();
@@ -223,7 +225,7 @@ bool DesktopApp::CommitExternalApplicationShortcut(const content::ApplicationSou
         if (GetMonitorInfoW(dockMonitor, &monitor))
         {
             const auto& work = monitor.rcWork;
-            ShowOperationHint(OperationHint::DuplicateApplicationShortcut,
+            ShowOperationHint(OperationHint::ApplicationShortcutDrop,
                 _LW("app.overlay.application_already_in_dock"),
                 {work.left + (work.right - work.left) / 2, work.top + (work.bottom - work.top) / 2});
         }
@@ -263,7 +265,7 @@ bool DesktopApp::CommitExternalApplicationShortcut(const content::ApplicationSou
             const RECT& work = page->workArea;
             const POINT screenPoint{virtualLeft_ + work.left + (work.right - work.left) / 2,
                 virtualTop_ + work.top + (work.bottom - work.top) / 2};
-            ShowOperationHint(OperationHint::DuplicateApplicationShortcut,
+            ShowOperationHint(OperationHint::ApplicationShortcutDrop,
                 existing.empty() ? _LW("app.overlay.application_already_in_dock")
                                  : _LW("app.overlay.application_already_on_desktop"),
                 screenPoint);
@@ -713,9 +715,16 @@ DWORD DesktopApp::DropExternalSlotContent(IDataObject* dataObject,
                     DragSourceList sources;
                     DragSourceEntry entry;
                     entry.kind = DropSourceKind::DesktopIcon;
-                    entry.desktopKey = items_[itemIndex].layoutKey;
+                    const auto desktopKey = items_[itemIndex].layoutKey;
+                    entry.desktopKey = desktopKey;
                     entry.filePath = existing;
                     entry.displayName = items_[itemIndex].name;
+                    const auto ownsShortcut = [&desktopKey](const DesktopWidget& candidate) {
+                        return std::ranges::any_of(candidate.itemKeys, [&](const auto& key) {
+                            return PathsEqualInsensitive(key, desktopKey);
+                        });
+                    };
+                    const bool wasOwnedByTarget = ownsShortcut(widget);
                     const auto pin = std::ranges::find_if(dockEntries_, [&](const auto& candidate) {
                         return candidate.type == DockEntryType::DesktopItem && !candidate.keepOnDesktop &&
                             PathsEqualInsensitive(candidate.reference, existing);
@@ -733,7 +742,21 @@ DWORD DesktopApp::DropExternalSlotContent(IDataObject* dataObject,
                     preview.landings = {DropLanding{.kind = DropLandingKind::WidgetIndex,
                         .cell = widget.gridCell, .insertIndex = preview.insertIndex,
                         .widget = &widget, .widgetId = widget.id}};
-                    return ExecuteDropPipeline(sources, preview, std::move(completed), synchronously, result);
+                    if (!ExecuteDropPipeline(sources, preview, std::move(completed), synchronously, result))
+                        return false;
+                    // The existing shortcut is reassigned synchronously. Some widget
+                    // targets filter the offered desktop keys even when the drop is handled.
+                    const auto targetIndex = FindWidgetIndexById(resolved.widgetId);
+                    if (!wasOwnedByTarget && targetIndex < widgets_.size() && ownsShortcut(widgets_[targetIndex]))
+                    {
+                        const auto& target = widgets_[targetIndex];
+                        const std::wstring title = target.title.empty()
+                            ? _LW(target.type == DesktopWidgetType::FileCategories ? "widget.desktop_files" : "widget.collection")
+                            : target.title;
+                        const auto text = _LFW("app.overlay.application_collected_by_widget", title);
+                        ShowOperationHint(OperationHint::ApplicationShortcutDrop, text.c_str(), resolved.dropScreenPoint);
+                    }
+                    return true;
                 }
             }
             else if (resolved.fileDropTarget || !resolved.luaWidgetId.empty())

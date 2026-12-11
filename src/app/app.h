@@ -628,7 +628,7 @@ private:
         const snowdesktop::NativeTooltipTextLayout& measured, float scale,
         snowdesktop::InlineTooltipBackdrop& backdrop, const RECT* updateRect = nullptr);
     void ClearInlineTooltipBackdrop(std::uintptr_t ownerKey);
-    enum class OperationHint { None, DesktopHidden, WidgetAdded, QuickNavigationDrag, DuplicateApplicationShortcut };
+    enum class OperationHint { None, DesktopHidden, WidgetAdded, QuickNavigationDrag, ApplicationShortcutDrop };
     void ShowOperationHint(OperationHint kind, const wchar_t* message, POINT screenPoint);
     void ClearOperationHint(OperationHint kind);
     /** @brief 绘制组件面板背景（玻璃填充、色调与描边）。 */
@@ -4953,6 +4953,7 @@ private:
         std::wstring folderPath;
         std::wstring luaWidgetId;
         std::string luaSlotId;
+        POINT dropScreenPoint{};
         size_t insertIndex = 0;
         bool dockFolderPopup = false;
         std::optional<PendingFolderPlacement::PreviewSort> folderPreviewSort;
