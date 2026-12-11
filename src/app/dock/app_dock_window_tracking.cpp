@@ -14,6 +14,7 @@
 #include "dock/dock_settings.h"
 #include "dock/dock_window_order.h"
 #include "dock/dock_window_source_cloak.h"
+#include "dock/dock_window_visibility_handoff.h"
 #include "dock_platform_helpers.h"
 #include "dock_document_proxies.h"
 #include "dock_taskbar_diagnostics.h"
@@ -590,6 +591,7 @@ void DesktopApp::HandleDockWindowListChanged(HWND window, DWORD event)
 {
     snowdesktop::performance::Scope performanceScope("dock", "running.notification");
     if (!window) return;
+    if (event == EVENT_OBJECT_HIDE && snowdesktop::dock_visibility_handoff::HideInProgress(window)) return;
     if (event == EVENT_OBJECT_NAMECHANGE)
     {
         if (!dockSettings_.showWindowTitles) return;

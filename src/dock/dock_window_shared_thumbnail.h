@@ -131,7 +131,7 @@ public:
     }
 
     HRESULT Create(HWND destination, HWND source, IUnknown* device, SIZE size,
-        const RECT* sourceRegion = nullptr) noexcept
+        const RECT* sourceRegion = nullptr, bool freeze = false) noexcept
     {
         Reset();
         if (!destination || !source || !IsWindow(destination) || !IsWindow(source))
@@ -142,6 +142,7 @@ public:
         DWM_THUMBNAIL_PROPERTIES properties{};
         properties.dwFlags = DWM_TNP_SOURCECLIENTAREAONLY | DWM_TNP_VISIBLE |
             DWM_TNP_RECTDESTINATION | DWM_TNP_RECTSOURCE | DWM_TNP_OPACITY | enable3D;
+        if (freeze) properties.dwFlags |= kFreezeThumbnail;
         properties.fVisible = TRUE;
         properties.fSourceClientAreaOnly = FALSE;
         properties.opacity = 255;
@@ -154,6 +155,14 @@ public:
         if (SUCCEEDED(hr)) hr = Wrap(device, returned.Get());
         if (FAILED(hr)) Reset();
         return hr;
+    }
+
+    HRESULT Freeze() noexcept
+    {
+        if (!thumbnail_) return E_UNEXPECTED;
+        DWM_THUMBNAIL_PROPERTIES properties{};
+        properties.dwFlags = kFreezeThumbnail;
+        return DwmUpdateThumbnailProperties(thumbnail_, &properties);
     }
 
     HRESULT CreateDesktopRegion(HWND destination, IUnknown* device) noexcept
@@ -197,6 +206,8 @@ public:
     Microsoft::WRL::ComPtr<IDCompositionVisual3> visual;
 
 private:
+    // Freeze this registered image, never the source window's representation.
+    static constexpr DWORD kFreezeThumbnail = 0x00100000;
     HRESULT Wrap(IUnknown* device, IUnknown* raw) noexcept
     {
         if (!raw) return E_UNEXPECTED;

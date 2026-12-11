@@ -267,8 +267,8 @@ private:
     bool PrepareRestoredWindow(double nowMilliseconds);
     void AdvanceRestoreImageBuild(double nowMilliseconds);
     bool BeginPresentationBarrier(RestorePresentationPhase phase);
-    bool AcquireSourceCloak();
-    bool BeginRestoreBackground();
+    bool FreezeSourceImage();
+    bool BeginRestoreBackground(DWORD nativeDeadline = 0);
     bool PrepareSourceBackground();
     bool PositionSourceBackground(RECT bounds);
     std::optional<HRESULT> AcknowledgeRestoreBackground(double nowMilliseconds);
@@ -287,7 +287,6 @@ private:
     void Finish();
     void CompleteRestoreAfterRenderFailure();
     void ActivateRestoredWindowForHandoff();
-    void ReleaseSourceCloak();
     void ObserveMinimize(HWND source, std::optional<RECT> anchor, bool explicitAction);
     void ScheduleMinimizeObservation();
     void PollMinimizeObservation();
@@ -401,12 +400,10 @@ private:
     std::function<HRESULT(IDCompositionDesktopDevice*)> presentationWait_;
     std::function<HRESULT(IDCompositionDesktopDevice*)> cleanupWait_;
     std::function<BOOL(HWND, UINT, WPARAM, LPARAM)> retirementPost_;
-    std::function<HRESULT(HWND, HWND)> sourceRelease_;
     std::unique_ptr<RetiredScene> sceneRetirement_;
     double restoreGeometryStableTimeMs_ = 0.0;
     RECT restoreGeometryRect_{};
-    bool sourceCloaked_ = false;
-    HWND sourceCloakWindow_ = nullptr;
+    DWORD nativeRestoreDeadline_ = 0;
     RestoreCallback restoreCallback_;
     std::unordered_map<HWND, RECT> lastVisibleRects_;
 };
