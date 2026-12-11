@@ -4587,12 +4587,14 @@ winrt::fire_and_forget SettingsShell::ShowWidgetPermissionEditorAsync(
         std::function<void()> updateNativeGate;
         if (reviewsNativeHelpers)
         {
+            muxc::StackPanel nativeDetails;
+            nativeDetails.Spacing(8.0);
             muxc::TextBlock identity;
             identity.Text(request.author + L" · " + request.version + L" · " + request.sourceId + L" · " + request.sourceExternalItemId);
             identity.TextWrapping(mux::TextWrapping::Wrap);
             identity.FontSize(12.0);
             identity.Margin({0.0, 8.0, 0.0, 4.0});
-            content.Children().Append(identity);
+            nativeDetails.Children().Append(identity);
             for (const auto& helper : request.nativeHelpers)
             {
                 muxc::StackPanel details;
@@ -4614,8 +4616,9 @@ winrt::fire_and_forget SettingsShell::ShowWidgetPermissionEditorAsync(
                 appendExplanation("app.widget_permission.native_operations", helper.operations);
                 appendExplanation("app.widget_permission.native_reason", helper.reason);
                 appendExplanation("app.widget_permission.native_denied", helper.denied);
-                content.Children().Append(details);
+                nativeDetails.Children().Append(details);
             }
+            content.Children().Append(nativeDetails);
             nativeWarning = muxc::InfoBar();
             nativeWarning.IsOpen(true);
             nativeWarning.IsClosable(false);
@@ -4629,11 +4632,18 @@ winrt::fire_and_forget SettingsShell::ShowWidgetPermissionEditorAsync(
             nativeAcknowledgment.Margin({0.0, 12.0, 0.0, 0.0});
             nativeAcknowledgment.IsChecked(false);
             muxa::AutomationProperties::SetName(nativeAcknowledgment, Localize("app.widget_permission.native_acknowledge"));
-            updateNativeGate = [this, dialog, editors, nativeAcknowledgment, started] {
+            updateNativeGate = [this, dialog, editors, nativeDetails, nativeWarning, nativeAcknowledgment, started] {
                 const bool selected = std::any_of(editors.begin(), editors.end(), [](const auto& entry) {
                     const auto checked = entry.second.IsChecked();
                     return entry.first == L"native.execute" && checked && checked.Value();
                 });
+                const auto visibility = selected ? mux::Visibility::Visible : mux::Visibility::Collapsed;
+                if (nativeDetails.Visibility() != visibility)
+                {
+                    nativeWarning.Visibility(visibility);
+                    nativeDetails.Visibility(visibility);
+                    nativeAcknowledgment.Visibility(visibility);
+                }
                 const auto now = std::chrono::steady_clock::now();
                 const auto elapsed = *started == std::chrono::steady_clock::time_point{} ? 0LL :
                     std::chrono::duration_cast<std::chrono::seconds>(now - *started).count();
