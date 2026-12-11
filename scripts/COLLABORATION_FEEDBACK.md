@@ -170,6 +170,8 @@
 
 ### CF-010 等待结束回执过大
 
+- **无参状态查询续证（2026-12-11）**。Task `task-0aaba718871743adbbc634711cf1aedb` 用 `scripts/build.bat status` 核对在建候选，回执展开历史账本并被工具截断。当时可见候选 `5b47dbc411df4450885bae2198b7b92c` 正在构建。后续沿用 `begin` 返回的批次 `2e0bd8e865864249bc2615e90ce56402` 和原等待进程。无参入口默认精简仍待处理，未为反馈增加构建。
+
 - **无参状态查询续证（2026-12-11）**。Task `layout-save-failure-notice` 用 `scripts/build.bat status` 核对共同候选，回执展开历史账本并被工具截断。当时可见候选 `2371b5cf9a514843aeb2daf723f37193` 正在构建。改用 `status layout-save-failure-notice -Batch 09763dd82d7e4c4daed5f3beb017f71a` 读取本任务和活动候选摘要。无参入口默认精简仍待处理，未为反馈增加构建。
 
 - **无参状态查询续证（2026-12-11）**。Task `task-40cc1ed8346948cca031bef8ebec6ed0` 用 `scripts/build.bat status` 核对活动候选时，回执展开历史账本并被工具截断（chunk `267ae2`）。当时可见候选 `6d3706fad9364667b5b018aac4455db0` 正在构建。随后沿用本任务批次 `31d0d91b988d4301ac41d1b2ff19d23e` 的定向回执和原等待进程。共享反馈路径冲突期间保留了原任务旁证，归还后在同一任务合入。下一步仍是让无参状态默认精简，保留按需读取完整账本的入口。

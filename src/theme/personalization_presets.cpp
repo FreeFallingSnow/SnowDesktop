@@ -1,4 +1,5 @@
 #include "personalization.h"
+#include "acrylic_opacity.h"
 #include "appearance_edge_presets.h"
 #include <algorithm>
 #include <cmath>
@@ -136,7 +137,8 @@ PersonalizationSettings PersonalizationSettings::AcrylicDarkPreset()
     // Match the neutral #202020 tint used by Windows dark shell panels.
     s.widgetBgR = s.widgetBgG = s.widgetBgB = 32.f / 255.f;
     s.widgetBorderR = 1.0f; s.widgetBorderG = 1.0f; s.widgetBorderB = 1.0f;
-    s.widgetAlpha = 0.80f; s.widgetBorderAlpha = 0.0f;
+    s.widgetAlpha = snowdesktop::acrylic_opacity::CompensatePresetOpacity(0.80f, false);
+    s.widgetBorderAlpha = 0.0f;
     s.backgroundPreset = kAppearancePresetAcrylicDark;
     s.gradientEndA = 0.0f;
     s.glassEnabled = true;
@@ -158,7 +160,8 @@ PersonalizationSettings PersonalizationSettings::AcrylicLightPreset()
     // Match the neutral #F3F3F3 tint used by Windows light shell panels.
     s.widgetBgR = s.widgetBgG = s.widgetBgB = 243.f / 255.f;
     s.widgetBorderR = 1.0f; s.widgetBorderG = 1.0f; s.widgetBorderB = 1.0f;
-    s.widgetAlpha = 0.80f; s.widgetBorderAlpha = 0.0f;
+    s.widgetAlpha = snowdesktop::acrylic_opacity::CompensatePresetOpacity(0.80f, true);
+    s.widgetBorderAlpha = 0.0f;
     s.backgroundPreset = kAppearancePresetAcrylicLight;
     s.gradientEndA = 0.0f;
     s.glassEnabled = true;
@@ -271,14 +274,16 @@ PersonalizationSettings MakeQuickNavigationAppearancePreset(int presetId)
         s = PersonalizationSettings::AcrylicDarkPreset();
         s.widgetBgR = s.widgetBgG = s.widgetBgB = 44.0f / 255.0f;
         s.widgetBorderR = s.widgetBorderG = s.widgetBorderB = 0.580f;
-        s.widgetAlpha = 0.83f; s.widgetBorderAlpha = 0.32f;
+        s.widgetAlpha = snowdesktop::acrylic_opacity::CompensatePresetOpacity(0.83f, false);
+        s.widgetBorderAlpha = 0.32f;
         s.glassBlurRadius = 30.0f;
         break;
     case kAppearancePresetAcrylicLight:
         s = PersonalizationSettings::AcrylicLightPreset();
         s.widgetBgR = s.widgetBgG = s.widgetBgB = 0.970f;
         s.widgetBorderR = s.widgetBorderG = s.widgetBorderB = 0.710f;
-        s.widgetAlpha = 0.88f; s.widgetBorderAlpha = 0.34f;
+        s.widgetAlpha = snowdesktop::acrylic_opacity::CompensatePresetOpacity(0.88f, true);
+        s.widgetBorderAlpha = 0.34f;
         s.glassBlurRadius = 28.0f;
         break;
     case kAppearancePresetCustom:
@@ -313,12 +318,14 @@ PersonalizationSettings MakeCollectionPopupAppearancePreset(int presetId)
     case kAppearancePresetAcrylicDark:
         s.widgetBgR = .065f; s.widgetBgG = .080f; s.widgetBgB = .110f;
         s.widgetBorderR = .58f; s.widgetBorderG = .66f; s.widgetBorderB = .78f;
-        s.widgetAlpha = .75f; s.widgetBorderAlpha = .72f;
+        s.widgetAlpha = snowdesktop::acrylic_opacity::CompensatePresetOpacity(.75f, false);
+        s.widgetBorderAlpha = .72f;
         break;
     case kAppearancePresetAcrylicLight:
         s.widgetBgR = .935f; s.widgetBgG = .955f; s.widgetBgB = .985f;
         s.widgetBorderR = .72f; s.widgetBorderG = .77f; s.widgetBorderB = .86f;
-        s.widgetAlpha = .75f; s.widgetBorderAlpha = .78f;
+        s.widgetAlpha = snowdesktop::acrylic_opacity::CompensatePresetOpacity(.75f, true);
+        s.widgetBorderAlpha = .78f;
         break;
     case kAppearancePresetDark:
         s.widgetBgR = .055f; s.widgetBgG = .071f; s.widgetBgB = .102f;
