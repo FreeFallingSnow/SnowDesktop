@@ -47,55 +47,88 @@ inline std::vector<KeyTipBadge> PlaceKeyTipBadges(std::span<const KeyTipAnchor> 
         });
     };
 
-    std::vector<KeyTipBadge> topBadges;
+    const auto appendSideBadges = [&](std::span<const KeyTipAnchor> row, LONG top,
+        std::vector<KeyTipBadge>& rightBadges, std::vector<KeyTipBadge>& leftBadges) {
+        LONG rowWidth = 0;
+        for (const auto& anchor : row) rowWidth += badgeWidth(anchor) + gap;
+        // Both placements run from screen left to right, even when the group
+        // switches to the left side of the panel.
+        LONG rightX = panel.right + gap;
+        LONG leftX = panel.left - rowWidth;
+        for (const auto& anchor : row)
+        {
+            const LONG width = badgeWidth(anchor);
+            const RECT right{rightX, top, rightX + width, top + height};
+            const RECT left{leftX, top, leftX + width, top + height};
+            if (fits(right)) rightBadges.push_back({right, std::wstring(anchor.keys)});
+            if (fits(left)) leftBadges.push_back({left, std::wstring(anchor.keys)});
+            rightX += width + gap;
+            leftX += width + gap;
+        }
+    };
+    const auto centeredBadges = [&](std::span<const KeyTipAnchor> row, LONG top) {
+        std::vector<KeyTipBadge> badges;
+        for (const auto& anchor : row)
+        {
+            const LONG width = badgeWidth(anchor);
+            const LONG center = anchor.row.left + (anchor.row.right - anchor.row.left) / 2;
+            const LONG left = center - width / 2;
+            const RECT bounds{left, top, left + width, top + height};
+            if (fits(bounds)) badges.push_back({bounds, std::wstring(anchor.keys)});
+        }
+        return badges;
+    };
+
+    std::vector<KeyTipBadge> badges;
+    const auto append = [&](std::vector<KeyTipBadge>& row) {
+        for (auto& badge : row) badges.push_back(std::move(badge));
+    };
     std::vector<KeyTipBadge> rightBadges;
     std::vector<KeyTipBadge> leftBadges;
     std::vector<KeyTipAnchor> ordered(anchors.begin(), anchors.end());
     std::ranges::sort(ordered, {}, [&](const KeyTipAnchor& anchor) {
         return std::pair{rowCenter(anchor), anchor.row.left};
     });
-    for (auto first = ordered.begin(); first != ordered.end();)
+    for (auto first = ordered.cbegin(); first != ordered.cend();)
     {
-        if (first->aboveMenu)
+        const bool quickActions = first->aboveMenu;
+        const LONG center = rowCenter(*first);
+        const auto end = std::find_if(first + 1, ordered.cend(), [&](const KeyTipAnchor& anchor) {
+            return anchor.aboveMenu != quickActions || rowCenter(anchor) != center;
+        });
+        const std::span<const KeyTipAnchor> row{first, end};
+        first = end;
+        const LONG top = center - height / 2;
+        if (!quickActions)
         {
-            const auto& anchor = *first++;
-            const LONG width = badgeWidth(anchor);
-            const LONG center = anchor.row.left + (anchor.row.right - anchor.row.left) / 2;
-            const LONG left = center - width / 2;
-            RECT bounds{left, panel.top - gap - height, left + width, panel.top - gap};
-            if (!fits(bounds))
-                bounds = {left, panel.bottom + gap, left + width, panel.bottom + gap + height};
-            if (fits(bounds)) topBadges.push_back({bounds, std::wstring(anchor.keys)});
+            appendSideBadges(row, top, rightBadges, leftBadges);
             continue;
         }
 
-        const LONG center = rowCenter(*first);
-        auto end = first;
-        LONG rowWidth = 0;
-        for (; end != ordered.end() && !end->aboveMenu && rowCenter(*end) == center; ++end)
+        auto above = centeredBadges(row, panel.top - gap - height);
+        if (above.size() == row.size())
         {
-            rowWidth += badgeWidth(*end) + gap;
+            append(above);
+            continue;
         }
-        const LONG top = center - height / 2;
-        // Both placements run from screen left to right, even when the group
-        // switches to the left side of the panel.
-        LONG rightX = panel.right + gap;
-        LONG leftX = panel.left - rowWidth;
-        for (; first != end; ++first)
+        auto below = centeredBadges(row, panel.bottom + gap);
+        if (below.size() == row.size())
         {
-            const LONG width = badgeWidth(*first);
-            const RECT right{rightX, top, rightX + width, top + height};
-            const RECT left{leftX, top, leftX + width, top + height};
-            if (fits(right)) rightBadges.push_back({right, std::wstring(first->keys)});
-            if (fits(left)) leftBadges.push_back({left, std::wstring(first->keys)});
-            rightX += width + gap;
-            leftX += width + gap;
+            append(below);
+            continue;
         }
+
+        std::vector<KeyTipBadge> quickRight;
+        std::vector<KeyTipBadge> quickLeft;
+        appendSideBadges(row, top, quickRight, quickLeft);
+        auto* best = &above;
+        for (auto* candidate : {&below, &quickRight, &quickLeft})
+            if (candidate->size() > best->size()) best = candidate;
+        append(*best);
     }
 
-    auto& sideBadges = rightBadges.size() >= leftBadges.size() ? rightBadges : leftBadges;
-    for (auto& badge : sideBadges) topBadges.push_back(std::move(badge));
-    return topBadges;
+    append(rightBadges.size() >= leftBadges.size() ? rightBadges : leftBadges);
+    return badges;
 }
 
 class MenuKeyTipOverlay
