@@ -68,8 +68,9 @@ bool NeedsNativeHelperConsentOnAdd(const InstalledPackage& package)
     if (package.manifest.nativeHelpers.empty() || RequestsNativePermissionOnDemand(package.manifest))
         return false;
     if (package.permissionState != PermissionDecisionState::Granted) return true;
-    return std::ranges::find(package.manifest.permissions, "native.execute") != package.manifest.permissions.end() &&
-        !WidgetPermissionBroker::AllowsPermission(package.grantedPermissions, "native.execute");
+    return std::ranges::any_of(package.manifest.permissions, [&](const auto& required) {
+        return !WidgetPermissionBroker::AllowsPermission(package.grantedPermissions, required);
+    });
 }
 
 bool WidgetPackageManager::SetPermissionDecision(

@@ -337,7 +337,12 @@ void DesktopApp::BeginLuaWidgetConsent(POINT screenPoint,
 {
     if (targetWidgetId.empty() && !createOnGrant) return;
     const auto package = WidgetEngine::GetWidgetPackage(packageId);
-    if (package && NeedsNativeHelperConsentOnAdd(*package))
+    if (!package) return;
+
+    // Opening an editor and choosing its UI are separate decisions. The
+    // generic dialog cannot grant native execution, even on a permission retry.
+    const auto requestedPermissions = PermissionsRequestedOnAdd(package->manifest);
+    if (std::ranges::find(requestedPermissions, "native.execute") != requestedPermissions.end())
     {
         ShowLuaWidgetPackagePermissions(packageId);
         return;
@@ -371,7 +376,6 @@ void DesktopApp::BeginLuaWidgetConsent(POINT screenPoint,
         // explicit retry click cannot be swallowed indefinitely.
         pendingLuaWidgetConsent_.reset();
     }
-    if (!package) return;
     const auto requiredConsentPermissions =
         snowdesktop::widget::PermissionsRequiringConsent(
             package->manifest.permissions);
