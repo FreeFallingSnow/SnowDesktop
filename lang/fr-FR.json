@@ -1335,7 +1335,6 @@
     "settings.process.stale": "Les paramètres ont changé. Le dernier état a été chargé ; vérifiez-le et réessayez votre modification.",
     "settings.process.startFailed": "Impossible de démarrer le processus des paramètres. Rouvrez les paramètres ou redémarrez SnowDesktop si le problème persiste.",
     "settings.nav.animation": "Animations et performances",
-    "settings.animation.general": "Animations générales",
     "settings.animation.dock": "Effets du Dock",
     "settings.animation.performance": "Performances",
     "settings.animation.mode": "Mode d’animation",
@@ -3293,6 +3292,8 @@
   "settings.animation.speed.contextMenu": "Menus contextuels",
   "settings.animation.speed.contextMenu.description": "Inclut l’ouverture des sous-menus et des aperçus de composants.",
   "app.menu.page_navigation": "Changer de page",
+  "settings.animation.desktopAndMenus": "Bureau et menus",
+  "settings.animation.widgets": "Animations des widgets",
   "app.overlay.application_already_on_desktop": "Cette application est déjà sur le bureau.",
   "app.overlay.application_already_in_dock": "Cette application est déjà épinglée au Dock.",
   "settings.desktopContentStorage.chooseEmptyLocation": "Choisissez un emplacement où SnowDesktopOutSide est un dossier vide ou un nom encore inutilisé."

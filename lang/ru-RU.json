@@ -1335,7 +1335,6 @@
   "settings.process.stale": "Последний статус загружен; пересмотреть его и попробовать редактировать снова.",
   "settings.process.startFailed": "Перезапустить настройки или перезапустить SnowDesktop, если проблема сохраняется.",
   "settings.nav.animation": "Анимация и производительность",
-  "settings.animation.general": "Общие анимации",
   "settings.animation.dock": "Dock эффекты",
   "settings.animation.performance": "Исполнитель",
   "settings.animation.mode": "Анимационный режим",
@@ -3293,6 +3292,8 @@
   "settings.animation.speed.contextMenu": "Контекстные меню",
   "settings.animation.speed.contextMenu.description": "Включает открытие подменю и предпросмотра компонентов.",
   "app.menu.page_navigation": "Переключение страниц",
+  "settings.animation.desktopAndMenus": "Рабочий стол и меню",
+  "settings.animation.widgets": "Анимации виджетов",
   "app.overlay.application_already_on_desktop": "Это приложение уже есть на рабочем столе.",
   "app.overlay.application_already_in_dock": "Это приложение уже закреплено в Dock.",
   "settings.desktopContentStorage.chooseEmptyLocation": "Выберите папку, в которой SnowDesktopOutSide является пустой папкой или это имя ещё не занято."

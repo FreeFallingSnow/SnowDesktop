@@ -1335,7 +1335,6 @@
   "settings.process.stale": "Ayarlar değişti. En son durum yüklendi; gözden geçirin ve düzenlemenizi tekrar deneyin.",
   "settings.process.startFailed": "Ayarlar işlemi başlatılamadı. Sorun devam ederse ayarları yeniden açın veya SnowDesktop'i yeniden başlatın.",
   "settings.nav.animation": "Animasyon ve performans",
-  "settings.animation.general": "Genel animasyonlar",
   "settings.animation.dock": "Dock etkileri",
   "settings.animation.performance": "Performans",
   "settings.animation.mode": "Animasyon modu",
@@ -3293,6 +3292,8 @@
   "settings.animation.speed.contextMenu": "Bağlam menüleri",
   "settings.animation.speed.contextMenu.description": "Alt menülerin ve bileşen önizlemelerinin açılmasını kapsar.",
   "app.menu.page_navigation": "Sayfa değiştirme",
+  "settings.animation.desktopAndMenus": "Masaüstü ve menüler",
+  "settings.animation.widgets": "Widget animasyonları",
   "app.overlay.application_already_on_desktop": "Bu uygulama zaten masaüstünde.",
   "app.overlay.application_already_in_dock": "Bu uygulama zaten Dock'a sabitlenmiş.",
   "settings.desktopContentStorage.chooseEmptyLocation": "SnowDesktopOutSide’ın boş bir klasör olduğu veya bu adın kullanılmadığı bir konum seçin."

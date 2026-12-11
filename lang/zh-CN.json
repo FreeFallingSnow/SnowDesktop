@@ -1335,7 +1335,6 @@
     "settings.process.stale": "设置已发生变化，已载入最新状态。请检查后重新修改。",
     "settings.process.startFailed": "无法启动设置进程。请重新打开设置；若仍失败，请重启 SnowDesktop。",
     "settings.nav.animation": "动画与性能",
-    "settings.animation.general": "通用动画",
     "settings.animation.dock": "Dock 动效",
     "settings.animation.performance": "性能",
     "settings.animation.mode": "动画模式",
@@ -3293,6 +3292,8 @@
   "settings.animation.speed.contextMenu": "右键菜单",
   "settings.animation.speed.contextMenu.description": "包括子菜单展开和组件预览打开时的动效。",
   "app.menu.page_navigation": "翻页",
+  "settings.animation.desktopAndMenus": "桌面与菜单",
+  "settings.animation.widgets": "组件动效",
   "app.overlay.application_already_on_desktop": "此应用已在桌面上",
   "app.overlay.application_already_in_dock": "此应用已固定到 Dock",
   "settings.desktopContentStorage.chooseEmptyLocation": "请选择一个位置，确保其中的 SnowDesktopOutSide 是空文件夹，或这个名称尚未被占用。"

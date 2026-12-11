@@ -1335,7 +1335,6 @@
     "settings.process.stale": "設定が変更されたため、最新の状態を読み込みました。内容を確認してから、もう一度変更してください。",
     "settings.process.startFailed": "設定プロセスを起動できませんでした。設定を開き直してください。問題が解消しない場合は、SnowDesktop を再起動してください。",
     "settings.nav.animation": "アニメーションとパフォーマンス",
-    "settings.animation.general": "全般のアニメーション",
     "settings.animation.dock": "Dock の効果",
     "settings.animation.performance": "パフォーマンス",
     "settings.animation.mode": "アニメーションモード",
@@ -3293,6 +3292,8 @@
   "settings.animation.speed.contextMenu": "コンテキストメニュー",
   "settings.animation.speed.contextMenu.description": "サブメニューの展開とコンポーネントプレビューの表示に適用します。",
   "app.menu.page_navigation": "ページ切り替え",
+  "settings.animation.desktopAndMenus": "デスクトップとメニュー",
+  "settings.animation.widgets": "ウィジェットのアニメーション",
   "app.overlay.application_already_on_desktop": "このアプリはすでにデスクトップにあります。",
   "app.overlay.application_already_in_dock": "このアプリはすでにDockに固定されています。",
   "settings.desktopContentStorage.chooseEmptyLocation": "SnowDesktopOutSide が空のフォルダーであるか、その名前が使われていない場所を選択してください。"

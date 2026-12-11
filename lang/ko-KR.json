@@ -1335,7 +1335,6 @@
     "settings.process.stale": "설정이 변경되어 최신 상태를 불러왔습니다. 내용을 확인한 후 다시 변경해 주세요.",
     "settings.process.startFailed": "설정 프로세스를 시작할 수 없습니다. 설정을 다시 열어 주세요. 문제가 계속되면 SnowDesktop을 다시 시작해 주세요.",
     "settings.nav.animation": "애니메이션 및 성능",
-    "settings.animation.general": "일반 애니메이션",
     "settings.animation.dock": "Dock 효과",
     "settings.animation.performance": "성능",
     "settings.animation.mode": "애니메이션 모드",
@@ -3293,6 +3292,8 @@
   "settings.animation.speed.contextMenu": "상황에 맞는 메뉴",
   "settings.animation.speed.contextMenu.description": "하위 메뉴와 구성 요소 미리 보기를 열 때 적용됩니다.",
   "app.menu.page_navigation": "페이지 이동",
+  "settings.animation.desktopAndMenus": "바탕 화면 및 메뉴",
+  "settings.animation.widgets": "위젯 애니메이션",
   "app.overlay.application_already_on_desktop": "이 앱은 이미 바탕 화면에 있습니다.",
   "app.overlay.application_already_in_dock": "이 앱은 이미 Dock에 고정되어 있습니다.",
   "settings.desktopContentStorage.chooseEmptyLocation": "SnowDesktopOutSide가 빈 폴더이거나 그 이름이 사용되지 않은 위치를 선택하세요."

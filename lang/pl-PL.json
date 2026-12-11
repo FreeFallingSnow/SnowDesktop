@@ -1335,7 +1335,6 @@
   "settings.process.stale": "Ustawienia zostały zmienione. najnowszy stan został załadowany; przeglądaj go i spróbuj edytować ponownie.",
   "settings.process.startFailed": "Nie można rozpocząć procesu ustawień. ponownie otworzyć ustawienia lub ponownie uruchomić SnowDesktop, jeśli problem trwa.",
   "settings.nav.animation": "Animacje i wydajność",
-  "settings.animation.general": "Ogólne animacje",
   "settings.animation.dock": "Dock efekty",
   "settings.animation.performance": "wydajność",
   "settings.animation.mode": "Moduł animacji",
@@ -3293,6 +3292,8 @@
   "settings.animation.speed.contextMenu": "Menu kontekstowe",
   "settings.animation.speed.contextMenu.description": "Obejmuje otwieranie podmenu i podglądów komponentów.",
   "app.menu.page_navigation": "Przełączanie stron",
+  "settings.animation.desktopAndMenus": "Pulpit i menu",
+  "settings.animation.widgets": "Animacje widżetów",
   "app.overlay.application_already_on_desktop": "Ta aplikacja jest już na pulpicie.",
   "app.overlay.application_already_in_dock": "Ta aplikacja jest już przypięta do Docka.",
   "settings.desktopContentStorage.chooseEmptyLocation": "Wybierz lokalizację, w której SnowDesktopOutSide jest pustym folderem lub ta nazwa jest wolna."
