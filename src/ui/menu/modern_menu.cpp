@@ -16,6 +16,7 @@
 #include "menu_icon_render.h"
 #include "diagnostics/performance_trace.h"
 #include "modern_menu_appearance_rules.h"
+#include "modern_menu_access_keys.h"
 #include "modern_menu_scroll_hint.h"
 #include "modern_menu_dynamic_items_rules.h"
 #include "modern_menu_root_placement.h"
@@ -530,6 +531,8 @@ public:
                     TraceInput(L"outside-queued-press", message.hwnd, message.message);
                     Cancel();
                 }
+                if (pointerPress && keyTipDepth_ >= 0)
+                    SetKeyTipScope(nullptr);
                 if (!HandleAccessKeyMessage(message))
                 {
                     TranslateMessage(&message);
@@ -881,11 +884,15 @@ public:
                 HandleKey(wParam);
             return 0;
         case WM_CHAR:
+            if (HandleKeyTipCharacter(static_cast<wchar_t>(wParam)))
+                return 0;
             if (!HandleTextInputCharacter(static_cast<wchar_t>(wParam)) &&
                 !SelectByAccessKey(static_cast<wchar_t>(wParam)))
                 SelectByCharacter(static_cast<wchar_t>(wParam));
             return 0;
         case WM_SYSCHAR:
+            if (HandleKeyTipCharacter(static_cast<wchar_t>(wParam)))
+                return 0;
             SelectByAccessKey(static_cast<wchar_t>(wParam));
             return 0;
         case WM_TIMER:
@@ -1001,6 +1008,8 @@ public:
     {
         if (!popup.hwnd || popup.windowWidth <= 0 || popup.windowHeight <= 0)
             return false;
+        if (popup.depth == keyTipDepth_)
+            AddKeyTips(popup);
         performance::Scope trace("menu.render", popup.depth ? "submenu" : "root");
         performance::Value("menu.render", "painted_pixels", {},
             static_cast<double>(popup.windowWidth) * popup.windowHeight);
@@ -1071,8 +1080,9 @@ public:
             const int savedRowDc = SaveDC(memoryDc);
             IntersectClipRect(memoryDc, clipped.left, clipped.top,
                 clipped.right, clipped.bottom);
+            std::wstring visibleLabel;
             const menu_icon::ItemView view{
-                item.inlineContent == InlineContent::IconOnly ? L"" : item.label.c_str(),
+                item.inlineContent == InlineContent::IconOnly ? L"" : DisplayLabel(item, visibleLabel),
                 item.glyph.c_str(),
                 item.separator, !item.children.empty(), item.checked,
                 item.quickIcon, item.image, item.builtinIcon,
@@ -1088,6 +1098,9 @@ public:
             }
             HFONT iconFont = item.iconFont == IconFont::FontAwesomeSolid
                 ? fontAwesomeIconFont_ : fluentIconFont_;
+            const auto* keyTip = VisibleKeyTip(popup, item);
+            const bool quickAction = UsesQuickActionStrip(popup, item);
+            const RECT badge = keyTip ? KeyTipBounds(row, *keyTip, quickAction) : RECT{};
             if (item.textInput)
             {
                 const bool focused = IsTextInputFocused(popup, item);
@@ -1104,7 +1117,7 @@ public:
                 menu_icon::DrawTextInput(memoryDc, textFont_, iconFont,
                     view, inputView, row, palette_, metrics_);
             }
-            else if (UsesQuickActionStrip(popup, item))
+            else if (quickAction)
             {
                 HFONT quickIconFont =
                     item.iconFont == IconFont::FontAwesomeSolid
@@ -1149,9 +1162,12 @@ public:
             }
             else
             {
+                RECT itemRow = row;
+                if (keyTip) itemRow.right = std::max(row.left + 1, badge.left - Scale(3, options_.dpi));
                 menu_icon::DrawItem(memoryDc, textFont_, iconFont, view,
-                    row, state, palette_, popup.rowMetrics, submenuArrowFont_);
+                    itemRow, state, palette_, popup.rowMetrics, submenuArrowFont_);
             }
+            if (keyTip) DrawKeyTip(memoryDc, badge, *keyTip);
             RestoreDC(memoryDc, savedRowDc);
         }
         if (popup.quickSeparatorRect.right >
@@ -1720,8 +1736,9 @@ private:
                 }
                 continue;
             }
+            std::wstring visibleLabel;
             const menu_icon::ItemView view{
-                item.label.c_str(), item.glyph.c_str(),
+                DisplayLabel(item, visibleLabel), item.glyph.c_str(),
                 item.separator, !item.children.empty(), item.checked,
                 MenuQuickIcon::FontGlyph, item.image, item.builtinIcon,
             };
@@ -1759,8 +1776,8 @@ private:
                 HGDIOBJ oldFont = SelectObject(screenDc, quickTextFont_);
                 for (size_t column = 0; column < quickIndices.size(); ++column)
                 {
-                    std::wstring_view label =
-                        (*popup.items)[quickIndices[column]].label;
+                    std::wstring visibleLabel;
+                    std::wstring_view label = DisplayLabel((*popup.items)[quickIndices[column]], visibleLabel);
                     const size_t tab = label.find(L'\t');
                     label = label.substr(0, tab);
                     SIZE labelSize{};
@@ -1915,8 +1932,9 @@ private:
             }
             const int horizontalPadding = item.textInput || editorInset > 0
                 ? panelPadding_ : 0;
+            std::wstring visibleLabel;
             const menu_icon::ItemView view{
-                item.label.c_str(), item.glyph.c_str(),
+                DisplayLabel(item, visibleLabel), item.glyph.c_str(),
                 item.separator, !item.children.empty(), item.checked,
                 MenuQuickIcon::FontGlyph, item.image, item.builtinIcon,
             };
@@ -2341,7 +2359,11 @@ private:
             popups_[popup.depth + 1]->parentItem == index)
         {
             if (keyboard)
+            {
                 activeDepth_ = popup.depth + 1;
+                if (keyTipDepth_ == popup.depth)
+                    SetKeyTipScope(popups_[activeDepth_].get());
+            }
             return;
         }
 
@@ -2362,12 +2384,15 @@ private:
             popup.panelScreenOrigin.x - shadowSize_,
             popup.panelScreenOrigin.y - shadowSize_ - popup.scrollOffset);
         POINT anchor{ row.right, row.top - panelPadding_ };
-        if (OpenPopup(item.children, popup.depth + 1,
-                index, anchor, &popup, animate) && keyboard)
+        if (!OpenPopup(item.children, popup.depth + 1, index, anchor, &popup, animate))
+            return;
+        if (keyboard)
         {
             activeDepth_ = popup.depth + 1;
             SelectNext(*popups_.back(), 1, true);
         }
+        if (keyTipDepth_ == popup.depth + 1 || keyTipDepth_ == popup.depth)
+            SetKeyTipScope(popups_[popup.depth + 1].get());
     }
 
     bool HasOpenChild(const Popup& popup) const
@@ -2476,6 +2501,161 @@ private:
             ? popup.keyboardItem : popup.hoveredItem;
     }
 
+    const wchar_t* DisplayLabel(const Item& item, std::wstring& storage) const
+    {
+        if (!appearance_rules::IsWin10Style(effectiveAppearance_))
+        {
+            if (const auto suffix = InlineAccessKeySuffix(item.label, item.accessKey))
+            {
+                storage = item.label;
+                storage.erase(suffix->first, suffix->second);
+                return storage.c_str();
+            }
+        }
+        return item.label.c_str();
+    }
+
+    Popup* AccessKeyPopup()
+    {
+        auto* popup = ActivePopup();
+        // Mouse hover can open the child without moving the keyboard focus.
+        while (popup && HasOpenChild(*popup))
+        {
+            auto* child = popups_[popup->depth + 1].get();
+            if (child->parentItem != CurrentItem(*popup)) break;
+            popup = child;
+        }
+        return popup;
+    }
+
+    void SetKeyTipScope(Popup* popup)
+    {
+        const int oldDepth = keyTipDepth_;
+        keyTipDepth_ = popup ? popup->depth : -1;
+        keyTipPrefix_.clear();
+        keyTips_.clear();
+        submenuKeyTips_.clear();
+        if (oldDepth >= 0 && oldDepth != keyTipDepth_ && static_cast<size_t>(oldDepth) < popups_.size())
+            Render(*popups_[oldDepth]);
+        if (popup) Render(*popup);
+    }
+
+    void AddKeyTips(const Popup& popup)
+    {
+        std::vector<KeyTipCandidate> candidates;
+        for (const int index : popup.navigationOrder)
+        {
+            const auto& item = (*popup.items)[index];
+            if ((HasKeyTipCommand(item) || !item.children.empty()) && (IsSelectable(item) || item.childrenPending) &&
+                item.inlineContent != InlineContent::Spacer && item.inlineContent != InlineContent::Heading &&
+                !FindKeyTip(item))
+                candidates.push_back({static_cast<size_t>(index), item.label, item.accessKey});
+        }
+        if (candidates.empty()) return;
+        // A late provider may add rows. Keep visible sequences fixed until
+        // the scope changes so an already typed prefix keeps its meaning.
+        std::wstring reserved;
+        for (const auto& pair : keyTips_) reserved += pair.second.front();
+        for (const auto& pair : submenuKeyTips_) reserved += pair.second.front();
+        for (auto& tip : BuildKeyTips(candidates, reserved))
+        {
+            const auto& item = (*popup.items)[tip.rowIndex];
+            if (HasKeyTipCommand(item))
+                keyTips_.try_emplace(item.command, std::move(tip.keys));
+            else
+                submenuKeyTips_.try_emplace(item.label, std::move(tip.keys));
+        }
+    }
+
+    static bool HasKeyTipCommand(const Item& item)
+    {
+        return item.command && item.command != static_cast<UINT>(-1);
+    }
+
+    const std::wstring* FindKeyTip(const Item& item) const
+    {
+        if (HasKeyTipCommand(item))
+        {
+            const auto tip = keyTips_.find(item.command);
+            return tip == keyTips_.end() ? nullptr : &tip->second;
+        }
+        const auto tip = submenuKeyTips_.find(item.label);
+        return tip == submenuKeyTips_.end() ? nullptr : &tip->second;
+    }
+
+    const std::wstring* VisibleKeyTip(const Popup& popup, const Item& item) const
+    {
+        if (popup.depth != keyTipDepth_ || !IsSelectable(item)) return nullptr;
+        const auto* tip = FindKeyTip(item);
+        return tip && tip->starts_with(keyTipPrefix_) ? tip : nullptr;
+    }
+
+    RECT KeyTipBounds(const RECT& row, std::wstring_view keys, bool quickAction) const
+    {
+        const int margin = Scale(quickAction ? 3 : 5, options_.dpi);
+        const int height = std::min(static_cast<int>(row.bottom - row.top), Scale(20, options_.dpi));
+        const int width = Scale(12 + 8 * static_cast<int>(keys.size()), options_.dpi);
+        const LONG right = std::max(row.left + 1, row.right - margin);
+        const LONG top = quickAction ? row.top + margin : row.top + (row.bottom - row.top - height) / 2;
+        return {std::max(row.left, right - width), top, right, top + height};
+    }
+
+    void DrawKeyTip(HDC dc, RECT bounds, const std::wstring& keys) const
+    {
+        const HBRUSH background = CreateSolidBrush(palette_.text);
+        if (!background) return;
+        const auto oldBrush = SelectObject(dc, background);
+        const auto oldPen = SelectObject(dc, GetStockObject(NULL_PEN));
+        const int radius = Scale(5, options_.dpi);
+        RoundRect(dc, bounds.left, bounds.top, bounds.right, bounds.bottom, radius, radius);
+        SelectObject(dc, oldPen);
+        SelectObject(dc, oldBrush);
+        DeleteObject(background);
+        if (quickTextFont_) SelectObject(dc, quickTextFont_);
+        SetTextColor(dc, palette_.background);
+        SetBkMode(dc, TRANSPARENT);
+        DrawTextW(dc, keys.c_str(), static_cast<int>(keys.size()), &bounds,
+            DT_NOPREFIX | DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    }
+
+    void SelectKeyTip(wchar_t character)
+    {
+        if (keyTipDepth_ >= static_cast<int>(popups_.size()))
+            SetKeyTipScope(AccessKeyPopup());
+        if (keyTipDepth_ < 0) return;
+        Popup& popup = *popups_[keyTipDepth_];
+        keyTipPrefix_ += character;
+        bool hasPrefix = false;
+        for (const int index : popup.navigationOrder)
+        {
+            const auto& item = (*popup.items)[index];
+            const auto* keys = VisibleKeyTip(popup, item);
+            if (!keys) continue;
+            hasPrefix = true;
+            if (*keys != keyTipPrefix_) continue;
+            const bool submenu = !item.children.empty();
+            if (submenu)
+                keyTipPrefix_.clear();
+            else
+                SetKeyTipScope(nullptr);
+            EnsureVisible(popup, index);
+            SetHoveredItem(popup, index, true, false);
+            ActivateItem(popup, index, true);
+            return;
+        }
+        if (!hasPrefix) keyTipPrefix_.clear();
+        Render(popup);
+    }
+
+    bool HandleKeyTipCharacter(wchar_t character)
+    {
+        if (keyTipDepth_ < 0) return false;
+        const auto key = static_cast<wchar_t>(std::towupper(character));
+        if (KeyTipCharacters.find(key) != std::wstring_view::npos)
+            SelectKeyTip(key);
+        return true;
+    }
+
     void SelectNext(Popup& popup, int direction, bool fromBoundary)
     {
         const int count = static_cast<int>(popup.navigationOrder.size());
@@ -2520,19 +2700,50 @@ private:
 
     bool HandleAccessKeyMessage(const MSG& message)
     {
-        if ((message.message != WM_KEYDOWN && message.message != WM_SYSKEYDOWN) ||
-            !IsPopupWindow(message.hwnd) || (snowdesktop::private_pointer::KeyState(VK_CONTROL) & 0x8000))
+        if (!IsPopupWindow(message.hwnd)) return false;
+        const bool pressed = message.message == WM_KEYDOWN || message.message == WM_SYSKEYDOWN;
+        const bool released = message.message == WM_KEYUP || message.message == WM_SYSKEYUP;
+        if (!pressed && !released) return false;
+        if (snowdesktop::private_pointer::KeyState(VK_CONTROL) & 0x8000)
+        {
+            if (keyTipDepth_ >= 0 && pressed) SetKeyTipScope(nullptr);
             return false;
+        }
         Popup* popup = ActivePopup();
-        if (!popup || (FindFocusedTextInput(*popup) && message.message != WM_SYSKEYDOWN))
-            return false;
+        if (!popup) return false;
+        const bool textInput = FindFocusedTextInput(*popup) != nullptr;
         // An active IME replaces the original key with VK_PROCESSKEY. Windows
         // only exposes that original key before TranslateMessage is called.
         const auto key = message.wParam == VK_PROCESSKEY
             ? ImmGetVirtualKey(message.hwnd) : static_cast<UINT>(message.wParam);
+        if (key == VK_MENU || key == VK_LMENU || key == VK_RMENU)
+        {
+            if (textInput) return false;
+            if (pressed && !(message.lParam & (1LL << 30)))
+            {
+                const bool visible = keyTipDepth_ >= 0 && keyTipDepth_ < static_cast<int>(popups_.size());
+                SetKeyTipScope(visible ? nullptr : AccessKeyPopup());
+            }
+            return true;
+        }
+        if (!pressed || (textInput && message.message != WM_SYSKEYDOWN)) return false;
         if ((key >= 'A' && key <= 'Z') ||
             (key >= '0' && key <= '9' && !(snowdesktop::private_pointer::KeyState(VK_SHIFT) & 0x8000)))
+        {
+            if (keyTipDepth_ >= 0)
+            {
+                if (!(message.lParam & (1LL << 30)))
+                    SelectKeyTip(static_cast<wchar_t>(key));
+                return true;
+            }
             return SelectByAccessKey(static_cast<wchar_t>(key));
+        }
+        if (keyTipDepth_ >= 0 &&
+            (key == VK_ESCAPE || key == VK_RETURN || key == VK_TAB || (key >= VK_LEFT && key <= VK_DOWN)))
+        {
+            SetKeyTipScope(nullptr);
+            return key == VK_ESCAPE;
+        }
         return false;
     }
 
@@ -2541,16 +2752,7 @@ private:
         Popup* active = ActivePopup();
         if (!active || character < L' ')
             return false;
-        Popup* popup = active;
-        // Hover can display a cascade while arrow navigation still belongs
-        // to its parent. Search the open branch while its anchor is current.
-        while (HasOpenChild(*popup))
-        {
-            Popup* child = popups_[popup->depth + 1].get();
-            if (child->parentItem != CurrentItem(*popup))
-                break;
-            popup = child;
-        }
+        Popup* popup = AccessKeyPopup();
         const auto target = std::towlower(character);
         const auto findMatches = [target](const Popup& candidate) {
             std::vector<int> matches;
@@ -3648,6 +3850,8 @@ private:
             textInputCompositionCursor_ = 0;
         }
         closing_ = false;
+        if (removedPopup && keyTipDepth_ >= depth)
+            SetKeyTipScope(done_ ? nullptr : active);
         if (removedPopup && options_.onHover)
             options_.onHover({});
     }
@@ -3935,6 +4139,10 @@ private:
     std::vector<std::unique_ptr<Popup>> popups_;
     DWORD openedAt_ = 0;
     int activeDepth_ = 0;
+    int keyTipDepth_ = -1;
+    std::unordered_map<UINT, std::wstring> keyTips_;
+    std::unordered_map<std::wstring, std::wstring> submenuKeyTips_;
+    std::wstring keyTipPrefix_;
     UINT textInputCommand_ = 0;
     size_t textInputCursor_ = 0;
     text_input::History textInputHistory_;
