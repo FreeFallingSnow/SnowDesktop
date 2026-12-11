@@ -16,6 +16,7 @@
 #include "app/popup/popup_window_pair_z_order.h"
 #include "app/render/desktop_backdrop_compositor.h"
 #include "ui/menu/modern_menu.h"
+#include "ui/menu/keyboard_context_menu.h"
 #include "theme/panel_gradient_renderer.h"
 #include "common/l10n.h"
 #include "system/tray/tray_service.h"
@@ -2309,10 +2310,17 @@ struct StatusBar::Impl
             else if (!(HIWORD(GetQueueStatus(QS_MOUSEBUTTON)) & QS_MOUSEBUTTON))
                 FinishWidgetPress(middle ? WM_MBUTTONUP : WM_LBUTTONUP, 0, point, HitTestStatusBarItems(items, point));
         }
-        void ActivateItem(std::optional<std::size_t> index, bool context = false)
+        void ActivateItem(std::optional<std::size_t> index, bool context = false, bool keyboardContext = false)
         {
             if (index && *index < items.size() && items[*index].gameModeMasked) return;
             if (!InputAvailable()) return;
+            modern_menu::KeyboardContextMenu keyTips(keyboardContext);
+            if (!index && keyboardContext)
+            {
+                const auto onActivated = owner.activate;
+                if (onActivated) onActivated(StatusBarAction::Menu, hwnd, placedBounds);
+                return;
+            }
             if (index && *index < items.size() && items[*index].widget)
             {
                 const auto bounds = items[*index].bounds;
@@ -2800,7 +2808,7 @@ struct StatusBar::Impl
                 if (DispatchStatusBarKeyboard(message, wp, lp, (GetKeyState(VK_SHIFT) & 0x8000) != 0,
                     self->interaction, self->items,
                     [&] { self->ShowKeyboardFocus(); },
-                    [&](bool context) { self->ActivateItem(self->interaction.focused, context); },
+                    [&](bool context) { self->ActivateItem(self->interaction.focused, context, context); },
                     [&] {
                         self->revealState.Dismiss();
                         self->fullscreenState.DismissReveal();
@@ -4088,7 +4096,7 @@ bool StatusBar::FocusFromDesktop(const StatusBarKeyboardTarget& target)
     return false;
 }
 
-bool StatusBar::InvokeDesktopKeyboardFocus(bool repeated)
+bool StatusBar::InvokeDesktopKeyboardFocus(bool repeated, bool contextMenu)
 {
     if (impl_->removingWindows) return false;
     for (const auto& [id, window] : impl_->windows)
@@ -4101,8 +4109,9 @@ bool StatusBar::InvokeDesktopKeyboardFocus(bool repeated)
             return false;
         if (!repeated)
         {
-            const bool context = window->items[*index].action == StatusBarAction::MenuForegroundAppName;
-            window->ActivateItem(index, context);
+            const bool context = contextMenu ||
+                window->items[*index].action == StatusBarAction::MenuForegroundAppName;
+            window->ActivateItem(index, context, contextMenu);
         }
         return true;
     }

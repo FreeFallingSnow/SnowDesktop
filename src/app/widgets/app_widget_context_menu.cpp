@@ -1,4 +1,5 @@
 #include "ui/input/private_pointer.h"
+#include "ui/menu/keyboard_context_menu.h"
 #include "ui/input/touch_input.h"
 #include "app/app.h"
 #include "lua_stack_switch_menu.h"
@@ -1369,7 +1370,8 @@ void DesktopApp::ShowWidgetContextMenu(
     {
         shellRequest.paths.push_back(widgets_[effectiveSourceIndex].sourceFolderPath);
         shellRequest.background = true;
-        shellRequest.extended = (snowdesktop::private_pointer::KeyState(VK_SHIFT) & 0x8000) != 0;
+        shellRequest.extended = !snowdesktop::modern_menu::KeyboardContextMenu::Pending() &&
+            (snowdesktop::private_pointer::KeyState(VK_SHIFT) & 0x8000) != 0;
     }
     // Toggling an auto-collect option is a continuous configuration step: keep
     // the submenu open, refresh its selection marks in place, and apply the

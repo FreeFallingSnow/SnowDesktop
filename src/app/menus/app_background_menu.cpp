@@ -1,4 +1,5 @@
 #include "ui/input/private_pointer.h"
+#include "ui/menu/keyboard_context_menu.h"
 #include "app/app.h"
 #include "layout/page_management_rules.h"
 #include "layout/desktop_item_sort_rules.h"
@@ -2394,7 +2395,8 @@ void DesktopApp::ShowAddWidgetMenu(POINT screenPoint)
  */
 void DesktopApp::ShowBackgroundContextMenu(POINT screenPoint)
 {
-    if (snowdesktop::private_pointer::KeyState(VK_SHIFT) & 0x8000)
+    if (!snowdesktop::modern_menu::KeyboardContextMenu::Pending() &&
+        (snowdesktop::private_pointer::KeyState(VK_SHIFT) & 0x8000))
     {
         ShowDesktopBackgroundContextMenu(screenPoint);
         return;
@@ -3041,7 +3043,8 @@ void DesktopApp::ShowBackgroundContextMenu(POINT screenPoint)
     if (!extensionDirectory.empty()) shellRequest.paths.push_back(extensionDirectory);
     shellRequest.background = true;
     shellRequest.context = snowdesktop::shell_extensions::Context::Desktop;
-    shellRequest.extended = (snowdesktop::private_pointer::KeyState(VK_SHIFT) & 0x8000) != 0;
+    shellRequest.extended = !snowdesktop::modern_menu::KeyboardContextMenu::Pending() &&
+        (snowdesktop::private_pointer::KeyState(VK_SHIFT) & 0x8000) != 0;
     auto prepareWidgetSubmenu = [&](UINT submenuCommand,
         std::vector<snowdesktop::modern_menu::Item>& children) {
         if (submenuCommand == kContextNewMenu)

@@ -1,6 +1,7 @@
 #include "floating_popup_composition.h"
 
 #include "ui/input/private_pointer.h"
+#include "ui/menu/keyboard_context_menu.h"
 #include "ui/input/touch_input.h"
 #include "app/app.h"
 #include "popup_resize_transition.h"
@@ -1875,7 +1876,8 @@ LRESULT DesktopApp::HandleFloatingPopupMessage(
             (snowdesktop::private_pointer::AsyncKeyState(VK_CONTROL) & 0x8000);
         const bool popupNavigation = wp == VK_UP || wp == VK_DOWN || wp == VK_LEFT ||
             wp == VK_RIGHT || wp == VK_HOME || wp == VK_END || wp == VK_TAB ||
-            wp == VK_RETURN || wp == VK_ESCAPE;
+            wp == VK_RETURN || wp == VK_ESCAPE || snowdesktop::modern_menu::IsKeyboardContextKey(wp,
+                (snowdesktop::private_pointer::KeyState(VK_SHIFT) & 0x8000) != 0);
         if ((wp == VK_DELETE || historyShortcut || previewFind ||
                 (popupNavigation && IsCollectionPopupKeyboardTarget())) &&
             IsCollectionPopupInteractive() &&

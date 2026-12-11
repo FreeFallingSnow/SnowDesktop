@@ -1,4 +1,5 @@
 #include "ui/input/private_pointer.h"
+#include "ui/menu/keyboard_context_menu.h"
 #include "app/app.h"
 #include "widgets/widget_folder_search.h"
 #include "app/navigation/quick_navigation_state.h"
@@ -278,6 +279,15 @@ bool DesktopApp::OnKeyDown(WPARAM key, bool repeated)
     bool ctrl = (snowdesktop::private_pointer::AsyncKeyState(VK_CONTROL) & 0x8000) != 0;
     bool shift = (snowdesktop::private_pointer::AsyncKeyState(VK_SHIFT) & 0x8000) != 0;
     const bool alt = (snowdesktop::private_pointer::AsyncKeyState(VK_MENU) & 0x8000) != 0;
+    const bool contextKey = !ctrl && !alt && snowdesktop::modern_menu::IsKeyboardContextKey(key, shift) &&
+        !((snowdesktop::private_pointer::AsyncKeyState(VK_LWIN) |
+            snowdesktop::private_pointer::AsyncKeyState(VK_RWIN)) & 0x8000);
+    std::optional<snowdesktop::modern_menu::KeyboardContextMenu> contextMenu;
+    if (contextKey)
+    {
+        if (repeated) return true;
+        contextMenu.emplace();
+    }
     if (!ctrl && !alt && !quickNavigation_->open && luaWidgetPanelRequest_.widgetId.empty() &&
         !dragSession_.HasContext() && !dragDropController_.IsTransportActive())
     {
@@ -373,7 +383,7 @@ bool DesktopApp::OnKeyDown(WPARAM key, bool repeated)
     const bool popupArrowKey = key == VK_UP || key == VK_DOWN || key == VK_LEFT || key == VK_RIGHT;
     const bool popupNavigationKey = key == VK_RETURN || key == VK_ESCAPE || popupArrowKey ||
         key == VK_HOME || key == VK_END || key == VK_TAB;
-    if (popupNavigationKey && !dockFolderPopupOpen_ && IsCollectionPopupInteractive())
+    if ((popupNavigationKey || contextKey) && !dockFolderPopupOpen_ && IsCollectionPopupInteractive())
         if (const auto* popup = GetOpenPopupWidget())
             if (auto* view = GetCategorizedPopupView())
                 popupLayout.emplace(view, GetCategorizedPopupFrame(GetCollectionPopupRect(*popup)));
@@ -532,6 +542,113 @@ bool DesktopApp::OnKeyDown(WPARAM key, bool repeated)
     auto* popupLibrarySearch = dockFolderPopupOpen_ && popupKeyboardTarget
         ? dockFolderPopupContainer_.get() : nullptr;
     if (!snowdesktop::IsLibraryFolderSearch(popupLibrarySearch)) popupLibrarySearch = nullptr;
+    if (contextKey && !quickNavigation_->open && luaWidgetPanelRequest_.widgetId.empty() &&
+        !desktopPassthroughActive_ && !dragSession_.HasContext() && !dragDropController_.IsTransportActive() &&
+        !(widgetEngine_ && widgetEngine_->HasFocusedHostInput()) && (!systemPanel_ || !systemPanel_->IsOpen()))
+    {
+        const auto center = [](RECT bounds) -> POINT {
+            return {bounds.left + (bounds.right - bounds.left) / 2, bounds.top + (bounds.bottom - bounds.top) / 2};
+        };
+        const auto onScreen = [this](POINT point) {
+            ClientToScreen(hwnd_, &point);
+            return point;
+        };
+        const auto openAt = [this](POINT point) {
+            OnRightButtonUp(MAKELPARAM(point.x, point.y));
+        };
+        if (popupLibrarySearch)
+        {
+            const auto selected = popupLibrarySearch->FolderSearchSelectedIndices();
+            if (!selected.empty())
+            {
+                const RECT bounds = popupLibrarySearch->FolderSearchItemRect(selected.front());
+                if (!IsRectEmpty(&bounds))
+                    ShowFolderEntryContextMenu(onScreen(center(bounds)), static_cast<size_t>(-1), static_cast<size_t>(-1));
+            }
+            return true;
+        }
+        if (popupKeyboardTarget && dockFolderPopupOpen_)
+        {
+            const RECT popup = GetCollectionPopupRect(dockFolderPopupWidget_);
+            const size_t count = GetPopupItemCount(dockFolderPopupWidget_);
+            for (size_t i = 0; i < count; ++i)
+            {
+                const size_t member = GetPopupFolderEntryIndex(dockFolderPopupWidget_, i);
+                if (member < dockFolderPopupWidget_.folderEntries.size() &&
+                    dockFolderPopupWidget_.folderEntries[member].selected)
+                {
+                    ShowDockFolderPopupContextMenu(onScreen(center(GetCollectionPopupItemRect(popup, i))), member);
+                    break;
+                }
+            }
+            return true;
+        }
+        if (!popupKeyboardTarget && statusBar_ && statusBar_->InvokeDesktopKeyboardFocus(false, true))
+            return true;
+        if (!popupKeyboardTarget)
+        {
+            for (const auto& container : containers_)
+            {
+                auto* dock = dynamic_cast<DockContainer*>(container.get());
+                const auto focused = dock ? dock->FocusedKeyboardTarget() : std::nullopt;
+                if (!focused) continue;
+                const auto bounds = focused->kind == DockContainer::KeyboardTarget::Kind::WidgetRegion
+                    ? focused->bounds : dock->GetElementVisualRect(focused->bounds, lastMousePoint_);
+                if (!IsRectEmpty(&bounds)) openAt(center(bounds));
+                return true;
+            }
+        }
+        if (popupKeyboardTarget || keyboardNavInsideWidget_)
+        {
+            if (keyboardNavSearchBox_ || keyboardNavCollectionGroupTabs_ || keyboardNavFileGroupCategoryTabs_)
+                return true;
+            if (popupKeyboardTarget && !GetGroupPopupView() && popupWidgetIndex_ < widgets_.size())
+            {
+                const auto& widget = widgets_[popupWidgetIndex_];
+                const auto& keys = GetPopupItemKeysView(widget);
+                const auto selected = std::ranges::find_if(keys, [this](const auto& key) {
+                    const size_t index = FindItemIndexByKey(key);
+                    return index < items_.size() && items_[index].selected;
+                });
+                if (selected != keys.end())
+                {
+                    const RECT popup = GetCollectionPopupRect(widget);
+                    const auto bounds = GetCollectionPopupItemRect(popup, static_cast<size_t>(selected - keys.begin()));
+                    if (!IsRectEmpty(&bounds)) openAt(center(bounds));
+                }
+            }
+            else if (const auto target = FindFolderPreviewTarget({}, true))
+            {
+                openAt(target->anchor);
+            }
+            return true;
+        }
+        const auto item = std::find_if(items_.begin(), items_.end(), [this](const auto& candidate) {
+            return candidate.selected && !candidate.name.empty() && !IsRectEmpty(&candidate.bounds) &&
+                (!desktopIconsHidden_ || IsRetainedLargeIcon(candidate)) &&
+                !IsDockExclusiveItemKey(candidate.layoutKey) && !IsItemInAnyWidget(candidate);
+        });
+        if (item != items_.end())
+        {
+            const RECT bounds = item->largeIcon ? GetLargeIconFrameRect(*item) : item->bounds;
+            ShowItemContextMenu(onScreen(center(bounds)), static_cast<int>(item - items_.begin()));
+        }
+        else
+        {
+            const auto widget = std::find_if(widgets_.begin(), widgets_.end(), [this](const auto& candidate) {
+                return candidate.selected && !IsGroupedWidget(candidate);
+            });
+            if (widget != widgets_.end())
+            {
+                const RECT bounds = GetStandaloneWidgetFrameRect(*widget);
+                if (!IsRectEmpty(&bounds))
+                    ShowWidgetContextMenu(onScreen(center(bounds)), static_cast<size_t>(widget - widgets_.begin()));
+            }
+            else
+                ShowBackgroundContextMenu(onScreen(lastMousePoint_));
+        }
+        return true;
+    }
     if (popupLibrarySearch && !ctrl && !alt &&
         (popupArrowKey || key == VK_HOME || key == VK_END || key == VK_RETURN))
     {

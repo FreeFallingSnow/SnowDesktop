@@ -1,4 +1,5 @@
 #include "ui/input/private_pointer.h"
+#include "ui/menu/keyboard_context_menu.h"
 #include "ui/menu/modern_menu_input.h"
 #include "desktop/desktop_icon_settings.h"
 #include "app/app.h"
@@ -115,7 +116,8 @@ void DesktopApp::ShowItemContextMenu(
     if (itemIndex < 0 || static_cast<size_t>(itemIndex) >= items_.size()) return;
     if (!snowdesktop::private_pointer::Active())
         explorerIconVisibility_.CancelUnmodifiedLabelEdit(desktopWindows_.listView);
-    if (snowdesktop::private_pointer::KeyState(VK_SHIFT) & 0x8000)
+    if (!snowdesktop::modern_menu::KeyboardContextMenu::Pending() &&
+        (snowdesktop::private_pointer::KeyState(VK_SHIFT) & 0x8000))
     {
         ShowShellContextMenu(screenPoint, itemIndex, keepQuickNavigationOpen, dockRenameAnchor, dockMappingEntryIndex,
             rendererAnchor);
@@ -763,7 +765,8 @@ void DesktopApp::ShowItemContextMenu(
     };
     snowdesktop::shell_extensions::Request shellRequest;
     if (canCopyPath) shellRequest.paths = selectedFilePaths;
-    shellRequest.extended = (snowdesktop::private_pointer::KeyState(VK_SHIFT) & 0x8000) != 0;
+    shellRequest.extended = !snowdesktop::modern_menu::KeyboardContextMenu::Pending() &&
+        (snowdesktop::private_pointer::KeyState(VK_SHIFT) & 0x8000) != 0;
     UINT command = 0;
     std::function<void()> applyDockMenu;
     {

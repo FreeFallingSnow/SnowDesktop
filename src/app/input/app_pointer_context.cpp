@@ -11,6 +11,7 @@
 #include "widgets/widget_folder_search.h"
 #include "ui/input/text_input_window.h"
 #include "ui/menu/menu_fluent_glyphs.h"
+#include "ui/menu/keyboard_context_menu.h"
 #include "layout/page_navigation_rules.h"
 #include "ui/menu/right_click_contract.h"
 #include "widgets/lua_logical_slot.h"
@@ -594,31 +595,38 @@ bool DesktopApp::ChooseRightDragDropAction(POINT point, DWORD& keyState,
  */
 void DesktopApp::OnRightButtonUp(LPARAM lp)
 {
-    PersistentDockHost* const rightButtonPressDockHost =
-        std::exchange(rightButtonDownDockHost_, nullptr);
-    const bool consumeRelease = std::exchange(suppressRightButtonUp_, false);
-    if (rightButtonItemDrag_)
+    const bool keyboard = snowdesktop::modern_menu::KeyboardContextMenu::Pending();
+    PersistentDockHost* rightButtonPressDockHost = nullptr;
+    const POINT pt{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+    if (!keyboard)
     {
-        if (dragSession_.IsActive() || widgetAction_ == WidgetAction::Move)
+        rightButtonPressDockHost = std::exchange(rightButtonDownDockHost_, nullptr);
+        const bool consumeRelease = std::exchange(suppressRightButtonUp_, false);
+        if (rightButtonItemDrag_)
         {
-            OnLeftButtonUpAt(MK_RBUTTON,
-                {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)}, true);
-            return;
+            if (dragSession_.IsActive() || widgetAction_ == WidgetAction::Move)
+            {
+                OnLeftButtonUpAt(MK_RBUTTON, pt, true);
+                return;
+            }
+            CancelPointerPressWithoutCaptureRelease();
+            ReleaseCapturePreservingPointerState();
         }
-        CancelPointerPressWithoutCaptureRelease();
-        ReleaseCapturePreservingPointerState();
+        if (consumeRelease) return;
     }
-    if (consumeRelease) return;
+    else if (auto* dock = GetDockContainerAtPoint(pt))
+    {
+        rightButtonPressDockHost = FindPersistentDockHost(dock);
+    }
     if (!handlingFloatingPopupInput_ && RouteDockBarWidgetPointer(rightButtonPressDockHost ? rightButtonPressDockHost->hwnd : hwnd_,
-        WM_RBUTTONUP, 0, {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)})) return;
+        WM_RBUTTONUP, 0, pt)) return;
     // A right click cancels placement as one complete press/release gesture.
     // Preserve surface ownership on press, then consume release without a menu.
     if (HasLargeIconInteraction()) { CancelLargeIconGesture(); return; }
     if (renameController_.IsActive()) return;
-    if (std::exchange(keyboardNavVisualFocus_, false) && !keyboardNavInsideWidget_)
+    if (!keyboard && std::exchange(keyboardNavVisualFocus_, false) && !keyboardNavInsideWidget_)
         InvalidateRect(hwnd_, nullptr, FALSE);
-    POINT pt{ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
-    ActivateInlineFolderPreviewAtPoint(pt);
+    if (!keyboard) ActivateInlineFolderPreviewAtPoint(pt);
     auto* popupGroup = IsPointOccludedByOpenPopup(pt) ? GetGroupPopupView() : nullptr;
     POINT screenPt = pt;
     ClientToScreen(hwnd_, &screenPt);
@@ -669,9 +677,9 @@ void DesktopApp::OnRightButtonUp(LPARAM lp)
         snowdesktop::floating_dock_rules::
             ShouldDispatchDockContextMenu(
                 contextDockHost && contextDockHost->active,
-                contextDockHost &&
+                keyboard || (contextDockHost &&
                     rightButtonPressDockHost ==
-                        contextDockHost);
+                        contextDockHost));
     if (dock && contextDockHost && contextDockHost->active &&
         !dockOwnsContextInput)
     {
@@ -686,10 +694,14 @@ void DesktopApp::OnRightButtonUp(LPARAM lp)
     {
         EnsureFloatingDockVisibleForAssociatedSurface(
             screenPt);
+        const auto clearSelection = [this, keyboard] {
+            if (keyboard) ClearSelectionModel();
+            else ClearSelection();
+        };
 
         if (dock->GetSeparatorInsertIndex(pt))
         {
-            ClearSelection();
+            clearSelection();
             InvalidateRect(hwnd_, nullptr, FALSE);
             ShowDockContextMenu(screenPt);
             return;
@@ -699,7 +711,7 @@ void DesktopApp::OnRightButtonUp(LPARAM lp)
             const size_t entryIndex = dockItem->GetEntryIndex();
             if (entryIndex < dockEntries_.size())
             {
-                ClearSelection();
+                clearSelection();
                 if (IsDockLayoutEntry(dockItem->GetEntryType()))
                 {
                     ShowDockContextMenu(screenPt);
@@ -754,7 +766,7 @@ void DesktopApp::OnRightButtonUp(LPARAM lp)
             const size_t itemIndex = frequentItem->GetItemIndex();
             if (itemIndex < items_.size())
             {
-                ClearSelection();
+                clearSelection();
                 frequentItem->SetSelected(true);
                 items_[itemIndex].selected = true;
                 InvalidateRect(hwnd_, nullptr, FALSE);
@@ -778,7 +790,7 @@ void DesktopApp::OnRightButtonUp(LPARAM lp)
                 dockUnpinnedRunningApps_.size())
             {
                 if (dockUnpinnedRunningApps_[runningIndex].minimizedThumbnail) return;
-                ClearSelection();
+                clearSelection();
                 DismissDockWindowPreviewUntilLeave();
                 InvalidateRect(
                     hwnd_, nullptr, FALSE);
@@ -789,7 +801,7 @@ void DesktopApp::OnRightButtonUp(LPARAM lp)
 
         if (dock->ContainsInteractivePoint(pt))
         {
-            ClearSelection();
+            clearSelection();
             InvalidateRect(hwnd_, nullptr, FALSE);
             if (dock->IsWindowsButtonPoint(pt) && !dock->IsMergedWithStatusBar())
             {
@@ -1528,11 +1540,11 @@ void DesktopApp::OnRightButtonUp(LPARAM lp)
                     IsProtectedDesktopIcon(items_[hit]));
     if (hit >= 0)
     {
-        if (desktopItemMenuKind ==
+        if (!keyboard && desktopItemMenuKind ==
             snowdesktop::right_click_contract::
                 ContextMenuKind::ShellDesktopItem)
             ShowShellContextMenu(screenPt, hit);
-        else if (desktopItemMenuKind ==
+        else if (keyboard || desktopItemMenuKind ==
                  snowdesktop::right_click_contract::
                      ContextMenuKind::DesktopItem)
             ShowItemContextMenu(screenPt, hit);

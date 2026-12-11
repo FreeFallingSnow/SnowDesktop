@@ -145,7 +145,7 @@ public:
     bool ContainsPoint(POINT screen) const;
     std::vector<StatusBarKeyboardTarget> KeyboardTargets(bool horizontal) const;
     bool FocusFromDesktop(const StatusBarKeyboardTarget& target);
-    bool InvokeDesktopKeyboardFocus(bool repeated);
+    bool InvokeDesktopKeyboardFocus(bool repeated, bool contextMenu = false);
     bool ClearDesktopKeyboardFocus();
     // UI-thread snapshot for the short Task View input handoff. The hook uses
     // immutable screen rectangles and never queries application windows.

@@ -1,4 +1,5 @@
 #include "ui/input/private_pointer.h"
+#include "ui/menu/keyboard_context_menu.h"
 #include "ui/input/touch_input.h"
 #include "ui/input/touch_simulator.h"
 #include "app/app.h"
@@ -893,6 +894,8 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         OnRightButtonDown(nullptr, {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)});
         return 0;
     case WM_CONTEXTMENU:
+        if (lp == -1)
+            return HandleInputMessage(hwnd, msg, wp, lp);
         if (!snowdesktop::touch_input::CanHover() && lp != -1 && !HasActiveContextMenuSession())
         {
             POINT point = snowdesktop::touch_input::ScreenPoint(lp);
@@ -1447,6 +1450,9 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         return HandleInputMessage(hwnd, msg, wp, lp);
     case WM_SYSKEYDOWN:
     {
+        if (!(lp & (1LL << 29)) && snowdesktop::modern_menu::IsKeyboardContextKey(wp,
+            (snowdesktop::private_pointer::KeyState(VK_SHIFT) & 0x8000) != 0))
+            return HandleInputMessage(hwnd, msg, wp, lp);
         if ((wp == VK_MENU || wp == VK_CONTROL || wp == VK_SHIFT) &&
             dragSession_.IsActive() && !dragDropController_.IsTransportActive())
         {

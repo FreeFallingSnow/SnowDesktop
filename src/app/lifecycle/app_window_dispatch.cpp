@@ -4,6 +4,7 @@
 #include "settings/settings_window.h"
 #include "app/dock/persistent_dock_host.h"
 #include "ui/input/private_pointer.h"
+#include "ui/menu/keyboard_context_menu.h"
 #include "desktop/desktop_keyboard_rules.h"
 #include "settings/animation_settings.h"
 
@@ -328,6 +329,9 @@ LRESULT DesktopApp::HandleInputMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
         break;
     case WM_GETDLGCODE:
         return DLGC_WANTALLKEYS | DLGC_WANTARROWS;
+    case WM_CONTEXTMENU:
+        if (lp == -1 && OnKeyDown(VK_APPS, false)) return 0;
+        break;
     case WM_NCHITTEST:
         return HTTRANSPARENT;
     case WM_IME_STARTCOMPOSITION:
@@ -520,6 +524,10 @@ LRESULT DesktopApp::HandleInputMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
     }
     case WM_SYSKEYDOWN:
     {
+        if (!(lp & (1LL << 29)) && snowdesktop::modern_menu::IsKeyboardContextKey(wp,
+            (snowdesktop::private_pointer::KeyState(VK_SHIFT) & 0x8000) != 0) &&
+            OnKeyDown(wp, (lp & (1LL << 30)) != 0))
+            return 0;
         if ((wp == VK_MENU || wp == VK_CONTROL || wp == VK_SHIFT) &&
             dragSession_.IsActive() && !dragDropController_.IsTransportActive())
         {

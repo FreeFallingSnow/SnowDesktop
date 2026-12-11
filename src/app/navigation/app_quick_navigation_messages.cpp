@@ -1,4 +1,5 @@
 #include "ui/input/private_pointer.h"
+#include "ui/menu/keyboard_context_menu.h"
 #include "app/app.h"
 #include "navigation/quick_navigation_animation_rules.h"
 #include "app/navigation/quick_navigation_state.h"
@@ -443,15 +444,31 @@ LRESULT DesktopApp::HandleQuickNavigationMessage(HWND hwnd, UINT msg, WPARAM wp,
             break;
         POINT screenPoint{ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
         POINT clientPoint = screenPoint;
-        if (screenPoint.x == -1 && screenPoint.y == -1)
+        const bool keyboard = lp == -1;
+        if (keyboard)
         {
-            clientPoint =
-                quickNavigation_->lastMousePoint;
-            screenPoint = clientPoint;
-            screenPoint.x -=
-                quickNavigation_->hostRect.left;
-            screenPoint.y -=
-                quickNavigation_->hostRect.top;
+            RECT bounds{};
+            if (UseQuickNavigationList())
+            {
+                const int index = quickNavigation_->listSelection;
+                if (index < 0 || static_cast<size_t>(index) >= BuildQuickNavigationListRows().size()) return 0;
+                bounds = GetQuickNavigationListRowRect(static_cast<size_t>(index));
+            }
+            else
+            {
+                const auto targets = GetQuickNavigationKeyboardTargets();
+                const auto target = std::ranges::find_if(targets, [this](const auto& entry) {
+                    return IsQuickNavigationKeyboardTarget(entry.kind, entry.index);
+                });
+                if (target == targets.end()) return 0;
+                bounds = target->rect;
+            }
+            RECT clipped{};
+            const RECT content = GetQuickNavigationContentRect(quickNavigation_->rect);
+            if (!IntersectRect(&clipped, &bounds, &content)) return 0;
+            clientPoint = {(clipped.left + clipped.right) / 2, (clipped.top + clipped.bottom) / 2};
+            screenPoint = {clientPoint.x - quickNavigation_->hostRect.left,
+                clientPoint.y - quickNavigation_->hostRect.top};
             ClientToScreen(hwnd, &screenPoint);
         }
         else
@@ -462,6 +479,7 @@ LRESULT DesktopApp::HandleQuickNavigationMessage(HWND hwnd, UINT msg, WPARAM wp,
             clientPoint.y +=
                 quickNavigation_->hostRect.top;
         }
+        const snowdesktop::modern_menu::KeyboardContextMenu keyTips(keyboard);
         if (HandleQuickNavigationRightClick(clientPoint, screenPoint))
             return 0;
         break;
@@ -844,6 +862,22 @@ LRESULT CALLBACK DesktopApp::QuickNavigationSearchSubclassProc(
         }
     }
 
+    if ((message == WM_KEYDOWN || message == WM_SYSKEYDOWN) && !(lParam & (LPARAM{1} << 29)) &&
+        snowdesktop::modern_menu::IsKeyboardContextKey(wParam,
+            (snowdesktop::private_pointer::KeyState(VK_SHIFT) & 0x8000) != 0) &&
+        !(snowdesktop::private_pointer::KeyState(VK_CONTROL) & 0x8000) &&
+        !snowdesktop::text_input::IsComposing(hwnd) && app->quickNavigation_->searchCompositionText.empty() &&
+        (app->quickNavigation_->listSelection >= 0 ||
+            app->quickNavigation_->keyboardTargetKind != QuickNavigationKeyboardTargetKind::None))
+    {
+        if (!(lParam & (LPARAM{1} << 30)))
+        {
+            const HWND owner = app->quickNavigation_->hwnd;
+            const snowdesktop::private_pointer::ForwardScope forward(owner, WM_CONTEXTMENU);
+            SendMessageW(owner, WM_CONTEXTMENU, reinterpret_cast<WPARAM>(owner), -1);
+        }
+        return 0;
+    }
     if (message == WM_KEYDOWN && wParam == VK_ESCAPE && (lParam & (LPARAM{1} << 30))) return 0;
     if (message == WM_KEYDOWN && wParam == VK_ESCAPE && !snowdesktop::text_input::IsComposing(hwnd) &&
         app->quickNavigation_->searchCompositionText.empty() &&

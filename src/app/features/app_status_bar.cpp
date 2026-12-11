@@ -21,6 +21,7 @@
 #include "system/controls/system_controls.h"
 #include "system/controls/system_quick_controls.h"
 #include "ui/menu/modern_menu.h"
+#include "ui/menu/keyboard_context_menu.h"
 #include "system/status_bar/status_bar_view.h"
 #include "system/status_bar/status_bar_shell_shortcut.h"
 #include "system/status_bar/status_bar_shell_shortcut_relay.h"
@@ -87,6 +88,7 @@ struct DesktopApp::StatusBarActivationHold
 {
     std::function<void()> release;
     std::function<void()> keyboardFocusReturn;
+    bool showMenuKeyTips = false;
     double shortcutStartedMilliseconds = -1;
     snowdesktop::StatusBarAction shortcutAction = snowdesktop::StatusBarAction::None;
     std::uint64_t shortcutGeneration = 0;
@@ -219,6 +221,7 @@ void DesktopApp::ActivateStatusBar(snowdesktop::StatusBarAction action, HWND own
     }
     const std::weak_ptr<std::uint64_t> lifetime = statusBarActivationGeneration_;
     auto hold = std::make_shared<StatusBarActivationHold>();
+    hold->showMenuKeyTips = snowdesktop::modern_menu::KeyboardContextMenu::Pending();
     hold->shortcutStartedMilliseconds = shortcutStarted;
     hold->shortcutAction = action;
     hold->shortcutGeneration = generation;
@@ -858,6 +861,7 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
     }
     else if (snowdesktop::IsStatusBarContextMenuAction(action))
     {
+        const snowdesktop::modern_menu::KeyboardContextMenu keyTips(hold->showMenuKeyTips);
         ShowStatusBarContextMenu(action, owner, anchor, monitor, current, hold->keyboardFocusReturn);
     }
     else if (action == Action::QuickSearch)
