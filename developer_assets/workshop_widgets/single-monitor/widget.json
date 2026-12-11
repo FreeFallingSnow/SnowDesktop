@@ -8,7 +8,7 @@
   "minHostVersion": "1.0.14.0",
   "author": "SnowDesktop Workshop Lab",
   "license": "GPL-3.0-only",
-  "version": "1.0.17",
+  "version": "1.0.18",
   "name": "Single Monitor",
   "nameKey": "monitor.name",
   "description": "A focused instrument for CPU, GPU, memory, VRAM, battery, disk, or network.",
@@ -803,6 +803,7 @@
     "widget.size.aspectRatio"
   ],
   "optionalFeatures": [
+    "settings.permissionByValue",
     "draw.text.inkAlignment",
     "interaction.contextMenu.keepOpen",
     "data.subscription.history",

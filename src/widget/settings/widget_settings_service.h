@@ -21,7 +21,6 @@ struct WidgetSettingSourceField
 {
     WidgetSettingFieldSchema schema;
     InteractionValue defaultValue;
-    bool enablePermissionGranted = true;
 
     bool operator==(const WidgetSettingSourceField&) const = default;
 };
@@ -42,6 +41,7 @@ struct WidgetSettingsBackendDescriptor
     std::vector<WidgetSettingPresetSchema> scriptPresets;
     WidgetHostAppearanceState hostAppearance;
     bool hasContentThemeOverride = false;
+    std::vector<std::string> grantedPermissions;
 };
 
 enum class WidgetSettingsBackendStatus
@@ -335,10 +335,10 @@ public:
     virtual WidgetSettingMutationResult SetOrdinary(
         const WidgetSettingMutationGuard& guard, std::string_view key,
         const InteractionValue& value) = 0;
-    virtual std::optional<WidgetSettingPermissionReview> ReviewEnablePermission(
-        const WidgetSettingMutationGuard&, std::string_view) { return std::nullopt; }
-    virtual WidgetSettingMutationResult EnableWithPermission(
-        const WidgetSettingMutationGuard&, std::string_view, std::string_view, bool)
+    virtual std::optional<WidgetSettingPermissionReview> ReviewValuePermission(
+        const WidgetSettingMutationGuard&, std::string_view, const InteractionValue&) { return std::nullopt; }
+    virtual WidgetSettingMutationResult SetWithPermission(
+        const WidgetSettingMutationGuard&, std::string_view, const InteractionValue&, std::string_view, bool)
     {
         return {WidgetSettingMutationStatus::Unavailable, 0, 0, "permissionReviewUnavailable", {}};
     }
@@ -422,11 +422,12 @@ public:
     WidgetSettingMutationResult SetOrdinary(
         const WidgetSettingMutationGuard& guard, std::string_view key,
         const InteractionValue& value);
-    std::optional<WidgetSettingPermissionReview> ReviewEnablePermission(
-        const WidgetSettingMutationGuard& guard, std::string_view key) override;
-    WidgetSettingMutationResult EnableWithPermission(
+    std::optional<WidgetSettingPermissionReview> ReviewValuePermission(
         const WidgetSettingMutationGuard& guard, std::string_view key,
-        std::string_view reviewedIdentity, bool nativeAcknowledged) override;
+        const InteractionValue& value) override;
+    WidgetSettingMutationResult SetWithPermission(
+        const WidgetSettingMutationGuard& guard, std::string_view key,
+        const InteractionValue& value, std::string_view reviewedIdentity, bool nativeAcknowledged) override;
     WidgetSettingMutationResult PreviewOrdinary(
         const WidgetSettingMutationGuard& guard, std::string_view key,
         const InteractionValue& value);

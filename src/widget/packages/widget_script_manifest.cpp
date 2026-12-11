@@ -334,6 +334,13 @@ LuaWidgetManifest ReadWidgetScriptManifest(const std::wstring& fullPath,
                 setting.validationMessage);
             readString(object, "dependsOn", setting.dependsOn);
             readString(object, "permissionOnEnable", setting.permissionOnEnable);
+            readString(object, "permissionValueFrom", setting.permissionValueFrom);
+            if (const auto* mapping = object.Find("permissionByValue"))
+            {
+                if (!mapping->IsObject()) setting.permissionByValue.emplace("", "");
+                else for (const auto& [value, permission] : mapping->object)
+                    setting.permissionByValue.emplace(value, permission.IsString() ? permission.string : "");
+            }
             readString(object, "type", setting.type);
             if (setting.type == "duration")
             {

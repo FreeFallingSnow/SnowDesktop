@@ -161,6 +161,7 @@ constexpr auto kHostFeatures = std::to_array<std::string_view>({
     "settings.date",
     "settings.dependencies",
     "settings.permissionOnEnable",
+    "settings.permissionByValue",
     "settings.description",
     "settings.desktopItemReference",
     "settings.duration",

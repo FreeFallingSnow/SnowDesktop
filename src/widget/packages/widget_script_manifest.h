@@ -34,6 +34,8 @@ struct LuaWidgetManifest
         std::string validationMessage;
         std::string dependsOn;
         std::string permissionOnEnable;
+        std::unordered_map<std::string, std::string> permissionByValue;
+        std::string permissionValueFrom;
         std::string type;
         std::string durationUnit = "seconds";
         std::string defaultValue;

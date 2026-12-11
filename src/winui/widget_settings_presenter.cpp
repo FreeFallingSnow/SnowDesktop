@@ -1663,11 +1663,10 @@ struct WidgetSettingsPresenter::Impl
         field.toggled = field.toggle.Toggled(
             [this, &field](const auto&, const auto&) {
                 if (field.synchronizing || !CanMutateField(field)) return;
-                const bool value = field.toggle.IsOn();
+                const auto value = wr::MakeWidgetSettingBoolean(field.toggle.IsOn());
                 RunMutation(field.schema.key,
                     [this, key = field.schema.key, value](const auto& guard) {
-                        return service.SetOrdinary(guard, key,
-                            wr::MakeWidgetSettingBoolean(value));
+                        return service.SetOrdinary(guard, key, value);
                     }, true, value);
             });
         field.editorHost.Children().Append(field.toggle);
@@ -1815,13 +1814,12 @@ struct WidgetSettingsPresenter::Impl
                 if (index < 0 || static_cast<std::size_t>(index) >=
                         field.schema.options.size())
                     return;
-                const std::string value = field.schema.options[
-                    static_cast<std::size_t>(index)].value;
+                const auto value = wr::MakeWidgetSettingString(field.schema.options[
+                    static_cast<std::size_t>(index)].value);
                 RunMutation(field.schema.key,
                     [this, key = field.schema.key, value](const auto& guard) {
-                        return service.SetOrdinary(guard, key,
-                            wr::MakeWidgetSettingString(value));
-                    });
+                        return service.SetOrdinary(guard, key, value);
+                    }, true, value);
             });
         field.editorHost.Children().Append(field.select);
     }
@@ -2800,7 +2798,11 @@ struct WidgetSettingsPresenter::Impl
             }
         }
         if (field.toggle)
-            field.toggle.IsOn(state.enablePermissionGranted && BooleanValue(state.currentValue));
+        {
+            field.synchronizing = true;
+            field.toggle.IsOn(state.currentPermissionGranted && BooleanValue(state.currentValue));
+            field.synchronizing = false;
+        }
         if (field.slider && field.number)
         {
             const double value = NumericValue(
@@ -2822,18 +2824,23 @@ struct WidgetSettingsPresenter::Impl
         {
             const std::string value = StringValue(state.currentValue);
             int selected = -1;
+            winrt::hstring label;
             for (std::size_t index = 0;
                  index < field.schema.options.size(); ++index)
                 if (field.schema.options[index].value == value)
                 {
                     selected = static_cast<int>(index);
+                    const auto& option = field.schema.options[index];
+                    label = ToText(option.label.empty() ? option.value : option.label);
                     break;
                 }
-            field.select.SelectedIndex(selected);
-            muxc::ToolTipService::SetToolTip(field.select, winrt::box_value(selected < 0 ? winrt::hstring{}
-                : ToText(field.schema.options[static_cast<std::size_t>(selected)].label.empty()
-                    ? field.schema.options[static_cast<std::size_t>(selected)].value
-                    : field.schema.options[static_cast<std::size_t>(selected)].label)));
+            field.synchronizing = true;
+            // Display a saved option without selecting it so the user can
+            // choose it again after its permission was declined or revoked.
+            field.select.PlaceholderText(state.currentPermissionGranted ? winrt::hstring{} : label);
+            field.select.SelectedIndex(state.currentPermissionGranted ? selected : -1);
+            field.synchronizing = false;
+            muxc::ToolTipService::SetToolTip(field.select, winrt::box_value(label));
         }
         if (field.multiSelect)
         {
@@ -3256,7 +3263,7 @@ struct WidgetSettingsPresenter::Impl
         std::string key,
         Mutation mutation,
         bool flushPendingEditors = true,
-        bool requestEnablePermission = false)
+        std::optional<wr::InteractionValue> requestedValue = std::nullopt)
     {
         if (!CanMutate())
             return {wr::WidgetSettingMutationStatus::Disabled,
@@ -3272,17 +3279,18 @@ struct WidgetSettingsPresenter::Impl
         if (!previewCommit.Succeeded()) return previewCommit;
         const wr::WidgetSettingMutationGuard guard = Guard();
         wr::WidgetSettingMutationResult result = mutation(guard);
-        if (requestEnablePermission && result.errorCode == "settingPermissionRequired" &&
-            callbacks.requestEnablePermission)
+        if (requestedValue && result.errorCode == "settingPermissionRequired" &&
+            callbacks.requestValuePermission)
         {
-            if (const auto found = fieldsByKey.find(key); found != fieldsByKey.end())
+            if (const auto current = service.Snapshot(widgetId))
             {
-                auto& field = *found->second;
-                field.synchronizing = true;
-                field.toggle.IsOn(false);
-                field.synchronizing = false;
+                const auto state = std::ranges::find_if(current->fields, [&](const auto& field) {
+                    return field.schema.key == key;
+                });
+                if (const auto field = fieldsByKey.find(key); field != fieldsByKey.end() && state != current->fields.end())
+                    PatchField(*field->second, *state);
             }
-            callbacks.requestEnablePermission(guard, std::move(key));
+            callbacks.requestValuePermission(guard, std::move(key), std::move(*requestedValue));
             return result;
         }
         if (result.status == wr::WidgetSettingMutationStatus::Applied ||

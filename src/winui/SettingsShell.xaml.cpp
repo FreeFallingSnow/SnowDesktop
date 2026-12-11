@@ -1520,14 +1520,15 @@ bool SettingsShell::EnsureWidgetSettingsPresenter() noexcept
                 shell->RequestRoute(route);
             }
         };
-        callbacks.requestEnablePermission = [weak = get_weak()](
-            snowdesktop::widget_runtime::WidgetSettingMutationGuard guard, std::string key) {
+        callbacks.requestValuePermission = [weak = get_weak()](
+            snowdesktop::widget_runtime::WidgetSettingMutationGuard guard, std::string key,
+            snowdesktop::widget_runtime::InteractionValue value) {
             const auto shell = weak.get();
             if (!shell || shell->closed_ || !shell->widgetSettingsService_ || shell->activeDialog_)
                 return;
             auto* service = shell->widgetSettingsService_;
             const auto generation = shell->navigation_.Generation();
-            const auto review = service->ReviewEnablePermission(guard, key);
+            const auto review = service->ReviewValuePermission(guard, key, value);
             if (!review)
             {
                 (void)shell->ShowInfoForGeneration(generation, SettingsShellInfoSeverity::Error,
@@ -1555,14 +1556,14 @@ bool SettingsShell::EnsureWidgetSettingsPresenter() noexcept
             editor.permissions.push_back(permission);
             shell->ShowWidgetPermissionEditorAsync(generation, shell->navigation_.Route(), std::move(editor),
                 [weak, service, generation, guard = std::move(guard), key = std::move(key),
-                 id = std::move(permission.id), identity = review->identity](auto answer) {
+                 value = std::move(value), id = std::move(permission.id), identity = review->identity](auto answer) {
                     const auto activeShell = weak.get();
                     if (!activeShell || activeShell->closed_ || activeShell->widgetSettingsService_ != service ||
                         answer.action != snowdesktop::winui::WidgetPermissionEditorAction::Apply ||
                         std::ranges::find(answer.grantedPermissions, id) == answer.grantedPermissions.end())
                         return;
-                    const auto enabled = service->EnableWithPermission(guard, key, identity, answer.nativeAcknowledged);
-                    if (!enabled.Succeeded())
+                    const auto result = service->SetWithPermission(guard, key, value, identity, answer.nativeAcknowledged);
+                    if (!result.Succeeded())
                         (void)activeShell->ShowInfoForGeneration(generation, SettingsShellInfoSeverity::Error,
                             activeShell->Localize("settings.status.error"), activeShell->Localize("settings.widget.saveFailed"));
                 });

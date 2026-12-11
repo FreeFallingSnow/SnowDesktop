@@ -106,6 +106,8 @@
 ---@field showWhen? SnowSettingCondition Hide the field while the condition is false without clearing its value.
 ---@field enabledWhen? SnowSettingCondition Disable the field while the condition is false without clearing its value.
 ---@field permissionOnEnable? string Optional permission requested when the user enables this bool field. Feature settings.permissionOnEnable.
+---@field permissionByValue? table<string, string> Maps select option values to declared optional permissions. For a bool, resolves the mapping through permissionValueFrom when enabled. Feature settings.permissionByValue.
+---@field permissionValueFrom? string Select field key used to look up this bool field's permissionByValue mapping.
 ---@field type 'text'|'password'|'bool'|'int'|'float'|'select'|'color'|'url'|'date'|'time'|'duration'|'range'|'multiSelect'|'fileHandle'|'folderHandle'|'appReference'|'desktopItemReference'|'fileReference'|'folderReference'|'appSearch'
 ---@field unit? 'seconds'|'minutes'|'hours' duration storage unit; defaults to seconds. Numeric values and min/max/step use this unit. UI shows whole hour/minute/second parts at the declared precision, up to 99:59:59. Requires settings.duration.
 ---@field default? string|number|boolean|string[] multiSelect defaults are stable option arrays; range defaults are exposed to Lua as numbers. Ignored for password, filesystem-handle, and entity reference fields.

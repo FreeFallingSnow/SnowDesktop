@@ -178,7 +178,13 @@ local function render(_context,m)
     instruments.render(m.mode,m.current,m.history,m.now,copy(),format)
 end
 local function chooseMode(m,mode)
-    if not metrics.sources[mode] then return end
+    local source=metrics.sources[mode]
+    if not source then return end
+    if widget.hasFeature("settings.permissionByValue") and not widget.hasPermission(source.permission) then
+        widget.closePopover()
+        widget.openSettings()
+        return
+    end
     if storage.get("metric")~=mode then storage.set("metric",mode) end
     reconcile(m);sample(m);widget.closePopover()
 end
@@ -312,15 +318,22 @@ local function event(context,m,value)
 end
 
 local c=copy()
-local labels={}
-for i,mode in ipairs(metrics.order) do labels[i]=c[mode] end
+local labels,metricPermissions={},{}
+for i,mode in ipairs(metrics.order) do
+    labels[i]=c[mode]
+    metricPermissions[mode]=metrics.sources[mode].permission
+end
+local detailPermissions={cpu=metricPermissions.cpu,gpu=metricPermissions.gpu,battery=metricPermissions.battery}
 return widget.define({
     name=c.name,useCustomStyle=true,followPersonalizationDefault=true,showTitle=false,
     bg=0x142234,border=0xDFEBFF,alpha=0.34,borderAlpha=0.18,gradientEndA=0.28,
     settings={fields={
-        {key="metric",label=c.choose,type="select",default="cpu",options=metrics.order,optionLabels=labels},
+        {key="metric",label=c.choose,type="select",default="cpu",options=metrics.order,optionLabels=labels,
+            permissionByValue=metricPermissions,
+            agentDescription="Chooses the displayed metric. In the widget settings UI, selecting a metric with missing read permission requests only its scope and switches after approval."},
         {key="moreInfo",label=c.more_info,type="bool",default=true,
-            agentDescription="Shows available temperature, power and frequency in CPU or GPU mode, and battery readings and the Battery Details entry in battery mode. Disabling this restores the percentage layout and releases optional CPU and GPU telemetry subscriptions."},
+            permissionValueFrom="metric",permissionByValue=detailPermissions,
+            agentDescription="Shows available temperature, power and frequency in CPU or GPU mode, and battery readings and the Battery Details entry in battery mode. Enabling this from the widget settings UI requests the current metric's read scope if missing. Disabling this restores the percentage layout and releases optional CPU and GPU telemetry subscriptions."},
     }},
     setup=setup,render=render,popover=popover,panel=panel,menu=menu,event=event,
     dispose=function(_context,m)

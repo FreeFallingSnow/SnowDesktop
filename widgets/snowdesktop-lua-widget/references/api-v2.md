@@ -3724,6 +3724,23 @@ settings = {
 代码或预设打开绑定开关时必须已有授权。旧版本沿用以 `widget.hasPermission()`
 判断功能可用性的逻辑。清单可选声明 `settings.permissionOnEnable`，并用同名 feature 探测支持。
 
+`settings.permissionByValue` 支持根据下拉选项请求单项授权。`select` 的
+`permissionByValue` 用选项保存值作为键。布尔字段可以同时声明 `permissionValueFrom`，
+指向同一组件的 `select` 字段，这样打开开关时会按该字段的当前值查找权限。
+例如，下列字段可分别请求性能或电池读取权限。
+
+```lua
+{ key = "metric", type = "select", default = "cpu", options = {"cpu", "battery"},
+  permissionByValue = {cpu = "system.performance.read", battery = "system.power.read"} },
+{ key = "moreInfo", type = "bool", default = false, permissionValueFrom = "metric",
+  permissionByValue = {cpu = "system.performance.read", battery = "system.power.read"} },
+```
+
+映射中的权限必须列在 `optionalPermissions`，未映射的选项无需授权。
+用户选择缺少权限的选项或打开关联开关时，设置页先显示单项授权。用户批准后才保存目标值，
+取消时保留原值。预设与应用控制写入要求已有授权。清单可选声明
+`settings.permissionByValue`，在旧宿主上仍用 `widget.hasPermission()` 判断功能可用性。
+
 Lua 声明的 `settings.presets` 也可以用相同的 `showWhen` 条件语法，能力名为
 `settings.presets.showWhen`。条件读取已声明字段的当前值。条件不满足时，设置页的预设列表和
 应用控制目录省略该预设，显式应用该预设的请求也会被拒绝。可选列表的变化不写入已存值，

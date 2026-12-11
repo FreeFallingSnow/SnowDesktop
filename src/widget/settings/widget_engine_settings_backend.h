@@ -33,6 +33,8 @@ inline WidgetSettingSourceField ConvertSetting(
     schema.description = source.description;
     schema.agentDescription = source.agentDescription;
     schema.permissionOnEnable = source.permissionOnEnable;
+    schema.permissionByValue = source.permissionByValue;
+    schema.permissionValueFrom = source.permissionValueFrom;
     schema.group = source.group;
     schema.validationMessage = source.validationMessage;
     schema.rawType = source.type.empty() ? "text" : source.type;

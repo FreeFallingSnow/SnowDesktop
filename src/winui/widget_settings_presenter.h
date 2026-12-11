@@ -23,7 +23,8 @@ struct WidgetSettingsPresenterCallbacks
     std::function<void()> nameChanged;
     /** Opens the existing package permission editor; permissions are not per instance. */
     std::function<void(std::wstring packageId)> openPackagePermissions;
-    std::function<void(widget_runtime::WidgetSettingMutationGuard guard, std::string key)> requestEnablePermission;
+    std::function<void(widget_runtime::WidgetSettingMutationGuard guard, std::string key,
+        widget_runtime::InteractionValue value)> requestValuePermission;
     std::function<void(
         std::string settingKey,
         widget_runtime::WidgetSettingMutationResult result)>

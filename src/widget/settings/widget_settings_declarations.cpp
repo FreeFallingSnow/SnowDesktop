@@ -164,6 +164,26 @@ static LuaWidgetManifest::Setting ReadLuaSettingTable(lua_State* L, int tableInd
         LuaReadStorageField(L, tableIndex, "agentDescription");
     setting.permissionOnEnable =
         LuaReadStorageField(L, tableIndex, "permissionOnEnable");
+    setting.permissionValueFrom = LuaReadStorageField(L, tableIndex, "permissionValueFrom");
+    lua_getfield(L, tableIndex, "permissionByValue");
+    if (lua_istable(L, -1))
+    {
+        lua_pushnil(L);
+        while (lua_next(L, -2) != 0)
+        {
+            if (lua_type(L, -2) == LUA_TSTRING && lua_type(L, -1) == LUA_TSTRING)
+            {
+                std::size_t valueSize = 0, permissionSize = 0;
+                const auto* value = lua_tolstring(L, -2, &valueSize);
+                const auto* permission = lua_tolstring(L, -1, &permissionSize);
+                setting.permissionByValue.emplace(std::string(value, valueSize), std::string(permission, permissionSize));
+            }
+            else setting.permissionByValue.emplace("", "");
+            lua_pop(L, 1);
+        }
+    }
+    else if (!lua_isnil(L, -1)) setting.permissionByValue.emplace("", "");
+    lua_pop(L, 1);
     setting.group = LuaReadStorageField(L, tableIndex, "group");
     setting.validationMessage =
         LuaReadStorageField(L, tableIndex, "validationMessage");
@@ -1059,15 +1079,37 @@ bool ValidateWidgetSettings(const LuaWidgetManifest& manifest,
     const std::vector<LuaWidgetManifest::SettingPreset>& presets,
     std::string& error)
 {
+    const auto isOptional = [&](std::string_view permission) {
+        return !permission.empty() && std::ranges::find(manifest.optionalPermissions, permission) !=
+            manifest.optionalPermissions.end();
+    };
+    const auto findSetting = [&](std::string_view key) -> const LuaWidgetManifest::Setting* {
+        for (const auto* declarations : {&manifest.settings, &settings})
+            if (const auto field = std::ranges::find(*declarations, key, &LuaWidgetManifest::Setting::key);
+                field != declarations->end()) return &*field;
+        return nullptr;
+    };
     for (const auto* declarations : {&manifest.settings, &settings})
     {
         for (const auto& field : *declarations)
         {
-            if (field.permissionOnEnable.empty()) continue;
-            if (field.type != "bool" || std::ranges::find(manifest.optionalPermissions,
-                    field.permissionOnEnable) == manifest.optionalPermissions.end())
+            if (!field.permissionOnEnable.empty() && (field.type != "bool" ||
+                    !isOptional(field.permissionOnEnable) || !field.permissionByValue.empty() ||
+                    !field.permissionValueFrom.empty()))
             {
                 error = "setting '" + field.key + "' permissionOnEnable requires a bool field and a declared optional permission";
+                return false;
+            }
+            if (field.permissionByValue.empty() && field.permissionValueFrom.empty()) continue;
+            const auto* selector = field.permissionValueFrom.empty() ? &field : findSetting(field.permissionValueFrom);
+            if (!selector || selector->type != "select" ||
+                (!field.permissionValueFrom.empty() && field.type != "bool") || field.permissionByValue.empty() ||
+                !std::ranges::all_of(field.permissionByValue, [&](const auto& entry) {
+                    return !entry.first.empty() && isOptional(entry.second) &&
+                        std::ranges::find(selector->options, entry.first) != selector->options.end();
+                }))
+            {
+                error = "setting '" + field.key + "' permissionByValue requires select options and declared optional permissions";
                 return false;
             }
         }

@@ -501,17 +501,13 @@ WidgetSettingsBackendResult WidgetEngineSettingsBackend::Describe(
     descriptor.generation = widget.runtimeToken;
     descriptor.preview = widget.preview;
     descriptor.customStyle = widget.customStyle && !widget.lockAppearance;
-    const auto appendFields = [&widget](const auto& source, auto& destination) {
+    descriptor.grantedPermissions.assign(widget.permissions.begin(), widget.permissions.end());
+    const auto appendFields = [](const auto& source, auto& destination) {
         for (const auto& field : source)
             if (!field.key.empty() &&
                 !IsReservedDeclarativeSettingKey(field.key) &&
                 (!field.dynamicOptions || !field.options.empty()))
-            {
-                auto setting = widget_settings_backend_detail::ConvertSetting(field);
-                setting.enablePermissionGranted = field.permissionOnEnable.empty() ||
-                    widget.permissions.contains(field.permissionOnEnable);
-                destination.push_back(std::move(setting));
-            }
+                destination.push_back(widget_settings_backend_detail::ConvertSetting(field));
     };
     appendFields(widget.manifest.settings, descriptor.manifestFields);
     appendFields(widget.scriptSettings, descriptor.scriptFields);
@@ -1164,12 +1160,43 @@ WidgetEngineSettingsBackend::ApplyHostAppearanceTransactionImpl(
             return BackendResult(
                 WidgetSettingsBackendStatus::SettingNotFound,
                 "settingNotFound");
-        if (!declaration->permissionOnEnable.empty() &&
-            write.value == MakeWidgetSettingBoolean(true) &&
-            !widget.permissions.contains(declaration->permissionOnEnable))
-            return BackendResult(WidgetSettingsBackendStatus::Unavailable, "settingPermissionRequired");
         const auto converted =
             widget_settings_backend_detail::ConvertSetting(*declaration);
+        InteractionValue selectorValue;
+        const auto& selectorKey = converted.schema.permissionValueFrom;
+        if (!selectorKey.empty() && write.value == MakeWidgetSettingBoolean(true))
+        {
+            const auto pending = std::ranges::find(writes, selectorKey, &WidgetSettingOrdinaryWrite::key);
+            if (pending != writes.end())
+                selectorValue = pending->value;
+            else
+            {
+                const auto* selector = FindDeclaredSetting(widget, selectorKey);
+                if (!selector)
+                    return BackendResult(WidgetSettingsBackendStatus::SettingNotFound, "settingNotFound");
+                const auto field = widget_settings_backend_detail::ConvertSetting(*selector);
+                const auto stored = ReadOrdinary(descriptor, field.schema, WidgetSettingUsesTypedStorage(field.schema.Kind()));
+                if (!stored.result.Succeeded()) return stored.result;
+                selectorValue = stored.hasStoredValue ? stored.value : field.defaultValue;
+                if (!stored.hasStoredValue)
+                {
+                    const auto findDefault = [](const auto& presets) -> const WidgetSettingPresetSchema* {
+                        const auto preset = std::ranges::find_if(presets, [](const auto& item) {
+                            return item.isDefault || item.id == "default";
+                        });
+                        return preset == presets.end() ? nullptr : &*preset;
+                    };
+                    const auto* defaults = findDefault(descriptor.manifestPresets);
+                    if (!defaults) defaults = findDefault(descriptor.scriptPresets);
+                    if (defaults)
+                        if (const auto value = defaults->values.find(selectorKey); value != defaults->values.end())
+                            selectorValue = value->second;
+                }
+            }
+        }
+        const auto permission = WidgetSettingPermissionForValue(converted.schema, write.value, &selectorValue);
+        if (!permission.empty() && !widget.permissions.contains(std::string(permission)))
+            return BackendResult(WidgetSettingsBackendStatus::Unavailable, "settingPermissionRequired");
         const bool writesSearchQuery = write.searchQuery.has_value();
         if (writesSearchQuery)
         {
