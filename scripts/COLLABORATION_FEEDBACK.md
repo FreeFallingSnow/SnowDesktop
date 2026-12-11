@@ -288,6 +288,7 @@
 - **编辑入口续证（2026-12-03）**：Task `task-e6900086b1fc493296c0070d54806e2f` 的 `begin` 等待已封口的批次 `1a004c0b400148798b9c1046214db146`，遇到合作 Git 事务后以退出码 1 返回 `A Git transaction is running; retry after its receipt is durable.`。一次重试收到相同错误。后续 `begin` 观察到原批次 Run `e75fc48ccb9845f08355846073a0c88c` 排队，原批次释放编辑窗口后成功进入 `d24232994ab1498fa8f88a920f2e4f2a`。命令没有提前取得编辑权，也未提交重复构建。可以让已处于等待中的 `begin` 保留原等待期，待 Git 事务结束后继续竞争编辑窗口。
 
 - **计划申报遇到 Git 事务（2026-12-07）**：Task `dock-builtin-widget-menu`、批次 `2af5d7b60d1140f4a45e4e801b99ba59` 修订 0 的 `plan` 连续两次以退出码 1 返回 `A Git transaction is running; retry after its receipt is durable.`，尚未启动 Run。源码确认通用 Git 租约探测只让部分等待入口在原进程中继续。保留同批次和修订，待租约释放后重报同一验证范围。P2，待评估计划申报是否能在原调用中等待短时 Git 事务并复核输入。
+- **编辑入口续证（2026-12-11）**：Task `native-desktop-dock-drop-position` 等待批次 `2371b5cf9a514843aeb2daf723f37193` 时，`begin` 以退出码 1 返回 `A Git transaction is running; retry after its receipt is durable.`。沿用同一 Task 重进等待，原批次 Run `091a499338ba4586bcd68f6a5c1e1abb` 进入资源准入后取得批次 `a3f7c710b70b4ebf84496f8f3830f599` 修订 0 编辑权。未新增独立构建。
 
 - **后续菜单任务的编辑和提交交接（2026-12-07）**：Task `dock-item-settings-submenus` 的 `begin` 在上一批次候选运行期间等待，随后以退出码 1 返回 `A Git transaction is running; retry after its receipt is durable.`。Task `dock-power-menu-parity` 在批次 `a3511bf6ef014c2fbcdedfe7a06e6c81` 修订 0 已通过 Release 和共同检查后，第一次 `commit` 返回 `A cooperating Git transaction is running. Retry; shared index was not changed.`，重试同原批次提交为 `92c962364`。后续任务再次 `begin` 等待批次 `1b774e33c5a84aba9b7d4019ae10fef2` 冻结后进入 `ac5db02bd0af4517957b2ff5a58667c4`。未重复提交候选。编辑等待跨 Git 事务时保留原调用的建议仍适用。
 
