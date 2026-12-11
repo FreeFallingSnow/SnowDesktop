@@ -159,7 +159,7 @@ static bool ReadDesktopSource(
         }
         if (simulated) clsid.clear();
         bool isDesktopIcon = !clsid.empty();
-        if (snowdesktop::debug_profile::Enabled() && !simulated && !isDesktopIcon)
+        if (snowdesktop::debug_profile::Enabled() && !fileSystemSource && !isDesktopIcon)
         { ILFree(absolute); ILFree(child); continue; }
 
         // Standard desktop icons use the Explorer visibility registry. Other
@@ -201,8 +201,9 @@ static bool ReadDesktopSource(
                 registeredNamespaceVisibleByDefault))
         { ILFree(absolute); ILFree(child); continue; }
 
-        // Non-desktop-icon: must be physically on desktop
-        if (!simulated && !isDesktopIcon && !itemPathStr.empty())
+        // Only the aggregate Shell namespace needs this filter. An explicit
+        // desktop source already enumerates the children of its own folder.
+        if (!fileSystemSource && !isDesktopIcon && !itemPathStr.empty())
         {
             bool underUser = itemPathStr.size() > userDesktopLen &&
                 _wcsnicmp(itemPathStr.c_str(), userDesktopPath, userDesktopLen) == 0 &&
