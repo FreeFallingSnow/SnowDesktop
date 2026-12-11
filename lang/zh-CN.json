@@ -3310,5 +3310,14 @@
   "app.overlay.shortcut_created": "已创建桌面快捷方式",
   "app.overlay.shortcut_create_failed": "无法创建快捷方式",
   "settings.desktopContentStorage.existingItems": "已有的文件和文件夹",
-  "settings.desktopContentStorage.readDirectoryFailed": "无法读取存储文件夹中的内容。"
+  "settings.desktopContentStorage.readDirectoryFailed": "无法读取存储文件夹中的内容。",
+  "app.menu.unpinFromStart": "从“开始”菜单取消固定",
+  "app.menu.pinToQuickAccess": "固定到快速访问",
+  "app.menu.unpinFromQuickAccess": "从快速访问取消固定",
+  "app.menu.addToFavorites": "添加到收藏夹",
+  "app.menu.removeFromFavorites": "从收藏夹中删除",
+  "app.menu.archive.compressTo": "压缩到",
+  "app.menu.archive.extractAll": "全部解压缩…",
+  "app.menu.archive.otherOptions": "其他选项",
+  "app.menu.archive.formatFile": "{0} 文件"
 }

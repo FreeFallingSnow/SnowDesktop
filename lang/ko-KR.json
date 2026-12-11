@@ -3310,5 +3310,14 @@
   "app.overlay.shortcut_created": "바탕 화면에 바로 가기가 만들어졌습니다.",
   "app.overlay.shortcut_create_failed": "바로 가기를 만들 수 없습니다.",
   "settings.desktopContentStorage.existingItems": "기존 파일 및 폴더",
-  "settings.desktopContentStorage.readDirectoryFailed": "저장 폴더의 내용을 읽을 수 없습니다."
+  "settings.desktopContentStorage.readDirectoryFailed": "저장 폴더의 내용을 읽을 수 없습니다.",
+  "app.menu.unpinFromStart": "시작 메뉴에서 고정 해제",
+  "app.menu.pinToQuickAccess": "빠른 액세스에 고정",
+  "app.menu.unpinFromQuickAccess": "빠른 액세스에서 고정 해제",
+  "app.menu.addToFavorites": "즐겨찾기에 추가",
+  "app.menu.removeFromFavorites": "즐겨찾기에서 제거",
+  "app.menu.archive.compressTo": "다음 형식으로 압축",
+  "app.menu.archive.extractAll": "모두 압축 풀기…",
+  "app.menu.archive.otherOptions": "기타 옵션",
+  "app.menu.archive.formatFile": "{0} 파일"
 }

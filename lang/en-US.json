@@ -3310,5 +3310,14 @@
   "app.overlay.shortcut_created": "Desktop shortcut created.",
   "app.overlay.shortcut_create_failed": "Couldn’t create the shortcut.",
   "settings.desktopContentStorage.existingItems": "Existing files and folders",
-  "settings.desktopContentStorage.readDirectoryFailed": "Could not read the contents of the storage folder."
+  "settings.desktopContentStorage.readDirectoryFailed": "Could not read the contents of the storage folder.",
+  "app.menu.unpinFromStart": "Unpin from Start",
+  "app.menu.pinToQuickAccess": "Pin to Quick access",
+  "app.menu.unpinFromQuickAccess": "Unpin from Quick access",
+  "app.menu.addToFavorites": "Add to Favorites",
+  "app.menu.removeFromFavorites": "Remove from Favorites",
+  "app.menu.archive.compressTo": "Compress to",
+  "app.menu.archive.extractAll": "Extract All…",
+  "app.menu.archive.otherOptions": "Other options",
+  "app.menu.archive.formatFile": "{0} file"
 }

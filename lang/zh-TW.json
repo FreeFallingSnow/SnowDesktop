@@ -3310,5 +3310,14 @@
   "app.overlay.shortcut_created": "已建立桌面捷徑",
   "app.overlay.shortcut_create_failed": "無法建立捷徑",
   "settings.desktopContentStorage.existingItems": "現有的檔案和資料夾",
-  "settings.desktopContentStorage.readDirectoryFailed": "無法讀取儲存資料夾中的內容。"
+  "settings.desktopContentStorage.readDirectoryFailed": "無法讀取儲存資料夾中的內容。",
+  "app.menu.unpinFromStart": "從「開始」功能表取消釘選",
+  "app.menu.pinToQuickAccess": "釘選到快速存取",
+  "app.menu.unpinFromQuickAccess": "從快速存取取消釘選",
+  "app.menu.addToFavorites": "新增至我的最愛",
+  "app.menu.removeFromFavorites": "從我的最愛移除",
+  "app.menu.archive.compressTo": "壓縮成",
+  "app.menu.archive.extractAll": "解壓縮全部…",
+  "app.menu.archive.otherOptions": "其他選項",
+  "app.menu.archive.formatFile": "{0} 檔案"
 }

@@ -3310,5 +3310,14 @@
   "app.overlay.shortcut_created": "Ярлык создан на рабочем столе.",
   "app.overlay.shortcut_create_failed": "Не удалось создать ярлык.",
   "settings.desktopContentStorage.existingItems": "Существующие файлы и папки",
-  "settings.desktopContentStorage.readDirectoryFailed": "Не удалось прочитать содержимое папки хранения."
+  "settings.desktopContentStorage.readDirectoryFailed": "Не удалось прочитать содержимое папки хранения.",
+  "app.menu.unpinFromStart": "Открепить от меню «Пуск»",
+  "app.menu.pinToQuickAccess": "Закрепить в быстром доступе",
+  "app.menu.unpinFromQuickAccess": "Открепить от быстрого доступа",
+  "app.menu.addToFavorites": "Добавить в избранное",
+  "app.menu.removeFromFavorites": "Удалить из избранного",
+  "app.menu.archive.compressTo": "Сжать в",
+  "app.menu.archive.extractAll": "Извлечь всё…",
+  "app.menu.archive.otherOptions": "Другие параметры",
+  "app.menu.archive.formatFile": "Файл {0}"
 }

@@ -3310,5 +3310,14 @@
   "app.overlay.shortcut_created": "Utworzono skrót na pulpicie.",
   "app.overlay.shortcut_create_failed": "Nie udało się utworzyć skrótu.",
   "settings.desktopContentStorage.existingItems": "Istniejące pliki i foldery",
-  "settings.desktopContentStorage.readDirectoryFailed": "Nie udało się odczytać zawartości folderu przechowywania."
+  "settings.desktopContentStorage.readDirectoryFailed": "Nie udało się odczytać zawartości folderu przechowywania.",
+  "app.menu.unpinFromStart": "Odepnij od menu Start",
+  "app.menu.pinToQuickAccess": "Przypnij do Szybkiego dostępu",
+  "app.menu.unpinFromQuickAccess": "Odepnij od Szybkiego dostępu",
+  "app.menu.addToFavorites": "Dodaj do ulubionych",
+  "app.menu.removeFromFavorites": "Usuń z ulubionych",
+  "app.menu.archive.compressTo": "Kompresuj do",
+  "app.menu.archive.extractAll": "Wyodrębnij wszystko…",
+  "app.menu.archive.otherOptions": "Inne opcje",
+  "app.menu.archive.formatFile": "Plik {0}"
 }

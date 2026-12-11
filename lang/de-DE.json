@@ -3310,5 +3310,14 @@
   "app.overlay.shortcut_created": "Desktopverknüpfung erstellt.",
   "app.overlay.shortcut_create_failed": "Die Verknüpfung konnte nicht erstellt werden.",
   "settings.desktopContentStorage.existingItems": "Bereits vorhandene Dateien und Ordner",
-  "settings.desktopContentStorage.readDirectoryFailed": "Der Inhalt des Speicherordners konnte nicht gelesen werden."
+  "settings.desktopContentStorage.readDirectoryFailed": "Der Inhalt des Speicherordners konnte nicht gelesen werden.",
+  "app.menu.unpinFromStart": "Von „Start“ lösen",
+  "app.menu.pinToQuickAccess": "An Schnellzugriff anheften",
+  "app.menu.unpinFromQuickAccess": "Vom Schnellzugriff lösen",
+  "app.menu.addToFavorites": "Zu Favoriten hinzufügen",
+  "app.menu.removeFromFavorites": "Aus Favoriten entfernen",
+  "app.menu.archive.compressTo": "Komprimieren in",
+  "app.menu.archive.extractAll": "Alle extrahieren…",
+  "app.menu.archive.otherOptions": "Weitere Optionen",
+  "app.menu.archive.formatFile": "{0}-Datei"
 }

@@ -3310,5 +3310,14 @@
   "app.overlay.shortcut_created": "Raccourci créé sur le bureau.",
   "app.overlay.shortcut_create_failed": "Impossible de créer le raccourci.",
   "settings.desktopContentStorage.existingItems": "Fichiers et dossiers existants",
-  "settings.desktopContentStorage.readDirectoryFailed": "Impossible de lire le contenu du dossier de stockage."
+  "settings.desktopContentStorage.readDirectoryFailed": "Impossible de lire le contenu du dossier de stockage.",
+  "app.menu.unpinFromStart": "Détacher du menu Démarrer",
+  "app.menu.pinToQuickAccess": "Épingler à l’accès rapide",
+  "app.menu.unpinFromQuickAccess": "Détacher de l’accès rapide",
+  "app.menu.addToFavorites": "Ajouter aux favoris",
+  "app.menu.removeFromFavorites": "Supprimer des favoris",
+  "app.menu.archive.compressTo": "Compresser vers",
+  "app.menu.archive.extractAll": "Extraire tout…",
+  "app.menu.archive.otherOptions": "Autres options",
+  "app.menu.archive.formatFile": "Fichier {0}"
 }

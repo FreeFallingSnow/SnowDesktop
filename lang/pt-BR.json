@@ -3310,5 +3310,14 @@
   "app.overlay.shortcut_created": "Atalho criado na área de trabalho.",
   "app.overlay.shortcut_create_failed": "Não foi possível criar o atalho.",
   "settings.desktopContentStorage.existingItems": "Arquivos e pastas existentes",
-  "settings.desktopContentStorage.readDirectoryFailed": "Não foi possível ler o conteúdo da pasta de armazenamento."
+  "settings.desktopContentStorage.readDirectoryFailed": "Não foi possível ler o conteúdo da pasta de armazenamento.",
+  "app.menu.unpinFromStart": "Desafixar do menu Iniciar",
+  "app.menu.pinToQuickAccess": "Fixar no Acesso rápido",
+  "app.menu.unpinFromQuickAccess": "Desafixar do Acesso rápido",
+  "app.menu.addToFavorites": "Adicionar aos Favoritos",
+  "app.menu.removeFromFavorites": "Remover dos Favoritos",
+  "app.menu.archive.compressTo": "Compactar para",
+  "app.menu.archive.extractAll": "Extrair tudo…",
+  "app.menu.archive.otherOptions": "Outras opções",
+  "app.menu.archive.formatFile": "Arquivo {0}"
 }

@@ -3310,5 +3310,14 @@
   "app.overlay.shortcut_created": "デスクトップにショートカットを作成しました。",
   "app.overlay.shortcut_create_failed": "ショートカットを作成できませんでした。",
   "settings.desktopContentStorage.existingItems": "既存のファイルとフォルダー",
-  "settings.desktopContentStorage.readDirectoryFailed": "保存先フォルダーの内容を読み取れませんでした。"
+  "settings.desktopContentStorage.readDirectoryFailed": "保存先フォルダーの内容を読み取れませんでした。",
+  "app.menu.unpinFromStart": "スタートからピン留めを外す",
+  "app.menu.pinToQuickAccess": "クイック アクセスにピン留めする",
+  "app.menu.unpinFromQuickAccess": "クイック アクセスからピン留めを外す",
+  "app.menu.addToFavorites": "お気に入りに追加",
+  "app.menu.removeFromFavorites": "お気に入りから削除",
+  "app.menu.archive.compressTo": "圧縮先",
+  "app.menu.archive.extractAll": "すべて展開…",
+  "app.menu.archive.otherOptions": "その他のオプション",
+  "app.menu.archive.formatFile": "{0} ファイル"
 }

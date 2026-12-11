@@ -3310,5 +3310,14 @@
   "app.overlay.shortcut_created": "Se creó el acceso directo en el escritorio.",
   "app.overlay.shortcut_create_failed": "No se pudo crear el acceso directo.",
   "settings.desktopContentStorage.existingItems": "Archivos y carpetas existentes",
-  "settings.desktopContentStorage.readDirectoryFailed": "No se pudo leer el contenido de la carpeta de almacenamiento."
+  "settings.desktopContentStorage.readDirectoryFailed": "No se pudo leer el contenido de la carpeta de almacenamiento.",
+  "app.menu.unpinFromStart": "Desanclar de Inicio",
+  "app.menu.pinToQuickAccess": "Anclar a Acceso rápido",
+  "app.menu.unpinFromQuickAccess": "Desanclar de Acceso rápido",
+  "app.menu.addToFavorites": "Agregar a Favoritos",
+  "app.menu.removeFromFavorites": "Quitar de Favoritos",
+  "app.menu.archive.compressTo": "Comprimir en",
+  "app.menu.archive.extractAll": "Extraer todo…",
+  "app.menu.archive.otherOptions": "Otras opciones",
+  "app.menu.archive.formatFile": "Archivo {0}"
 }

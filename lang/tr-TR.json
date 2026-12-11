@@ -3310,5 +3310,14 @@
   "app.overlay.shortcut_created": "Masaüstü kısayolu oluşturuldu.",
   "app.overlay.shortcut_create_failed": "Kısayol oluşturulamadı.",
   "settings.desktopContentStorage.existingItems": "Mevcut dosyalar ve klasörler",
-  "settings.desktopContentStorage.readDirectoryFailed": "Depolama klasörünün içeriği okunamadı."
+  "settings.desktopContentStorage.readDirectoryFailed": "Depolama klasörünün içeriği okunamadı.",
+  "app.menu.unpinFromStart": "Başlangıç menüsünden kaldır",
+  "app.menu.pinToQuickAccess": "Hızlı erişime sabitle",
+  "app.menu.unpinFromQuickAccess": "Hızlı erişimden kaldır",
+  "app.menu.addToFavorites": "Sık kullanılanlara ekle",
+  "app.menu.removeFromFavorites": "Sık kullanılanlardan kaldır",
+  "app.menu.archive.compressTo": "Şu biçimde sıkıştır",
+  "app.menu.archive.extractAll": "Tümünü ayıkla…",
+  "app.menu.archive.otherOptions": "Diğer seçenekler",
+  "app.menu.archive.formatFile": "{0} dosyası"
 }
