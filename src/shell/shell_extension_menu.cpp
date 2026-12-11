@@ -2140,13 +2140,29 @@ std::vector<Entry> BuildBuiltinFilePlaceholders(const Request& request)
     const auto attributes = single ? GetFileAttributesW(first.c_str()) : INVALID_FILE_ATTRIBUTES;
     if (single && attributes == INVALID_FILE_ATTRIBUTES) return {};
     bool folder = single && ((attributes & FILE_ATTRIBUTE_DIRECTORY) || item_location::IsLibraryAddress(extension));
+    bool showStatePlaceholders = single;
     if (extension == L".lnk" && !folder)
     {
         const auto link = category_collection_rules::LoadFileShellLink(first);
-        wchar_t target[32768]{};
-        WIN32_FIND_DATAW saved{};
-        folder = (link && link->GetPath(target, static_cast<int>(std::size(target)), &saved, SLGP_RAWPATH) == S_OK &&
-            (saved.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) || item_location::IsStoredLibraryShortcut(first);
+        ComPtr<IShellLinkDataList> data;
+        DWORD flags = 0;
+        const bool installerShortcut = link && SUCCEEDED(link.As(&data)) && data &&
+            SUCCEEDED(data->GetFlags(&flags)) && (flags & SLDF_HAS_DARWINID);
+        if (installerShortcut)
+            showStatePlaceholders = false;
+        else
+        {
+            wchar_t target[32768]{};
+            WIN32_FIND_DATAW saved{};
+            const bool filesystemTarget = link &&
+                link->GetPath(target, static_cast<int>(std::size(target)), &saved, SLGP_RAWPATH) == S_OK &&
+                std::filesystem::path(target).is_absolute();
+            folder = (filesystemTarget && (saved.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) ||
+                item_location::IsStoredLibraryShortcut(first);
+            // Virtual app links and other unresolved targets rely on the live
+            // Shell result for pinning and Favorites, just like installer links.
+            showStatePlaceholders = filesystemTarget || folder;
+        }
     }
     std::vector<Entry> rows;
     const auto add = [&](HMODULE module, UINT resource, std::string_view key) {
@@ -2161,7 +2177,7 @@ std::vector<Entry> BuildBuiltinFilePlaceholders(const Request& request)
         rows.push_back(std::move(row));
         return true;
     };
-    if (single)
+    if (showStatePlaceholders)
     {
         PERCEIVED type = PERCEIVED_TYPE_UNSPECIFIED;
         PERCEIVEDFLAG flags = 0;
