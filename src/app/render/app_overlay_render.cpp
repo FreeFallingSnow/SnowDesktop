@@ -483,15 +483,29 @@ void DesktopApp::ShowOperationHint(OperationHint kind, const wchar_t* message, P
     operationHint_.Configure(hintOwner, dcompDevice_.Get(), dwriteFactory_.Get(),
         snowdesktop::NativeTooltipAppearance());
     operationHint_.ShowAt(message, {x, y, x + width, y + height}, measured, true);
+    uiAnimationScheduler_.Cancel(std::exchange(operationHintDismissToken_, 0));
+    const bool duplicateShortcut = kind == OperationHint::DuplicateApplicationShortcut;
     snowdesktop::native_tooltip_visibility::SetFeedbackRetention(operationHint_.Window(),
-        kind == OperationHint::WidgetAdded || kind == OperationHint::DesktopHidden);
+        kind == OperationHint::WidgetAdded || kind == OperationHint::DesktopHidden || duplicateShortcut);
     operationHintKind_ = kind;
+    if (duplicateShortcut)
+    {
+        constexpr UINT kDuplicateShortcutHintMs = 2500;
+        operationHintDismissToken_ = uiAnimationScheduler_.ScheduleOnce(
+            kDuplicateShortcutHintMs, [this](snowdesktop::UiScheduleToken token) {
+                if (operationHintDismissToken_ != token) return;
+                operationHintDismissToken_ = 0;
+                ClearOperationHint(OperationHint::DuplicateApplicationShortcut);
+            });
+        if (!operationHintDismissToken_) ClearOperationHint(kind);
+    }
 }
 
 void DesktopApp::ClearOperationHint(OperationHint kind)
 {
     if (operationHintKind_ != kind)
         return;
+    uiAnimationScheduler_.Cancel(std::exchange(operationHintDismissToken_, 0));
     operationHint_.Hide();
     operationHintKind_ = OperationHint::None;
 }

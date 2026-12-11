@@ -628,7 +628,7 @@ private:
         const snowdesktop::NativeTooltipTextLayout& measured, float scale,
         snowdesktop::InlineTooltipBackdrop& backdrop, const RECT* updateRect = nullptr);
     void ClearInlineTooltipBackdrop(std::uintptr_t ownerKey);
-    enum class OperationHint { None, DesktopHidden, WidgetAdded, QuickNavigationDrag };
+    enum class OperationHint { None, DesktopHidden, WidgetAdded, QuickNavigationDrag, DuplicateApplicationShortcut };
     void ShowOperationHint(OperationHint kind, const wchar_t* message, POINT screenPoint);
     void ClearOperationHint(OperationHint kind);
     /** @brief 绘制组件面板背景（玻璃填充、色调与描边）。 */
@@ -4442,6 +4442,7 @@ private:
     bool luaTooltipSyncPending_ = false;
     snowdesktop::NativeTooltip operationHint_;
     OperationHint operationHintKind_ = OperationHint::None;
+    snowdesktop::UiScheduleToken operationHintDismissToken_ = 0;
     snowdesktop::UiScheduleToken navHotEdgeHintToken_ = 0;
     DWORD navAutoFlipTick_ = 0;
     int navAutoFlipDir_ = 0;

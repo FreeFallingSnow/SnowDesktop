@@ -1,8 +1,10 @@
 #include "desktop/desktop_content_directory.h"
 #include "app/app.h"
+#include "app/layout/grid_geometry.h"
 #include "desktop_application_shortcut.h"
 #include "diagnostics/diagnostic_log.h"
 #include "widget/runtime/widget_engine.h"
+#include "common/l10n.h"
 #include "common/utils.h"
 #include "desktop/desktop_source.h"
 #include "drag_drop/external_drop_resources.h"
@@ -211,7 +213,7 @@ bool DesktopApp::CommitExternalApplicationShortcut(const content::ApplicationSou
     DropPreviewList preview, FileOperationCompletion completion, bool synchronously)
 {
     if (exitRequested_) return false;
-    if (!preview.pinMaterializedItemsToDock && preview.landings.empty()) return false;
+    if (!preview.pinMaterializedItemsToDock && preview.targetKind != DropTargetKind::Desktop) return false;
     // Match again on release in case a shortcut or Dock pin changed during hover.
     if (preview.pinMaterializedItemsToDock && snowdesktop::FindPinnedApplicationShortcut(source, dockEntries_))
     {
@@ -246,9 +248,20 @@ bool DesktopApp::CommitExternalApplicationShortcut(const content::ApplicationSou
     }
     if (!existing.empty() || snowdesktop::FindPinnedApplicationShortcut(source, dockEntries_))
     {
+        if (const auto* page = FindGridPage(gridPages_, preview.anchorCell.pageId))
+        {
+            const RECT& work = page->workArea;
+            const POINT screenPoint{virtualLeft_ + work.left + (work.right - work.left) / 2,
+                virtualTop_ + work.top + (work.bottom - work.top) / 2};
+            ShowOperationHint(OperationHint::DuplicateApplicationShortcut,
+                existing.empty() ? _LW("app.overlay.application_already_in_dock")
+                                 : _LW("app.overlay.application_already_on_desktop"),
+                screenPoint);
+        }
         if (completion) completion(true);
         return true;
     }
+    if (preview.landings.empty()) return false;
     const auto path = ReserveShortcutPath(snowdesktop::desktop_source::Directory(),
         SanitizeShortcutFileStem(source.name), pendingDesktopMaterializedPaths_);
     if (path.empty()) return false;
