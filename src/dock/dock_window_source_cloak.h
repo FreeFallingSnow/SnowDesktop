@@ -7,7 +7,6 @@
 #include "dock_cloak_dispatcher.h"
 #include "dock_minimize_protocol.h"
 #include "dock_window_rules.h"
-#include "../platform/window_peek_policy.h"
 
 namespace snowdesktop::dock_source_cloak
 {
@@ -159,7 +158,7 @@ struct RestoreCloakContext
 };
 inline thread_local RestoreCloakContext* restoreCloakContext = nullptr;
 
-inline LRESULT CALLBACK PrepareRestoreBeforeExpansion(int code, WPARAM wp, LPARAM lp) noexcept
+inline LRESULT CALLBACK CloakBeforeRestore(int code, WPARAM wp, LPARAM lp) noexcept
 {
     auto* context = restoreCloakContext;
     if (code != HCBT_MINMAX || !context || context->called ||
@@ -176,10 +175,10 @@ inline LRESULT CALLBACK PrepareRestoreBeforeExpansion(int code, WPARAM wp, LPARA
     if (!SameOwner(context->source, context->owner) || !IsLiveOwner(context->owner) ||
         GetPropW(context->source, RecoveryProperty) == context->owner.token || !IsIconic(context->source))
         return 1;
-    if (context->useSystemRestore)
+    if (context->useSystemRestore && dock_window_rules::HasDockRestoreForegroundHandoff(
+            context->source, context->previousForeground))
     {
-        context->result = dock_window_rules::HasDockRestoreForegroundHandoff(
-            context->source, context->previousForeground) ? S_FALSE : S_OK;
+        context->result = S_FALSE;
         return 0;
     }
     const BOOL cloak = TRUE;
@@ -209,13 +208,12 @@ inline HRESULT RestoreWithCloak(HWND source, Owner owner) noexcept
         owner.process != ULongToHandle(GetCurrentProcessId());
     RestoreCloakContext context{source, owner, command, useSystemRestore,
         dock_window_rules::ReadDockRestoreForeground()};
-    ScopedWindowTransitionSuppression nativeTransition;
-    if (useSystemRestore && !nativeTransition.Suppress(source)) return E_ABORT;
-    const HHOOK hook = SetWindowsHookExW(WH_CBT, PrepareRestoreBeforeExpansion, nullptr, GetCurrentThreadId());
+    const HHOOK hook = SetWindowsHookExW(WH_CBT, CloakBeforeRestore, nullptr, GetCurrentThreadId());
     if (!hook) return HRESULT_FROM_WIN32(GetLastError() ? GetLastError() : ERROR_GEN_FAILURE);
-    // Clear any preceding minimize cloak while iconic. Let the application's
-    // SC_RESTORE run uncloaked: Creo can conceal a later confirmation window
-    // when focus returns to the frame if it was cloaked during native restore.
+    // A reversal can retain a lease from the preceding minimize. Uncloak only
+    // while iconic, so Windows can process restore-related pending recalc state.
+    // Its HCBT_MINMAX callback then hides the source before geometry is expanded,
+    // rather than after ShowWindow returns and exposes native animation frames.
     const BOOL cloak = FALSE;
     HRESULT hr = DwmSetWindowAttribute(source, DWMWA_CLOAK, &cloak, sizeof(cloak));
     if (SUCCEEDED(hr))
@@ -232,18 +230,6 @@ inline HRESULT RestoreWithCloak(HWND source, Owner owner) noexcept
         hr = useSystemRestore && !context.called ? S_FALSE : context.result;
         if (hr == S_OK && (!SameOwner(source, owner) ||
             GetPropW(source, RecoveryProperty) == owner.token || IsIconic(source))) hr = E_ABORT;
-        if (hr == S_OK && useSystemRestore)
-        {
-            if (dock_window_rules::HasDockRestoreForegroundHandoff(source, context.previousForeground))
-                hr = S_FALSE;
-            else
-            {
-                // The native transition is suppressed; hand the restored source
-                // to the Dock animation on the same thread before it pumps again.
-                const BOOL hide = TRUE;
-                hr = DwmSetWindowAttribute(source, DWMWA_CLOAK, &hide, sizeof(hide));
-            }
-        }
     }
     UnhookWindowsHookEx(hook);
     return hr;
