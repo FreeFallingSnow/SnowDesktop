@@ -15,7 +15,6 @@ int lua_UiMenu(lua_State* state);
 int lua_UiMetrics(lua_State* state);
 int lua_WidgetInfo(lua_State* state);
 int lua_WidgetHasPermission(lua_State* state);
-int lua_WidgetRequestNativePermission(lua_State* state);
 int lua_WidgetSetTitle(lua_State* state);
 int lua_WidgetOpenSettings(lua_State* state);
 int lua_WidgetInvalidate(lua_State* state);

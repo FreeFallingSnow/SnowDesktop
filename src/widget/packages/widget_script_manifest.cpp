@@ -333,6 +333,7 @@ LuaWidgetManifest ReadWidgetScriptManifest(const std::wstring& fullPath,
             readString(object, "validationMessage",
                 setting.validationMessage);
             readString(object, "dependsOn", setting.dependsOn);
+            readString(object, "permissionOnEnable", setting.permissionOnEnable);
             readString(object, "type", setting.type);
             if (setting.type == "duration")
             {

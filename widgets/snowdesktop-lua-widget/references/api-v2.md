@@ -3717,6 +3717,13 @@ settings = {
 
 使用前分别探测 `settings.dependencies`（`dependsOn/enabledWhen`）和 `settings.showWhen`。
 
+布尔设置可以声明 `permissionOnEnable = "audio.playback"`。对应权限须列在组件的
+`optionalPermissions`。设置页会显示该权限，未获授权时开关显示为关。用户打开开关后，
+宿主只请求该项权限。授权成功后宿主继续打开原实例的开关，取消时维持关闭。
+原生执行仍使用专用确认和倒计时。权限作用于组件包，开关值作用于当前实例。
+代码或预设打开绑定开关时必须已有授权。旧版本沿用以 `widget.hasPermission()`
+判断功能可用性的逻辑。清单可选声明 `settings.permissionOnEnable`，并用同名 feature 探测支持。
+
 Lua 声明的 `settings.presets` 也可以用相同的 `showWhen` 条件语法，能力名为
 `settings.presets.showWhen`。条件读取已声明字段的当前值。条件不满足时，设置页的预设列表和
 应用控制目录省略该预设，显式应用该预设的请求也会被拒绝。可选列表的变化不写入已存值，
@@ -4298,42 +4305,6 @@ identity when the user submits approval; changed content or source is rejected.
 Same-version content changes invalidate it. Executable hashes are checked again before launch; `native.request` holds the image open
 against modification/deletion for its managed invocation. Revocation cannot undo
 past file, network or device operations.
-
-### Requesting native execution from a feature button
-
-To defer the `native.execute` prompt, add `widget.requestNativePermission` to
-`optionalFeatures` and put `native.execute` in `optionalPermissions`. Keep the
-`nativeHelpers` declarations and the required `task.native.request` or
-`task.native.watch` feature. Adding the widget skips the native permission prompt.
-The host still handles other permission requests according to their declarations.
-
-In the click or menu handler for the feature that needs the helper:
-
-```lua
-if widget.hasPermission("native.execute") then
-    task.start("native.request", { helper = "battery", operation = "read", payload = "{}" })
-elseif widget.hasFeature("widget.requestNativePermission") then
-    local accepted, err = widget.requestNativePermission()
-    -- Report err if the host could not open the editor.
-end
-```
-
-The request opens the same package permission editor with the executable details,
-SHA-256, warning, separate trust confirmation and 10-second wait. An accepted
-request reports that the editor was requested or the permission was already
-granted. After a grant the host reloads the instance. On the next activation,
-check `widget.hasPermission("native.execute")` and start the helper if granted.
-Canceling leaves the base widget usable and the feature can be requested again.
-Only host-recognized click activations, including keyboard and accessibility
-activation, and menu selections may open the editor. Other callbacks return
-`false, "userGestureRequired"`. Preview returns `false, "previewUnavailable"`.
-An instance without the declaration returns `false, "permissionNotDeclared"`.
-An unavailable instance or host editor returns `false, "unavailable"`.
-
-Hosts with native helper support but without this feature keep the prompt on add.
-Keep the new feature optional for that fallback, or declare it in `requiredFeatures`
-if the component must have the deferred workflow. Publish the supporting host
-before distributing a component that requires the feature.
 
 ```lua
 local taskId, err = task.start("native.request", {

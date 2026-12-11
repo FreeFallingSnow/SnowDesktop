@@ -95,6 +95,7 @@ struct WidgetSettingFieldSchema
     std::string label;
     std::string description;
     std::string agentDescription;
+    std::string permissionOnEnable;
     std::string group;
     std::string validationMessage;
     std::string rawType;
@@ -230,6 +231,7 @@ struct WidgetSettingFieldState
     InteractionValue currentValue;
     InteractionValue defaultValue;
     bool hasStoredValue = false;
+    bool enablePermissionGranted = true;
     bool visible = true;
     bool enabled = true;
     bool valid = true;

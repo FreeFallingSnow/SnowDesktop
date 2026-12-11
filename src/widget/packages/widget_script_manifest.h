@@ -33,6 +33,7 @@ struct LuaWidgetManifest
         std::string group;
         std::string validationMessage;
         std::string dependsOn;
+        std::string permissionOnEnable;
         std::string type;
         std::string durationUnit = "seconds";
         std::string defaultValue;

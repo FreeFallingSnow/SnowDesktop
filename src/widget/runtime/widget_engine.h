@@ -440,10 +440,6 @@ public:
     void SetHostInputFocusCallback(HostInputFocusCallback callback) { hostInputFocusCallback_ = std::move(callback); }
     /** @brief 设置打开组件设置面板回调 */
     void SetOpenWidgetSettingsCallback(WidgetTitleCallback callback) { openWidgetSettingsCallback_ = std::move(callback); }
-    void SetRequestNativePermissionCallback(std::function<void(const std::wstring&)> callback)
-    {
-        requestNativePermissionCallback_ = std::move(callback);
-    }
     void SetWidgetSettingOptionsChangedCallback(
         std::function<void(const std::wstring&)> callback)
     {
@@ -1248,7 +1244,6 @@ public:
     LuaWidgetContextState RuntimeGetWidgetContextState(
         const std::wstring& widgetId) const;
     void RuntimeOpenWidgetSettings(const std::wstring& widgetId);
-    const char* RuntimeRequestNativePermission(const std::wstring& widgetId, std::uint64_t runtimeToken);
     void RuntimeOpenWidgetPanel(LuaWidgetPanelRequest request);
     void RuntimeOpenWidgetDialog(LuaWidgetPanelRequest request);
     bool RuntimeOpenWidgetPopover(LuaWidgetPanelRequest request);
@@ -1671,7 +1666,6 @@ private:
     WidgetTitleCallback setWidgetTitleCallback_;       ///< 设置小部件标题的回调
     std::function<void(const std::wstring&)> widgetSettingOptionsChangedCallback_;
     WidgetTitleCallback openWidgetSettingsCallback_;   ///< 打开小部件设置面板的回调
-    std::function<void(const std::wstring&)> requestNativePermissionCallback_;
     WidgetPanelOpenCallback openWidgetPanelCallback_;
     WidgetPanelCloseCallback closeWidgetPanelCallback_;
     InvalidateCallback invalidateCallback_;            ///< 请求宿主重绘的回调

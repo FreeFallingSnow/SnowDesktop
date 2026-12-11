@@ -254,6 +254,7 @@ WidgetSettingsBackendResult BuildSnapshot(
     {
         WidgetSettingFieldState field;
         field.schema = declaration.schema;
+        field.enablePermissionGranted = declaration.enablePermissionGranted;
         if (field.schema.Channel() == WidgetSettingValueChannel::Ordinary)
         {
             InteractionValue authoredDefault = declaration.defaultValue;
@@ -984,6 +985,9 @@ WidgetSettingMutationResult WidgetSettingsService::SetOrdinary(
         return { WidgetSettingMutationStatus::InvalidValue,
             session.snapshot.generation, session.snapshot.revision,
             std::move(error), {} };
+    if (!field->enablePermissionGranted && normalized == MakeWidgetSettingBoolean(true))
+        return {WidgetSettingMutationStatus::Unavailable, session.snapshot.generation,
+            session.snapshot.revision, "settingPermissionRequired", {}};
     if (normalized == field->currentValue)
         return { WidgetSettingMutationStatus::Unchanged,
             session.snapshot.generation, session.snapshot.revision, {}, {} };
@@ -995,6 +999,45 @@ WidgetSettingMutationResult WidgetSettingsService::SetOrdinary(
     return ReloadAfterMutation(*this, session,
         state_->backend.ApplyOrdinaryTransaction(
             session.descriptor, guard, writes));
+}
+
+std::optional<WidgetSettingPermissionReview> WidgetSettingsService::ReviewEnablePermission(
+    const WidgetSettingMutationGuard& guard, std::string_view key)
+{
+    SessionCopy session;
+    if (!GuardSession(state_, guard, session).Succeeded()) return std::nullopt;
+    const auto* field = FindField(session.snapshot, key);
+    if (!field || !field->visible || !field->enabled || field->schema.permissionOnEnable.empty())
+        return std::nullopt;
+    return state_->backend.ReviewEnablePermission(session.descriptor, field->schema.permissionOnEnable);
+}
+
+WidgetSettingMutationResult WidgetSettingsService::EnableWithPermission(
+    const WidgetSettingMutationGuard& guard, std::string_view key,
+    std::string_view reviewedIdentity, bool nativeAcknowledged)
+{
+    SessionCopy session;
+    const auto checked = GuardSession(state_, guard, session);
+    if (!checked.Succeeded()) return checked;
+    const auto* field = FindField(session.snapshot, key);
+    if (!field || !field->visible || !field->enabled || field->schema.permissionOnEnable.empty())
+        return {WidgetSettingMutationStatus::Disabled, guard.generation, guard.revision, "settingDisabled", {}};
+
+    const auto permission = field->schema.permissionOnEnable;
+    const auto granted = state_->backend.GrantEnablePermission(
+        session.descriptor, permission, reviewedIdentity, nativeAcknowledged);
+    if (!granted.Succeeded()) return WithIdentity(MutationResultFor(granted), session.snapshot);
+
+    // Applying a package permission can reload its Lua instances. Use the
+    // original instance and setting with the new authoritative revision.
+    const auto reloaded = Reload(guard.widgetId);
+    if (!reloaded.snapshot) return {reloaded.status, 0, 0, reloaded.errorCode, reloaded.message};
+    const auto& current = *reloaded.snapshot;
+    const auto* latestField = FindField(current, key);
+    if (current.packageId != session.snapshot.packageId || !latestField ||
+        !latestField->visible || latestField->schema.permissionOnEnable != permission)
+        return {WidgetSettingMutationStatus::StaleSnapshot, current.generation, current.revision, "staleSnapshot", {}};
+    return SetOrdinary(WidgetSettingMutationGuard::FromSnapshot(current), key, MakeWidgetSettingBoolean(true));
 }
 
 WidgetSettingMutationResult WidgetSettingsService::PreviewOrdinary(

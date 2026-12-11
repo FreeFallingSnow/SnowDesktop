@@ -162,6 +162,8 @@ static LuaWidgetManifest::Setting ReadLuaSettingTable(lua_State* L, int tableInd
         LuaReadStorageField(L, tableIndex, "description");
     setting.agentDescription =
         LuaReadStorageField(L, tableIndex, "agentDescription");
+    setting.permissionOnEnable =
+        LuaReadStorageField(L, tableIndex, "permissionOnEnable");
     setting.group = LuaReadStorageField(L, tableIndex, "group");
     setting.validationMessage =
         LuaReadStorageField(L, tableIndex, "validationMessage");
@@ -1057,6 +1059,19 @@ bool ValidateWidgetSettings(const LuaWidgetManifest& manifest,
     const std::vector<LuaWidgetManifest::SettingPreset>& presets,
     std::string& error)
 {
+    for (const auto* declarations : {&manifest.settings, &settings})
+    {
+        for (const auto& field : *declarations)
+        {
+            if (field.permissionOnEnable.empty()) continue;
+            if (field.type != "bool" || std::ranges::find(manifest.optionalPermissions,
+                    field.permissionOnEnable) == manifest.optionalPermissions.end())
+            {
+                error = "setting '" + field.key + "' permissionOnEnable requires a bool field and a declared optional permission";
+                return false;
+            }
+        }
+    }
     return ValidateEntityReferenceSettings(manifest.settings, settings,
             manifest.logicalSlots, error) &&
         ValidateSettingPresentation(manifest.settings, settings,

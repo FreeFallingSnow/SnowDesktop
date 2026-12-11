@@ -85,7 +85,6 @@ SNOW_WIDGET_PUBLIC_FUNCTION("view", "spacer", snowdesktop::widget_runtime::LuaVi
 SNOW_WIDGET_PUBLIC_FUNCTION("widget", "info", lua_WidgetInfo, 1, nullptr, 0)
 SNOW_WIDGET_PUBLIC_FUNCTION("widget", "context", lua_WidgetContext, 2, nullptr, 0)
 SNOW_WIDGET_PUBLIC_FUNCTION("widget", "hasPermission", lua_WidgetHasPermission, 1, nullptr, 0)
-SNOW_WIDGET_PUBLIC_FUNCTION("widget", "requestNativePermission", lua_WidgetRequestNativePermission, 2, nullptr, 0)
 SNOW_WIDGET_PUBLIC_FUNCTION("widget", "setTitle", lua_WidgetSetTitle, 1, nullptr, 0)
 SNOW_WIDGET_PUBLIC_FUNCTION("widget", "openSettings", lua_WidgetOpenSettings, 1, nullptr, 0)
 SNOW_WIDGET_PUBLIC_FUNCTION("widget", "setSettingOptions", lua_WidgetSetSettingOptions, 2, nullptr, 0)

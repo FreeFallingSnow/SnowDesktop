@@ -3428,7 +3428,6 @@ private:
     snowdesktop::lua_stack::MemberDrag luaStackMemberDrag_;
     bool revealDesktopStackStorage_ = false;
     bool revealUnboundStackStorage_ = false;
-    void ShowLuaWidgetPackagePermissions(const std::wstring& packageId);
     void BeginLuaWidgetConsent(POINT screenPoint,
         const std::wstring& packageId,
         const std::wstring& targetWidgetId, std::function<void()> createOnGrant = {});

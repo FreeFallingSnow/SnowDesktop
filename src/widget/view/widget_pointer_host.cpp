@@ -260,10 +260,6 @@ void WidgetEngine::InvokeMouseEvent(const std::wstring& widgetId, const char* ca
         }
         if (std::strcmp(kind, "pointer") != 0 || !declarativeSurface)
         {
-            const std::string_view inputAction(action);
-            snowdesktop::widget_runtime::WidgetTrustedGestureScope activationScope(
-                trustedGestureState_, trustedGesture,
-                inputAction == "click" || inputAction == "doubleClick");
             (void)InvokeLifecycleEvent(w, kind,
                 [action, eventSurface, x, y, button, delta, trustedGesture,
                     &targetKey](lua_State* eventState) {

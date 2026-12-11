@@ -21,6 +21,7 @@ struct WidgetSettingSourceField
 {
     WidgetSettingFieldSchema schema;
     InteractionValue defaultValue;
+    bool enablePermissionGranted = true;
 
     bool operator==(const WidgetSettingSourceField&) const = default;
 };
@@ -80,6 +81,29 @@ struct WidgetSettingBackendOpaqueResult
 {
     WidgetSettingsBackendResult result;
     WidgetSettingOpaqueState state;
+};
+
+struct WidgetSettingPermissionHelper
+{
+    std::string path;
+    std::string sha256;
+    std::string purpose;
+    std::string operations;
+    std::string reason;
+    std::string denied;
+};
+
+struct WidgetSettingPermissionReview
+{
+    std::string permission;
+    std::string packageName;
+    std::string author;
+    std::string version;
+    std::string sourceId;
+    std::string sourceExternalItemId;
+    std::string identity;
+    std::vector<std::string> networkDomains;
+    std::vector<WidgetSettingPermissionHelper> nativeHelpers;
 };
 
 struct WidgetSettingOrdinaryWrite
@@ -159,6 +183,13 @@ public:
         const WidgetSettingsBackendDescriptor& widget,
         const WidgetSettingMutationGuard& guard,
         const std::vector<WidgetSettingOrdinaryWrite>& writes) = 0;
+    virtual std::optional<WidgetSettingPermissionReview> ReviewEnablePermission(
+        const WidgetSettingsBackendDescriptor&, std::string_view) { return std::nullopt; }
+    virtual WidgetSettingsBackendResult GrantEnablePermission(
+        const WidgetSettingsBackendDescriptor&, std::string_view, std::string_view, bool)
+    {
+        return {WidgetSettingsBackendStatus::Unavailable, "permissionReviewUnavailable", {}};
+    }
 
     /**
      * Applies host-owned appearance keys and optional declarative preset
@@ -304,6 +335,13 @@ public:
     virtual WidgetSettingMutationResult SetOrdinary(
         const WidgetSettingMutationGuard& guard, std::string_view key,
         const InteractionValue& value) = 0;
+    virtual std::optional<WidgetSettingPermissionReview> ReviewEnablePermission(
+        const WidgetSettingMutationGuard&, std::string_view) { return std::nullopt; }
+    virtual WidgetSettingMutationResult EnableWithPermission(
+        const WidgetSettingMutationGuard&, std::string_view, std::string_view, bool)
+    {
+        return {WidgetSettingMutationStatus::Unavailable, 0, 0, "permissionReviewUnavailable", {}};
+    }
     virtual WidgetSettingMutationResult PreviewOrdinary(
         const WidgetSettingMutationGuard& guard, std::string_view key,
         const InteractionValue& value) = 0;
@@ -384,6 +422,11 @@ public:
     WidgetSettingMutationResult SetOrdinary(
         const WidgetSettingMutationGuard& guard, std::string_view key,
         const InteractionValue& value);
+    std::optional<WidgetSettingPermissionReview> ReviewEnablePermission(
+        const WidgetSettingMutationGuard& guard, std::string_view key) override;
+    WidgetSettingMutationResult EnableWithPermission(
+        const WidgetSettingMutationGuard& guard, std::string_view key,
+        std::string_view reviewedIdentity, bool nativeAcknowledged) override;
     WidgetSettingMutationResult PreviewOrdinary(
         const WidgetSettingMutationGuard& guard, std::string_view key,
         const InteractionValue& value);

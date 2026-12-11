@@ -236,7 +236,12 @@ SD_IPC_FIELDS(widget_runtime::WidgetSettingFieldSchema,
     v.access, v.emptyLabel, v.noResultsLabel, v.minimum,
     v.maximum, v.step, v.minimumLength, v.maximumLength,
     v.required, v.showWhen, v.enabledWhen, v.dependsOn,
-    v.options, v.extensions, v.durationUnit);
+    v.options, v.extensions, v.durationUnit, v.permissionOnEnable);
+SD_IPC_FIELDS(widget_runtime::WidgetSettingPermissionHelper,
+    v.path, v.sha256, v.purpose, v.operations, v.reason, v.denied);
+SD_IPC_FIELDS(widget_runtime::WidgetSettingPermissionReview,
+    v.permission, v.packageName, v.author, v.version, v.sourceId,
+    v.sourceExternalItemId, v.identity, v.networkDomains, v.nativeHelpers);
 SD_IPC_FIELDS(widget_runtime::WidgetSettingGroupSchema,
     v.id, v.label, v.description, v.collapsible,
     v.defaultExpanded);
@@ -259,7 +264,7 @@ SD_IPC_FIELDS(widget_runtime::WidgetSettingOpaqueState,
 SD_IPC_FIELDS(widget_runtime::WidgetSettingFieldState,
     v.schema, v.currentValue, v.defaultValue, v.hasStoredValue,
     v.visible, v.enabled, v.valid, v.validationError,
-    v.diagnosticCode, v.searchQuery, v.opaque);
+    v.diagnosticCode, v.searchQuery, v.opaque, v.enablePermissionGranted);
 SD_IPC_FIELDS(widget_runtime::WidgetSettingsSnapshot,
     v.widgetId, v.packageId, v.widgetName, v.generation,
     v.revision, v.preview, v.customStyle, v.fields,

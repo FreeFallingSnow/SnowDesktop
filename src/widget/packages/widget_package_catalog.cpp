@@ -139,7 +139,7 @@ private:
             DeclaredPermissions(package.manifest);
         package.grantedNetworkDomains =
             package.manifest.networkDomains;
-        ApplyCatalogPermissionDecision(package);
+        ApplyScopeMismatchBlock(package, ApplyExplicitDecision(package));
         package.active = builtin ||
             developmentOverrides.contains(package.manifest.id);
         package.selected = package.active;
@@ -214,7 +214,8 @@ private:
                     registryIt->second.grantedNetworkDomains);
                 package.grantedPermissions = grant.permissions;
                 package.grantedNetworkDomains = grant.networkDomains;
-                ApplyCatalogPermissionDecision(package);
+                ApplyScopeMismatchBlock(
+                    package, ApplyExplicitDecision(package));
             }
             else
             {
@@ -226,8 +227,6 @@ private:
                     DeclaredPermissions(package.manifest);
                 package.grantedNetworkDomains =
                     package.manifest.networkDomains;
-                if (RequestsNativePermissionOnDemand(package.manifest))
-                    ApplyDefaultPermissionDecision(package);
             }
             packages->push_back(std::move(package));
         }
@@ -294,25 +293,18 @@ private:
         return ExplicitDecisionResult::Applied;
     }
 
-    void ApplyCatalogPermissionDecision(InstalledPackage& package) const
+    static void ApplyScopeMismatchBlock(
+        InstalledPackage& package, ExplicitDecisionResult result)
     {
-        const auto result = ApplyExplicitDecision(package);
-        if (result == ExplicitDecisionResult::ScopeMismatch ||
-            (result == ExplicitDecisionResult::NotFound &&
-                RequestsNativePermissionOnDemand(package.manifest) &&
-                package.permissionState != PermissionDecisionState::Denied))
-            ApplyDefaultPermissionDecision(package);
-    }
-
-    static void ApplyDefaultPermissionDecision(InstalledPackage& package)
-    {
-        auto initialPermissions = PermissionsRequestedOnAdd(package.manifest);
+        if (result != ExplicitDecisionResult::ScopeMismatch) return;
+        const auto declaredPermissions = DeclaredPermissions(
+            package.manifest);
         const bool requiresConsent = !PermissionsRequiringConsent(
-            initialPermissions).empty();
+            declaredPermissions).empty();
         if (!requiresConsent)
         {
             package.permissionState = PermissionDecisionState::Granted;
-            package.grantedPermissions = std::move(initialPermissions);
+            package.grantedPermissions = declaredPermissions;
             package.grantedNetworkDomains = package.manifest.networkDomains;
             return;
         }

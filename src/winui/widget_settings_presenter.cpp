@@ -8,6 +8,7 @@
 #include "appearance_sections.h"
 #include "theme/theme_library_settings.h"
 #include "widget/runtime/widget_theme_selection.h"
+#include "widget/permissions/widget_permission_state.h"
 #include "edge_light_editor.h"
 
 #include <winrt/Microsoft.UI.Xaml.Automation.h>
@@ -1376,18 +1377,16 @@ struct WidgetSettingsPresenter::Impl
         field.row.SetCompactEditor(compactEditor);
         if (compactEditor)
             field.row.SetControlAlignment(mux::HorizontalAlignment::Right);
-        field.row.SetText(
-            ToWide(field.schema.label),
-            ToWide(field.schema.description));
+        const auto description = FieldDescription(field.schema);
+        field.row.SetText(ToWide(field.schema.label), description);
         field.content.Children().Append(field.row.root);
         field.root.Child(field.content);
         muxa::AutomationProperties::SetName(
             field.root, ToText(field.schema.label));
         muxa::AutomationProperties::SetAutomationId(
             field.root, ToText("WidgetSetting." + field.schema.key));
-        if (!field.schema.description.empty())
-            muxa::AutomationProperties::SetHelpText(
-                field.root, ToText(field.schema.description));
+        if (!description.empty())
+            muxa::AutomationProperties::SetHelpText(field.root, description);
     }
 
     void AppendValidation(WidgetFieldControl& field)
@@ -1663,13 +1662,13 @@ struct WidgetSettingsPresenter::Impl
         field.toggle.HorizontalAlignment(mux::HorizontalAlignment::Right);
         field.toggled = field.toggle.Toggled(
             [this, &field](const auto&, const auto&) {
-                if (!CanMutateField(field)) return;
+                if (field.synchronizing || !CanMutateField(field)) return;
                 const bool value = field.toggle.IsOn();
                 RunMutation(field.schema.key,
                     [this, key = field.schema.key, value](const auto& guard) {
                         return service.SetOrdinary(guard, key,
                             wr::MakeWidgetSettingBoolean(value));
-                    });
+                    }, true, value);
             });
         field.editorHost.Children().Append(field.toggle);
     }
@@ -2801,7 +2800,7 @@ struct WidgetSettingsPresenter::Impl
             }
         }
         if (field.toggle)
-            field.toggle.IsOn(BooleanValue(state.currentValue));
+            field.toggle.IsOn(state.enablePermissionGranted && BooleanValue(state.currentValue));
         if (field.slider && field.number)
         {
             const double value = NumericValue(
@@ -3256,7 +3255,8 @@ struct WidgetSettingsPresenter::Impl
     wr::WidgetSettingMutationResult RunMutation(
         std::string key,
         Mutation mutation,
-        bool flushPendingEditors = true)
+        bool flushPendingEditors = true,
+        bool requestEnablePermission = false)
     {
         if (!CanMutate())
             return {wr::WidgetSettingMutationStatus::Disabled,
@@ -3272,6 +3272,19 @@ struct WidgetSettingsPresenter::Impl
         if (!previewCommit.Succeeded()) return previewCommit;
         const wr::WidgetSettingMutationGuard guard = Guard();
         wr::WidgetSettingMutationResult result = mutation(guard);
+        if (requestEnablePermission && result.errorCode == "settingPermissionRequired" &&
+            callbacks.requestEnablePermission)
+        {
+            if (const auto found = fieldsByKey.find(key); found != fieldsByKey.end())
+            {
+                auto& field = *found->second;
+                field.synchronizing = true;
+                field.toggle.IsOn(false);
+                field.synchronizing = false;
+            }
+            callbacks.requestEnablePermission(guard, std::move(key));
+            return result;
+        }
         if (result.status == wr::WidgetSettingMutationStatus::Applied ||
             result.status == wr::WidgetSettingMutationStatus::Unchanged ||
             result.status == wr::WidgetSettingMutationStatus::StaleSnapshot)
@@ -3745,11 +3758,23 @@ struct WidgetSettingsPresenter::Impl
         PatchSearch(*found->second, *snapshot);
     }
 
+    [[nodiscard]] std::wstring FieldDescription(const wr::WidgetSettingFieldSchema& schema) const
+    {
+        auto description = ToWide(schema.description);
+        if (schema.permissionOnEnable.empty()) return description;
+        const auto permission = ToWide(schema.permissionOnEnable);
+        const auto* labelKey = snowdesktop::widget::WidgetPermissionLabelLocalizationKey(schema.permissionOnEnable);
+        if (!description.empty()) description += L"\n";
+        description += L("widgetSettings.packagePermissions", L"Component permissions") + L" · ";
+        description += labelKey ? L(labelKey, permission) : permission;
+        return description;
+    }
+
     void SetFieldLocalizedText(WidgetFieldControl& field)
     {
-        field.row.SetText(
-            ToWide(field.schema.label),
-            ToWide(field.schema.description));
+        const auto description = FieldDescription(field.schema);
+        field.row.SetText(ToWide(field.schema.label), description);
+        muxa::AutomationProperties::SetHelpText(field.root, description);
         if (field.search)
         {
             field.search.PlaceholderText(field.schema.emptyLabel.empty()

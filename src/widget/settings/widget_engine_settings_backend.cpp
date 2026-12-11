@@ -5,6 +5,8 @@
 #include "common/utils.h"
 #include "widget/tasks/widget_filesystem_handle_store.h"
 #include "widget/preview/widget_preview_context.h"
+#include "widget/packages/widget_package_catalog_snapshot.h"
+#include "widget/permissions/widget_permission_broker.h"
 #include "widget/storage/widget_secret_store.h"
 #include "widget/storage/widget_storage_transaction.h"
 
@@ -499,13 +501,17 @@ WidgetSettingsBackendResult WidgetEngineSettingsBackend::Describe(
     descriptor.generation = widget.runtimeToken;
     descriptor.preview = widget.preview;
     descriptor.customStyle = widget.customStyle && !widget.lockAppearance;
-    const auto appendFields = [](const auto& source, auto& destination) {
+    const auto appendFields = [&widget](const auto& source, auto& destination) {
         for (const auto& field : source)
             if (!field.key.empty() &&
                 !IsReservedDeclarativeSettingKey(field.key) &&
                 (!field.dynamicOptions || !field.options.empty()))
-                destination.push_back(
-                    widget_settings_backend_detail::ConvertSetting(field));
+            {
+                auto setting = widget_settings_backend_detail::ConvertSetting(field);
+                setting.enablePermissionGranted = field.permissionOnEnable.empty() ||
+                    widget.permissions.contains(field.permissionOnEnable);
+                destination.push_back(std::move(setting));
+            }
     };
     appendFields(widget.manifest.settings, descriptor.manifestFields);
     appendFields(widget.scriptSettings, descriptor.scriptFields);
@@ -875,6 +881,75 @@ WidgetSettingBackendOpaqueResult WidgetEngineSettingsBackend::ReadOpaque(
                  "wrongValueChannel"), {} };
 }
 
+std::optional<WidgetSettingPermissionReview> WidgetEngineSettingsBackend::ReviewEnablePermission(
+    const WidgetSettingsBackendDescriptor& descriptor, std::string_view permission)
+{
+    if (GetCurrentThreadId() != ownerThreadId_ || descriptor.preview) return std::nullopt;
+    const int index = engine_.FindWidget(descriptor.widgetId);
+    if (index < 0) return std::nullopt;
+    const auto& instance = engine_.widgets_[index];
+    if (!widget_settings_backend_detail::DescriptorMatchesCurrent(
+            descriptor, instance.widgetId, instance.packageId, instance.runtimeToken))
+        return std::nullopt;
+    const auto package = WidgetEngine::GetWidgetPackage(Utf8ToWide(descriptor.packageId));
+    if (!package || package->root != instance.packageRoot ||
+        std::ranges::find(package->manifest.optionalPermissions, permission) ==
+            package->manifest.optionalPermissions.end())
+        return std::nullopt;
+
+    WidgetSettingPermissionReview review;
+    review.permission = permission;
+    review.packageName = WideToUtf8(WidgetEngine::GetWidgetDisplayName(Utf8ToWide(descriptor.packageId)));
+    review.author = package->manifest.author;
+    review.version = package->manifest.version;
+    review.sourceId = package->source.providerId;
+    review.sourceExternalItemId = package->source.externalItemId;
+    const std::vector<std::string> identity{
+        "scope:" + snowdesktop::widget::PackagePermissionReviewFingerprint(*package),
+        "permission:" + review.permission, "version:" + review.version,
+        "provider:" + review.sourceId, "item:" + review.sourceExternalItemId,
+    };
+    review.identity = snowdesktop::widget::WidgetPermissionBroker::ScopeFingerprint(identity, {});
+    if (permission == "network.http" || permission == "network.internet")
+        review.networkDomains = package->manifest.networkDomains;
+    if (permission == "native.execute")
+    {
+        for (const auto& helper : package->manifest.nativeHelpers)
+            review.nativeHelpers.push_back({helper.path, helper.sha256, helper.purpose,
+                helper.operations, helper.reason, helper.denied});
+    }
+    return review;
+}
+
+WidgetSettingsBackendResult WidgetEngineSettingsBackend::GrantEnablePermission(
+    const WidgetSettingsBackendDescriptor& descriptor, std::string_view permission,
+    std::string_view reviewedIdentity, bool nativeAcknowledged)
+{
+    const auto review = ReviewEnablePermission(descriptor, permission);
+    if (!review || review->identity != reviewedIdentity)
+        return BackendResult(WidgetSettingsBackendStatus::StaleSnapshot, "permissionReviewChanged");
+    const auto packageId = Utf8ToWide(descriptor.packageId);
+    const auto package = WidgetEngine::GetWidgetPackage(packageId);
+    if (!package) return BackendResult(WidgetSettingsBackendStatus::Unavailable, "permissionReviewUnavailable");
+    auto permissions = package->grantedPermissions;
+    if (std::ranges::find(permissions, permission) != permissions.end()) return Success(false);
+    const bool existingNativeGrant = std::ranges::find(permissions, "native.execute") != permissions.end();
+    permissions.emplace_back(permission);
+    auto domains = package->grantedNetworkDomains;
+    for (const auto& domain : review->networkDomains)
+        if (std::ranges::find(domains, domain) == domains.end()) domains.push_back(domain);
+
+    // An already granted native scope belongs to this validated package
+    // identity. Only a new native grant needs confirmation in this editor.
+    std::string error;
+    if (!engine_.ApplyWidgetPermissionDecision(packageId,
+            snowdesktop::widget::PermissionDecisionState::Granted, permissions, domains,
+            error, existingNativeGrant || nativeAcknowledged,
+            snowdesktop::widget::PackagePermissionReviewFingerprint(*package)))
+        return BackendResult(WidgetSettingsBackendStatus::Failed, std::move(error));
+    return Success();
+}
+
 WidgetSettingsBackendResult
 WidgetEngineSettingsBackend::ApplyOrdinaryTransaction(
     const WidgetSettingsBackendDescriptor& descriptor,
@@ -1089,6 +1164,10 @@ WidgetEngineSettingsBackend::ApplyHostAppearanceTransactionImpl(
             return BackendResult(
                 WidgetSettingsBackendStatus::SettingNotFound,
                 "settingNotFound");
+        if (!declaration->permissionOnEnable.empty() &&
+            write.value == MakeWidgetSettingBoolean(true) &&
+            !widget.permissions.contains(declaration->permissionOnEnable))
+            return BackendResult(WidgetSettingsBackendStatus::Unavailable, "settingPermissionRequired");
         const auto converted =
             widget_settings_backend_detail::ConvertSetting(*declaration);
         const bool writesSearchQuery = write.searchQuery.has_value();

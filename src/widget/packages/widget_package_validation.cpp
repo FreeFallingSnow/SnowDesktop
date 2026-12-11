@@ -877,12 +877,6 @@ bool WidgetPackageValidator::ReadManifest(
             report.Add(ValidationSeverity::Error, "manifest.nativeContract", manifestPath,
                 "native.execute requires nativeHelpers");
     }
-    if (RequestsNativePermissionOnDemand(manifest) &&
-        (manifest.nativeHelpers.empty() ||
-            std::ranges::find(manifest.optionalPermissions, "native.execute") == manifest.optionalPermissions.end() ||
-            std::ranges::find(manifest.permissions, "native.execute") != manifest.permissions.end()))
-        report.Add(ValidationSeverity::Error, "manifest.nativePermissionRequest", manifestPath,
-            "widget.requestNativePermission requires nativeHelpers and native.execute in optionalPermissions only");
     const bool currentContract =
         manifest.schemaVersion == kPackageSchemaVersion &&
         manifest.apiVersion == kHostApiVersion;

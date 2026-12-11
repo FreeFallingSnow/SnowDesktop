@@ -492,6 +492,7 @@
     "widget.size.aspectRatio"
   ],
   "optionalFeatures": [
+    "settings.permissionOnEnable",
     "draw.glyph",
     "draw.immediate",
     "draw.text.inkAlignment",

@@ -48,19 +48,23 @@ local settings = {
             label = l10n.tr("lua_widget.system_monitor.show_vram"), type = "bool", default = monitorSources.defaults.vram
         },
         { key = "show_network",
-            agentDescription = "Includes the download and upload rate card in the packed card layout.",
+            agentDescription = "Includes the download and upload rate card. Enabling it requests network status access when needed.",
+            permissionOnEnable = "system.network.read",
             label = l10n.tr("lua_widget.system_monitor.show_network"), type = "bool", default = monitorSources.defaults.network
         },
         { key = "show_battery",
-            agentDescription = "Includes the battery status card where data is available.",
+            agentDescription = "Includes the battery status card where data is available. Enabling it requests power status access when needed.",
+            permissionOnEnable = "system.power.read",
             label = l10n.tr("lua_widget.system_monitor.show_battery"), type = "bool", default = monitorSources.defaults.battery
         },
         { key = "show_storage",
-            agentDescription = "Includes the storage capacity card in the packed card layout.",
+            agentDescription = "Includes the storage capacity card. Enabling it requests storage status access when needed.",
+            permissionOnEnable = "system.storage.read",
             label = l10n.tr("lua_widget.system_monitor.show_storage"), type = "bool", default = monitorSources.defaults.storage
         },
         { key = "show_disk_io",
-            agentDescription = "Includes the disk throughput card in the packed card layout.",
+            agentDescription = "Includes the disk throughput card. Enabling it requests storage status access when needed.",
+            permissionOnEnable = "system.storage.read",
             label = l10n.tr("lua_widget.system_monitor.show_disk_io"), type = "bool", default = monitorSources.defaults.disk_io
         },
         { key = "show_uptime",

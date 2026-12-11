@@ -105,6 +105,7 @@
 ---@field dependsOn? string Shorthand for enabledWhen={key=dependsOn,operator='truthy'}.
 ---@field showWhen? SnowSettingCondition Hide the field while the condition is false without clearing its value.
 ---@field enabledWhen? SnowSettingCondition Disable the field while the condition is false without clearing its value.
+---@field permissionOnEnable? string Optional permission requested when the user enables this bool field. Feature settings.permissionOnEnable.
 ---@field type 'text'|'password'|'bool'|'int'|'float'|'select'|'color'|'url'|'date'|'time'|'duration'|'range'|'multiSelect'|'fileHandle'|'folderHandle'|'appReference'|'desktopItemReference'|'fileReference'|'folderReference'|'appSearch'
 ---@field unit? 'seconds'|'minutes'|'hours' duration storage unit; defaults to seconds. Numeric values and min/max/step use this unit. UI shows whole hour/minute/second parts at the declared precision, up to 99:59:59. Requires settings.duration.
 ---@field default? string|number|boolean|string[] multiSelect defaults are stable option arrays; range defaults are exposed to Lua as numbers. Ignored for password, filesystem-handle, and entity reference fields.
@@ -1305,12 +1306,6 @@ function widget.theme() end
 ---@param permission string
 ---@return boolean
 function widget.hasPermission(permission) end
-
----Open the host's native helper permission editor from a user activation.
----Declare widget.requestNativePermission and put native.execute in optionalPermissions.
----@return boolean accepted The host accepted the request or permission is already granted.
----@return 'userGestureRequired'|'permissionNotDeclared'|'previewUnavailable'|'unavailable'|nil error
-function widget.requestNativePermission() end
 
 ---@param title string
 function widget.setTitle(title) end

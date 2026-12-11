@@ -1136,6 +1136,7 @@
     "settings.changeEvent"
   ],
   "optionalFeatures": [
+    "settings.permissionOnEnable",
     "interaction.contextMenu.keepOpen",
     "draw.advanced",
     "data.system.network.status",

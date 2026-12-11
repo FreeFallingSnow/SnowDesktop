@@ -57,6 +57,18 @@ public:
         try { return TypedChannel{channel_}.Call<WidgetSettingMutationResult>("widget.SetOrdinary", guard, std::string(key), value); }
         catch (...) { return {}; }
     }
+    std::optional<WidgetSettingPermissionReview> ReviewEnablePermission(
+        const WidgetSettingMutationGuard& guard, std::string_view key) override
+    {
+        try { return TypedChannel{channel_}.Call<std::optional<WidgetSettingPermissionReview>>("widget.ReviewEnablePermission", guard, std::string(key)); }
+        catch (...) { return std::nullopt; }
+    }
+    WidgetSettingMutationResult EnableWithPermission(const WidgetSettingMutationGuard& guard,
+        std::string_view key, std::string_view identity, bool nativeAcknowledged) override
+    {
+        try { return TypedChannel{channel_}.Call<WidgetSettingMutationResult>("widget.EnableWithPermission", guard, std::string(key), std::string(identity), nativeAcknowledged); }
+        catch (...) { return {}; }
+    }
     WidgetSettingMutationResult PreviewOrdinary(const WidgetSettingMutationGuard& guard, std::string_view key, const InteractionValue& value) override
     {
         try { return TypedChannel{channel_}.Call<WidgetSettingMutationResult>("widget.PreviewOrdinary", guard, std::string(key), value); }
@@ -175,6 +187,14 @@ void BindWidgetService(Channel& channel, IWidgetSettingsService& service)
     TypedChannel{channel}.Bind<WidgetSettingMutationResult, WidgetSettingMutationGuard, std::string, InteractionValue>("widget.SetOrdinary", [&](WidgetSettingMutationGuard guard, std::string key, InteractionValue value) {
         return service.SetOrdinary(guard, key, value);
     });
+    TypedChannel{channel}.Bind<std::optional<WidgetSettingPermissionReview>, WidgetSettingMutationGuard, std::string>(
+        "widget.ReviewEnablePermission", [&](WidgetSettingMutationGuard guard, std::string key) {
+            return service.ReviewEnablePermission(guard, key);
+        });
+    TypedChannel{channel}.Bind<WidgetSettingMutationResult, WidgetSettingMutationGuard, std::string, std::string, bool>(
+        "widget.EnableWithPermission", [&](WidgetSettingMutationGuard guard, std::string key, std::string identity, bool nativeAcknowledged) {
+            return service.EnableWithPermission(guard, key, identity, nativeAcknowledged);
+        });
     TypedChannel{channel}.Bind<WidgetSettingMutationResult, WidgetSettingMutationGuard, std::string, InteractionValue>("widget.PreviewOrdinary", [&](WidgetSettingMutationGuard guard, std::string key, InteractionValue value) {
         return service.PreviewOrdinary(guard, key, value);
     });

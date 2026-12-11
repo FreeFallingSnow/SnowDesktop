@@ -4,6 +4,7 @@
 
 #include "SettingsShell.xaml.h"
 #include "widget/view/widget_host_placeholder.h"
+#include "widget/permissions/widget_permission_state.h"
 #include "ui/render/app_font.h"
 #include "platform/usage_guide.h"
 #include "settings/settings_page_catalog.h"
@@ -1518,6 +1519,53 @@ bool SettingsShell::EnsureWidgetSettingsPresenter() noexcept
                 route.itemKey = std::move(packageId);
                 shell->RequestRoute(route);
             }
+        };
+        callbacks.requestEnablePermission = [weak = get_weak()](
+            snowdesktop::widget_runtime::WidgetSettingMutationGuard guard, std::string key) {
+            const auto shell = weak.get();
+            if (!shell || shell->closed_ || !shell->widgetSettingsService_ || shell->activeDialog_)
+                return;
+            auto* service = shell->widgetSettingsService_;
+            const auto generation = shell->navigation_.Generation();
+            const auto review = service->ReviewEnablePermission(guard, key);
+            if (!review)
+            {
+                (void)shell->ShowInfoForGeneration(generation, SettingsShellInfoSeverity::Error,
+                    shell->Localize("settings.status.error"), shell->Localize("settings.widget.saveFailed"));
+                return;
+            }
+            snowdesktop::winui::WidgetPermissionEditorRequest editor;
+            editor.packageName = winrt::to_hstring(review->packageName).c_str();
+            editor.author = winrt::to_hstring(review->author).c_str();
+            editor.version = winrt::to_hstring(review->version).c_str();
+            editor.sourceId = winrt::to_hstring(review->sourceId).c_str();
+            editor.sourceExternalItemId = winrt::to_hstring(review->sourceExternalItemId).c_str();
+            for (const auto& helper : review->nativeHelpers)
+                editor.nativeHelpers.push_back({{}, winrt::to_hstring(helper.path).c_str(),
+                    winrt::to_hstring(helper.sha256).c_str(), winrt::to_hstring(helper.purpose).c_str(),
+                    winrt::to_hstring(helper.operations).c_str(), winrt::to_hstring(helper.reason).c_str(),
+                    winrt::to_hstring(helper.denied).c_str()});
+            for (const auto& domain : review->networkDomains)
+                editor.declaredNetworkDomains.emplace_back(winrt::to_hstring(domain).c_str());
+            snowdesktop::winui::WidgetPermissionSnapshot permission;
+            permission.id = winrt::to_hstring(review->permission).c_str();
+            if (const auto label = snowdesktop::widget::WidgetPermissionLabelLocalizationKey(review->permission))
+                permission.labelKey = label;
+            permission.granted = review->permission != "native.execute";
+            editor.permissions.push_back(permission);
+            shell->ShowWidgetPermissionEditorAsync(generation, shell->navigation_.Route(), std::move(editor),
+                [weak, service, generation, guard = std::move(guard), key = std::move(key),
+                 id = std::move(permission.id), identity = review->identity](auto answer) {
+                    const auto activeShell = weak.get();
+                    if (!activeShell || activeShell->closed_ || activeShell->widgetSettingsService_ != service ||
+                        answer.action != snowdesktop::winui::WidgetPermissionEditorAction::Apply ||
+                        std::ranges::find(answer.grantedPermissions, id) == answer.grantedPermissions.end())
+                        return;
+                    const auto enabled = service->EnableWithPermission(guard, key, identity, answer.nativeAcknowledged);
+                    if (!enabled.Succeeded())
+                        (void)activeShell->ShowInfoForGeneration(generation, SettingsShellInfoSeverity::Error,
+                            activeShell->Localize("settings.status.error"), activeShell->Localize("settings.widget.saveFailed"));
+                });
         };
         callbacks.mutationCompleted =
             [this](std::string,

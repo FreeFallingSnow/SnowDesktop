@@ -480,7 +480,7 @@ bool WidgetEngine::InvokeMenu(const std::wstring& widgetId,
             return false;
     }
     snowdesktop::widget_runtime::WidgetTrustedGestureScope gestureScope(
-        trustedGestureState_, true, true);
+        trustedGestureState_, true);
     WidgetExecutionContextGuard contextGuard(d2dState_, widgetId);
     const WidgetBarSurfaceContext bar = barFrame
         ? WidgetBarSurfaceContext{menuItem.barMonitor, barFrame->dpi, barFrame->vertical,
