@@ -1241,11 +1241,7 @@ private:
         HWND preferredWindow = nullptr);
     void RefreshDockTaskThumbnails();
     bool AdvanceDockRunningAnimations(double nowMilliseconds);
-    void PruneDockPendingCloseWindows();
-    bool IsDockWindowClosePending(HWND window);
-    bool IsDockAppClosePending(const DockAppIdentity& identity);
-    bool RequestTrackedDockWindowClose(HWND window, bool revealConfirmation = false);
-    void ObserveDockCloseConfirmation(HWND window, DWORD eventTime);
+    void SendDockWindowCloseRequest(HWND window);
     std::vector<DockWindowPreviewItem> CollectDockWindowPreviewItems(
         const DockAppIdentity& identity,
         bool includeCloaked = false,
@@ -4253,16 +4249,6 @@ private:
     HWND dockShellHookWindow_ = nullptr;
     std::vector<DockRunningAppInfo> dockUnpinnedRunningApps_;
     bool dockRunningAppsInitialized_ = false;
-    std::unordered_map<HWND, ULONGLONG> dockPendingCloseWindows_;
-    struct DockCloseConfirmationObservation
-    {
-        HWND source = nullptr;
-        HWND foreground = nullptr;
-        DWORD process = 0;
-        DWORD thread = 0;
-        DWORD requestedAt = 0;
-    };
-    DockCloseConfirmationObservation dockCloseConfirmation_;
     using DockWindowActivationObservation =
         snowdesktop::dock_window_rules::DockWindowActivationObservation;
     std::unordered_map<HWND, DockWindowActivationObservation>

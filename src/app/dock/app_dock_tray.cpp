@@ -222,7 +222,6 @@ bool DesktopApp::TryActivateDockTray(const DockAppIdentity& identity, size_t ite
         !snowdesktop::runtime_modules::Allowed(snowdesktop::runtime_modules::Module::Tray)) return false;
     if (directDockItem && GetDockWindowVisualState(itemIndex) != DockWindowVisualState::Closed)
         return false;
-    if (IsDockAppClosePending(identity)) return true;
     const auto service = EnsureDockTrayService();
     const auto snapshot = service->Current();
     const auto targets = rules::CollectTargets(snapshot, dockSettings_.trayApplications,

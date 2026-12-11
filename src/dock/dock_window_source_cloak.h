@@ -21,7 +21,6 @@ inline constexpr wchar_t TimerProperty[] = L"SnowDesktop.Dock.SourceCloak.Timer.
 inline constexpr wchar_t RestoreSourceProperty[] = L"SnowDesktop.Dock.RestorePopup.Source.v1";
 inline constexpr wchar_t RestorePopupProperty[] = L"SnowDesktop.Dock.RestorePopup.Window.v1";
 inline constexpr wchar_t RestorePopupCheckProperty[] = L"SnowDesktop.Dock.RestorePopup.Check.v1";
-inline constexpr wchar_t RestoreClosePopupProperty[] = L"SnowDesktop.Dock.RestorePopup.Close.v1";
 inline constexpr UINT kRestorePopupCheckDelayMs = 35;
 
 struct Owner
@@ -112,14 +111,7 @@ inline bool CanObserveRestorePopup(const RestorePopupWatch& watch) noexcept
     return RestorePopupWatchIsCurrent(watch) && !GetPropW(watch.source, TokenProperty);
 }
 
-inline bool MarkRestoreClosePopup(HWND source, HWND popup) noexcept
-{
-    const HANDLE token = GetPropW(source, RestoreSourceProperty);
-    const HWND receiver = reinterpret_cast<HWND>(GetPropW(source, dock_minimize::kTargetProperty));
-    return token && dock_minimize::HasLiveOwner(receiver) && SetPropW(popup, RestoreClosePopupProperty, token);
-}
-
-inline bool IsRestorePopup(HWND window, HWND source, bool closeRequested) noexcept
+inline bool IsRestorePopup(HWND window, HWND source) noexcept
 {
     if (!window || window == source || GetAncestor(window, GA_ROOT) != window ||
         GetWindowThreadProcessId(window, nullptr) != GetCurrentThreadId() ||
@@ -127,9 +119,9 @@ inline bool IsRestorePopup(HWND window, HWND source, bool closeRequested) noexce
     const LONG_PTR style = GetWindowLongPtrW(window, GWL_STYLE);
     const LONG_PTR extendedStyle = GetWindowLongPtrW(window, GWL_EXSTYLE);
     const HWND owner = GetWindow(window, GW_OWNER);
-    return (style & WS_POPUP) && !(extendedStyle & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)) && owner &&
-        (closeRequested || ((extendedStyle & WS_EX_APPWINDOW) && !IsWindowVisible(owner) &&
-            GetWindowThreadProcessId(owner, nullptr) == GetCurrentThreadId()));
+    return (style & WS_POPUP) && (extendedStyle & WS_EX_APPWINDOW) &&
+        !(extendedStyle & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)) && owner &&
+        GetWindowThreadProcessId(owner, nullptr) == GetCurrentThreadId() && !IsWindowVisible(owner);
 }
 
 inline void ClearRestorePopupWatch(RestorePopupWatch& watch) noexcept
@@ -184,12 +176,11 @@ inline void CALLBACK CheckRestorePopupActivation(HWND window, UINT, UINT_PTR tim
 {
     KillTimer(window, timer);
     const HANDLE token = RemovePropW(window, RestorePopupCheckProperty);
-    const HANDLE closeToken = RemovePropW(window, RestoreClosePopupProperty);
     auto& watch = restorePopupWatch;
     // Let the app finish its activation and presentation changes, then check
     // the exact popup on its own UI thread.
     if (!token || token != watch.token || !CanObserveRestorePopup(watch) ||
-        !IsRestorePopup(window, watch.source, closeToken == token) ||
+        !IsRestorePopup(window, watch.source) ||
         GetForegroundWindow() != window || !IsWindowVisible(window) || !IsWindowEnabled(window) || IsIconic(window))
         return;
 
@@ -204,7 +195,7 @@ inline void CALLBACK CheckRestorePopupActivation(HWND window, UINT, UINT_PTR tim
     // already cloaked. A known popup must have passed focus back to the source
     // before recovery is repeated. Either case must still own the foreground.
     const bool knownPopup = window == watch.popup && GetPropW(window, RestorePopupProperty) == token;
-    if (flags != DWM_CLOAKED_APP || (knownPopup && !watch.returnedToSource && closeToken != token) ||
+    if (flags != DWM_CLOAKED_APP || (knownPopup && !watch.returnedToSource) ||
         GetForegroundWindow() != window) return;
     const BOOL uncloak = FALSE;
     if (SUCCEEDED(DwmSetWindowAttribute(window, DWMWA_CLOAK, &uncloak, sizeof(uncloak))))
@@ -243,7 +234,7 @@ inline void CALLBACK ObserveRestoreForeground(
             watch.returnedToSource = true;
         return;
     }
-    if (previous == watch.source || window == watch.popup || GetPropW(window, RestoreClosePopupProperty) == watch.token)
+    if (previous == watch.source || window == watch.popup)
         ScheduleRestorePopupCheck(window, watch.token);
 }
 

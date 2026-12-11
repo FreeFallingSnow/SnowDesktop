@@ -1646,7 +1646,8 @@ bool DockWindowPreview::IsCleared() const
 
 bool DockWindowPreview::IsShowingWindow(HWND window) const
 {
-    return std::any_of(items_.begin(), items_.end(),
+    const auto& items = TouchOpened() ? touchItems_ : items_;
+    return std::any_of(items.begin(), items.end(),
         [window](const DockWindowPreviewItem& item) {
             return item.window == window;
         });
@@ -2294,8 +2295,7 @@ void DockWindowPreview::CloseWindowAtIndex(int index)
     closeForeground_ = foreground;
     closeSuccessor_ = nullptr;
     closeRetentionUntil_ = (foreground == target || process == GetCurrentProcessId()) ? GetTickCount64() + 2000 : 0;
-    if (items_.size() == 1) Dismiss();
-    else KeepVisible();
+    KeepVisible();
     if (closeCallback_ && target && IsWindow(target)) closeCallback_(target);
 }
 

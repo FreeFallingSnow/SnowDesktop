@@ -391,7 +391,7 @@ void DesktopApp::BeginDockMiddleClick(DockContainer& dock, POINT point, WPARAM b
         if (running->minimizedThumbnail)
         {
             if (dockSettings_.minimizeWindowsIntoApplicationIcon ||
-                !MinimizedDockThumbnailIdentity(*running).window || IsDockWindowClosePending(running->window))
+                !MinimizedDockThumbnailIdentity(*running).window)
                 return;
             thumbnailWindow = running->window;
         }
@@ -452,7 +452,7 @@ void DesktopApp::FinishDockMiddleClick(POINT point, WPARAM buttons)
         DismissDockWindowPreviewUntilLeave();
         LaunchPathWithShortcutPolicy(nullptr, runningLaunchPath);
     }
-    else if (thumbnail.IsCurrent() && IsIconic(thumbnail.window) && !IsDockWindowClosePending(thumbnail.window))
+    else if (thumbnail.IsCurrent() && IsIconic(thumbnail.window))
         CloseDockWindowFromPreview(thumbnail.window);
 }
 
@@ -463,15 +463,6 @@ bool DesktopApp::LaunchDesktopItem(
         return false;
     if (animateDockLaunch && allowDockTray &&
         TryActivateDockTray(ResolveDockAppIdentity(itemIndex), itemIndex)) return true;
-    if (animateDockLaunch)
-    {
-        const DockAppIdentity identity =
-            ResolveDockAppIdentity(itemIndex);
-        if (snowdesktop::dock_window_rules::
-                ShouldSuppressDockWindowCommand(
-                    IsDockAppClosePending(identity)))
-            return false;
-    }
     if (dockWindowTransition_ &&
         dockWindowTransition_->IsActive())
     {

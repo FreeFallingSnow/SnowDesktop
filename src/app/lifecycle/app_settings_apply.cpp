@@ -1607,7 +1607,7 @@ public:
                 app_.dockUnpinnedRunningApps_, app_.dockRunningWindows_,
                 [this](HWND window, const std::wstring& cachedName, const std::wstring& cachedPath)
                     -> std::optional<DockFullscreenApplication> {
-                    if (!IsWindow(window) || app_.IsDockWindowClosePending(window)) return std::nullopt;
+                    if (!IsWindow(window)) return std::nullopt;
                     const auto path = cachedPath.empty() ? QueryDockWindowExecutablePath(window) : cachedPath;
                     std::wstring name = cachedName;
                     if (name.empty())
