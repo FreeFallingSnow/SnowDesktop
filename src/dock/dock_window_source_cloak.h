@@ -21,6 +21,7 @@ inline constexpr wchar_t TimerProperty[] = L"SnowDesktop.Dock.SourceCloak.Timer.
 inline constexpr wchar_t RestoreSourceProperty[] = L"SnowDesktop.Dock.RestorePopup.Source.v1";
 inline constexpr wchar_t RestorePopupProperty[] = L"SnowDesktop.Dock.RestorePopup.Window.v1";
 inline constexpr wchar_t RestorePopupCheckProperty[] = L"SnowDesktop.Dock.RestorePopup.Check.v1";
+inline constexpr wchar_t RestoreClosePopupProperty[] = L"SnowDesktop.Dock.RestorePopup.Close.v1";
 inline constexpr UINT kRestorePopupCheckDelayMs = 35;
 
 struct Owner
@@ -92,6 +93,9 @@ struct RestorePopupWatch
     HANDLE token = nullptr;
     HWND foreground = nullptr;
     HWINEVENTHOOK foregroundHook = nullptr;
+    HWINEVENTHOOK captureHook = nullptr;
+    HWINEVENTHOOK captureCloakHook = nullptr;
+    HWND recoveredCapture = nullptr;
     bool returnedToSource = false;
 };
 inline thread_local RestorePopupWatch restorePopupWatch;
@@ -105,10 +109,17 @@ inline bool RestorePopupWatchIsCurrent(const RestorePopupWatch& watch) noexcept
 
 inline bool CanObserveRestorePopup(const RestorePopupWatch& watch) noexcept
 {
-    return RestorePopupWatchIsCurrent(watch) && !IsIconic(watch.source) && !GetPropW(watch.source, TokenProperty);
+    return RestorePopupWatchIsCurrent(watch) && !GetPropW(watch.source, TokenProperty);
 }
 
-inline bool IsRestorePopup(HWND window, HWND source) noexcept
+inline bool MarkRestoreClosePopup(HWND source, HWND popup) noexcept
+{
+    const HANDLE token = GetPropW(source, RestoreSourceProperty);
+    const HWND receiver = reinterpret_cast<HWND>(GetPropW(source, dock_minimize::kTargetProperty));
+    return token && dock_minimize::HasLiveOwner(receiver) && SetPropW(popup, RestoreClosePopupProperty, token);
+}
+
+inline bool IsRestorePopup(HWND window, HWND source, bool closeRequested) noexcept
 {
     if (!window || window == source || GetAncestor(window, GA_ROOT) != window ||
         GetWindowThreadProcessId(window, nullptr) != GetCurrentThreadId() ||
@@ -116,14 +127,16 @@ inline bool IsRestorePopup(HWND window, HWND source) noexcept
     const LONG_PTR style = GetWindowLongPtrW(window, GWL_STYLE);
     const LONG_PTR extendedStyle = GetWindowLongPtrW(window, GWL_EXSTYLE);
     const HWND owner = GetWindow(window, GW_OWNER);
-    return (style & WS_POPUP) && (extendedStyle & WS_EX_APPWINDOW) &&
-        !(extendedStyle & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)) && owner &&
-        GetWindowThreadProcessId(owner, nullptr) == GetCurrentThreadId() && !IsWindowVisible(owner);
+    return (style & WS_POPUP) && !(extendedStyle & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)) && owner &&
+        (closeRequested || ((extendedStyle & WS_EX_APPWINDOW) && !IsWindowVisible(owner) &&
+            GetWindowThreadProcessId(owner, nullptr) == GetCurrentThreadId()));
 }
 
 inline void ClearRestorePopupWatch(RestorePopupWatch& watch) noexcept
 {
     if (watch.foregroundHook) UnhookWinEvent(watch.foregroundHook);
+    if (watch.captureHook) UnhookWinEvent(watch.captureHook);
+    if (watch.captureCloakHook) UnhookWinEvent(watch.captureCloakHook);
     if (watch.source && GetPropW(watch.source, RestoreSourceProperty) == watch.token)
         RemovePropW(watch.source, RestoreSourceProperty);
     if (watch.popup && GetPropW(watch.popup, RestorePopupProperty) == watch.token)
@@ -133,6 +146,8 @@ inline void ClearRestorePopupWatch(RestorePopupWatch& watch) noexcept
 
 inline void CALLBACK ObserveRestoreForeground(
     HWINEVENTHOOK hook, DWORD, HWND window, LONG object, LONG child, DWORD, DWORD) noexcept;
+inline void CALLBACK ObserveRestoreCapture(
+    HWINEVENTHOOK hook, DWORD event, HWND window, LONG object, LONG child, DWORD, DWORD) noexcept;
 
 inline void BeginRestorePopupWatch(HWND source, Owner owner) noexcept
 {
@@ -145,7 +160,15 @@ inline void BeginRestorePopupWatch(HWND source, Owner owner) noexcept
     // originate in another process, such as Explorer when a task is selected.
     watch.foregroundHook = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND,
         nullptr, ObserveRestoreForeground, 0, 0, WINEVENT_OUTOFCONTEXT);
-    if (!watch.foregroundHook) ClearRestorePopupWatch(watch);
+    if (!watch.foregroundHook)
+    {
+        ClearRestorePopupWatch(watch);
+        return;
+    }
+    watch.captureHook = SetWinEventHook(EVENT_SYSTEM_CAPTURESTART, EVENT_SYSTEM_CAPTUREEND,
+        nullptr, ObserveRestoreCapture, GetCurrentProcessId(), GetCurrentThreadId(), WINEVENT_OUTOFCONTEXT);
+    watch.captureCloakHook = SetWinEventHook(EVENT_OBJECT_CLOAKED, EVENT_OBJECT_CLOAKED,
+        nullptr, ObserveRestoreCapture, GetCurrentProcessId(), GetCurrentThreadId(), WINEVENT_OUTOFCONTEXT);
 }
 
 inline void RememberRestorePopup(RestorePopupWatch& watch, HWND window) noexcept
@@ -161,10 +184,12 @@ inline void CALLBACK CheckRestorePopupActivation(HWND window, UINT, UINT_PTR tim
 {
     KillTimer(window, timer);
     const HANDLE token = RemovePropW(window, RestorePopupCheckProperty);
+    const HANDLE closeToken = RemovePropW(window, RestoreClosePopupProperty);
     auto& watch = restorePopupWatch;
     // Let the app finish its activation and presentation changes, then check
     // the exact popup on its own UI thread.
-    if (!token || token != watch.token || !CanObserveRestorePopup(watch) || !IsRestorePopup(window, watch.source) ||
+    if (!token || token != watch.token || !CanObserveRestorePopup(watch) ||
+        !IsRestorePopup(window, watch.source, closeToken == token) ||
         GetForegroundWindow() != window || !IsWindowVisible(window) || !IsWindowEnabled(window) || IsIconic(window))
         return;
 
@@ -179,7 +204,7 @@ inline void CALLBACK CheckRestorePopupActivation(HWND window, UINT, UINT_PTR tim
     // already cloaked. A known popup must have passed focus back to the source
     // before recovery is repeated. Either case must still own the foreground.
     const bool knownPopup = window == watch.popup && GetPropW(window, RestorePopupProperty) == token;
-    if (flags != DWM_CLOAKED_APP || (knownPopup && !watch.returnedToSource) ||
+    if (flags != DWM_CLOAKED_APP || (knownPopup && !watch.returnedToSource && closeToken != token) ||
         GetForegroundWindow() != window) return;
     const BOOL uncloak = FALSE;
     if (SUCCEEDED(DwmSetWindowAttribute(window, DWMWA_CLOAK, &uncloak, sizeof(uncloak))))
@@ -218,8 +243,44 @@ inline void CALLBACK ObserveRestoreForeground(
             watch.returnedToSource = true;
         return;
     }
-    if (previous == watch.source || window == watch.popup)
+    if (previous == watch.source || window == watch.popup || GetPropW(window, RestoreClosePopupProperty) == watch.token)
         ScheduleRestorePopupCheck(window, watch.token);
+}
+
+inline bool IsCapturedRestorePopup(HWND window, const RestorePopupWatch& watch) noexcept
+{
+    if (!window || window == watch.source || window != GetCapture() || GetForegroundWindow() != watch.source ||
+        GetAncestor(window, GA_ROOT) != window || !IsWindowVisible(window) || !IsWindowEnabled(window) ||
+        IsIconic(window) || GetPropW(window, TokenProperty) || !(GetWindowLongPtrW(window, GWL_STYLE) & WS_POPUP))
+        return false;
+    const HWND owner = GetWindow(window, GW_OWNER);
+    return owner && GetWindowThreadProcessId(owner, nullptr) == GetCurrentThreadId();
+}
+
+inline void CALLBACK ObserveRestoreCapture(
+    HWINEVENTHOOK hook, DWORD event, HWND window, LONG object, LONG child, DWORD, DWORD) noexcept
+{
+    auto& watch = restorePopupWatch;
+    if (hook != watch.captureHook && hook != watch.captureCloakHook) return;
+    if (!RestorePopupWatchIsCurrent(watch))
+    {
+        ClearRestorePopupWatch(watch);
+        return;
+    }
+    if (event == EVENT_SYSTEM_CAPTURESTART || (event == EVENT_SYSTEM_CAPTUREEND && window == watch.recoveredCapture))
+        watch.recoveredCapture = nullptr;
+    if (event == EVENT_SYSTEM_CAPTUREEND || object != OBJID_WINDOW || child != CHILDID_SELF ||
+        watch.recoveredCapture == window || !CanObserveRestorePopup(watch) || !IsCapturedRestorePopup(window, watch)) return;
+
+    // Custom menus receive capture without becoming the foreground window.
+    // The popup itself must still own capture when DWM reports the cloak.
+    DWORD flags = 0;
+    if (FAILED(DwmGetWindowAttribute(window, DWMWA_CLOAKED, &flags, sizeof(flags))) || flags != DWM_CLOAKED_APP)
+        return;
+    const BOOL uncloak = FALSE;
+    watch.recoveredCapture = window;
+    if (FAILED(DwmSetWindowAttribute(window, DWMWA_CLOAK, &uncloak, sizeof(uncloak))))
+        watch.recoveredCapture = nullptr;
 }
 
 inline DWORD TaskWindowCloakFlags(HWND source, DWORD flags) noexcept

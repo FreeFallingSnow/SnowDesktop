@@ -3,6 +3,7 @@
 #include "dock/dock_window_preview.h"
 #include "ui/input/touch_input.h"
 #include "dock/dock_window_transition.h"
+#include "dock/dock_window_source_cloak.h"
 #include "common/utils.h"
 #include "platform/window_support/window_support_runtime.h"
 #include "dock_platform_helpers.h"
@@ -175,11 +176,19 @@ void DesktopApp::ObserveDockCloseConfirmation(HWND window, DWORD eventTime)
         return;
 
     DWORD cloak = 0;
-    if (FAILED(DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloak, sizeof(cloak))) || cloak) return;
+    if (FAILED(DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloak, sizeof(cloak)))) return;
     const HWND foreground = GetForegroundWindow();
+    if (foreground != window && foreground != observation.foreground)
+    {
+        dockCloseConfirmation_ = {};
+        return;
+    }
+    const bool needsUncloak = cloak == DWM_CLOAKED_APP;
+    if (cloak && (!needsUncloak ||
+        !snowdesktop::dock_source_cloak::MarkRestoreClosePopup(observation.source, window))) return;
     dockCloseConfirmation_ = {};
-    if (foreground != window && foreground == observation.foreground)
-        SetForegroundWindow(window);
+    if (foreground != window && !SetForegroundWindow(window) && needsUncloak)
+        RemovePropW(window, snowdesktop::dock_source_cloak::RestoreClosePopupProperty);
 }
 
 std::vector<DockWindowPreviewItem>
