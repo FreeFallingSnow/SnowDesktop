@@ -58,7 +58,7 @@ namespace layer = snowdesktop::desktop_layer_recovery;
 
 struct DesktopInputRecoveryCheck
 {
-    enum class Phase { Observe, Confirm, Recreating, Verify, WaitForHealthy };
+    enum class Phase { Observe, Recreating, Verify, WaitForHealthy };
 
     HWND control = nullptr;
     HWND render = nullptr;
@@ -71,6 +71,7 @@ struct DesktopInputRecoveryCheck
 // The product host is unique on its UI thread. Its control window outlives
 // the renderer, so the same observation can verify the replacement.
 thread_local DesktopInputRecoveryCheck desktopInputCheck;
+thread_local snowdesktop::UiScheduleToken desktopInputProbeToken = 0;
 
 bool DesktopInputRecoveryIdle()
 {
@@ -186,6 +187,8 @@ DesktopApp::~DesktopApp()
     snowdesktop::shell_extensions::SharedMenuService().Shutdown();
     if (largeIconAssets_) largeIconAssets_->Stop();
     uiAnimationScheduler_.CancelAll();
+    desktopInputProbeToken = 0;
+    desktopInputCheck = {};
     DestroyTouchEdgeWindows();
     widgetHoverExpansionFrameToken_ = 0;
     widgetHoverExpansion_.clear();
@@ -1364,7 +1367,15 @@ void DesktopApp::WatchDesktopHost(HWND settledHost)
         return;
     using InputPhase = DesktopInputRecoveryCheck::Phase;
     auto& inputCheck = desktopInputCheck;
-    if (inputCheck.control != controlHwnd_) inputCheck = {controlHwnd_};
+    const auto stopInputProbe = [this] {
+        if (desktopInputProbeToken)
+            uiAnimationScheduler_.Cancel(std::exchange(desktopInputProbeToken, 0));
+    };
+    if (inputCheck.control != controlHwnd_)
+    {
+        stopInputProbe();
+        inputCheck = {controlHwnd_};
+    }
     ObserveExplorerRecovery();
 
     const auto cancelHostSettleCheck = [this] {
@@ -1379,6 +1390,7 @@ void DesktopApp::WatchDesktopHost(HWND settledHost)
 
     if (!customDesktopVisible_)
     {
+        stopInputProbe();
         inputCheck = {controlHwnd_};
         cancelHostSettleCheck();
         if (explorerIconVisibility_.RestorePending())
@@ -1427,6 +1439,28 @@ void DesktopApp::WatchDesktopHost(HWND settledHost)
         else
             nativeDesktopArrangeInFlight_ = false;
         return;
+    }
+
+    if (!desktopInputProbeToken && controlHwnd_)
+    {
+        // Probe one point against the cached desktop. The normal host watch
+        // resolves and validates the live shell only after a reported miss.
+        constexpr UINT kDesktopInputProbeIntervalMs = 100;
+        desktopInputProbeToken = uiAnimationScheduler_.ScheduleInterval(kDesktopInputProbeIntervalMs,
+            [this](snowdesktop::UiScheduleToken) {
+                if (desktopInputCheck.phase != InputPhase::Observe || !controlHwnd_ ||
+                    exitRequested_ || !customDesktopVisible_ || desktopPassthroughActive_ ||
+                    desktopModifierPassthrough_.IsOpen() || snowdesktop::private_pointer::Active() ||
+                    desktopHostRecoveryInProgress_ || graphicsDeviceRecovery_.Pending() ||
+                    reloading_ || HasActiveContextMenuSession())
+                    return;
+
+                POINT point{};
+                if (GetCursorPos(&point) &&
+                    layer::ProbeInputTarget(hwnd_, desktopWindows_.host, desktopWindows_.defView, point) ==
+                        layer::InputTarget::Explorer)
+                    WatchDesktopHost();
+            });
     }
 
     // A pending Explorer restart must rebuild the DComp target even if Windows
@@ -1571,32 +1605,15 @@ void DesktopApp::WatchDesktopHost(HWND settledHost)
 
     // WM_TIMER on the control window still runs when Explorer owns the pointer.
     // Input can be lost even when the renderer is above DefView in Win32 Z order.
-    if (inputCheck.view != current.defView ||
-        (inputCheck.phase == InputPhase::Confirm && inputCheck.render != hwnd_))
-        inputCheck = {controlHwnd_};
+    if (inputCheck.view != current.defView) inputCheck = {controlHwnd_};
     if (recovery.status != layer::Status::Unchanged || interactionActive ||
         ExplorerRecoveryActive() || graphicsDeviceRecovery_.Pending() ||
         desktopModifierPassthrough_.IsOpen() || snowdesktop::private_pointer::Active() ||
         compositionPaintInProgress_ || desktopWidgetCompositionDrawInProgress_ ||
         compositionCommitPending_ || updatingDisplayTopology_ || displayTopologyWindowSyncPending_ ||
         renameController_.IsActive() || luaInlineEdit_ || !DesktopInputRecoveryIdle())
-    {
-        if (inputCheck.phase == InputPhase::Confirm) inputCheck = {controlHwnd_};
         return;
-    }
 
-    const auto checkSoon = [this, &inputCheck](InputPhase phase, UINT delayMilliseconds) {
-        const double checkAfter = snowdesktop::UiAnimationScheduler::MonotonicMilliseconds() +
-            delayMilliseconds;
-        inputCheck.phase = phase;
-        inputCheck.checkAfterMilliseconds = checkAfter;
-        uiAnimationScheduler_.ScheduleOnce(delayMilliseconds,
-            [this, control = controlHwnd_, phase, checkAfter](snowdesktop::UiScheduleToken) {
-                if (desktopInputCheck.control == control && desktopInputCheck.phase == phase &&
-                    desktopInputCheck.checkAfterMilliseconds == checkAfter)
-                    WatchDesktopHost();
-            });
-    };
     const double inputCheckNow = snowdesktop::UiAnimationScheduler::MonotonicMilliseconds();
     if (inputCheckNow + 0.05 < inputCheck.checkAfterMilliseconds)
         return;
@@ -1624,26 +1641,13 @@ void DesktopApp::WatchDesktopHost(HWND settledHost)
         return;
     }
 
-    if (target != layer::InputTarget::Explorer)
-    {
-        inputCheck = {controlHwnd_};
-        return;
-    }
-    if (inputCheck.phase == InputPhase::Observe)
-    {
-        // Recheck suspicious input promptly while leaving the periodic host
-        // watch in charge of idle discovery and any deferred attempts.
-        constexpr UINT kInputConfirmationDelayMs = 150;
-        inputCheck = {controlHwnd_, hwnd_, current.defView, point};
-        checkSoon(InputPhase::Confirm, kInputConfirmationDelayMs);
-        return;
-    }
+    if (target != layer::InputTarget::Explorer) return;
 
     wchar_t message[256]{};
     swprintf_s(message, L"DesktopInputRecovery result=recreating render=%p host=%p defView=%p point=%ld,%ld",
         hwnd_, currentHost, current.defView, point.x, point.y);
     WriteDiagnosticLogEntry(message, DiagnosticLogLevel::Warning);
-    inputCheck.phase = InputPhase::Recreating;
+    inputCheck = {controlHwnd_, hwnd_, current.defView, point, 0.0, InputPhase::Recreating};
     desktopHostRecoveryInProgress_ = true;
     const BOOL destroyed = DestroyWindow(hwnd_);
     desktopHostRecoveryInProgress_ = false;
@@ -1651,7 +1655,16 @@ void DesktopApp::WatchDesktopHost(HWND settledHost)
     {
         RecoverDesktopHostAfterExplorerRestart();
         constexpr UINT kInputVerificationDelayMs = 200;
-        checkSoon(InputPhase::Verify, kInputVerificationDelayMs);
+        const double checkAfter = snowdesktop::UiAnimationScheduler::MonotonicMilliseconds() +
+            kInputVerificationDelayMs;
+        inputCheck.phase = InputPhase::Verify;
+        inputCheck.checkAfterMilliseconds = checkAfter;
+        uiAnimationScheduler_.ScheduleOnce(kInputVerificationDelayMs,
+            [this, control = controlHwnd_, checkAfter](snowdesktop::UiScheduleToken) {
+                if (desktopInputCheck.control == control && desktopInputCheck.phase == InputPhase::Verify &&
+                    desktopInputCheck.checkAfterMilliseconds == checkAfter)
+                    WatchDesktopHost();
+            });
     }
     else
     {
