@@ -103,7 +103,7 @@ inline bool Execute(const DragSourceList& sources, const DropPreviewList& previe
         *committed = succeeded;
         if (completion) completion(succeeded);
     };
-    const bool duplicateNames = preview.action == DropAction::Copy && sources.hasDesktopIcons && !sources.hasExternalFiles;
+    const bool duplicateNames = preview.action == DropAction::Copy;
     const bool queued = folderTarget
         ? services.folder(sources, folderPath, preview.action, operationCompletion, synchronously, result)
         : services.desktop(sources, preview.action, duplicateNames, operationCompletion, synchronously, result);

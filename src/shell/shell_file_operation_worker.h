@@ -26,6 +26,7 @@ struct ShellDuplicateCopySuffixes
     std::wstring first;
     std::wstring numbered;
     std::wstring last;
+    std::vector<std::wstring> desktopDirectories;
 };
 
 /** @brief One path-based Shell operation executed by the worker. */

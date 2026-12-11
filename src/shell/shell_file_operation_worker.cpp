@@ -35,17 +35,23 @@ std::wstring ResolveDuplicateCopyName(const ShellFileOperationStep& step, DWORD 
     const auto* extension = directory ? filename + wcslen(filename) : PathFindExtensionW(filename);
     const std::wstring stem(filename, extension);
     const auto folder = std::filesystem::path(step.destination);
+    const auto nameAvailable = [&](const std::wstring& name) {
+        return GetFileAttributesW((folder / name).c_str()) == INVALID_FILE_ATTRIBUTES &&
+            std::ranges::none_of(suffixes.desktopDirectories, [&](const auto& directory) {
+                return GetFileAttributesW((std::filesystem::path(directory) / name).c_str()) != INVALID_FILE_ATTRIBUTES;
+            });
+    };
     const auto numberPosition = suffixes.numbered.find(L"{0}");
-    for (int index = 1; index < 1000; ++index)
+    for (int index = 1; index <= 1000; ++index)
     {
-        auto suffix = index == 1 ? suffixes.first : suffixes.numbered;
-        if (index != 1 && numberPosition != std::wstring::npos)
+        auto suffix = index == 1 ? suffixes.first : index == 1000 ? suffixes.last : suffixes.numbered;
+        if (index > 1 && index < 1000 && numberPosition != std::wstring::npos)
             suffix.replace(numberPosition, 3, std::to_wstring(index));
         auto name = stem + suffix + extension;
-        if (GetFileAttributesW((folder / name).c_str()) == INVALID_FILE_ATTRIBUTES)
+        if (nameAvailable(name))
             return name;
     }
-    return stem + suffixes.last + extension;
+    return {};
 }
 
 DWORD CopyExactFile(const std::wstring& source, const std::wstring& destination,
@@ -956,7 +962,13 @@ bool ShellFileOperationWorker::Execute(
             const auto result = request.result ? request.result : std::make_shared<ShellFileOperationResult>();
             const auto& source = step.sources.front();
             const DWORD attributes = namedCopy ? GetFileAttributesW(source.c_str()) : INVALID_FILE_ATTRIBUTES;
-            const auto name = namedCopy ? ResolveDuplicateCopyName(step, attributes) : step.destinationName;
+            auto name = namedCopy ? ResolveDuplicateCopyName(step, attributes) : step.destinationName;
+            if (namedCopy && name.empty())
+            {
+                allSucceeded = false;
+                record(source, ERROR_FILE_EXISTS);
+                continue;
+            }
             constexpr DWORD shellCopyAttributes = FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT |
                 FILE_ATTRIBUTE_OFFLINE | FILE_ATTRIBUTE_DEVICE;
             if (namedCopy && step.sources.size() == 1 && !name.empty() &&
@@ -964,17 +976,20 @@ bool ShellFileOperationWorker::Execute(
             {
                 // Copy ordinary duplicates on the worker without opening a
                 // separate Shell operation for each requested filename.
-                const auto destination = (std::filesystem::path(step.destination) / name).wstring();
-                const DWORD error = CopyExactFile(source, destination, result);
-                if (error == ERROR_SUCCESS) continue;
-                // Another writer may claim the name after resolution. Preserve
-                // the Shell's collision naming without replacing its file.
-                if (error != ERROR_FILE_EXISTS && error != ERROR_ALREADY_EXISTS)
+                const auto folder = std::filesystem::path(step.destination);
+                auto destination = (folder / name).wstring();
+                DWORD error = CopyExactFile(source, destination, result);
+                for (unsigned retry = 0; retry < 3 && (error == ERROR_FILE_EXISTS || error == ERROR_ALREADY_EXISTS); ++retry)
                 {
-                    allSucceeded = false;
-                    record(source + L"\n" + destination, error);
-                    continue;
+                    name = ResolveDuplicateCopyName(step, attributes);
+                    if (name.empty()) break;
+                    destination = (folder / name).wstring();
+                    error = CopyExactFile(source, destination, result);
                 }
+                if (error == ERROR_SUCCESS) continue;
+                allSucceeded = false;
+                record(source + L"\n" + destination, error);
+                continue;
             }
             HRESULT status = S_OK;
             bool shellHandledErrors = false;

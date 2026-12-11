@@ -2,10 +2,12 @@
 
 #include "desktop/desktop_source.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace snowdesktop::desktop_content_directory
 {
@@ -39,6 +41,19 @@ inline bool IsTopLevelFile(const std::filesystem::path& directory, const std::fi
     auto root = directory.lexically_normal();
     if (!root.has_filename()) root = root.parent_path();
     return _wcsicmp(root.c_str(), path.lexically_normal().parent_path().c_str()) == 0;
+}
+
+inline std::vector<std::filesystem::path> DesktopRoots(std::wstring_view extraDirectory = {})
+{
+    auto roots = debug_profile::Enabled() ? std::vector<std::filesystem::path>{desktop_source::Directory()}
+                                        : desktop_source::SystemDesktops();
+    if (!extraDirectory.empty()) roots.emplace_back(extraDirectory);
+    return roots;
+}
+
+inline bool IsDesktopFile(const std::vector<std::filesystem::path>& roots, const std::filesystem::path& path)
+{
+    return std::ranges::any_of(roots, [&](const auto& root) { return IsTopLevelFile(root, path); });
 }
 
 // The alternate name is derived from the original path, so it can be found

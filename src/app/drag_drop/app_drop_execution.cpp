@@ -793,12 +793,21 @@ bool DesktopApp::MaterializeFilesToDesktop(const DragSourceList& sourceList,
     services.isStaging = snowdesktop::drop_staging::Contains;
     services.pathsEqual = PathsEqualInsensitive;
     services.normalize = ToUpperInvariant;
-    if (duplicateDesktopCopyNames)
+    if (duplicateDesktopCopyNames && action == DropAction::Copy)
+    {
+        const auto roots = snowdesktop::desktop_content_directory::DesktopRoots(
+            ActiveDesktopContentDirectory());
+        std::vector<std::wstring> directories;
+        directories.reserve(roots.size());
+        for (const auto& root : roots)
+            if (!root.empty()) directories.push_back(root.wstring());
         services.duplicateCopySuffixes = std::make_shared<const snowdesktop::ShellDuplicateCopySuffixes>(
             snowdesktop::ShellDuplicateCopySuffixes{
                 _LW("app.grid.copy_suffix"),
                 _LW("app.grid.copy_suffix_num"),
-                _LW("app.grid.copy_suffix_1000")});
+                _LW("app.grid.copy_suffix_1000"),
+                std::move(directories)});
+    }
     services.shortcutName = _LW("widget.shortcut");
     services.dispatch = [this](auto request, auto done, bool sync) {
         return DispatchMaterializedFileOperation(std::move(request), std::move(done), sync);
