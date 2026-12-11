@@ -325,6 +325,8 @@
 
 ### CF-012 观察等待默认超时导致模型轮询
 
+- **候选取得编译槽顺序续证（2026-12-11）**。Task `dock-start-app-storage-routing` 的批次 `3ba6901e95164b92a45b55e2dd1deb73` 修订 0、Run `41c94c1564264ce98c4e9e3bfd16aeca` 于 12:17:15（Asia/Shanghai）创建。随后创建的 Run `6ac2e6bb48634346b21d2225db094fe2` 于 12:26:15 进入请求记录。定向 `run status` 确认后者已运行，前者仍报 `Candidate slot is busy; existing materialization/executor retains its files.`。影响在进入资源队列前的候选槽竞争。保留原观察和测试范围，未取消、重提或增加构建。槽获取顺序的原因尚未确认。
+
 - **候选取得编译槽顺序续证（2026-12-09）**。Task `widget-source-switch-banner` 的版本文案批次 `4bb482453bf94a1cb26aa9378d469a43` 先登记 Run `f50a87d54e8c44f2b4b74bc1d535db12`；用户追加同类排查后，批次 `03518b6e3a994bfab4c8a7184c640cf4` 再登记 Run `7a5109ff34c44d0386f35ec35f1a9e03`。前序占用者结束后，定向 `run status` 确认后者已进入编译、前者仍报告 `Candidate slot is busy; existing materialization/executor retains its files.`。后者随后构建并激活成功。先登记的候选还承担共享测试，保留原会话，未取消或重提候选。可在编译槽回执中说明候选取得顺序与可复用的检查。
 
 - **续修等待回执（2026-12-05）**。游戏模式 Task `task-2ded1b50e21f49e5bdde85f83b063b85` 在批次 `e4f9cdbc57484c1c8e192d4750fa1935` 的 Run `65e9d8d968a34029a554d96853621f21` 归档 C2338 后，首次 `repair` 返回 `Repair attempt is frozen. Observe it; no edit permission granted.`。该来源尚无续修映射。一次精简状态读取显示另一个候选 `6b2368a1bb1d4f31afa986d074095582` 正在构建，随后沿同一失败来源建立续修 `f020a018d4da4d09ba7fc6e585fd82e6`。源码确认该提示也用于当前批次封口导致的拒绝。后续可在回执中列出实际阻挡批次及等待入口。未为反馈另起构建。
