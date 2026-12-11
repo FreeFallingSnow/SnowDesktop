@@ -244,7 +244,9 @@ inline bool Pin(State state, const std::vector<DockEntry>& additions, size_t ins
     return true;
 }
 
-inline bool AddMaterialized(State state, const std::vector<std::wstring>& paths,
+enum class MaterializedPinResult { Rejected, Unchanged, AlreadyMapped, Changed };
+
+inline MaterializedPinResult AddMaterialized(State state, const std::vector<std::wstring>& paths,
     size_t insertIndex, bool keepOnDesktop, const Services& services)
 {
     std::unordered_set<std::wstring> newKeys;
@@ -256,12 +258,17 @@ inline bool AddMaterialized(State state, const std::vector<std::wstring>& paths,
                 return entry.type == DockEntryType::DesktopItem && services.normalize(entry.reference) == key;
             })) newKeys.insert(key);
     }
-    if (!services.capacity(newKeys.size())) return false;
+    if (!services.capacity(newKeys.size())) return MaterializedPinResult::Rejected;
     bool changed = false;
+    bool allMapped = keepOnDesktop && !paths.empty();
     for (const auto& path : paths)
     {
         const auto key = services.normalize(path);
-        if (key.empty() || shell_item_visibility::IsAlwaysHidden(key)) continue;
+        if (key.empty() || shell_item_visibility::IsAlwaysHidden(key))
+        {
+            allMapped = false;
+            continue;
+        }
         auto existing = std::find_if(state.entries.begin(), state.entries.end(), [&](const auto& entry) {
             return entry.type == DockEntryType::DesktopItem && services.normalize(entry.reference) == key;
         });
@@ -291,9 +298,13 @@ inline bool AddMaterialized(State state, const std::vector<std::wstring>& paths,
         ++insertIndex;
         changed = true;
     }
-    if (!changed) return keepOnDesktop && !paths.empty();
-    Normalize(state.entries, services);
-    return true;
+    if (changed)
+    {
+        Normalize(state.entries, services);
+        return MaterializedPinResult::Changed;
+    }
+    if (allMapped) return MaterializedPinResult::AlreadyMapped;
+    return keepOnDesktop && !paths.empty() ? MaterializedPinResult::Unchanged : MaterializedPinResult::Rejected;
 }
 
 enum class ReorderResult { NoChange, MixedSections, Changed };

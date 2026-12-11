@@ -267,6 +267,7 @@ bool DesktopApp::ApplyNativeWidgetSettings(const snowdesktop::control_settings::
         throw Error("stale_settings", "A native configuration owner was removed");
     const auto& value = patch.values;
     bool saved = false;
+    FileCollectionCounts collectionCounts;
     const auto rollback = [&] {
         widgets_ = oldWidgets; dockEntries_ = oldDock; gridPages_ = oldGrid;
         savedPageIds_ = oldIds; savedPageNames_ = oldNames; savedPageColumns_ = oldColumns; savedPageRows_ = oldRows;
@@ -317,8 +318,12 @@ bool DesktopApp::ApplyNativeWidgetSettings(const snowdesktop::control_settings::
         if (NativeKey(patch, "autoCollect")) source.autoCollect = value.autoCollect;
         if (NativeKey(patch, "autoCollectCategoryIds")) source.autoCollectCategoryIds = NativeWideStrings(value.autoCollectCategoryIds);
         if (NativeKey(patch, "autoCollect") || NativeKey(patch, "autoCollectCategoryIds"))
-        { EnforceAutoCollectFileCategorySelection(sourceIndex); ApplyAutoCollectFileCategoryWidgets(); }
-        if (patch.collectNow) CollectFileCategoryWidget(sourceIndex, false);
+        { EnforceAutoCollectFileCategorySelection(sourceIndex); ApplyAutoCollectFileCategoryWidgets(&collectionCounts); }
+        if (patch.collectNow)
+        {
+            const size_t added = CollectFileCategoryWidget(sourceIndex);
+            if (added || collectionCounts.empty()) collectionCounts.push_back({source.id, added});
+        }
         if (NativeKey(patch, "sortColumn") || NativeKey(patch, "sortAscending"))
         {
             const int mode = value.sortColumn == "name" ? 0 : value.sortColumn == "type" ? 1 : value.sortColumn == "modified" ? 2 : value.sortColumn == "size" ? 3 : -1;
@@ -400,6 +405,7 @@ bool DesktopApp::ApplyNativeWidgetSettings(const snowdesktop::control_settings::
     InvalidateDragStaticScene();
     if (hwnd_) InvalidateRect(hwnd_, nullptr, FALSE);
     InvalidateFloatingPopupWindow(false); InvalidateFloatingDockWindow(false);
+    if (saved) QueueFileCollectionHint(collectionCounts);
     return saved;
 }
 

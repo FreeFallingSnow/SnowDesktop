@@ -1,6 +1,8 @@
 #include "app/app.h"
+#include "app/layout/grid_geometry.h"
 #include "diagnostics/diagnostic_log.h"
 #include "app/shell/icon_load_task.h"
+#include "common/l10n.h"
 #include "common/utils.h"
 #include "shell/shell_item_visibility.h"
 #include "widgets/folder_member_order.h"
@@ -8,6 +10,9 @@
 #include "layout/folder_mapping_rules.h"
 #include "layout/list_detail_rules.h"
 #include "widgets/file_category_auto_collect_rules.h"
+
+#include <algorithm>
+#include <utility>
 
 // Folder-mapping enumeration and automatic file-category collection.
 
@@ -567,28 +572,79 @@ void DesktopApp::RefreshFolderMappingWidget(size_t widgetIndex)
 /**
  * @brief 收集桌面文件到文件分类组件中。
  * @param widgetIndex 组件索引。
- * @param persist 是否立即持久化布局。
- * @return 有变化返回 true。
+ * @return 实际新增的项目数。
  */
-bool DesktopApp::CollectFileCategoryWidget(size_t widgetIndex, bool persist)
+size_t DesktopApp::CollectFileCategoryWidget(size_t widgetIndex)
 {
     if (widgetIndex >= widgets_.size() ||
         widgets_[widgetIndex].type != DesktopWidgetType::FileCategories)
-        return false;
+        return 0;
 
-    FileCategories collector(&widgets_[widgetIndex], this);
-    bool changed = collector.CollectTopLevelDesktopItems();
-    if (!changed) return false;
+    auto& widget = widgets_[widgetIndex];
+    const size_t before = widget.itemKeys.size();
+    FileCategories collector(&widget, this);
+    if (!collector.CollectTopLevelDesktopItems()) return 0;
     RefreshCollectedKeysCache();
+    return widget.itemKeys.size() - before;
+}
 
-    if (persist)
+void DesktopApp::QueueFileCollectionHint(const FileCollectionCounts& counts)
+{
+    if (counts.empty() || !hwnd_ || exitRequested_) return;
+    for (const auto& count : counts)
     {
-        LayoutItems();
-        RebuildContainersAndItems();
-        SaveLayoutSlots();
-        InvalidateRect(hwnd_, nullptr, TRUE);
+        const auto pending = std::ranges::find(pendingFileCollectionCounts_, count.widgetId, &FileCollectionCount::widgetId);
+        if (pending == pendingFileCollectionCounts_.end()) pendingFileCollectionCounts_.push_back(count);
+        else pending->count += count.count;
     }
-    return true;
+    if (fileCollectionHintToken_) return;
+    // Shortcut classification can complete in several callbacks for one Shell refresh.
+    constexpr UINT kCollectionHintDelayMs = 180;
+    fileCollectionHintToken_ = uiAnimationScheduler_.ScheduleOnce(kCollectionHintDelayMs,
+        [this](snowdesktop::UiScheduleToken token) {
+            if (fileCollectionHintToken_ != token) return;
+            fileCollectionHintToken_ = 0;
+            ShowPendingFileCollectionHint();
+        });
+    if (!fileCollectionHintToken_) ShowPendingFileCollectionHint();
+}
+
+void DesktopApp::ShowPendingFileCollectionHint()
+{
+    const auto counts = std::exchange(pendingFileCollectionCounts_, {});
+    if (exitRequested_) return;
+    std::wstring text;
+    POINT screenPoint{};
+    GetCursorPos(&screenPoint);
+    bool haveDestinationMonitor = false;
+    for (const auto& count : counts)
+    {
+        const auto index = FindWidgetIndexById(count.widgetId);
+        if (index >= widgets_.size()) continue;
+        const auto& widget = widgets_[index];
+        std::wstring title = widget.title.empty() ? _LW("widget.desktop_files") : widget.title;
+        const auto parent = FindFileGroupIndexForChild(widget.id);
+        const auto& surface = parent < widgets_.size() ? widgets_[parent] : widget;
+        if (parent < widgets_.size())
+        {
+            const std::wstring groupTitle = surface.title.empty() ? _LW("widget.file_group") : surface.title;
+            title = groupTitle + L" / " + title;
+        }
+        if (!haveDestinationMonitor)
+        {
+            if (const auto* page = FindGridPage(gridPages_, surface.gridCell.pageId))
+            {
+                const auto& work = page->workArea;
+                screenPoint = {virtualLeft_ + work.left + (work.right - work.left) / 2,
+                    virtualTop_ + work.top + (work.bottom - work.top) / 2};
+                haveDestinationMonitor = true;
+            }
+        }
+        if (!text.empty()) text += L'\n';
+        text += count.count ? _LFW("app.overlay.file_collection_result", std::to_wstring(count.count), title)
+                            : _LFW("app.overlay.file_collection_empty", title);
+    }
+    if (!text.empty()) ShowOperationHint(OperationHint::ActionResult, text.c_str(), screenPoint);
 }
 
 /**
@@ -604,9 +660,10 @@ bool DesktopApp::EnforceAutoCollectFileCategorySelection(size_t activeWidgetInde
 /**
  * @brief 应用所有开启了 autoCollect 的文件分类组件的自动收集。
  */
-bool DesktopApp::ApplyAutoCollectFileCategoryWidgets()
+bool DesktopApp::ApplyAutoCollectFileCategoryWidgets(FileCollectionCounts* deferredCounts)
 {
     bool changed = false;
+    FileCollectionCounts counts;
     // Remember every collected membership so items that really leave a
     // component can be re-placed instead of reviving their stale cell.
     std::unordered_set<std::wstring> ownedBefore;
@@ -628,7 +685,11 @@ bool DesktopApp::ApplyAutoCollectFileCategoryWidgets()
     for (size_t i = 0; i < widgets_.size(); ++i)
         if (widgets_[i].type == DesktopWidgetType::FileCategories &&
             widgets_[i].autoCollect)
-            changed = CollectFileCategoryWidget(i, false) || changed;
+        {
+            const size_t added = CollectFileCategoryWidget(i);
+            if (added) counts.push_back({widgets_[i].id, added});
+        }
+    changed = changed || !counts.empty();
     if (!ownedBefore.empty())
     {
         RefreshCollectedKeysCache();
@@ -639,6 +700,8 @@ bool DesktopApp::ApplyAutoCollectFileCategoryWidgets()
         if (!released.empty())
             changed = PlaceReleasedDesktopItems(released) || changed;
     }
+    if (deferredCounts) deferredCounts->insert(deferredCounts->end(), counts.begin(), counts.end());
+    else QueueFileCollectionHint(counts);
     return changed;
 }
 

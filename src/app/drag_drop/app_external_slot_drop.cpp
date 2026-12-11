@@ -443,8 +443,9 @@ bool DesktopApp::CommitExternalSlotPaths(const ExternalSlotDestination& destinat
     };
     services.canPinExisting = [this](const auto& files) { return CanPinExistingDesktopPaths(files); };
     const auto selectionRevision = paths.size() > 1 ? destination.selectionRevision : std::nullopt;
-    services.pinExisting = [this, section = destination.preview.dockSection, selectionRevision](const auto& files, size_t index) {
-        return AddMaterializedItemsToDock(files, index, true, section, selectionRevision);
+    services.pinExisting = [this, section = destination.preview.dockSection, selectionRevision,
+        monitor = destination.preview.dockMonitor](const auto& files, size_t index) {
+        return AddMaterializedItemsToDock(files, index, true, section, selectionRevision, monitor);
     };
     services.dockHasCapacity = [this](size_t count) {
         const auto* dock = GetDockContainer();

@@ -2431,7 +2431,7 @@ HRESULT DesktopApp::HandleOleDropWithMenu(
                 const auto mappingEffect = snowdesktop::dock_drop_rules::ChooseExternalMappingEffect(*effect);
                 const bool pinned = mappingEffect != DROPEFFECT_NONE &&
                     AddMaterializedItemsToDock(dropPaths, externalDockInsertIndex, true, externalDockSection,
-                        sourceList.dropSelectionRevision);
+                        sourceList.dropSelectionRevision, dock->GetMonitor());
                 if (pinned)
                 {
                     DockContainer::FinishFreeOrderForDrag(*this, true);

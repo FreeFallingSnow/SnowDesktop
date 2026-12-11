@@ -119,18 +119,21 @@ snowdesktop::dock_drop_model::Services DesktopApp::DockDropServices()
 }
 
 
+void DesktopApp::ShowDockActionResult(HMONITOR monitor, const wchar_t* text)
+{
+    MONITORINFO info{sizeof(MONITORINFO)};
+    if (!GetMonitorInfoW(monitor, &info)) return;
+    const auto& work = info.rcWork;
+    ShowOperationHint(OperationHint::ActionResult, text,
+        {work.left + (work.right - work.left) / 2, work.top + (work.bottom - work.top) / 2});
+}
+
 DropReceipt DesktopApp::CommitDockDrop(const std::vector<Item*>& sourceItems,
     Container* origin, DockContainer* targetDock, size_t insertIndex, int mods, DWORD allowed,
     std::optional<DockEntrySection> section, std::optional<std::uint64_t> selectionRevision)
 {
     if (!targetDock || sourceItems.empty()) return {};
-    const auto showResult = [this, monitor = targetDock->GetMonitor()](const wchar_t* text) {
-        MONITORINFO info{sizeof(MONITORINFO)};
-        if (!GetMonitorInfoW(monitor, &info)) return;
-        const auto& work = info.rcWork;
-        ShowOperationHint(OperationHint::ActionResult, text,
-            {work.left + (work.right - work.left) / 2, work.top + (work.bottom - work.top) / 2});
-    };
+    const HMONITOR monitor = targetDock->GetMonitor();
     auto services = DockDropServices();
     if (dockSettings_.freeItemOrder) services.dropSection = section.value_or(targetDock->GetSectionAtPoint(lastMousePoint_));
     if ((mods & (MK_CONTROL | MK_ALT)) != 0)
@@ -146,7 +149,7 @@ DropReceipt DesktopApp::CommitDockDrop(const std::vector<Item*>& sourceItems,
         {
             const auto receipt = files.empty() ? DropReceipt{} :
                 CommitDockDrop(files, origin, targetDock, insertIndex, mods, allowed, section, selectionRevision);
-            showResult(_LW("app.overlay.dock_widget_mapping_unavailable"));
+            ShowDockActionResult(monitor, _LW("app.overlay.dock_widget_mapping_unavailable"));
             return receipt;
         }
     }
@@ -277,19 +280,21 @@ DropReceipt DesktopApp::CommitDockDrop(const std::vector<Item*>& sourceItems,
     RefreshCollectedKeysCache();
     InvalidateDockContainers();
     InvalidateDragStaticScene();
-    if (alreadyInDock) showResult(_LW("app.overlay.items_already_in_dock"));
+    if (alreadyInDock) ShowDockActionResult(monitor, _LW("app.overlay.items_already_in_dock"));
     return {action};
 }
 
 bool DesktopApp::AddMaterializedItemsToDock(
     const std::vector<std::wstring>& createdPaths,
     size_t insertIndex, bool keepOnDesktop, std::optional<DockEntrySection> section,
-    std::optional<std::uint64_t> selectionRevision)
+    std::optional<std::uint64_t> selectionRevision, HMONITOR duplicateHintMonitor)
 {
+    using snowdesktop::dock_drop_model::MaterializedPinResult;
     auto services = DockDropServices();
     services.dropSection = section;
-    if (!snowdesktop::dock_drop_model::AddMaterialized({dockEntries_, widgets_}, createdPaths,
-            insertIndex, keepOnDesktop, services)) return false;
+    const auto result = snowdesktop::dock_drop_model::AddMaterialized({dockEntries_, widgets_}, createdPaths,
+        insertIndex, keepOnDesktop, services);
+    if (result == MaterializedPinResult::Rejected) return false;
     if (selectionRevision)
     {
         std::vector<DockEntry> destinations;
@@ -300,6 +305,8 @@ bool DesktopApp::AddMaterializedItemsToDock(
     RefreshCollectedKeysCache();
     InvalidateDockContainers();
     InvalidateDragStaticScene();
+    if (result == MaterializedPinResult::AlreadyMapped && duplicateHintMonitor)
+        ShowDockActionResult(duplicateHintMonitor, _LW("app.overlay.items_already_in_dock"));
     return true;
 }
 

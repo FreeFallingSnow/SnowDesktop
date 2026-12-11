@@ -1127,10 +1127,11 @@ private:
     bool MoveDockItemsToDesktop(const std::vector<Item*>& sourceItems, GridCell targetCell,
         std::optional<std::uint64_t> selectionRevision = {});
     void RestoreDockEntriesToDesktop();
+    void ShowDockActionResult(HMONITOR monitor, const wchar_t* text);
     bool AddMaterializedItemsToDock(
         const std::vector<std::wstring>& createdPaths,
         size_t insertIndex, bool keepOnDesktop = false, std::optional<DockEntrySection> section = {},
-        std::optional<std::uint64_t> selectionRevision = {});
+        std::optional<std::uint64_t> selectionRevision = {}, HMONITOR duplicateHintMonitor = nullptr);
     void SelectDockDropResults(const std::vector<DockEntry>& destinations,
         std::optional<std::uint64_t> selectionRevision);
     bool CanPinExistingDesktopPaths(const std::vector<std::wstring>& paths) const;
@@ -3491,15 +3492,17 @@ private:
         const snowdesktop::folder_preview::Session* inlinePreview = nullptr);
     /** @brief 刷新文件夹映射部件的内容。 @param widgetIndex 部件索引 */
     void RefreshFolderMappingWidget(size_t widgetIndex);
-    /**
-     * @brief 收集文件分类部件中的项。
-     * @param widgetIndex 部件索引
-     * @param persist 是否持久化
-     * @return 操作是否成功
-     */
-    bool CollectFileCategoryWidget(size_t widgetIndex, bool persist);
-    /** @brief 对所有标记为自动收集的文件分类部件执行收集。 */
-    bool ApplyAutoCollectFileCategoryWidgets();
+    struct FileCollectionCount
+    {
+        std::wstring widgetId;
+        size_t count = 0;
+    };
+    using FileCollectionCounts = std::vector<FileCollectionCount>;
+    size_t CollectFileCategoryWidget(size_t widgetIndex);
+    void QueueFileCollectionHint(const FileCollectionCounts& counts);
+    void ShowPendingFileCollectionHint();
+    /** @brief 应用自动收集，可把数量交给调用方在事务成功后反馈。 */
+    bool ApplyAutoCollectFileCategoryWidgets(FileCollectionCounts* deferredCounts = nullptr);
     /** @brief 新选择的收纳类别从其他自动收纳组件中取消。 */
     bool EnforceAutoCollectFileCategorySelection(size_t activeWidgetIndex);
     /**
@@ -4447,6 +4450,8 @@ private:
     snowdesktop::NativeTooltip operationHint_;
     OperationHint operationHintKind_ = OperationHint::None;
     snowdesktop::UiScheduleToken operationHintDismissToken_ = 0;
+    FileCollectionCounts pendingFileCollectionCounts_;
+    snowdesktop::UiScheduleToken fileCollectionHintToken_ = 0;
     snowdesktop::UiScheduleToken navHotEdgeHintToken_ = 0;
     DWORD navAutoFlipTick_ = 0;
     int navAutoFlipDir_ = 0;
