@@ -3718,9 +3718,10 @@ settings = {
 使用前分别探测 `settings.dependencies`（`dependsOn/enabledWhen`）和 `settings.showWhen`。
 
 布尔设置可以声明 `permissionOnEnable = "audio.playback"`。对应权限须列在组件的
-`optionalPermissions`。设置页会显示该权限，未获授权时开关显示为关。用户打开开关后，
-宿主只请求该项权限。授权成功后宿主继续打开原实例的开关，取消时维持关闭。
-原生执行仍使用专用确认和倒计时。权限作用于组件包，开关值作用于当前实例。
+`optionalPermissions`。设置页显示当前开关值。用户打开开关时，宿主只请求该项权限。
+授权成功后宿主继续打开原实例的开关，取消时维持关闭。开关已打开但缺少权限时，
+设置页会显示「需要授权」按钮，用户也可以直接关闭开关。
+原生执行使用专用确认，勾选权限并显示警告后开始倒计时。权限作用于组件包，开关值作用于当前实例。
 代码或预设打开绑定开关时必须已有授权。旧版本沿用以 `widget.hasPermission()`
 判断功能可用性的逻辑。清单可选声明 `settings.permissionOnEnable`，并用同名 feature 探测支持。
 
@@ -3738,7 +3739,8 @@ settings = {
 
 映射中的权限必须列在 `optionalPermissions`，未映射的选项无需授权。
 用户选择缺少权限的选项或打开关联开关时，设置页先显示单项授权。用户批准后才保存目标值，
-取消时保留原值。预设与应用控制写入要求已有授权。清单可选声明
+取消时保留原值。已开启的关联开关同样可以通过「需要授权」按钮申请权限。
+预设与应用控制写入要求已有授权。清单可选声明
 `settings.permissionByValue`，在旧宿主上仍用 `widget.hasPermission()` 判断功能可用性。
 
 Lua 声明的 `settings.presets` 也可以用相同的 `showWhen` 条件语法，能力名为

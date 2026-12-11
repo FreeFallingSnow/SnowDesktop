@@ -245,6 +245,7 @@ struct WidgetFieldControl
     muxc::Primitives::ToggleButton passwordReveal{nullptr};
     muxc::TextCommandBarFlyout passwordFlyout{nullptr};
     muxc::ToggleSwitch toggle{nullptr};
+    muxc::Button authorizeToggle{nullptr};
     muxc::Grid numericEditors{nullptr};
     muxc::Slider slider{nullptr};
     muxc::NumberBox number{nullptr};
@@ -285,6 +286,7 @@ struct WidgetFieldControl
     winrt::event_token lostFocus{};
     winrt::event_token keyDown{};
     winrt::event_token toggled{};
+    winrt::event_token authorizeToggleClicked{};
     winrt::event_token sliderChanged{};
     winrt::event_token numberChanged{};
     winrt::event_token sliderPointerReleased{};
@@ -1655,6 +1657,16 @@ struct WidgetSettingsPresenter::Impl
         field.editorHost.Children().Append(passwordEditors);
     }
 
+    void SetBooleanSetting(WidgetFieldControl& field, bool enabled)
+    {
+        if (!CanMutateField(field)) return;
+        const auto value = wr::MakeWidgetSettingBoolean(enabled);
+        RunMutation(field.schema.key,
+            [this, key = field.schema.key, value](const auto& guard) {
+                return service.SetOrdinary(guard, key, value);
+            }, true, value);
+    }
+
     void BuildBooleanEditor(WidgetFieldControl& field)
     {
         field.toggle = muxc::ToggleSwitch{};
@@ -1662,14 +1674,18 @@ struct WidgetSettingsPresenter::Impl
         field.toggle.HorizontalAlignment(mux::HorizontalAlignment::Right);
         field.toggled = field.toggle.Toggled(
             [this, &field](const auto&, const auto&) {
-                if (field.synchronizing || !CanMutateField(field)) return;
-                const auto value = wr::MakeWidgetSettingBoolean(field.toggle.IsOn());
-                RunMutation(field.schema.key,
-                    [this, key = field.schema.key, value](const auto& guard) {
-                        return service.SetOrdinary(guard, key, value);
-                    }, true, value);
+                SetBooleanSetting(field, field.toggle.IsOn());
             });
         field.editorHost.Children().Append(field.toggle);
+        if (!field.schema.permissionOnEnable.empty() || !field.schema.permissionByValue.empty())
+        {
+            field.authorizeToggle = muxc::Button{};
+            field.authorizeToggle.HorizontalAlignment(mux::HorizontalAlignment::Right);
+            field.authorizeToggle.Visibility(mux::Visibility::Collapsed);
+            field.authorizeToggleClicked = field.authorizeToggle.Click(
+                [this, &field](const auto&, const auto&) { SetBooleanSetting(field, true); });
+            field.editorHost.Children().Append(field.authorizeToggle);
+        }
     }
 
     void BuildNumericEditor(WidgetFieldControl& field)
@@ -2799,9 +2815,13 @@ struct WidgetSettingsPresenter::Impl
         }
         if (field.toggle)
         {
+            const bool enabled = BooleanValue(state.currentValue);
             field.synchronizing = true;
-            field.toggle.IsOn(state.currentPermissionGranted && BooleanValue(state.currentValue));
+            field.toggle.IsOn(enabled);
             field.synchronizing = false;
+            if (field.authorizeToggle)
+                field.authorizeToggle.Visibility(enabled && !state.currentPermissionGranted
+                    ? mux::Visibility::Visible : mux::Visibility::Collapsed);
         }
         if (field.slider && field.number)
         {
@@ -3030,6 +3050,8 @@ struct WidgetSettingsPresenter::Impl
         if (field.password) field.password.IsEnabled(enabled);
         if (field.passwordReveal) RefreshPasswordReveal(field);
         if (field.toggle) field.toggle.IsEnabled(enabled);
+        if (field.authorizeToggle)
+            field.authorizeToggle.IsEnabled(enabled && static_cast<bool>(callbacks.requestValuePermission));
         if (field.slider) field.slider.IsEnabled(enabled);
         if (field.number) field.number.IsEnabled(enabled);
         if (field.colorEditor)
@@ -3258,6 +3280,19 @@ struct WidgetSettingsPresenter::Impl
         return CommitActiveTransient();
     }
 
+    void RestoreValueEditor(const std::string& key)
+    {
+        const auto current = service.Snapshot(widgetId);
+        if (!current) return;
+        const auto found = fieldsByKey.find(key);
+        if (found == fieldsByKey.end()) return;
+        const auto state = std::ranges::find_if(current->fields, [&](const auto& field) {
+            return field.schema.key == key;
+        });
+        if (state != current->fields.end() && state->schema == found->second->schema)
+            PatchField(*found->second, *state);
+    }
+
     template <typename Mutation>
     wr::WidgetSettingMutationResult RunMutation(
         std::string key,
@@ -3273,23 +3308,24 @@ struct WidgetSettingsPresenter::Impl
             // Commit text and password drafts before a toggle, selection, or
             // reset can change showWhen/enabledWhen and hide their editors.
             const auto editorCommit = FlushPendingEdits();
-            if (!editorCommit.Succeeded()) return editorCommit;
+            if (!editorCommit.Succeeded())
+            {
+                if (requestedValue) RestoreValueEditor(key);
+                return editorCommit;
+            }
         }
         const auto previewCommit = CommitAllTransient();
-        if (!previewCommit.Succeeded()) return previewCommit;
+        if (!previewCommit.Succeeded())
+        {
+            if (requestedValue) RestoreValueEditor(key);
+            return previewCommit;
+        }
         const wr::WidgetSettingMutationGuard guard = Guard();
         wr::WidgetSettingMutationResult result = mutation(guard);
+        if (requestedValue && !result.Succeeded()) RestoreValueEditor(key);
         if (requestedValue && result.errorCode == "settingPermissionRequired" &&
             callbacks.requestValuePermission)
         {
-            if (const auto current = service.Snapshot(widgetId))
-            {
-                const auto state = std::ranges::find_if(current->fields, [&](const auto& field) {
-                    return field.schema.key == key;
-                });
-                if (const auto field = fieldsByKey.find(key); field != fieldsByKey.end() && state != current->fields.end())
-                    PatchField(*field->second, *state);
-            }
             callbacks.requestValuePermission(guard, std::move(key), std::move(*requestedValue));
             return result;
         }
@@ -3827,6 +3863,13 @@ struct WidgetSettingsPresenter::Impl
             muxa::AutomationProperties::SetName(field.password, name);
         if (field.toggle)
             muxa::AutomationProperties::SetName(field.toggle, name);
+        if (field.authorizeToggle)
+        {
+            const auto text = L("app.widget.placeholder.permission_title", L"Permission required");
+            field.authorizeToggle.Content(winrt::box_value(text));
+            muxa::AutomationProperties::SetName(field.authorizeToggle,
+                name.empty() ? text : std::wstring(name) + L" · " + text);
+        }
         if (field.slider)
             muxa::AutomationProperties::SetName(field.slider, name);
         if (field.number)
@@ -4165,6 +4208,8 @@ struct WidgetSettingsPresenter::Impl
             if (field.passwordFlyout) field.passwordFlyout.Hide();
             if (field.toggle && HasToken(field.toggled))
                 field.toggle.Toggled(field.toggled);
+            if (field.authorizeToggle && HasToken(field.authorizeToggleClicked))
+                field.authorizeToggle.Click(field.authorizeToggleClicked);
             if (field.slider && HasToken(field.sliderChanged))
                 field.slider.ValueChanged(field.sliderChanged);
             if (field.number && HasToken(field.numberChanged))

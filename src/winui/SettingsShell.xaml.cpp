@@ -4632,6 +4632,7 @@ winrt::fire_and_forget SettingsShell::ShowWidgetPermissionEditorAsync(
         }
         muxc::CheckBox nativeAcknowledgment;
         muxc::InfoBar nativeWarning{nullptr};
+        constexpr auto nativeReviewDelay = std::chrono::seconds(10);
         const auto started = std::make_shared<std::chrono::steady_clock::time_point>();
         std::function<void()> updateNativeGate;
         if (reviewsNativeHelpers)
@@ -4681,7 +4682,8 @@ winrt::fire_and_forget SettingsShell::ShowWidgetPermissionEditorAsync(
             nativeAcknowledgment.Margin({0.0, 12.0, 0.0, 0.0});
             nativeAcknowledgment.IsChecked(false);
             muxa::AutomationProperties::SetName(nativeAcknowledgment, Localize("app.widget_permission.native_acknowledge"));
-            updateNativeGate = [this, dialog, editors, nativeDetails, nativeWarning, nativeAcknowledgment, started] {
+            updateNativeGate = [this, dialog, editors, nativeDetails, nativeWarning, nativeAcknowledgment,
+                nativeTimer, nativeReviewDelay, started] {
                 const bool selected = std::any_of(editors.begin(), editors.end(), [](const auto& entry) {
                     const auto checked = entry.second.IsChecked();
                     return entry.first == L"native.execute" && checked && checked.Value();
@@ -4694,9 +4696,20 @@ winrt::fire_and_forget SettingsShell::ShowWidgetPermissionEditorAsync(
                     nativeAcknowledgment.Visibility(visibility);
                 }
                 const auto now = std::chrono::steady_clock::now();
+                if (!selected)
+                {
+                    *started = {};
+                    const auto acknowledged = nativeAcknowledgment.IsChecked();
+                    if (acknowledged && acknowledged.Value()) nativeAcknowledgment.IsChecked(false);
+                }
+                else if (nativeTimer.IsEnabled() && *started == std::chrono::steady_clock::time_point{})
+                {
+                    // The timer is enabled once the dialog opens.
+                    *started = now;
+                }
                 const auto elapsed = *started == std::chrono::steady_clock::time_point{} ? 0LL :
                     std::chrono::duration_cast<std::chrono::seconds>(now - *started).count();
-                const auto remaining = std::max(0LL, 10LL - elapsed);
+                const auto remaining = std::max(0LL, nativeReviewDelay.count() - elapsed);
                 const auto acknowledged = nativeAcknowledgment.IsChecked();
                 dialog.IsPrimaryButtonEnabled(!selected || (remaining == 0 && acknowledged && acknowledged.Value()));
                 auto label = Localize("app.settings.apply");
@@ -4711,8 +4724,7 @@ winrt::fire_and_forget SettingsShell::ShowWidgetPermissionEditorAsync(
             nativeTimer.Interval(std::chrono::milliseconds(200));
             const auto tick = nativeTimer.Tick([updateNativeGate](const auto&, const auto&) { updateNativeGate(); });
             nativeRevokers.push_back([nativeTimer, tick] { nativeTimer.Tick(tick); });
-            const auto opened = dialog.Opened([started, nativeTimer, updateNativeGate](const auto&, const auto&) {
-                *started = std::chrono::steady_clock::now();
+            const auto opened = dialog.Opened([nativeTimer, updateNativeGate](const auto&, const auto&) {
                 nativeTimer.Start();
                 updateNativeGate();
             });
@@ -4780,7 +4792,7 @@ winrt::fire_and_forget SettingsShell::ShowWidgetPermissionEditorAsync(
                 const auto checked = nativeAcknowledgment.IsChecked();
                 answer.nativeAcknowledged = checked && checked.Value() &&
                     *started != std::chrono::steady_clock::time_point{} &&
-                    std::chrono::steady_clock::now() - *started >= std::chrono::seconds(10);
+                    std::chrono::steady_clock::now() - *started >= nativeReviewDelay;
             }
             for (const auto& [permissionId, check] : editors)
             {
