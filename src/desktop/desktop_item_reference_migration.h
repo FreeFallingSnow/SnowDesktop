@@ -2,6 +2,7 @@
 
 #include "common/types.h"
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -36,6 +37,43 @@ inline bool ReplaceMatchingKey(
     if (!KeysEqual(value, oldKey))
         return false;
     value = newKey;
+    return true;
+}
+
+inline bool MigrateDirectoryPath(std::wstring& value,
+    const std::wstring& source, const std::wstring& destination)
+{
+    if (value.empty()) return false;
+    auto normalize = [](std::wstring path) {
+        std::replace(path.begin(), path.end(), L'/', L'\\');
+        while (!path.empty() && path.back() == L'\\') path.pop_back();
+        return path;
+    };
+    const auto oldRoot = normalize(source);
+    const auto path = normalize(value);
+    if (oldRoot.empty() || path.size() < oldRoot.size() ||
+        !KeysEqual(path.substr(0, oldRoot.size()), oldRoot) ||
+        (path.size() > oldRoot.size() && path[oldRoot.size()] != L'\\'))
+        return false;
+    const auto replacement = normalize(destination) + path.substr(oldRoot.size());
+    if (replacement == value) return false;
+    value = replacement;
+    return true;
+}
+
+inline bool MigrateFolderMappingSource(DesktopWidget& widget,
+    const std::wstring& source, const std::wstring& destination)
+{
+    if (widget.type != DesktopWidgetType::FolderMapping) return false;
+    const bool addressChanged = MigrateDirectoryPath(widget.sourceLibraryAddress, source, destination);
+    if (!MigrateDirectoryPath(widget.sourceFolderPath, source, destination)) return addressChanged;
+    MigrateDirectoryPath(widget.activeLibraryLocation, source, destination);
+    for (auto& entry : widget.folderEntries)
+        MigrateDirectoryPath(entry.fullPath, source, destination);
+    for (auto& key : widget.itemKeys)
+        MigrateDirectoryPath(key, source, destination);
+    for (auto& missing : widget.missingItems)
+        MigrateDirectoryPath(missing.key, source, destination);
     return true;
 }
 

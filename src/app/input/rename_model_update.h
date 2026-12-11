@@ -37,26 +37,6 @@ struct Changes
     bool referencesChanged = false;
 };
 
-inline bool MigrateDirectoryPath(std::wstring& value,
-    const std::wstring& source, const std::wstring& destination)
-{
-    auto normalize = [](std::wstring path) {
-        std::replace(path.begin(), path.end(), L'/', L'\\');
-        while (!path.empty() && path.back() == L'\\') path.pop_back();
-        return path;
-    };
-    const auto oldRoot = normalize(source);
-    const auto path = normalize(value);
-    if (oldRoot.empty() || path.size() < oldRoot.size() ||
-        !desktop_item_reference_migration::KeysEqual(path.substr(0, oldRoot.size()), oldRoot) ||
-        (path.size() > oldRoot.size() && path[oldRoot.size()] != L'\\'))
-        return false;
-    const auto replacement = normalize(destination) + path.substr(oldRoot.size());
-    if (replacement == value) return false;
-    value = replacement;
-    return true;
-}
-
 // Apply metadata by stable path, preserving selection, position, existing
 // bitmaps and unrelated items. No filesystem/Shell queries belong here.
 inline Changes Apply(const ShellRenameResult& result, const std::wstring& newLayoutKey,
@@ -84,21 +64,9 @@ inline Changes Apply(const ShellRenameResult& result, const std::wstring& newLay
     // renamed it successfully but could not complete the metadata refresh.
     if (directory || !result.metadataComplete)
     {
-        const auto migrateRoot = [&](DesktopWidget& widget) {
-            if (widget.type != DesktopWidgetType::FolderMapping ||
-                !MigrateDirectoryPath(widget.sourceFolderPath, result.sourcePath, result.path))
-                return false;
-            for (auto& entry : widget.folderEntries)
-                MigrateDirectoryPath(entry.fullPath, result.sourcePath, result.path);
-            for (auto& key : widget.itemKeys)
-                MigrateDirectoryPath(key, result.sourcePath, result.path);
-            for (auto& missing : widget.missingItems)
-                MigrateDirectoryPath(missing.key, result.sourcePath, result.path);
-            return true;
-        };
         for (auto& widget : widgets)
-            changes.folderRootsChanged |= migrateRoot(widget);
-        if (popup && migrateRoot(*popup))
+            changes.folderRootsChanged |= migration::MigrateFolderMappingSource(widget, result.sourcePath, result.path);
+        if (popup && migration::MigrateFolderMappingSource(*popup, result.sourcePath, result.path))
         {
             changes.folderRootsChanged = true;
             changes.popup = true;

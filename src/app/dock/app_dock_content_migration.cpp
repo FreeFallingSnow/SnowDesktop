@@ -66,14 +66,25 @@ void DesktopApp::ContinueDockContentMigration()
             return contentDirectory::IsTopLevelFile(root, path);
         });
     };
-    const auto rebind = [this](const std::wstring& oldKey, const std::wstring& newKey) {
+    const auto rebind = [this](const std::wstring& oldKey, const std::wstring& destination) {
+        namespace migration = snowdesktop::desktop_item_reference_migration;
+        const auto newKey = ToUpperInvariant(destination);
         if (oldKey == newKey) return;
-        snowdesktop::desktop_item_reference_migration::MigrateReferences(widgets_, dockEntries_, oldKey, newKey);
+        migration::MigrateReferences(widgets_, dockEntries_, oldKey, newKey);
         if (auto record = layoutRecords_.extract(oldKey); record)
         {
             record.key() = newKey;
             layoutRecords_.insert(std::move(record));
         }
+        bool mappingChanged = false;
+        const auto rebindMapping = [&](DesktopWidget& widget) {
+            mappingChanged |= migration::MigrateFolderMappingSource(widget, oldKey, destination);
+        };
+        for (auto& widget : widgets_) rebindMapping(widget);
+        if (dockFolderPopupOpen_) rebindMapping(dockFolderPopupWidget_);
+        if (folderPreview_ && folderPreview_->folderHome) rebindMapping(folderPreview_->folderHome->data);
+        for (auto& [host, preview] : inactiveInlineFolderPreviews_) rebindMapping(preview.model.data);
+        if (mappingChanged) SyncFolderChangeNotifications();
     };
 
     // A refresh may have found a referenced file in the other physical root.
@@ -87,7 +98,7 @@ void DesktopApp::ContinueDockContentMigration()
         const bool liveInStorage = contentDirectory::IsTopLevelFile(storageDirectory, item.parsingName);
         if ((!savedInStorage || !inWindowsDesktop(item.parsingName)) &&
             (!liveInStorage || !inWindowsDesktop(item.layoutKey))) continue;
-        rebind(item.layoutKey, key);
+        rebind(item.layoutKey, item.parsingName);
         item.layoutKey = key;
         recovered = true;
     }
@@ -105,17 +116,8 @@ void DesktopApp::ContinueDockContentMigration()
         return index < items_.size() && !items_[index].parsingName.empty() ? items_[index].parsingName : key;
     };
 
-    std::unordered_set<std::wstring> mapped;
-    for (const auto& entry : dockEntries_)
-        if (entry.type == DockEntryType::DesktopItem && entry.keepOnDesktop)
-            mapped.insert(ToUpperInvariant(actualPath(entry.reference)));
-    for (const auto& widget : widgets_)
-        if (widget.type == DesktopWidgetType::FolderMapping)
-        {
-            mapped.insert(ToUpperInvariant(actualPath(widget.sourceDesktopItemKey)));
-            mapped.insert(ToUpperInvariant(widget.sourceFolderPath));
-        }
-
+    // A mapping provides another route to an item. Only an actual placement
+    // in Dock or one of its storage components gives it Dock ownership.
     std::unordered_set<std::wstring> dockOwned;
     std::vector<std::wstring> references;
     for (const auto& entry : dockEntries_)
@@ -134,15 +136,13 @@ void DesktopApp::ContinueDockContentMigration()
 
     std::unordered_set<std::wstring> visited;
     std::vector<ContentMove> moves;
-    const bool storageIsMapped = mapped.contains(ToUpperInvariant(storageDirectory.wstring()));
     bool needsRetry = false;
     const auto consider = [&](const std::wstring& key) {
         const fs::path path = actualPath(key);
         const auto actualKey = ToUpperInvariant(path.wstring());
-        if (!visited.insert(actualKey).second || mapped.contains(actualKey) || !path.has_filename()) return;
+        if (!visited.insert(actualKey).second || !path.has_filename()) return;
         const bool stored = contentDirectory::IsTopLevelFile(storageDirectory, path);
         const bool collectedInDock = dockOwned.contains(actualKey);
-        if (stored && storageIsMapped && !collectedInDock) return;
         const bool belongsInStorage = enabled && collectedInDock;
         if (stored == belongsInStorage) return;
         if (!stored && !inWindowsDesktop(path)) return;
@@ -247,7 +247,7 @@ void DesktopApp::ContinueDockContentMigration()
                     item.childPidl = std::move(replacement.childPidl);
                 }
                 else items_.push_back(std::move(replacement));
-                rebind(oldKey, newKey);
+                rebind(oldKey, output.destination);
                 RefreshDesktopItemIndexCache();
                 RefreshCollectedKeysCache();
                 LayoutItems();
