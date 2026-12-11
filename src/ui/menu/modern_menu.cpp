@@ -17,6 +17,8 @@
 #include "diagnostics/performance_trace.h"
 #include "modern_menu_appearance_rules.h"
 #include "modern_menu_access_keys.h"
+#include "keyboard_context_menu.h"
+#include "modern_menu_key_tip_overlay.h"
 #include "modern_menu_scroll_hint.h"
 #include "modern_menu_dynamic_items_rules.h"
 #include "modern_menu_root_placement.h"
@@ -169,6 +171,7 @@ thread_local MenuController* gControlController = nullptr;
 struct Popup
 {
     DesktopBackdropCompositor content;
+    MenuKeyTipOverlay keyTipOverlay;
     MenuController* controller = nullptr;
     std::vector<Item>* items = nullptr;
     HWND hwnd = nullptr;
@@ -365,6 +368,11 @@ public:
             snowdesktop::private_pointer::SetInputFocus(rootWindow);
             StartOutsideClickObserver();
             RestoreOwnedPopupZOrder();
+            if (KeyboardContextMenu::Consume())
+            {
+                SetKeyTipScope(popups_.front().get());
+                if (FindFocusedTextInput(*popups_.front())) Render(*popups_.front());
+            }
             TraceOwnedPopupZOrder(
                 L"session-start", nullptr, true);
         }
@@ -878,21 +886,20 @@ public:
             return 0;
         }
         case WM_KEYDOWN:
+            if (keyTipDepth_ >= 0) return 0;
             textDuplicateImeResult_.clear();
             if(textInputComposing_)return DefWindowProcW(hwnd,message,wParam,lParam);
             if (!HandleTextInputKey(wParam))
                 HandleKey(wParam);
             return 0;
         case WM_CHAR:
-            if (HandleKeyTipCharacter(static_cast<wchar_t>(wParam)))
-                return 0;
+            if (keyTipDepth_ >= 0) return 0;
             if (!HandleTextInputCharacter(static_cast<wchar_t>(wParam)) &&
                 !SelectByAccessKey(static_cast<wchar_t>(wParam)))
                 SelectByCharacter(static_cast<wchar_t>(wParam));
             return 0;
         case WM_SYSCHAR:
-            if (HandleKeyTipCharacter(static_cast<wchar_t>(wParam)))
-                return 0;
+            if (keyTipDepth_ >= 0) return 0;
             SelectByAccessKey(static_cast<wchar_t>(wParam));
             return 0;
         case WM_TIMER:
@@ -922,6 +929,7 @@ public:
             }
             return 0;
         case WM_IME_STARTCOMPOSITION:
+            if (keyTipDepth_ >= 0) return 0;
             textInputComposing_=true;
             textDuplicateImeResult_.clear();
             textInputComposition_.clear();
@@ -930,8 +938,12 @@ public:
             UpdateTextInputImePosition(hwnd);
             return 0;
         case WM_IME_COMPOSITION:
+            if (keyTipDepth_ >= 0) return 0;
             HandleTextInputImeComposition(hwnd, lParam);
             return 0;
+        case WM_IME_CHAR:
+            if (keyTipDepth_ >= 0) return 0;
+            break;
         case WM_IME_ENDCOMPOSITION:
             textInputComposing_=false;
             textInputComposition_.clear();
@@ -1008,8 +1020,6 @@ public:
     {
         if (!popup.hwnd || popup.windowWidth <= 0 || popup.windowHeight <= 0)
             return false;
-        if (popup.depth == keyTipDepth_)
-            AddKeyTips(popup);
         performance::Scope trace("menu.render", popup.depth ? "submenu" : "root");
         performance::Value("menu.render", "painted_pixels", {},
             static_cast<double>(popup.windowWidth) * popup.windowHeight);
@@ -1098,26 +1108,24 @@ public:
             }
             HFONT iconFont = item.iconFont == IconFont::FontAwesomeSolid
                 ? fontAwesomeIconFont_ : fluentIconFont_;
-            const auto* keyTip = VisibleKeyTip(popup, item);
-            const bool quickAction = UsesQuickActionStrip(popup, item);
-            const RECT badge = keyTip ? KeyTipBounds(row, *keyTip, quickAction) : RECT{};
             if (item.textInput)
             {
                 const bool focused = IsTextInputFocused(popup, item);
+                const bool acceptingText = focused && keyTipDepth_ < 0;
                 const menu_icon::TextInputView inputView{
                     item.inputText.c_str(),
                     focused ? textInputCursor_ : item.inputText.size(),
                     focused ? textInputSelectionAnchor_ :
                         item.inputText.size(),
-                    focused ? textInputComposition_.c_str() : L"",
-                    focused ? textInputCompositionCursor_ : 0,
+                    acceptingText ? textInputComposition_.c_str() : L"",
+                    acceptingText ? textInputCompositionCursor_ : 0,
                     focused,
-                    focused && textCaretVisible_,
+                    acceptingText && textCaretVisible_,
                 };
                 menu_icon::DrawTextInput(memoryDc, textFont_, iconFont,
                     view, inputView, row, palette_, metrics_);
             }
-            else if (quickAction)
+            else if (UsesQuickActionStrip(popup, item))
             {
                 HFONT quickIconFont =
                     item.iconFont == IconFont::FontAwesomeSolid
@@ -1162,12 +1170,9 @@ public:
             }
             else
             {
-                RECT itemRow = row;
-                if (keyTip) itemRow.right = std::max(row.left + 1, badge.left - Scale(3, options_.dpi));
                 menu_icon::DrawItem(memoryDc, textFont_, iconFont, view,
-                    itemRow, state, palette_, popup.rowMetrics, submenuArrowFont_);
+                    row, state, palette_, popup.rowMetrics, submenuArrowFont_);
             }
-            if (keyTip) DrawKeyTip(memoryDc, badge, *keyTip);
             RestoreDC(memoryDc, savedRowDc);
         }
         if (popup.quickSeparatorRect.right >
@@ -1210,6 +1215,11 @@ public:
         SelectObject(memoryDc, oldBitmap);
         DeleteDC(memoryDc);
         DeleteObject(bitmap);
+        if (popup.depth == keyTipDepth_)
+        {
+            if (presented) RefreshKeyTipOverlay(popup);
+            else popup.keyTipOverlay.Hide();
+        }
         return presented;
     }
 
@@ -1593,6 +1603,7 @@ private:
         StopSubmenuEntranceFrames(popup);
         ApplySubmenuEntrance(popup, 0.0);
         popup.entrance.reset();
+        if (popup.depth == keyTipDepth_) RefreshKeyTipOverlay(popup);
     }
 
     bool AdvanceSubmenuEntrance(Popup& popup)
@@ -2536,8 +2547,8 @@ private:
         keyTips_.clear();
         submenuKeyTips_.clear();
         if (oldDepth >= 0 && oldDepth != keyTipDepth_ && static_cast<size_t>(oldDepth) < popups_.size())
-            Render(*popups_[oldDepth]);
-        if (popup) Render(*popup);
+            popups_[oldDepth]->keyTipOverlay.Hide();
+        if (popup) RefreshKeyTipOverlay(*popup);
     }
 
     void AddKeyTips(const Popup& popup)
@@ -2590,32 +2601,43 @@ private:
         return tip && tip->starts_with(keyTipPrefix_) ? tip : nullptr;
     }
 
-    RECT KeyTipBounds(const RECT& row, std::wstring_view keys, bool quickAction) const
+    void RefreshKeyTipOverlay(Popup& popup)
     {
-        const int margin = Scale(quickAction ? 3 : 5, options_.dpi);
-        const int height = std::min(static_cast<int>(row.bottom - row.top), Scale(20, options_.dpi));
-        const int width = Scale(12 + 8 * static_cast<int>(keys.size()), options_.dpi);
-        const LONG right = std::max(row.left + 1, row.right - margin);
-        const LONG top = quickAction ? row.top + margin : row.top + (row.bottom - row.top - height) / 2;
-        return {std::max(row.left, right - width), top, right, top + height};
-    }
+        if (popup.entrance || !IsWindowVisible(popup.hwnd))
+        {
+            popup.keyTipOverlay.Hide();
+            return;
+        }
 
-    void DrawKeyTip(HDC dc, RECT bounds, const std::wstring& keys) const
-    {
-        const HBRUSH background = CreateSolidBrush(palette_.text);
-        if (!background) return;
-        const auto oldBrush = SelectObject(dc, background);
-        const auto oldPen = SelectObject(dc, GetStockObject(NULL_PEN));
-        const int radius = Scale(5, options_.dpi);
-        RoundRect(dc, bounds.left, bounds.top, bounds.right, bounds.bottom, radius, radius);
-        SelectObject(dc, oldPen);
-        SelectObject(dc, oldBrush);
-        DeleteObject(background);
-        if (quickTextFont_) SelectObject(dc, quickTextFont_);
-        SetTextColor(dc, palette_.background);
-        SetBkMode(dc, TRANSPARENT);
-        DrawTextW(dc, keys.c_str(), static_cast<int>(keys.size()), &bounds,
-            DT_NOPREFIX | DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        AddKeyTips(popup);
+        const auto menuBounds = [](const Popup& source) -> RECT {
+            return {source.panelScreenOrigin.x, source.panelScreenOrigin.y,
+                source.panelScreenOrigin.x + source.panelWidth, source.panelScreenOrigin.y + source.panelHeight};
+        };
+        const auto panel = menuBounds(popup);
+        const RECT viewport{panel.left, panel.top + panelPadding_ + popup.scrollTopBand,
+            panel.right, panel.bottom - panelPadding_ - popup.scrollBottomBand};
+        auto horizontalViewport = popup.horizontalScrollRect;
+        OffsetRect(&horizontalViewport, panel.left - shadowSize_, panel.top - shadowSize_ - popup.scrollOffset);
+        std::vector<KeyTipAnchor> anchors;
+        for (const int index : popup.navigationOrder)
+        {
+            const auto& item = (*popup.items)[index];
+            const auto* keys = VisibleKeyTip(popup, item);
+            if (!keys) continue;
+            const RECT row = ItemScreenRect(popup, index);
+            const POINT center{row.left + (row.right - row.left) / 2, row.top + (row.bottom - row.top) / 2};
+            if (!PtInRect(&viewport, center) || (item.horizontalScrollAction && !PtInRect(&horizontalViewport, center)))
+                continue;
+            anchors.push_back({row, *keys, UsesQuickActionStrip(popup, item)});
+        }
+
+        std::vector<RECT> otherPanels;
+        for (const auto& other : popups_)
+            if (other.get() != &popup && IsWindowVisible(other->hwnd))
+                otherPanels.push_back(menuBounds(*other));
+        popup.keyTipOverlay.Show(popup.hwnd, PlaceKeyTipBadges(anchors, panel, popup.workArea, otherPanels, options_.dpi),
+            quickTextFont_ ? quickTextFont_ : textFont_, options_.dpi, lightTheme_);
     }
 
     void SelectKeyTip(wchar_t character)
@@ -2644,16 +2666,7 @@ private:
             return;
         }
         if (!hasPrefix) keyTipPrefix_.clear();
-        Render(popup);
-    }
-
-    bool HandleKeyTipCharacter(wchar_t character)
-    {
-        if (keyTipDepth_ < 0) return false;
-        const auto key = static_cast<wchar_t>(std::towupper(character));
-        if (KeyTipCharacters.find(key) != std::wstring_view::npos)
-            SelectKeyTip(key);
-        return true;
+        RefreshKeyTipOverlay(popup);
     }
 
     void SelectNext(Popup& popup, int direction, bool fromBoundary)
@@ -2704,11 +2717,7 @@ private:
         const bool pressed = message.message == WM_KEYDOWN || message.message == WM_SYSKEYDOWN;
         const bool released = message.message == WM_KEYUP || message.message == WM_SYSKEYUP;
         if (!pressed && !released) return false;
-        if (snowdesktop::private_pointer::KeyState(VK_CONTROL) & 0x8000)
-        {
-            if (keyTipDepth_ >= 0 && pressed) SetKeyTipScope(nullptr);
-            return false;
-        }
+        const bool control = (snowdesktop::private_pointer::KeyState(VK_CONTROL) & 0x8000) != 0;
         Popup* popup = ActivePopup();
         if (!popup) return false;
         const bool textInput = FindFocusedTextInput(*popup) != nullptr;
@@ -2718,33 +2727,56 @@ private:
             ? ImmGetVirtualKey(message.hwnd) : static_cast<UINT>(message.wParam);
         if (key == VK_MENU || key == VK_LMENU || key == VK_RMENU)
         {
-            if (textInput) return false;
+            if (control) return keyTipDepth_ >= 0;
             if (pressed && !(message.lParam & (1LL << 30)))
             {
                 const bool visible = keyTipDepth_ >= 0 && keyTipDepth_ < static_cast<int>(popups_.size());
                 SetKeyTipScope(visible ? nullptr : AccessKeyPopup());
+                if (keyTipDepth_ >= 0 && textInputComposing_)
+                {
+                    if (const auto context = ImmGetContext(message.hwnd))
+                    {
+                        ImmNotifyIME(context, NI_COMPOSITIONSTR, CPS_CANCEL, 0);
+                        ImmReleaseContext(message.hwnd, context);
+                    }
+                    textInputComposing_ = false;
+                    textInputComposition_.clear();
+                    textInputCompositionCursor_ = 0;
+                    textHighSurrogate_ = 0;
+                }
+                if (textInput) Render(*popup);
             }
             return true;
         }
-        if (!pressed || (textInput && message.message != WM_SYSKEYDOWN)) return false;
-        if ((key >= 'A' && key <= 'Z') ||
-            (key >= '0' && key <= '9' && !(snowdesktop::private_pointer::KeyState(VK_SHIFT) & 0x8000)))
+        if (!pressed) return false;
+        const bool letter = key >= 'A' && key <= 'Z';
+        const bool digit = key >= '0' && key <= '9' &&
+            !(snowdesktop::private_pointer::KeyState(VK_SHIFT) & 0x8000);
+        if (keyTipDepth_ >= 0)
         {
-            if (keyTipDepth_ >= 0)
+            if (key == VK_ESCAPE)
             {
-                if (!(message.lParam & (1LL << 30)))
-                    SelectKeyTip(static_cast<wchar_t>(key));
+                SetKeyTipScope(nullptr);
+                if (textInput) Render(*popup);
                 return true;
             }
-            return SelectByAccessKey(static_cast<wchar_t>(key));
+            if (key == VK_F4 && message.message == WM_SYSKEYDOWN) return false;
+            if (!textInput && !control &&
+                (key == VK_RETURN || key == VK_TAB || (key >= VK_LEFT && key <= VK_DOWN)))
+            {
+                SetKeyTipScope(nullptr);
+                return false;
+            }
+            if (!control && !(message.lParam & (1LL << 30)))
+            {
+                if (letter || digit) SelectKeyTip(static_cast<wchar_t>(key));
+                else if (key >= VK_NUMPAD0 && key <= VK_NUMPAD9)
+                    SelectKeyTip(static_cast<wchar_t>(L'0' + (key - VK_NUMPAD0)));
+            }
+            return true;
         }
-        if (keyTipDepth_ >= 0 &&
-            (key == VK_ESCAPE || key == VK_RETURN || key == VK_TAB || (key >= VK_LEFT && key <= VK_DOWN)))
-        {
-            SetKeyTipScope(nullptr);
-            return key == VK_ESCAPE;
-        }
-        return false;
+        if (control || (textInput && message.message != WM_SYSKEYDOWN)) return false;
+        return (letter || digit) && SelectByAccessKey(static_cast<wchar_t>(key));
     }
 
     bool SelectByAccessKey(wchar_t character)
@@ -3834,6 +3866,7 @@ private:
         {
             Popup* popup = popups_.back().get();
             StopSubmenuEntranceFrames(*popup);
+            popup->keyTipOverlay.Close();
             if (popup->hwnd && IsWindow(popup->hwnd))
                 DestroyWindow(popup->hwnd);
             popups_.pop_back();
