@@ -121,7 +121,7 @@ snowdesktop::widget_item_layout::Layout SearchLayout(
     const auto* data = widget.GetWidgetData();
     const RECT content = widget.GetContentViewportRect();
     const auto metrics = widget.GetItemVisualMetrics();
-    if (section.recursive || section.useSearchResultLayout)
+    if (section.recursive)
         return snowdesktop::widget_item_layout::ResolveList(content, widget.Cu(52.0f), {}, 1);
     if (data->listMode)
         return snowdesktop::widget_item_layout::ResolveList(content,
@@ -469,8 +469,7 @@ void ScrollingItemWidget::EnsureFolderSearch() const
         }
         if (rows.size() > first)
             sections.push_back({sources.size() > 1 || !scope.libraryMember.empty() ? scope.title : L"",
-                first, rows.size() - first, rows.size() - first, SectionSourceKey(scope) + L"\ndirect", false,
-                !scope.libraryMember.empty()});
+                first, rows.size() - first, rows.size() - first, SectionSourceKey(scope) + L"\ndirect", false});
     }
     std::unordered_set<std::wstring> libraryRecursivePaths;
     for (const auto& scope : state.sources)
@@ -490,7 +489,7 @@ void ScrollingItemWidget::EnsureFolderSearch() const
             entry->isDirectory = result.isDirectory;
             entry->lastWriteTime = result.dateModified;
             entry->sysIconIndex = result.systemIconIndex;
-            rows.push_back({scope.id, {}, 0, entry});
+            rows.push_back({scope.id, {}, 0, entry, true});
         }
         if (!scope.libraryMember.empty())
             SortSearchSection(rows, first, data_->contentSortColumn, data_->contentSortAscending);
@@ -521,7 +520,8 @@ void ScrollingItemWidget::EnsureFolderSearch() const
     if (!changed)
         for (size_t i = 0; i < rows.size(); ++i)
             if (rows[i].sourceId != state.rows[i].sourceId || rows[i].desktopKey != state.rows[i].desktopKey ||
-                rows[i].folderIndex != state.rows[i].folderIndex || rows[i].recursive != state.rows[i].recursive) { changed = true; break; }
+                rows[i].folderIndex != state.rows[i].folderIndex || rows[i].recursive != state.rows[i].recursive ||
+                rows[i].indexed != state.rows[i].indexed) { changed = true; break; }
     state.rows = std::move(rows); state.sections = std::move(sections);
     if (changed) const_cast<ScrollingItemWidget*>(this)->InvalidateSlots();
 }

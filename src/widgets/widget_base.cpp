@@ -29,6 +29,7 @@
 #include "collection_group_rules.h"
 #include "group_tab_drag_preview.h"
 #include "widget_chrome_rules.h"
+#include "widget_folder_search.h"
 #include "single_cell_widget_rules.h"
 #include "layout/popup_scrollbar_layout.h"
 #include "layout/popup_drag_rules.h"
@@ -2985,12 +2986,16 @@ void ScrollingItemWidget::DrawMemberCells(ID2D1DeviceContext* context, RECT view
             continue;
         }
         const bool hovered = interactive && PtInRect(&cell, pointer);
-        if (paint.privacy || paint.listMode || item->IsSearchResult())
+        // Native matches use the view's presentation even when the search owns their backing entry.
+        const bool detailedSearchResult = item->IsSearchResult() &&
+            (!folderSearch_ || slot->GetIndex() >= folderSearch_->rows.size() ||
+                folderSearch_->rows[slot->GetIndex()].indexed);
+        if (paint.privacy || paint.listMode || detailedSearchResult)
         {
             const auto presentation = item->GetMemberListPresentation();
             if (paint.privacy)
                 DrawPrivacyPlaceholder(context, cell, item->GetTitle(), presentation.details.isDirectory);
-            else if (item->IsSearchResult())
+            else if (detailedSearchResult)
                 DrawFolderSearchResult(context, cell, *item, presentation, paint.light, hovered);
             else
                 DrawListItem(context, cell, item->GetIconBitmap(), presentation.systemIcon,

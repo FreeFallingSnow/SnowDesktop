@@ -3,6 +3,7 @@
 #include "widgets/widget_folder_search.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "widget/runtime/widget_engine.h"
+#include "widget/runtime/widget_item_layout.h"
 #include "system/panel/system_panel.h"
 #include "layout/page_navigation_rules.h"
 #include "desktop/desktop_keyboard_rules.h"
@@ -544,7 +545,12 @@ bool DesktopApp::OnKeyDown(WPARAM key, bool repeated)
             else if (key == VK_END) next = count - 1;
             else if (!selected.empty())
             {
-                next = std::clamp(next + (key == VK_UP || key == VK_LEFT ? -1 : 1), 0, count - 1);
+                if (key == VK_UP || key == VK_DOWN)
+                    next = snowdesktop::widget_item_layout::VerticalNeighbor(
+                        static_cast<size_t>(count), next, key == VK_DOWN,
+                        [popupLibrarySearch](size_t index) { return popupLibrarySearch->FolderSearchItemRect(index); });
+                else
+                    next = std::clamp(next + (key == VK_LEFT ? -1 : 1), 0, count - 1);
             }
             SelectDockFolderPopupKeyboardItem(static_cast<size_t>(next));
             return true;

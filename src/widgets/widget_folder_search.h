@@ -35,6 +35,7 @@ struct WidgetFolderSearchState
         std::wstring desktopKey;
         size_t folderIndex = 0;
         std::shared_ptr<FolderEntry> recursive;
+        bool indexed = false;
     };
     struct Section
     {
@@ -44,7 +45,6 @@ struct WidgetFolderSearchState
         size_t total = 0;
         std::wstring key;
         bool recursive = false;
-        bool useSearchResultLayout = false;
     };
     std::wstring identity;
     std::wstring sourceIdentity;
