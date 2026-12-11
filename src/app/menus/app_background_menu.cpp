@@ -2710,7 +2710,8 @@ void DesktopApp::ShowBackgroundContextMenu(POINT screenPoint)
             {
                 const auto jumpId = reinterpret_cast<UINT_PTR>(jumpMenu);
                 AppendMenuW(menu, MF_POPUP, jumpId, _LW("app.menu.goto_page"));
-                SetMenuItemIcon(menu, jumpId, L"\uF7F9", MenuIconFont::FluentRegular);
+                // Fluent More Horizontal 20 Regular.
+                SetMenuItemIcon(menu, jumpId, L"\uE824", MenuIconFont::FluentRegular);
                 SetMenuItemInlineAction(menu, jumpId, kPageNavigationHeading);
             }
             AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
