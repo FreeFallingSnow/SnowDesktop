@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -47,44 +48,34 @@ inline std::vector<KeyTipBadge> PlaceKeyTipBadges(std::span<const KeyTipAnchor> 
         });
     };
 
-    const auto appendSideBadges = [&](std::span<const KeyTipAnchor> row, LONG top,
-        std::vector<KeyTipBadge>& rightBadges, std::vector<KeyTipBadge>& leftBadges) {
-        LONG rowWidth = 0;
-        for (const auto& anchor : row) rowWidth += badgeWidth(anchor) + gap;
-        // Both placements run from screen left to right, even when the group
-        // switches to the left side of the panel.
-        LONG rightX = panel.right + gap;
-        LONG leftX = panel.left - rowWidth;
-        for (const auto& anchor : row)
-        {
-            const LONG width = badgeWidth(anchor);
-            const RECT right{rightX, top, rightX + width, top + height};
-            const RECT left{leftX, top, leftX + width, top + height};
-            if (fits(right)) rightBadges.push_back({right, std::wstring(anchor.keys)});
-            if (fits(left)) leftBadges.push_back({left, std::wstring(anchor.keys)});
-            rightX += width + gap;
-            leftX += width + gap;
-        }
-    };
-    const auto centeredBadges = [&](std::span<const KeyTipAnchor> row, LONG top) {
-        std::vector<KeyTipBadge> badges;
+    std::vector<KeyTipBadge> badges;
+    const auto placeCenteredRow = [&](std::span<const KeyTipAnchor> row, LONG top) {
+        const size_t previousCount = badges.size();
         for (const auto& anchor : row)
         {
             const LONG width = badgeWidth(anchor);
             const LONG center = anchor.row.left + (anchor.row.right - anchor.row.left) / 2;
             const LONG left = center - width / 2;
             const RECT bounds{left, top, left + width, top + height};
-            if (fits(bounds)) badges.push_back({bounds, std::wstring(anchor.keys)});
+            if (!fits(bounds))
+            {
+                badges.resize(previousCount);
+                return false;
+            }
+            badges.push_back({bounds, std::wstring(anchor.keys)});
         }
-        return badges;
+        return true;
     };
 
-    std::vector<KeyTipBadge> badges;
-    const auto append = [&](std::vector<KeyTipBadge>& row) {
-        for (auto& badge : row) badges.push_back(std::move(badge));
+    struct SideRow
+    {
+        std::span<const KeyTipAnchor> anchors;
+        std::optional<RECT> left;
+        std::optional<RECT> right;
     };
-    std::vector<KeyTipBadge> rightBadges;
-    std::vector<KeyTipBadge> leftBadges;
+    std::vector<SideRow> sideRows;
+    size_t leftCount = 0;
+    size_t rightCount = 0;
     std::vector<KeyTipAnchor> ordered(anchors.begin(), anchors.end());
     std::ranges::sort(ordered, {}, [&](const KeyTipAnchor& anchor) {
         return std::pair{rowCenter(anchor), anchor.row.left};
@@ -98,36 +89,46 @@ inline std::vector<KeyTipBadge> PlaceKeyTipBadges(std::span<const KeyTipAnchor> 
         });
         const std::span<const KeyTipAnchor> row{first, end};
         first = end;
+        if (quickActions && placeCenteredRow(row, panel.top - gap - height)) continue;
+
+        LONG rowWidth = 0;
+        for (const auto& anchor : row) rowWidth += badgeWidth(anchor) + gap;
+        rowWidth -= gap;
         const LONG top = center - height / 2;
-        if (!quickActions)
+        const RECT left{panel.left - gap - rowWidth, top, panel.left - gap, top + height};
+        const RECT right{panel.right + gap, top, panel.right + gap + rowWidth, top + height};
+        SideRow sideRow{row};
+        if (fits(left))
         {
-            appendSideBadges(row, top, rightBadges, leftBadges);
-            continue;
+            sideRow.left = left;
+            leftCount += row.size();
         }
-
-        auto above = centeredBadges(row, panel.top - gap - height);
-        if (above.size() == row.size())
+        if (fits(right))
         {
-            append(above);
-            continue;
+            sideRow.right = right;
+            rightCount += row.size();
         }
-        auto below = centeredBadges(row, panel.bottom + gap);
-        if (below.size() == row.size())
-        {
-            append(below);
-            continue;
-        }
-
-        std::vector<KeyTipBadge> quickRight;
-        std::vector<KeyTipBadge> quickLeft;
-        appendSideBadges(row, top, quickRight, quickLeft);
-        auto* best = &above;
-        for (auto* candidate : {&below, &quickRight, &quickLeft})
-            if (candidate->size() > best->size()) best = candidate;
-        append(*best);
+        if (sideRow.left || sideRow.right)
+            sideRows.push_back(sideRow);
+        else if (quickActions)
+            placeCenteredRow(row, panel.bottom + gap);
     }
 
-    append(rightBadges.size() >= leftBadges.size() ? rightBadges : leftBadges);
+    const bool preferRight = rightCount >= leftCount;
+    for (const auto& row : sideRows)
+    {
+        const auto& preferred = preferRight ? row.right : row.left;
+        const auto& fallback = preferRight ? row.left : row.right;
+        const RECT& bounds = preferred ? *preferred : *fallback;
+        LONG x = bounds.left;
+        // Emit each complete row in screen order on either side.
+        for (const auto& anchor : row.anchors)
+        {
+            const LONG width = badgeWidth(anchor);
+            badges.push_back({{x, bounds.top, x + width, bounds.bottom}, std::wstring(anchor.keys)});
+            x += width + gap;
+        }
+    }
     return badges;
 }
 
