@@ -83,6 +83,14 @@ std::vector<std::wstring> DesktopApp::GetSelectedFolderEntryPaths(size_t* firstW
         dockFolderPopupOpen_)
     {
         std::vector<std::wstring> paths;
+        if (snowdesktop::IsLibraryFolderSearch(dockFolderPopupContainer_.get()))
+        {
+            const auto& search = *dockFolderPopupContainer_->folderSearch_;
+            for (const auto& row : search.rows)
+                if (row.recursive && row.recursive->selected)
+                    paths.push_back(row.recursive->fullPath);
+            return paths;
+        }
         for (const auto& entry :
              dockFolderPopupWidget_.
                 folderEntries)

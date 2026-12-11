@@ -1,12 +1,15 @@
 #include "core/widget.h"
 #include "widget_folder_search.h"
 #include "app/app.h"
+#include "app/shell/shell_refresh_snapshot.h"
 #include "common/utils.h"
 #include "common/l10n.h"
 #include "navigation/search_match.h"
 #include "widget/runtime/widget_item_layout.h"
+#include "layout/category_collection_rules.h"
 #include "layout/collection_popup_layout.h"
 #include "layout/list_detail_rules.h"
+#include "layout/folder_sort_rules.h"
 #include "ui/render/file_search_result_row.h"
 #include <unordered_set>
 #include <shlwapi.h>
@@ -41,6 +44,75 @@ public:
 private:
     std::shared_ptr<FolderEntry> entry_;
 };
+
+const std::vector<FolderEntry>* LibrarySearchEntries(const DesktopWidget& source,
+    const std::wstring& memberPath)
+{
+    if (memberPath == source.sourceFolderPath) return &source.folderEntries;
+    const auto cached = source.inactiveLibraryFolders.find(snowdesktop::shell_refresh::FolderKey(memberPath));
+    return cached != source.inactiveLibraryFolders.end() ? &cached->second.entries : nullptr;
+}
+
+void CopyLibrarySearchMetadata(FolderEntry& result, const FolderEntry& source)
+{
+    result.name = source.name;
+    result.displayName = source.displayName;
+    result.fullPath = source.fullPath;
+    result.typeName = source.typeName;
+    result.isDirectory = source.isDirectory;
+    result.lastWriteTime = source.lastWriteTime;
+    result.fileSize = source.fileSize;
+    result.sysIconIndex = source.sysIconIndex;
+    result.isCut = source.isCut;
+    result.shortcutArrow = source.shortcutArrow;
+    result.isShortcut = source.isShortcut;
+    result.isApplicationShortcut = source.isApplicationShortcut;
+    result.shortcutTarget = source.shortcutTarget;
+}
+
+std::wstring SectionSourceKey(const State::Source& source)
+{
+    return source.libraryMember.empty() ? source.id : source.id + L"\n" + source.libraryMember;
+}
+
+void SortSearchSection(std::vector<State::Row>& rows, size_t first,
+    snowdesktop::list_detail_rules::Column column, bool ascending)
+{
+    using snowdesktop::list_detail_rules::Column;
+    namespace sort = snowdesktop::folder_sort_rules;
+    int mode = sort::kManual;
+    switch (column)
+    {
+    case Column::Name: mode = sort::kName; break;
+    case Column::Type: mode = sort::kType; break;
+    case Column::Modified: mode = sort::kModified; break;
+    case Column::Size: mode = sort::kSize; break;
+    default: return;
+    }
+    struct SortKey
+    {
+        std::wstring_view name, fullPath, typeName;
+        bool isDirectory;
+        struct { bool directory; } shortcutTarget;
+        FILETIME lastWriteTime;
+        std::optional<std::uint64_t> fileSize;
+        size_t index;
+    };
+    std::vector<SortKey> order;
+    order.reserve(rows.size() - first);
+    for (size_t i = first; i < rows.size(); ++i)
+    {
+        const auto& entry = *rows[i].recursive;
+        order.push_back({entry.DisplayName(), entry.fullPath,
+            entry.typeName.empty() ? sort::ExtensionOf(entry.name) : std::wstring_view(entry.typeName),
+            entry.isDirectory, {entry.shortcutTarget.directory}, entry.lastWriteTime, entry.fileSize, i});
+    }
+    sort::StableSort(order, mode, ascending);
+    std::vector<State::Row> sorted;
+    sorted.reserve(order.size());
+    for (const auto& key : order) sorted.push_back(std::move(rows[key.index]));
+    std::move(sorted.begin(), sorted.end(), rows.begin() + first);
+}
 
 snowdesktop::widget_item_layout::Layout SearchLayout(
     const ScrollingItemWidget& widget, bool recursive = false)
@@ -91,6 +163,24 @@ std::shared_ptr<Item> snowdesktop::CaptureSearchDragItem(const Item& item, Deskt
     auto snapshot = std::make_shared<SearchFolderIcon>(entry, nullptr, app);
     snapshot->SetBounds(item.GetBounds());
     return snapshot;
+}
+
+bool snowdesktop::IsLibraryFolderSearch(const ScrollingItemWidget* view)
+{
+    const auto* data = view ? view->GetWidgetData() : nullptr;
+    return data && data->libraryLocations && view->UsesFolderSearch();
+}
+
+Item* snowdesktop::HitFolderSearchItem(ScrollingItemWidget& view, POINT point)
+{
+    const RECT content = view.GetContentViewportRect();
+    if (!PtInRect(&content, point)) return nullptr;
+    for (const auto& slot : view.GetSlots())
+    {
+        const RECT bounds = slot->GetBounds();
+        if (PtInRect(&bounds, point)) return slot->GetItem();
+    }
+    return nullptr;
 }
 
 ScrollingItemWidget::ScrollingItemWidget(DesktopWidget* data, DesktopApp* app)
@@ -151,9 +241,31 @@ void ScrollingItemWidget::EnsureFolderSearch() const
         return left->id == activeSource && right->id != activeSource;
     });
 
+    state.hasLibrarySources = false;
     std::wstring sourceIdentity;
+    std::vector<State::Source> libraryScopes;
     for (const auto* source : sources)
     {
+        if (source->libraryLocations)
+        {
+            state.hasLibrarySources = true;
+            sourceIdentity += source->id + L"\n" + source->title + L"\n" + source->sourceLibraryAddress + L"\n";
+            const auto address = snowdesktop::shell_refresh::FolderKey(source->sourceLibraryAddress);
+            const auto& members = source->libraryLocations->members;
+            std::vector<std::wstring> paths;
+            for (const auto& member : members) paths.push_back(member.path);
+            for (const auto& path : snowdesktop::category_collection_rules::ResolveTabOrder(
+                    paths, app_->folderPreviewViews_.LibraryOrder(address)))
+            {
+                const auto member = std::ranges::find(members, path, &snowdesktop::item_location::LibraryMember::path);
+                if (member == members.end()) continue;
+                auto label = app_->folderPreviewViews_.LibraryTabName(address, snowdesktop::shell_refresh::FolderKey(path));
+                if (label.empty()) label = member->displayName.empty() ? path : member->displayName;
+                sourceIdentity += path + L"\n" + label + L"\n";
+                libraryScopes.push_back({source->id, std::move(label), path, {path}});
+            }
+            continue;
+        }
         sourceIdentity += source->id + L"\n" + source->title + L"\n" + source->sourceFolderPath + L"\n";
         for (const auto& key : source->itemKeys) sourceIdentity += key + L"\n";
         for (const auto& entry : source->folderEntries) sourceIdentity += entry.fullPath + L"\n" + entry.name + L"\n";
@@ -184,6 +296,12 @@ void ScrollingItemWidget::EnsureFolderSearch() const
             state.sources.clear();
             for (const auto* source : sources)
             {
+                if (source->libraryLocations)
+                {
+                    for (auto& scope : libraryScopes)
+                        if (scope.id == source->id) state.sources.push_back(std::move(scope));
+                    continue;
+                }
                 State::Source scope;
                 scope.id = source->id;
                 scope.title = source->title.empty()
@@ -191,7 +309,8 @@ void ScrollingItemWidget::EnsureFolderSearch() const
                         ? _LW("widget.folder_mapping") : _LW("widget.desktop_files")) : source->title;
                 if (source->type == DesktopWidgetType::FolderMapping)
                 {
-                    if (!source->sourceFolderPath.empty()) scope.roots.push_back(source->sourceFolderPath);
+                    if (!source->sourceFolderPath.empty())
+                        scope.roots.push_back(source->sourceFolderPath);
                 }
                 else for (const auto& key : source->itemKeys)
                 {
@@ -269,10 +388,12 @@ void ScrollingItemWidget::EnsureFolderSearch() const
             state.results = std::move(completed->results);
             changed = true;
         }
-    if (!state.available && !state.pending) return;
+    if (!state.UsesResultRows()) return;
     std::wstring modelIdentity = state.identity + std::to_wstring(static_cast<int>(data_->contentSortColumn)) +
         std::to_wstring(data_->contentSortAscending);
-    for (const auto* source : sources) modelIdentity += source->activeCategoryId + std::to_wstring(source->showFileCategories);
+    for (const auto* source : sources)
+        if (!source->libraryLocations)
+            modelIdentity += source->activeCategoryId + std::to_wstring(source->showFileCategories);
     if (!changed && state.modelIdentity == modelIdentity) return;
     state.modelIdentity = std::move(modelIdentity);
 
@@ -320,15 +441,36 @@ void ScrollingItemWidget::EnsureFolderSearch() const
             destination.push_back({source.id, {}, i, {}});
         }
     };
-    for (const auto* source : sources)
+    std::unordered_set<std::wstring> libraryDirectPaths;
+    for (const auto& scope : state.sources)
     {
+        const auto source = std::ranges::find_if(sources, [&](const auto* widget) { return widget->id == scope.id; });
+        if (source == sources.end()) continue;
         const size_t first = rows.size();
-        addDirect(*source, rows);
+        if (scope.libraryMember.empty())
+            addDirect(**source, rows);
+        else if (const auto* entries = LibrarySearchEntries(**source, scope.libraryMember))
+        {
+            for (const auto& entry : *entries)
+            {
+                if (!NameMatchesQuery(entry.name, searchText_)) continue;
+                const auto normalized = ToUpperInvariant(entry.fullPath);
+                const auto key = scope.id + L"\n" + normalized;
+                if (!libraryDirectPaths.insert(key).second) continue;
+                directPaths.insert(normalized);
+                // Keep the backing entry alive through a tab change or drag.
+                auto& result = previous[key];
+                if (!result) result = std::make_shared<FolderEntry>();
+                CopyLibrarySearchMetadata(*result, entry);
+                rows.push_back({scope.id, {}, 0, result});
+            }
+            SortSearchSection(rows, first, data_->contentSortColumn, data_->contentSortAscending);
+        }
         if (rows.size() > first)
-            sections.push_back({sources.size() > 1 ? (source->title.empty()
-                ? (source->type == DesktopWidgetType::FolderMapping ? _LW("widget.folder_mapping") : _LW("widget.desktop_files"))
-                : source->title) : L"", first, rows.size() - first, rows.size() - first, source->id + L"\ndirect", false});
+            sections.push_back({sources.size() > 1 || !scope.libraryMember.empty() ? scope.title : L"",
+                first, rows.size() - first, rows.size() - first, SectionSourceKey(scope) + L"\ndirect", false});
     }
+    std::unordered_set<std::wstring> libraryRecursivePaths;
     for (const auto& scope : state.sources)
     {
         const size_t first = rows.size();
@@ -337,6 +479,7 @@ void ScrollingItemWidget::EnsureFolderSearch() const
             if (directPaths.contains(ToUpperInvariant(result.path)) ||
                 !std::any_of(scope.roots.begin(), scope.roots.end(), [&](const auto& root) { return Inside(result.path, root); })) continue;
             const std::wstring key = scope.id + L"\n" + ToUpperInvariant(result.path);
+            if (!scope.libraryMember.empty() && !libraryRecursivePaths.insert(key).second) continue;
             auto& entry = previous[key];
             if (!entry) entry = std::make_shared<FolderEntry>();
             entry->name = result.name;
@@ -346,15 +489,17 @@ void ScrollingItemWidget::EnsureFolderSearch() const
             entry->sysIconIndex = result.systemIconIndex;
             rows.push_back({scope.id, {}, 0, entry});
         }
+        if (!scope.libraryMember.empty())
+            SortSearchSection(rows, first, data_->contentSortColumn, data_->contentSortAscending);
         if (rows.size() > first) sections.push_back({scope.title, first, rows.size() - first,
-            rows.size() - first, scope.id + L"\nrecursive", true});
+            rows.size() - first, SectionSourceKey(scope) + L"\nrecursive", true});
     }
     // Keep each source's title and contents together, with the active tab first.
+    std::unordered_map<std::wstring, size_t> sourceRanks;
+    for (size_t i = 0; i < state.sources.size(); ++i) sourceRanks.emplace(SectionSourceKey(state.sources[i]), i);
     std::stable_sort(sections.begin(), sections.end(), [&](const auto& left, const auto& right) {
         const auto rank = [&](const auto& section) {
-            const auto id = section.key.substr(0, section.key.find(L'\n'));
-            const auto found = std::find_if(sources.begin(), sources.end(), [&](const auto* source) { return source->id == id; });
-            return std::distance(sources.begin(), found);
+            return sourceRanks.at(section.key.substr(0, section.key.rfind(L'\n')));
         };
         return rank(left) < rank(right);
     });
@@ -381,7 +526,7 @@ bool ScrollingItemWidget::UsesFolderSearch() const
 {
     if (IsPreviewRendering()) return false;
     EnsureFolderSearch();
-    return folderSearch_ && (folderSearch_->available || folderSearch_->pending);
+    return folderSearch_ && folderSearch_->UsesResultRows();
 }
 
 size_t ScrollingItemWidget::FolderSearchCount() const { return folderSearch_->rows.size(); }
@@ -389,7 +534,7 @@ size_t ScrollingItemWidget::FolderSearchCount() const { return folderSearch_->ro
 int ScrollingItemWidget::GetFolderSearchScrollOffset() const
 {
     if (!folderSearch_) return 0;
-    const int maximum = folderSearch_->available || folderSearch_->pending
+    const int maximum = folderSearch_->UsesResultRows()
         ? std::max(0, FolderSearchContentHeight() - GetVisibleContentHeight() + Cu(kMinCellHeight / 2.0f))
         : GetMaxScrollOffset();
     return std::clamp(folderSearch_->scrollOffset, 0, maximum);

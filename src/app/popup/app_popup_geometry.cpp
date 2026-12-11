@@ -18,6 +18,7 @@
 #include "categorized_popup_scope.h"
 #include "diagnostics/performance_trace.h"
 #include "widgets/single_cell_widget_rules.h"
+#include "widgets/widget_folder_search.h"
 
 // Collection-popup model lookup, selection adapter, geometry and animation-cache preparation.
 
@@ -149,6 +150,8 @@ RECT DesktopApp::GetCategorizedPopupFrame(const RECT& popup) const
 std::vector<Item*> DesktopApp::GetDockFolderPopupSelectedItems()
 {
     dockFolderPopupDragItems_.clear();
+    if (snowdesktop::IsLibraryFolderSearch(dockFolderPopupContainer_.get()))
+        return dockFolderPopupContainer_->FolderSearchSelectedItems();
     std::vector<Item*> selected;
     if (!dockFolderPopupOpen_ || !dockFolderPopupContainer_)
         return selected;
@@ -214,6 +217,10 @@ size_t DesktopApp::GetPopupItemCount(
 {
     if (widget.type == DesktopWidgetType::FolderMapping)
     {
+        // Library search rows belong to the hosted list, outside the active member's grid.
+        if (&widget == &dockFolderPopupWidget_ &&
+            snowdesktop::IsLibraryFolderSearch(dockFolderPopupContainer_.get()))
+            return 0;
         if (&widget == GetOpenPopupWidget())
             if (auto* view = dynamic_cast<FolderMapping*>(GetCategorizedPopupView()))
                 return view->GetVisibleEntryIndices().size();

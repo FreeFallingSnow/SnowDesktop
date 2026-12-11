@@ -263,7 +263,6 @@ bool FolderMapping::ChangeLibraryLocation(std::wstring_view location, bool save)
     if (!app_->BindLibraryContentFolder(*data_, path, save)) return false;
     if (changed)
     {
-        folderSearch_.reset();
         InvalidateFilterCache();
     }
     return true;

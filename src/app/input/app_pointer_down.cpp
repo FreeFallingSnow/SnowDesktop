@@ -18,6 +18,7 @@
 #include "settings/animation_settings.h"
 #include "app/popup/categorized_popup_scope.h"
 #include "app/layout/interactive_layout_save.h"
+#include "widgets/widget_folder_search.h"
 
 // Primary-button press handling and drag-source initialization.
 
@@ -583,6 +584,37 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
                             NextDetailsSortAscending(&dockFolderPopupWidget_, column));
                     }
                 }
+                return;
+            }
+            if (auto* search = dockFolderPopupContainer_.get(); snowdesktop::IsLibraryFolderSearch(search))
+            {
+                GetHostedFolderMappingPopupView(popup);
+                if (auto* hit = snowdesktop::HitFolderSearchItem(*search, pt))
+                {
+                    auto pressed = ScrollingItemWidget::CopyMemberForPress(*hit);
+                    if (!pressed) return;
+                    const auto key = L"folder:" + dockFolderPopupWidget_.id + L":" + ToUpperInvariant(hit->GetPath());
+                    const auto scope = GetPopupSelectionScope();
+                    if (shift) ExtendPointerSelection(scope, GetPopupSelectionTargets(), key, ctrl);
+                    else
+                    {
+                        const bool wasSelected = pressed->IsSelected();
+                        if (!ctrl && !wasSelected) ClearSelection();
+                        if (!ctrl && wasSelected && !alt) pendingPlainSelectionScope_ = scope;
+                        pressed->SetSelected(true);
+                        selectionController_.RememberAnchor(scope, key);
+                        if (ctrl && wasSelected) pendingCtrlToggleWidgetItem_ = pressed.get();
+                    }
+                    popupMouseDownItem_ = std::move(pressed);
+                    mouseDownHit_ = popupMouseDownItem_.get();
+                    snowdesktop::private_pointer::SetPointerCapture(interactionCaptureHwnd);
+                }
+                else
+                {
+                    mouseDown_ = false;
+                    if (!search->ExpandFolderSearchAtPoint(pt) && !ctrl) ClearSelection();
+                }
+                InvalidateWidgetControls(*search);
                 return;
             }
             bool clickedPopupItem = false;

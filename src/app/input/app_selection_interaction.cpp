@@ -157,6 +157,13 @@ std::vector<SelectionController::Target> DesktopApp::GetPopupSelectionTargets()
     if (GetGroupPopupView()) return GetWidgetSelectionTargets(popupWidgetIndex_);
     if (dockFolderPopupOpen_)
     {
+        if (snowdesktop::IsLibraryFolderSearch(dockFolderPopupContainer_.get()))
+        {
+            for (const auto& row : dockFolderPopupContainer_->folderSearch_->rows)
+                if (row.recursive)
+                    targets.push_back({FolderSelectionKey(*popup, *row.recursive), &row.recursive->selected});
+            return targets;
+        }
         for (size_t i = 0; i < GetPopupItemCount(*popup); ++i)
         {
             const size_t index = GetPopupFolderEntryIndex(*popup, i);
@@ -277,14 +284,18 @@ bool DesktopApp::ClearSelection(const DesktopWidget* localWidget)
 bool DesktopApp::ClearSelectionModel(const DesktopWidget* localWidget)
 {
     bool changed = false;
-    for (const auto& container : containers_)
-        if (const auto* view = dynamic_cast<const ScrollingItemWidget*>(container.get()); view && view->folderSearch_)
+    const auto clearSearchRows = [&](const ScrollingItemWidget* view) {
+        if (view && view->folderSearch_)
             for (const auto& row : view->folderSearch_->rows)
                 if (row.recursive)
                 {
                     changed |= row.recursive->selected;
                     row.recursive->selected = false;
                 }
+    };
+    for (const auto& container : containers_)
+        clearSearchRows(dynamic_cast<const ScrollingItemWidget*>(container.get()));
+    clearSearchRows(dockFolderPopupContainer_.get());
 
     changed |= selectionController_.ClearAll(
         items_, dockEntries_,

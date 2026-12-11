@@ -46,7 +46,7 @@ void ScrollingItemWidget::AppendSearchDropRow(DropMembers& view, const std::wstr
 
 WidgetContainer::DropMembers ScrollingItemWidget::VisibleDropMembers(const DesktopWidget& model) const
 {
-    if (!folderSearch_ || (!folderSearch_->available && !folderSearch_->pending)) return FilteredDropMembers(model);
+    if (!folderSearch_ || !folderSearch_->UsesResultRows()) return FilteredDropMembers(model);
     DropMembers view(model);
     view.search.emplace().reserve(folderSearch_->rows.size());
     for (const auto& row : folderSearch_->rows)

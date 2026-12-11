@@ -8,10 +8,13 @@
 
 class Item;
 class DesktopApp;
+class ScrollingItemWidget;
 
 namespace snowdesktop
 {
 std::shared_ptr<Item> CaptureSearchDragItem(const Item& item, DesktopApp* app);
+bool IsLibraryFolderSearch(const ScrollingItemWidget* view);
+Item* HitFolderSearchItem(ScrollingItemWidget& view, POINT point);
 inline UINT WidgetFolderSearchReadyMessage()
 {
     static const UINT message = RegisterWindowMessageW(L"SnowDesktop.WidgetFolderSearchReady");
@@ -23,6 +26,7 @@ struct WidgetFolderSearchState
     {
         std::wstring id;
         std::wstring title;
+        std::wstring libraryMember;
         std::vector<std::wstring> roots;
     };
     struct Row
@@ -56,8 +60,11 @@ struct WidgetFolderSearchState
     QuickNavigationEverythingSearchAsync::SearchFunction search;
     std::uint64_t generation = 0;
     int scrollOffset = 0;
+    bool hasLibrarySources = false;
     bool available = false;
     bool pending = false;
     bool refreshRequested = false;
+
+    bool UsesResultRows() const { return hasLibrarySources || available || pending; }
 };
 }

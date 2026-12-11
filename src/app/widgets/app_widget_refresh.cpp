@@ -274,6 +274,14 @@ void DesktopApp::CacheLibraryFolderListings(const snowdesktop::shell_refresh::Sn
     if (dockFolderPopupOpen_)
     {
         const bool countChanged = apply(dockFolderPopupWidget_, folderPreview_.has_value());
+        if (!folderPreview_ && dockFolderPopupContainer_ && dockFolderPopupContainer_->IsSearchActive() &&
+            dockFolderPopupWidget_.libraryLocations &&
+            std::ranges::any_of(dockFolderPopupWidget_.libraryLocations->members,
+                [&](const auto& member) { return snapshot.folders.contains(FolderKey(member.path)); }))
+        {
+            dockFolderPopupContainer_->RefreshFolderSearch();
+            InvalidateWidgetControls(*dockFolderPopupContainer_);
+        }
         if (countChanged && !folderPreview_)
         {
             // Publish newly discovered space when the listing arrives, rather than on a tab press.

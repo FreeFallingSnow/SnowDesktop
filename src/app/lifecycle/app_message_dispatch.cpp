@@ -1221,6 +1221,18 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 dockFolderPopupWidget_);
             if (PtInRect(&popup, pt))
             {
+                if (auto* search = dockFolderPopupContainer_.get(); snowdesktop::IsLibraryFolderSearch(search))
+                {
+                    GetHostedFolderMappingPopupView(popup);
+                    if (auto* item = snowdesktop::HitFolderSearchItem(*search, pt))
+                    {
+                        const auto path = item->GetPath();
+                        if (!TryFolderPreviewDoubleClick(pt, wp, path) &&
+                            LaunchPathWithShortcutPolicy(hwnd_, path))
+                            CloseCollectionPopup();
+                    }
+                    return 0;
+                }
                 RECT content =
                     GetCollectionPopupContentRect(popup);
                 for (size_t i = 0;

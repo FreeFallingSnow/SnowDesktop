@@ -8,6 +8,7 @@
 #include "common/utils.h"
 #include "app/dock/persistent_dock_host.h"
 #include "widget_search_context_menu.h"
+#include "widgets/widget_folder_search.h"
 #include "ui/input/text_input_window.h"
 #include "ui/menu/menu_fluent_glyphs.h"
 #include "layout/page_navigation_rules.h"
@@ -1022,6 +1023,18 @@ void DesktopApp::OnRightButtonUp(LPARAM lp)
             dockFolderPopupWidget_);
         if (PtInRect(&popup, pt))
         {
+            if (auto* search = dockFolderPopupContainer_.get(); snowdesktop::IsLibraryFolderSearch(search))
+            {
+                GetHostedFolderMappingPopupView(popup);
+                const auto paths = snowdesktop::widget_search_context_menu::Prepare(*search, pt,
+                    [this] { ClearSelection(); }, [] {}, [](Item*) { return true; });
+                if (paths)
+                {
+                    InvalidateWidgetControls(*search);
+                    ShowFolderEntryContextMenu(screenPt, static_cast<size_t>(-1), static_cast<size_t>(-1));
+                    return;
+                }
+            }
             RECT content =
                 GetCollectionPopupContentRect(popup);
             for (size_t i = 0;

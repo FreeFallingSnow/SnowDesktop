@@ -1,5 +1,6 @@
 #include "ui/input/private_pointer.h"
 #include "app/app.h"
+#include "widgets/widget_folder_search.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "widget/runtime/widget_engine.h"
 #include "desktop/desktop_source.h"
@@ -157,6 +158,31 @@ void DesktopApp::DispatchLuaWidgetViewKeyEvent(
 bool DesktopApp::SelectDockFolderPopupKeyboardItem(size_t visibleIndex, bool present)
 {
     auto& popup = dockFolderPopupWidget_;
+    if (auto* search = dockFolderPopupContainer_.get(); snowdesktop::IsLibraryFolderSearch(search))
+    {
+        GetHostedFolderMappingPopupView(popupRect_);
+        auto* item = search->FolderSearchItem(visibleIndex, true);
+        if (!item) return false;
+        search->SetSearchFocused(false);
+        ClearSelection();
+        item->SetSelected(true);
+        keyboardNavWidgetIndex_ = FindWidgetIndexById(dockFolderPopupMappingWidgetId_);
+        keyboardNavInsideWidget_ = keyboardNavWidgetIndex_ < widgets_.size();
+        keyboardNavMemberIndex_ = static_cast<int>(visibleIndex);
+        keyboardNavVisualFocus_ = true;
+        const RECT content = search->GetContentViewportRect();
+        const RECT bounds = item->GetBounds();
+        int scroll = search->GetFolderSearchScrollOffset();
+        if (bounds.top < content.top) scroll += bounds.top - content.top;
+        else if (bounds.bottom > content.bottom) scroll += bounds.bottom - content.bottom;
+        search->SetFolderSearchScrollOffset(scroll);
+        if (present)
+        {
+            UpdateHostInputImePosition();
+            InvalidateWidgetControls(*search);
+        }
+        return true;
+    }
     const size_t index = GetPopupFolderEntryIndex(popup, visibleIndex);
     if (index >= popup.folderEntries.size()) return false;
     if (auto* view = GetCategorizedPopupView()) view->SetSearchFocused(false);
@@ -502,7 +528,31 @@ bool DesktopApp::OnKeyDown(WPARAM key, bool repeated)
         key != VK_ESCAPE)
         return true;
 
-    if (dockFolderPopupOpen_ && popupKeyboardTarget && !ctrl && !alt &&
+    auto* popupLibrarySearch = dockFolderPopupOpen_ && popupKeyboardTarget
+        ? dockFolderPopupContainer_.get() : nullptr;
+    if (!snowdesktop::IsLibraryFolderSearch(popupLibrarySearch)) popupLibrarySearch = nullptr;
+    if (popupLibrarySearch && !ctrl && !alt &&
+        (popupArrowKey || key == VK_HOME || key == VK_END || key == VK_RETURN))
+    {
+        const auto selected = popupLibrarySearch->FolderSearchSelectedIndices();
+        if (key != VK_RETURN || selected.empty())
+        {
+            const int count = static_cast<int>(popupLibrarySearch->FolderSearchCount());
+            if (count == 0) return true;
+            int next = selected.empty() ? 0 : static_cast<int>(selected.front());
+            if (key == VK_HOME) next = 0;
+            else if (key == VK_END) next = count - 1;
+            else if (!selected.empty())
+            {
+                const int columns = std::max(1, popupLibrarySearch->GetMemberColumnCount());
+                next = std::clamp(next + (key == VK_UP ? -columns : key == VK_DOWN ? columns :
+                    key == VK_LEFT ? -1 : 1), 0, count - 1);
+            }
+            SelectDockFolderPopupKeyboardItem(static_cast<size_t>(next));
+            return true;
+        }
+    }
+    if (!popupLibrarySearch && dockFolderPopupOpen_ && popupKeyboardTarget && !ctrl && !alt &&
         (popupArrowKey || key == VK_HOME || key == VK_END ||
             (key == VK_RETURN && std::none_of(dockFolderPopupWidget_.folderEntries.begin(),
                 dockFolderPopupWidget_.folderEntries.end(), [](const auto& entry) { return entry.selected; }))))
