@@ -998,8 +998,7 @@ UINT DesktopApp::ShowModernMenu(
         if (shellRequest) snowdesktop::shell_extensions::SharedMenuService().Manage(*shellRequest);
         // Let the caller finish restoring its popup/desktop focus before the
         // settings window opens. Reuse the existing pending-route dispatcher.
-        settingsWindowOpenRequest_.Request(snowdesktop::SettingsRoute::ForPage(
-            snowdesktop::SettingsPage::ContextMenu, "contextMenu.extensions"));
+        settingsWindowOpenRequest_.Request(snowdesktop::SettingsRoute::ForPage(snowdesktop::SettingsPage::ContextMenu));
         if (!controlHwnd_ || !SetTimer(controlHwnd_, kSettingsWindowRetryTimerId, 1, nullptr))
             TryShowPendingSettingsWindow();
         return 0;
