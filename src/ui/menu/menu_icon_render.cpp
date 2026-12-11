@@ -797,6 +797,16 @@ void DrawCheckmark(HDC dc, const RECT& bounds, const Metrics& metrics,
     DeleteObject(pen);
 }
 
+RECT SubmenuArrowBounds(const RECT& bounds, const Metrics& metrics)
+{
+    return {
+        bounds.right - metrics.rightPadding - metrics.arrowColumnWidth,
+        bounds.top,
+        bounds.right - metrics.rightPadding,
+        bounds.bottom,
+    };
+}
+
 void DrawSubmenuArrow(HDC dc, HFONT arrowFont, const RECT& bounds,
     const Metrics& metrics, COLORREF color)
 {
@@ -805,14 +815,8 @@ void DrawSubmenuArrow(HDC dc, HFONT arrowFont, const RECT& bounds,
     HGDIOBJ oldFont = SelectObject(dc, arrowFont);
     if (!oldFont || oldFont == HGDI_ERROR)
         return;
-    const RECT arrowBounds{
-        bounds.right - metrics.rightPadding - metrics.arrowColumnWidth,
-        bounds.top,
-        bounds.right - metrics.rightPadding,
-        bounds.bottom,
-    };
     DrawGlyphLayer(dc, menu_fluent_glyphs::kChevronRight,
-        arrowBounds, color, &bounds, false);
+        SubmenuArrowBounds(bounds, metrics), color, &bounds, false);
     SelectObject(dc, oldFont);
 }
 
@@ -1266,6 +1270,8 @@ bool DrawInlineAction(HDC dc, HFONT textFont, HFONT iconFont,
             glyphBounds.right =
                 glyphBounds.left + metrics.iconColumnWidth;
         }
+        else if (item.hasSubmenu)
+            glyphBounds = SubmenuArrowBounds(bounds, metrics);
         else
         {
             glyphBounds.left += metrics.outerInset * 2;

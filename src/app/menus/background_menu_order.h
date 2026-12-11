@@ -148,8 +148,9 @@ inline void Apply(HMENU root, std::vector<modern_menu::Item>& items,
         if (item.inlineAction && item.inlineGroup == kPageNavigationHeading)
         {
             using modern_menu::InlineContent;
-            item.inlineContent = item.inlinePrimary ? InlineContent::Heading
-                : item.label.empty() ? InlineContent::Spacer : InlineContent::IconOnly;
+            if (!item.inlinePrimary && !item.enabled)
+                continue;
+            item.inlineContent = item.inlinePrimary ? InlineContent::Heading : InlineContent::IconOnly;
         }
         const auto position = Resolve(item);
         rows.push_back({std::move(item), position, block});
