@@ -417,6 +417,37 @@ std::optional<std::filesystem::path> ShowSavePathDialog(
         return std::nullopt;
     return DialogResultPath(dialog.get());
 }
+winrt::fire_and_forget ReadStorageEntriesInBackground(
+    mud::DispatcherQueue dispatcher, std::filesystem::path directory,
+    std::function<void(std::optional<std::vector<std::wstring>>)> completed)
+{
+    std::optional<std::vector<std::wstring>> entries;
+    try
+    {
+        co_await winrt::resume_background();
+        std::error_code error;
+        std::filesystem::directory_iterator entry(directory, error);
+        if (error == std::errc::no_such_file_or_directory)
+            entries.emplace();
+        else if (!error)
+        {
+            entries.emplace();
+            const std::filesystem::directory_iterator end;
+            for (; !error && entry != end; entry.increment(error))
+                entries->push_back(entry->path().filename().wstring());
+            if (error) entries.reset();
+            else std::ranges::sort(*entries);
+        }
+    }
+    catch (...) { entries.reset(); }
+    try
+    {
+        (void)dispatcher.TryEnqueue([completed = std::move(completed),
+            entries = std::move(entries)]() mutable { completed(std::move(entries)); });
+    }
+    catch (...) {} // The settings dispatcher may already be closed.
+}
+
 winrt::fire_and_forget ExportLogsInBackground(
     mud::DispatcherQueue dispatcher, std::filesystem::path source,
     std::filesystem::path destination, HomeAboutPageActions::LogExportCompletion completed)
@@ -1943,13 +1974,44 @@ struct SettingsWindowHost::Impl
                     state->owner->L("settings.desktopContentStorage.invalidDirectory")));
             }
         };
-        general.confirmDockContentStorage = [weak](const std::wstring& path) {
+        general.confirmDockContentStorage = [weak](std::uint64_t generation,
+            const std::wstring& path, std::function<void(bool)> completed) {
             const auto state = weak.lock();
-            if (!state || !state->alive.load() || !state->owner) return false;
-            const auto title = state->owner->L("settings.desktopContentStorage.title");
-            const auto message = state->owner->L("settings.desktopContentStorage.confirmEnable") + L"\n\n" + path;
-            return MessageBoxW(state->owner->window, message.c_str(), title.c_str(),
-                MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) == IDYES;
+            if (!state || !state->alive.load() || !state->owner)
+            {
+                completed(false);
+                return;
+            }
+            ReadStorageEntriesInBackground(state->dispatcher, path,
+                [weak, generation, path, completed = std::move(completed)](
+                    std::optional<std::vector<std::wstring>> entries) mutable {
+                    const auto state = weak.lock();
+                    if (!state || !state->alive.load() || !state->owner || !state->owner->shell ||
+                        !state->owner->controller || !state->owner->controller->IsGenerationCurrent(generation))
+                    {
+                        completed(false);
+                        return;
+                    }
+                    auto& owner = *state->owner;
+                    if (!entries)
+                    {
+                        owner.ShowActionError(SettingsActionResult::Failure(
+                            owner.L("settings.desktopContentStorage.readDirectoryFailed")));
+                        completed(false);
+                        return;
+                    }
+                    shell_impl::SettingsShellDialogRequest dialog;
+                    dialog.generation = generation;
+                    dialog.title = owner.L("settings.desktopContentStorage.title");
+                    dialog.message = owner.L("settings.desktopContentStorage.confirmEnable") + L"\n\n" + path;
+                    dialog.primaryButtonText = owner.L("settings.dialog.confirm");
+                    dialog.closeButtonText = owner.L("settings.dialog.cancel");
+                    dialog.defaultClose = true;
+                    if (!entries->empty())
+                        dialog.detailsList = shell_impl::SettingsShellDialogRequest::DetailsList{
+                            owner.L("settings.desktopContentStorage.existingItems"), std::move(*entries)};
+                    owner.shell->ShowConfirmation(std::move(dialog), std::move(completed));
+                });
         };
         general.commitNavigation = [weak](
             std::uint64_t generation,

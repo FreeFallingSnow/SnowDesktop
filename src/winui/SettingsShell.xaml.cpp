@@ -4180,6 +4180,27 @@ winrt::fire_and_forget SettingsShell::ShowConfirmationAsync(
         dialog.XamlRoot(XamlRoot());
         dialog.Title(winrt::box_value(request.title));
         dialog.Content(winrt::box_value(request.message));
+        if (request.detailsList)
+        {
+            muxc::StackPanel content;
+            content.Spacing(8);
+            muxc::TextBlock message;
+            message.Text(request.message);
+            message.TextWrapping(mux::TextWrapping::Wrap);
+            content.Children().Append(message);
+            muxc::TextBlock label;
+            label.Text(request.detailsList->title);
+            content.Children().Append(label);
+            muxc::ListView entries;
+            entries.MaxHeight(192);
+            entries.SelectionMode(muxc::ListViewSelectionMode::None);
+            muxc::ScrollViewer::SetHorizontalScrollBarVisibility(entries, muxc::ScrollBarVisibility::Auto);
+            muxa::AutomationProperties::SetName(entries, label.Text());
+            for (const auto& name : request.detailsList->items)
+                entries.Items().Append(winrt::box_value(name));
+            content.Children().Append(entries);
+            dialog.Content(content);
+        }
         muxc::FlipView gallery{nullptr};
         std::vector<muxmi::BitmapImage> previewBitmaps;
         std::vector<std::wstring> previewTitles;

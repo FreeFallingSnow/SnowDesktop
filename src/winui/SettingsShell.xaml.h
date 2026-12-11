@@ -65,6 +65,7 @@ struct SettingsShellProgress
 struct SettingsShellDialogRequest
 {
     struct PreviewImage { std::wstring title, path; };
+    struct DetailsList { std::wstring title; std::vector<std::wstring> items; };
     struct TextInput
     {
         std::wstring label, value;
@@ -81,6 +82,7 @@ struct SettingsShellDialogRequest
     std::wstring previewImagePath;
     std::vector<PreviewImage> previewImages;
     std::optional<TextInput> textInput;
+    std::optional<DetailsList> detailsList;
 };
 
 /**

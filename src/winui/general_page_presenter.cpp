@@ -192,7 +192,7 @@ struct GeneralPagePresenter::Impl
     winrt::event_token dockStorageOpenToken{};
     std::wstring dockStorageDirectory;
     bool dockStorageCrossVolume = false;
-    bool dockStorageConfirming = false;
+    std::shared_ptr<const std::wstring> dockStorageConfirmation;
     bool dockStorageHasCustomDirectory = false;
     DesktopContentMigrationStatus dockStorageMigration;
 
@@ -949,31 +949,34 @@ struct GeneralPagePresenter::Impl
     void HookEvents()
     {
         dockStorageToggleToken = dockStorageToggle.Toggled([this](auto&&, auto&&) {
-            if (closed || !active || !hasSnapshot || updatingControls || dockStorageConfirming ||
+            if (closed || !active || !hasSnapshot || updatingControls || dockStorageConfirmation ||
                 dockStorageMigration.running) return;
-            const bool enabled = dockStorageToggle.IsOn();
-            if (enabled)
+            if (!dockStorageToggle.IsOn())
             {
-                const auto reviewedDirectory = dockStorageDirectory;
-                dockStorageConfirming = true;
-                const bool confirmed = actions.confirmDockContentStorage && actions.confirmDockContentStorage(reviewedDirectory);
-                dockStorageConfirming = false;
-                if (!confirmed || reviewedDirectory != dockStorageDirectory)
-                {
-                    updatingControls = true;
-                    dockStorageToggle.IsOn(false);
-                    updatingControls = false;
-                    return;
-                }
+                CommitGeneral([](GeneralSettings& settings) { settings.dockContentStorageEnabled = false; });
+                return;
             }
-            CommitGeneral([enabled](GeneralSettings& settings) {
-                settings.dockContentStorageEnabled = enabled;
+            updatingControls = true;
+            dockStorageToggle.IsOn(false);
+            updatingControls = false;
+            if (!actions.confirmDockContentStorage) return;
+
+            dockStorageConfirmation = std::make_shared<const std::wstring>(dockStorageDirectory);
+            RefreshDockStorageMigration();
+            actions.confirmDockContentStorage(generation, *dockStorageConfirmation,
+                [this, pending = std::weak_ptr{dockStorageConfirmation}](bool confirmed) {
+                    const auto directory = pending.lock();
+                    if (!directory) return;
+                    dockStorageConfirmation.reset();
+                    RefreshDockStorageMigration();
+                    if (confirmed && *directory == dockStorageDirectory && !dockStorageMigration.running)
+                        CommitGeneral([](GeneralSettings& settings) { settings.dockContentStorageEnabled = true; });
             });
         });
         dockStorageBrowseToken = dockStorageBrowse.Click([this](auto&&, auto&&) {
-            if (closed || !active || dockStorageConfirming || !actions.selectDockContentStorageDirectory) return;
+            if (closed || !active || dockStorageConfirmation || !actions.selectDockContentStorageDirectory) return;
             const auto selected = actions.selectDockContentStorageDirectory();
-            if (!selected || closed || !active || dockStorageConfirming) return;
+            if (!selected || closed || !active || dockStorageConfirmation) return;
             const auto path = (std::filesystem::path(*selected) / desktop_content_directory::kDirectoryName).wstring();
             if (_wcsicmp(path.c_str(), dockStorageDirectory.c_str()) == 0)
             {
@@ -989,7 +992,7 @@ struct GeneralPagePresenter::Impl
             CommitGeneral([path](GeneralSettings& settings) { settings.dockContentStorageDirectory = path; });
         });
         dockStorageOpenToken = dockStorageOpen.Click([this](auto&&, auto&&) {
-            if (closed || !active || dockStorageConfirming || dockStorageDirectory.empty() ||
+            if (closed || !active || dockStorageConfirmation || dockStorageDirectory.empty() ||
                 !actions.openDockContentStorageDirectory) return;
             actions.openDockContentStorageDirectory(dockStorageDirectory);
         });
@@ -1527,9 +1530,10 @@ struct GeneralPagePresenter::Impl
     void RefreshDockStorageMigration()
     {
         const auto& status = dockStorageMigration;
-        dockStorageToggle.IsEnabled(!status.running);
-        dockStorageBrowse.IsEnabled(!status.running);
-        dockStorageReset.IsEnabled(!status.running && dockStorageHasCustomDirectory);
+        const bool editing = !status.running && !dockStorageConfirmation;
+        dockStorageToggle.IsEnabled(editing);
+        dockStorageBrowse.IsEnabled(editing);
+        dockStorageReset.IsEnabled(editing && dockStorageHasCustomDirectory);
         const bool visible = status.running;
         dockStorageMigrationPanel.Visibility(visible ? mux::Visibility::Visible : mux::Visibility::Collapsed);
         if (!visible)
@@ -2050,6 +2054,7 @@ struct GeneralPagePresenter::Impl
             !hasSnapshot || snapshot.generation != generation;
         const bool generalChanged = newGeneration ||
             snapshot.domainRevisions.general != generalRevision;
+        if (generation != snapshot.generation) dockStorageConfirmation.reset();
         generation = snapshot.generation;
         const bool wasUpdating = updatingControls;
         updatingControls = true;
@@ -2395,11 +2400,13 @@ void GeneralPagePresenter::Deactivate() noexcept
 {
     if (!impl_ || impl_->closed) return;
     impl_->active = false;
+    impl_->dockStorageConfirmation.reset();
     impl_->SetSteamRoomListening(false);
     impl_->onboarding->Activate(false);
     impl_->CancelCaptures();
     try
     {
+        impl_->RefreshDockStorageMigration();
         impl_->advancedFeatureInfoFlyout.Hide();
         impl_->advancedFeatureUpdateFlyout.Hide();
     }
