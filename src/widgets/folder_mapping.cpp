@@ -585,8 +585,9 @@ RECT FolderMapping::GetContentViewportRect() const
         contentBottom = std::min<LONG>(body.bottom + Cu(4.0f), contentBottom);
     body.bottom = std::max(body.top, contentBottom);
     if (IsRectEmptyRect(body)) return {};
-    bool reserveTabs = false;
-    if (hostedPopup && app_ && data_ && data_->folderEntries.empty() &&
+    bool reserveTabs = hostedPopup && data_ && data_->libraryLocations &&
+        !data_->libraryLocations->members.empty();
+    if (!reserveTabs && hostedPopup && app_ && data_ && data_->folderEntries.empty() &&
         data_->showFileCategories && !IsSearchActive())
     {
         // Measure the same tab row before an asynchronous listing can draw its labels.

@@ -513,16 +513,22 @@ RECT DesktopApp::GetCollectionPopupRect(const DesktopWidget& widget) const
     // Keep the outer frame based on All. Filtering changes only the content
     // and scroll range, so choosing a small/empty category cannot move the
     // Dock popup or shrink its search and tab controls.
-    size_t allItemCount = widget.type == DesktopWidgetType::FolderMapping
-        ? widget.folderEntries.size() : widget.itemKeys.size();
+    const auto sourceItemCount = [](const DesktopWidget& source) {
+        if (source.type != DesktopWidgetType::FolderMapping) return source.itemKeys.size();
+        size_t count = source.folderEntries.size();
+        // Library locations share the same largest-source budget as group tabs.
+        if (source.libraryLocations)
+            for (const auto& member : source.inactiveLibraryFolders)
+                count = std::max(count, member.second.entries.size());
+        return count;
+    };
+    size_t allItemCount = sourceItemCount(widget);
     if (IsGroupWidgetType(widget.type))
         for (const auto& id : widget.childWidgetIds)
         {
             const size_t child = FindWidgetIndexById(id);
             if (child < widgets_.size())
-                allItemCount = std::max(allItemCount,
-                    widgets_[child].type == DesktopWidgetType::FolderMapping
-                        ? widgets_[child].folderEntries.size() : widgets_[child].itemKeys.size());
+                allItemCount = std::max(allItemCount, sourceItemCount(widgets_[child]));
         }
     if (&widget == GetOpenPopupWidget())
         if (auto* categories = dynamic_cast<FileCategories*>(GetCategorizedPopupView()))

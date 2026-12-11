@@ -234,7 +234,8 @@ void DesktopApp::CacheLibraryFolderListings(const snowdesktop::shell_refresh::Sn
 {
     using snowdesktop::shell_refresh::FolderKey;
     const auto apply = [&](DesktopWidget& widget, bool inlinePreview) {
-        if (!widget.libraryLocations) return;
+        if (!widget.libraryLocations) return false;
+        bool countChanged = false;
         for (const auto& member : widget.libraryLocations->members)
         {
             const auto key = FolderKey(member.path);
@@ -261,13 +262,25 @@ void DesktopApp::CacheLibraryFolderListings(const snowdesktop::shell_refresh::Sn
             DesktopWidget mapping;
             mapping.type = DesktopWidgetType::FolderMapping;
             mapping.sourceFolderPath = member.path;
+            const auto previousCount = cached.entries.size();
             SwapLibraryFolderContent(mapping, cached);
             EnumerateFolderMappingEntries(mapping, false, &listing);
             SwapLibraryFolderContent(mapping, cached);
+            countChanged |= cached.entries.size() != previousCount;
         }
+        return countChanged;
     };
     for (auto& widget : widgets_) apply(widget, false);
-    if (dockFolderPopupOpen_) apply(dockFolderPopupWidget_, static_cast<bool>(folderPreview_));
+    if (dockFolderPopupOpen_)
+    {
+        const bool countChanged = apply(dockFolderPopupWidget_, folderPreview_.has_value());
+        if (countChanged && !folderPreview_)
+        {
+            // Publish newly discovered space when the listing arrives, rather than on a tab press.
+            const RECT bounds = GetCollectionPopupRect(dockFolderPopupWidget_);
+            if (!EqualRect(&bounds, &popupRect_)) RefreshDockFolderPopupGeometry();
+        }
+    }
     for (auto& entry : inactiveInlineFolderPreviews_) apply(entry.second.model.data, true);
 }
 
