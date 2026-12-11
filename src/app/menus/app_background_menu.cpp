@@ -35,6 +35,8 @@
 #include "navigation/search_match.h"
 #include "widget/preview/widget_preview_stage.h"
 #include "widget/runtime/widget_menu_catalogue.h"
+#include "widget/packages/widget_package_image_cache.h"
+#include "shell/shell_extension_catalogue.h"
 #include "shell/shell_file_history.h"
 #include "steam/steam_app_identity.h"
 
@@ -90,16 +92,13 @@ constexpr UINT kContextOfficialWorkshopFilters = 41559;
 constexpr UINT kContextOfficialWorkshopWidgets = 41560;
 constexpr UINT kContextRecommendedWorkshopWidgets = 41561;
 
-std::wstring WindowsDesktopSettingsLabel(const wchar_t* registration)
+std::wstring WindowsDesktopSettingsValue(const wchar_t* registration, const wchar_t* name)
 {
     wchar_t source[512]{};
     DWORD bytes = sizeof(source);
-    if (RegGetValueW(HKEY_CLASSES_ROOT, registration, nullptr, RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ,
+    if (RegGetValueW(HKEY_CLASSES_ROOT, registration, name, RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ,
             nullptr, source, &bytes) != ERROR_SUCCESS) return {};
-
-    wchar_t label[256]{};
-    if (FAILED(SHLoadIndirectString(source, label, static_cast<UINT>(std::size(label)), nullptr))) return {};
-    return label;
+    return source;
 }
 
 bool TryOpenFilteredWorkshop(HWND owner, UINT command)
@@ -2769,10 +2768,24 @@ void DesktopApp::ShowBackgroundContextMenu(POINT screenPoint)
         static_cast<Appearance>(menuAppearanceStyle_));
     const auto appendWindowsSettings = [&](UINT command, const wchar_t* registration, const wchar_t* glyph,
         BuiltinIcon icon) {
-        const auto label = WindowsDesktopSettingsLabel(registration);
-        if (!label.empty() && AppendMenuW(menu, MF_STRING, command, label.c_str()))
-            SetMenuItemIcon(menu, command, glyph, MenuIconFont::FluentRegular,
-                win11Icons ? icon : BuiltinIcon::None);
+        const auto title = WindowsDesktopSettingsValue(registration, nullptr);
+        wchar_t label[256]{};
+        if (title.empty() || FAILED(SHLoadIndirectString(title.c_str(), label, static_cast<UINT>(std::size(label)), nullptr)) ||
+            !*label || !AppendMenuW(menu, MF_STRING, command, label)) return;
+        if (!win11Icons)
+        {
+            snowdesktop::shell_extensions::Entry artwork;
+            snowdesktop::shell_extensions::LoadMenuCommandIcon(artwork, WindowsDesktopSettingsValue(registration, L"Icon"));
+            if (!artwork.pixels.empty())
+            {
+                const auto width = static_cast<std::uint32_t>(artwork.width);
+                SetMenuItemImage(menu, command, {std::move(artwork.pixels), width,
+                    static_cast<std::uint32_t>(artwork.height), width * 4});
+                return;
+            }
+        }
+        SetMenuItemIcon(menu, command, glyph, MenuIconFont::FluentRegular,
+            win11Icons ? icon : BuiltinIcon::None);
     };
     const int beforeWindowsSettings = GetMenuItemCount(menu);
     appendWindowsSettings(kContextWindowsDisplaySettings, L"DesktopBackground\\shell\\Display",

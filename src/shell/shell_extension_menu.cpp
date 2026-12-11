@@ -269,9 +269,43 @@ struct Pidl
 };
 constexpr auto HomeUnpinClass = L"{ee20eeba-df64-4a4e-b7bb-2d1c6b2dfcc1}";
 
-bool PinnedInHome(const std::vector<std::wstring>& paths)
+struct PinnedHomeSelection
 {
-    if (paths.empty()) return false;
+    ComPtr<IShellItemArray> items;
+    bool folders = false;
+};
+
+PinnedHomeSelection FindPinnedHomeSelection(const std::vector<std::unique_ptr<Pidl>>& ids)
+{
+    if (ids.empty()) return {};
+    PinnedHomeSelection result;
+    std::vector<ComPtr<IShellItem>> remaining;
+    remaining.reserve(ids.size());
+    for (const auto& id : ids)
+    {
+        ComPtr<IShellItem> item;
+        SFGAOF attributes = 0;
+        if (FAILED(SHCreateItemFromIDList(id->value, IID_PPV_ARGS(&item))) ||
+            FAILED(item->GetAttributes(SFGAO_FOLDER | SFGAO_LINK, &attributes))) return {};
+        bool folder = (attributes & SFGAO_FOLDER) != 0;
+        if (attributes & SFGAO_LINK)
+        {
+            // Quick Access pins a folder link's target, including virtual libraries.
+            // Favorites retains the identity of a shortcut to a file.
+            ComPtr<IShellItem> target;
+            SFGAOF targetAttributes = 0;
+            if (SUCCEEDED(item->BindToHandler(nullptr, BHID_LinkTargetItem, IID_PPV_ARGS(&target))) && target &&
+                SUCCEEDED(target->GetAttributes(SFGAO_FOLDER, &targetAttributes)) && (targetAttributes & SFGAO_FOLDER))
+            {
+                item = std::move(target);
+                folder = true;
+            }
+        }
+        if (!remaining.empty() && result.folders != folder) return {};
+        result.folders = folder;
+        remaining.push_back(std::move(item));
+    }
+
     Pidl home;
     ComPtr<IShellFolder> folder;
     ComPtr<IEnumIDList> items;
@@ -279,33 +313,38 @@ bool PinnedInHome(const std::vector<std::wstring>& paths)
             nullptr, &home.value, 0, nullptr)) ||
         FAILED(SHBindToObject(nullptr, home.value, nullptr, IID_PPV_ARGS(&folder))) ||
         FAILED(folder->EnumObjects(nullptr, SHCONTF_FOLDERS | SHCONTF_NONFOLDERS, &items)) || !items)
-        return false;
+        return {};
 
-    std::set<std::wstring> remaining;
-    for (const auto& path : paths) remaining.insert(Lower(path));
+    std::vector<std::unique_ptr<Pidl>> pinned;
+    std::vector<PCIDLIST_ABSOLUTE> pinnedIds;
     for (unsigned index = 0; index < kMaximumEntries; ++index)
     {
         Pidl relative;
         if (items->Next(1, &relative.value, nullptr) != S_OK) break;
-        Pidl absolute;
-        absolute.value = ILCombine(home.value, relative.value);
-        if (!absolute.value) continue;
-        PWSTR path = nullptr;
-        if (FAILED(SHGetNameFromIDList(absolute.value, SIGDN_FILESYSPATH, &path))) continue;
-        const auto match = remaining.find(Lower(path));
-        CoTaskMemFree(path);
-        if (match == remaining.end()) continue;
-
+        auto absolute = std::make_unique<Pidl>();
+        absolute->value = ILCombine(home.value, relative.value);
+        if (!absolute->value) continue;
         ComPtr<IShellItem2> item;
-        BOOL pinned = FALSE;
-        if (SUCCEEDED(SHCreateItemFromIDList(absolute.value, IID_PPV_ARGS(&item))) &&
-            SUCCEEDED(item->GetBool(PKEY_Home_IsPinned, &pinned)) && pinned)
+        BOOL isPinned = FALSE;
+        if (FAILED(SHCreateItemFromIDList(absolute->value, IID_PPV_ARGS(&item))) ||
+            FAILED(item->GetBool(PKEY_Home_IsPinned, &isPinned)) || !isPinned) continue;
+        if (std::erase_if(remaining, [&](const auto& selected) {
+                int order = 1;
+                return SUCCEEDED(selected->Compare(item.Get(),
+                    SICHINT_CANONICAL | SICHINT_TEST_FILESYSPATH_IF_NOT_EQUAL, &order)) && order == 0;
+            }) != 0)
         {
-            remaining.erase(match);
-            if (remaining.empty()) return true;
+            pinnedIds.push_back(absolute->value);
+            pinned.push_back(std::move(absolute));
+            if (remaining.empty())
+            {
+                if (FAILED(SHCreateShellItemArrayFromIDLists(static_cast<UINT>(pinnedIds.size()),
+                        pinnedIds.data(), &result.items))) return {};
+                return result;
+            }
         }
     }
-    return false;
+    return {};
 }
 
 std::wstring RegistryString(const std::wstring &key, const wchar_t *name = nullptr, HKEY root = HKEY_CLASSES_ROOT)
@@ -980,16 +1019,11 @@ struct Host
         count = 0;
         invoked = false;
     }
-    void AppendHomeUnpin(const Request& request, Native& source,
-        std::vector<PCIDLIST_ABSOLUTE>& ids, Reply& reply)
+    void AppendHomeUnpin(Native& source, Reply& reply)
     {
-        const auto attributes = GetFileAttributesW(request.paths.front().c_str());
-        if (attributes == INVALID_FILE_ATTRIBUTES || !HandlerEnabled(HomeUnpinClass)) return;
-        const bool directory = (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
-        if (std::any_of(request.paths.begin(), request.paths.end(), [directory](const auto& path) {
-                const auto flags = GetFileAttributesW(path.c_str());
-                return flags == INVALID_FILE_ATTRIBUTES || ((flags & FILE_ATTRIBUTE_DIRECTORY) != 0) != directory;
-            }) || !PinnedInHome(request.paths)) return;
+        if (!HandlerEnabled(HomeUnpinClass)) return;
+        auto pinned = FindPinnedHomeSelection(source.selection);
+        if (!pinned.items) return;
 
         // Only items shown as pinned by Home can use the reverse command.
         // Both actions use Windows' own handler and localized Shell captions.
@@ -997,18 +1031,16 @@ struct Host
         constexpr int removeFavoriteLabel = 51603;
         wchar_t title[256]{};
         const auto shell = GetModuleHandleW(L"shell32.dll");
-        if (!shell || !LoadStringW(shell, directory ? unpinFolderLabel : removeFavoriteLabel, title,
+        if (!shell || !LoadStringW(shell, pinned.folders ? unpinFolderLabel : removeFavoriteLabel, title,
                 static_cast<int>(std::size(title)))) return;
         CLSID clsid{};
         Command action;
         ComPtr<IObjectWithSelection> target;
         if (FAILED(CLSIDFromString(HomeUnpinClass, &clsid)) ||
             FAILED(CoCreateInstance(clsid, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&action.homeUnpin))) ||
-            FAILED(action.homeUnpin.As(&target)) ||
-            FAILED(SHCreateShellItemArrayFromIDLists(static_cast<UINT>(ids.size()), ids.data(), &action.selection)) ||
-            FAILED(target->SetSelection(action.selection.Get()))) return;
+            FAILED(action.homeUnpin.As(&target)) || FAILED(target->SetSelection(pinned.items.Get()))) return;
 
-        const auto* pair = StatePairForVerb(directory ? "pintohome" : "pintohomefile");
+        const auto* pair = StatePairForVerb(pinned.folders ? "pintohome" : "pintohomefile");
         std::erase_if(reply.entries, [pair](const Entry& entry) { return StatePairForVerb(entry.key) == pair; });
         auto decoded = DecodeMenuLabel(title);
         Entry entry;
@@ -1603,7 +1635,11 @@ struct Host
         };
         Reply reply;
         reply.entries = Read(*native, native->menu, "", 0, L"root", &request, prepareRootIcon);
-        if (builtin && !request.background) AppendHomeUnpin(request, *native, raw, reply);
+        if (builtin && !request.background)
+        {
+            native->selection = std::move(pidls);
+            AppendHomeUnpin(*native, reply);
+        }
         if (request.startPinOnly)
             std::erase_if(reply.entries, [](const auto &entry) {
                 const auto *pair = StatePairForVerb(entry.key);
@@ -1891,7 +1927,11 @@ struct Host
         if (source.metadataOnly) return E_ACCESSDENIED;
         if (command.homeUnpin)
         {
-            if (!HandlerEnabled(HomeUnpinClass) || !PinnedInHome(source.paths)) return E_ACCESSDENIED;
+            if (!HandlerEnabled(HomeUnpinClass)) return E_ACCESSDENIED;
+            auto pinned = FindPinnedHomeSelection(source.selection);
+            ComPtr<IObjectWithSelection> target;
+            if (!pinned.items || FAILED(command.homeUnpin.As(&target)) ||
+                FAILED(target->SetSelection(pinned.items.Get()))) return E_ACCESSDENIED;
             command.homeUnpin->SetPosition(point);
             return command.homeUnpin->Execute();
         }
