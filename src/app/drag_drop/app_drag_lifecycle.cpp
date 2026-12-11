@@ -951,6 +951,8 @@ void DesktopApp::EndDragSession(bool publishDragResult)
     const bool hadDrag = dragSession_.HasContext();
     ResetPointerInteractionDamage();
     externalFileDropPaths_.clear();
+    searchDropHandoffPaths_.clear();
+    searchDropDirectoryIds_.clear();
     externalOwnedContent_ = false;
     externalWidgetTextAvailable_ = false;
     ClearWidgetTextDropPreview();

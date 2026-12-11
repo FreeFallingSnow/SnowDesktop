@@ -200,9 +200,9 @@ std::optional<LibraryLocations> ReadLibraryLocations(const std::wstring& address
     for (DWORD index = 0; index < count; ++index)
     {
         ComPtr<IShellItem> member;
-        if (FAILED(items->GetItemAt(index, member.GetAddressOf())) || !member) continue;
+        if (FAILED(items->GetItemAt(index, member.GetAddressOf())) || !member) return std::nullopt;
         auto path = ShellDisplayName(*member.Get(), SIGDN_FILESYSPATH);
-        if (path.empty()) continue;
+        if (path.empty()) return std::nullopt;
         auto name = ShellDisplayName(*member.Get(), SIGDN_NORMALDISPLAY);
         result.members.push_back({std::move(path), std::move(name)});
     }

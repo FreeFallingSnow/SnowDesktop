@@ -1352,7 +1352,8 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
             const int next = snowdesktop::widget_scroll_rules::ApplyScrollbarThumbDrag(
                 widgetScrollbarDragStartOffset_, upPoint.y - widgetScrollbarDragStartY_, geometry);
             auto* search = dynamic_cast<ScrollingItemWidget*>(container);
-            if (!search || !search->SetFolderSearchScrollOffset(next)) container->GetWidgetData()->scrollOffset = next;
+            if (search) search->SetContentScrollOffset(next);
+            else container->GetWidgetData()->scrollOffset = next;
             if (auto* group = dynamic_cast<FileGroup*>(container))
                 group->InvalidateHostedView();
             else

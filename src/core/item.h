@@ -48,6 +48,12 @@ struct MemberListPresentation
     bool drawTitle = true;
 };
 
+struct SearchItemSource
+{
+    std::wstring_view widgetId;
+    std::wstring_view libraryMember;
+};
+
 /**
  * @class Item
  * @brief 所有可拖拽/可渲染项的抽象多态基类
@@ -95,6 +101,7 @@ public:
     virtual Container* GetContainer() const = 0;
     // Recursive hits reference files; the presenting component does not own them.
     virtual bool IsSearchResult() const { return false; }
+    virtual SearchItemSource GetSearchItemSource() const { return {}; }
 
     /**
      * @brief 绘制项到指定设备上下文

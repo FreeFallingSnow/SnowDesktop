@@ -642,7 +642,8 @@ void DesktopApp::OnMouseMoveAt(
             const int next = snowdesktop::widget_scroll_rules::ApplyScrollbarThumbDrag(
                 widgetScrollbarDragStartOffset_, current.y - widgetScrollbarDragStartY_, geometry);
             auto* search = dynamic_cast<ScrollingItemWidget*>(container);
-            if (!search || !search->SetFolderSearchScrollOffset(next)) data->scrollOffset = next;
+            if (search) search->SetContentScrollOffset(next);
+            else data->scrollOffset = next;
             if (auto* group = dynamic_cast<FileGroup*>(container))
                 group->InvalidateHostedView();
             else

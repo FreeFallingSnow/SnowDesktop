@@ -11,13 +11,48 @@
 #include "widget/runtime/widget_item_layout.h"
 #include "core/drag_source_rebind.h"
 #include "core/transient_drag_slot.h"
+#include "drag_drop/default_file_drop_action.h"
 #include "drag_drop/file_source_eligibility.h"
 #include "drag_drop/library_location_drop.h"
 #include "ui/input/private_pointer.h"
+#include <cstring>
 #include <map>
 #include <tuple>
 
 // Drag-target resolution, popup hit testing and page-navigation dwell.
+
+std::optional<std::wstring> DesktopApp::SearchDropHandoffPath(const std::wstring& path)
+{
+    const auto [result, inserted] = searchDropHandoffPaths_.try_emplace(path);
+    if (inserted) result->second = ResolveFileHandoffPath(path);
+    return result->second;
+}
+
+bool DesktopApp::SearchDropReturnsToSource(const std::vector<std::wstring>& paths, const std::wstring& directory)
+{
+    using snowdesktop::folder_self_drop_rules::NormalizeFolderPath;
+    const auto target = NormalizeFolderPath(directory);
+    if (target.empty() || paths.empty()) return false;
+    const auto identity = [&](const std::wstring& path) {
+        const auto [result, inserted] = searchDropDirectoryIds_.try_emplace(NormalizeFolderPath(path));
+        if (inserted) result->second = snowdesktop::default_file_drop_action::FileIdentity(path, false);
+        return result->second;
+    };
+    for (const auto& path : paths)
+    {
+        const auto parent = std::filesystem::path(path).parent_path().wstring();
+        if (parent.empty()) continue;
+        if (NormalizeFolderPath(parent) == target) return true;
+        const auto destinationId = identity(directory);
+        if (!destinationId) continue;
+        const auto parentId = identity(parent);
+        if (parentId && parentId->VolumeSerialNumber == destinationId->VolumeSerialNumber &&
+            std::memcmp(parentId->FileId.Identifier, destinationId->FileId.Identifier,
+                sizeof(destinationId->FileId.Identifier)) == 0)
+            return true;
+    }
+    return false;
+}
 
 void DesktopApp::ResolveCurrentDragTargetAt(POINT clientPoint, bool committing)
 {
@@ -34,6 +69,13 @@ void DesktopApp::ResolveCurrentDragTargetAt(POINT clientPoint, bool committing)
     }
     if (!dragSession_.IsActive()) return;
 
+    if (committing)
+    {
+        // Pointer movement reuses the resolution for this drag. At release,
+        // revalidate shortcuts and aliases before hiding any source items.
+        searchDropHandoffPaths_.clear();
+        searchDropDirectoryIds_.clear();
+    }
     dragSession_.UpdatePoint(clientPoint);
 
     const bool external = dragDropController_.IsExternalDragActive();
@@ -173,17 +215,13 @@ void DesktopApp::ResolveCurrentDragTargetAt(POINT clientPoint, bool committing)
         if (target.region == HitRegion::Handoff || (placement && groupTab))
         {
             const auto paths = external ? externalFileDropPaths_ : sources.FilePaths();
-            const auto filesAlreadyInFolder = [&](const std::wstring& folder) {
-                using snowdesktop::folder_self_drop_rules::NormalizeFolderPath;
-                const auto directory = NormalizeFolderPath(folder);
-                return !directory.empty() && !paths.empty() && std::ranges::all_of(paths, [&](const auto& path) {
-                    return NormalizeFolderPath(std::filesystem::path(path).parent_path().wstring()) == directory;
-                });
-            };
             if (target.region == HitRegion::Handoff)
             {
                 if (const auto* item = target.slot ? target.slot->GetItem() : nullptr)
-                    blocked = filesAlreadyInFolder(item->GetPath());
+                {
+                    const auto path = SearchDropHandoffPath(item->GetPath());
+                    blocked = !path || SearchDropReturnsToSource(paths, *path);
+                }
             }
             else if (!paths.empty())
             {
@@ -192,7 +230,7 @@ void DesktopApp::ResolveCurrentDragTargetAt(POINT clientPoint, bool committing)
                 if (const auto* model = destination.model)
                 {
                     if (model->type == DesktopWidgetType::FolderMapping)
-                        blocked = filesAlreadyInFolder(model->sourceFolderPath);
+                        blocked = SearchDropReturnsToSource(paths, model->sourceFolderPath);
                     else
                         blocked = std::ranges::all_of(paths, [&](const auto& path) {
                             const size_t index = FindItemIndexByKey(path);
@@ -209,6 +247,13 @@ void DesktopApp::ResolveCurrentDragTargetAt(POINT clientPoint, bool committing)
             target.region = HitRegion::Blocked;
         }
     }
+    if (committing && target.region == HitRegion::Handoff && target.slot)
+        if (const auto* tab = dynamic_cast<const snowdesktop::LibraryLocationDropItem*>(target.slot->GetItem());
+            tab && !tab->IsCurrent())
+        {
+            target.slot = nullptr;
+            target.region = HitRegion::Blocked;
+        }
     float itemPad = 0.f;
     if (popupHit && target.slot &&
         (target.region == HitRegion::SortBefore || target.region == HitRegion::SortAfter))
@@ -219,8 +264,8 @@ void DesktopApp::ResolveCurrentDragTargetAt(POINT clientPoint, bool committing)
                 itemPad = group->GetDropInsertionPad(target.slot, target.region);
     }
     dragSession_.UpdateTarget(target.container, target.slot, target.region, itemPad);
-    // Keep the projected directory alive for a released file placement. Tab
-    // handoff already captures its destination and selects it after success.
+    // Keep the projected directory alive for a released file placement. A
+    // tab handoff selects its captured location when the release is accepted.
     if (committing && target.region != HitRegion::None && target.region != HitRegion::Blocked &&
         !(target.slot && dynamic_cast<const snowdesktop::LibraryLocationDropItem*>(target.slot->GetItem())))
     {

@@ -151,6 +151,8 @@ public:
                 const std::filesystem::path definition(library->second->definitionPath);
                 watch(definition.parent_path().wstring(), path, FoldName(definition));
             }
+            else
+                watch(path, path);
         }
         std::erase_if(libraries_, [&](const auto& entry) { return !liveLibraries.contains(entry.first); });
         std::vector<std::wstring> added;

@@ -582,18 +582,27 @@ void DesktopApp::RefreshDockFolderPopup(
         shellDockFolderPopupRefreshPending_ = false;
     if (!dockFolderPopupOpen_) return;
     auto& view = dockFolderPopupWidget_;
-    if (snapshot && (snapshot->libraryLocations || !view.sourceLibraryAddress.empty()) &&
+    if (snapshot && (snapshot->libraryLocations || (!snapshot->complete && !view.sourceLibraryAddress.empty())) &&
         snowdesktop::item_location::IsLibraryAddress(snapshot->path) &&
         PathsEqualInsensitive(snapshot->path, view.FolderSourceAddress()))
     {
-        if (!snapshot->complete) return;
+        if (!snapshot->complete)
+        {
+            if (!view.libraryLocations && dockFolderPopupLoading_)
+            {
+                dockFolderPopupLoading_ = false;
+                dockFolderPopupAvailable_ = false;
+                RefreshDockFolderPopupGeometry(present);
+            }
+            return;
+        }
         PreserveDockFolderPopupDragSourceForTransition();
         const auto previousFolder = view.sourceFolderPath;
         EnumerateFolderMappingEntries(view, true, snapshot);
         if (PathsEqualInsensitive(view.sourceFolderPath, view.FolderSourceAddress()))
         {
             dockFolderPopupLoading_ = false;
-            dockFolderPopupAvailable_ = false;
+            dockFolderPopupAvailable_ = true;
             dockFolderPopupKnownItemCount_ = 0;
         }
         if (previousFolder != view.sourceFolderPath)

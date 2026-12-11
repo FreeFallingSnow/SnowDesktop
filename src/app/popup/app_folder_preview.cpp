@@ -1588,7 +1588,10 @@ void DesktopApp::ResolveFolderPreviewOverflowDrop(POINT point)
             choices = std::move(crumb.hiddenParents);
             break;
         }
-    std::erase_if(choices, [&](const auto& path) { return IsSelfContainedFolderDrop(sourcePaths, path); });
+    std::erase_if(choices, [&](const auto& path) {
+        return IsSelfContainedFolderDrop(sourcePaths, path) ||
+            (view->IsSearchActive() && SearchDropReturnsToSource(sourcePaths, path));
+    });
     if (choices.empty()) return;
 
     HMENU menu = CreatePopupMenu();

@@ -21,9 +21,16 @@ std::wstring DesktopSelectionKey(const DesktopItem& item)
 }
 
 std::wstring FolderSelectionKey(
-    const DesktopWidget& owner, const FolderEntry& entry)
+    std::wstring_view owner, const FolderEntry& entry, std::wstring_view libraryMember = {})
 {
-    return L"folder:" + owner.id + L":" + ToUpperInvariant(entry.fullPath);
+    std::wstring key = L"folder:";
+    key += owner;
+    if (!libraryMember.empty())
+    {
+        key += L'\n';
+        key += libraryMember;
+    }
+    return key + L":" + ToUpperInvariant(entry.fullPath);
 }
 }
 
@@ -87,7 +94,7 @@ DesktopApp::GetWidgetSelectionTargets(size_t widgetIndex)
             if (index < owner.folderEntries.size())
             {
                 auto& entry = owner.folderEntries[index];
-                targets.push_back({ FolderSelectionKey(owner, entry),
+                targets.push_back({ FolderSelectionKey(owner.id, entry),
                     &entry.selected });
             }
     };
@@ -101,12 +108,9 @@ DesktopApp::GetWidgetSelectionTargets(size_t widgetIndex)
             {
                 auto* item = search->FolderSearchItem(i, true);
                 if (auto* desktop = dynamic_cast<DesktopIcon*>(item))
-                    targets.push_back({DesktopSelectionKey(*desktop->GetDesktopItem()), &desktop->GetDesktopItem()->selected});
+                    targets.push_back({GetItemSelectionKey(item), &desktop->GetDesktopItem()->selected});
                 else if (auto* folder = dynamic_cast<FolderEntryIcon*>(item))
-                {
-                    const size_t owner = FindWidgetIndexById(search->folderSearch_->rows[i].sourceId);
-                    if (owner < widgets_.size()) targets.push_back({FolderSelectionKey(widgets_[owner], *folder->GetFolderEntry()), &folder->GetFolderEntry()->selected});
-                }
+                    targets.push_back({GetItemSelectionKey(item), &folder->GetFolderEntry()->selected});
             }
             break;
         }
@@ -161,7 +165,8 @@ std::vector<SelectionController::Target> DesktopApp::GetPopupSelectionTargets()
         {
             for (const auto& row : dockFolderPopupContainer_->folderSearch_->rows)
                 if (row.recursive)
-                    targets.push_back({FolderSelectionKey(*popup, *row.recursive), &row.recursive->selected});
+                    targets.push_back({FolderSelectionKey(row.sourceId, *row.recursive, row.libraryMember),
+                        &row.recursive->selected});
             return targets;
         }
         for (size_t i = 0; i < GetPopupItemCount(*popup); ++i)
@@ -169,7 +174,7 @@ std::vector<SelectionController::Target> DesktopApp::GetPopupSelectionTargets()
             const size_t index = GetPopupFolderEntryIndex(*popup, i);
             if (index >= popup->folderEntries.size()) continue;
             auto& entry = popup->folderEntries[index];
-            targets.push_back({ FolderSelectionKey(*popup, entry), &entry.selected });
+            targets.push_back({ FolderSelectionKey(popup->id, entry), &entry.selected });
         }
     }
     else
@@ -196,11 +201,14 @@ std::wstring DesktopApp::GetItemSelectionKey(Item* item) const
     if (auto* icon = dynamic_cast<FolderEntryIcon*>(item);
         icon && icon->GetFolderEntry())
     {
+        const auto source = icon->GetSearchItemSource();
+        if (!source.widgetId.empty())
+            return FolderSelectionKey(source.widgetId, *icon->GetFolderEntry(), source.libraryMember);
         auto* owner = dynamic_cast<WidgetContainer*>(icon->GetContainer());
         if (auto* group = dynamic_cast<FileGroup*>(owner))
             owner = group->GetSourceContainerForItem(item);
         if (owner && owner->GetWidgetData())
-            return FolderSelectionKey(*owner->GetWidgetData(), *icon->GetFolderEntry());
+            return FolderSelectionKey(owner->GetWidgetData()->id, *icon->GetFolderEntry());
     }
     return L"";
 }

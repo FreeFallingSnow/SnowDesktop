@@ -256,7 +256,7 @@ void DesktopApp::OnMouseWheel(WPARAM wp, LPARAM lp, std::optional<bool> touchFan
                 const int maximum = group->GetMaxScrollOffset();
                 if (routeStorageEdge(storage, offset, maximum, delta)) return;
                 const int next = std::clamp(offset - delta / 2, 0, maximum);
-                if (!group->SetFolderSearchScrollOffset(next)) group->GetWidgetData()->scrollOffset = next;
+                group->SetContentScrollOffset(next);
                 if (auto* files = dynamic_cast<FileGroup*>(group)) files->InvalidateHostedView();
                 else group->InvalidateSlots();
                 (void)refreshDragAfterScroll();
@@ -464,7 +464,8 @@ void DesktopApp::OnMouseWheel(WPARAM wp, LPARAM lp, std::optional<bool> touchFan
         const int nextScroll = std::clamp(offset - delta / 2, 0, maxScroll);
         if (nextScroll == offset) return;
         auto* search = dynamic_cast<ScrollingItemWidget*>(wc);
-        if (!search || !search->SetFolderSearchScrollOffset(nextScroll)) data->scrollOffset = nextScroll;
+        if (search) search->SetContentScrollOffset(nextScroll);
+        else data->scrollOffset = nextScroll;
         if (auto* group =
                 dynamic_cast<FileGroup*>(wc))
             group->InvalidateHostedView();

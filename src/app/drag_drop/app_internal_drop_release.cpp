@@ -34,6 +34,9 @@ DWORD DesktopApp::CommitInternalDragRelease(POINT point, DWORD keys, DWORD allow
     // A commit can rebuild the containers, so carry the destination by its stable ID.
     const auto dropWidgetId = touch && canDrop && !removeDockPin ? GetContainerWidgetId(target) : std::wstring{};
     const bool handoff = canDrop && region == HitRegion::Handoff;
+    const auto* libraryTab = handoff && slot
+        ? dynamic_cast<const snowdesktop::LibraryLocationDropItem*>(slot->GetItem()) : nullptr;
+    const auto libraryDrop = libraryTab ? std::optional(libraryTab->Drop()) : std::nullopt;
     const bool dockInsertion = canDrop && !handoff && dynamic_cast<DockContainer*>(target);
     auto sources = dragSession_.SourceList();
     const bool retainDropSelection = sources.entries.size() > 1 && canDrop && !removeDockPin;
@@ -113,6 +116,7 @@ DWORD DesktopApp::CommitInternalDragRelease(POINT point, DWORD keys, DWORD allow
 
     if (effect && dockInsertion) DockContainer::FinishFreeOrderForDrag(*this, true);
     if (effect && save) RequestLayoutSave();
+    if (effect && libraryDrop) FolderMapping::AcceptLibraryLocationDrop(*this, *libraryDrop);
     if (!selectResults)
     {
         const bool selectedDestination = effect && !dropWidgetId.empty() && SelectWidgetInteractionOwner(dropWidgetId);
@@ -194,10 +198,11 @@ DWORD DesktopApp::CommitItemHandoff(Item* item, const ItemDrop& drop, DWORD keys
             ? DROPEFFECT_MOVE : DROPEFFECT_NONE;
 
     const auto* libraryItem = dynamic_cast<const snowdesktop::LibraryLocationDropItem*>(item);
-    if (libraryItem && !libraryItem->IsCurrent()) return DROPEFFECT_NONE;
     const auto libraryDrop = libraryItem ? std::optional(libraryItem->Drop()) : std::nullopt;
     const auto originalPath = item->GetPath();
-    const auto targetPath = ResolveFileHandoffPath(originalPath);
+    const auto* searchView = dynamic_cast<const ScrollingItemWidget*>(dragSession_.TargetContainer());
+    const bool searching = searchView && searchView->IsSearchActive();
+    const auto targetPath = searching ? SearchDropHandoffPath(originalPath) : ResolveFileHandoffPath(originalPath);
     if (!targetPath) return DROPEFFECT_NONE;
     const auto paths = sources.FilePaths();
     if (libraryDrop && snowdesktop::default_file_drop_action::Requested(keys, allowed))
@@ -209,12 +214,9 @@ DWORD DesktopApp::CommitItemHandoff(Item* item, const ItemDrop& drop, DWORD keys
     const DWORD selected = ChooseDropEffect(keys, allowed);
     if (!selected) return DROPEFFECT_NONE;
     const auto refreshFolder = [this, refreshPopup, libraryDrop](bool succeeded) {
-        if (succeeded && libraryDrop)
-        {
-            FolderMapping::CompleteLibraryLocationDrop(*this, *libraryDrop);
-            RequestFolderRefresh({libraryDrop->address});
-        }
-        if (succeeded && refreshPopup && dockFolderPopupOpen_) RefreshDockFolderPopup();
+        if (!succeeded) return;
+        if (libraryDrop) RequestFolderRefresh({libraryDrop->directory});
+        else if (refreshPopup && dockFolderPopupOpen_) RefreshDockFolderPopup();
     };
     const auto finished = [this, refreshFolder](bool succeeded) {
         if (succeeded) RequestShellRefresh();

@@ -593,7 +593,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
                 {
                     auto pressed = ScrollingItemWidget::CopyMemberForPress(*hit);
                     if (!pressed) return;
-                    const auto key = L"folder:" + dockFolderPopupWidget_.id + L":" + ToUpperInvariant(hit->GetPath());
+                    const auto key = GetItemSelectionKey(hit);
                     const auto scope = GetPopupSelectionScope();
                     if (shift) ExtendPointerSelection(scope, GetPopupSelectionTargets(), key, ctrl);
                     else

@@ -390,6 +390,8 @@ public:
 
     bool SingleColumn() const override;
     int GetScrollOffset() const override;
+    void SetContentScrollOffset(int offset);
+    virtual DesktopWidget* GetContentScrollModel() const { return data_; }
     int GetMaxScrollOffset() const override = 0;
     int GetTotalContentHeight() const override = 0;
     int GetVisibleContentHeight() const override = 0;
@@ -888,7 +890,7 @@ public:
     bool PreviewLibraryLocation(std::wstring_view location);
     bool RestoreLibraryLocationAfterDrag();
     void KeepLibraryLocationAfterDrag();
-    static void CompleteLibraryLocationDrop(DesktopApp& app, const snowdesktop::LibraryLocationDrop& drop);
+    static void AcceptLibraryLocationDrop(DesktopApp& app, const snowdesktop::LibraryLocationDrop& drop);
     bool BeginLibraryTabPress(POINT point);
     bool HasLibraryTabPress() const { return libraryTabPress_.has_value(); }
     bool UpdateLibraryTabDrag(POINT point);
@@ -1180,6 +1182,7 @@ public:
     int GetMemberColumnCount() const override;
     Item* GetSlotItem(size_t idx) const override;
     bool SingleColumn() const override;
+    DesktopWidget* GetContentScrollModel() const override;
     bool NeedsShellReloadAfterDrop() const override { return false; }
     int GetMaxScrollOffset() const override;
     int GetTotalContentHeight() const override;

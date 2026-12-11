@@ -246,6 +246,7 @@ public:
         savedCellScale_ = sourceData_->cellScale;
         savedShowSearch_ = sourceData_->showSearchBox;
         savedPrivacy_ = sourceData_->privacyMode;
+        ownsScroll_ = sourceData_->type == DesktopWidgetType::FolderMapping;
         savedScrollOffset_ = sourceData_->scrollOffset;
         savedSearchText_ = source_->GetSearchText();
         savedSearchFocused_ = source_->IsSearchFocused();
@@ -268,7 +269,7 @@ public:
         sourceData_->cellScale = groupData_->cellScale;
         sourceData_->showSearchBox = groupData_->showSearchBox;
         sourceData_->privacyMode = groupData_->privacyMode;
-        sourceData_->scrollOffset = groupData_->scrollOffset;
+        if (!ownsScroll_) sourceData_->scrollOffset = groupData_->scrollOffset;
 
         if (savedSearchText_ != group_->GetSearchText())
         {
@@ -304,8 +305,7 @@ public:
     ~HostedFileSourceScope()
     {
         if (!active_) return;
-        groupData_->scrollOffset = std::max(
-            0, sourceData_->scrollOffset);
+        if (!ownsScroll_) groupData_->scrollOffset = std::max(0, sourceData_->scrollOffset);
         source_->ClearCategorizedHostOptions();
         source_->SetPopupFrame(nullptr);
         sourceData_->gridSpan = savedGridSpan_;
@@ -314,7 +314,7 @@ public:
         sourceData_->cellScale = savedCellScale_;
         sourceData_->showSearchBox = savedShowSearch_;
         sourceData_->privacyMode = savedPrivacy_;
-        sourceData_->scrollOffset = savedScrollOffset_;
+        if (!ownsScroll_) sourceData_->scrollOffset = savedScrollOffset_;
         if (searchTextChanged_)
             source_->SetSearchText(savedSearchText_);
         source_->SetSearchEditingState(
@@ -345,6 +345,7 @@ private:
     float savedCellScale_ = 1.0f;
     bool savedShowSearch_ = false;
     bool savedPrivacy_ = false;
+    bool ownsScroll_ = false;
     int savedScrollOffset_ = 0;
     std::wstring savedSearchText_;
     size_t savedSearchCursor_ = 0;
@@ -686,6 +687,14 @@ bool FileGroup::IsGroupSearchActive() const
 {
     return data_ && data_->showSearchBox &&
         !GetSearchText().empty();
+}
+
+DesktopWidget* FileGroup::GetContentScrollModel() const
+{
+    if (!IsGroupSearchActive())
+        if (auto* source = dynamic_cast<FolderMapping*>(GetActiveSourceContainer()))
+            return source->GetWidgetData();
+    return data_;
 }
 
 const std::vector<FileGroup::SearchResultRef>&

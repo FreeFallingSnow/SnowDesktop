@@ -1356,7 +1356,14 @@ int ScrollingItemWidget::GetScrollOffset() const
 {
     EnsureFolderSearch();
     if (folderSearch_ && !searchText_.empty()) return GetFolderSearchScrollOffset();
-    return data_ ? std::clamp(data_->scrollOffset, 0, GetMaxScrollOffset()) : 0;
+    const auto* model = GetContentScrollModel();
+    return model ? std::clamp(model->scrollOffset, 0, GetMaxScrollOffset()) : 0;
+}
+
+void ScrollingItemWidget::SetContentScrollOffset(int offset)
+{
+    if (SetFolderSearchScrollOffset(offset)) return;
+    if (auto* model = GetContentScrollModel()) model->scrollOffset = offset;
 }
 
 /**

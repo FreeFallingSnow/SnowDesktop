@@ -486,7 +486,8 @@ void DesktopApp::ScrollWidgetToMember(size_t widgetIndex, int memberIndex)
         scroll = std::clamp(scroll, 0, maxScroll);
         if (scroll == wc->GetScrollOffset()) return;
         auto* search = dynamic_cast<ScrollingItemWidget*>(wc);
-        if (!search || !search->SetFolderSearchScrollOffset(scroll)) widget.scrollOffset = scroll;
+        if (search) search->SetContentScrollOffset(scroll);
+        else widget.scrollOffset = scroll;
         if (auto* group = dynamic_cast<FileGroup*>(wc))
             group->InvalidateHostedView();
         else

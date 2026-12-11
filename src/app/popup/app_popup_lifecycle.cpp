@@ -357,11 +357,29 @@ void DesktopApp::OpenDockFolderPopupAt(
                 widgets_[widgetIndex].contentSortAscending;
             if (auto& view = dockFolderPopupWidget_; view.libraryLocations)
             {
+                const auto previous = view.sourceFolderPath;
+                const auto selected = SavedLibraryLocation(view);
+                if (std::ranges::find(view.libraryLocations->members, selected,
+                        &snowdesktop::item_location::LibraryMember::path) != view.libraryLocations->members.end())
+                    view.sourceFolderPath = view.activeLibraryLocation = selected;
+                const bool restoredOtherMember = view.sourceFolderPath != previous;
                 LibraryFolderContent saved;
-                saved.categoryId = view.activeCategoryId;
-                saved.categoryOrder = view.categoryTabOrder;
+                if (!restoredOtherMember)
+                {
+                    saved.categoryId = view.activeCategoryId;
+                    saved.categoryOrder = view.categoryTabOrder;
+                }
                 InitializeLibraryFolderContent(view, view.sourceFolderPath, saved, false);
+                if (restoredOtherMember)
+                {
+                    view.itemKeys = std::move(saved.itemKeys);
+                    view.folderSortMode = saved.sortMode;
+                    view.folderSortAscending = saved.sortAscending;
+                    view.contentSortColumn = saved.sortColumn;
+                    view.contentSortAscending = saved.contentSortAscending;
+                }
                 view.scrollOffset = saved.scroll;
+                popupScrollOffset_ = saved.scroll;
                 view.tabScrollOffset = saved.tabScroll;
                 view.activeCategoryId = std::move(saved.categoryId);
                 view.categoryTabOrder = std::move(saved.categoryOrder);

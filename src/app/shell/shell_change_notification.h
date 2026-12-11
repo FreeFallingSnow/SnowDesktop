@@ -1,5 +1,7 @@
 #pragma once
 
+#include "layout/item_location.h"
+
 #include <windows.h>
 #include <shlobj.h>
 #include <optional>
@@ -51,13 +53,21 @@ inline std::optional<ShellChangeNotification> ReadShellChangeNotification(
         SHCNE_UPDATEITEM | SHCNE_UPDATEDIR | SHCNE_ATTRIBUTES;
     if (pidls && (event & pathEvents) != 0)
     {
-        wchar_t source[MAX_PATH]{};
-        wchar_t target[MAX_PATH]{};
-        if (pidls[0] && SHGetPathFromIDListW(pidls[0], source))
-            result.source = source;
-        if ((event & (SHCNE_RENAMEITEM | SHCNE_RENAMEFOLDER)) != 0 &&
-            pidls[1] && SHGetPathFromIDListW(pidls[1], target))
-            result.target = target;
+        const auto notificationPath = [](PCIDLIST_ABSOLUTE id) -> std::wstring {
+            if (!id) return {};
+            wchar_t path[MAX_PATH]{};
+            if (SHGetPathFromIDListW(id, path)) return path;
+
+            PWSTR parsingName = nullptr;
+            if (FAILED(SHGetNameFromIDList(id, SIGDN_DESKTOPABSOLUTEPARSING, &parsingName)) ||
+                !parsingName) return {};
+            std::wstring address(parsingName);
+            CoTaskMemFree(parsingName);
+            return snowdesktop::item_location::IsLibraryAddress(address) ? address : std::wstring{};
+        };
+        result.source = notificationPath(pidls[0]);
+        if ((event & (SHCNE_RENAMEITEM | SHCNE_RENAMEFOLDER)) != 0)
+            result.target = notificationPath(pidls[1]);
     }
     return result;
 }

@@ -41,20 +41,38 @@ class SearchFolderIcon : public FolderEntryIcon
 public:
     SearchFolderIcon(std::shared_ptr<FolderEntry> entry,
         Container* owner, DesktopApp* app,
-        std::function<const FolderEntry*()> iconEntry = {}, bool searchResult = true)
-        : FolderEntryIcon(entry.get(), owner, app), entry_(std::move(entry)),
-          iconEntry_(std::move(iconEntry)), searchResult_(searchResult) {}
+        SearchItemSource source, std::function<const FolderEntry*()> iconEntry = {}, bool searchResult = true)
+        : SearchFolderIcon(entry.get(), owner, app, source)
+    {
+        entry_ = std::move(entry);
+        iconEntry_ = std::move(iconEntry);
+        searchResult_ = searchResult;
+    }
+    SearchFolderIcon(FolderEntry* entry, Container* owner, DesktopApp* app, SearchItemSource source)
+        : FolderEntryIcon(entry, owner, app), sourceId_(source.widgetId), libraryMember_(source.libraryMember) {}
     bool IsSearchResult() const override { return searchResult_; }
+    SearchItemSource GetSearchItemSource() const override { return {sourceId_, libraryMember_}; }
     const FolderEntry* GetIconEntry() const override
     {
         if (iconEntry_)
             if (const auto* entry = iconEntry_()) return entry;
-        return entry_.get();
+        return GetFolderEntry();
     }
 private:
     std::shared_ptr<FolderEntry> entry_;
     std::function<const FolderEntry*()> iconEntry_;
-    bool searchResult_;
+    std::wstring sourceId_, libraryMember_;
+    bool searchResult_ = false;
+};
+
+class SearchDesktopIcon final : public DesktopIcon
+{
+public:
+    SearchDesktopIcon(DesktopItem* item, Container* owner, DesktopApp* app, const std::wstring& source)
+        : DesktopIcon(item, owner, app), source_(source) {}
+    SearchItemSource GetSearchItemSource() const override { return {source_, {}}; }
+private:
+    std::wstring source_;
 };
 
 const std::vector<FolderEntry>* LibrarySearchEntries(const DesktopWidget& source,
@@ -87,9 +105,20 @@ std::wstring SectionSourceKey(const State::Source& source)
     return source.libraryMember.empty() ? source.id : source.id + L"\n" + source.libraryMember;
 }
 
+std::wstring SearchEntryKey(std::wstring_view sourceId, std::wstring_view member, bool indexed,
+    const std::wstring& path)
+{
+    std::wstring key(sourceId);
+    key += L'\n';
+    key += member;
+    key += indexed ? L"\nindex\n" : L"\ndirect\n";
+    return key + ToUpperInvariant(path);
+}
+
 void SortSearchSection(std::vector<State::Row>& rows, size_t first,
     snowdesktop::list_detail_rules::Column column, bool ascending,
-    const std::function<const DesktopItem*(const std::wstring&)>& desktopItem = {})
+    const std::function<const DesktopItem*(const std::wstring&)>& desktopItem = {},
+    const std::vector<FolderEntry>* folders = nullptr)
 {
     using snowdesktop::list_detail_rules::Column;
     namespace sort = snowdesktop::folder_sort_rules;
@@ -115,11 +144,15 @@ void SortSearchSection(std::vector<State::Row>& rows, size_t first,
     order.reserve(rows.size() - first);
     for (size_t i = first; i < rows.size(); ++i)
     {
-        if (const auto& entry = rows[i].recursive)
+        const auto& row = rows[i];
+        const auto* entry = row.recursive.get();
+        if (!entry && row.desktopKey.empty() && folders && row.folderIndex < folders->size())
+            entry = &(*folders)[row.folderIndex];
+        if (entry)
             order.push_back({entry->DisplayName(), entry->fullPath,
                 entry->typeName.empty() ? sort::ExtensionOf(entry->name) : std::wstring_view(entry->typeName),
                 entry->isDirectory, {entry->shortcutTarget.directory}, entry->lastWriteTime, entry->fileSize, i});
-        else if (const auto* item = desktopItem ? desktopItem(rows[i].desktopKey) : nullptr)
+        else if (const auto* item = desktopItem ? desktopItem(row.desktopKey) : nullptr)
         {
             const DWORD attributes = GetFileAttributesW(item->parsingName.c_str());
             const bool directory = attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY);
@@ -184,7 +217,8 @@ std::shared_ptr<Item> snowdesktop::CaptureSearchDragItem(const Item& item, Deskt
         entry->isDirectory = attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
     }
     entry->selected = true;
-    auto snapshot = std::make_shared<SearchFolderIcon>(entry, nullptr, app, nullptr, searchResult);
+    auto snapshot = std::make_shared<SearchFolderIcon>(entry, nullptr, app, item.GetSearchItemSource(),
+        nullptr, searchResult);
     snapshot->SetBounds(item.GetBounds());
     return snapshot;
 }
@@ -234,9 +268,11 @@ void ScrollingItemWidget::RefreshFolderSearch()
 void ScrollingItemWidget::EnsureFolderSearch() const
 {
     if (IsPreviewRendering()) return;
-    // The preview filters its currently enumerated directory.
-    if (app_ && app_->folderPreview_ && data_ == &app_->dockFolderPopupWidget_) return;
-    if (!data_ || !app_ || !data_->showSearchBox || searchText_.empty() ||
+    // Ordinary directory previews filter locally. Library previews have the
+    // same ordered set of sources as a library mapping.
+    const bool localPreview = app_ && app_->folderPreview_ && data_ == &app_->dockFolderPopupWidget_ &&
+        !data_->libraryLocations;
+    if (!data_ || !app_ || localPreview || !data_->showSearchBox || searchText_.empty() ||
         (data_->type != DesktopWidgetType::FileCategories &&
         data_->type != DesktopWidgetType::FolderMapping &&
         data_->type != DesktopWidgetType::FileGroup &&
@@ -419,106 +455,95 @@ void ScrollingItemWidget::EnsureFolderSearch() const
     // The recursive backing entries are retained to preserve selection.
     std::unordered_map<std::wstring, std::shared_ptr<FolderEntry>> previous;
     for (const auto& row : state.allRows)
-        if (row.recursive) previous.emplace(row.sourceId + L"\n" + ToUpperInvariant(row.recursive->fullPath), row.recursive);
+        if (row.recursive)
+            previous.emplace(SearchEntryKey(row.sourceId, row.libraryMember, row.indexed, row.recursive->fullPath),
+                row.recursive);
     std::vector<State::Row> rows;
     std::vector<State::Section> sections;
-    std::unordered_set<std::wstring> directPaths;
-    const auto addDirect = [&](const DesktopWidget& source, std::vector<State::Row>& destination) {
-        if (const auto* group = dynamic_cast<const FileGroup*>(this))
-        {
-            for (const auto& result : group->GetGroupSearchResults())
-            {
-                if (result.sourceId != source.id) continue;
-                if (result.folderMapping)
-                    directPaths.insert(ToUpperInvariant(source.folderEntries[result.folderEntryIndex].fullPath));
-                else
-                {
-                    const size_t index = app_->FindItemIndexByKey(result.desktopKey);
-                    if (index < app_->items_.size()) directPaths.insert(ToUpperInvariant(app_->items_[index].parsingName));
-                }
-                destination.push_back({source.id, result.desktopKey, result.folderEntryIndex, {}});
-            }
-            return;
-        }
+    std::unordered_map<std::wstring, std::unordered_set<std::wstring>> directPaths;
+    std::unordered_set<std::wstring> desktopKeys;
+    const auto desktopItem = [&](const std::wstring& key) -> const DesktopItem* {
+        const size_t index = app_->FindItemIndexByKey(key);
+        return index < app_->items_.size() ? &app_->items_[index] : nullptr;
+    };
+    const auto addDirect = [&](const DesktopWidget& source, std::unordered_set<std::wstring>& paths) {
         if (source.type == DesktopWidgetType::FileCategories || source.type == DesktopWidgetType::Collection)
         {
             const auto* categories = dynamic_cast<const FileCategories*>(this);
             const auto& keys = categories ? categories->GetSearchResultKeys() : source.itemKeys;
             for (const auto& key : keys)
             {
-                const size_t index = app_->FindItemIndexByKey(key);
-                if (index >= app_->items_.size() || !NameMatchesQuery(app_->items_[index].name, searchText_)) continue;
-                directPaths.insert(ToUpperInvariant(app_->items_[index].parsingName));
-                destination.push_back({source.id, key, 0, {}});
+                const auto* item = desktopItem(key);
+                if (!item || !NameMatchesQuery(item->name, searchText_)) continue;
+                paths.insert(ToUpperInvariant(item->parsingName));
+                if (desktopKeys.insert(ToUpperInvariant(item->layoutKey)).second)
+                    rows.push_back({source.id, key, 0, {}});
             }
+            return;
         }
-        else for (size_t i : dynamic_cast<const FolderMapping*>(this)->GetVisibleEntryIndices())
-        {
+        const auto appendFolder = [&](size_t i) {
             const auto& entry = source.folderEntries[i];
-            if (!NameMatchesQuery(entry.name, searchText_)) continue;
-            directPaths.insert(ToUpperInvariant(entry.fullPath));
-            destination.push_back({source.id, {}, i, {}});
-        }
+            if (!NameMatchesQuery(entry.name, searchText_)) return;
+            paths.insert(ToUpperInvariant(entry.fullPath));
+            rows.push_back({source.id, {}, i, {}});
+        };
+        if (const auto* mapping = dynamic_cast<const FolderMapping*>(this))
+            for (const auto index : mapping->GetVisibleEntryIndices()) appendFolder(index);
+        else
+            for (size_t index = 0; index < source.folderEntries.size(); ++index) appendFolder(index);
     };
-    std::unordered_set<std::wstring> libraryDirectPaths;
     for (const auto& scope : state.sources)
     {
         const auto source = std::ranges::find_if(sources, [&](const auto* widget) { return widget->id == scope.id; });
         if (source == sources.end()) continue;
         const size_t first = rows.size();
+        const auto scopeKey = SectionSourceKey(scope);
+        auto& paths = directPaths[scopeKey];
         if (scope.libraryMember.empty())
-            addDirect(**source, rows);
+            addDirect(**source, paths);
         else if (const auto* entries = LibrarySearchEntries(**source, scope.libraryMember))
         {
             for (size_t index = 0; index < entries->size(); ++index)
             {
                 const auto& entry = (*entries)[index];
                 if (!NameMatchesQuery(entry.name, searchText_)) continue;
-                const auto normalized = ToUpperInvariant(entry.fullPath);
-                const auto key = scope.id + L"\n" + normalized;
-                if (!libraryDirectPaths.insert(key).second) continue;
-                directPaths.insert(normalized);
+                if (!paths.insert(ToUpperInvariant(entry.fullPath)).second) continue;
                 // Keep the backing entry alive through a tab change or drag.
-                auto& result = previous[key];
+                auto& result = previous[SearchEntryKey(scope.id, scope.libraryMember, false, entry.fullPath)];
                 if (!result) result = std::make_shared<FolderEntry>();
                 CopyLibrarySearchMetadata(*result, entry);
                 rows.push_back({scope.id, {}, index, result, false, scope.libraryMember});
             }
-            SortSearchSection(rows, first, data_->contentSortColumn, data_->contentSortAscending);
         }
-        if ((*source)->type == DesktopWidgetType::Collection)
+        if (IsGroupWidgetType(data_->type) || !scope.libraryMember.empty())
             SortSearchSection(rows, first, data_->contentSortColumn, data_->contentSortAscending,
-                [&](const std::wstring& key) -> const DesktopItem* {
-                    const size_t index = app_->FindItemIndexByKey(key);
-                    return index < app_->items_.size() ? &app_->items_[index] : nullptr;
-                });
+                desktopItem, &(*source)->folderEntries);
         if (rows.size() > first)
             sections.push_back({IsGroupWidgetType(data_->type) || !scope.libraryMember.empty() ? scope.title : L"",
-                first, rows.size() - first, rows.size() - first, SectionSourceKey(scope) + L"\ndirect", false});
+                first, rows.size() - first, rows.size() - first, scopeKey + L"\ndirect", false});
     }
-    std::unordered_set<std::wstring> libraryRecursivePaths;
     for (const auto& scope : state.sources)
     {
         const size_t first = rows.size();
+        const auto scopeKey = SectionSourceKey(scope);
+        const auto& paths = directPaths[scopeKey];
         for (const auto& result : state.results)
         {
             if (snowdesktop::shell_item_visibility::IsAlwaysHidden(result.path) ||
-                directPaths.contains(ToUpperInvariant(result.path)) ||
+                paths.contains(ToUpperInvariant(result.path)) ||
                 !std::any_of(scope.roots.begin(), scope.roots.end(), [&](const auto& root) { return Inside(result.path, root); })) continue;
-            const std::wstring key = scope.id + L"\n" + ToUpperInvariant(result.path);
-            if (!scope.libraryMember.empty() && !libraryRecursivePaths.insert(key).second) continue;
-            auto& entry = previous[key];
+            auto& entry = previous[SearchEntryKey(scope.id, scope.libraryMember, true, result.path)];
             if (!entry) entry = std::make_shared<FolderEntry>();
             entry->name = result.name;
             entry->fullPath = result.path;
             entry->isDirectory = result.isDirectory;
             entry->lastWriteTime = result.dateModified;
             entry->sysIconIndex = result.systemIconIndex;
-            rows.push_back({scope.id, {}, 0, entry, true});
+            rows.push_back({scope.id, {}, 0, entry, true, scope.libraryMember});
         }
         SortSearchSection(rows, first, data_->contentSortColumn, data_->contentSortAscending);
         if (rows.size() > first) sections.push_back({scope.title, first, rows.size() - first,
-            rows.size() - first, SectionSourceKey(scope) + L"\nrecursive", true});
+            rows.size() - first, scopeKey + L"\nrecursive", true});
     }
     std::vector<State::Row> visibleRows;
     for (auto& section : sections)
@@ -572,8 +597,11 @@ bool ScrollingItemWidget::HitTestSearchDrop(POINT point, Slot*& slot, HitRegion&
         if (std::ranges::any_of(paths, [&](const auto& source) { return PathsEqualInsensitive(source, path); }))
             return true;
         const auto* folder = dynamic_cast<const FolderEntryIcon*>(item);
+        const auto* entry = folder ? folder->GetFolderEntry() : nullptr;
+        if (const auto* search = dynamic_cast<const SearchFolderIcon*>(folder))
+            entry = search->GetIconEntry();
         if (!item->IsSelected() && candidate->HitTest(point) == HitRegion::Handoff &&
-            (!folder || folder->GetFolderEntry()->isDirectory || folder->GetFolderEntry()->shortcutTarget.directory))
+            (!entry || entry->isDirectory || entry->shortcutTarget.directory))
         {
             if (app_->IsSelfContainedFolderDrop(paths, path)) return true;
             slot = app_->popupDragTarget_.BindHandoff(this, cell, candidate->GetIndex(),
@@ -672,7 +700,7 @@ Item* ScrollingItemWidget::FolderSearchItem(size_t index, bool dragCache) const
     if (row.recursive)
     {
         std::function<const FolderEntry*()> iconEntry;
-        if (!row.libraryMember.empty())
+        if (!row.indexed && !row.libraryMember.empty())
         {
             iconEntry = [app = app_, popup = data_ == &app_->dockFolderPopupWidget_,
                 sourceId = row.sourceId, member = row.libraryMember, index = row.folderIndex,
@@ -689,18 +717,21 @@ Item* ScrollingItemWidget::FolderSearchItem(size_t index, bool dragCache) const
                 return found != entries->end() ? &*found : nullptr;
             };
         }
-        item = std::make_unique<SearchFolderIcon>(row.recursive, owner, app_, std::move(iconEntry));
+        item = std::make_unique<SearchFolderIcon>(row.recursive, owner, app_,
+            SearchItemSource{row.sourceId, row.libraryMember}, std::move(iconEntry));
     }
     else if (!row.desktopKey.empty())
     {
         const size_t i = app_->FindItemIndexByKey(row.desktopKey);
-        if (i < app_->items_.size()) item = std::make_unique<DesktopIcon>(&app_->items_[i], owner, app_);
+        if (i < app_->items_.size()) item = std::make_unique<SearchDesktopIcon>(&app_->items_[i], owner, app_, row.sourceId);
     }
     else
     {
         const size_t i = app_->FindWidgetIndexById(row.sourceId);
-        if (i < app_->widgets_.size() && row.folderIndex < app_->widgets_[i].folderEntries.size())
-            item = std::make_unique<FolderEntryIcon>(&app_->widgets_[i].folderEntries[row.folderIndex], owner, app_);
+        auto* source = data_->id == row.sourceId ? data_ : i < app_->widgets_.size() ? &app_->widgets_[i] : nullptr;
+        if (source && row.folderIndex < source->folderEntries.size())
+            item = std::make_unique<SearchFolderIcon>(&source->folderEntries[row.folderIndex], owner, app_,
+                SearchItemSource{row.sourceId, row.libraryMember});
     }
     if (!item) return nullptr;
     item->SetBounds(FolderSearchItemRect(index));
@@ -715,6 +746,8 @@ std::unique_ptr<Item> ScrollingItemWidget::CopyMemberForPress(const Item& item)
     // the search replaces its rows and the popup rebuilds its slots.
     if (const auto* search = dynamic_cast<const SearchFolderIcon*>(&item))
         return std::make_unique<SearchFolderIcon>(*search);
+    if (const auto* search = dynamic_cast<const SearchDesktopIcon*>(&item))
+        return std::make_unique<SearchDesktopIcon>(*search);
     if (const auto* desktop = dynamic_cast<const DesktopIcon*>(&item))
         return std::make_unique<DesktopIcon>(*desktop);
     if (const auto* folder = dynamic_cast<const FolderEntryIcon*>(&item))
@@ -746,7 +779,7 @@ std::vector<std::unique_ptr<Slot>> ScrollingItemWidget::BuildFolderSearchSlots()
                 auto slot = std::make_unique<Slot>(this, cell, index);
                 auto* item = FolderSearchItem(index, false);
                 const auto& row = folderSearch_->rows[index];
-                if (item && !row.libraryMember.empty() && !IsPreviewRendering())
+                if (item && !row.indexed && !row.libraryMember.empty() && !IsPreviewRendering())
                 {
                     const auto* entry = static_cast<SearchFolderIcon*>(item)->GetIconEntry();
                     if (entry != row.recursive.get() && entry->iconState != IconState::FullQuality)
@@ -789,8 +822,9 @@ std::vector<size_t> ScrollingItemWidget::FolderSearchSelectedIndices() const
         else if (!row.recursive)
         {
             const size_t index = app_->FindWidgetIndexById(row.sourceId);
-            isSelected = index < app_->widgets_.size() && row.folderIndex < app_->widgets_[index].folderEntries.size() &&
-                app_->widgets_[index].folderEntries[row.folderIndex].selected;
+            const auto* source = data_->id == row.sourceId ? data_
+                : index < app_->widgets_.size() ? &app_->widgets_[index] : nullptr;
+            isSelected = source && row.folderIndex < source->folderEntries.size() && source->folderEntries[row.folderIndex].selected;
         }
         if (isSelected) selected.push_back(i);
     }
@@ -822,23 +856,7 @@ void ScrollingItemWidget::ApplyFolderSearchMarquee(const RECT& contentRect)
 
 std::wstring ScrollingItemWidget::FolderSearchSourceId(const Item* item) const
 {
-    if (!item || !folderSearch_) return {};
-    for (const auto& row : folderSearch_->rows)
-    {
-        if (row.recursive && row.recursive->fullPath == item->GetPath()) return row.sourceId;
-        if (!row.desktopKey.empty())
-        {
-            const size_t index = app_->FindItemIndexByKey(row.desktopKey);
-            if (index < app_->items_.size() && app_->items_[index].parsingName == item->GetPath()) return row.sourceId;
-        }
-        else if (!row.recursive)
-        {
-            const size_t index = app_->FindWidgetIndexById(row.sourceId);
-            if (index < app_->widgets_.size() && row.folderIndex < app_->widgets_[index].folderEntries.size() &&
-                app_->widgets_[index].folderEntries[row.folderIndex].fullPath == item->GetPath()) return row.sourceId;
-        }
-    }
-    return {};
+    return item ? std::wstring(item->GetSearchItemSource().widgetId) : std::wstring{};
 }
 
 std::wstring ScrollingItemWidget::FolderSearchSourceId(size_t index) const

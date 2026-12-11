@@ -307,7 +307,7 @@ void FolderMapping::KeepLibraryLocationAfterDrag()
         SelectLibraryLocation(data_->activeLibraryLocation);
 }
 
-void FolderMapping::CompleteLibraryLocationDrop(DesktopApp& app, const snowdesktop::LibraryLocationDrop& drop)
+void FolderMapping::AcceptLibraryLocationDrop(DesktopApp& app, const snowdesktop::LibraryLocationDrop& drop)
 {
     const auto select = [&](FolderMapping& view) {
         const auto* widget = view.GetWidgetData();
@@ -548,6 +548,8 @@ bool FolderMapping::HandleLibraryTabKey(WPARAM key, bool shift, bool repeated, c
     {
     case VK_LEFT: if (index > 0) --index; break;
     case VK_RIGHT: if (index + 1 < layout.tabs.size()) ++index; break;
+    case VK_HOME: index = 0; break;
+    case VK_END: index = layout.tabs.size() - 1; break;
     case VK_RETURN:
     case VK_SPACE:
         return true;

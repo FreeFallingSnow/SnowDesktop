@@ -1208,26 +1208,22 @@ HRESULT DesktopApp::HandleOleDropWithMenu(
                 dragSession_.TargetContainer(),
                 targetItem);
         const auto* libraryItem = dynamic_cast<const snowdesktop::LibraryLocationDropItem*>(targetItem);
-        if (libraryItem && !libraryItem->IsCurrent())
-        {
-            *effect = DROPEFFECT_NONE;
-            EndDragSession();
-            return S_OK;
-        }
         const auto libraryDrop = libraryItem ? std::optional(libraryItem->Drop()) : std::nullopt;
+        const auto acceptLibraryTab = [&](DWORD accepted) {
+            if (accepted && libraryDrop) FolderMapping::AcceptLibraryLocationDrop(*this, *libraryDrop);
+        };
         const auto refreshTargetPopup =
             [this, dockFolderPopupTarget, libraryDrop](bool succeeded) {
-                if (succeeded && libraryDrop)
-                {
-                    FolderMapping::CompleteLibraryLocationDrop(*this, *libraryDrop);
-                    RequestFolderRefresh({libraryDrop->address});
-                }
-                if (succeeded && dockFolderPopupTarget &&
-                    dockFolderPopupOpen_)
+                if (!succeeded) return;
+                if (libraryDrop) RequestFolderRefresh({libraryDrop->directory});
+                else if (dockFolderPopupTarget && dockFolderPopupOpen_)
                     RefreshDockFolderPopup();
             };
-        const auto resolvedTarget = ResolveFileHandoffPath(targetItem ? targetItem->GetPath() : L"");
-        if (!resolvedTarget)
+        const auto* searchView = dynamic_cast<const ScrollingItemWidget*>(dragSession_.TargetContainer());
+        const bool searching = searchView && searchView->IsSearchActive();
+        const auto originalPath = targetItem ? targetItem->GetPath() : std::wstring{};
+        const auto resolvedTarget = searching ? SearchDropHandoffPath(originalPath) : ResolveFileHandoffPath(originalPath);
+        if (!resolvedTarget || (searching && SearchDropReturnsToSource(dropPaths, *resolvedTarget)))
         {
             *effect = DROPEFFECT_NONE;
             EndDragSession();
@@ -1279,6 +1275,7 @@ HRESULT DesktopApp::HandleOleDropWithMenu(
                 refreshTargetPopup))
         {
             *effect = ChooseDropEffect(keyState, *effect);
+            acceptLibraryTab(*effect);
             keepAcceptedTouchTarget(*effect);
             EndDragSession();
             return S_OK;
@@ -1378,6 +1375,7 @@ HRESULT DesktopApp::HandleOleDropWithMenu(
             *effect = !sourceSupportsAsync &&
                     action == DropAction::Move
                 ? DROPEFFECT_NONE : selectedEffect;
+            acceptLibraryTab(selectedEffect);
             keepAcceptedTouchTarget(selectedEffect);
             EndDragSession();
             return S_OK;
@@ -1392,6 +1390,7 @@ HRESULT DesktopApp::HandleOleDropWithMenu(
                 refreshTargetPopup))
         {
             *effect = ChooseDropEffect(keyState, *effect);
+            acceptLibraryTab(*effect);
             keepAcceptedTouchTarget(*effect);
             EndDragSession();
             return S_OK;
@@ -1431,7 +1430,11 @@ HRESULT DesktopApp::HandleOleDropWithMenu(
             dt->DragOver(keyState, spl, &le);
             const HRESULT result = dt->Drop(dataObject, keyState, spl, &le);
             *effect = le;
-            if (SUCCEEDED(result)) keepAcceptedTouchTarget(le);
+            if (SUCCEEDED(result))
+            {
+                acceptLibraryTab(le);
+                keepAcceptedTouchTarget(le);
+            }
             EndDragSession();
             if (dockFolderPopupTarget)
                 RefreshDockFolderPopup();
