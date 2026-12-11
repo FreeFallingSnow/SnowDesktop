@@ -62,11 +62,9 @@ struct WidgetFolderSearchState
     QuickNavigationEverythingSearchAsync::SearchFunction search;
     std::uint64_t generation = 0;
     int scrollOffset = 0;
-    bool hasLibrarySources = false;
-    bool available = false;
     bool pending = false;
     bool refreshRequested = false;
 
-    bool UsesResultRows() const { return hasLibrarySources || available || pending; }
+    bool UsesResultRows() const { return !query.empty(); }
 };
 }

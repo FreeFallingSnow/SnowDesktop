@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "app/popup/categorized_popup_scope.h"
 #include "layout/collection_popup_layout.h"
 #include "layout/folder_preview_header_layout.h"
 #include "common/l10n.h"
@@ -148,7 +149,9 @@ void DesktopApp::ResolveCurrentDragTargetAt(POINT clientPoint, bool committing)
         target.region = dock->ResolveFreeOrderPreviewTarget(clientPoint, target.slot, target.region);
     else
         ResetDockHandoffDwell();
-    if (target.region == HitRegion::Handoff && target.slot &&
+    const auto* searchView = dynamic_cast<const ScrollingItemWidget*>(target.container);
+    const bool searching = searchView && searchView->IsSearchActive();
+    if (!searching && target.region == HitRegion::Handoff && target.slot &&
         dragSession_.KeepsPlacementAfterViewChange(target.container))
     {
         const RECT bounds = target.slot->GetBounds();
@@ -158,6 +161,16 @@ void DesktopApp::ResolveCurrentDragTargetAt(POINT clientPoint, bool committing)
             : target.container->GetInsertionStyle() == BarStyle::HBar;
         target.region = snowdesktop::popup_drag_rules::IsAfterInsertionMidpoint(bounds, clientPoint, vertical)
             ? HitRegion::SortAfter : HitRegion::SortBefore;
+    }
+    if (searching && (target.region == HitRegion::SortBefore || target.region == HitRegion::SortAfter ||
+        target.region == HitRegion::Empty))
+    {
+        const auto role = target.slot ? target.slot->GetFeedbackIdentity().role : SlotFeedbackRole::None;
+        if (role != SlotFeedbackRole::FileGroupSourceTab && role != SlotFeedbackRole::CollectionGroupTab)
+        {
+            target.slot = nullptr;
+            target.region = HitRegion::Blocked;
+        }
     }
     float itemPad = 0.f;
     if (popupHit && target.slot &&
@@ -672,11 +685,13 @@ bool DesktopApp::HitTestPopupForDrag(POINT client,
             return false;
 
         targetContainer = dockFolderPopupContainer_.get();
-        if (auto* libraryView = dockFolderPopupWidget_.libraryLocations
-                ? GetHostedFolderMappingPopupView(popup) : nullptr)
+        if (auto* hosted = GetHostedFolderMappingPopupView(popup);
+            hosted && hosted->HitTestLibraryLocationDrop(client, targetSlot, targetRegion))
+            return true;
+        if (dockFolderPopupContainer_->IsSearchActive())
         {
-            if (libraryView->HitTestLibraryLocationDrop(client, targetSlot, targetRegion) ||
-                libraryView->HitTestLibrarySearchDrop(client, targetSlot, targetRegion))
+            CategorizedPopupScope scope(dockFolderPopupContainer_.get(), GetCategorizedPopupFrame(popup));
+            if (dockFolderPopupContainer_->HitTestSearchDrop(client, targetSlot, targetRegion))
                 return true;
         }
 

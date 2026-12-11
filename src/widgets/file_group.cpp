@@ -1691,36 +1691,7 @@ HitRegion FileGroup::HitTestDrag(
     if (memberInsertion)
         return HitRegion::Empty;
 
-    if (IsGroupSearchActive())
-    {
-        HitRegion libraryRegion{};
-        if (HitTestLibrarySearchDrop(pt, outSlot, libraryRegion)) return libraryRegion;
-        Slot* searchSlot = nullptr;
-        const HitRegion result =
-            WidgetContainer::HitTestDrag(
-                pt, searchSlot);
-        if (!searchSlot) return result;
-        hostedDropItem_.reset();
-        if (auto item = CloneHostedItem(
-                searchSlot->GetItem(), this, app_))
-        {
-            item->SetBounds(
-                searchSlot->GetBounds());
-            hostedDropItem_ = std::move(item);
-        }
-        dropPreviewBounds_ =
-            searchSlot->GetBounds();
-        dropPreviewIndex_ =
-            searchSlot->GetIndex();
-        dropPreviewItemPad_ = WidgetContainer::GetDropInsertionPad(searchSlot, result);
-        dropPreviewValid_ = true;
-        outSlot = BindTransientDragSlot(
-            hostedDropSlot_, this,
-            searchSlot->GetBounds(), searchSlot->GetIndex(),
-            SlotFeedbackRole::FileGroupHosted,
-            hostedDropItem_.get());
-        return result;
-    }
+    if (IsGroupSearchActive()) return WidgetContainer::HitTestDrag(pt, outSlot);
 
     auto* source = GetActiveSourceContainer();
     if (!source) return HitRegion::Empty;

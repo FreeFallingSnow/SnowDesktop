@@ -487,6 +487,7 @@ RECT CollectionGroup::GetContentViewportRect() const
 
 DesktopWidget* CollectionGroup::GetContentViewData() const
 {
+    if (data_ && data_->showSearchBox && IsSearchActive()) return data_;
     auto* child = FindCollectionWidget(
         const_cast<CollectionGroup*>(this), GetActiveCollectionId());
     return child && child->type == DesktopWidgetType::Collection ? child : data_;
@@ -494,8 +495,8 @@ DesktopWidget* CollectionGroup::GetContentViewData() const
 
 const DesktopWidget* CollectionGroup::GetDetailsSortData() const
 {
-    return CollectionGroupActiveCollection(
-        const_cast<CollectionGroup*>(this));
+    if (data_ && data_->showSearchBox && IsSearchActive()) return data_;
+    return CollectionGroupActiveCollection(const_cast<CollectionGroup*>(this));
 }
 
 std::wstring CollectionGroup::CategoryIdAtPoint(POINT pt) const
@@ -627,6 +628,7 @@ CollectionGroup::GetTabItemAtPoint(POINT pt) const
 
 size_t CollectionGroup::GetSlotCount() const
 {
+    if (UsesFolderSearch()) return FolderSearchCount();
     return GetVisibleItemKeys().size();
 }
 
@@ -656,6 +658,7 @@ bool CollectionGroup::SingleColumn() const
 
 Item* CollectionGroup::GetSlotItem(size_t idx) const
 {
+    if (UsesFolderSearch()) return FolderSearchItem(idx, false);
     const auto& keys = GetVisibleItemKeys();
     if (!app_ || idx >= keys.size()) return nullptr;
     if (auto* scene = GetPreviewScene())
@@ -684,6 +687,7 @@ std::vector<std::unique_ptr<Slot>>
 CollectionGroup::BuildSlots()
 {
     if (IsSingleCellPresentation()) return {};
+    if (UsesFolderSearch()) return BuildFolderSearchSlots();
     slotItemCache_.clear();
     std::vector<std::unique_ptr<Slot>> slots;
     if (!data_ || !app_) return slots;
@@ -718,6 +722,7 @@ CollectionGroup::BuildSlots()
 
 Item* CollectionGroup::GetMemberItem(size_t idx) const
 {
+    if (UsesFolderSearch()) return FolderSearchItem(idx, true);
     if (!app_) return nullptr;
     const auto& keys = GetVisibleItemKeys();
     if (idx >= keys.size()) return nullptr;
@@ -759,6 +764,7 @@ std::vector<Item*> CollectionGroup::GetSelectedItems() const
         result.push_back(raw);
     }
     if (!result.empty()) return result;
+    if (UsesFolderSearch()) return FolderSearchSelectedItems();
 
     const auto& keys = GetVisibleItemKeys();
     for (size_t i = 0; i < keys.size(); ++i)
@@ -787,6 +793,7 @@ CollectionGroup::GetSelectedMemberIndices() const
             app_->widgets_[childIndex].selected)
             result.push_back(i);
     }
+    if (result.empty() && UsesFolderSearch()) return FolderSearchSelectedIndices();
     return result;
 }
 
@@ -823,6 +830,7 @@ size_t CollectionGroup::GetDropInsertIndex(
 
 int CollectionGroup::GetTotalContentHeight() const
 {
+    if (UsesFolderSearch()) return FolderSearchContentHeight();
     return CollectionGroupContentHeight(
         const_cast<CollectionGroup*>(this),
         GetVisibleItemKeys().size());
@@ -844,6 +852,7 @@ int CollectionGroup::GetMaxScrollOffset() const
 void CollectionGroup::ApplyMarqueeSelection(
     const RECT& contentRect)
 {
+    if (UsesFolderSearch()) { ApplyFolderSearchMarquee(contentRect); return; }
     if (!data_ || !app_) return;
 
     const std::wstring active =
@@ -1104,6 +1113,7 @@ void CollectionGroup::DrawContent(
         }
     }
 
+    if (UsesFolderSearch()) { DrawFolderSearch(context); return; }
     RECT content = GetContentViewportRect();
     DrawDetailsHeader(context, content);
     if (children.empty())
@@ -1164,6 +1174,7 @@ void CollectionGroup::DrawContent(
 
 RECT CollectionGroup::GetMemberLayoutRect(size_t index) const
 {
+    if (UsesFolderSearch()) return FolderSearchItemRect(index);
     return CollectionGroupItemRect(
         const_cast<CollectionGroup*>(this), index);
 }

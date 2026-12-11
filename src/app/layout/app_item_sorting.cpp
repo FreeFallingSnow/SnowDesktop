@@ -310,6 +310,18 @@ void DesktopApp::SortWidgetContents(size_t widgetIndex, int mode, bool ascending
     }
     DesktopWidget& w = widgets_[widgetIndex];
 
+    if (IsGroupWidgetType(w.type))
+        for (auto& container : containers_)
+        {
+            auto* group = dynamic_cast<ScrollingItemWidget*>(container.get());
+            if (!group || group->GetWidgetData() != &w || !group->UsesFolderSearch()) continue;
+            w.contentSortColumn = ContentSortColumnForMode(mode);
+            w.contentSortAscending = ascending;
+            if (auto* fileGroup = dynamic_cast<FileGroup*>(group)) fileGroup->InvalidateHostedView();
+            group->RefreshFolderSearch();
+            return;
+        }
+
     if (w.type == DesktopWidgetType::CollectionGroup)
     {
         std::wstring active = w.activeCategoryId;
@@ -332,17 +344,6 @@ void DesktopApp::SortWidgetContents(size_t widgetIndex, int mode, bool ascending
 
     if (w.type == DesktopWidgetType::FileGroup)
     {
-        for (auto& container : containers_)
-        {
-            auto* group = dynamic_cast<FileGroup*>(container.get());
-            if (!group || group->GetWidgetData() != &w ||
-                !group->IsGroupSearchActive())
-                continue;
-            w.contentSortColumn = ContentSortColumnForMode(mode);
-            w.contentSortAscending = ascending;
-            group->InvalidateHostedView();
-            return;
-        }
         std::wstring active = w.activeCategoryId;
         if (std::find(
                 w.childWidgetIds.begin(), w.childWidgetIds.end(), active) ==

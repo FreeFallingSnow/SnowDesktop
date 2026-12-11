@@ -516,7 +516,7 @@ public:
     void DrawFolderSearch(ID2D1DeviceContext* context);
     std::wstring FolderSearchSourceId(const Item* item) const;
     std::wstring FolderSearchSourceId(size_t index) const;
-    bool HitTestLibrarySearchDrop(POINT point, Slot*& slot, HitRegion& region);
+    bool HitTestSearchDrop(POINT point, Slot*& slot, HitRegion& region);
     RECT GetFolderSearchMoreRect(size_t sectionIndex) const;
     size_t FolderSearchMoreAtPoint(POINT point) const;
     bool ExpandFolderSearchAtPoint(POINT point);
@@ -882,7 +882,7 @@ public:
     std::optional<std::wstring> LibraryLocationAt(POINT point) const;
     std::wstring LibraryDestination(std::wstring_view location) const;
     bool HitTestLibraryLocationDrop(POINT point, Slot*& slot, HitRegion& region);
-    bool BindLibraryDirectoryDrop(RECT bounds, std::wstring_view location, Slot*& slot, HitRegion& region);
+    bool BindDirectoryDrop(RECT bounds, std::wstring_view member, Slot*& slot, HitRegion& region);
     HitRegion HitTestDrag(POINT point, Slot*& slot) override;
     bool SelectLibraryLocation(std::wstring_view location);
     bool PreviewLibraryLocation(std::wstring_view location);

@@ -2,6 +2,7 @@
 
 #include "shell_change_notification.h"
 #include "layout/folder_library_types.h"
+#include "shell/directory_change_watch.h"
 #include <algorithm>
 #include <chrono>
 #include <condition_variable>
@@ -13,6 +14,7 @@
 #include <thread>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace snowdesktop::shell_refresh
@@ -89,6 +91,7 @@ public:
 
     void Clear()
     {
+        definitionWatches_.clear();
         for (const auto& [path, id] : registrations_) SHChangeNotifyDeregister(id);
         registrations_.clear();
         aliases_.clear();
@@ -105,9 +108,11 @@ public:
     }
 
     void SetLibraryLocations(const std::wstring& source,
-        std::shared_ptr<const item_location::LibraryLocations> locations)
+        std::shared_ptr<const item_location::LibraryLocations> locations, bool replace = true)
     {
-        if (locations) libraries_.insert_or_assign(FolderKey(source), std::move(locations));
+        if (!locations) return;
+        if (replace) libraries_.insert_or_assign(FolderKey(source), std::move(locations));
+        else libraries_.try_emplace(FolderKey(source), std::move(locations));
     }
 
     std::vector<std::wstring> Sync(HWND window, UINT message, UINT readyMessage,
@@ -148,10 +153,11 @@ public:
             }
         }
         std::erase_if(libraries_, [&](const auto& entry) { return !liveLibraries.contains(entry.first); });
-        std::erase_if(aliases_, [&](const auto& entry) { return !desired.contains(entry.first); });
-        std::erase_if(requests_, [&](const auto& entry) { return !desired.contains(entry.first); });
         std::vector<std::wstring> added;
         if (!window || !IsWindow(window)) { Clear(); return added; }
+        SyncDefinitionWatches(window, readyMessage, desired, added);
+        std::erase_if(aliases_, [&](const auto& entry) { return !desired.contains(entry.first); });
+        std::erase_if(requests_, [&](const auto& entry) { return !desired.contains(entry.first); });
         std::deque<Completion> ready;
         {
             std::lock_guard lock(worker_->mutex);
@@ -241,6 +247,86 @@ private:
         std::wstring definitionName;
     };
 
+    struct DefinitionWatch
+    {
+        HWND window = nullptr;
+        UINT message = 0;
+        HANDLE wait = nullptr;
+        std::unique_ptr<shell::DirectoryChangeWatch> directory;
+
+        ~DefinitionWatch() { StopWait(); }
+
+        void StopWait()
+        {
+            if (wait) UnregisterWaitEx(std::exchange(wait, nullptr), INVALID_HANDLE_VALUE);
+        }
+
+        static void CALLBACK PostReady(void* context, BOOLEAN)
+        {
+            const auto& watch = *static_cast<const DefinitionWatch*>(context);
+            PostMessageW(watch.window, watch.message, 0, 0);
+        }
+
+        bool AwaitChange()
+        {
+            return RegisterWaitForSingleObject(&wait, directory->Event(), PostReady, this, INFINITE,
+                WT_EXECUTEONLYONCE) != FALSE;
+        }
+    };
+
+    void SyncDefinitionWatches(HWND window, UINT readyMessage, std::unordered_set<std::wstring>& desired,
+        std::vector<std::wstring>& added)
+    {
+        // A library's member list is stored in its .library-ms file. One
+        // nonrecursive file notification per parent covers all tracked libraries.
+        const auto needsDefinitionWatch = [](const auto& routes) {
+            return std::ranges::any_of(routes, [](const auto& route) { return !route.definitionName.empty(); });
+        };
+        std::erase_if(definitionWatches_, [&](const auto& entry) {
+            const auto route = routes_.find(entry.first);
+            return route == routes_.end() || !needsDefinitionWatch(route->second);
+        });
+        for (const auto& [path, routes] : routes_)
+        {
+            if (!needsDefinitionWatch(routes)) continue;
+            const auto addDefinitions = [&](std::wstring_view name) {
+                for (const auto& route : routes)
+                    if (!route.definitionName.empty() && (name.empty() || route.definitionName == name) &&
+                        std::ranges::find(added, route.source) == added.end())
+                        added.push_back(route.source);
+            };
+            auto found = definitionWatches_.find(path);
+            if (found == definitionWatches_.end())
+            {
+                const auto root = std::filesystem::path(path).root_path().wstring();
+                if (root.empty() || GetDriveTypeW(root.c_str()) != DRIVE_FIXED) continue;
+                auto watch = std::make_unique<DefinitionWatch>();
+                watch->window = window;
+                watch->message = readyMessage;
+                watch->directory = shell::DirectoryChangeWatch::Create(path, false);
+                if (!watch->directory || !watch->AwaitChange()) continue;
+                found = definitionWatches_.emplace(path, std::move(watch)).first;
+                addDefinitions({});
+            }
+            auto& watch = *found->second;
+            if (WaitForSingleObject(watch.directory->Event(), 0) == WAIT_OBJECT_0)
+            {
+                watch.StopWait();
+                DWORD bytes = 0;
+                if (!watch.directory->Complete(bytes) || bytes == 0) addDefinitions({});
+                else watch.directory->VisitChanges(bytes,
+                    [&](std::wstring_view name) { addDefinitions(FolderKey(std::wstring(name))); });
+                if (!watch.directory->Arm() || !watch.AwaitChange())
+                {
+                    definitionWatches_.erase(found);
+                    continue;
+                }
+            }
+            if (std::ranges::all_of(routes, [](const auto& route) { return !route.definitionName.empty(); }))
+                desired.erase(path);
+        }
+    }
+
     static std::wstring FoldName(const std::filesystem::path& path)
     {
         return FolderKey(path.filename().wstring());
@@ -253,6 +339,7 @@ private:
         if (route == routes_.end()) return;
         for (const auto& entry : route->second)
         {
+            if (change && !entry.definitionName.empty() && definitionWatches_.contains(watched)) continue;
             if (change && !entry.definitionName.empty() &&
                 (!change->source.empty() || !change->target.empty()) &&
                 change->event != SHCNE_UPDATEDIR &&
@@ -329,6 +416,7 @@ private:
     std::unordered_map<std::wstring, ULONG> registrations_;
     std::unordered_map<std::wstring, std::wstring> aliases_;
     std::unordered_map<std::wstring, std::shared_ptr<const item_location::LibraryLocations>> libraries_;
+    std::unordered_map<std::wstring, std::unique_ptr<DefinitionWatch>> definitionWatches_;
     std::unordered_map<std::wstring, std::vector<WatchRoute>> routes_;
 };
 

@@ -967,14 +967,10 @@ void DesktopApp::NavigateWidgetMembers(WPARAM arrowKey)
             }
             else if (arrowKey == VK_DOWN)
             {
-                const auto& keys =
-                    group->GetVisibleItemKeys();
-                if (keys.empty()) return;
-                const size_t itemIndex =
-                    FindItemIndexByKey(keys.front());
-                if (itemIndex >= items_.size()) return;
                 clearSelectionForKeyboardNavigation();
-                items_[itemIndex].selected = true;
+                auto* item = group->GetMemberItem(0);
+                if (!item) return;
+                item->SetSelected(true);
                 keyboardNavInsideWidget_ = true;
                 keyboardNavWidgetIndex_ =
                     groupWidgetIndex;
@@ -991,7 +987,7 @@ void DesktopApp::NavigateWidgetMembers(WPARAM arrowKey)
             return;
         }
 
-        if (arrowKey == VK_UP && !childIds.empty())
+        if (arrowKey == VK_UP && !childIds.empty() && !group->UsesFolderSearch())
         {
             const auto& keys =
                 group->GetVisibleItemKeys();
@@ -1074,6 +1070,8 @@ void DesktopApp::NavigateWidgetMembers(WPARAM arrowKey)
                 dynamic_cast<CollectionGroup*>(c.get());
             if (group && group->GetWidgetData() == &widget)
             {
+                categorizedWidget = group;
+                if (group->UsesFolderSearch()) break;
                 const auto& keys =
                     group->GetVisibleItemKeys();
                 visibleKeys.assign(keys.begin(), keys.end());
@@ -1081,7 +1079,7 @@ void DesktopApp::NavigateWidgetMembers(WPARAM arrowKey)
             }
         }
         memberCount = visibleKeys.size();
-        if (memberCount == 0) return;
+        if (memberCount == 0 && (!categorizedWidget || !categorizedWidget->UsesFolderSearch())) return;
     }
     else if (widget.type == DesktopWidgetType::FileCategories)
     {

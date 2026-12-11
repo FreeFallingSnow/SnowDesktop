@@ -192,25 +192,32 @@ std::optional<std::wstring> FolderMapping::LibraryLocationAt(POINT point) const
     return std::nullopt;
 }
 
-bool FolderMapping::BindLibraryDirectoryDrop(RECT bounds, std::wstring_view location, Slot*& slot, HitRegion& region)
+bool FolderMapping::BindDirectoryDrop(RECT bounds, std::wstring_view member, Slot*& slot, HitRegion& region)
 {
     slot = nullptr;
     region = HitRegion::Blocked;
-    if (!data_ || !data_->libraryLocations || IsRectEmpty(&bounds)) return true;
+    if (!data_ || IsRectEmpty(&bounds)) return true;
     const bool external = app_->dragDropController_.IsExternalDragActive();
     const auto sourcePaths = external ? app_->externalFileDropPaths_ : app_->dragSession_.SourceList().FilePaths();
     if (sourcePaths.empty() && !(external && app_->externalLuaFileDropAvailable_)) return true;
 
-    const auto& tabs = data_->libraryLocations->members;
-    const auto member = std::ranges::find_if(tabs, [&](const auto& entry) { return entry.path == location; });
-    if (member == tabs.end() || LibraryDestination(location).empty() ||
-        app_->IsSelfContainedFolderDrop(sourcePaths, member->path)) return true;
-
-    const size_t index = static_cast<size_t>(member - tabs.begin());
+    const auto directory = member.empty() ? data_->sourceFolderPath : LibraryDestination(member);
+    if (directory.empty() || app_->IsSelfContainedFolderDrop(sourcePaths, directory)) return true;
+    const void* identity = data_;
+    size_t index = 0;
+    if (!member.empty())
+    {
+        const auto& members = data_->libraryLocations->members;
+        const auto destination = std::ranges::find(members, member, &snowdesktop::item_location::LibraryMember::path);
+        if (destination == members.end()) return true;
+        index = static_cast<size_t>(destination - members.begin());
+        identity = &*destination;
+    }
     slot = app_->popupDragTarget_.BindHandoff(this, bounds, index,
-        SlotFeedbackRole::Popup, &*member, [&] {
+        SlotFeedbackRole::Popup, identity, [&]() -> std::unique_ptr<Item> {
+            if (member.empty()) return std::make_unique<ExternalFileItem>(directory);
             return std::make_unique<snowdesktop::LibraryLocationDropItem>(snowdesktop::LibraryLocationDrop{
-                data_->id, data_->FolderSourceAddress(), std::wstring(location), member->path});
+                data_->id, data_->FolderSourceAddress(), std::wstring(member), directory});
         });
     region = HitRegion::Handoff;
     return true;
@@ -223,7 +230,7 @@ bool FolderMapping::HitTestLibraryLocationDrop(POINT point, Slot*& slot, HitRegi
     const auto layout = GetLibraryTabs();
     for (const auto& tab : layout.tabs)
         if (PtInRect(&tab.visible, point))
-            return BindLibraryDirectoryDrop(tab.visible, tab.path, slot, region);
+            return BindDirectoryDrop(tab.visible, tab.path, slot, region);
     slot = nullptr;
     region = HitRegion::Blocked;
     return true;
@@ -233,7 +240,6 @@ HitRegion FolderMapping::HitTestDrag(POINT point, Slot*& slot)
 {
     HitRegion region{};
     if (HitTestLibraryLocationDrop(point, slot, region)) return region;
-    if (HitTestLibrarySearchDrop(point, slot, region)) return region;
     return ScrollingItemWidget::HitTestDrag(point, slot);
 }
 
