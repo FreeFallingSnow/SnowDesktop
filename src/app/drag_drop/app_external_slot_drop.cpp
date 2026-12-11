@@ -217,10 +217,20 @@ bool DesktopApp::CommitExternalApplicationShortcut(const content::ApplicationSou
     // Match again on release in case a shortcut or Dock pin changed during hover.
     if (preview.pinMaterializedItemsToDock && snowdesktop::FindPinnedApplicationShortcut(source, dockEntries_))
     {
+        MONITORINFO monitor{sizeof(MONITORINFO)};
+        const auto dockMonitor = preview.dockMonitor ? preview.dockMonitor :
+            MonitorFromWindow(hwnd_, MONITOR_DEFAULTTOPRIMARY);
+        if (GetMonitorInfoW(dockMonitor, &monitor))
+        {
+            const auto& work = monitor.rcWork;
+            ShowOperationHint(OperationHint::DuplicateApplicationShortcut,
+                _LW("app.overlay.application_already_in_dock"),
+                {work.left + (work.right - work.left) / 2, work.top + (work.bottom - work.top) / 2});
+        }
         if (completion) completion(true);
         return true;
     }
-    const auto existing = snowdesktop::FindDesktopApplicationShortcut(source);
+    const auto existing = snowdesktop::FindDesktopApplicationShortcut(source, items_);
     if (preview.pinMaterializedItemsToDock)
     {
         if (!existing.empty())
@@ -504,9 +514,7 @@ DWORD DesktopApp::DropExternalSlotContent(IDataObject* dataObject,
     };
     const bool componentDrop = !destination.widgetId.empty() || !destination.luaWidgetId.empty() ||
         destination.fileDropTarget.has_value();
-    FORMATETC fileFormat{CF_HDROP, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
-    const auto shellApplication = componentDrop && !asynchronousSource && knownPaths.empty() &&
-        (!destination.preview.storeInDockDirectory || dataObject->QueryGetData(&fileFormat) != S_OK)
+    const auto shellApplication = componentDrop && !asynchronousSource && knownPaths.empty()
         ? content::ReadApplicationSource(dataObject) : std::nullopt;
     auto read = [allowContent, downloadUrls, filesOnly = destination.fileDropTarget.has_value(),
         applicationKnown = shellApplication.has_value(),
@@ -589,7 +597,7 @@ DWORD DesktopApp::DropExternalSlotContent(IDataObject* dataObject,
         // Expand the provisional read indicator into the exact source batch.
         TakeFileDropVisual(readVisual);
         auto application = shellApplication;
-        if (!application && !input.owned && (!destination.preview.storeInDockDirectory || input.paths.empty()) &&
+        if (!application && !input.owned &&
             (!input.copyOnly || destination.fileDropTarget) &&
             (desktopApplicationDrop || destination.preview.pinMaterializedItemsToDock || componentDrop))
             application = content::ResolveApplicationSource(input.paths);
@@ -691,7 +699,7 @@ DWORD DesktopApp::DropExternalSlotContent(IDataObject* dataObject,
                     return true;
                 }
 
-                const auto existing = snowdesktop::FindDesktopApplicationShortcut(*application);
+                const auto existing = snowdesktop::FindDesktopApplicationShortcut(*application, items_);
                 if (!existing.empty())
                 {
                     const auto itemIndex = FindItemIndexByKey(existing);
@@ -730,7 +738,7 @@ DWORD DesktopApp::DropExternalSlotContent(IDataObject* dataObject,
             }
             else if (resolved.fileDropTarget || !resolved.luaWidgetId.empty())
             {
-                const auto existing = snowdesktop::FindDesktopApplicationShortcut(*application);
+                const auto existing = snowdesktop::FindDesktopApplicationShortcut(*application, items_);
                 if (!existing.empty())
                     return CommitExternalSlotPaths(resolved, {existing}, false, true,
                         std::move(completed), synchronously, result);

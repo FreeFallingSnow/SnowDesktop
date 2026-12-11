@@ -12,15 +12,6 @@
 
 // Dock insertion, collection drops and restoration to the desktop.
 
-namespace
-{
-bool HasStoredComponentContent(DockEntryType type)
-{
-    return IsLogicalDockEntryType(type) && type != DockEntryType::FolderMapping;
-}
-
-}
-
 bool DockContainer::PreviewFreeOrderForDrag(DesktopApp& app)
 {
     auto& session = app.dragSession_;
@@ -201,31 +192,6 @@ DropReceipt DesktopApp::CommitDockDrop(const std::vector<Item*>& sourceItems,
         return DropReceipt::Submitted(ExecuteDropPipeline(sourceList, preview), DropAction::Link);
     }
 
-    if (generalSettings_.dockContentStorageEnabled && !pinFrequent &&
-        !snowdesktop::dock_drop_rules::WantsDesktopMapping(static_cast<DWORD>(mods)))
-    {
-        auto sources = BuildDragSourceList(sourceItems, origin);
-        const auto paths = sources.FilePaths();
-        if (!paths.empty() && paths.size() == sources.entries.size() &&
-            !sources.HasDesktopWidgetIcons() && !sources.hasWidgets &&
-            CanPinExistingDesktopPaths(paths))
-        {
-            if (!targetDock->HasCapacity(paths.size())) return {};
-            sources.dropSelectionRevision = selectionRevision;
-            auto preview = BuildDropPreviewList(sources, GetDesktopGrid(), nullptr, HitRegion::Empty, mods, dragSession_.CurrentPoint());
-            preview.targetKind = DropTargetKind::Desktop;
-            preview.fileBacked = true;
-            preview.pinMaterializedItemsToDock = true;
-            preview.dockInsertIndex = insertIndex;
-            preview.dockMonitor = targetDock->GetMonitor();
-            preview.dockSection = services.dropSection;
-            preview.action = DropActionFromMods(mods);
-            preview.storeInDockDirectory = true;
-            if (!(allowed & DropEffectFromAction(preview.action))) return {};
-            return DropReceipt::Submitted(ExecuteDropPipeline(sources, preview), preview.action);
-        }
-    }
-
     const bool keepSource = (mods & MK_CONTROL) != 0;
     std::vector<DockEntry> additions;
     for (Item* source : sourceItems)
@@ -291,13 +257,6 @@ DropReceipt DesktopApp::CommitDockDrop(const std::vector<Item*>& sourceItems,
     }
     SelectDockDropResults(additions, selectionRevision);
     RefreshCollectedKeysCache();
-    if (generalSettings_.dockContentStorageEnabled && std::ranges::any_of(additions, [](const auto& entry) {
-            return HasStoredComponentContent(entry.type);
-        }))
-    {
-        nextDesktopContentCheck_ = 0;
-        RequestShellRefresh();
-    }
     InvalidateDockContainers();
     InvalidateDragStaticScene();
     return {action};
@@ -572,13 +531,6 @@ bool DesktopApp::MoveDockItemsToDesktop(
     }
     NormalizeDockRecycleBinPosition();
     LayoutItems();
-    if (generalSettings_.dockContentStorageEnabled && std::ranges::any_of(landings, [](const auto& landing) {
-            return landing.accepted && HasStoredComponentContent(landing.type);
-        }))
-    {
-        nextDesktopContentCheck_ = 0;
-        RequestShellRefresh();
-    }
     return true;
 }
 

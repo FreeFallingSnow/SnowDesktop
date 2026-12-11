@@ -472,8 +472,9 @@ void DesktopApp::ShowOperationHint(OperationHint kind, const wchar_t* message, P
     const LONG height = static_cast<LONG>(std::ceil(measured.height));
     const LONG x = work.left + (work.right - work.left - width) / 2;
     const LONG y = std::min(work.top + static_cast<LONG>(32.f * scale), work.bottom - height);
+    const bool duplicateShortcut = kind == OperationHint::DuplicateApplicationShortcut;
     HWND hintOwner = hwnd_;
-    if (!customDesktopVisible_ && kind == OperationHint::DesktopHidden)
+    if (!customDesktopVisible_ && (kind == OperationHint::DesktopHidden || duplicateShortcut))
     {
         const auto visible = std::ranges::find_if(persistentDockHosts_, [&](const auto& host) {
             return host && host->hwnd && IsWindowVisible(host->hwnd) && MonitorFromWindow(host->hwnd, MONITOR_DEFAULTTONULL) == monitor;
@@ -484,7 +485,6 @@ void DesktopApp::ShowOperationHint(OperationHint kind, const wchar_t* message, P
         snowdesktop::NativeTooltipAppearance());
     operationHint_.ShowAt(message, {x, y, x + width, y + height}, measured, true);
     uiAnimationScheduler_.Cancel(std::exchange(operationHintDismissToken_, 0));
-    const bool duplicateShortcut = kind == OperationHint::DuplicateApplicationShortcut;
     snowdesktop::native_tooltip_visibility::SetFeedbackRetention(operationHint_.Window(),
         kind == OperationHint::WidgetAdded || kind == OperationHint::DesktopHidden || duplicateShortcut);
     operationHintKind_ = kind;

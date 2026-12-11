@@ -546,7 +546,7 @@ HRESULT DesktopApp::HandleOleDragEnter(
         {
             if (pinned->keepOnDesktop) externalFileDropPaths_.push_back(pinned->reference);
         }
-        else if (auto path = snowdesktop::FindDesktopApplicationShortcut(*application); !path.empty())
+        else if (auto path = snowdesktop::FindDesktopApplicationShortcut(*application, items_); !path.empty())
             externalFileDropPaths_.push_back(std::move(path));
     }
     if (!externalLuaFileDropAvailable_ && !externalOwnedContent_ && !externalSummary.applicationShortcut)
@@ -952,6 +952,7 @@ HRESULT DesktopApp::HandleOleDropWithMenu(
                 auto* dock = static_cast<DockContainer*>(target);
                 preview.pinMaterializedItemsToDock = true;
                 preview.dockInsertIndex = dock->GetDropInsertIndex(dragSession_.TargetSlot(), region);
+                preview.dockMonitor = dock->GetMonitor();
                 if (dockSettings_.freeItemOrder) preview.dockSection = dock->GetSectionAtPoint(clientPoint);
             }
             else if (!fileDropWidget &&
@@ -968,9 +969,7 @@ HRESULT DesktopApp::HandleOleDropWithMenu(
             ? selected : DROPEFFECT_NONE;
         return S_OK;
     };
-    const bool dockStorageFile = generalSettings_.dockContentStorageEnabled && OffersNativeFilePaths(dataObject) &&
-        (GetDockContainerAtPoint(clientPoint) || collectionPopupDockHost_);
-    if (!dragDropController_.IsSelfDragActive() && !dockStorageFile)
+    if (!dragDropController_.IsSelfDragActive())
     {
         auto application = content::ReadApplicationSource(dataObject);
         if (!application && dragDropController_.ExternalSummary().applicationShortcut &&
@@ -1125,9 +1124,8 @@ HRESULT DesktopApp::HandleOleDropWithMenu(
     std::vector<std::wstring> dropPaths =
         dataObject && !sourceUsesAsyncMode
             ? GetDropPaths(dataObject) : std::vector<std::wstring>();
-    if (!dockStorageFile)
-        if (const auto application = content::ResolveApplicationSource(dropPaths))
-            return completeApplicationDrop(*application);
+    if (const auto application = content::ResolveApplicationSource(dropPaths))
+        return completeApplicationDrop(*application);
     bool forceCopyDrop = false;
     std::shared_ptr<StagedDropPathLease> stagedDropPathLease;
     const auto adoptStagedDropPaths =

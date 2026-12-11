@@ -14,7 +14,7 @@
 namespace snowdesktop
 {
 inline std::wstring FindDesktopApplicationShortcut(
-    const external_drop_content::ApplicationSource& application)
+    const external_drop_content::ApplicationSource& application, const std::vector<DesktopItem>& desktopItems)
 {
     const auto roots = debug_profile::Enabled()
         ? std::vector<std::filesystem::path>{desktop_source::Directory()}
@@ -34,7 +34,21 @@ inline std::wstring FindDesktopApplicationShortcut(
             if (entry->is_regular_file(fileError)) paths.push_back(entry->path().wstring());
         }
     }
-    return external_drop_content::FindMatchingApplicationShortcut(application, paths);
+    if (auto existing = external_drop_content::FindMatchingApplicationShortcut(application, paths); !existing.empty())
+        return existing;
+
+    // The software desktop also exposes files from its other sources.
+    // Lookup uses the live path in that shared model.
+    external_drop_content::Paths otherPaths;
+    for (const auto& item : desktopItems)
+    {
+        const std::filesystem::path path(item.parsingName);
+        if (!path.is_absolute() || std::ranges::any_of(roots, [&](const auto& root) {
+                return PathsEqualInsensitive(path.parent_path().wstring(), root.wstring());
+            })) continue;
+        otherPaths.push_back(item.parsingName);
+    }
+    return external_drop_content::FindMatchingApplicationShortcut(application, otherPaths);
 }
 
 inline const DockEntry* FindPinnedApplicationShortcut(
