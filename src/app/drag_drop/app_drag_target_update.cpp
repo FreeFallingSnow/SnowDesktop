@@ -2,6 +2,7 @@
 #include "app/popup/categorized_popup_scope.h"
 #include "layout/collection_popup_layout.h"
 #include "layout/folder_preview_header_layout.h"
+#include "layout/folder_self_drop_rules.h"
 #include "common/l10n.h"
 #include "common/utils.h"
 #include "core/drag_target_resolver.h"
@@ -162,11 +163,47 @@ void DesktopApp::ResolveCurrentDragTargetAt(POINT clientPoint, bool committing)
         target.region = snowdesktop::popup_drag_rules::IsAfterInsertionMidpoint(bounds, clientPoint, vertical)
             ? HitRegion::SortAfter : HitRegion::SortBefore;
     }
-    if (searching && (target.region == HitRegion::SortBefore || target.region == HitRegion::SortAfter ||
-        target.region == HitRegion::Empty))
+    if (searching)
     {
         const auto role = target.slot ? target.slot->GetFeedbackIdentity().role : SlotFeedbackRole::None;
-        if (role != SlotFeedbackRole::FileGroupSourceTab && role != SlotFeedbackRole::CollectionGroupTab)
+        const bool groupTab = role == SlotFeedbackRole::FileGroupSourceTab || role == SlotFeedbackRole::CollectionGroupTab;
+        const bool placement = target.region == HitRegion::SortBefore || target.region == HitRegion::SortAfter ||
+            target.region == HitRegion::Empty;
+        bool blocked = placement && !groupTab;
+        if (target.region == HitRegion::Handoff || (placement && groupTab))
+        {
+            const auto paths = external ? externalFileDropPaths_ : sources.FilePaths();
+            const auto filesAlreadyInFolder = [&](const std::wstring& folder) {
+                using snowdesktop::folder_self_drop_rules::NormalizeFolderPath;
+                const auto directory = NormalizeFolderPath(folder);
+                return !directory.empty() && !paths.empty() && std::ranges::all_of(paths, [&](const auto& path) {
+                    return NormalizeFolderPath(std::filesystem::path(path).parent_path().wstring()) == directory;
+                });
+            };
+            if (target.region == HitRegion::Handoff)
+            {
+                if (const auto* item = target.slot ? target.slot->GetItem() : nullptr)
+                    blocked = filesAlreadyInFolder(item->GetPath());
+            }
+            else if (!paths.empty())
+            {
+                auto* view = static_cast<WidgetContainer*>(target.container);
+                const auto destination = view->ResolveMemberDestination(target.slot, target.region, clientPoint);
+                if (const auto* model = destination.model)
+                {
+                    if (model->type == DesktopWidgetType::FolderMapping)
+                        blocked = filesAlreadyInFolder(model->sourceFolderPath);
+                    else
+                        blocked = std::ranges::all_of(paths, [&](const auto& path) {
+                            const size_t index = FindItemIndexByKey(path);
+                            const auto& key = index < items_.size() ? items_[index].layoutKey : path;
+                            return std::ranges::any_of(model->itemKeys,
+                                [&](const auto& existing) { return PathsEqualInsensitive(existing, key); });
+                        });
+                }
+            }
+        }
+        if (blocked)
         {
             target.slot = nullptr;
             target.region = HitRegion::Blocked;

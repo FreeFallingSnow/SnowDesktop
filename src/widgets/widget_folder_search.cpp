@@ -259,8 +259,8 @@ void ScrollingItemWidget::EnsureFolderSearch() const
             if (index < app_->widgets_.size()) sources.push_back(&app_->widgets_[index]);
         }
     };
-    if (auto* group = dynamic_cast<const FileGroup*>(this)) addSources(group->GetVisibleSourceIds());
-    else if (auto* group = dynamic_cast<const CollectionGroup*>(this)) addSources(group->GetVisibleCollectionIds());
+    if (const auto* fileGroup = dynamic_cast<const FileGroup*>(this)) addSources(fileGroup->GetVisibleSourceIds());
+    else if (const auto* collectionGroup = dynamic_cast<const CollectionGroup*>(this)) addSources(collectionGroup->GetVisibleCollectionIds());
     else sources.push_back(data_);
 
     std::wstring sourceIdentity;
@@ -565,13 +565,17 @@ bool ScrollingItemWidget::HitTestSearchDrop(POINT point, Slot*& slot, HitRegion&
         const RECT cell = candidate->GetBounds();
         if (!PtInRect(&cell, point)) continue;
         auto* item = candidate->GetItem();
+        if (!item) break;
+        const auto paths = app_->dragDropController_.IsExternalDragActive()
+            ? app_->externalFileDropPaths_ : app_->dragSession_.SourceList().FilePaths();
+        const auto path = item->GetPath();
+        if (std::ranges::any_of(paths, [&](const auto& source) { return PathsEqualInsensitive(source, path); }))
+            return true;
         const auto* folder = dynamic_cast<const FolderEntryIcon*>(item);
-        if (item && !item->IsSelected() && candidate->HitTest(point) == HitRegion::Handoff &&
+        if (!item->IsSelected() && candidate->HitTest(point) == HitRegion::Handoff &&
             (!folder || folder->GetFolderEntry()->isDirectory || folder->GetFolderEntry()->shortcutTarget.directory))
         {
-            const auto paths = app_->dragDropController_.IsExternalDragActive()
-                ? app_->externalFileDropPaths_ : app_->dragSession_.SourceList().FilePaths();
-            if (app_->IsSelfContainedFolderDrop(paths, item->GetPath())) return true;
+            if (app_->IsSelfContainedFolderDrop(paths, path)) return true;
             slot = app_->popupDragTarget_.BindHandoff(this, cell, candidate->GetIndex(),
                 SlotFeedbackRole::Popup, folder ? static_cast<const void*>(folder->GetFolderEntry()) : item,
                 [&] { return CopyMemberForPress(*item); });
