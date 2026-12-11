@@ -543,8 +543,10 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
         action == Action::SystemMenu || action == Action::Calendar || action == Action::Tray ||
         action == Action::Network || action == Action::Audio || action == Action::Power ||
         action == Action::ControlCenter || action == Action::InputMethodPanel;
+    // The speaker glyph opens Control Center or delegates to Windows Quick Settings.
     const bool dismissesOutsidePanel =
-        (action == Action::Calendar || action == Action::SystemCalendar || action == Action::Audio) &&
+        (action == Action::Calendar || action == Action::SystemCalendar || action == Action::Audio ||
+            action == Action::ControlCenter || action == Action::SystemControlCenter) &&
         IsLuaPanelHostedByFloatingWindow() && !luaWidgetPanelRequest_.modal &&
         luaWidgetPanelRequest_.dismissOnOutside;
     if ((opensNativePanel && luaWidgetPanelRequest_.barPopupEdge) || dismissesOutsidePanel)
