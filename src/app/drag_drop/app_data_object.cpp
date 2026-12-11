@@ -378,6 +378,9 @@ void DesktopApp::RefreshCollectedKeysCache()
     snowdesktop::folder_mapping_visibility::HideMappedSources(
         items_, widgets_, collectedKeysCache_,
         [](const std::wstring& key) { return ToUpperInvariant(key); });
+    if (generalSettings_.dockContentStorageEnabled && !dockContentMigrationInFlight_ &&
+        nextDesktopContentCheck_ == UINT64_MAX)
+        nextDesktopContentCheck_ = 0;
 }
 
 /**

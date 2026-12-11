@@ -19,6 +19,7 @@
 #include <cmath>
 #include <cstring>
 #include <ctime>
+#include <filesystem>
 #include <utility>
 
 namespace snowdesktop::winui
@@ -973,13 +974,19 @@ struct GeneralPagePresenter::Impl
             if (closed || !active || dockStorageConfirming || !actions.selectDockContentStorageDirectory) return;
             const auto selected = actions.selectDockContentStorageDirectory();
             if (!selected || closed || !active || dockStorageConfirming) return;
-            if (!desktop_content_directory::ValidDirectory(*selected))
+            const auto path = (std::filesystem::path(*selected) / desktop_content_directory::kDirectoryName).wstring();
+            if (_wcsicmp(path.c_str(), dockStorageDirectory.c_str()) == 0)
             {
-                dockStorageDirectoryRow.SetText(L("settings.desktopContentStorage.directory"),
-                    L("settings.desktopContentStorage.invalidDirectory"));
+                RefreshDockStorageDirectoryText();
                 return;
             }
-            CommitGeneral([path = *selected](GeneralSettings& settings) { settings.dockContentStorageDirectory = path; });
+            if (!desktop_content_directory::CanUseNewDirectory(path))
+            {
+                dockStorageDirectoryRow.SetText(L("settings.desktopContentStorage.directory"),
+                    L("settings.desktopContentStorage.chooseEmptyLocation"));
+                return;
+            }
+            CommitGeneral([path](GeneralSettings& settings) { settings.dockContentStorageDirectory = path; });
         });
         dockStorageOpenToken = dockStorageOpen.Click([this](auto&&, auto&&) {
             if (closed || !active || dockStorageConfirming || dockStorageDirectory.empty() ||

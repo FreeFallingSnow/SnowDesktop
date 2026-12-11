@@ -1,6 +1,6 @@
 #include <cmath>
 #include <algorithm>
-#include "dock/dock_content_storage.h"
+#include "desktop/desktop_content_directory.h"
 #include "theme/panel_gradient.h"
 #include "theme/edge_light_settings.h"
 #include "diagnostics/diagnostic_log_modules.h"
@@ -295,12 +295,15 @@ Value Response(const Target& target, const SettingsSnapshot& snapshot, const cha
         {"values", Values(snapshot.values, target)}, {"status", String(status)},
         {"persistence", String(status == std::string_view("applied") ? "completed" : "unchanged")}});
 }
-void CheckCorrelatedValues(const SettingsValues& values, const Value& changes, const GlobalSettingsContext& context)
+void CheckCorrelatedValues(const SettingsValues& values, const SettingsValues& current,
+    const Value& changes, const GlobalSettingsContext& context)
 {
     if (const auto* general = changes.Find("general"))
     {
-        if (general->Find("dockContentStorageDirectory") && !dock_content_storage::ValidDirectory(values.general.dockContentStorageDirectory))
-            throw Error("invalid_params", "Choose an absolute Dock storage directory outside the Windows desktop folders", -32602);
+        if (general->Find("dockContentStorageDirectory") &&
+            !desktop_content_directory::CanChangeDirectory(current.general.dockContentStorageDirectory,
+                values.general.dockContentStorageDirectory))
+            throw Error("invalid_params", "Choose an empty or absent SnowDesktopOutSide directory outside the Windows desktop folders", -32602);
         if (general->Find("language") && context.languageAvailable && !context.languageAvailable(values.general.language))
             throw Error("invalid_params", "The requested language is not installed", -32602);
         if (general->Find("font") && context.fontAvailable && !context.fontAvailable(values.general.font))
@@ -515,7 +518,7 @@ Value HandleGlobalSettings(std::string_view method, const Value& params, const T
     }
     if (const auto* general = allChanges.Find("general"); general && general->Find("dockEnabled"))
         candidate.desktop.dockEnabled = candidate.general.dockEnabled;
-    CheckCorrelatedValues(candidate, allChanges, context);
+    CheckCorrelatedValues(candidate, current->values, allChanges, context);
     // All fields have been decoded and checked before the first mutation.
     // Domain stores can still fail independently; the result reports that
     // state rather than promising an atomic multi-file transaction.

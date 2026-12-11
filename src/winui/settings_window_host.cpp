@@ -1929,7 +1929,7 @@ struct SettingsWindowHost::Impl
             const auto state = weak.lock();
             if (!state || !state->alive.load() || !state->owner) return std::nullopt;
             const auto path = ShowOpenPathDialog(state->owner->window,
-                state->owner->L("settings.desktopContentStorage.directory"), {}, true);
+                state->owner->L("settings.desktopContentStorage.chooseDirectory"), {}, true);
             return path ? std::optional{path->wstring()} : std::nullopt;
         };
         general.openDockContentStorageDirectory = [weak](const std::wstring& configured) {

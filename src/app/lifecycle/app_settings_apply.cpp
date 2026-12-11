@@ -26,6 +26,7 @@
 #include "common/utils.h"
 #include "data/data_paths.h"
 #include "diagnostics/crashlog.h"
+#include "desktop/desktop_content_directory.h"
 #include "desktop/desktop_source.h"
 #include "theme/taskbar_appearance.h"
 #include "settings/settings_window.h"
@@ -1205,6 +1206,11 @@ public:
         if (HasSettingsDomain(domains, SettingsDomain::General) && !unchangedDockContentStorage &&
             app_.dockContentMigrationInFlight_)
             return snowdesktop::SettingsActionResult::Failure(_LW("settings.desktopContentStorage.migrationBusy"));
+        if (HasSettingsDomain(domains, SettingsDomain::General) &&
+            !snowdesktop::desktop_content_directory::CanChangeDirectory(app_.generalSettings_.dockContentStorageDirectory,
+                snapshot.values.general.dockContentStorageDirectory))
+            return snowdesktop::SettingsActionResult::Failure(
+                _LW("settings.desktopContentStorage.chooseEmptyLocation"), SettingsDomain::General);
         if (domains == SettingsDomain::General && unchangedDockContentStorage &&
             snowdesktop::settings_update_rules::IsGeneralLoggingOnlyCommit(
                 app_.generalSettings_, snapshot.values.general))
@@ -1295,8 +1301,7 @@ public:
             }
         }
 
-        const bool dockContentStorageChanged = generalCommitted &&
-            app_.generalSettings_.dockContentStorageEnabled != snapshot.values.general.dockContentStorageEnabled;
+        const bool dockContentStorageChanged = generalCommitted && !unchangedDockContentStorage;
         const bool dockEnabledChanged = generalCommitted &&
             app_.generalSettings_.dockEnabled != snapshot.values.general.dockEnabled;
         const bool keepIdleHidden = app_.desktopIconsHidden_ && app_.desktopIdleHide_.AutoHidden() &&

@@ -14,6 +14,7 @@
 #include "shell/shell_file_history.h"
 
 #include <atomic>
+#include <cstdint>
 #include <iterator>
 #include <new>
 #include <shldisp.h>
@@ -637,7 +638,7 @@ void DesktopApp::RequestFolderRefresh(const std::vector<std::wstring>& paths)
         const auto key = snowdesktop::shell_refresh::FolderKey(path);
         if (!storage.empty() && key == snowdesktop::shell_refresh::FolderKey(storage))
         {
-            nextDesktopContentCheck_ = 0;
+            if (nextDesktopContentCheck_ == UINT64_MAX) nextDesktopContentCheck_ = 0;
             RequestShellRefresh();
             continue;
         }
@@ -906,6 +907,7 @@ void DesktopApp::RefreshShellItemsAsync()
             InvalidateRect(hwnd_, nullptr, FALSE);
             InvalidateDockRects();
             if (widgetEngine_) widgetEngine_->NotifyDesktopChanged("reload");
+            ContinueDockContentMigration();
         }
         else
             ReloadItems(false, snapshot.get());

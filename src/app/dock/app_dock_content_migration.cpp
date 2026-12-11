@@ -2,6 +2,7 @@
 #include "common/utils.h"
 #include "desktop/desktop_content_directory.h"
 #include "desktop/desktop_item_reference_migration.h"
+#include "diagnostics/performance_trace.h"
 #include "settings/settings_controller.h"
 #include "settings/settings_snapshot.h"
 #include "shell/shell_item_visibility.h"
@@ -37,10 +38,17 @@ void DesktopApp::ContinueDockContentMigration()
         mouseDown_ || dragSession_.HasContext() || dragDropController_.IsTransportActive() ||
         renameController_.IsActive() || shellFileOperationInFlight_ != 0 || HasActiveContextMenuSession()) return;
 
-    constexpr std::uint64_t checkIntervalMs = 10000;
     const auto now = GetTickCount64();
     if (now < nextDesktopContentCheck_) return;
-    nextDesktopContentCheck_ = now + checkIntervalMs;
+    // The existing desktop watchdog has no maintenance work while this
+    // deadline is inactive. Events or an incomplete move can arm it again.
+    nextDesktopContentCheck_ = UINT64_MAX;
+    snowdesktop::performance::Scope trace("shared.maintenance", "desktop_content");
+    const auto scheduleRetry = [this] {
+        constexpr std::uint64_t retryDelayMs = 10000;
+        nextDesktopContentCheck_ = std::min(nextDesktopContentCheck_,
+            static_cast<std::uint64_t>(GetTickCount64()) + retryDelayMs);
+    };
     const bool enabled = generalSettings_.dockContentStorageEnabled;
     const fs::path desktop = snowdesktop::desktop_source::Directory();
     const auto configured = generalSettings_.dockContentStorageDirectory;
@@ -89,6 +97,7 @@ void DesktopApp::ContinueDockContentMigration()
         RefreshCollectedKeysCache();
         LayoutItems();
         RequestLayoutSave();
+        nextDesktopContentCheck_ = UINT64_MAX;
     }
 
     const auto actualPath = [this](const std::wstring& key) -> std::wstring {
@@ -126,6 +135,7 @@ void DesktopApp::ContinueDockContentMigration()
     std::unordered_set<std::wstring> visited;
     std::vector<ContentMove> moves;
     const bool storageIsMapped = mapped.contains(ToUpperInvariant(storageDirectory.wstring()));
+    bool needsRetry = false;
     const auto consider = [&](const std::wstring& key) {
         const fs::path path = actualPath(key);
         const auto actualKey = ToUpperInvariant(path.wstring());
@@ -136,7 +146,12 @@ void DesktopApp::ContinueDockContentMigration()
         const bool belongsInStorage = enabled && collectedInDock;
         if (stored == belongsInStorage) return;
         if (!stored && !inWindowsDesktop(path)) return;
-        if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) return;
+        if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES)
+        {
+            const DWORD error = GetLastError();
+            needsRetry |= error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND;
+            return;
+        }
         moves.push_back({key, path, belongsInStorage ? storageDirectory : desktop, belongsInStorage});
     };
     for (const auto& key : references)
@@ -172,17 +187,25 @@ void DesktopApp::ContinueDockContentMigration()
             move.destinationName = name.wstring();
             break;
         }
+        needsRetry |= move.destinationName.empty();
     }
     std::erase_if(moves, [](const auto& move) { return move.destinationName.empty(); });
 
-    if (moves.empty()) return;
+    if (moves.empty())
+    {
+        if (needsRetry) scheduleRetry();
+        return;
+    }
     struct Batch
     {
         int finished = 0;
         int total = 0;
+        bool needsRetry = false;
+        bool moved = false;
     };
     auto batch = std::make_shared<Batch>();
     batch->total = static_cast<int>(moves.size());
+    batch->needsRetry = needsRetry;
     dockContentMigrationInFlight_ = true;
     if (settingsController_)
         settingsController_->SetDesktopContentMigrationStatus({0, batch->total, true, false, moves.front().storing});
@@ -198,10 +221,12 @@ void DesktopApp::ContinueDockContentMigration()
             static_cast<FILEOP_FLAGS>(FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT | FOF_RENAMEONCOLLISION),
             {}, move.destinationName});
 
-        auto finish = [this, batch, result = request.result, move, rebind](bool) {
+        auto finish = [this, batch, result = request.result, move, rebind, scheduleRetry](bool) {
+            bool moved = false;
             for (const auto& output : result->outputs)
             {
                 if (!PathsEqualInsensitive(output.source, move.source.wstring()) || output.destination.empty()) continue;
+                moved = true;
                 const auto oldKey = ToUpperInvariant(move.key);
                 const auto newKey = ToUpperInvariant(output.destination);
                 snowdesktop::shell_refresh::Request read;
@@ -231,11 +256,14 @@ void DesktopApp::ContinueDockContentMigration()
                 RequestLayoutSave();
             }
 
+            batch->moved |= moved;
+            batch->needsRetry |= !moved;
             if (++batch->finished == batch->total)
             {
                 dockContentMigrationInFlight_ = false;
                 if (settingsController_) settingsController_->SetDesktopContentMigrationStatus({});
-                RequestShellRefresh();
+                if (batch->needsRetry) scheduleRetry();
+                if (batch->moved) RequestShellRefresh();
             }
             else if (settingsController_)
                 settingsController_->SetDesktopContentMigrationStatus({

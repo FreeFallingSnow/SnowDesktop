@@ -9,12 +9,14 @@
 
 namespace snowdesktop::desktop_content_directory
 {
+inline constexpr wchar_t kDirectoryName[] = L"SnowDesktopOutSide";
+
 inline std::wstring Directory(const std::wstring& configured)
 {
     if (!configured.empty()) return configured;
     PWSTR documents = nullptr;
     if (FAILED(SHGetKnownFolderPath(FOLDERID_Documents, KF_FLAG_DONT_VERIFY, nullptr, &documents))) return {};
-    const auto path = std::filesystem::path(documents) / L"SnowDesktopOutSide";
+    const auto path = std::filesystem::path(documents) / kDirectoryName;
     CoTaskMemFree(documents);
     return path.wstring();
 }
@@ -72,6 +74,35 @@ inline bool ValidDirectory(const std::wstring& configured)
     for (const auto& desktop : desktop_source::SystemDesktops())
         if (Contains(desktop.lexically_normal(), normalized)) return false;
     return true;
+}
+
+// Only check a newly configured destination. A directory already managed by
+// the application can contain collected files.
+inline bool CanUseNewDirectory(const std::wstring& configured)
+{
+    const std::filesystem::path requested(configured);
+    if (!ValidDirectory(configured) || _wcsicmp(requested.filename().c_str(), kDirectoryName) != 0)
+        return false;
+    std::error_code error;
+    const auto parent = std::filesystem::canonical(requested.parent_path(), error);
+    if (error) return false;
+    const auto directory = parent / kDirectoryName;
+    if (!ValidDirectory(directory.wstring())) return false;
+    const DWORD attributes = GetFileAttributesW(directory.c_str());
+    if (attributes == INVALID_FILE_ATTRIBUTES)
+        return GetLastError() == ERROR_FILE_NOT_FOUND && std::filesystem::is_directory(parent, error);
+    if (!(attributes & FILE_ATTRIBUTE_DIRECTORY) || (attributes & FILE_ATTRIBUTE_REPARSE_POINT))
+        return false;
+    return std::filesystem::is_empty(directory, error) && !error;
+}
+
+inline bool CanChangeDirectory(const std::wstring& before, const std::wstring& after)
+{
+    if (before == after) return true;
+    const auto current = Directory(before);
+    const auto requested = Directory(after);
+    return (!requested.empty() && _wcsicmp(current.c_str(), requested.c_str()) == 0) ||
+        CanUseNewDirectory(requested);
 }
 
 inline std::wstring PrepareDirectory(const std::wstring& configured)
