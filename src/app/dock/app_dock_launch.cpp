@@ -366,6 +366,12 @@ void DesktopApp::OpenDockMiddleClickEntry(const DockMiddleClickEntry& entry, POI
         const auto path = snowdesktop::desktop_source::Directory();
         if (!path.empty() && LaunchPathWithShortcutPolicy(nullptr, path)) return;
     }
+    if (IsLuaPanelHostedByFloatingWindow() && !luaWidgetPanelRequest_.modal &&
+        luaWidgetPanelRequest_.dismissOnOutside)
+    {
+        pendingLuaWidgetPanelOpen_.reset();
+        CloseLuaWidgetPanel({}, "dock-middle-collection");
+    }
     OpenCollectionPopupAt(widgetIndex, point);
 }
 
