@@ -56,6 +56,34 @@ namespace
 {
 namespace layer = snowdesktop::desktop_layer_recovery;
 
+struct DesktopInputRecoveryCheck
+{
+    enum class Phase { Observe, Confirm, Recreating, Verify, WaitForHealthy };
+
+    HWND control = nullptr;
+    HWND render = nullptr;
+    HWND view = nullptr;
+    POINT point{};
+    ULONGLONG observedAt = 0;
+    Phase phase = Phase::Observe;
+};
+
+// The product host is unique on its UI thread. Its control window outlives
+// the renderer, so the same observation can verify the replacement.
+thread_local DesktopInputRecoveryCheck desktopInputCheck;
+
+bool DesktopInputRecoveryIdle()
+{
+    GUITHREADINFO gui{sizeof(gui)};
+    if (!GetGUIThreadInfo(0, &gui) || gui.hwndCapture ||
+        (gui.flags & (GUI_INMOVESIZE | GUI_INMENUMODE | GUI_SYSTEMMENUMODE | GUI_POPUPMENUMODE)))
+        return false;
+
+    for (const int button : {VK_LBUTTON, VK_RBUTTON, VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2})
+        if (GetAsyncKeyState(button) & 0x8000) return false;
+    return true;
+}
+
 LRESULT CALLBACK ClassicDesktopHostProc(HWND window, UINT message, WPARAM wp, LPARAM lp)
 {
     if (message == WM_MOUSEACTIVATE) return MA_NOACTIVATE;
@@ -355,7 +383,7 @@ void DesktopApp::ResetDesktopWindowResources()
 {
     const HWND classicHost = layer::ClassicPresentationHost(hwnd_);
     // Dock hosts are application-owned top-level windows. Recreating the
-    // Explorer-owned overlay must not retire their monitor-local reveal state
+    // desktop overlay must not retire their monitor-local reveal state
     // or reset the shared strip to hidden. Device recovery and exit still
     // release every Dock window and its composition resources.
     // WM_DESTROY can arrive before TaskbarCreated marks the replacement.
@@ -363,7 +391,10 @@ void DesktopApp::ResetDesktopWindowResources()
     const bool replacingExplorer = explorerDesktopRecreatePending_ ||
         (desktopHostExplorerProcessId_ &&
             currentExplorerProcessId != desktopHostExplorerProcessId_);
-    const bool preserveDockHosts = replacingExplorer &&
+    const bool replacingLostInputWindow = desktopInputCheck.control == controlHwnd_ &&
+        desktopInputCheck.render == hwnd_ &&
+        desktopInputCheck.phase == DesktopInputRecoveryCheck::Phase::Recreating;
+    const bool preserveDockHosts = (replacingExplorer || replacingLostInputWindow) &&
         !exitRequested_ && !graphicsDeviceRecovery_.Pending();
     ResetWindowEdgeReveal();
     if (widgetAccessibilityProvider_ && hwnd_)
@@ -1331,6 +1362,9 @@ void DesktopApp::WatchDesktopHost(HWND settledHost)
 {
     if (exitRequested_ || desktopStartupPresentationPending_ || desktopHostRecoveryInProgress_)
         return;
+    using InputPhase = DesktopInputRecoveryCheck::Phase;
+    auto& inputCheck = desktopInputCheck;
+    if (inputCheck.control != controlHwnd_) inputCheck = {controlHwnd_};
     ObserveExplorerRecovery();
 
     const auto cancelHostSettleCheck = [this] {
@@ -1345,6 +1379,7 @@ void DesktopApp::WatchDesktopHost(HWND settledHost)
 
     if (!customDesktopVisible_)
     {
+        inputCheck = {controlHwnd_};
         cancelHostSettleCheck();
         if (explorerIconVisibility_.RestorePending())
             RestoreExplorerIcons();
@@ -1533,6 +1568,77 @@ void DesktopApp::WatchDesktopHost(HWND settledHost)
             restored ? DiagnosticLogLevel::Info : DiagnosticLogLevel::Warning);
     }
     TryFinishExplorerRecovery();
+
+    // WM_TIMER on the control window still runs when Explorer owns the pointer.
+    // Input can be lost even when the renderer is above DefView in Win32 Z order.
+    if (inputCheck.view != current.defView ||
+        (inputCheck.phase == InputPhase::Confirm && inputCheck.render != hwnd_))
+        inputCheck = {controlHwnd_};
+    if (recovery.status != layer::Status::Unchanged || interactionActive ||
+        ExplorerRecoveryActive() || graphicsDeviceRecovery_.Pending() ||
+        desktopModifierPassthrough_.IsOpen() || snowdesktop::private_pointer::Active() ||
+        compositionPaintInProgress_ || desktopWidgetCompositionDrawInProgress_ ||
+        compositionCommitPending_ || updatingDisplayTopology_ || displayTopologyWindowSyncPending_ ||
+        renameController_.IsActive() || luaInlineEdit_ || !DesktopInputRecoveryIdle())
+    {
+        if (inputCheck.phase == InputPhase::Confirm) inputCheck = {controlHwnd_};
+        return;
+    }
+
+    constexpr ULONGLONG kInputSettleMs = 1000;
+    if (inputCheck.phase != InputPhase::Observe && now - inputCheck.observedAt < kInputSettleMs)
+        return;
+
+    POINT point = inputCheck.point;
+    if (inputCheck.phase == InputPhase::Observe && !GetCursorPos(&point)) return;
+    const auto target = layer::ProbeInputTarget(hwnd_, currentHost, current.defView, point);
+    if (inputCheck.phase == InputPhase::Verify || inputCheck.phase == InputPhase::WaitForHealthy)
+    {
+        if (target == layer::InputTarget::Unknown) return;
+        if (target == layer::InputTarget::Overlay)
+        {
+            WriteDiagnosticLogEntry(L"DesktopInputRecovery result=restored; replacement owns pointer hit");
+            inputCheck = {controlHwnd_};
+        }
+        else if (inputCheck.phase == InputPhase::Verify)
+        {
+            WriteDiagnosticLogEntry(L"DesktopInputRecovery result=still-native after desktop recreation",
+                DiagnosticLogLevel::Warning);
+            inputCheck.phase = InputPhase::WaitForHealthy;
+        }
+        return;
+    }
+
+    if (target != layer::InputTarget::Explorer)
+    {
+        inputCheck = {controlHwnd_};
+        return;
+    }
+    if (inputCheck.phase == InputPhase::Observe)
+    {
+        inputCheck = {controlHwnd_, hwnd_, current.defView, point, now, InputPhase::Confirm};
+        return;
+    }
+
+    wchar_t message[256]{};
+    swprintf_s(message, L"DesktopInputRecovery result=recreating render=%p host=%p defView=%p point=%ld,%ld",
+        hwnd_, currentHost, current.defView, point.x, point.y);
+    WriteDiagnosticLogEntry(message, DiagnosticLogLevel::Warning);
+    inputCheck.phase = InputPhase::Recreating;
+    inputCheck.observedAt = now;
+    desktopHostRecoveryInProgress_ = true;
+    const BOOL destroyed = DestroyWindow(hwnd_);
+    desktopHostRecoveryInProgress_ = false;
+    if (destroyed)
+    {
+        inputCheck.phase = InputPhase::Verify;
+        RecoverDesktopHostAfterExplorerRestart();
+    }
+    else
+    {
+        inputCheck.phase = InputPhase::WaitForHealthy;
+        WriteDiagnosticLogEntry(L"DesktopInputRecovery result=destroy-failed", DiagnosticLogLevel::Warning);
+    }
 }
 
 /**

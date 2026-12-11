@@ -5,6 +5,7 @@
 namespace snowdesktop::desktop_layer_recovery
 {
 enum class Status { Unchanged, Deferred, Restored, Failed };
+enum class InputTarget { Unknown, Overlay, Explorer };
 
 inline constexpr wchar_t kClassicPresentationClass[] = L"SnowDesktopClassicPresentationHost";
 
@@ -149,6 +150,21 @@ inline bool IsAbove(HWND window, HWND sibling) noexcept
         current = GetWindow(current, GW_HWNDNEXT);
     }
     return false;
+}
+
+inline InputTarget ProbeInputTarget(HWND render, HWND host, HWND desktopView, POINT point) noexcept
+{
+    RECT bounds{};
+    if (!desktopView || !IsOverlayVisibleOnHost(render, host) ||
+        !IsWindowEnabled(render) || !IsWindowVisible(desktopView) ||
+        GetAncestor(desktopView, GA_PARENT) != host || !IsAbove(render, desktopView) ||
+        !GetWindowRect(render, &bounds) || !PtInRect(&bounds, point))
+        return InputTarget::Unknown;
+
+    const HWND hit = WindowFromPoint(point);
+    if (hit == render || IsChild(render, hit)) return InputTarget::Overlay;
+    if (hit == desktopView || IsChild(desktopView, hit)) return InputTarget::Explorer;
+    return InputTarget::Unknown;
 }
 
 // Only repair the application's child relative to the native desktop view.
