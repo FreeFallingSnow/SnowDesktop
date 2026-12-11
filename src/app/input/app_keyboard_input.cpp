@@ -3,7 +3,6 @@
 #include "widgets/widget_folder_search.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "widget/runtime/widget_engine.h"
-#include "desktop/desktop_source.h"
 #include "system/panel/system_panel.h"
 #include "layout/page_navigation_rules.h"
 #include "desktop/desktop_keyboard_rules.h"
@@ -761,11 +760,11 @@ bool DesktopApp::OnKeyDown(WPARAM key, bool repeated)
                 }
                 else
                 {
-                    newItemTarget = target < widgets_.size()
-                        ? NewItemTarget{NewItemTarget::Surface::FileCategories, {}, widgets_[target].id}
+                    const auto* widget = target < widgets_.size() ? &widgets_[target] : nullptr;
+                    directory = NewDesktopFileDirectory(widget);
+                    newItemTarget = widget
+                        ? NewItemTarget{NewItemTarget::Surface::FileCategories, {}, widget->id}
                         : NewItemTarget{NewItemTarget::Surface::Desktop, CellFromPoint(lastMousePoint_), {}};
-                    wchar_t desktopPath[MAX_PATH]{};
-                    if (snowdesktop::desktop_source::CopyDirectory(desktopPath)) directory = desktopPath;
                 }
             }
             if (!directory.empty())

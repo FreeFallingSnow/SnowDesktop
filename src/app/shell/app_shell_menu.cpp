@@ -2,6 +2,7 @@
 #include "app/app.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "app/layout/new_item_placement.h"
+#include "desktop/desktop_content_directory.h"
 #include "dock/dock_window_rules.h"
 #include "dock/floating_dock_layer_rules.h"
 #include "dock/dock_window_transition.h"
@@ -154,6 +155,17 @@ std::vector<snowdesktop::modern_menu::Item> DesktopApp::BuildShellNewMenuItems(
             MenuIconFont::FluentRegular);
     }
     return BuildModernMenuItems(menu);
+}
+
+std::wstring DesktopApp::NewDesktopFileDirectory(const DesktopWidget* widget) const
+{
+    if (!widget || !generalSettings_.dockContentStorageEnabled || !IsDockContentWidget(*widget))
+        return snowdesktop::desktop_source::Directory();
+
+    // Create directly in the component's physical location so Explorer never
+    // exposes the item on the desktop while the component's edit is active.
+    return snowdesktop::desktop_content_directory::PrepareDirectory(
+        generalSettings_.dockContentStorageDirectory);
 }
 
 void DesktopApp::InvokeNewMenuCommand(IContextMenu* context, UINT command,

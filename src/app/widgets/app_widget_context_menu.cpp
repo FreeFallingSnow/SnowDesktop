@@ -7,7 +7,6 @@
 #include "widget/runtime/widget_engine.h"
 #include "widget/runtime/widget_instance_manifest.h"
 #include "common/utils.h"
-#include "desktop/desktop_source.h"
 #include "settings/settings_window.h"
 #include "widgets/single_cell_widget_rules.h"
 #include "app/menus/sort_menu.h"
@@ -802,7 +801,7 @@ void DesktopApp::ShowWidgetContextMenu(
     }
     else if (effectiveSource.type == DesktopWidgetType::FileCategories)
     {
-        newItemDirectory = snowdesktop::desktop_source::Directory();
+        newItemDirectory = NewDesktopFileDirectory(&effectiveSource);
         newItemTarget = NewItemTarget{NewItemTarget::Surface::FileCategories, {}, effectiveSource.id};
     }
     std::unique_ptr<snowdesktop::ShellNewMenu> shellNewMenu;

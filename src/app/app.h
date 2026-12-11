@@ -2172,6 +2172,7 @@ private:
         std::wstring path;
     };
 
+    std::wstring NewDesktopFileDirectory(const DesktopWidget* widget) const;
     /** @brief 显示"新建"菜单并执行选择的命令。 @param screenPoint 屏幕坐标 @param targetDir 目标目录 */
     void ShowNewMenuAndInvoke(POINT screenPoint, const std::wstring& targetDir,
         bool folderOnly = false, const std::optional<NewItemTarget>& target = std::nullopt);
