@@ -2159,11 +2159,14 @@ std::vector<Entry> BuildBuiltinFilePlaceholders(const Request& request)
         PERCEIVEDFLAG flags = 0;
         const bool archive = !extension.empty() &&
             SUCCEEDED(AssocGetPerceivedType(extension.c_str(), &type, &flags, nullptr)) && type == PERCEIVED_TYPE_COMPRESSED;
-        if (folder || archive || extension == L".exe" || extension == L".lnk" || extension == L".appref-ms")
+        const auto fileClass = extension.empty() ? std::wstring{} : RegistryString(extension);
+        const auto registeredStartPin = !fileClass.empty() &&
+            StateCommandLower(Utf8(RegistryString(fileClass + L"\\shellex\\ContextMenuHandlers\\PintoStartScreen"))) == StartPinCommand;
+        if (folder || archive || registeredStartPin || extension == L".lnk" || extension == L".appref-ms")
             add(shell, 51606, "pintostartscreen");
         if (folder && !RegistryString(L"Folder\\shell\\pintohome", L"MUIVerb").empty())
             add(shell, 51601, "pintohome");
-        if (!folder && !RegistryString(L"*\\shell\\pintohomefile", L"MUIVerb").empty())
+        if (!folder && extension != L".url" && !RegistryString(L"*\\shell\\pintohomefile", L"MUIVerb").empty())
             add(shell, 51608, "pintohomefile");
     }
 
@@ -2551,11 +2554,13 @@ namespace
 struct CompressionFormatInfo
 {
     const wchar_t* extension;
-    const wchar_t* tarOption;
+    const wchar_t* tarOptions;
 };
 
 constexpr CompressionFormatInfo CompressionFormats[] = {
-    {L".zip", L"--format=zip"}, {L".7z", L"--format=7zip"}, {L".tar", L"--format=pax"},
+    {L".zip", L"--format=zip --options zip:hdrcharset=UTF-8"},
+    {L".7z", L"--format=7zip"},
+    {L".tar", L"--format=pax --options hdrcharset=UTF-8"},
 };
 
 HRESULT ChooseArchiveDestination(HWND owner, const std::wstring& name, std::filesystem::path& destination,
@@ -2679,9 +2684,7 @@ HRESULT CompressWindowsArchive(const std::vector<std::wstring>& selection, Archi
         ~TemporaryFile() { DeleteFileW(path.c_str()); }
     } cleanup{temporary};
 
-    // Use native Unicode argv, with each entry relative to its parent so the
-    // archive never contains absolute paths from the selected machine.
-    auto command = QuoteArchivePath(executable) + L" " + info.tarOption + L" -cf " + QuoteArchivePath(temporary.native());
+    auto command = QuoteArchivePath(executable) + L" " + info.tarOptions + L" -cf " + QuoteArchivePath(temporary.native());
     std::set<std::wstring> names;
     const bool repeatedName = std::any_of(paths.begin(), paths.end(), [&](const auto& path) {
         return !names.insert(Lower(path.filename().native())).second;
@@ -2695,7 +2698,17 @@ HRESULT CompressWindowsArchive(const std::vector<std::wstring>& selection, Archi
         const auto parent = repeatedName ? sharedParent : path.parent_path();
         const auto relative = repeatedName ? std::filesystem::path(path.native().substr(sharedPrefix.size())) : path.filename();
         if (relative.empty()) return E_INVALIDARG;
-        command += L" -C " + QuoteArchivePath(parent.native()) + L" " + QuoteArchivePath(L"./" + relative.generic_wstring());
+        auto member = relative.generic_wstring();
+        // Explorer skips archive members starting with "./". Use a plain
+        // member name and protect leading option/archive markers with a drive-
+        // relative prefix, which bsdtar removes from the stored name.
+        if (member.starts_with(L'-') || member.starts_with(L'@'))
+        {
+            const auto drive = parent.root_name().native();
+            if (drive.size() != 2 || drive.back() != L':') return HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);
+            member.insert(0, drive);
+        }
+        command += L" -C " + QuoteArchivePath(parent.native()) + L" " + QuoteArchivePath(member);
     }
     if (command.size() >= 32767) return HRESULT_FROM_WIN32(ERROR_FILENAME_EXCED_RANGE);
     STARTUPINFOW startup{sizeof(startup)};
