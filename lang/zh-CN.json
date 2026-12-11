@@ -3262,7 +3262,7 @@
   "settings.desktopContentStorage.enabled": "将 Dock 文件存入独立文件夹",
   "settings.desktopContentStorage.description": "软件桌面统一显示 Windows 桌面和此文件夹的内容。Dock 收纳的文件存入此文件夹，关闭后归还个人桌面。映射项保留原位置。",
   "settings.desktopContentStorage.directory": "存储文件夹",
-  "settings.desktopContentStorage.chooseDirectory": "选择文件夹",
+  "settings.desktopContentStorage.chooseDirectory": "选择位置",
   "settings.desktopContentStorage.invalidDirectory": "请选择原生桌面以外可用的文件夹。",
   "settings.desktopContentStorage.nativeEnabled": "可以直接把 Dock 及其集合中的文件拖到原生桌面。",
   "settings.desktopContentStorage.nativeDisabled": "如果您不使用软件桌面，建议前往「高级设置 → 桌面内容」，开启「将 Dock 文件存入独立文件夹」。",
@@ -3294,5 +3294,6 @@
   "settings.animation.speed.contextMenu.description": "包括子菜单展开和组件预览打开时的动效。",
   "app.menu.page_navigation": "翻页",
   "app.overlay.application_already_on_desktop": "此应用已在桌面上",
-  "app.overlay.application_already_in_dock": "此应用已固定到 Dock"
+  "app.overlay.application_already_in_dock": "此应用已固定到 Dock",
+  "settings.desktopContentStorage.chooseEmptyLocation": "请选择一个位置，确保其中的 SnowDesktopOutSide 是空文件夹，或这个名称尚未被占用。"
 }

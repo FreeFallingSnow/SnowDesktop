@@ -3262,7 +3262,7 @@
   "settings.desktopContentStorage.enabled": "Store Dock files in a separate folder",
   "settings.desktopContentStorage.description": "The software desktop shows files from both the Windows desktop and this folder. Files collected into Dock are stored here and return to your personal desktop when turned off. Mapped items stay where they are.",
   "settings.desktopContentStorage.directory": "Storage folder",
-  "settings.desktopContentStorage.chooseDirectory": "Choose folder",
+  "settings.desktopContentStorage.chooseDirectory": "Choose location",
   "settings.desktopContentStorage.invalidDirectory": "Choose an available folder outside the Windows desktop.",
   "settings.desktopContentStorage.nativeEnabled": "You can drag files from Dock and its collections directly to the Windows desktop.",
   "settings.desktopContentStorage.nativeDisabled": "If you don’t use the software desktop, we recommend enabling Dock file storage under Advanced settings → Desktop content.",
@@ -3294,5 +3294,6 @@
   "settings.animation.speed.contextMenu.description": "Includes opening submenus and component previews.",
   "app.menu.page_navigation": "Page navigation",
   "app.overlay.application_already_on_desktop": "This app is already on the desktop.",
-  "app.overlay.application_already_in_dock": "This app is already pinned to the Dock."
+  "app.overlay.application_already_in_dock": "This app is already pinned to the Dock.",
+  "settings.desktopContentStorage.chooseEmptyLocation": "Choose a location where SnowDesktopOutSide is an empty folder or the name is unused."
 }

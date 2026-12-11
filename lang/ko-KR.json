@@ -3262,7 +3262,7 @@
   "settings.desktopContentStorage.enabled": "Dock 파일을 별도 폴더에 저장",
   "settings.desktopContentStorage.description": "소프트웨어 바탕 화면에서는 Windows 바탕 화면과 이 폴더의 파일을 함께 표시합니다. Dock에 정리한 파일은 여기에 저장되며, 기능을 끄면 개인 바탕 화면으로 돌아갑니다. 매핑된 항목은 원래 위치에 유지됩니다.",
   "settings.desktopContentStorage.directory": "저장 폴더",
-  "settings.desktopContentStorage.chooseDirectory": "폴더 선택",
+  "settings.desktopContentStorage.chooseDirectory": "위치 선택",
   "settings.desktopContentStorage.invalidDirectory": "Windows 바탕 화면 외부에 있는 사용 가능한 폴더를 선택하세요.",
   "settings.desktopContentStorage.nativeEnabled": "Dock 및 컬렉션의 파일을 Windows 바탕 화면으로 바로 끌어 놓을 수 있습니다.",
   "settings.desktopContentStorage.nativeDisabled": "소프트웨어 바탕 화면을 사용하지 않는다면 고급 설정 → 바탕 화면 콘텐츠에서 Dock 파일 저장을 켜는 것을 권장합니다.",
@@ -3294,5 +3294,6 @@
   "settings.animation.speed.contextMenu.description": "하위 메뉴와 구성 요소 미리 보기를 열 때 적용됩니다.",
   "app.menu.page_navigation": "페이지 이동",
   "app.overlay.application_already_on_desktop": "이 앱은 이미 바탕 화면에 있습니다.",
-  "app.overlay.application_already_in_dock": "이 앱은 이미 Dock에 고정되어 있습니다."
+  "app.overlay.application_already_in_dock": "이 앱은 이미 Dock에 고정되어 있습니다.",
+  "settings.desktopContentStorage.chooseEmptyLocation": "SnowDesktopOutSide가 빈 폴더이거나 그 이름이 사용되지 않은 위치를 선택하세요."
 }

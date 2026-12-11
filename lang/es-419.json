@@ -3262,7 +3262,7 @@
   "settings.desktopContentStorage.enabled": "Guardar archivos del Dock en una carpeta separada",
   "settings.desktopContentStorage.description": "El escritorio de la aplicación muestra juntos los archivos del escritorio de Windows y los de esta carpeta. Los archivos guardados en el Dock se almacenan aquí y vuelven al escritorio personal al desactivar la opción. Los elementos vinculados permanecen en su ubicación.",
   "settings.desktopContentStorage.directory": "Carpeta de almacenamiento",
-  "settings.desktopContentStorage.chooseDirectory": "Seleccionar carpeta",
+  "settings.desktopContentStorage.chooseDirectory": "Elegir ubicación",
   "settings.desktopContentStorage.invalidDirectory": "Selecciona una carpeta disponible fuera del escritorio de Windows.",
   "settings.desktopContentStorage.nativeEnabled": "Puedes arrastrar archivos del Dock y sus colecciones directamente al escritorio de Windows.",
   "settings.desktopContentStorage.nativeDisabled": "Si no usas el escritorio de la aplicación, te recomendamos activar el almacenamiento de archivos del Dock en Configuración avanzada → Contenido del escritorio.",
@@ -3294,5 +3294,6 @@
   "settings.animation.speed.contextMenu.description": "Incluye la apertura de submenús y vistas previas de componentes.",
   "app.menu.page_navigation": "Cambiar de página",
   "app.overlay.application_already_on_desktop": "Esta aplicación ya está en el escritorio.",
-  "app.overlay.application_already_in_dock": "Esta aplicación ya está anclada al Dock."
+  "app.overlay.application_already_in_dock": "Esta aplicación ya está anclada al Dock.",
+  "settings.desktopContentStorage.chooseEmptyLocation": "Elige una ubicación donde SnowDesktopOutSide sea una carpeta vacía o ese nombre esté disponible."
 }

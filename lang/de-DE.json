@@ -3262,7 +3262,7 @@
   "settings.desktopContentStorage.enabled": "Dock-Dateien in einem separaten Ordner speichern",
   "settings.desktopContentStorage.description": "Die Software-Oberfläche zeigt die Dateien des Windows-Desktops und dieses Ordners gemeinsam an. Im Dock abgelegte Dateien werden hier gespeichert und beim Ausschalten auf den persönlichen Desktop zurückverschoben. Zugeordnete Elemente bleiben an ihrem Ort.",
   "settings.desktopContentStorage.directory": "Speicherordner",
-  "settings.desktopContentStorage.chooseDirectory": "Ordner auswählen",
+  "settings.desktopContentStorage.chooseDirectory": "Speicherort wählen",
   "settings.desktopContentStorage.invalidDirectory": "Wählen Sie einen verfügbaren Ordner außerhalb des Windows-Desktops.",
   "settings.desktopContentStorage.nativeEnabled": "Sie können Dateien aus dem Dock und seinen Sammlungen direkt auf den Windows-Desktop ziehen.",
   "settings.desktopContentStorage.nativeDisabled": "Wenn Sie den Software-Desktop nicht verwenden, empfehlen wir, die Dock-Dateiablage unter „Erweiterte Einstellungen → Desktopinhalte“ zu aktivieren.",
@@ -3294,5 +3294,6 @@
   "settings.animation.speed.contextMenu.description": "Umfasst das Öffnen von Untermenüs und Komponentenvorschauen.",
   "app.menu.page_navigation": "Seitennavigation",
   "app.overlay.application_already_on_desktop": "Diese App ist bereits auf dem Desktop.",
-  "app.overlay.application_already_in_dock": "Diese App ist bereits im Dock angeheftet."
+  "app.overlay.application_already_in_dock": "Diese App ist bereits im Dock angeheftet.",
+  "settings.desktopContentStorage.chooseEmptyLocation": "Wählen Sie einen Speicherort, an dem SnowDesktopOutSide ein leerer Ordner ist oder der Name noch nicht verwendet wird."
 }

@@ -3262,7 +3262,7 @@
   "settings.desktopContentStorage.enabled": "Przechowuj pliki Docka w osobnym folderze",
   "settings.desktopContentStorage.description": "Pulpit aplikacji wyświetla razem pliki pulpitu Windows i tego folderu. Pliki zebrane w Docku są przechowywane tutaj i po wyłączeniu opcji wracają na pulpit osobisty. Elementy powiązane pozostają na swoim miejscu.",
   "settings.desktopContentStorage.directory": "Folder przechowywania",
-  "settings.desktopContentStorage.chooseDirectory": "Wybierz folder",
+  "settings.desktopContentStorage.chooseDirectory": "Wybierz lokalizację",
   "settings.desktopContentStorage.invalidDirectory": "Wybierz dostępny folder poza pulpitem Windows.",
   "settings.desktopContentStorage.nativeEnabled": "Możesz przeciągać pliki z Docka i jego kolekcji bezpośrednio na pulpit Windows.",
   "settings.desktopContentStorage.nativeDisabled": "Jeśli nie korzystasz z pulpitu aplikacji, zalecamy włączenie przechowywania plików Docka w sekcji Ustawienia zaawansowane → Zawartość pulpitu.",
@@ -3294,5 +3294,6 @@
   "settings.animation.speed.contextMenu.description": "Obejmuje otwieranie podmenu i podglądów komponentów.",
   "app.menu.page_navigation": "Przełączanie stron",
   "app.overlay.application_already_on_desktop": "Ta aplikacja jest już na pulpicie.",
-  "app.overlay.application_already_in_dock": "Ta aplikacja jest już przypięta do Docka."
+  "app.overlay.application_already_in_dock": "Ta aplikacja jest już przypięta do Docka.",
+  "settings.desktopContentStorage.chooseEmptyLocation": "Wybierz lokalizację, w której SnowDesktopOutSide jest pustym folderem lub ta nazwa jest wolna."
 }

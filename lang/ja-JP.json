@@ -3262,7 +3262,7 @@
   "settings.desktopContentStorage.enabled": "Dock のファイルを別のフォルダーに保存する",
   "settings.desktopContentStorage.description": "ソフトウェアデスクトップには、Windows デスクトップとこのフォルダーのファイルがまとめて表示されます。Dock に収納したファイルはここに保存され、無効にすると個人用デスクトップに戻ります。マッピングした項目は元の場所に残ります。",
   "settings.desktopContentStorage.directory": "保存先フォルダー",
-  "settings.desktopContentStorage.chooseDirectory": "フォルダーを選択",
+  "settings.desktopContentStorage.chooseDirectory": "場所を選択",
   "settings.desktopContentStorage.invalidDirectory": "Windows デスクトップ以外の使用できるフォルダーを選択してください。",
   "settings.desktopContentStorage.nativeEnabled": "Dock やそのコレクション内のファイルを Windows デスクトップに直接ドラッグできます。",
   "settings.desktopContentStorage.nativeDisabled": "ソフトウェアデスクトップを使用しない場合は、「詳細設定 → デスクトップのコンテンツ」で Dock へのファイル保存を有効にすることをおすすめします。",
@@ -3294,5 +3294,6 @@
   "settings.animation.speed.contextMenu.description": "サブメニューの展開とコンポーネントプレビューの表示に適用します。",
   "app.menu.page_navigation": "ページ切り替え",
   "app.overlay.application_already_on_desktop": "このアプリはすでにデスクトップにあります。",
-  "app.overlay.application_already_in_dock": "このアプリはすでにDockに固定されています。"
+  "app.overlay.application_already_in_dock": "このアプリはすでにDockに固定されています。",
+  "settings.desktopContentStorage.chooseEmptyLocation": "SnowDesktopOutSide が空のフォルダーであるか、その名前が使われていない場所を選択してください。"
 }

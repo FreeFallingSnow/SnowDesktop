@@ -3262,7 +3262,7 @@
   "settings.desktopContentStorage.enabled": "Stocker les fichiers du Dock dans un dossier distinct",
   "settings.desktopContentStorage.description": "Le bureau de l’application affiche ensemble les fichiers du bureau Windows et ceux de ce dossier. Les fichiers rangés dans le Dock sont stockés ici et reviennent sur votre bureau personnel lorsque cette option est désactivée. Les éléments associés restent à leur emplacement.",
   "settings.desktopContentStorage.directory": "Dossier de stockage",
-  "settings.desktopContentStorage.chooseDirectory": "Choisir un dossier",
+  "settings.desktopContentStorage.chooseDirectory": "Choisir un emplacement",
   "settings.desktopContentStorage.invalidDirectory": "Choisissez un dossier accessible en dehors du bureau Windows.",
   "settings.desktopContentStorage.nativeEnabled": "Vous pouvez faire glisser les fichiers du Dock et de ses collections directement sur le bureau Windows.",
   "settings.desktopContentStorage.nativeDisabled": "Si vous n’utilisez pas le bureau de l’application, nous vous recommandons d’activer le stockage des fichiers du Dock dans Paramètres avancés → Contenu du bureau.",
@@ -3294,5 +3294,6 @@
   "settings.animation.speed.contextMenu.description": "Inclut l’ouverture des sous-menus et des aperçus de composants.",
   "app.menu.page_navigation": "Changer de page",
   "app.overlay.application_already_on_desktop": "Cette application est déjà sur le bureau.",
-  "app.overlay.application_already_in_dock": "Cette application est déjà épinglée au Dock."
+  "app.overlay.application_already_in_dock": "Cette application est déjà épinglée au Dock.",
+  "settings.desktopContentStorage.chooseEmptyLocation": "Choisissez un emplacement où SnowDesktopOutSide est un dossier vide ou un nom encore inutilisé."
 }

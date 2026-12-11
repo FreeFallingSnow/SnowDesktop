@@ -3262,7 +3262,7 @@
   "settings.desktopContentStorage.enabled": "Guardar arquivos do Dock em uma pasta separada",
   "settings.desktopContentStorage.description": "A área de trabalho do aplicativo exibe os arquivos da área de trabalho do Windows e desta pasta. Os arquivos guardados no Dock ficam aqui e retornam à área de trabalho pessoal quando a opção é desativada. Os itens mapeados permanecem em seus locais.",
   "settings.desktopContentStorage.directory": "Pasta de armazenamento",
-  "settings.desktopContentStorage.chooseDirectory": "Escolher pasta",
+  "settings.desktopContentStorage.chooseDirectory": "Escolher local",
   "settings.desktopContentStorage.invalidDirectory": "Escolha uma pasta disponível fora da área de trabalho do Windows.",
   "settings.desktopContentStorage.nativeEnabled": "Você pode arrastar arquivos do Dock e de suas coleções diretamente para a área de trabalho do Windows.",
   "settings.desktopContentStorage.nativeDisabled": "Se você não usa a área de trabalho do aplicativo, recomendamos ativar o armazenamento de arquivos do Dock em Configurações avançadas → Conteúdo da área de trabalho.",
@@ -3294,5 +3294,6 @@
   "settings.animation.speed.contextMenu.description": "Inclui a abertura de submenus e prévias de componentes.",
   "app.menu.page_navigation": "Navegar entre páginas",
   "app.overlay.application_already_on_desktop": "Este aplicativo já está na área de trabalho.",
-  "app.overlay.application_already_in_dock": "Este aplicativo já está fixado no Dock."
+  "app.overlay.application_already_in_dock": "Este aplicativo já está fixado no Dock.",
+  "settings.desktopContentStorage.chooseEmptyLocation": "Escolha um local onde SnowDesktopOutSide seja uma pasta vazia ou esse nome ainda esteja disponível."
 }

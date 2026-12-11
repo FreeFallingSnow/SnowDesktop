@@ -3262,7 +3262,7 @@
   "settings.desktopContentStorage.enabled": "Dock dosyalarını ayrı bir klasörde sakla",
   "settings.desktopContentStorage.description": "Uygulama masaüstü, Windows masaüstündeki ve bu klasördeki dosyaları birlikte gösterir. Dock’a alınan dosyalar burada saklanır ve seçenek kapatıldığında kişisel masaüstüne döner. Eşlenen öğeler yerlerinde kalır.",
   "settings.desktopContentStorage.directory": "Depolama klasörü",
-  "settings.desktopContentStorage.chooseDirectory": "Klasör seç",
+  "settings.desktopContentStorage.chooseDirectory": "Konum seç",
   "settings.desktopContentStorage.invalidDirectory": "Windows masaüstünün dışında kullanılabilir bir klasör seçin.",
   "settings.desktopContentStorage.nativeEnabled": "Dock ve koleksiyonlarındaki dosyaları doğrudan Windows masaüstüne sürükleyebilirsiniz.",
   "settings.desktopContentStorage.nativeDisabled": "Yazılım masaüstünü kullanmıyorsanız Gelişmiş ayarlar → Masaüstü içeriği bölümünden Dock dosya depolamasını açmanızı öneririz.",
@@ -3294,5 +3294,6 @@
   "settings.animation.speed.contextMenu.description": "Alt menülerin ve bileşen önizlemelerinin açılmasını kapsar.",
   "app.menu.page_navigation": "Sayfa değiştirme",
   "app.overlay.application_already_on_desktop": "Bu uygulama zaten masaüstünde.",
-  "app.overlay.application_already_in_dock": "Bu uygulama zaten Dock'a sabitlenmiş."
+  "app.overlay.application_already_in_dock": "Bu uygulama zaten Dock'a sabitlenmiş.",
+  "settings.desktopContentStorage.chooseEmptyLocation": "SnowDesktopOutSide’ın boş bir klasör olduğu veya bu adın kullanılmadığı bir konum seçin."
 }

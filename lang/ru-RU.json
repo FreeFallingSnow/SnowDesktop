@@ -3262,7 +3262,7 @@
   "settings.desktopContentStorage.enabled": "Хранить файлы Dock в отдельной папке",
   "settings.desktopContentStorage.description": "Рабочий стол приложения показывает файлы с рабочего стола Windows и из этой папки. Файлы, помещённые в Dock, хранятся здесь. При отключении они возвращаются на личный рабочий стол. Связанные элементы остаются на своих местах.",
   "settings.desktopContentStorage.directory": "Папка хранения",
-  "settings.desktopContentStorage.chooseDirectory": "Выбрать папку",
+  "settings.desktopContentStorage.chooseDirectory": "Выбрать расположение",
   "settings.desktopContentStorage.invalidDirectory": "Выберите доступную папку вне рабочего стола Windows.",
   "settings.desktopContentStorage.nativeEnabled": "Файлы можно перетаскивать из Dock и его коллекций прямо на рабочий стол Windows.",
   "settings.desktopContentStorage.nativeDisabled": "Если вы не пользуетесь рабочим столом приложения, рекомендуем включить хранение файлов Dock в разделе «Расширенные настройки → Содержимое рабочего стола».",
@@ -3294,5 +3294,6 @@
   "settings.animation.speed.contextMenu.description": "Включает открытие подменю и предпросмотра компонентов.",
   "app.menu.page_navigation": "Переключение страниц",
   "app.overlay.application_already_on_desktop": "Это приложение уже есть на рабочем столе.",
-  "app.overlay.application_already_in_dock": "Это приложение уже закреплено в Dock."
+  "app.overlay.application_already_in_dock": "Это приложение уже закреплено в Dock.",
+  "settings.desktopContentStorage.chooseEmptyLocation": "Выберите папку, в которой SnowDesktopOutSide является пустой папкой или это имя ещё не занято."
 }
