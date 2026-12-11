@@ -61,7 +61,6 @@ struct DesktopInputRecoveryCheck
     enum class Phase { Observe, Recreating, Verify, WaitForHealthy };
 
     HWND control = nullptr;
-    HWND render = nullptr;
     HWND view = nullptr;
     POINT point{};
     double checkAfterMilliseconds = 0.0;
@@ -394,8 +393,10 @@ void DesktopApp::ResetDesktopWindowResources()
     const bool replacingExplorer = explorerDesktopRecreatePending_ ||
         (desktopHostExplorerProcessId_ &&
             currentExplorerProcessId != desktopHostExplorerProcessId_);
-    const bool replacingLostInputWindow = desktopInputCheck.control == controlHwnd_ &&
-        desktopInputCheck.render == hwnd_ &&
+    // The old HWND has already been cleared by WM_DESTROY when the host
+    // recovery performs its own cleanup before creating the replacement.
+    const bool replacingLostInputWindow = controlHwnd_ &&
+        desktopInputCheck.control == controlHwnd_ && desktopHostRecoveryInProgress_ &&
         desktopInputCheck.phase == DesktopInputRecoveryCheck::Phase::Recreating;
     const bool preserveDockHosts = (replacingExplorer || replacingLostInputWindow) &&
         !exitRequested_ && !graphicsDeviceRecovery_.Pending();
@@ -1353,6 +1354,23 @@ void DesktopApp::RecoverDesktopHostAfterExplorerRestart(const DesktopWindows* co
         ReloadItems(false);
     else if (hwnd_)
         InvalidateRect(hwnd_, nullptr, TRUE);
+
+    using InputPhase = DesktopInputRecoveryCheck::Phase;
+    auto& inputCheck = desktopInputCheck;
+    if (inputCheck.control == controlHwnd_ && inputCheck.phase == InputPhase::Recreating)
+    {
+        constexpr UINT kInputVerificationDelayMs = 200;
+        const double checkAfter = snowdesktop::UiAnimationScheduler::MonotonicMilliseconds() +
+            kInputVerificationDelayMs;
+        inputCheck.phase = InputPhase::Verify;
+        inputCheck.checkAfterMilliseconds = checkAfter;
+        uiAnimationScheduler_.ScheduleOnce(kInputVerificationDelayMs,
+            [this, control = controlHwnd_, checkAfter](snowdesktop::UiScheduleToken) {
+                if (desktopInputCheck.control == control && desktopInputCheck.phase == InputPhase::Verify &&
+                    desktopInputCheck.checkAfterMilliseconds == checkAfter)
+                    WatchDesktopHost();
+            });
+    }
 }
 
 /**
@@ -1467,7 +1485,8 @@ void DesktopApp::WatchDesktopHost(HWND settledHost)
     // automatically reparented the old HWND and it still reports as visible.
     // This also keeps the blurred background alive while desktop icons are
     // hidden by double-click.
-    if (explorerDesktopRecreatePending_ || !hwnd_ || !IsWindow(hwnd_))
+    if (inputCheck.phase == InputPhase::Recreating ||
+        explorerDesktopRecreatePending_ || !hwnd_ || !IsWindow(hwnd_))
     {
         RecoverDesktopHostAfterExplorerRestart();
         TryFinishExplorerRecovery();
@@ -1647,25 +1666,12 @@ void DesktopApp::WatchDesktopHost(HWND settledHost)
     swprintf_s(message, L"DesktopInputRecovery result=recreating render=%p host=%p defView=%p point=%ld,%ld",
         hwnd_, currentHost, current.defView, point.x, point.y);
     WriteDiagnosticLogEntry(message, DiagnosticLogLevel::Warning);
-    inputCheck = {controlHwnd_, hwnd_, current.defView, point, 0.0, InputPhase::Recreating};
+    inputCheck = {controlHwnd_, current.defView, point, 0.0, InputPhase::Recreating};
     desktopHostRecoveryInProgress_ = true;
     const BOOL destroyed = DestroyWindow(hwnd_);
     desktopHostRecoveryInProgress_ = false;
     if (destroyed)
-    {
         RecoverDesktopHostAfterExplorerRestart();
-        constexpr UINT kInputVerificationDelayMs = 200;
-        const double checkAfter = snowdesktop::UiAnimationScheduler::MonotonicMilliseconds() +
-            kInputVerificationDelayMs;
-        inputCheck.phase = InputPhase::Verify;
-        inputCheck.checkAfterMilliseconds = checkAfter;
-        uiAnimationScheduler_.ScheduleOnce(kInputVerificationDelayMs,
-            [this, control = controlHwnd_, checkAfter](snowdesktop::UiScheduleToken) {
-                if (desktopInputCheck.control == control && desktopInputCheck.phase == InputPhase::Verify &&
-                    desktopInputCheck.checkAfterMilliseconds == checkAfter)
-                    WatchDesktopHost();
-            });
-    }
     else
     {
         inputCheck.phase = InputPhase::WaitForHealthy;
