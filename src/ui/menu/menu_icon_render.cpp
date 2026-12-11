@@ -807,29 +807,6 @@ RECT SubmenuArrowBounds(const RECT& bounds, const Metrics& metrics)
     };
 }
 
-COLORREF SubmenuArrowColor(const Palette& palette)
-{
-    return palette.lightTheme ? RGB(100, 100, 100) : RGB(187, 187, 187);
-}
-
-RECT AlignGlyphWithSubmenuArrow(HDC dc, wchar_t glyph, RECT bounds)
-{
-    const wchar_t chevron = menu_fluent_glyphs::kChevronRight[0];
-    ABC glyphWidths{}, chevronWidths{};
-    if (!GetCharABCWidthsW(dc, glyph, glyph, &glyphWidths) ||
-        !GetCharABCWidthsW(dc, chevron, chevron, &chevronWidths))
-        return bounds;
-
-    const LONG columnWidth = bounds.right - bounds.left;
-    const auto inkRight = [columnWidth](const ABC& widths) {
-        const LONG inkEnd = widths.abcA + static_cast<LONG>(widths.abcB);
-        const LONG advance = inkEnd + widths.abcC;
-        return (columnWidth - advance) / 2 + inkEnd;
-    };
-    OffsetRect(&bounds, inkRight(chevronWidths) - inkRight(glyphWidths), 0);
-    return bounds;
-}
-
 void DrawSubmenuArrow(HDC dc, HFONT arrowFont, const RECT& bounds,
     const Metrics& metrics, COLORREF color)
 {
@@ -1129,7 +1106,8 @@ bool DrawItem(HDC dc, HFONT textFont, HFONT iconFont,
 
     if (item.hasSubmenu)
     {
-        const COLORREF arrowColor = disabled ? palette.disabledText : SubmenuArrowColor(palette);
+        const COLORREF arrowColor = disabled ? palette.disabledText
+            : (palette.lightTheme ? RGB(100, 100, 100) : RGB(187, 187, 187));
         DrawSubmenuArrow(dc,
             submenuArrowFont ? submenuArrowFont : iconFont,
             bounds, metrics, arrowColor);
@@ -1212,6 +1190,13 @@ bool DrawInlineAction(HDC dc, HFONT textFont, HFONT iconFont,
     const ItemView& item, const RECT& bounds, UINT itemState,
     const Palette& palette, const Metrics& metrics, InlineActionStyle style)
 {
+    if (style == InlineActionStyle::IconOnly && item.hasSubmenu)
+    {
+        // Use the same arrow as a full menu row, without the inline cell fill.
+        return DrawItem(dc, textFont, iconFont, item, bounds,
+            itemState & ~ODS_SELECTED, palette, metrics);
+    }
+
     // The flexible action keeps the ordinary menu's right-aligned status;
     // companion actions beside it retain their compact button presentation.
     if (style == InlineActionStyle::Plain && item.label && std::wcschr(item.label, L'\t'))
@@ -1260,10 +1245,8 @@ bool DrawInlineAction(HDC dc, HFONT textFont, HFONT iconFont,
         foreground = palette.disabledText;
     else if (primary)
         foreground = palette.lightTheme ? RGB(255, 255, 255) : RGB(26, 26, 26);
-    else if (item.checked)
+    else if (item.checked || (iconOnly && selected))
         foreground = palette.accent;
-    else if (iconOnly && !selected)
-        foreground = SubmenuArrowColor(palette);
     const int oldMode = SetBkMode(dc, TRANSPARENT);
     const COLORREF oldColor = SetTextColor(dc, foreground);
     const bool hasGlyph = (item.glyph && *item.glyph) || image;
@@ -1300,17 +1283,13 @@ bool DrawInlineAction(HDC dc, HFONT textFont, HFONT iconFont,
                 glyphBounds.left + metrics.iconColumnWidth;
         }
         else if (item.hasSubmenu)
-        {
             glyphBounds = SubmenuArrowBounds(bounds, metrics);
-            if (iconOnly)
-                glyphBounds = AlignGlyphWithSubmenuArrow(dc, item.glyph[0], glyphBounds);
-        }
         else if (!iconOnly)
         {
             glyphBounds.left += metrics.outerInset * 2;
             glyphBounds.right -= metrics.outerInset * 2;
         }
-        DrawGlyphLayer(dc, item.glyph, glyphBounds, foreground, nullptr, !iconOnly);
+        DrawGlyphLayer(dc, item.glyph, glyphBounds, foreground, nullptr);
         if (oldFont) SelectObject(dc, oldFont);
     }
     if (hasLabel)
