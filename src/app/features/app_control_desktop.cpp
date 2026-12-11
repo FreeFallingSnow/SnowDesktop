@@ -390,11 +390,7 @@ snowdesktop::control::Value DesktopApp::HandleControlDesktopEdits(
             const auto grant = WidgetPermissionBroker::Evaluate(package->permissionState,
                 package->manifest.permissions, package->manifest.optionalPermissions, package->manifest.networkDomains,
                 package->grantedPermissions, package->grantedNetworkDomains);
-            const bool nativeConsent = !package->manifest.nativeHelpers.empty() &&
-                (package->permissionState != PermissionDecisionState::Granted ||
-                    (std::ranges::find(package->manifest.permissions, "native.execute") != package->manifest.permissions.end() &&
-                     !WidgetPermissionBroker::AllowsPermission(package->grantedPermissions, "native.execute")));
-            if (grant.runtimeBlock != PermissionRuntimeBlock::None || nativeConsent)
+            if (grant.runtimeBlock != PermissionRuntimeBlock::None || NeedsNativeHelperConsentOnAdd(*package))
                 throw Error("permission_required", "Grant component permissions in SnowDesktop before adding: " + ref);
             widget.title = WidgetEngine::GetWidgetDisplayName(widget.packageId);
             if (widget.title.empty()) widget.title = widget.packageId;

@@ -38,6 +38,7 @@ struct InstalledPackage
 using InstalledPackageCatalog = std::shared_ptr<const std::vector<InstalledPackage>>;
 
 std::string PackagePermissionReviewFingerprint(const InstalledPackage& package);
+bool NeedsNativeHelperConsentOnAdd(const InstalledPackage& package);
 
 struct InvalidPackage
 {

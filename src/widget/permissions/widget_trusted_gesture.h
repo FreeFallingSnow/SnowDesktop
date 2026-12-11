@@ -34,24 +34,32 @@ public:
         return active_;
     }
 
+    bool IsActivation() const noexcept
+    {
+        return activation_;
+    }
+
 private:
     friend class WidgetTrustedGestureScope;
     bool active_ = false;
+    bool activation_ = false;
 };
 
 class WidgetTrustedGestureScope
 {
 public:
     WidgetTrustedGestureScope(
-        WidgetTrustedGestureState& state, bool trusted) noexcept
-        : state_(state), previous_(state.active_)
+        WidgetTrustedGestureState& state, bool trusted, bool activation = false) noexcept
+        : state_(state), previous_(state.active_), previousActivation_(state.activation_)
     {
         state_.active_ = trusted;
+        state_.activation_ = trusted && activation;
     }
 
     ~WidgetTrustedGestureScope()
     {
         state_.active_ = previous_;
+        state_.activation_ = previousActivation_;
     }
 
     WidgetTrustedGestureScope(
@@ -62,5 +70,6 @@ public:
 private:
     WidgetTrustedGestureState& state_;
     bool previous_ = false;
+    bool previousActivation_ = false;
 };
 }

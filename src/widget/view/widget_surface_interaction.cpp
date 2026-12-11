@@ -8,6 +8,7 @@
 #include "widget/view/widget_surface_host.h"
 #include "widget/view/widget_host_input_support.h"
 #include "widget/preview/widget_preview_context.h"
+#include "widget/packages/widget_package.h"
 #include "common/utils.h"
 #include "common/l10n.h"
 #include "theme/surface_theme.h"
@@ -738,6 +739,20 @@ int lua_WidgetHasPermission(lua_State* L)
     return 1;
 }
 
+int lua_WidgetRequestNativePermission(lua_State* L)
+{
+    using namespace snowdesktop::widget_runtime;
+    const auto* error = "unavailable";
+    if (IsDryLoad())
+        error = "previewUnavailable";
+    else if (auto* engine = BoundWidgetEngine(L))
+        error = engine->RuntimeRequestNativePermission(BoundWidgetId(L), BoundWidgetRuntimeToken(L));
+    lua_pushboolean(L, error == nullptr);
+    if (!error) return 1;
+    lua_pushstring(L, error);
+    return 2;
+}
+
 int lua_WidgetSetTitle(lua_State* L)
 {
     const char* title = luaL_checkstring(L, 1);
@@ -1436,6 +1451,28 @@ void WidgetEngine::RuntimeOpenWidgetSettings(const std::wstring& widgetId)
     if (snowdesktop::widget_runtime::IsDryLoad()) return;
     if (openWidgetSettingsCallback_)
         openWidgetSettingsCallback_(widgetId, L"");
+}
+
+const char* WidgetEngine::RuntimeRequestNativePermission(
+    const std::wstring& widgetId, std::uint64_t runtimeToken)
+{
+    if (previewOnly_) return "previewUnavailable";
+    if (!trustedGestureState_.IsActivation()) return "userGestureRequired";
+    const int index = FindWidget(widgetId);
+    if (index < 0 || widgets_[index].runtimeToken != runtimeToken) return "unavailable";
+    const auto& instance = widgets_[index];
+    if (instance.preview) return "previewUnavailable";
+    const auto packageId = Utf8ToWide(instance.packageId);
+    const auto package = GetWidgetPackage(packageId);
+    if (!package || package->root != instance.packageRoot ||
+        package->manifest.version != instance.manifest.version)
+        return "unavailable";
+    if (!snowdesktop::widget::RequestsNativePermissionOnDemand(package->manifest))
+        return "permissionNotDeclared";
+    if (instance.permissions.contains("native.execute")) return nullptr;
+    if (!requestNativePermissionCallback_) return "unavailable";
+    requestNativePermissionCallback_(packageId);
+    return nullptr;
 }
 
 void WidgetEngine::PrepareWidgetPanelFocus(const std::wstring& widgetId, bool focusOnOpen)

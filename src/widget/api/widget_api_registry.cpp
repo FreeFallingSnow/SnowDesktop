@@ -34,6 +34,7 @@ constexpr auto kHostFeatures = std::to_array<std::string_view>({
     "task.native.request",
     "task.native.watch",
     "task.native.diagnostics",
+    "widget.requestNativePermission",
     "multiplayer.session",
     "multiplayer.room",
     "multiplayer.room.settings",

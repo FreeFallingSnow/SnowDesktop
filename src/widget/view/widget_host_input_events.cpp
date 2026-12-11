@@ -136,8 +136,10 @@ void WidgetEngine::DispatchInteractionAction(LuaWidget& widget,
         trustedGesture = range && range->controlKind ==
             snowdesktop::widget_runtime::InteractionControlKind::Slider;
     }
+    const std::string_view inputAction(eventName);
     snowdesktop::widget_runtime::WidgetTrustedGestureScope actionGesture(
-        trustedGestureState_, trustedGesture);
+        trustedGestureState_, trustedGesture,
+        inputAction == "click" || inputAction == "doubleClick");
     const std::string popupOpener = trustedGesture && eventSurface == "desktop"
         ? targetKey : std::string{};
     WidgetSurfaceScope surfaceScope(d2dState_, eventSurface.c_str(), false, popupOpener, bar);

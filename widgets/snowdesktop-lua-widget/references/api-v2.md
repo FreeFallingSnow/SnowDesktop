@@ -4299,6 +4299,42 @@ Same-version content changes invalidate it. Executable hashes are checked again 
 against modification/deletion for its managed invocation. Revocation cannot undo
 past file, network or device operations.
 
+### Requesting native execution from a feature button
+
+To defer the `native.execute` prompt, add `widget.requestNativePermission` to
+`optionalFeatures` and put `native.execute` in `optionalPermissions`. Keep the
+`nativeHelpers` declarations and the required `task.native.request` or
+`task.native.watch` feature. Adding the widget skips the native permission prompt.
+The host still handles other permission requests according to their declarations.
+
+In the click or menu handler for the feature that needs the helper:
+
+```lua
+if widget.hasPermission("native.execute") then
+    task.start("native.request", { helper = "battery", operation = "read", payload = "{}" })
+elseif widget.hasFeature("widget.requestNativePermission") then
+    local accepted, err = widget.requestNativePermission()
+    -- Report err if the host could not open the editor.
+end
+```
+
+The request opens the same package permission editor with the executable details,
+SHA-256, warning, separate trust confirmation and 10-second wait. An accepted
+request reports that the editor was requested or the permission was already
+granted. After a grant the host reloads the instance. On the next activation,
+check `widget.hasPermission("native.execute")` and start the helper if granted.
+Canceling leaves the base widget usable and the feature can be requested again.
+Only host-recognized click activations, including keyboard and accessibility
+activation, and menu selections may open the editor. Other callbacks return
+`false, "userGestureRequired"`. Preview returns `false, "previewUnavailable"`.
+An instance without the declaration returns `false, "permissionNotDeclared"`.
+An unavailable instance or host editor returns `false, "unavailable"`.
+
+Hosts with native helper support but without this feature keep the prompt on add.
+Keep the new feature optional for that fallback, or declare it in `requiredFeatures`
+if the component must have the deferred workflow. Publish the supporting host
+before distributing a component that requires the feature.
+
 ```lua
 local taskId, err = task.start("native.request", {
     helper = "battery",

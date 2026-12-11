@@ -274,15 +274,15 @@ bool WidgetPackageManager::CommitStagedPackage(
     entry.packageId = manifest.id;
     entry.activeVersion = manifest.version;
     entry.source = sourceRef;
-    const auto declaredPermissions = DeclaredPermissions(manifest);
+    const auto initialPermissions = PermissionsRequestedOnAdd(manifest);
     const bool requiresConsent = !PermissionsRequiringConsent(
-        declaredPermissions).empty();
+        initialPermissions).empty();
     entry.permissionState = requiresConsent
         ? PermissionDecisionState::Pending
         : PermissionDecisionState::Granted;
     if (!requiresConsent)
     {
-        entry.grantedPermissions = declaredPermissions;
+        entry.grantedPermissions = initialPermissions;
         entry.grantedNetworkDomains = manifest.networkDomains;
     }
     entry.enabled = registry_.IsEnabled(manifest.id);

@@ -161,4 +161,7 @@ bool IsExecutablePackageContract(const PackageManifest& manifest) noexcept;
 bool MeetsWidgetMinimumHostVersion(std::string_view host, std::string_view minimum);
 std::vector<std::string> DeclaredPermissions(
     const PackageManifest& manifest);
+bool RequestsNativePermissionOnDemand(const PackageManifest& manifest);
+std::vector<std::string> OptionalPermissionsRequestedOnAdd(const PackageManifest& manifest);
+std::vector<std::string> PermissionsRequestedOnAdd(const PackageManifest& manifest);
 }

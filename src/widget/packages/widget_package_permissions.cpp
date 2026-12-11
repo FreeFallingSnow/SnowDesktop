@@ -39,6 +39,39 @@ std::vector<std::string> DeclaredPermissions(
     return result;
 }
 
+bool RequestsNativePermissionOnDemand(const PackageManifest& manifest)
+{
+    const auto declaresRequest = [](const auto& features) {
+        return std::ranges::find(features, "widget.requestNativePermission") != features.end();
+    };
+    return declaresRequest(manifest.optionalFeatures) || declaresRequest(manifest.requiredFeatures);
+}
+
+std::vector<std::string> OptionalPermissionsRequestedOnAdd(const PackageManifest& manifest)
+{
+    auto permissions = manifest.optionalPermissions;
+    if (RequestsNativePermissionOnDemand(manifest))
+        std::erase(permissions, "native.execute");
+    return permissions;
+}
+
+std::vector<std::string> PermissionsRequestedOnAdd(const PackageManifest& manifest)
+{
+    auto permissions = DeclaredPermissions(manifest);
+    if (RequestsNativePermissionOnDemand(manifest))
+        std::erase(permissions, "native.execute");
+    return permissions;
+}
+
+bool NeedsNativeHelperConsentOnAdd(const InstalledPackage& package)
+{
+    if (package.manifest.nativeHelpers.empty() || RequestsNativePermissionOnDemand(package.manifest))
+        return false;
+    if (package.permissionState != PermissionDecisionState::Granted) return true;
+    return std::ranges::find(package.manifest.permissions, "native.execute") != package.manifest.permissions.end() &&
+        !WidgetPermissionBroker::AllowsPermission(package.grantedPermissions, "native.execute");
+}
+
 bool WidgetPackageManager::SetPermissionDecision(
     const std::string& packageId, PermissionDecisionState state,
     const std::vector<std::string>& grantedPermissions,

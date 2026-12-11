@@ -1306,6 +1306,12 @@ function widget.theme() end
 ---@return boolean
 function widget.hasPermission(permission) end
 
+---Open the host's native helper permission editor from a user activation.
+---Declare widget.requestNativePermission and put native.execute in optionalPermissions.
+---@return boolean accepted The host accepted the request or permission is already granted.
+---@return 'userGestureRequired'|'permissionNotDeclared'|'previewUnavailable'|'unavailable'|nil error
+function widget.requestNativePermission() end
+
 ---@param title string
 function widget.setTitle(title) end
 

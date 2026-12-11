@@ -1804,6 +1804,9 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
                 }
             }
         });
+        widgetEngine_->SetRequestNativePermissionCallback([this](const std::wstring& packageId) {
+            ShowLuaWidgetPackagePermissions(packageId);
+        });
         widgetEngine_->SetOpenWidgetPanelCallback(
             [this](const LuaWidgetPanelRequest& request) {
                 OpenLuaWidgetPanel(request);

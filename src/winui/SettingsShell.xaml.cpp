@@ -4510,20 +4510,21 @@ winrt::fire_and_forget SettingsShell::ShowWidgetPermissionEditorAsync(
                 "app.settings.widgets_revoke_permissions"));
         }
         dialog.CloseButtonText(Localize("app.settings.cancel"));
-        dialog.DefaultButton(request.nativeHelpers.empty() ? muxc::ContentDialogButton::Primary : muxc::ContentDialogButton::None);
+        const bool reviewsNativeHelpers = !request.nativeHelpers.empty();
+        dialog.DefaultButton(reviewsNativeHelpers ? muxc::ContentDialogButton::None : muxc::ContentDialogButton::Primary);
 
         muxc::StackPanel content;
         content.Spacing(8.0);
         content.MaxWidth(620.0);
         std::vector<std::pair<std::wstring, muxc::CheckBox>> editors;
         editors.reserve(request.permissions.size());
-        const auto appendHeading = [&](std::string_view key) {
+        const auto appendHeading = [&](const muxc::StackPanel& panel, std::string_view key) {
             muxc::TextBlock heading;
             heading.Text(Localize(key));
             heading.FontWeight(
                 winrt::Windows::UI::Text::FontWeights::SemiBold());
             heading.TextWrapping(mux::TextWrapping::Wrap);
-            content.Children().Append(heading);
+            panel.Children().Append(heading);
         };
         const auto appendPermission = [&](const auto& permission) {
             std::wstring label = permission.label;
@@ -4546,7 +4547,7 @@ winrt::fire_and_forget SettingsShell::ShowWidgetPermissionEditorAsync(
             });
         if (hasRequired)
         {
-            appendHeading(
+            appendHeading(content,
                 "app.widget_permission.permissions_required_heading");
             muxc::TextBlock notice;
             notice.Text(Localize(
@@ -4563,14 +4564,14 @@ winrt::fire_and_forget SettingsShell::ShowWidgetPermissionEditorAsync(
             });
         if (hasOptional)
         {
-            appendHeading(
+            appendHeading(content,
                 "app.widget_permission.permissions_optional_heading");
             for (const auto& permission : request.permissions)
                 if (!permission.required) appendPermission(permission);
         }
         if (!request.declaredNetworkDomains.empty())
         {
-            appendHeading("app.widget_permission.domains_heading");
+            appendHeading(content, "app.widget_permission.domains_heading");
             for (const std::wstring& domain :
                  request.declaredNetworkDomains)
             {
@@ -4581,43 +4582,53 @@ winrt::fire_and_forget SettingsShell::ShowWidgetPermissionEditorAsync(
             }
         }
         muxc::CheckBox nativeAcknowledgment;
+        muxc::InfoBar nativeWarning{nullptr};
         const auto started = std::make_shared<std::chrono::steady_clock::time_point>();
         std::function<void()> updateNativeGate;
-        if (!request.nativeHelpers.empty())
+        if (reviewsNativeHelpers)
         {
             muxc::TextBlock identity;
             identity.Text(request.author + L" · " + request.version + L" · " + request.sourceId + L" · " + request.sourceExternalItemId);
             identity.TextWrapping(mux::TextWrapping::Wrap);
+            identity.FontSize(12.0);
+            identity.Margin({0.0, 8.0, 0.0, 4.0});
             content.Children().Append(identity);
             for (const auto& helper : request.nativeHelpers)
             {
+                muxc::StackPanel details;
+                details.Spacing(8.0);
+                details.Margin({0.0, 0.0, 0.0, 8.0});
                 const auto appendExplanation = [&](std::string_view key, const std::wstring& value) {
-                    appendHeading(key);
+                    muxc::StackPanel section;
+                    section.Spacing(3.0);
+                    appendHeading(section, key);
                     muxc::TextBlock text;
                     text.Text(value);
                     text.TextWrapping(mux::TextWrapping::Wrap);
                     text.IsTextSelectionEnabled(true);
-                    content.Children().Append(text);
+                    section.Children().Append(text);
+                    details.Children().Append(section);
                 };
-                appendExplanation("app.widget_permission.native_program", helper.path + L"\nSHA-256: " + helper.sha256);
+                appendExplanation("app.widget_permission.native_program", helper.path + L"\nSHA-256\n" + helper.sha256);
                 appendExplanation("app.widget_permission.native_purpose", helper.purpose);
                 appendExplanation("app.widget_permission.native_operations", helper.operations);
                 appendExplanation("app.widget_permission.native_reason", helper.reason);
                 appendExplanation("app.widget_permission.native_denied", helper.denied);
+                content.Children().Append(details);
             }
-            muxc::InfoBar warning;
-            warning.IsOpen(true);
-            warning.IsClosable(false);
-            warning.Severity(muxc::InfoBarSeverity::Warning);
-            warning.Message(Localize("app.widget_permission.native_warning"));
-            content.Children().Append(warning);
+            nativeWarning = muxc::InfoBar();
+            nativeWarning.IsOpen(true);
+            nativeWarning.IsClosable(false);
+            nativeWarning.Severity(muxc::InfoBarSeverity::Warning);
+            nativeWarning.Message(Localize("app.widget_permission.native_warning"));
+            nativeWarning.Margin({0.0, 0.0, 0.0, 12.0});
             muxc::TextBlock acknowledgmentText;
             acknowledgmentText.Text(Localize("app.widget_permission.native_acknowledge"));
             acknowledgmentText.TextWrapping(mux::TextWrapping::Wrap);
             nativeAcknowledgment.Content(acknowledgmentText);
+            nativeAcknowledgment.Margin({0.0, 12.0, 0.0, 0.0});
             nativeAcknowledgment.IsChecked(false);
             muxa::AutomationProperties::SetName(nativeAcknowledgment, Localize("app.widget_permission.native_acknowledge"));
-            content.Children().Append(nativeAcknowledgment);
             updateNativeGate = [this, dialog, editors, nativeAcknowledgment, started] {
                 const bool selected = std::any_of(editors.begin(), editors.end(), [](const auto& entry) {
                     const auto checked = entry.second.IsChecked();
@@ -4662,11 +4673,32 @@ winrt::fire_and_forget SettingsShell::ShowWidgetPermissionEditorAsync(
             updateNativeGate();
         }
         muxc::ScrollViewer scroller;
-        scroller.MaxHeight(560.0);
+        scroller.MaxHeight(reviewsNativeHelpers ? 420.0 : 560.0);
         scroller.VerticalScrollBarVisibility(
             muxc::ScrollBarVisibility::Auto);
         scroller.Content(content);
-        dialog.Content(scroller);
+        if (reviewsNativeHelpers)
+        {
+            // The scroll indicator is overlaid on the viewport by WinUI.
+            content.Margin({0.0, 0.0, 20.0, 0.0});
+            scroller.HorizontalScrollMode(muxc::ScrollMode::Disabled);
+            muxc::Grid layout;
+            layout.MaxWidth(620.0);
+            for (const auto unit : { mux::GridUnitType::Auto, mux::GridUnitType::Star, mux::GridUnitType::Auto })
+            {
+                muxc::RowDefinition row;
+                row.Height({1.0, unit});
+                layout.RowDefinitions().Append(row);
+            }
+            muxc::Grid::SetRow(scroller, 1);
+            muxc::Grid::SetRow(nativeAcknowledgment, 2);
+            layout.Children().Append(nativeWarning);
+            layout.Children().Append(scroller);
+            layout.Children().Append(nativeAcknowledgment);
+            dialog.Content(layout);
+        }
+        else
+            dialog.Content(scroller);
 
         const auto result = co_await dialog.ShowAsync();
         nativeTimer.Stop();
@@ -4684,7 +4716,7 @@ winrt::fire_and_forget SettingsShell::ShowWidgetPermissionEditorAsync(
         {
             answer.action =
                 snowdesktop::winui::WidgetPermissionEditorAction::Apply;
-            if (!request.nativeHelpers.empty())
+            if (reviewsNativeHelpers)
             {
                 const auto checked = nativeAcknowledgment.IsChecked();
                 answer.nativeAcknowledged = checked && checked.Value() &&

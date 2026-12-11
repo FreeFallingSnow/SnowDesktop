@@ -16,15 +16,9 @@
 
 namespace
 {
-bool NeedsNativeHelperConsent(const snowdesktop::widget::InstalledPackage& package)
-{
-    if (package.manifest.nativeHelpers.empty()) return false;
-    if (package.permissionState != snowdesktop::widget::PermissionDecisionState::Granted) return true;
-    const bool required = std::find(package.manifest.permissions.begin(), package.manifest.permissions.end(),
-        "native.execute") != package.manifest.permissions.end();
-    return required && std::find(package.grantedPermissions.begin(), package.grantedPermissions.end(),
-        "native.execute") == package.grantedPermissions.end();
-}
+using snowdesktop::widget::NeedsNativeHelperConsentOnAdd;
+using snowdesktop::widget::OptionalPermissionsRequestedOnAdd;
+using snowdesktop::widget::PermissionsRequestedOnAdd;
 
 const wchar_t* WidgetPermissionLabel(std::string_view permission)
 {
@@ -274,15 +268,13 @@ bool DesktopApp::AddLuaWidgetAt(POINT screenPoint, const std::wstring& packageId
         settings.rows = defaultRows;
         return ApplyWidgetPreviewSettings(screenPoint, settings);
     };
-    const bool needsNativeConsent = NeedsNativeHelperConsent(*package);
+    const bool needsNativeConsent = NeedsNativeHelperConsentOnAdd(*package);
     const bool alreadyGranted = package->permissionState ==
         snowdesktop::widget::PermissionDecisionState::Granted;
     if (needsNativeConsent ||
         (!alreadyGranted &&
-            (!snowdesktop::widget::PermissionsRequiringConsent(
-                 package->manifest.permissions).empty() ||
-             !snowdesktop::widget::PermissionsRequiringConsent(
-                 package->manifest.optionalPermissions).empty())))
+            !snowdesktop::widget::PermissionsRequiringConsent(
+                PermissionsRequestedOnAdd(package->manifest)).empty()))
     {
         if (!needsNativeConsent && pendingLuaWidgetConsent_) return false;
         const std::wstring createdId = createWidget();
@@ -297,15 +289,13 @@ bool DesktopApp::AddLuaWidgetAt(POINT screenPoint, const std::wstring& packageId
             ? widgetEngine_->ApplyWidgetPermissionDecision(
                 packageId,
                 snowdesktop::widget::PermissionDecisionState::Granted,
-                snowdesktop::widget::DeclaredPermissions(
-                    package->manifest),
+                PermissionsRequestedOnAdd(package->manifest),
                 package->manifest.networkDomains,
                 error)
             : WidgetEngine::SetWidgetPermissionDecision(
                 packageId,
                 snowdesktop::widget::PermissionDecisionState::Granted,
-                snowdesktop::widget::DeclaredPermissions(
-                    package->manifest),
+                PermissionsRequestedOnAdd(package->manifest),
                 package->manifest.networkDomains,
                 error);
         if (!applied)
@@ -322,15 +312,23 @@ bool DesktopApp::DeferBarWidgetPreviewApply(POINT screenPoint,
 {
     const auto package = WidgetEngine::GetWidgetPackage(settings.packageId);
     if (!package) return false;
-    const bool needsConsent = NeedsNativeHelperConsent(*package) ||
+    const bool needsConsent = NeedsNativeHelperConsentOnAdd(*package) ||
         (package->permissionState != snowdesktop::widget::PermissionDecisionState::Granted &&
-            (!snowdesktop::widget::PermissionsRequiringConsent(package->manifest.permissions).empty() ||
-                !snowdesktop::widget::PermissionsRequiringConsent(package->manifest.optionalPermissions).empty()));
+            !snowdesktop::widget::PermissionsRequiringConsent(
+                PermissionsRequestedOnAdd(package->manifest)).empty());
     if (!needsConsent) return false;
     BeginLuaWidgetConsent(screenPoint, settings.packageId, {}, [this, screenPoint, settings] {
         ApplyWidgetPreviewSettings(screenPoint, settings);
     });
     return true;
+}
+
+void DesktopApp::ShowLuaWidgetPackagePermissions(const std::wstring& packageId)
+{
+    auto route = snowdesktop::SettingsRoute::ForPage(
+        snowdesktop::SettingsPage::Widgets, "widgets.permissions");
+    route.itemKey = packageId;
+    ShowSettingsWindow(std::move(route));
 }
 
 void DesktopApp::BeginLuaWidgetConsent(POINT screenPoint,
@@ -339,12 +337,9 @@ void DesktopApp::BeginLuaWidgetConsent(POINT screenPoint,
 {
     if (targetWidgetId.empty() && !createOnGrant) return;
     const auto package = WidgetEngine::GetWidgetPackage(packageId);
-    if (package && NeedsNativeHelperConsent(*package))
+    if (package && NeedsNativeHelperConsentOnAdd(*package))
     {
-        auto route = snowdesktop::SettingsRoute::ForPage(
-            snowdesktop::SettingsPage::Widgets, "widgets.permissions");
-        route.itemKey = packageId;
-        ShowSettingsWindow(std::move(route));
+        ShowLuaWidgetPackagePermissions(packageId);
         return;
     }
     if (pendingLuaWidgetConsent_)
@@ -380,11 +375,18 @@ void DesktopApp::BeginLuaWidgetConsent(POINT screenPoint,
     const auto requiredConsentPermissions =
         snowdesktop::widget::PermissionsRequiringConsent(
             package->manifest.permissions);
+    auto optionalPermissions = OptionalPermissionsRequestedOnAdd(package->manifest);
     const auto optionalConsentPermissions =
         snowdesktop::widget::PermissionsRequiringConsent(
-            package->manifest.optionalPermissions);
+            optionalPermissions);
     if (requiredConsentPermissions.empty() &&
-        optionalConsentPermissions.empty()) return;
+        optionalConsentPermissions.empty())
+    {
+        if (package->permissionState == snowdesktop::widget::PermissionDecisionState::Denied &&
+            snowdesktop::widget::RequestsNativePermissionOnDemand(package->manifest))
+            ShowLuaWidgetPackagePermissions(packageId);
+        return;
+    }
 
     const std::wstring displayName =
         WidgetEngine::GetWidgetDisplayName(packageId);
@@ -399,7 +401,7 @@ void DesktopApp::BeginLuaWidgetConsent(POINT screenPoint,
     pendingLuaWidgetConsent_ = PendingLuaWidgetConsent{
         sessionId, screenPoint, packageId, targetWidgetId,
         package->source, package->manifest.permissions,
-        package->manifest.optionalPermissions,
+        std::move(optionalPermissions),
         package->manifest.networkDomains, GetTickCount64(), nullptr, std::move(createOnGrant) };
     StartWidgetConsentDialog(
         hwnd_, sessionId, std::move(presentation), screenPoint);
@@ -439,7 +441,7 @@ void DesktopApp::CompleteLuaWidgetConsent(
     if (package->source != pending.source ||
         !SameStringSet(package->manifest.permissions,
             pending.requestedPermissions) ||
-        !SameStringSet(package->manifest.optionalPermissions,
+        !SameStringSet(OptionalPermissionsRequestedOnAdd(package->manifest),
             pending.requestedOptionalPermissions) ||
         !SameStringSet(package->manifest.networkDomains,
             pending.requestedNetworkDomains))
