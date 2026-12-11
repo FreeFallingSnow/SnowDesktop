@@ -204,8 +204,9 @@ private:
     std::shared_ptr<RemoteAnimation> remoteAnimation_;
     friend struct DockWindowTransitionTestAccess;
     struct PresentationBarrier;
+    struct RestoreCloak;
     struct RetiredScene;
-    enum class RestorePresentationPhase { None, BackgroundReady, BuildingImage, PreparedImage, AlignedImage, ExposedSource, TransparentOverlay };
+    enum class RestorePresentationPhase { None, BuildingImage, PreparedImage, AlignedImage, ExposedSource, TransparentOverlay };
     static constexpr ULONGLONG kAnimationDurationMs = 240;
     static constexpr ULONGLONG
         kMinimumReverseDurationMs = 80;
@@ -267,15 +268,9 @@ private:
     bool PrepareRestoredWindow(double nowMilliseconds);
     void AdvanceRestoreImageBuild(double nowMilliseconds);
     bool BeginPresentationBarrier(RestorePresentationPhase phase);
-    bool FreezeSourceImage();
-    bool BeginRestoreBackground(DWORD nativeDeadline = 0);
-    bool PrepareSourceBackground();
-    bool PositionSourceBackground(RECT bounds);
-    std::optional<HRESULT> AcknowledgeRestoreBackground(double nowMilliseconds);
-    bool AwaitingRestoreBackground() const noexcept
-    {
-        return restorePresentationPhase_ == RestorePresentationPhase::BackgroundReady;
-    }
+    bool AcquireSourceCloak(bool nativeRestorePending = false);
+    bool BeginRestoreCloak();
+    static void CALLBACK RunRestoreCloak(PTP_CALLBACK_INSTANCE instance, void* context);
     bool PrepareMinimizePresentation(double nowMilliseconds);
     void ClearExternalPresentationWait();
     bool SourceIdentityCurrent() const;
@@ -287,6 +282,7 @@ private:
     void Finish();
     void CompleteRestoreAfterRenderFailure();
     void ActivateRestoredWindowForHandoff();
+    void ReleaseSourceCloak();
     void ObserveMinimize(HWND source, std::optional<RECT> anchor, bool explicitAction);
     void ScheduleMinimizeObservation();
     void PollMinimizeObservation();
@@ -320,9 +316,6 @@ private:
         compositionTarget_;
     Microsoft::WRL::ComPtr<IDCompositionVisual2>
         compositionVisual_;
-    Microsoft::WRL::ComPtr<IDCompositionVisual2> backgroundRoot_;
-    snowdesktop::dock_thumbnail::SharedVisual sourceBackground_;
-    RECT sourceBackgroundBounds_{};
     Microsoft::WRL::ComPtr<IDCompositionScaleTransform>
         compositionScaleTransform_;
     Microsoft::WRL::ComPtr<IDCompositionEffectGroup>
@@ -394,16 +387,19 @@ private:
     bool restoreRequested_ = false;
     bool restoreActivated_ = false;
     std::shared_ptr<PresentationBarrier> presentationBarrier_;
+    std::shared_ptr<RestoreCloak> restoreCloak_;
     RestorePresentationPhase restorePresentationPhase_ = RestorePresentationPhase::None;
     double presentationBarrierDeadlineMs_ = 0.0;
     bool restorePresentationAcknowledged_ = false;
     std::function<HRESULT(IDCompositionDesktopDevice*)> presentationWait_;
     std::function<HRESULT(IDCompositionDesktopDevice*)> cleanupWait_;
     std::function<BOOL(HWND, UINT, WPARAM, LPARAM)> retirementPost_;
+    std::function<HRESULT(HWND, HWND)> sourceRelease_;
     std::unique_ptr<RetiredScene> sceneRetirement_;
     double restoreGeometryStableTimeMs_ = 0.0;
     RECT restoreGeometryRect_{};
-    DWORD nativeRestoreDeadline_ = 0;
+    bool sourceCloaked_ = false;
+    HWND sourceCloakWindow_ = nullptr;
     RestoreCallback restoreCallback_;
     std::unordered_map<HWND, RECT> lastVisibleRects_;
 };

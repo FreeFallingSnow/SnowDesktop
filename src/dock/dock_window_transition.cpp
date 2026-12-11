@@ -6,7 +6,6 @@
 #include "dock_minimize_target_policy.h"
 #include "dock_window_rules.h"
 #include "dock_window_source_cloak.h"
-#include "dock_window_visibility_handoff.h"
 #include "layout/popup_motion_curve.h"
 #include "desktop/window_edge_slide_geometry.h"
 #include "platform/shell_overlay_window.h"
@@ -24,7 +23,6 @@
 namespace
 {
 namespace motion = snowdesktop::popup_motion_curve;
-namespace handoff = snowdesktop::dock_visibility_handoff;
 
 const motion::Timeline& WindowScaleTimeline(DockWindowTransitionDirection direction)
 {
@@ -52,6 +50,7 @@ constexpr wchar_t kDockWindowTransitionClassName[] =
     L"SnowDesktopDockWindowTransition";
 std::atomic<unsigned> presentationWaitJobs{0};
 std::atomic<unsigned> showDesktopDockPresentationWaitJobs{0};
+std::atomic<unsigned> restoreCloakJobs{0};
 std::atomic<unsigned> sceneRetirementJobs{0};
 std::atomic<unsigned> desktopSlideRetirementJobs{0};
 std::atomic<unsigned> showDesktopDockRetirementJobs{0};
@@ -241,15 +240,17 @@ struct DockWindowTransition::RetiredScene
     PTP_WORK work = nullptr;
     HWND window = nullptr;
     HANDLE token = nullptr;
+    HWND source = nullptr;
+    snowdesktop::dock_source_cloak::Owner owner;
     Microsoft::WRL::ComPtr<IDCompositionDesktopDevice> device;
     Microsoft::WRL::ComPtr<IDCompositionTarget> target;
-    Microsoft::WRL::ComPtr<IDCompositionVisual2> visual, backgroundRoot;
+    Microsoft::WRL::ComPtr<IDCompositionVisual2> visual;
     Microsoft::WRL::ComPtr<IDCompositionScaleTransform> scale;
     Microsoft::WRL::ComPtr<IDCompositionEffectGroup> effect;
     Microsoft::WRL::ComPtr<IDCompositionRectangleClip> clip;
     std::vector<Microsoft::WRL::ComPtr<IDCompositionVisual3>> strips;
     std::vector<Microsoft::WRL::ComPtr<IDCompositionVisual2>> triangles;
-    snowdesktop::dock_thumbnail::SharedVisual image, previousImage, sourceBackground;
+    snowdesktop::dock_thumbnail::SharedVisual image, previousImage;
     std::vector<snowdesktop::dock_thumbnail::SharedVisual> images, previousImages;
     std::function<HRESULT(IDCompositionDesktopDevice*)> wait;
     std::function<BOOL(HWND, UINT, WPARAM, LPARAM)> post;
@@ -258,10 +259,10 @@ struct DockWindowTransition::RetiredScene
     {
         // Thumbnail unregistration and COM release belong to this worker too.
         // Keep the resource budget until those releases have finished.
-        image.Reset(); previousImage.Reset(); sourceBackground.Reset();
+        image.Reset(); previousImage.Reset();
         images.clear(); previousImages.clear();
         strips.clear(); triangles.clear();
-        clip.Reset(); effect.Reset(); scale.Reset(); visual.Reset(); backgroundRoot.Reset();
+        clip.Reset(); effect.Reset(); scale.Reset(); visual.Reset();
         target.Reset(); device.Reset();
     }
     void Release() noexcept
@@ -309,12 +310,25 @@ void CALLBACK DockWindowTransition::RunRetiredScene(
 {
     CallbackMayRunLong(instance);
     auto* state = static_cast<RetiredScene*>(context);
+    // A cancelled preparation can still own the source. Release it promptly
+    // even when the compositor has not finished retiring the hidden scene.
+    if (state->source && SUCCEEDED(snowdesktop::dock_source_cloak::Release(state->source, state->owner)))
+        state->source = nullptr;
     try
     {
         if (state->wait) state->wait(state->device.Get());
         else if (state->device && SUCCEEDED(state->device->WaitForCommitCompletion())) DwmFlush();
     }
     catch (...) { /* A failed acknowledgement still retires this hidden scene. */ }
+    // The source-thread recovery timer can finish a timed-out release while
+    // composition is stalled. Otherwise retain this exact old lease and retry
+    // away from the UI. A newer owner is never released by this completion.
+    while (state->source && IsWindow(state->source) &&
+        snowdesktop::dock_source_cloak::SameOwner(state->source, state->owner))
+    {
+        if (SUCCEEDED(snowdesktop::dock_source_cloak::Release(state->source, state->owner))) break;
+        Sleep(100);
+    }
     state->ReleaseResources();
     state->completed.store(true, std::memory_order_release);
     // The HWND owns a second reference and keeps its budget until NCDESTROY.
@@ -382,7 +396,7 @@ bool DockWindowTransition::BeginPresentationBarrier(RestorePresentationPhase pha
         state = std::make_shared<PresentationBarrier>(jobCount);
         state->device = compositionDevice_;
         state->wait = presentationWait_;
-        state->minimize = awaitingMinimizePresentation_ && IsRectEmpty(&sourceBackgroundBounds_);
+        state->minimize = awaitingMinimizePresentation_;
     }
     catch (...)
     {
@@ -735,6 +749,18 @@ struct DockWindowTransition::RemoteAnimation
     ULONGLONG acceptedAt = GetTickCount64();
 };
 
+struct DockWindowTransition::RestoreCloak
+{
+    HWND source = nullptr;
+    DWORD thread = 0;
+    DWORD process = 0;
+    snowdesktop::dock_source_cloak::Owner owner;
+    ULONGLONG deadline = 0;
+    double pollDeadlineMs = 0.0;
+    HRESULT result = E_ABORT;
+    bool requireVisible = false;
+    std::atomic<bool> completed{false};
+};
 DockWindowTransition::AnimationPreferences DockWindowTransition::AnimationPreferencesFor(const RECT& anchor) const
 {
     if (animationPreferencesProvider_) return animationPreferencesProvider_(anchor);
@@ -801,12 +827,7 @@ bool DockWindowTransition::StartMinimize(
     if (started && minimizeRequest && !alreadyPending)
     {
         if (awaitingMinimizePresentation_) minimizeRequest_ = std::move(minimizeRequest);
-        else if (SourceIdentityCurrent())
-        {
-            const HWND source = sourceWindow_;
-            if (!FreezeSourceImage() || !handoff::Arm(source, hwnd_, true)) Finish();
-            minimizeRequest(source);
-        }
+        else if (SourceIdentityCurrent()) minimizeRequest(sourceWindow_);
     }
     // Only an unavailable image API justifies routing future requests away
     // from this provider. A temporary presentation failure is per operation.
@@ -992,24 +1013,26 @@ bool DockWindowTransition::ReverseShowDesktop(
 {
     const bool restoring = direction == DockWindowTransitionDirection::Restore;
     if (GetDirection() == direction || (effect_ == DesktopEdgeSlideEffect) != slideToEdge ||
-        !presenting_ || !UsesCompositionImage() ||
+        !presenting_ || !sourceCloaked_ || !UsesCompositionImage() || restoreCloak_ ||
         presentationBarrier_ || awaitingSlideOutPresentation_ || !SourceIdentityCurrent() ||
         (IsIconic(sourceWindow_) != FALSE) != restoring ||
         !snowdesktop::dock_minimize::RequestIsCurrent(deadline, GetTickCount()) ||
-        handoff::PresentationFor(sourceWindow_) != hwnd_)
+        !snowdesktop::dock_source_cloak::SameOwner(sourceWindow_, snowdesktop::dock_source_cloak::CaptureOwner(hwnd_)))
         return false;
 
-    // Explorer still owns the native operation during a reversal.
+    // Explorer still owns the native operation and the existing cloak stays
+    // with this presentation through the change of direction.
     RestoreCallback restore;
     if (restoring) restore = [](HWND, DockWindowRestoreTransitionPhase) {};
-    if (restoring) return BeginRestoreReversal(std::move(restore), deadline);
+    if (restoring && compositionTimelineActive_) return BeginRestoreReversal(std::move(restore), deadline);
     pendingRestoreReversal_.reset();
     return Reverse(direction, std::move(restore), deadline);
 }
 
 bool DockWindowTransition::BeginRestoreReversal(RestoreCallback restoreCallback, DWORD showDesktopDeadline)
 {
-    // Keep the outgoing image until the restore can supply stable geometry.
+    // Leave the outgoing curves committed and replace only the completion
+    // wake while the real window is restoring under the existing cloak.
     const auto token = animationScheduler_->StartAnimation(snowdesktop::UiAnimationSurface::WindowTransition,
         [this](double now) { return AwaitReverseGeometry(now); });
     if (!token) return false;
@@ -1021,7 +1044,7 @@ bool DockWindowTransition::BeginRestoreReversal(RestoreCallback restoreCallback,
     restoreRequested_ = false;
     restoreCleanupDeadlineMs_ = MonotonicTimeMilliseconds() + kRestoreCleanupTimeoutMs;
     restoreGeometryStableTimeMs_ = 0.0;
-    if (!BeginRestoreBackground(showDesktopDeadline))
+    if (!showDesktopDeadline && !BeginRestoreCloak())
     {
         Finish();
         return false;
@@ -1045,13 +1068,14 @@ bool DockWindowTransition::AwaitReverseGeometry(double now)
         CompleteImmediately();
         return false;
     }
-    if (AwaitingRestoreBackground())
+    if (restoreCloak_)
     {
-        const auto result = AcknowledgeRestoreBackground(now);
-        if (!result) return true;
-        if (FAILED(*result))
+        if (!restoreCloak_->completed.load(std::memory_order_acquire)) return true;
+        const HRESULT result = restoreCloak_->result;
+        restoreCloak_.reset();
+        if (FAILED(result))
         {
-            LogAbort(L"restore-reversal-background", *result);
+            LogAbort(L"restore-reversal-source", result);
             CompleteImmediately();
             return false;
         }
@@ -1162,9 +1186,10 @@ bool DockWindowTransition::Start(
     if (startAction ==
         DockWindowTransitionStartAction::ReverseActive)
     {
-        if (AwaitingRestoreBackground() || !UsesCompositionImage())
+        if (restoreCloak_ || !UsesCompositionImage())
         {
-            // Retire an unpresented restore before accepting a new minimize.
+            // A pending restore can still own the source cloak or have only
+            // an empty presentation. Retire it before the newer minimize.
             Finish();
             return false;
         }
@@ -1173,13 +1198,13 @@ bool DockWindowTransition::Start(
             if (externalMinimize_)
             {
                 // The CBT hook must still execute its original operation.
-                // Keep the aligned image and reverse only after that native
-                // minimize has actually happened.
+                // Keep the aligned image, then reverse under the same cloak
+                // only after that native minimize has actually happened.
                 pendingExternalRestore_ = true;
                 restoreCallback_ = std::move(restoreCallback);
                 return true;
             }
-            // No native minimize has occurred yet. Retire the exact
+            // No native minimize or cloak has occurred yet. Retire the exact
             // aligned duplicate and activate the still-visible real window.
             const bool current = SourceIdentityCurrent();
             Finish();
@@ -1187,10 +1212,9 @@ bool DockWindowTransition::Start(
                 restoreCallback(sourceWindow, DockWindowRestoreTransitionPhase::ActivateRestored);
             return current;
         }
-        const bool protectedSource = !IsRectEmpty(&sourceBackgroundBounds_) ||
-            handoff::PresentationFor(sourceWindow_) == hwnd_;
         if (direction == DockWindowTransitionDirection::Restore && compositionTimelineActive_ &&
-            protectedSource && IsIconic(sourceWindow_) && SourceIdentityCurrent())
+            sourceCloaked_ && IsIconic(sourceWindow_) && SourceIdentityCurrent() &&
+            snowdesktop::dock_source_cloak::SameOwner(sourceWindow_, snowdesktop::dock_source_cloak::CaptureOwner(hwnd_)))
             return BeginRestoreReversal(std::move(restoreCallback));
         return Reverse(
             direction,
@@ -1214,6 +1238,7 @@ bool DockWindowTransition::Start(
     }
 
     Cancel();
+    if (sourceCloaked_) return false;
     sourceWindow_ = sourceWindow;
     sourceThread_ = GetWindowThreadProcessId(sourceWindow_, &sourceProcess_);
     direction_ = direction;
@@ -1224,9 +1249,8 @@ bool DockWindowTransition::Start(
     const bool desktopSlide = effect_ == DesktopEdgeSlideEffect;
     const bool restoring = direction_ == DockWindowTransitionDirection::Restore;
     const bool nativeSlide = nativeDeadline && (desktopSlide || restoring || prepareForShowDesktop);
-    const bool stagedMinimize = RequiresDockWindowTransitionCompositionBarrier(direction_) && !nativeSlide;
     const bool stageDockMinimize = prepareForShowDesktop && !restoring;
-    followSourceStack_ = !restoring && desktopSlide;
+    followSourceStack_ = desktopSlide || (restoring && prepareForShowDesktop);
     const int requestedEffect = effect_;
     imageSource_ = L"unavailable";
     imageResult_ = S_OK;
@@ -1309,7 +1333,8 @@ bool DockWindowTransition::Start(
     // Initialize can create the HWND before its animation effect is known.
     if (desktopSlide && IsWindowEnabled(hwnd_)) EnableWindow(hwnd_, FALSE);
 
-    // These restores bind the source image after its native geometry settles.
+    // These restores start with no visible image. Bind the shared image
+    // after the cloaked source has settled at its restored size.
     const bool deferImage = restoring && (effect_ == 3 || effect_ == 4 || nativeDeadline);
     const auto& imageApi = snowdesktop::dock_thumbnail::WindowImageApi();
     if (deferImage && (!imageApi.create || !imageApi.querySize))
@@ -1326,10 +1351,9 @@ bool DockWindowTransition::Start(
     }
     if (deferImage) imageSource_ = L"deferred-restore";
 
-    // A Dock restore needs the full background covered before native restore.
-    imageHostRect_ = ResolveImageHostRect();
-    if (restoring)
-        UnionRect(&imageHostRect_, &imageHostRect_, &windowRect_);
+    // Use the collapsed bounds until the native window supplies its restored
+    // geometry for the full animation envelope.
+    imageHostRect_ = deferImage ? dockRect_ : ResolveImageHostRect();
     const auto safeHost = ResolveDockWindowNonFullscreenHostRect(
         imageHostRect_, animationMonitorRects_);
     if (!safeHost)
@@ -1357,13 +1381,6 @@ bool DockWindowTransition::Start(
         hostWidth, hostHeight,
         SWP_NOACTIVATE);
 
-    // Build the outgoing background and the aligned image in the same commit.
-    // The real window stays visible until DWM presents that first frame.
-    if (stagedMinimize && !PrepareSourceBackground())
-    {
-        Finish();
-        return false;
-    }
     const bool firstFrameReady = deferImage
         ? ApplyOcclusion(imageHostRect_) && SUCCEEDED(compositionDevice_->Commit())
         : ApplyFrame(0.0);
@@ -1404,7 +1421,7 @@ bool DockWindowTransition::Start(
     else ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
     if (diagnosticCallback_)
         diagnosticCallback_(L"Dock taskbar phase: overlay-after-show");
-    if (stagedMinimize)
+    if (RequiresDockWindowTransitionCompositionBarrier(direction_) && !nativeSlide)
     {
         // Keep the source visible and the overlay at its exact first frame.
         // Neither a compositor timeline nor a native minimize runs until the
@@ -1433,20 +1450,31 @@ bool DockWindowTransition::Start(
     restoreCleanupDeadlineMs_ = 0.0;
     restoreVisibleTimeMs_ = 0.0;
     restoreFadeStartTimeMs_ = 0.0;
-    if (nativeSlide && !restoring)
+    if (nativeSlide)
     {
-        // The source-thread hook consumes this only when Explorer performs its minimize.
-        if (!snowdesktop::dock_minimize::RequestIsCurrent(nativeDeadline, GetTickCount()) ||
-            !handoff::Arm(sourceWindow_, hwnd_, true))
+        // The first visual is queued. Acknowledge the handoff while the
+        // original CBT request is still on the source thread.
+        const bool canCloak = (restoring || !IsIconic(sourceWindow_)) &&
+            snowdesktop::dock_minimize::RequestIsCurrent(nativeDeadline, GetTickCount()) &&
+            SetPropW(hwnd_, snowdesktop::dock_minimize::kPresentationDeadlineProperty,
+                ULongToHandle(nativeDeadline));
+        const bool cloaked = canCloak && AcquireSourceCloak(restoring) && sourceCloaked_;
+        RemovePropW(hwnd_, snowdesktop::dock_minimize::kPresentationDeadlineProperty);
+        if (!cloaked || (!restoring && IsIconic(sourceWindow_)) ||
+            !snowdesktop::dock_minimize::RequestIsCurrent(nativeDeadline, GetTickCount()))
         {
             LogAbort(L"native-slide-handoff", HRESULT_FROM_WIN32(ERROR_TIMEOUT));
             Finish();
             return false;
         }
-        animationStartTimeMs_ = MonotonicTimeMilliseconds();
-        minimizeCleanupDeadlineMs_ = animationStartTimeMs_ + animationDurationMs_ + kMinimizeCleanupTimeoutMs;
+        if (restoring) RequestRestoreForAnimation();
+        else
+        {
+            animationStartTimeMs_ = MonotonicTimeMilliseconds();
+            minimizeCleanupDeadlineMs_ = animationStartTimeMs_ + animationDurationMs_ + kMinimizeCleanupTimeoutMs;
+        }
     }
-    else if (restoring && !BeginRestoreBackground(nativeDeadline)) { Finish(); return false; }
+    else if (restoring && !BeginRestoreCloak()) { Finish(); return false; }
     bool scheduled = true;
     if (stageDockMinimize) scheduled = ScheduleShowDesktopDockStack();
     // For the edge effect the desktop controller assigns the group's clock.
@@ -1527,81 +1555,103 @@ bool DockWindowTransition::SourceIdentityCurrent() const
             GetPropW(sourceWindow_, snowdesktop::dock_minimize::kPresentationPendingProperty) == hwnd_);
 }
 
-bool DockWindowTransition::FreezeSourceImage()
+bool DockWindowTransition::AcquireSourceCloak(bool nativeRestorePending)
 {
-    if (genieWindowImages_.empty()) return SUCCEEDED(compositionWindowImage_.Freeze());
-    return std::ranges::all_of(genieWindowImages_, [](auto& image) { return SUCCEEDED(image.Freeze()); });
-}
-
-bool DockWindowTransition::PositionSourceBackground(RECT bounds)
-{
-    if (!EqualRect(&bounds, &sourceBackgroundBounds_) &&
-        FAILED(sourceBackground_.UpdateDesktopRegion(sourceWindow_, bounds)))
+    // The animation owns only its temporary app-cloak bit. DWM continues to
+    // compose this window, so its shared image stays available. Avoid changing
+    // the source's setter-only native transition policy, which cannot be read
+    // reliably and may already have been disabled by the application.
+    bool acquired = false;
+    // A native restore is already pending inside CBT. Set only the cloak;
+    // the Dock-specific operation would send a separate ShowWindow request.
+    const bool restoreWithCloak = !nativeRestorePending &&
+        direction_ == DockWindowTransitionDirection::Restore && IsIconic(sourceWindow_);
+    const HRESULT cloakHr = snowdesktop::dock_source_cloak::Acquire(
+        sourceWindow_, hwnd_, acquired, restoreWithCloak);
+    if (acquired)
+    {
+        sourceCloaked_ = true;
+        sourceCloakWindow_ = sourceWindow_;
+    }
+    if (FAILED(cloakHr))
+    {
+        LogAbort(L"source-cloak", cloakHr);
         return false;
-    const auto& visual = sourceBackground_.visual;
-    if (FAILED(visual->SetOffsetX(static_cast<float>(bounds.left - imageHostRect_.left))) ||
-        FAILED(visual->SetOffsetY(static_cast<float>(bounds.top - imageHostRect_.top))))
-        return false;
-    sourceBackgroundBounds_ = bounds;
+    }
     return true;
 }
 
-bool DockWindowTransition::PrepareSourceBackground()
+void CALLBACK DockWindowTransition::RunRestoreCloak(PTP_CALLBACK_INSTANCE instance, void* context)
 {
-    // The compositor draws the desktop without the target in our scene. The
-    // application's visibility and owner graph remain under its own control.
-    HRESULT result = S_OK;
-    if (!backgroundRoot_)
+    if (instance) CallbackMayRunLong(instance);
+    const std::unique_ptr<std::shared_ptr<RestoreCloak>> work(
+        static_cast<std::shared_ptr<RestoreCloak>*>(context));
+    auto& state = **work;
+    snowdesktop::performance::Scope trace("dock.transition", "restore.source");
+    DWORD process = 0;
+    if (GetTickCount64() < state.deadline &&
+        GetWindowThreadProcessId(state.source, &process) == state.thread && process == state.process &&
+        (!state.requireVisible || IsWindowVisible(state.source)) &&
+        snowdesktop::dock_source_cloak::IsLiveOwner(state.owner))
     {
-        const BOOL excludeFromPeek = TRUE;
-        result = DwmSetWindowAttribute(hwnd_, DWMWA_EXCLUDED_FROM_PEEK,
-            &excludeFromPeek, sizeof(excludeFromPeek));
-        if (SUCCEEDED(result))
-            result = sourceBackground_.CreateDesktopRegion(hwnd_, compositionDevice_.Get());
-        if (SUCCEEDED(result))
-            result = compositionDevice_->CreateVisual(&backgroundRoot_);
-        if (SUCCEEDED(result))
-            result = compositionTarget_->SetRoot(backgroundRoot_.Get());
-        if (SUCCEEDED(result))
-            result = backgroundRoot_->AddVisual(compositionVisual_.Get(), TRUE, nullptr);
+        bool confirmed = false;
+        state.result = snowdesktop::dock_source_cloak::ApplyCloak(state.source, state.owner,
+            snowdesktop::dock_minimize::kPrepareRestoreCloak, confirmed, state.deadline);
     }
-    // Reversals reuse the already attached background when possible.
-    if (SUCCEEDED(result) && IsRectEmpty(&sourceBackgroundBounds_))
-        result = backgroundRoot_->AddVisual(sourceBackground_.visual.Get(), FALSE, compositionVisual_.Get());
-    if (SUCCEEDED(result) && PositionSourceBackground(windowRect_)) return true;
-    LogAbort(L"source-background", FAILED(result) ? result : E_FAIL);
-    return false;
+    state.completed.store(true, std::memory_order_release);
+    restoreCloakJobs.fetch_sub(1, std::memory_order_relaxed);
 }
 
-bool DockWindowTransition::BeginRestoreBackground(DWORD nativeDeadline)
+bool DockWindowTransition::BeginRestoreCloak()
 {
-    if (!SourceIdentityCurrent() || !IsIconic(sourceWindow_)) return false;
-    if (nativeDeadline && pendingRestoreReversal_ &&
-        !SetWindowPos(hwnd_, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE))
-        return false;
-    followSourceStack_ = false;
-    if (!PrepareSourceBackground()) return false;
-    if (nativeDeadline &&
-        (!snowdesktop::dock_minimize::RequestIsCurrent(nativeDeadline, GetTickCount()) ||
-         !SetPropW(sourceWindow_, snowdesktop::dock_minimize::kPresentationPendingProperty, hwnd_)))
-        return false;
-    nativeRestoreDeadline_ = nativeDeadline;
-    const HRESULT commit = compositionDevice_->Commit();
-    if (SUCCEEDED(commit) && BeginPresentationBarrier(RestorePresentationPhase::BackgroundReady))
+    if (!IsIconic(sourceWindow_) || sourceProcess_ == GetCurrentProcessId())
+    {
+        if (!sourceCloaked_ && !AcquireSourceCloak()) return false;
+        RequestRestoreForAnimation();
         return true;
-    LogAbort(L"restore-background-presentation", FAILED(commit) ? commit : E_FAIL);
-    return false;
-}
-
-std::optional<HRESULT> DockWindowTransition::AcknowledgeRestoreBackground(double now)
-{
-    const auto result = PresentationBarrierResult(now);
-    if (result)
-    {
-        presentationBarrier_.reset();
-        restorePresentationPhase_ = RestorePresentationPhase::None;
     }
-    return result;
+
+    namespace cloak = snowdesktop::dock_source_cloak;
+    std::shared_ptr<RestoreCloak> state;
+    try { state = std::make_shared<RestoreCloak>(); }
+    catch (...)
+    {
+        LogAbort(L"restore-source-allocation", E_OUTOFMEMORY);
+        return false;
+    }
+    state->source = sourceWindow_;
+    state->thread = sourceThread_;
+    state->process = sourceProcess_;
+    state->requireVisible = effect_ == DesktopEdgeSlideEffect;
+    state->owner = cloak::CaptureOwner(hwnd_);
+    state->deadline = GetTickCount64() + kRestoreCleanupTimeoutMs;
+    state->pollDeadlineMs = MonotonicTimeMilliseconds() + kRestoreCleanupTimeoutMs;
+    bool reserved = false;
+    const HRESULT result = cloak::Reserve(sourceWindow_, state->owner, reserved, true);
+    if (FAILED(result) || !reserved)
+    {
+        LogAbort(L"restore-source-reserve", result);
+        return false;
+    }
+    sourceCloaked_ = true;
+    sourceCloakWindow_ = sourceWindow_;
+    // From reservation onward, failure must transfer cleanup to retirement.
+    restoreCloak_ = state;
+    if (restoreCloakJobs.fetch_add(1, std::memory_order_relaxed) >= 4)
+    {
+        restoreCloakJobs.fetch_sub(1, std::memory_order_relaxed);
+        LogAbort(L"restore-source-queue", HRESULT_FROM_WIN32(ERROR_BUSY));
+        return false;
+    }
+    auto* work = new (std::nothrow) std::shared_ptr<RestoreCloak>(std::move(state));
+    if (!work || !TrySubmitThreadpoolCallback(RunRestoreCloak, work, nullptr))
+    {
+        delete work;
+        restoreCloakJobs.fetch_sub(1, std::memory_order_relaxed);
+        LogAbort(L"restore-source-queue");
+        return false;
+    }
+    return true;
 }
 
 void DockWindowTransition::ClearExternalPresentationWait()
@@ -1627,13 +1677,14 @@ bool DockWindowTransition::PrepareMinimizePresentation(double now)
     const auto result = PresentationBarrierResult(now);
     if (!result) return false;
     presentationBarrier_.reset();
-    const bool ready = SUCCEEDED(*result) && !IsRectEmpty(&sourceBackgroundBounds_) && SourceIdentityCurrent() &&
+    const bool ready = SUCCEEDED(*result) && SourceIdentityCurrent() &&
         IsWindowVisible(sourceWindow_) && !IsIconic(sourceWindow_) &&
         ResolveVisibleWindowRect(sourceWindow_, frame) && EqualRect(&frame, &windowRect_) &&
         (!externalMinimize_ || snowdesktop::dock_minimize::RequestIsCurrent(externalMinimizeDeadline_, GetTickCount()));
-    if (!ready || !handoff::Arm(sourceWindow_, hwnd_, true))
+    if (!ready || !AcquireSourceCloak() ||
+        (externalMinimize_ && !snowdesktop::dock_minimize::RequestIsCurrent(externalMinimizeDeadline_, GetTickCount())))
     {
-        LogAbort(L"minimize-background-presentation", FAILED(*result) ? *result : E_ABORT);
+        LogAbort(L"minimize-presentation-or-cloak", FAILED(*result) ? *result : E_ABORT);
         CompleteImmediately();
         return false;
     }
@@ -1652,8 +1703,8 @@ bool DockWindowTransition::PrepareMinimizePresentation(double now)
         LogAbort(L"minimize-timeline");
         Finish();
     }
-    // Dispatch the native minimize after the replacement frame is presented.
-    // Move the callback first so reentrant cancellation cannot replay it.
+    // The native route is unchanged; it now follows the acknowledged frame and
+    // source cloak. Move it first so reentrant cancellation cannot replay it.
     if (request) request(source);
     return true;
 }
@@ -1846,7 +1897,7 @@ bool DockWindowTransition::Reverse(
     {
         if (direction_ == DockWindowTransitionDirection::Restore)
         {
-            followSourceStack_ = false;
+            followSourceStack_ = true;
             if (!restoredGeometryReady) RequestRestoreForAnimation();
         }
         else
@@ -1857,8 +1908,7 @@ bool DockWindowTransition::Reverse(
             externalMinimize_ = true;
             externalMinimizeDeadline_ = showDesktopDeadline;
             externalMinimizeObservationDeadline_ = GetTickCount64() + snowdesktop::dock_minimize::kShowDesktopActionTimeoutMs;
-            if (FreezeSourceImage() && handoff::Arm(sourceWindow_, hwnd_, true) &&
-                SetWindowPos(hwnd_, sourceWindow_, 0, 0, 0, 0,
+            if (SetWindowPos(hwnd_, sourceWindow_, 0, 0, 0, 0,
                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER) &&
                 (desktopSlide || ScheduleShowDesktopDockStack()))
                 return true; // Edge slides receive the shared clock from WindowEdgeReveal.
@@ -1866,7 +1916,7 @@ bool DockWindowTransition::Reverse(
             return false;
         }
     }
-    else if (direction_ == DockWindowTransitionDirection::Restore && !restoredGeometryReady && !BeginRestoreBackground())
+    else if (direction_ == DockWindowTransitionDirection::Restore && !restoredGeometryReady && !BeginRestoreCloak())
     {
         Finish();
         return false;
@@ -2036,7 +2086,7 @@ bool DockWindowTransition::CreateSharedWindowImage(bool staged)
     else if (SUCCEEDED(hr))
     {
         hr = compositionWindowImage_.Create(hwnd_, sourceWindow_, compositionDevice_.Get(), compositionImageSize_,
-            &compositionSourceRegion_, direction_ == DockWindowTransitionDirection::Minimize);
+            &compositionSourceRegion_);
         if (SUCCEEDED(hr)) hr = compositionVisual_->AddVisual(compositionWindowImage_.visual.Get(), TRUE, nullptr);
     }
     if (FAILED(hr))
@@ -2105,8 +2155,7 @@ bool DockWindowTransition::CreateGenieStrips(double deadline)
         const RECT source{compositionSourceRegion_.left + crop.left, compositionSourceRegion_.top + crop.top,
             compositionSourceRegion_.left + crop.right, compositionSourceRegion_.top + crop.bottom};
         snowdesktop::dock_thumbnail::SharedVisual image;
-        HRESULT hr = image.Create(hwnd_, sourceWindow_, compositionDevice_.Get(), size, &source,
-            direction_ == DockWindowTransitionDirection::Minimize);
+        HRESULT hr = image.Create(hwnd_, sourceWindow_, compositionDevice_.Get(), size, &source);
         if (SUCCEEDED(hr) && !image.visual)
             hr = E_UNEXPECTED;
         Microsoft::WRL::ComPtr<IDCompositionVisual3> strip = image.visual;
@@ -2176,8 +2225,7 @@ bool DockWindowTransition::CreateAttractionMesh(double deadline)
         const RECT source{compositionSourceRegion_.left + crop.left, compositionSourceRegion_.top + crop.top,
                           compositionSourceRegion_.left + crop.right, compositionSourceRegion_.top + crop.bottom};
         snowdesktop::dock_thumbnail::SharedVisual image;
-        HRESULT hr = image.Create(hwnd_, sourceWindow_, compositionDevice_.Get(), size, &source,
-            direction_ == DockWindowTransitionDirection::Minimize);
+        HRESULT hr = image.Create(hwnd_, sourceWindow_, compositionDevice_.Get(), size, &source);
         Microsoft::WRL::ComPtr<IDCompositionVisual2> clipper;
         if (SUCCEEDED(hr) && !image.visual)
             hr = E_UNEXPECTED;
@@ -2652,8 +2700,7 @@ bool DockWindowTransition::ScheduleAnimationWake(LARGE_INTEGER beginTime)
             }
         });
     }
-    else if (UsesCompositionImage() && !AwaitingRestoreBackground() &&
-        !preparingRestore_ && !awaitingMinimizePresentation_)
+    else if (UsesCompositionImage() && !restoreCloak_ && !preparingRestore_ && !awaitingMinimizePresentation_)
     {
         if (!StartCompositionTimeline(retiring, beginTime))
             return false;
@@ -2702,7 +2749,7 @@ bool DockWindowTransition::ScheduleAnimationWake(LARGE_INTEGER beginTime)
     {
         if (!helperRouting_ && presenting_ && !awaitingRestoreVisibility_)
         {
-            if (AwaitingRestoreBackground() || preparingRestore_ || awaitingMinimizePresentation_)
+            if (restoreCloak_ || preparingRestore_ || awaitingMinimizePresentation_)
                 RemovePropW(hwnd_, kThumbnailTimelineProperty);
             else
             {
@@ -2915,16 +2962,26 @@ bool DockWindowTransition::OnAnimationFrame(
         }
         return false;
     }
-    if (AwaitingRestoreBackground())
+    if (restoreCloak_)
     {
-        const auto result = AcknowledgeRestoreBackground(now);
-        if (!result) return true;
-        if (FAILED(*result))
+        const bool completed = restoreCloak_->completed.load(std::memory_order_acquire);
+        if (!completed && now < restoreCloak_->pollDeadlineMs) return true;
+        const HRESULT result = completed ? restoreCloak_->result : HRESULT_FROM_WIN32(ERROR_TIMEOUT);
+        if (FAILED(result))
         {
-            LogAbort(L"restore-background-presentation", *result);
+            LogAbort(L"restore-source", result);
             CompleteRestoreAfterRenderFailure();
             return false;
         }
+        if (result == S_FALSE)
+        {
+            // The system command ran without cloaking the selected window.
+            // Keep the app's chosen restore and release the preparation lease.
+            if (diagnosticCallback_) diagnosticCallback_(L"Dock restore left to window procedure");
+            Finish();
+            return false;
+        }
+        restoreCloak_.reset();
         RequestRestoreForAnimation();
         return IsActive();
     }
@@ -2942,7 +2999,8 @@ bool DockWindowTransition::OnAnimationFrame(
     }
     if (awaitingRestoreVisibility_)
     {
-        // This deadline covers each asynchronous presentation phase.
+        // This deadline covers every handoff branch, including ready geometry
+        // with a failed uncloak and each asynchronous presentation phase.
         if (now >= restoreCleanupDeadlineMs_)
         {
             Finish();
@@ -2961,7 +3019,7 @@ bool DockWindowTransition::OnAnimationFrame(
             }
             // DwmUnregisterThumbnail is independent of our composition commit.
             // Keep the previous live relationships until their replacements
-            // have been presented over the restored source.
+            // have been presented, while the native source remains cloaked.
             retiredWindowImage_.Reset();
             retiredGenieWindowImages_.clear();
             if (diagnosticCallback_) diagnosticCallback_(L"Dock restore realigned: image presented before source exposure");
@@ -3063,8 +3121,6 @@ bool DockWindowTransition::OnAnimationFrame(
                         imageHostRect_.right - imageHostRect_.left,
                         imageHostRect_.bottom - imageHostRect_.top, SWP_NOZORDER | SWP_NOACTIVATE) != FALSE;
                 }
-                if (aligned && !IsRectEmpty(&sourceBackgroundBounds_))
-                    aligned = PositionSourceBackground(windowRect_);
                 if (aligned)
                 {
                     retiredWindowImage_ = std::move(compositionWindowImage_);
@@ -3085,7 +3141,9 @@ bool DockWindowTransition::OnAnimationFrame(
                 return true;
             }
             ActivateRestoredWindowForHandoff();
-            if (restoreActivated_)
+            // A failed cross-process release retains ownership; do not retire
+            // the only visible image while its source is still cloaked.
+            if (!sourceCloaked_)
             {
                 if (!BeginPresentationBarrier(RestorePresentationPhase::ExposedSource))
                 {
@@ -3120,7 +3178,7 @@ bool DockWindowTransition::OnAnimationFrame(
         now < minimizeCleanupDeadlineMs_)
     {
         // Posting SC_MINIMIZE acknowledges dispatch, not the application's
-        // state change. Keep the presentation until the native handoff
+        // state change. Keep the source cloaked until that handoff
         // completes; some browser/toolkit UI threads process it late.
         return true;
     }
@@ -3154,21 +3212,12 @@ void DockWindowTransition::RequestRestoreForAnimation()
     if ((direction_ != DockWindowTransitionDirection::Restore && !pendingRestoreReversal_) ||
         !restoreCallback_ || restoreRequested_)
         return;
-    if ((nativeRestoreDeadline_ &&
-         !snowdesktop::dock_minimize::RequestIsCurrent(nativeRestoreDeadline_, GetTickCount())) ||
-        !handoff::Arm(sourceWindow_, hwnd_, false))
-    {
-        LogAbort(L"restore-native-handoff", E_ABORT);
-        CompleteImmediately();
-        return;
-    }
-    ClearExternalPresentationWait();
-    nativeRestoreDeadline_ = 0;
     restoreRequested_ = true;
     preparingRestore_ = !pendingRestoreReversal_;
     restoreGeometryStableTimeMs_ = 0.0;
     restoreCleanupDeadlineMs_ = MonotonicTimeMilliseconds() + kRestoreCleanupTimeoutMs;
-    // The background has been presented before this requests the real restore.
+    // The source cloak is ready. Any callback updates activation/observation
+    // while the native operation supplies the restored geometry.
     restoreCallback_(sourceWindow_, DockWindowRestoreTransitionPhase::RequestRestore);
 }
 
@@ -3289,12 +3338,6 @@ bool DockWindowTransition::PrepareRestoredWindow(double now)
                 const DWORD error = GetLastError();
                 rebindResult = error ? HRESULT_FROM_WIN32(error) : E_FAIL;
             }
-        }
-        if (prepared && !IsRectEmpty(&sourceBackgroundBounds_) && !PositionSourceBackground(frame))
-        {
-            rebindStage = L"background-position";
-            rebindResult = E_FAIL;
-            prepared = false;
         }
         if (prepared && !UsesCompositionImage() && (effect_ == 3 || effect_ == 4))
         {
@@ -3429,17 +3472,46 @@ ActivateRestoredWindowForHandoff()
     if (!restoreCallback_ || !sourceWindow_ ||
         !IsWindow(sourceWindow_) || IsIconic(sourceWindow_))
         return;
-    if (restoreActivated_) return;
-    if (backgroundRoot_ && !IsRectEmpty(&sourceBackgroundBounds_))
+    if (followSourceStack_ && sourceCloaked_)
     {
-        if (FAILED(backgroundRoot_->RemoveVisual(sourceBackground_.visual.Get()))) return;
-        sourceBackgroundBounds_ = {};
+        const bool restack = GetWindow(sourceWindow_, GW_HWNDNEXT) != hwnd_;
+        if (restack)
+            SetWindowPos(hwnd_, sourceWindow_, 0, 0, 0, 0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+        if (diagnosticCallback_)
+        {
+            wchar_t message[208]{};
+            swprintf_s(message, L"Show Desktop: restore handoff hwnd=%p presentation=%p aboveSource=%p restack=%d paired=%d",
+                static_cast<void*>(sourceWindow_), static_cast<void*>(hwnd_),
+                static_cast<void*>(GetWindow(sourceWindow_, GW_HWNDPREV)),
+                restack ? 1 : 0, GetWindow(sourceWindow_, GW_HWNDNEXT) == hwnd_ ? 1 : 0);
+            diagnosticCallback_(message);
+        }
     }
-    if (backgroundRoot_ && FAILED(compositionDevice_->Commit())) return;
+    ReleaseSourceCloak();
+    if (sourceCloaked_ || restoreActivated_) return;
     restoreActivated_ = true;
     restoreCallback_(
         sourceWindow_,
         DockWindowRestoreTransitionPhase::ActivateRestored);
+}
+
+void DockWindowTransition::ReleaseSourceCloak()
+{
+    snowdesktop::performance::Scope performanceScope("dock.transition", "source.expose");
+    if (!sourceCloaked_) return;
+    if (sourceCloakWindow_ && IsWindow(sourceCloakWindow_))
+    {
+        const HRESULT hr = sourceRelease_ ? sourceRelease_(sourceCloakWindow_, hwnd_) :
+            snowdesktop::dock_source_cloak::Release(sourceCloakWindow_, hwnd_);
+        if (FAILED(hr))
+        {
+            if (diagnosticCallback_) diagnosticCallback_(L"Dock source uncloak failed");
+            return;
+        }
+    }
+    sourceCloaked_ = false;
+    sourceCloakWindow_ = nullptr;
 }
 
 void DockWindowTransition::Finish()
@@ -3452,10 +3524,17 @@ void DockWindowTransition::Finish()
         ~FinishScope() { finishing = false; }
     } finishScope(finishing_);
     snowdesktop::performance::Scope performanceScope("dock.transition", "scene.retire");
-    handoff::Clear(sourceWindow_, hwnd_);
-    sourceBackgroundBounds_ = {};
+    const bool deferRelease = restoreCloak_ || (externalMinimize_ && awaitingMinimizePresentation_ &&
+        !snowdesktop::dock_minimize::RequestIsCurrent(externalMinimizeDeadline_, GetTickCount()));
+    if (deferRelease && sourceCloaked_ && sceneRetirement_)
+    {
+        namespace cloak = snowdesktop::dock_source_cloak;
+        const auto owner = cloak::CaptureOwner(hwnd_);
+        if (cloak::SameOwner(sourceCloakWindow_, owner))
+            SetPropW(sourceCloakWindow_, cloak::RecoveryProperty, owner.token);
+    }
+    restoreCloak_.reset();
     ClearExternalPresentationWait();
-    nativeRestoreDeadline_ = 0;
     awaitingMinimizePresentation_ = false;
     pendingExternalRestore_ = false;
     pendingRestoreReversal_.reset();
@@ -3502,14 +3581,13 @@ void DockWindowTransition::Finish()
         presentationCallback_(nullptr);
     if (wasPresenting && diagnosticCallback_)
         diagnosticCallback_(L"Dock taskbar phase: after-dock-layer-restore");
+    if (!deferRelease || !sceneRetirement_) ReleaseSourceCloak();
     if (sceneRetirement_)
     {
         auto state = std::move(sceneRetirement_);
         state->device = compositionDevice_;
         state->target = std::move(compositionTarget_);
         state->visual = std::move(compositionVisual_);
-        state->backgroundRoot = std::move(backgroundRoot_);
-        state->sourceBackground = std::move(sourceBackground_);
         state->scale = std::move(compositionScaleTransform_);
         state->effect = std::move(compositionEffect_);
         state->clip = std::move(compositionClip_);
@@ -3522,6 +3600,13 @@ void DockWindowTransition::Finish()
         state->window = transitionWindow;
         state->token = transitionWindow ? GetPropW(transitionWindow,
             snowdesktop::dock_source_cloak::HostTokenProperty) : nullptr;
+        if (sourceCloaked_)
+        {
+            state->source = sourceCloakWindow_;
+            state->owner = snowdesktop::dock_source_cloak::ReadOwner(state->source);
+            if (state->owner.window == transitionWindow)
+                SetPropW(state->source, snowdesktop::dock_source_cloak::RecoveryProperty, state->owner.token);
+        }
         if (transitionWindow)
         {
             // Transfer the UI reference to this HWND before the worker starts.
@@ -3531,6 +3616,8 @@ void DockWindowTransition::Finish()
             SetWindowLongPtrW(transitionWindow, GWLP_USERDATA, 0);
         }
         hwnd_ = nullptr;
+        sourceCloaked_ = false;
+        sourceCloakWindow_ = nullptr;
         const PTP_WORK work = state->work;
         state.release();
         SubmitThreadpoolWork(work);
@@ -3588,7 +3675,7 @@ void DockWindowTransition::Cancel()
     // Cancellation used to run after the caller had already dispatched its
     // native minimize. Preserve that accepted operation when only its first
     // frame is pending; explicit reversal uses Finish to withdraw that intent.
-    if ((awaitingMinimizePresentation_ && minimizeRequest_) || pendingExternalRestore_ || AwaitingRestoreBackground() ||
+    if ((awaitingMinimizePresentation_ && minimizeRequest_) || pendingExternalRestore_ || restoreCloak_ ||
         pendingRestoreReversal_) CompleteImmediately();
     else Finish();
 }
@@ -3627,7 +3714,7 @@ void DockWindowTransition::CompleteImmediately()
     if (direction_ == DockWindowTransitionDirection::Restore &&
         restoreCallback_ && sourceWindow_ && IsWindow(sourceWindow_))
     {
-        if (IsIconic(sourceWindow_))
+        if (restoreCloak_ || IsIconic(sourceWindow_))
         {
             CompleteRestoreAfterRenderFailure();
             return;
@@ -3696,7 +3783,7 @@ std::optional<DockWindowTransition::ThumbnailMotion> DockWindowTransition::GetTh
     if (presenting_ && SourceIdentityCurrent())
     {
         const double progress = awaitingRestoreVisibility_ ? 1.0 :
-            (awaitingMinimizePresentation_ || (AwaitingRestoreBackground() && !pendingRestoreReversal_) ||
+            (awaitingMinimizePresentation_ || (restoreCloak_ && !pendingRestoreReversal_) ||
                 preparingRestore_ || pendingExternalRestore_)
             ? 0.0 : std::clamp((now - animationStartTimeMs_) / std::max(1.0, animationDurationMs_), 0.0, 1.0);
         return ThumbnailMotion{sourceWindow_, direction_, progress};
@@ -3793,7 +3880,7 @@ LRESULT CALLBACK DockWindowTransition::WindowProc(
     case WM_DESTROY:
         if (self)
         {
-            handoff::Clear(self->sourceWindow_, window);
+            self->ReleaseSourceCloak();
             self->hwnd_ = nullptr;
         }
         break;

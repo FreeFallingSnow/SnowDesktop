@@ -2,7 +2,6 @@
 
 #include "dock_window_rules.h"
 #include "dock_window_source_cloak.h"
-#include "dock_window_visibility_handoff.h"
 #include "platform/window_support/window_support_runtime.h"
 
 #include <dwmapi.h>
@@ -13,7 +12,7 @@
 
 inline bool IsDockTaskWindow(HWND window, bool includeCloaked = false)
 {
-    if (!window || (!IsWindowVisible(window) && !snowdesktop::dock_visibility_handoff::HideInProgress(window)) ||
+    if (!window || !IsWindowVisible(window) ||
         GetAncestor(window, GA_ROOT) != window ||
         snowdesktop::dock_window_rules::IsTaskWindowExplicitlyExcluded(window))
         return false;

@@ -3,7 +3,7 @@
 #include "dock/dock_minimize_protocol.h"
 #include "dock/dock_minimize_target_policy.h"
 #include "dock/dock_task_window_actions.h"
-#include "dock/dock_window_visibility_handoff.h"
+#include "dock/dock_window_source_cloak.h"
 #include "dock/dock_window_transition.h"
 #include "platform/window_support/window_support_protocol.h"
 #include "settings/animation_settings.h"
@@ -316,19 +316,19 @@ bool WindowEdgeReveal::StartShellMinimizeBatch(DWORD deadline, DWORD action, boo
 bool WindowEdgeReveal::AlignOutgoingDockStack(DWORD deadline, DWORD action, DWORD peerProcess) const
 {
     if (!action || showDesktopAction_ != action || showDesktopRestoring_) return false;
-    const DWORD ownProcess = GetCurrentProcessId();
-    struct Presentation { HWND source; HWND window; DWORD process; };
-    std::vector<Presentation> ordered;
+    const HANDLE ownProcess = ULongToHandle(GetCurrentProcessId());
+    const HANDLE allowedPeer = ULongToHandle(peerProcess);
+    std::vector<dock_source_cloak::Owner> ordered;
     for (HWND source = GetTopWindow(nullptr); source && dock_minimize::RequestIsCurrent(deadline, GetTickCount());
          source = GetWindow(source, GW_HWNDNEXT))
     {
-        DWORD process = 0;
-        const HWND presentation = dock_visibility_handoff::PresentationFor(source, &process);
+        const auto owner = dock_source_cloak::ReadOwner(source);
         // The helper may also move overlays belonging to its authenticated host.
         // The source lease and action tag identify the prepared overlays.
-        if (presentation && (process == ownProcess || process == peerProcess) &&
-            GetPropW(presentation, kOutgoingDockActionProperty) == ULongToHandle(action))
-            ordered.push_back({source, presentation, process});
+        if ((owner.process == ownProcess || (allowedPeer && owner.process == allowedPeer)) &&
+            dock_source_cloak::IsLiveOwner(owner) &&
+            GetPropW(owner.window, kOutgoingDockActionProperty) == ULongToHandle(action))
+            ordered.push_back(owner);
     }
 
     HWND previous = dockBoundaryAction_ == action ? dockBoundary_ : nullptr;
@@ -337,7 +337,7 @@ bool WindowEdgeReveal::AlignOutgoingDockStack(DWORD deadline, DWORD action, DWOR
     for (const auto& owner : ordered)
     {
         if (!dock_minimize::RequestIsCurrent(deadline, GetTickCount())) break;
-        if (dock_visibility_handoff::PresentationFor(owner.source) != owner.window) continue;
+        if (!dock_source_cloak::IsLiveOwner(owner)) continue;
         // Promote front to back. A lower image can never overtake one still
         // waiting at its native position, even if a compositor frame intervenes.
         const HWND anchor = ResolveDockWindowTransitionInsertAfter(previous, false);
@@ -365,7 +365,6 @@ bool WindowEdgeReveal::AlignOutgoingDockStack(DWORD deadline, DWORD action, DWOR
 
 bool WindowEdgeReveal::ObserveWindow(HWND window, DWORD event)
 {
-    if (event == EVENT_OBJECT_HIDE && dock_visibility_handoff::HideInProgress(window)) return false;
     bool changed = false;
     if (event == EVENT_SYSTEM_MINIMIZEEND || event == EVENT_OBJECT_DESTROY ||
         (event == EVENT_OBJECT_HIDE && !IsIconic(window)))
