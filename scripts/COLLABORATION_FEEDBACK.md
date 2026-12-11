@@ -465,6 +465,8 @@
 
 - **跨工具会话观察续证（2026-12-04）**。Task `win10-menu-black-frame` 的原 `ready-and-wait` 工具会话失效后，`scripts/build.bat wait` 观察批次 `00f77ca7e8be4f7192b2deb9e49a4b79` 修订 0，退出 1 并返回 `Candidate observed tools/environment changed; capture a new context. Changed fields: PATH, tools.`。`status -Batch` 和已归档回执确认原 Run `8a2d766fb96c4e9e931630985b836795` 构建通过。再次出现只读续等需要另查归档结果的情况，建议在该错误上附原回执路径。沿用原构建，无需重提。
 
+- **Codex 更新后续等（2026-12-11）**。Codex Desktop 更新使 Task `task-8c234fa056e240d3a0133355d865ec65` 的原工具会话中断。`scripts/build.bat wait` 续等批次 `ab795e37c8b04578bfa8cb615bda312f` 修订 0、Run `3ac2edb9257f4b95b6db6eee617cec63`，观察到测试结束后以返回码 1 报 `Candidate observed tools/environment changed; capture a new context. Changed fields: PATH.`。另查 `status -Batch` 和原归档 `ab795e37c8b04578bfa8cb615bda312f.json`，确认该 Run 构建、激活和定向测试 3/3 已通过，原检出 EXE 的 SHA-256 与激活回执一致。本次仅复用原构建。只读续等仍需要从原归档区分观察方环境失配与执行结果，建议在失配回执中附归档状态及路径。
+
 ### CF-015 模块计划无法声明临时定向验证
 
 - **正式和临时检查无法同报（2026-11-27）**：Task `launcher-optional-missing`、批次 `1b12c09908f947d4b0787a0128b328ce` 修订 0 同时需要本地化、启动契约及隔离 Steam 目录探针。首次 `plan -Scope module -Suites selected -TemporaryVerification …` 返回 `TemporaryVerification describes the separate observation for a module plan with -Suites none.`，修正为在同一计划理由中记录临时探针，继续保留两项正式检查。未由此新增构建。临时探针暂无结构化的计划引用，后续可允许同一模块计划同时声明正式测试和独立临时观察。
