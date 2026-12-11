@@ -5,7 +5,11 @@
 #include "dock/dock_drop_rules.h"
 #include "layout/item_location.h"
 #include "shell/shell_file_operation_worker.h"
+#include "shell/shell_launch_policy.h"
 #include <shlwapi.h>
+#include <algorithm>
+#include <cwctype>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <unordered_map>
@@ -122,12 +126,13 @@ inline bool Materialize(const DragSourceList& sourceList, DropAction action,
             std::wstring dst = makeUniqueShortcutPath(path);
             if (dst.empty())
                 continue;
-            const auto folderTarget =
-                snowdesktop::item_location::
-                    ResolveFolderTarget(path);
-            if (folderTarget.kind ==
-                snowdesktop::item_location::
-                    FolderTargetKind::Shortcut)
+            const std::filesystem::path target(path);
+            auto extension = target.extension().wstring();
+            std::ranges::transform(extension, extension.begin(), [](wchar_t ch) {
+                return static_cast<wchar_t>(std::towlower(ch));
+            });
+            if (extension == L".lnk" && item_location::ResolveFolderTarget(path).kind ==
+                item_location::FolderTargetKind::Shortcut)
             {
                 // Preserve a folder shortcut as a shortcut file. Creating a
                 // new link whose target is the source .lnk produces a nested
@@ -136,8 +141,17 @@ inline bool Materialize(const DragSourceList& sourceList, DropAction action,
             }
             else
             {
+                std::wstring workingDirectory = desktopPath;
+                if (target.is_absolute() && extension != L".url" &&
+                    !shell_launch_policy::IsAdministratorRunnableExtension(extension) &&
+                    !item_location::IsLibraryAddress(path))
+                {
+                    const DWORD attributes = GetFileAttributesW(path.c_str());
+                    if (attributes != INVALID_FILE_ATTRIBUTES && !(attributes & FILE_ATTRIBUTE_DIRECTORY))
+                        workingDirectory = target.parent_path().wstring();
+                }
                 request.shortcuts.push_back({
-                    path, dst, desktopPath, true });
+                    path, dst, std::move(workingDirectory), true });
             }
             if (createdPathsBySource)
                 (*createdPathsBySource)[source.sourceIndex] = dst;
