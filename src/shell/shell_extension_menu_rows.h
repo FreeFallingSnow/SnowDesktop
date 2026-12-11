@@ -7,15 +7,28 @@
 
 namespace snowdesktop::shell_extensions::presentation_detail
 {
-inline std::string_view BuiltinFileSlot(std::string_view verb)
+enum class BuiltinFilePosition
+{
+    StartPin,
+    QuickAccessOrFavorites,
+    Compress,
+    Extract,
+    Other,
+};
+
+inline BuiltinFilePosition BuiltinFilePositionForVerb(std::string_view verb)
 {
     const auto key = StateCommandLower(verb);
-    if (const auto* pair = StatePairForVerb(key); pair && pair->id != "state:taskbar-pin")
-        return pair->id;
-    if (key == StartPinCommand) return "state:start-pin";
-    if (IsBuiltinFileExtractKey(key)) return "extract";
-    if (key == CompressToCommand || key == "windows.compressto") return CompressToCommand;
-    return {};
+    if (const auto* pair = StatePairForVerb(key))
+    {
+        if (pair->id == "state:start-pin") return BuiltinFilePosition::StartPin;
+        if (pair->id == "state:home-pin" || pair->id == "state:file-favorite")
+            return BuiltinFilePosition::QuickAccessOrFavorites;
+    }
+    if (key == StartPinCommand) return BuiltinFilePosition::StartPin;
+    if (key == CompressToCommand || key == "windows.compressto") return BuiltinFilePosition::Compress;
+    if (IsBuiltinFileExtractKey(key)) return BuiltinFilePosition::Extract;
+    return BuiltinFilePosition::Other;
 }
 
 inline const wchar_t* BuiltinFileGlyph(std::string_view verb)

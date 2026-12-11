@@ -8,6 +8,7 @@
 #include "shortcut_category_target.h"
 #include <algorithm>
 #include <iterator>
+#include <map>
 #include <set>
 #include <utility>
 #include <shlobj.h>
@@ -313,12 +314,17 @@ class Presentation
     }
     void AddBuiltinFilePlaceholders(std::vector<modern_menu::Item> &items, UINT moreCommand)
     {
+        auto entries = BuildBuiltinFilePlaceholders(source_);
+        std::stable_sort(entries.begin(), entries.end(), [](const auto& left, const auto& right) {
+            return presentation_detail::BuiltinFilePositionForVerb(left.key) <
+                presentation_detail::BuiltinFilePositionForVerb(right.key);
+        });
         std::vector<modern_menu::Item> pendingRows;
-        for (const auto& entry : BuildBuiltinFilePlaceholders(source_))
+        for (const auto& entry : entries)
         {
             auto row = Convert({entry}, {}, false, true).front();
             row.childrenPending = true;
-            builtinPlaceholders_.emplace(presentation_detail::BuiltinFileSlot(entry.key), row.command);
+            builtinPlaceholders_.emplace(presentation_detail::BuiltinFilePositionForVerb(entry.key), row.command);
             pendingRows.push_back(std::move(row));
         }
         hasBuiltinFileRows_ = !pendingRows.empty();
@@ -326,41 +332,36 @@ class Presentation
     }
     void CompleteBuiltinFileMenu(std::vector<modern_menu::Item> &items, const Reply &reply, UINT moreCommand)
     {
+        using presentation_detail::BuiltinFilePosition;
         builtinFileMenuPending_ = false;
         const Entry* chooser = nullptr;
-        std::vector<modern_menu::Item> additions;
-        bool filledPlaceholder = false;
+        std::multimap<BuiltinFilePosition, const Entry*> resolved;
         if (reply.ok)
         {
             for (const auto& entry : reply.entries)
             {
                 if (StateCommandLower(entry.key) == "openas") chooser = &entry;
                 else if (entry.enabled && (entry.token || !entry.children.empty()))
-                {
-                    const bool extract = source_.paths.size() == 1 && entry.token && entry.children.empty() &&
-                        IsBuiltinFileExtractKey(StateCommandLower(entry.key));
-                    if (extract && extractCommand_) continue;
-                    const auto slot = builtinPlaceholders_.find(presentation_detail::BuiltinFileSlot(entry.key));
-                    const auto pending = slot == builtinPlaceholders_.end() ? items.end() :
-                        std::find_if(items.begin(), items.end(), [&](const auto& item) {
-                            return item.command == slot->second;
-                        });
-                    if (pending != items.end() && !pending->childrenPending) continue;
-                    auto row = Convert({entry}, {}, false, true, pending != items.end() ? pending->command : 0);
-                    if (extract)
-                    {
-                        extractCommand_ = row.front().command;
-                        builtinFileTokens_.erase(extractCommand_);
-                    }
-                    if (pending != items.end())
-                    {
-                        *pending = std::move(row.front());
-                        filledPlaceholder = true;
-                    }
-                    else
-                        additions.push_back(std::move(row.front()));
-                }
+                    resolved.emplace(presentation_detail::BuiltinFilePositionForVerb(entry.key), &entry);
             }
+        }
+        std::vector<modern_menu::Item> rows;
+        auto previous = BuiltinFilePosition::Other;
+        for (const auto& [position, entry] : resolved)
+        {
+            // A folder shortcut can resolve Quick Access in the slot initially
+            // reserved for a file favorite. Give each position one command ID.
+            if (position != BuiltinFilePosition::Other && position == previous) continue;
+            previous = position;
+            const auto slot = builtinPlaceholders_.find(position);
+            auto row = Convert({*entry}, {}, false, true, slot != builtinPlaceholders_.end() ? slot->second : 0);
+            if (position == BuiltinFilePosition::Extract && source_.paths.size() == 1 &&
+                entry->token && entry->children.empty())
+            {
+                extractCommand_ = row.front().command;
+                builtinFileTokens_.erase(extractCommand_);
+            }
+            rows.push_back(std::move(row.front()));
         }
         const auto removed = std::erase_if(items, [&](const auto& item) {
             return item.childrenPending && std::any_of(builtinPlaceholders_.begin(), builtinPlaceholders_.end(),
@@ -368,8 +369,8 @@ class Presentation
         });
         builtinPlaceholders_.clear();
         CompleteOpenWith(items, chooser);
-        hasBuiltinFileRows_ = filledPlaceholder || !additions.empty();
-        Insert(items, additions, moreCommand, true);
+        hasBuiltinFileRows_ = !rows.empty();
+        Insert(items, rows, moreCommand, true);
         if (removed) presentation_detail::RemoveEmptySeparators(items);
         if (!reply.ok) builtinFileMenu_.reset();
     }
@@ -662,7 +663,7 @@ class Presentation
     MenuService &service_;
     std::function<void(bool)> completed_;
     std::unique_ptr<Session> builtinFileMenu_;
-    std::map<std::string_view, UINT> builtinPlaceholders_;
+    std::map<presentation_detail::BuiltinFilePosition, UINT> builtinPlaceholders_;
     std::map<UINT, UINT> builtinFileTokens_;
     UINT openWithCommand_ = 0;
     UINT extractCommand_ = 0;
