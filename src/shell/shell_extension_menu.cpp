@@ -2140,7 +2140,8 @@ std::vector<Entry> BuildBuiltinFilePlaceholders(const Request& request)
     const auto attributes = single ? GetFileAttributesW(first.c_str()) : INVALID_FILE_ATTRIBUTES;
     if (single && attributes == INVALID_FILE_ATTRIBUTES) return {};
     bool folder = single && ((attributes & FILE_ATTRIBUTE_DIRECTORY) || item_location::IsLibraryAddress(extension));
-    bool showStatePlaceholders = single;
+    bool showFileStatePlaceholders = single;
+    bool showStartPinPlaceholder = false;
     if (extension == L".lnk" && !folder)
     {
         const auto link = category_collection_rules::LoadFileShellLink(first);
@@ -2149,7 +2150,7 @@ std::vector<Entry> BuildBuiltinFilePlaceholders(const Request& request)
         const bool installerShortcut = link && SUCCEEDED(link.As(&data)) && data &&
             SUCCEEDED(data->GetFlags(&flags)) && (flags & SLDF_HAS_DARWINID);
         if (installerShortcut)
-            showStatePlaceholders = false;
+            showFileStatePlaceholders = false;
         else
         {
             wchar_t target[32768]{};
@@ -2159,9 +2160,10 @@ std::vector<Entry> BuildBuiltinFilePlaceholders(const Request& request)
                 std::filesystem::path(target).is_absolute();
             folder = (filesystemTarget && (saved.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) ||
                 item_location::IsStoredLibraryShortcut(first);
-            // Virtual app links and other unresolved targets rely on the live
-            // Shell result for pinning and Favorites, just like installer links.
-            showStatePlaceholders = filesystemTarget || folder;
+            showFileStatePlaceholders = filesystemTarget || folder;
+            // Virtual app targets can pin to Start independently of Home.
+            showStartPinPlaceholder = !showFileStatePlaceholders &&
+                category_collection_rules::HasApplicationsShellLinkPidlTarget(link.Get());
         }
     }
     std::vector<Entry> rows;
@@ -2177,7 +2179,7 @@ std::vector<Entry> BuildBuiltinFilePlaceholders(const Request& request)
         rows.push_back(std::move(row));
         return true;
     };
-    if (showStatePlaceholders)
+    if (showFileStatePlaceholders)
     {
         PERCEIVED type = PERCEIVED_TYPE_UNSPECIFIED;
         PERCEIVEDFLAG flags = 0;
@@ -2186,8 +2188,11 @@ std::vector<Entry> BuildBuiltinFilePlaceholders(const Request& request)
         const auto fileClass = extension.empty() ? std::wstring{} : RegistryString(extension);
         const auto registeredStartPin = !fileClass.empty() &&
             StateCommandLower(Utf8(RegistryString(fileClass + L"\\shellex\\ContextMenuHandlers\\PintoStartScreen"))) == StartPinCommand;
-        if (folder || archive || registeredStartPin || extension == L".lnk" || extension == L".appref-ms")
-            add(shell, 51606, "pintostartscreen");
+        showStartPinPlaceholder = folder || archive || registeredStartPin || extension == L".lnk" || extension == L".appref-ms";
+    }
+    if (showStartPinPlaceholder) add(shell, 51606, "pintostartscreen");
+    if (showFileStatePlaceholders)
+    {
         if (folder && !RegistryString(L"Folder\\shell\\pintohome", L"MUIVerb").empty())
             add(shell, 51601, "pintohome");
         if (!folder && extension != L".url" && !RegistryString(L"*\\shell\\pintohomefile", L"MUIVerb").empty())
