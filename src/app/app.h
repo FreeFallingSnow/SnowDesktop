@@ -1138,7 +1138,7 @@ private:
     bool IsDockDragSource(const DragSourceList& sources) const;
     bool IsDockFileDrag(const DragSourceList& sources) const;
     bool IsNativeDockDropAt(POINT point, const DragSourceList& sources) const;
-    bool CommitNativeDockFileDrop(const DragSourceList& sources, DropAction action);
+    bool CommitNativeDockFileDrop(const DragSourceList& sources, DropAction action, POINT screenPoint);
     void CompleteDockFileMove(const DragSourceList& sources, const std::vector<std::wstring>& paths);
     void ContinueDockContentMigration();
     bool IsStoredDesktopContentPath(const std::wstring& path) const;
@@ -4679,6 +4679,7 @@ private:
     static constexpr wchar_t kNativeDesktopArrangeWorkKey[] = L"arrange-native-desktop";
     HWND nativeDesktopArrangeMenu_ = nullptr;
     bool nativeDesktopArrangeInFlight_ = false;
+    std::uint64_t nativeDesktopDropSerial_ = 0;
     struct NativeDesktopArrangeRequest
     {
         snowdesktop::windows_desktop_layout::ArrangeOptions options;

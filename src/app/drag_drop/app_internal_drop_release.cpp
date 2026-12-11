@@ -13,10 +13,13 @@ DWORD DesktopApp::CommitInternalDragRelease(POINT point, DWORD keys, DWORD allow
     {
         auto sources = dragSession_.SourceList();
         const auto effect = IsDockFileDrag(sources) ? ChooseDropEffect(keys, allowed) : DROPEFFECT_NONE;
+        POINT screenPoint = point;
+        const bool hasScreenPoint = ClientToScreen(hwnd_, &screenPoint) != FALSE;
         EndDragSession();
         ReleaseCapturePreservingPointerState();
-        if (!effect) return DROPEFFECT_NONE;
-        return CommitNativeDockFileDrop(sources, DropActionFromClipboardEffect(effect)) ? effect : DROPEFFECT_NONE;
+        if (!effect || !hasScreenPoint) return DROPEFFECT_NONE;
+        return CommitNativeDockFileDrop(sources, DropActionFromClipboardEffect(effect), screenPoint)
+            ? effect : DROPEFFECT_NONE;
     }
     dragSession_.UpdateActionFromMods(mods);
     ResolveCurrentDragTargetAt(point, true);

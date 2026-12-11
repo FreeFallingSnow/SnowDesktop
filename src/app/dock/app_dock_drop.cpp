@@ -3,6 +3,7 @@
 #include "common/utils.h"
 #include "widgets/collection_group_rules.h"
 #include "desktop/desktop_source.h"
+#include "desktop/windows_desktop_layout.h"
 #include "dock/dock_drop_model.h"
 #include "dock/dock_desktop_return.h"
 #include "layout/grid_occupancy.h"
@@ -402,37 +403,36 @@ void DesktopApp::CompleteDockFileMove(const DragSourceList& sources, const std::
     RequestShellRefresh();
 }
 
-bool DesktopApp::CommitNativeDockFileDrop(const DragSourceList& sources, DropAction action)
+bool DesktopApp::CommitNativeDockFileDrop(const DragSourceList& sources, DropAction action, POINT screenPoint)
 {
     const auto desktop = snowdesktop::desktop_source::Directory();
     if (desktop.empty()) return false;
-    auto physical = sources;
-    const auto alreadyOnDesktop = [&](const auto& source) {
-        return action == DropAction::Move && CanPinExistingDesktopPaths({source.filePath});
-    };
-    std::erase_if(physical.entries, [&](const auto& source) {
-        return alreadyOnDesktop(source);
-    });
-    std::vector<std::wstring> logical;
-    for (const auto& source : sources.entries)
-        if (alreadyOnDesktop(source) &&
-            GetFileAttributesW(source.filePath.c_str()) != INVALID_FILE_ATTRIBUTES)
-            logical.push_back(source.filePath);
-    if (physical.entries.empty())
-    {
-        if (logical.empty()) return false;
-        CompleteDockFileMove(sources, logical);
-        return true;
-    }
-    if (IsSelfContainedFolderDrop(physical.FilePaths(), desktop)) return false;
+    auto paths = sources.FilePaths();
+    if (action == DropAction::Move)
+        std::erase_if(paths, [this](const auto& path) { return CanPinExistingDesktopPaths({path}); });
+    if (IsSelfContainedFolderDrop(paths, desktop)) return false;
     auto result = std::make_shared<snowdesktop::ShellFileOperationResult>();
-    return MaterializeFilesToDesktop(physical, action, true, nullptr,
-        [this, sources, action, logical = std::move(logical), result](bool) mutable {
+    return MaterializeFilesToDesktop(sources, action, true, nullptr,
+        [this, sources, action, screenPoint, result](bool) {
             if (result->outputs.empty()) return;
+            std::vector<std::wstring> destinations;
+            destinations.reserve(result->outputs.size());
+            for (const auto& output : result->outputs)
+                if (!output.destination.empty()) destinations.push_back(output.destination);
+            if (!destinations.empty())
+            {
+                const HWND receiver = controlHwnd_ ? controlHwnd_ : hwnd_;
+                shellModelWork_.Submit(L"native-desktop-drop:" + std::to_wstring(++nativeDesktopDropSerial_),
+                    [paths = std::move(destinations), screenPoint, stop = nativeDesktopLayoutLifetime_.get_token()] {
+                        return snowdesktop::windows_desktop_layout::PlaceDroppedIcons(paths, screenPoint, stop);
+                    }, [](HRESULT) {}, receiver, kBackgroundShellReadyMessage);
+            }
             if (action == DropAction::Move)
             {
-                for (const auto& output : result->outputs) logical.push_back(output.source);
-                CompleteDockFileMove(sources, logical);
+                std::vector<std::wstring> moved;
+                moved.reserve(result->outputs.size());
+                for (const auto& output : result->outputs) moved.push_back(output.source);
+                CompleteDockFileMove(sources, moved);
             }
             else RequestShellRefresh();
         }, false, result);

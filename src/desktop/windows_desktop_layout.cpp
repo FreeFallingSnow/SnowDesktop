@@ -762,6 +762,92 @@ HRESULT ArrangeIcons(const std::vector<std::vector<std::wstring>>& groups,
     return SaveIconLayout(arranged) ? S_OK : HRESULT_FROM_WIN32(ERROR_WRITE_FAULT);
 }
 
+HRESULT PlaceDroppedIcons(std::span<const std::wstring> paths, POINT screenPoint, std::stop_token stop)
+{
+    if (paths.empty() || stop.stop_requested()) return S_FALSE;
+    const DesktopDpiScope dpiScope;
+    const wchar_t* stage = nullptr;
+    ComPtr<IShellView> shellView;
+    ComPtr<IFolderView> view;
+    HRESULT status = OpenView(stage, shellView, view);
+    if (status != S_OK) return status;
+    status = view->GetAutoArrange();
+    if (status != S_FALSE) return FAILED(status) ? status : S_FALSE;
+    ComPtr<IShellFolder> folder;
+    status = view->GetFolder(IID_PPV_ARGS(&folder));
+    if (status != S_OK || !folder) return FAILED(status) ? status : E_PENDING;
+
+    std::unordered_map<std::wstring, size_t> pending;
+    for (size_t index = 0; index < paths.size(); ++index)
+        pending.try_emplace(ToUpperInvariant(paths[index]), index);
+    std::vector<ChildPidl> matched(paths.size());
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(900);
+    while (!pending.empty() && !stop.stop_requested() && std::chrono::steady_clock::now() < deadline)
+    {
+        ComPtr<IEnumIDList> enumeration;
+        status = view->Items(SVGIO_ALLVIEW, IID_PPV_ARGS(&enumeration));
+        if (FAILED(status)) return status;
+        if (enumeration)
+        {
+            while (!pending.empty() && std::chrono::steady_clock::now() < deadline && !stop.stop_requested())
+            {
+                PITEMID_CHILD child = nullptr;
+                status = enumeration->Next(1, &child, nullptr);
+                ChildPidl item(child);
+                if (status != S_OK || !item) break;
+                const auto found = pending.find(ToUpperInvariant(ParsingName(folder.Get(), item.get())));
+                if (found == pending.end()) continue;
+                matched[found->second] = std::move(item);
+                pending.erase(found);
+            }
+        }
+        if (!pending.empty() && !stop.stop_requested())
+            std::this_thread::sleep_until(std::min(deadline,
+                std::chrono::steady_clock::now() + std::chrono::milliseconds(75)));
+    }
+
+    std::vector<PCUITEMID_CHILD> items;
+    for (const auto& item : matched)
+        if (item) items.push_back(item.get());
+    if (items.empty() || stop.stop_requested()) return S_FALSE;
+
+    std::vector<POINT> positions{screenPoint};
+    if (items.size() > 1)
+    {
+        const HMONITOR monitor = MonitorFromPoint(screenPoint, MONITOR_DEFAULTTONULL);
+        GridPage page;
+        std::vector<GridPage> pages;
+        MonitorEnumContext monitors{};
+        monitors.pages = &pages;
+        if (monitor) EnumGridPageMonitorProc(monitor, nullptr, nullptr, reinterpret_cast<LPARAM>(&monitors));
+        POINT spacing{};
+        HWND window = nullptr;
+        if (pages.empty() || shellView->GetWindow(&window) != S_OK || view->GetSpacing(&spacing) != S_OK)
+            return E_PENDING;
+        const auto& target = pages.front();
+        const auto dpi = GetDpiForWindow(window);
+        const int width = MonitorSpacing(spacing.x, dpi, target.dpiX);
+        const int height = MonitorSpacing(spacing.y, dpi, target.dpiY);
+        const auto& work = target.workArea;
+        const int columns = AxisCount(work.right - work.left, width);
+        const int rows = AxisCount(work.bottom - work.top, height);
+        const Cell drop{AxisIndex(screenPoint.x, work.left, width), AxisIndex(screenPoint.y, work.top, height)};
+        std::vector<bool> used(static_cast<size_t>(columns * rows));
+        positions.clear();
+        for (size_t index = 0; index < items.size(); ++index)
+        {
+            const auto cell = ClaimNearestCell(drop, columns, rows, used);
+            if (!cell) break;
+            positions.push_back({work.left + cell->column * width, work.top + cell->row * height});
+        }
+    }
+    if (positions.empty() || stop.stop_requested()) return S_FALSE;
+    status = view->GetAutoArrange();
+    if (status != S_FALSE) return FAILED(status) ? status : S_FALSE;
+    return view->SelectAndPositionItems(static_cast<UINT>(positions.size()), items.data(), positions.data(),
+        SVSI_POSITIONITEM | SVSI_TRANSLATEPT | SVSI_NOSTATECHANGE);
+}
+
 namespace
 {
 Snapshot CaptureSnapshot(std::chrono::milliseconds budget, bool includePositions)
