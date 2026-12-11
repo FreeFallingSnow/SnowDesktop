@@ -2241,8 +2241,11 @@ private:
             }
             if (!keyboard && hovered.inlineContent == InlineContent::IconOnly)
             {
-                info.clippedTitle = hovered.label;
-                info.itemScreenRect = ItemScreenRect(popup, index);
+                if (hovered.children.empty())
+                {
+                    info.clippedTitle = hovered.label;
+                    info.itemScreenRect = ItemScreenRect(popup, index);
+                }
             }
             else if (!keyboard && !hovered.separator && !hovered.textInput && !hovered.label.empty())
             {
