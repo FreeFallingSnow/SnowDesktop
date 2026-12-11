@@ -1128,11 +1128,17 @@ public:
             }
             else if (item.inlineAction && !item.inlinePrimary)
             {
-                const auto style = !IsTextInputEditor(popup)
-                    ? menu_icon::InlineActionStyle::Plain
-                    : (item.command == options_.textInputSubmitCommand
-                        ? menu_icon::InlineActionStyle::Primary
-                        : menu_icon::InlineActionStyle::Secondary);
+                using menu_icon::InlineActionStyle;
+                auto style = InlineActionStyle::Plain;
+                if (IsTextInputEditor(popup))
+                    style = item.command == options_.textInputSubmitCommand
+                        ? InlineActionStyle::Primary : InlineActionStyle::Secondary;
+                else if (item.inlineContent == InlineContent::IconOnly)
+                {
+                    style = InlineActionStyle::IconOnly;
+                    if (submenuArrowFont_)
+                        iconFont = submenuArrowFont_;
+                }
                 menu_icon::DrawInlineAction(memoryDc, textFont_, iconFont,
                     view, row, state, palette_, metrics_, style);
             }
@@ -1663,7 +1669,9 @@ private:
             {
                 width = std::max(width,
                     metrics_.minimumWidth + metrics_.rowHeight);
-                if (IsInlineIconSlot(item))
+                if (item.inlineContent == InlineContent::IconOnly)
+                    inlineWidths[i] = std::min(metrics_.rowHeight, Scale(26, options_.dpi));
+                else if (IsInlineIconSlot(item))
                     inlineWidths[i] = metrics_.rowHeight;
                 else if (item.horizontalScrollAction && screenDc)
                 {
@@ -1855,8 +1863,14 @@ private:
                 }
                 const int narrowWidth = metrics_.rowHeight;
                 const int compactWidth = metrics_.rowHeight * 2;
-                const auto compactActionWidth = [&](int actionIndex) {
+                const auto fixedActionWidth = [&](int actionIndex) {
                     const auto& action = (*popup.items)[actionIndex];
+                    if (IsInlineIconSlot(action))
+                        return inlineWidths[actionIndex];
+                    if (action.label.empty())
+                        return narrowWidth;
+                    if (!action.compactInlineAction)
+                        return 0;
                     return action.measureInlineAction && inlineWidths[actionIndex] > 0
                         ? inlineWidths[actionIndex] : compactWidth;
                 };
@@ -1864,12 +1878,9 @@ private:
                 int fixedWidth = 0;
                 for (size_t i = position; i <= runEnd; ++i)
                 {
-                    const Item& action =
-                        (*popup.items)[regularIndices[i]];
-                    if (action.label.empty() || IsInlineIconSlot(action))
-                        fixedWidth += narrowWidth;
-                    else if (action.compactInlineAction)
-                        fixedWidth += compactActionWidth(regularIndices[i]);
+                    const int actionWidth = fixedActionWidth(regularIndices[i]);
+                    if (actionWidth > 0)
+                        fixedWidth += actionWidth;
                     else
                         ++flexibleCount;
                 }
@@ -1881,11 +1892,8 @@ private:
                 for (size_t i = position; i <= runEnd; ++i)
                 {
                     const int actionIndex = regularIndices[i];
-                    const Item& action = (*popup.items)[actionIndex];
-                    const bool narrow = action.label.empty() || IsInlineIconSlot(action);
-                    const int requestedWidth =
-                        narrow ? narrowWidth : (action.compactInlineAction
-                            ? compactActionWidth(actionIndex) : flexibleWidth);
+                    const int fixedAction = fixedActionWidth(actionIndex);
+                    const int requestedWidth = fixedAction > 0 ? fixedAction : flexibleWidth;
                     const int actionWidth = i == runEnd
                         ? shadowSize_ + width - editorInset - left
                         : requestedWidth;
