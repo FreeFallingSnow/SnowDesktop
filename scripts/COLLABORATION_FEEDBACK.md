@@ -170,6 +170,8 @@
 
 ### CF-010 等待结束回执过大
 
+- **无参状态查询续证（2026-12-11）**。Task `layout-save-failure-notice` 用 `scripts/build.bat status` 核对共同候选，回执展开历史账本并被工具截断。当时可见候选 `2371b5cf9a514843aeb2daf723f37193` 正在构建。改用 `status layout-save-failure-notice -Batch 09763dd82d7e4c4daed5f3beb017f71a` 读取本任务和活动候选摘要。无参入口默认精简仍待处理，未为反馈增加构建。
+
 - **无参状态查询续证（2026-12-11）**。Task `task-40cc1ed8346948cca031bef8ebec6ed0` 用 `scripts/build.bat status` 核对活动候选时，回执展开历史账本并被工具截断（chunk `267ae2`）。当时可见候选 `6d3706fad9364667b5b018aac4455db0` 正在构建。随后沿用本任务批次 `31d0d91b988d4301ac41d1b2ff19d23e` 的定向回执和原等待进程。共享反馈路径冲突期间保留了原任务旁证，归还后在同一任务合入。下一步仍是让无参状态默认精简，保留按需读取完整账本的入口。
 
 - **位置参数未限定 Task 查询（2026-12-11）**：翻页菜单 Task `task-98b2b1c51e1c4a238303b45fbb00905f` 在续修批次 `c7fcf2ed4b2943d7afd0873157a56f3f` 修订 3 使用 `scripts/build.bat task-list <Task ID>` 读取修订。调用误把位置参数当作范围，CLI 接受后返回完整任务历史，工具截断回执（chunk `72c0a3`）。源码确认该入口仅以 `-Files` 限定范围。改用 `status ID -Batch` 的精简回执。后续可拒绝未使用的位置参数，并提示单 Task 查询入口。没有因此追加构建。
@@ -291,6 +293,8 @@
 
 - **计划申报遇到 Git 事务（2026-12-07）**：Task `dock-builtin-widget-menu`、批次 `2af5d7b60d1140f4a45e4e801b99ba59` 修订 0 的 `plan` 连续两次以退出码 1 返回 `A Git transaction is running; retry after its receipt is durable.`，尚未启动 Run。源码确认通用 Git 租约探测只让部分等待入口在原进程中继续。保留同批次和修订，待租约释放后重报同一验证范围。P2，待评估计划申报是否能在原调用中等待短时 Git 事务并复核输入。
 - **编辑入口续证（2026-12-11）**：Task `native-desktop-dock-drop-position` 等待批次 `2371b5cf9a514843aeb2daf723f37193` 时，`begin` 以退出码 1 返回 `A Git transaction is running; retry after its receipt is durable.`。沿用同一 Task 重进等待，原批次 Run `091a499338ba4586bcd68f6a5c1e1abb` 进入资源准入后取得批次 `a3f7c710b70b4ebf84496f8f3830f599` 修订 0 编辑权。未新增独立构建。
+
+- **路径认领遇到 Git 事务（2026-12-11）**：Task `layout-save-failure-notice`、批次 `09763dd82d7e4c4daed5f3beb017f71a` 修订 0 的 `claim` 以退出码 1 返回 `A Git transaction is running; retry after its receipt is durable.`（chunk `4b554e`）。沿用同批次、修订和路径重试后取得认领。认领阶段仍需调用方重试，未重新登记或新增候选。
 
 - **后续菜单任务的编辑和提交交接（2026-12-07）**：Task `dock-item-settings-submenus` 的 `begin` 在上一批次候选运行期间等待，随后以退出码 1 返回 `A Git transaction is running; retry after its receipt is durable.`。Task `dock-power-menu-parity` 在批次 `a3511bf6ef014c2fbcdedfe7a06e6c81` 修订 0 已通过 Release 和共同检查后，第一次 `commit` 返回 `A cooperating Git transaction is running. Retry; shared index was not changed.`，重试同原批次提交为 `92c962364`。后续任务再次 `begin` 等待批次 `1b774e33c5a84aba9b7d4019ae10fef2` 冻结后进入 `ac5db02bd0af4517957b2ff5a58667c4`。未重复提交候选。编辑等待跨 Git 事务时保留原调用的建议仍适用。
 

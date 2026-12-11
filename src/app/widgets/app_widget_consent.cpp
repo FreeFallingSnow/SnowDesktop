@@ -234,14 +234,11 @@ void StartWidgetConsentDialog(HWND resultWindow,
     }).detach();
 }
 
-void ShowWidgetPermissionErrorAsync(
-    std::wstring title, std::wstring message)
+void ReportWidgetPermissionSaveFailure(const std::string& error)
 {
-    std::thread([title = std::move(title),
-                    message = std::move(message)]() {
-        snowdesktop::operation_feedback::ShowMessageBox(nullptr, message.c_str(), title.c_str(),
-            MB_OK | MB_ICONERROR);
-    }).detach();
+    const auto message = _LFW("app.widget_permission.save_failed", Utf8ToWide(error));
+    snowdesktop::operation_feedback::ShowMessageBox(nullptr, message.c_str(),
+        _LW("app.widget_permission.title"), MB_OK | MB_ICONERROR);
 }
 
 bool SameStringSet(const std::vector<std::string>& left,
@@ -313,10 +310,7 @@ bool DesktopApp::AddLuaWidgetAt(POINT screenPoint, const std::wstring& packageId
                 error);
         if (!applied)
         {
-            ShowWidgetPermissionErrorAsync(
-                _LW("app.widget_permission.title"),
-                _LFW("app.widget_permission.save_failed",
-                    Utf8ToWide(error)));
+            ReportWidgetPermissionSaveFailure(error);
             return false;
         }
     }
@@ -496,10 +490,7 @@ void DesktopApp::CompleteLuaWidgetConsent(
             grantedPermissions, grantedNetworkDomains, error);
     if (!applied)
     {
-        ShowWidgetPermissionErrorAsync(
-            _LW("app.widget_permission.title"),
-            _LFW("app.widget_permission.save_failed",
-                Utf8ToWide(error)));
+        ReportWidgetPermissionSaveFailure(error);
         return;
     }
     if (grant && pending.createOnGrant)
