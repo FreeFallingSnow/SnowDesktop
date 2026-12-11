@@ -722,6 +722,13 @@ bool DecodeDocument(const JsonValue& root, Document& document,
         return Fail(error, "layout root", "must be an object");
 
     Document decoded;
+    if (const auto* directory = root.Find("desktopContentRoot"); directory && directory->IsString())
+        decoded.desktopContentRoot = directory->string;
+    if (const auto* identities = root.Find("desktopContentFileIdentities"); identities && identities->IsObject())
+        for (const auto& [key, identity] : identities->object)
+            if (identity.IsString() && !key.empty() && identity.string.size() == 64 &&
+                identity.string.find_first_not_of("0123456789abcdef") == std::string::npos)
+                decoded.desktopContentFileIdentities.emplace_back(key, identity.string);
     const JsonValue* overrides = nullptr;
     if (!ReadObjectArray(root, "iconOverrides", overrides, error)) return false;
     if (overrides) for (const auto& object : overrides->array)
@@ -1134,7 +1141,7 @@ bool BuildClearedDocument(std::string_view contents, std::string& cleared,
     if (!ParseJson(contents, root, error) || !DecodeDocument(root, document, error))
         return false;
     for (const char* key : {"pages", "items", "widgets", "dockEntries", "navTabOrder",
-             "firstPageMonitor", "lastPageMonitor"})
+             "firstPageMonitor", "lastPageMonitor", "desktopContentFileIdentities"})
         root.object.erase(key);
     root.object["dockEnabled"] = BooleanValue(kDefaultDockEnabled);
     root.object["dockLayout"] = EncodeDockLayout(DockLayoutSettings{});

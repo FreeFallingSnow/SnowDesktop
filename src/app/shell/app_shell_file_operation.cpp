@@ -630,9 +630,7 @@ void DesktopApp::RequestShellRefresh()
 void DesktopApp::RequestFolderRefresh(const std::vector<std::wstring>& paths)
 {
     if (exitRequested_) return;
-    const auto storage = generalSettings_.dockContentStorageEnabled
-        ? snowdesktop::desktop_content_directory::Directory(generalSettings_.dockContentStorageDirectory)
-        : std::wstring{};
+    const auto storage = ActiveDesktopContentDirectory();
     for (const auto& path : paths)
     {
         const auto key = snowdesktop::shell_refresh::FolderKey(path);
@@ -992,29 +990,13 @@ snowdesktop::shell_refresh::Request DesktopApp::BuildShellRefreshRequest() const
     namespace fs = std::filesystem;
     snowdesktop::shell_refresh::Request request;
     request.iconVisibility = settingsIconVisibility_;
-    const fs::path personalDesktop = snowdesktop::desktop_source::Directory();
-    const fs::path storage = contentDirectory::Directory(generalSettings_.dockContentStorageDirectory);
-    const auto desktopFolders = snowdesktop::debug_profile::Enabled()
-        ? std::vector<fs::path>{personalDesktop} : snowdesktop::desktop_source::SystemDesktops();
-    if (generalSettings_.dockContentStorageEnabled && contentDirectory::ValidDirectory(storage.wstring()))
+    const fs::path storage = ActiveDesktopContentDirectory();
+    if (!storage.empty() && contentDirectory::ValidDirectory(storage.wstring()))
         request.extraDesktopDirectory = storage.wstring();
-    const auto addReference = [&](const std::wstring& key, bool mayMove = true) {
+    const auto addReference = [&](const std::wstring& key) {
         const fs::path path(key);
         if (!path.is_absolute() || !path.has_filename()) return;
         request.referencedFiles.push_back(key);
-        const auto normalized = ToUpperInvariant(path.wstring());
-        if (storage.empty() || personalDesktop.empty()) return;
-        fs::path other;
-        if (contentDirectory::IsTopLevelFile(storage, path)) other = personalDesktop;
-        else if (mayMove && generalSettings_.dockContentStorageEnabled && std::ranges::any_of(desktopFolders, [&](const auto& root) {
-                return contentDirectory::IsTopLevelFile(root, path);
-            })) other = storage;
-        if (!other.empty())
-        {
-            request.referencedFileFallbacks.try_emplace(normalized, std::vector<std::wstring>{
-                (other / contentDirectory::CollisionName(path, normalized)).wstring(),
-                (other / path.filename()).wstring()});
-        }
     };
     const auto addLibraryMembers = [&](const DesktopWidget& widget) {
         if (widget.libraryLocations)
@@ -1022,13 +1004,13 @@ snowdesktop::shell_refresh::Request DesktopApp::BuildShellRefreshRequest() const
                 if (member.path != widget.sourceFolderPath) request.folders.push_back(member.path);
     };
     for (const auto& entry : dockEntries_)
-        if (entry.type == DockEntryType::DesktopItem) addReference(entry.reference, !entry.keepOnDesktop);
+        if (entry.type == DockEntryType::DesktopItem) addReference(entry.reference);
     for (const auto& widget : widgets_)
     {
         if (widget.type == DesktopWidgetType::FolderMapping)
         {
             for (const auto* path : {&widget.sourceDesktopItemKey, &widget.sourceFolderPath})
-                if (contentDirectory::IsTopLevelFile(storage, *path)) addReference(*path, false);
+                if (contentDirectory::IsTopLevelFile(storage, *path)) addReference(*path);
             request.folders.push_back(widget.sourceFolderPath);
             if (widget.FolderSourceAddress() != widget.sourceFolderPath)
                 request.folders.push_back(widget.FolderSourceAddress());

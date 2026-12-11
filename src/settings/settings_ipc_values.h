@@ -188,7 +188,7 @@ SD_IPC_FIELDS(SettingsValues,
 SD_IPC_FIELDS(SettingsDomainRevisions,
     v.personalization, v.dock, v.systemTaskbar, v.navigation,
     v.general, v.category, v.desktop);
-SD_IPC_FIELDS(DesktopContentMigrationStatus, v.completed, v.total, v.running, v.failed, v.storing);
+SD_IPC_FIELDS(DesktopContentMigrationStatus, v.completed, v.total, v.running, v.failed, v.storing, v.locationLocked);
 SD_IPC_FIELDS(SettingsSnapshot,
     v.revision, v.generation, v.initialized, v.sessionActive,
     v.route, v.values, v.domainRevisions, v.dirtyDomains,

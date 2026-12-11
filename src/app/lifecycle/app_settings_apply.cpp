@@ -1207,10 +1207,31 @@ public:
             app_.dockContentMigrationInFlight_)
             return snowdesktop::SettingsActionResult::Failure(_LW("settings.desktopContentStorage.migrationBusy"));
         if (HasSettingsDomain(domains, SettingsDomain::General) &&
+            app_.generalSettings_.dockContentStorageDirectory != snapshot.values.general.dockContentStorageDirectory &&
+            (app_.generalSettings_.dockContentStorageEnabled || !app_.desktopContentManagedDirectory_.empty()))
+            return snowdesktop::SettingsActionResult::Failure(_LW("settings.desktopContentStorage.locationLocked"));
+        if (HasSettingsDomain(domains, SettingsDomain::General) &&
             !snowdesktop::desktop_content_directory::CanChangeDirectory(app_.generalSettings_.dockContentStorageDirectory,
                 snapshot.values.general.dockContentStorageDirectory))
             return snowdesktop::SettingsActionResult::Failure(
                 _LW("settings.desktopContentStorage.chooseEmptyLocation"), SettingsDomain::General);
+        if (HasSettingsDomain(domains, SettingsDomain::General) && app_.generalSettings_.dockContentStorageEnabled &&
+            !snapshot.values.general.dockContentStorageEnabled && app_.desktopContentManagedDirectory_.empty())
+        {
+            // Settings can close storage before the first maintenance pass.
+            // Keep its authorized path across that transition and a restart.
+            auto directory = app_.ActiveDesktopContentDirectory();
+            if (!directory.empty() && snowdesktop::desktop_content_directory::ValidDirectory(directory))
+            {
+                app_.desktopContentManagedDirectory_ = std::move(directory);
+                if (!app_.SaveLayoutSlots(false))
+                {
+                    app_.desktopContentManagedDirectory_.clear();
+                    return snowdesktop::SettingsActionResult::Failure(
+                        _LW("app.operation.layoutUnsaved"), SettingsDomain::General);
+                }
+            }
+        }
         if (domains == SettingsDomain::General && unchangedDockContentStorage &&
             snowdesktop::settings_update_rules::IsGeneralLoggingOnlyCommit(
                 app_.generalSettings_, snapshot.values.general))

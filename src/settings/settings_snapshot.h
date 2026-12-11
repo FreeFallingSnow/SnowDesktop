@@ -32,6 +32,7 @@ struct DesktopContentMigrationStatus
     bool running = false;
     bool failed = false;
     bool storing = false;
+    bool locationLocked = false;
     bool operator==(const DesktopContentMigrationStatus&) const = default;
 };
 

@@ -153,6 +153,14 @@ void DesktopApp::LoadLayoutSlots()
     layoutRecords_.clear();
     widgets_.clear();
     dockEntries_.clear();
+    desktopContentManagedDirectory_ = Utf8ToWide(document.desktopContentRoot.value_or(""));
+    if (!PathsEqualInsensitive(desktopContentManagedDirectory_,
+            snowdesktop::desktop_content_directory::Directory(generalSettings_.dockContentStorageDirectory)) ||
+        !snowdesktop::desktop_content_directory::ValidDirectory(desktopContentManagedDirectory_))
+        desktopContentManagedDirectory_.clear();
+    desktopContentFileIdentities_.clear();
+    for (const auto& [key, identity] : document.desktopContentFileIdentities)
+        desktopContentFileIdentities_.try_emplace(ToUpperInvariant(Utf8ToWide(key)), identity);
     savedPageIds_.clear();
     savedPageNames_.clear();
     savedPageColumns_.clear();
@@ -788,10 +796,27 @@ void DesktopApp::LoadLayoutSlots()
 
     // A Desktop Files member cannot own the storage directory or the folder
     // that contains it. Drop stale references before the first file read.
-    const std::filesystem::path storage = snowdesktop::desktop_content_directory::Directory(
+    namespace contentDirectory = snowdesktop::desktop_content_directory;
+    const std::filesystem::path storage = contentDirectory::Directory(
         generalSettings_.dockContentStorageDirectory);
     if (!storage.empty())
     {
+        // Layouts from before the managed root was recorded can establish
+        // ownership through an existing binding into the configured directory.
+        if (desktopContentManagedDirectory_.empty() && !generalSettings_.dockContentStorageEnabled &&
+            contentDirectory::ValidDirectory(storage.wstring()))
+        {
+            const auto isStored = [&](const std::wstring& key) {
+                return contentDirectory::IsTopLevelFile(storage, key);
+            };
+            const bool hasStoredReference = std::ranges::any_of(dockEntries_, [&](const DockEntry& entry) {
+                return entry.type == DockEntryType::DesktopItem && isStored(entry.reference);
+            }) || std::ranges::any_of(widgets_, [&](const DesktopWidget& widget) {
+                return (widget.type == DesktopWidgetType::Collection || widget.type == DesktopWidgetType::FileCategories) &&
+                    std::ranges::any_of(widget.itemKeys, isStored);
+            });
+            if (hasStoredReference) desktopContentManagedDirectory_ = storage.wstring();
+        }
         const auto isStorageContainer = [&](const std::wstring& key) {
             const std::filesystem::path path(key);
             return path.is_absolute() && snowdesktop::desktop_content_directory::Contains(
@@ -1340,7 +1365,23 @@ bool DesktopApp::SaveLayoutSlots(bool notifyFailure, bool background, std::wstri
         snowdesktop::dock_layout_codec::Write(file, entry, JsonEscapeUtf8);
         file << (i + 1 == orderedDockEntries.size() ? "\n" : ",\n");
     }
-    file << "  ],\n  \"navTabOrder\": [";
+    file << "  ],\n";
+    if (!desktopContentManagedDirectory_.empty())
+        file << "  \"desktopContentRoot\": \""
+             << JsonEscapeUtf8(desktopContentManagedDirectory_) << "\",\n";
+    if (!desktopContentFileIdentities_.empty())
+    {
+        file << "  \"desktopContentFileIdentities\": {";
+        bool firstIdentity = true;
+        for (const auto& [key, identity] : desktopContentFileIdentities_)
+        {
+            if (!firstIdentity) file << ", ";
+            firstIdentity = false;
+            file << "\"" << JsonEscapeUtf8(key) << "\": \"" << identity << "\"";
+        }
+        file << "},\n";
+    }
+    file << "  \"navTabOrder\": [";
     for (size_t i = 0; i < quickNavigation_->tabOrder.size(); ++i)
     {
         file << "\"" << JsonEscapeUtf8(quickNavigation_->tabOrder[i]) << "\"";

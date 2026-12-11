@@ -193,6 +193,7 @@ struct GeneralPagePresenter::Impl
     std::wstring dockStorageDirectory;
     bool dockStorageCrossVolume = false;
     std::shared_ptr<const std::wstring> dockStorageConfirmation;
+    bool dockStorageEnabled = false;
     bool dockStorageHasCustomDirectory = false;
     DesktopContentMigrationStatus dockStorageMigration;
 
@@ -1296,7 +1297,8 @@ struct GeneralPagePresenter::Impl
             }
             dockStorageCrossVolume = desktopVolume && storageVolume && *desktopVolume != *storageVolume;
         }
-        dockStorageToggle.IsOn(settings.dockContentStorageEnabled);
+        dockStorageEnabled = settings.dockContentStorageEnabled;
+        dockStorageToggle.IsOn(dockStorageEnabled);
         dockStorageHasCustomDirectory = !settings.dockContentStorageDirectory.empty();
         dockStorageOpen.IsEnabled(!dockStorageDirectory.empty() && static_cast<bool>(actions.openDockContentStorageDirectory));
         dockStorageReset.IsEnabled(!settings.dockContentStorageDirectory.empty());
@@ -1531,9 +1533,10 @@ struct GeneralPagePresenter::Impl
     {
         const auto& status = dockStorageMigration;
         const bool editing = !status.running && !dockStorageConfirmation;
+        const bool canChangeDirectory = editing && !dockStorageEnabled && !status.locationLocked;
         dockStorageToggle.IsEnabled(editing);
-        dockStorageBrowse.IsEnabled(editing);
-        dockStorageReset.IsEnabled(editing && dockStorageHasCustomDirectory);
+        dockStorageBrowse.IsEnabled(canChangeDirectory);
+        dockStorageReset.IsEnabled(canChangeDirectory && dockStorageHasCustomDirectory);
         const bool visible = status.running;
         dockStorageMigrationPanel.Visibility(visible ? mux::Visibility::Visible : mux::Visibility::Collapsed);
         if (!visible)

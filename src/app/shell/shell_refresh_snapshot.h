@@ -30,7 +30,6 @@ struct Request
     std::vector<std::wstring> folders;
     std::vector<std::wstring> referencedFiles;
     std::wstring extraDesktopDirectory;
-    std::unordered_map<std::wstring, std::vector<std::wstring>> referencedFileFallbacks;
     std::function<void(const DesktopItem&)> publishDesktopItem;
 };
 

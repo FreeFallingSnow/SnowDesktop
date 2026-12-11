@@ -322,54 +322,26 @@ bool snowdesktop::shell_refresh::ReadDesktop(
 void snowdesktop::shell_refresh::ReadReferencedFiles(const Request& request, Snapshot& snapshot)
 {
     if (!request.extraDesktopDirectory.empty())
-        ReadDesktopSource(request.iconVisibility, AreExplorerHiddenItemsVisible(), snapshot.desktopItems,
-            nullptr, false, {}, request.extraDesktopDirectory);
+    {
+        const DWORD attributes = GetFileAttributesW(request.extraDesktopDirectory.c_str());
+        if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) &&
+            !(attributes & FILE_ATTRIBUTE_REPARSE_POINT))
+            ReadDesktopSource(request.iconVisibility, AreExplorerHiddenItemsVisible(), snapshot.desktopItems,
+                nullptr, false, {}, request.extraDesktopDirectory);
+    }
 
     std::unordered_map<std::wstring, size_t> known;
     for (size_t index = 0; index < snapshot.desktopItems.size(); ++index)
         known.try_emplace(snapshot.desktopItems[index].layoutKey, index);
-    std::unordered_set<std::wstring> referenced;
-    for (const auto& path : request.referencedFiles) referenced.insert(ToUpperInvariant(path));
     for (const auto& path : request.referencedFiles)
     {
         const auto key = ToUpperInvariant(path);
         if (known.contains(key)) continue;
         WIN32_FIND_DATAW attributes{};
-        const auto fallback = request.referencedFileFallbacks.find(key);
-        const std::wstring* actualSource = &path;
-        HANDLE search = FindFirstFileW(actualSource->c_str(), &attributes);
-        if (search == INVALID_HANDLE_VALUE && fallback != request.referencedFileFallbacks.end())
-        {
-            const auto error = GetLastError();
-            if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND) continue;
-            for (const auto& candidate : fallback->second)
-            {
-                if (referenced.contains(ToUpperInvariant(candidate))) continue;
-                search = FindFirstFileW(candidate.c_str(), &attributes);
-                if (search == INVALID_HANDLE_VALUE) continue;
-                actualSource = &candidate;
-                break;
-            }
-        }
+        const HANDLE search = FindFirstFileW(path.c_str(), &attributes);
         if (search == INVALID_HANDLE_VALUE) continue;
         FindClose(search);
-        const auto actualPath = (std::filesystem::path(*actualSource).parent_path() / attributes.cFileName).wstring();
-        if (actualSource != &path)
-        {
-            // Reuse an item already read from either desktop root. It must
-            // occupy a single slot even when the saved reference uses its old path.
-            const auto existing = known.find(ToUpperInvariant(actualPath));
-            if (existing != known.end())
-            {
-                auto& item = snapshot.desktopItems[existing->second];
-                if (item.layoutKey == existing->first)
-                {
-                    item.layoutKey = key;
-                    known.try_emplace(key, existing->second);
-                }
-                continue;
-            }
-        }
+        const auto actualPath = (std::filesystem::path(path).parent_path() / attributes.cFileName).wstring();
         PIDLIST_ABSOLUTE pidl = nullptr;
         if (FAILED(SHParseDisplayName(actualPath.c_str(), nullptr, &pidl, 0, nullptr)) || !pidl) continue;
         const bool directory = (attributes.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
@@ -383,7 +355,6 @@ void snowdesktop::shell_refresh::ReadReferencedFiles(const Request& request, Sna
         if (!directory)
             item.fileSize = (static_cast<std::uint64_t>(attributes.nFileSizeHigh) << 32) | attributes.nFileSizeLow;
         if (request.publishDesktopItem) request.publishDesktopItem(item);
-        if (actualSource != &path) known.try_emplace(ToUpperInvariant(actualPath), snapshot.desktopItems.size());
         known.try_emplace(key, snapshot.desktopItems.size());
         snapshot.desktopItems.push_back(std::move(item));
     }

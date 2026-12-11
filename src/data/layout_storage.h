@@ -147,6 +147,8 @@ struct Document
     int schemaVersion = kCurrentSchemaVersion;
     std::optional<int> widgetTitleSchemaVersion;
     std::optional<int> widgetContentOptionsSchemaVersion;
+    std::optional<std::string> desktopContentRoot;
+    std::vector<std::pair<std::string, std::string>> desktopContentFileIdentities;
     std::optional<std::string> firstPageMonitor;
     std::optional<std::string> lastPageMonitor;
     std::optional<bool> dockEnabled;
