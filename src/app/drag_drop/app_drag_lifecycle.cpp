@@ -967,8 +967,15 @@ void DesktopApp::EndDragSession(bool publishDragResult)
     CancelFolderPreviewDragDwell();
     if (dockFolderPopupContainer_) dockFolderPopupContainer_->RestoreLibraryLocationAfterDrag();
     for (const auto& container : containers_)
+    {
         if (auto* mapping = dynamic_cast<FolderMapping*>(container.get()))
             mapping->RestoreLibraryLocationAfterDrag();
+        else if (auto* group = dynamic_cast<FileGroup*>(container.get()); group && group->RestoreLibraryLocationsAfterDrag())
+            InvalidateWidgetControls(*group);
+    }
+    for (const auto& source : dragSession_.SourceList().entries)
+        if (source.retainedItem)
+            if (HBITMAP bitmap = source.retainedItem->GetIconBitmap()) EraseD2DIconCacheForBitmap(bitmap);
     DockContainer::FinishFreeOrderForDrag(*this, false);
     dragSession_.End();
     SetDesktopStackStorageDrag(false);

@@ -541,6 +541,25 @@ bool FileGroup::WithHostedLibraryView(const std::function<bool(FolderMapping&)>&
     return context && operation(*library);
 }
 
+bool FileGroup::RestoreLibraryLocationsAfterDrag()
+{
+    bool changed = false;
+    const auto* active = GetActiveSourceContainer();
+    for (const auto& [id, view] : hostedSourceCache_)
+    {
+        auto* mapping = dynamic_cast<FolderMapping*>(view.get());
+        if (!mapping) continue;
+        if (mapping == active)
+        {
+            HostedFileSourceScope hosted(this, mapping);
+            changed |= hosted && mapping->RestoreLibraryLocationAfterDrag();
+        }
+        else changed |= mapping->RestoreLibraryLocationAfterDrag();
+    }
+    if (changed) InvalidateHostedView();
+    return changed;
+}
+
 ScrollingItemWidget* FileGroup::GetSourceContainerById(
     const std::wstring& childId) const
 {
@@ -1296,14 +1315,12 @@ size_t FileGroup::GetDropInsertIndex(
                     snowdesktop::widget_group_drop::AcceptsChild(DesktopWidgetType::FileGroup,
                         app_->widgets_[app_->mouseDownWidgetIndex_].type))))
         {
-            size_t index = std::min(
-                targetSlot->GetIndex(),
-                data_->childWidgetIds.size());
-            if (region == HitRegion::SortAfter)
-                index = std::min(
-                    index + 1,
-                    data_->childWidgetIds.size());
-            return index;
+            const auto& visible = GetVisibleSourceIds();
+            const auto& children = data_->childWidgetIds;
+            if (targetSlot->GetIndex() >= visible.size()) return children.size();
+            const auto target = std::ranges::find(children, visible[targetSlot->GetIndex()]);
+            const size_t index = static_cast<size_t>(target - children.begin());
+            return std::min(index + (region == HitRegion::SortAfter ? 1u : 0u), children.size());
         }
         auto* source = GetActiveSourceContainer();
         if (!source) return 0;
@@ -1318,7 +1335,9 @@ size_t FileGroup::GetDropInsertIndex(
     {
         if (targetSlot && targetSlot->GetItem())
         {
-            auto* source = GetSourceContainerForItem(targetSlot->GetItem());
+            auto* source = UsesFolderSearch()
+                ? GetSourceContainerById(FolderSearchSourceId(targetSlot->GetIndex()))
+                : GetSourceContainerForItem(targetSlot->GetItem());
             auto* data = source ? source->GetWidgetData() : nullptr;
             if (data)
             {
@@ -1674,6 +1693,8 @@ HitRegion FileGroup::HitTestDrag(
 
     if (IsGroupSearchActive())
     {
+        HitRegion libraryRegion{};
+        if (HitTestLibrarySearchDrop(pt, outSlot, libraryRegion)) return libraryRegion;
         Slot* searchSlot = nullptr;
         const HitRegion result =
             WidgetContainer::HitTestDrag(
@@ -1849,7 +1870,11 @@ WidgetMemberDestination FileGroup::ResolveMemberDestination(Slot* slot, HitRegio
     auto tab = SourceIdAtPoint(point);
     auto* source = tab.empty() ? GetActiveSourceContainer() : GetSourceContainerById(tab);
     if (tab.empty() && IsGroupSearchActive() && slot)
-        if (auto* hit = GetSourceContainerForItem(slot->GetItem())) source = hit;
+    {
+        source = UsesFolderSearch()
+            ? GetSourceContainerById(FolderSearchSourceId(slot->GetIndex()))
+            : GetSourceContainerForItem(slot->GetItem());
+    }
     if (!source) return {this, data_, 0, {}};
     if (tab.empty() && IsGroupSearchActive())
         return {source, source->GetWidgetData(), GetDropInsertIndex(slot, region), {}};

@@ -347,7 +347,7 @@ DragSourceList DesktopApp::BuildDragSourceList(
             return item && item->IsSearchResult(); }))
     {
         list.hasSearchResults = true;
-        list.searchViewId = origin && dynamic_cast<WidgetContainer*>(origin)
+        list.retainedViewId = origin && dynamic_cast<WidgetContainer*>(origin)
             ? dynamic_cast<WidgetContainer*>(origin)->GetWidgetData()->id : L"";
         list.hasDesktopIcons = false;
         list.hasExternalFiles = false;
@@ -366,6 +366,18 @@ DragSourceList DesktopApp::BuildDragSourceList(
             return !entry.filePath.empty() && !paths.insert(ToUpperInvariant(entry.filePath)).second;
         });
         list.BindRuntimeOrigin(list.origin);
+    }
+    else if (originData && originData->libraryLocations && list.hasFolderEntries)
+    {
+        list.librarySourceFolder = originData->sourceFolderPath;
+        if (auto* view = dynamic_cast<WidgetContainer*>(origin); view && view->GetWidgetData())
+            list.retainedViewId = view->GetWidgetData()->id;
+        for (auto& entry : list.entries)
+        {
+            entry.retainedItem = snowdesktop::CaptureSearchDragItem(*entry.item,
+                const_cast<DesktopApp*>(this), false);
+            entry.item = entry.retainedItem.get();
+        }
     }
     return list;
 }
@@ -721,15 +733,12 @@ DropPreviewList DesktopApp::BuildDropPreviewList(const DragSourceList& sourceLis
             preview.action = DropAction::Copy;
             preview.consumeDockSource = true;
         }
-        if (preview.targetWidget &&
-            preview.targetWidget->dateHeaders &&
-            !sourceList.hasSearchResults && sourceList.origin == preview.targetContainer &&
-            preview.action == DropAction::Move)
+        const bool reorder = !sourceList.hasSearchResults && sourceList.origin == preview.targetContainer &&
+            preview.action == DropAction::Move && (sourceList.librarySourceFolder.empty() ||
+                PathsEqualInsensitive(sourceList.librarySourceFolder, preview.targetWidget->sourceFolderPath));
+        if (preview.targetWidget->dateHeaders && reorder)
             return preview;
-        preview.fileBacked = !(
-            !sourceList.hasSearchResults && sourceList.origin == preview.targetContainer &&
-            preview.action == DropAction::Move) &&
-            IsDropFileBacked(sourceList, preview.targetKind, preview.action);
+        preview.fileBacked = !reorder && IsDropFileBacked(sourceList, preview.targetKind, preview.action);
         if (preview.targetKind == DropTargetKind::KeyedWidget && preview.action == DropAction::Move &&
             !IsDockContentWidget(*preview.targetWidget))
             preview.fileBacked |= std::ranges::any_of(sourceList.entries, [&](const auto& entry) {

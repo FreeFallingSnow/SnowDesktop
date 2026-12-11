@@ -1657,7 +1657,14 @@ bool DesktopApp::OnIconLoaded(WPARAM /*wParam*/, LPARAM lParam)
             if (widget.id != result->widgetId ||
                 widget.sourceFolderPath.empty())
                 return false;
-            for (auto& entry : widget.folderEntries)
+            auto* entries = &widget.folderEntries;
+            if (widget.libraryLocations)
+            {
+                const auto parent = std::filesystem::path(result->folderPath).parent_path().wstring();
+                const auto cached = widget.inactiveLibraryFolders.find(snowdesktop::shell_refresh::FolderKey(parent));
+                if (cached != widget.inactiveLibraryFolders.end()) entries = &cached->second.entries;
+            }
+            for (auto& entry : *entries)
             {
                 if (ToUpperInvariant(entry.fullPath) == ToUpperInvariant(result->folderPath) &&
                     snowdesktop::shell_icon_request::Matches(result->requestKey, entry))
@@ -1713,11 +1720,21 @@ bool DesktopApp::OnIconLoaded(WPARAM /*wParam*/, LPARAM lParam)
                     {
                         const size_t groupIndex = FindFileGroupIndexForChild(widget.id);
                         const auto& owner = groupIndex < widgets_.size() ? widgets_[groupIndex] : widget;
-                        RECT dirty = GetStandaloneWidgetFrameRect(owner);
-                        if (hwnd_ && !IsRectEmpty(&dirty))
+                        if (&owner == GetOpenPopupWidget())
                         {
-                            InflateRect(&dirty, 4, 4);
-                            InvalidateRect(hwnd_, &dirty, FALSE);
+                            InvalidateCollectionPopupContent();
+                            InvalidateFloatingPopupWindow(false);
+                        }
+                        if (widget.libraryLocations && HasDesktopWidgetComposition(owner.id))
+                            (void)QueueDesktopWidgetComposition(owner.id);
+                        else
+                        {
+                            RECT dirty = GetStandaloneWidgetFrameRect(owner);
+                            if (hwnd_ && !IsRectEmpty(&dirty))
+                            {
+                                InflateRect(&dirty, 4, 4);
+                                InvalidateRect(hwnd_, &dirty, FALSE);
+                            }
                         }
                     }
                     if (quickNavigation_->open)

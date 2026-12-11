@@ -149,13 +149,14 @@ std::vector<std::wstring> FolderMapping::LibraryMemberOrder() const
         app_->folderPreviewViews_.LibraryOrder(key));
 }
 
-FolderMapping::LibraryTabs FolderMapping::GetLibraryTabs() const
+FolderMapping::LibraryTabs FolderMapping::GetLibraryTabs(const std::vector<std::wstring>* order) const
 {
     LibraryTabs result;
     result.bounds = GetLibraryTabsRect();
     if (IsRectEmpty(&result.bounds)) return result;
     const auto address = snowdesktop::shell_refresh::FolderKey(data_->FolderSourceAddress());
-    for (const auto& path : LibraryMemberOrder())
+    const auto paths = order ? *order : LibraryMemberOrder();
+    for (const auto& path : paths)
     {
         const auto& members = data_->libraryLocations->members;
         const auto member = std::ranges::find(members, path, &snowdesktop::item_location::LibraryMember::path);
@@ -232,6 +233,7 @@ HitRegion FolderMapping::HitTestDrag(POINT point, Slot*& slot)
 {
     HitRegion region{};
     if (HitTestLibraryLocationDrop(point, slot, region)) return region;
+    if (HitTestLibrarySearchDrop(point, slot, region)) return region;
     return ScrollingItemWidget::HitTestDrag(point, slot);
 }
 
@@ -268,30 +270,35 @@ bool FolderMapping::ChangeLibraryLocation(std::wstring_view location, bool save)
     return true;
 }
 
-void FolderMapping::PreviewLibraryLocation(std::wstring_view location)
+bool FolderMapping::PreviewLibraryLocation(std::wstring_view location)
 {
-    if (!data_ || !data_->libraryLocations || data_->activeLibraryLocation == location ||
-        app_->dragSession_.Source() == this) return;
-    if (auto* group = dynamic_cast<FileGroup*>(app_->dragSession_.Source());
-        group && group->GetActiveSourceContainer() == this) return;
+    if (!data_ || !data_->libraryLocations || data_->activeLibraryLocation == location) return false;
     if (!libraryDragPreview_)
         libraryDragPreview_ = LibraryDragPreview{data_->FolderSourceAddress(), data_->sourceFolderPath,
             data_ == &app_->dockFolderPopupWidget_ ? app_->popupScrollOffset_ : data_->scrollOffset,
             GetFolderSearchScrollOffset()};
-    if (ChangeLibraryLocation(location, false))
-        app_->InvalidateWidgetControls(*this);
+    if (!ChangeLibraryLocation(location, false)) return false;
+    app_->InvalidateWidgetControls(*this);
+    return true;
 }
 
-void FolderMapping::RestoreLibraryLocationAfterDrag()
+bool FolderMapping::RestoreLibraryLocationAfterDrag()
 {
-    if (!libraryDragPreview_) return;
+    if (!libraryDragPreview_) return false;
     const auto previous = std::exchange(libraryDragPreview_, std::nullopt);
     if (!data_ || data_->FolderSourceAddress() != previous->address ||
-        !ChangeLibraryLocation(previous->location, false)) return;
+        !ChangeLibraryLocation(previous->location, false)) return false;
     data_->scrollOffset = previous->scroll;
     if (data_ == &app_->dockFolderPopupWidget_) app_->popupScrollOffset_ = previous->scroll;
     if (IsSearchActive()) SetFolderSearchScrollOffset(previous->searchScroll);
     app_->InvalidateWidgetControls(*this);
+    return true;
+}
+
+void FolderMapping::KeepLibraryLocationAfterDrag()
+{
+    if (libraryDragPreview_ && data_ && data_->FolderSourceAddress() == libraryDragPreview_->address)
+        SelectLibraryLocation(data_->activeLibraryLocation);
 }
 
 void FolderMapping::CompleteLibraryLocationDrop(DesktopApp& app, const snowdesktop::LibraryLocationDrop& drop)
@@ -347,7 +354,8 @@ bool FolderMapping::BeginLibraryTabPress(POINT point)
     if (!location || !data_) return false;
     if (!SelectLibraryLocation(*location)) return false;
     ClearLibraryTabFocus();
-    libraryTabPress_ = LibraryTabPress{data_->FolderSourceAddress(), std::move(*location), point, LibraryMemberOrder()};
+    const auto order = LibraryMemberOrder();
+    libraryTabPress_ = LibraryTabPress{data_->FolderSourceAddress(), std::move(*location), point, order, order};
     return true;
 }
 
@@ -364,8 +372,16 @@ bool FolderMapping::UpdateLibraryTabDrag(POINT point)
         press.dragging = true;
     }
     if (!press.inside || press.path.empty()) return false;
-    const auto target = LibraryLocationAt(point);
-    return target && snowdesktop::category_collection_rules::MoveTab(press.order, press.path, *target);
+    // A displaced label must not change the drag trigger under the pointer.
+    const auto original = GetLibraryTabs(&press.originalOrder);
+    const auto target = std::ranges::find_if(original.tabs,
+        [&](const auto& tab) { return PtInRect(&tab.visible, point); });
+    if (target == original.tabs.end()) return false;
+    auto order = press.originalOrder;
+    snowdesktop::category_collection_rules::MoveTab(order, press.path, target->path);
+    if (order == press.order) return false;
+    press.order = std::move(order);
+    return true;
 }
 
 void FolderMapping::EndLibraryTabPress(bool commit)

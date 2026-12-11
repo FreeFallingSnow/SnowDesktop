@@ -231,6 +231,9 @@ public:
     FolderEntry* GetFolderEntry() const { return entry_; }
     DesktopApp* GetApp() const { return app_; }
 
+protected:
+    virtual const FolderEntry* GetIconEntry() const { return entry_; }
+
 private:
     FolderEntry* entry_; /**< 指向底层 FolderEntry 的非拥有指针 */
     Container* container_; /**< 项所属的容器 */

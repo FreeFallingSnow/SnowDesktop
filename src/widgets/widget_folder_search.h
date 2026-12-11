@@ -12,7 +12,7 @@ class ScrollingItemWidget;
 
 namespace snowdesktop
 {
-std::shared_ptr<Item> CaptureSearchDragItem(const Item& item, DesktopApp* app);
+std::shared_ptr<Item> CaptureSearchDragItem(const Item& item, DesktopApp* app, bool searchResult = true);
 bool IsLibraryFolderSearch(const ScrollingItemWidget* view);
 Item* HitFolderSearchItem(ScrollingItemWidget& view, POINT point);
 inline UINT WidgetFolderSearchReadyMessage()
@@ -36,6 +36,7 @@ struct WidgetFolderSearchState
         size_t folderIndex = 0;
         std::shared_ptr<FolderEntry> recursive;
         bool indexed = false;
+        std::wstring libraryMember;
     };
     struct Section
     {

@@ -3,6 +3,7 @@
 #include "app/navigation/quick_navigation_state.h"
 #include "app/shell/shell_icon_request.h"
 #include "folder_preview_session.h"
+#include "categorized_popup_scope.h"
 
 #include "common/background_work.h"
 #include "common/l10n.h"
@@ -679,20 +680,8 @@ bool DesktopApp::UpdateFolderPreviewDragDwell(POINT point)
     const bool files = external ? externalLuaFileDropAvailable_ :
         std::any_of(entries.begin(), entries.end(), [](const auto& entry) { return !entry.filePath.empty(); });
     const bool overPopup = IsPointOccludedByOpenPopup(point);
-    FolderMapping* libraryView = nullptr;
-    if (dockFolderPopupContainer_ && dockFolderPopupWidget_.libraryLocations)
-    {
-        if (overPopup) libraryView = GetHostedFolderMappingPopupView(GetCollectionPopupRect(dockFolderPopupWidget_));
-        else dockFolderPopupContainer_->RestoreLibraryLocationAfterDrag();
-    }
-    for (const auto& container : containers_)
-        if (auto* view = dynamic_cast<FolderMapping*>(container.get()); view &&
-            view->GetWidgetData() && view->GetWidgetData()->libraryLocations)
-        {
-            const auto frame = view->GetFrameRect();
-            if (overPopup || !PtInRect(&frame, point)) view->RestoreLibraryLocationAfterDrag();
-            else if (!libraryView) libraryView = view;
-        }
+    auto* popupGroup = overPopup ? dynamic_cast<FileGroup*>(GetGroupPopupView()) : nullptr;
+    if (!overPopup && dockFolderPopupContainer_) dockFolderPopupContainer_->RestoreLibraryLocationAfterDrag();
     if (!files || !CanCurrentDragUseCollectionPopup() || dockRunningDrag_ ||
         quickNavigation_->open || HasActiveContextMenuSession() || SuppressDesktopWidgetDragTargets() ||
         (!IsPointOccludedByOpenPopup(point) && FindInactiveInlineFolderPreviewHostAtPoint(point)))
@@ -701,17 +690,19 @@ bool DesktopApp::UpdateFolderPreviewDragDwell(POINT point)
         return false;
     }
 
-    if (libraryView)
-        if (const auto location = libraryView->LibraryLocationAt(point);
-            location && !libraryView->LibraryDestination(*location).empty())
+    bool switchedLibrary = false;
+    const auto hoverLibrary = [&](FolderMapping& view) {
+        if (const auto location = view.LibraryLocationAt(point);
+            location && !view.LibraryDestination(*location).empty())
         {
-            const auto& viewId = libraryView->GetWidgetData()->id;
+            const auto& viewId = view.GetWidgetData()->id;
             if (dwell.libraryViewId != viewId || dwell.path != *location)
             {
                 CancelFolderPreviewDragDwell();
                 dwell.libraryViewId = viewId;
                 dwell.path = *location;
                 dwell.started = GetTickCount();
+                dwell.requested = view.GetWidgetData()->activeLibraryLocation == *location;
             }
             if (!dwell.timerArmed && !dwell.requested)
                 dwell.timerArmed = SetTimer(hwnd_, kFolderPreviewDragDwellTimerId,
@@ -721,10 +712,63 @@ bool DesktopApp::UpdateFolderPreviewDragDwell(POINT point)
                 if (dwell.timerArmed) KillTimer(hwnd_, kFolderPreviewDragDwellTimerId);
                 dwell.timerArmed = false;
                 dwell.requested = true;
-                libraryView->PreviewLibraryLocation(*location);
+                const auto paths = external ? externalFileDropPaths_ : dragSession_.SourceList().FilePaths();
+                if (!IsSelfContainedFolderDrop(paths, *location))
+                    switchedLibrary = view.PreviewLibraryLocation(*location);
             }
             return true;
         }
+        return false;
+    };
+    const auto hoverGroup = [&](FileGroup& group) {
+        const bool handled = group.WithHostedLibraryView(hoverLibrary);
+        if (handled && switchedLibrary)
+        {
+            group.InvalidateHostedView();
+            InvalidateWidgetControls(group);
+        }
+        return handled;
+    };
+    bool overLibraryTab = false;
+    if (popupGroup)
+    {
+        CategorizedPopupScope scope(popupGroup, GetCategorizedPopupFrame(GetCollectionPopupRect(*popupGroup->GetWidgetData())));
+        overLibraryTab = hoverGroup(*popupGroup);
+    }
+    else if (overPopup && dockFolderPopupContainer_ && dockFolderPopupWidget_.libraryLocations)
+        if (auto* view = GetHostedFolderMappingPopupView(GetCollectionPopupRect(dockFolderPopupWidget_)))
+            overLibraryTab = hoverLibrary(*view);
+
+    for (auto it = containers_.rbegin(); it != containers_.rend(); ++it)
+    {
+        auto* mapping = dynamic_cast<FolderMapping*>(it->get());
+        auto* group = dynamic_cast<FileGroup*>(it->get());
+        if ((!mapping && !group) || (popupGroup && group == popupGroup)) continue;
+        auto* view = mapping ? static_cast<ScrollingItemWidget*>(mapping) : group;
+        const RECT frame = view->GetFrameRect();
+        const bool inView = !overPopup && PtInRect(&frame, point) &&
+            (!desktopIconsHidden_ || IsRetainedContainer(view));
+        if (mapping)
+        {
+            if (!inView) mapping->RestoreLibraryLocationAfterDrag();
+            else if (!overLibraryTab) overLibraryTab = hoverLibrary(*mapping);
+        }
+        else
+        {
+            if (!inView)
+            {
+                if (group->RestoreLibraryLocationsAfterDrag()) InvalidateWidgetControls(*group);
+            }
+            else if (!overLibraryTab) overLibraryTab = hoverGroup(*group);
+        }
+    }
+    if (switchedLibrary)
+    {
+        InvalidateDragStaticScene(false);
+        RefreshDwellDragTarget(point);
+        PresentPointerInteractionFrame();
+    }
+    if (overLibraryTab) return true;
     if (!dwell.libraryViewId.empty()) CancelFolderPreviewDragDwell();
 
     std::optional<HeaderControl> navigation;

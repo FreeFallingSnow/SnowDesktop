@@ -33,7 +33,7 @@ void DragSession::Begin(Container* source, std::vector<Item*> items,
     source_ = source;
     items_ = std::move(items);
     sourceList_ = std::move(sourceList);
-    if (sourceList_.hasSearchResults)
+    if (sourceList_.hasSearchResults || !sourceList_.librarySourceFolder.empty())
     {
         items_.clear();
         for (auto& entry : sourceList_.entries)

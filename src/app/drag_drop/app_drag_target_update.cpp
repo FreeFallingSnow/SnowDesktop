@@ -10,6 +10,7 @@
 #include "core/drag_source_rebind.h"
 #include "core/transient_drag_slot.h"
 #include "drag_drop/file_source_eligibility.h"
+#include "drag_drop/library_location_drop.h"
 #include "ui/input/private_pointer.h"
 #include <map>
 #include <tuple>
@@ -168,6 +169,18 @@ void DesktopApp::ResolveCurrentDragTargetAt(POINT clientPoint, bool committing)
                 itemPad = group->GetDropInsertionPad(target.slot, target.region);
     }
     dragSession_.UpdateTarget(target.container, target.slot, target.region, itemPad);
+    // Keep the projected directory alive for a released file placement. Tab
+    // handoff already captures its destination and selects it after success.
+    if (committing && target.region != HitRegion::None && target.region != HitRegion::Blocked &&
+        !(target.slot && dynamic_cast<const snowdesktop::LibraryLocationDropItem*>(target.slot->GetItem())))
+    {
+        if (auto* mapping = dynamic_cast<FolderMapping*>(target.container)) mapping->KeepLibraryLocationAfterDrag();
+        else if (auto* group = dynamic_cast<FileGroup*>(target.container); group && group->SourceIdAtPoint(clientPoint).empty())
+            group->WithHostedLibraryView([](FolderMapping& view) {
+                view.KeepLibraryLocationAfterDrag();
+                return true;
+            });
+    }
 }
 
 void DesktopApp::RefreshDragTargetAt(POINT clientPoint, int mods)
@@ -304,12 +317,15 @@ void DesktopApp::RebindDragSourceAfterRebuild()
     // with empty source bindings; the next DragOver will rebuild its target.
     if (oldSourceList.Empty()) return;
 
-    if (oldSourceList.hasSearchResults)
+    if (oldSourceList.hasSearchResults || !oldSourceList.librarySourceFolder.empty())
     {
         DragSourceList rebound = oldSourceList;
+        if (dockFolderPopupOpen_ && dockFolderPopupContainer_ &&
+            dockFolderPopupWidget_.id == oldSourceList.retainedViewId)
+            source = dockFolderPopupContainer_.get();
         for (const auto& container : containers_)
-            if (auto* widget = dynamic_cast<WidgetContainer*>(container.get()); widget &&
-                widget->GetWidgetData()->id == oldSourceList.searchViewId) { source = widget; break; }
+            if (auto* widget = dynamic_cast<WidgetContainer*>(container.get()); !source && widget &&
+                widget->GetWidgetData()->id == oldSourceList.retainedViewId) { source = widget; break; }
         if (!source) { EndDragSession(); return; }
         std::vector<Item*> retained;
         for (auto& entry : rebound.entries)
@@ -319,7 +335,9 @@ void DesktopApp::RebindDragSourceAfterRebuild()
             if (!entry.desktopKey.empty()) entry.desktopIndex = FindItemIndexByKey(entry.desktopKey);
             retained.push_back(entry.item);
         }
-        rebound.BindRuntimeOrigin(source);
+        const auto* group = dynamic_cast<const FileGroup*>(source);
+        rebound.BindRuntimeOrigin(group && !oldSourceList.librarySourceFolder.empty()
+            ? group->GetSourceContainerById(oldSourceList.originWidgetId) : source);
         dragSession_.RebindSource(source, std::move(retained), std::move(rebound));
         return;
     }
@@ -655,9 +673,12 @@ bool DesktopApp::HitTestPopupForDrag(POINT client,
 
         targetContainer = dockFolderPopupContainer_.get();
         if (auto* libraryView = dockFolderPopupWidget_.libraryLocations
-                ? GetHostedFolderMappingPopupView(popup) : nullptr;
-            libraryView && libraryView->HitTestLibraryLocationDrop(client, targetSlot, targetRegion))
-            return true;
+                ? GetHostedFolderMappingPopupView(popup) : nullptr)
+        {
+            if (libraryView->HitTestLibraryLocationDrop(client, targetSlot, targetRegion) ||
+                libraryView->HitTestLibrarySearchDrop(client, targetSlot, targetRegion))
+                return true;
+        }
 
         // 文件夹不能拖入自身弹窗：目标即源文件夹本身或其子目录，
         // 直接整窗标记 Blocked，避免递归复制进自己并清掉 Dock 引用。

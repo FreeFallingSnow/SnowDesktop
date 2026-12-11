@@ -515,6 +515,8 @@ public:
     void ApplyFolderSearchMarquee(const RECT& contentRect);
     void DrawFolderSearch(ID2D1DeviceContext* context);
     std::wstring FolderSearchSourceId(const Item* item) const;
+    std::wstring FolderSearchSourceId(size_t index) const;
+    bool HitTestLibrarySearchDrop(POINT point, Slot*& slot, HitRegion& region);
     RECT GetFolderSearchMoreRect(size_t sectionIndex) const;
     size_t FolderSearchMoreAtPoint(POINT point) const;
     bool ExpandFolderSearchAtPoint(POINT point);
@@ -883,8 +885,9 @@ public:
     bool BindLibraryDirectoryDrop(RECT bounds, std::wstring_view location, Slot*& slot, HitRegion& region);
     HitRegion HitTestDrag(POINT point, Slot*& slot) override;
     bool SelectLibraryLocation(std::wstring_view location);
-    void PreviewLibraryLocation(std::wstring_view location);
-    void RestoreLibraryLocationAfterDrag();
+    bool PreviewLibraryLocation(std::wstring_view location);
+    bool RestoreLibraryLocationAfterDrag();
+    void KeepLibraryLocationAfterDrag();
     static void CompleteLibraryLocationDrop(DesktopApp& app, const snowdesktop::LibraryLocationDrop& drop);
     bool BeginLibraryTabPress(POINT point);
     bool HasLibraryTabPress() const { return libraryTabPress_.has_value(); }
@@ -949,6 +952,7 @@ private:
         std::wstring path;
         POINT point{};
         std::vector<std::wstring> order;
+        std::vector<std::wstring> originalOrder;
         bool dragging = false;
         bool inside = true;
     };
@@ -962,7 +966,7 @@ private:
     };
 
     std::vector<std::wstring> LibraryMemberOrder() const;
-    LibraryTabs GetLibraryTabs() const;
+    LibraryTabs GetLibraryTabs(const std::vector<std::wstring>* order = nullptr) const;
     void DrawLibraryTabs(ID2D1DeviceContext* context);
     void EnsureLibraryTabVisible(std::wstring_view location);
     bool SaveLibraryMemberOrder(std::vector<std::wstring> order);
@@ -1201,6 +1205,7 @@ public:
     void InvalidateHostedView();
     ScrollingItemWidget* GetActiveSourceContainer() const;
     bool WithHostedLibraryView(const std::function<bool(FolderMapping&)>& operation);
+    bool RestoreLibraryLocationsAfterDrag();
     ScrollingItemWidget* GetSourceContainerById(
         const std::wstring& childId) const;
     std::vector<Item*> GetHostedSelectedItemsForSource(

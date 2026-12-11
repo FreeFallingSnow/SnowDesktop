@@ -213,7 +213,7 @@ struct DragSourceEntry
 {
     DropSourceKind kind = DropSourceKind::Unknown;
     Item* item = nullptr;
-    std::shared_ptr<Item> retainedItem; ///< search-drag snapshot lifetime
+    std::shared_ptr<Item> retainedItem; ///< Snapshot used when the visible source can change during drag.
     size_t sourceIndex = 0;
     size_t desktopIndex = static_cast<size_t>(-1);
     size_t memberIndex = static_cast<size_t>(-1);
@@ -269,7 +269,8 @@ struct DragSourceList
      */
     bool hasFileGroupSourceLabels = false;
     bool hasSearchResults = false;
-    std::wstring searchViewId;
+    std::wstring retainedViewId;
+    std::wstring librarySourceFolder;
     std::optional<std::uint64_t> dropSelectionRevision;
 
     bool Empty() const { return entries.empty(); }
