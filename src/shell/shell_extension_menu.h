@@ -16,7 +16,7 @@
 
 namespace snowdesktop::shell_extensions
 {
-enum class FileMenuScope { All, Builtin, BuiltinWithOpenWith };
+enum class FileMenuScope { All, Builtin, OpenWith };
 
 struct Request
 {
@@ -124,7 +124,8 @@ private:
 };
 
 // One fresh COM/menu selection in a supervised child. Explicitly opted-in,
-// healthy ordinary workers have a bounded pool; Start uses a separate pool.
+// healthy ordinary workers have a bounded pool. The built-in scopes and Start
+// reuse their own workers independently of extension discovery.
 // Tokens expire when this object closes; they are never cached.
 class Session
 {

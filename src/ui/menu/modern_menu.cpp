@@ -396,9 +396,14 @@ public:
                                       pointerSafe;
                 if (!pendingItems)
                     pendingItems = options_.pollItems(rootItems_, canApply || (options_.pollPrefetchedSubmenus && pointerSafe));
+                else if (options_.pollPrefetchedSubmenus && pointerSafe)
+                {
+                    // Merge independent replies into the pending layout while
+                    // the pointer holds it in place. Stable rows below can
+                    // still resolve through ApplyPrefetchedChildren.
+                    if (auto next = options_.pollItems(*pendingItems, true)) pendingItems = std::move(next);
+                }
                 else
-                    // A layout-changing candidate may wait for pointer leave;
-                    // continue deadline/recovery observation in the meantime.
                     options_.pollItems(rootItems_, false);
                 if (pendingItems && options_.pollPrefetchedSubmenus && pointerSafe)
                 {

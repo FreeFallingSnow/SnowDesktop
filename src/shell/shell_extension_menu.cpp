@@ -50,6 +50,7 @@ constexpr std::uint64_t kMenuSignatureSeed = 14695981039346656037ull;
 std::atomic<unsigned> sessions{0};
 std::atomic<unsigned> startPinSessions{0};
 std::atomic<unsigned> builtinFileSessions{0};
+std::atomic<unsigned> openWithSessions{0};
 std::atomic<unsigned> metadataSessions{0};
 constexpr unsigned kMaximumMetadataSessions = 3;
 constexpr ULONGLONG kWorkerLifetimeMs = 300000;
@@ -989,11 +990,16 @@ struct Host
                 entry.token = next++;
                 commands[entry.token] = {&source, item.wID - 1, false};
             }
-            Bitmap(entry, item.hbmpItem);
-            if (entry.pixels.empty())
-                Bitmap(entry, entry.checked && item.hbmpChecked ? item.hbmpChecked : item.hbmpUnchecked);
-            if (entry.pixels.empty() && !(item.fType & MFT_OWNERDRAW))
-                CallbackBitmap(entry, source, menu, item);
+            const bool useBuiltinArtwork = depth == 0 && request && request->fileMenuScope == FileMenuScope::Builtin &&
+                (StatePairForVerb(entry.key) || IsBuiltinFileExtractKey(StateCommandLower(entry.key)));
+            if (!useBuiltinArtwork)
+            {
+                Bitmap(entry, item.hbmpItem);
+                if (entry.pixels.empty())
+                    Bitmap(entry, entry.checked && item.hbmpChecked ? item.hbmpChecked : item.hbmpUnchecked);
+                if (entry.pixels.empty() && !(item.fType & MFT_OWNERDRAW))
+                    CallbackBitmap(entry, source, menu, item);
+            }
             // Fill resource-backed artwork before publishing root headers.
             // The same helper/cache serves previews and complete menus.
             if (depth == 0 && request && !request->startPinOnly && !openWithMenu &&
@@ -1187,7 +1193,7 @@ struct Host
                 { wchar_t text[40]{}; StringFromGUID2(canonical, text, 40); entry.key = Utf8(text); }
                 if (windowsCompress && depth != 0 && !ArchiveCompressionForVerb(entry.key)) return {};
                 PWSTR icon = nullptr;
-                if (SUCCEEDED(current->GetIcon(selection.Get(), &icon)) && icon)
+                if (!windowsCompress && SUCCEEDED(current->GetIcon(selection.Get(), &icon)) && icon)
                 { LoadMenuCommandIcon(entry, icon); CoTaskMemFree(icon); }
                 if ((flags & ECF_HASSUBCOMMANDS) && !request.rootMetadataOnly)
                 {
@@ -1408,6 +1414,7 @@ struct Host
         {
             // ShellLink can expose the target document's Open With command.
             // Keep the original link selection so the aggregate owns its token.
+            providers.Load(request);
             if (FAILED(native->folder->GetUIObjectOf(window, 1, &child, IID_IContextMenu, nullptr,
                     reinterpret_cast<void **>(native->context.GetAddressOf()))))
                 return unavailable;
@@ -1461,6 +1468,13 @@ struct Host
         if (request.startPinOnly && (request.background || request.catalogueOnly || request.paths.size() != 1 ||
             !request.sourceClsid.empty() || !request.sourceKey.empty())) return {};
         if (request.originalShortcutOnly && !CanQueryOriginalShortcutObjects(request)) return {};
+        if (request.fileMenuScope == FileMenuScope::OpenWith)
+        {
+            MenuTiming timing("builtin_file.open_with");
+            auto reply = QueryOpenWith(request);
+            timing.Record("complete", static_cast<unsigned>(reply.entries.size()));
+            return reply;
+        }
         const bool compressOnly = builtin && !request.background && request.paths.size() > 1;
         progress("load registered menu providers");
         const auto packages = !builtin && !request.startPinOnly && !request.originalShortcutOnly && request.sourceClsid.empty()
@@ -1713,12 +1727,6 @@ struct Host
             });
         if (!builtin) NvidiaCompatibility(request, reply);
         AppendExplorerCommands(request, native->folder.Get(), raw, packages, reply);
-        if (request.fileMenuScope == FileMenuScope::BuiltinWithOpenWith)
-        {
-            auto openWith = QueryOpenWith(request);
-            reply.entries.insert(reply.entries.begin(), std::make_move_iterator(openWith.entries.begin()),
-                std::make_move_iterator(openWith.entries.end()));
-        }
         if (count >= kMaximumEntries)
             return {};
         IdentifyEntries(reply.entries);
@@ -2230,7 +2238,8 @@ struct Session::Impl
     std::uint64_t generation = 0;
     DWORD timeout = 8000;
     bool delivered = false, detached = false, succeeded = false, startPinOnly = false;
-    bool reusableQuery = false, rootMetadataOnly = false, builtinFileOnly = false;
+    FileMenuScope fileMenuScope = FileMenuScope::All;
+    bool reusableQuery = false, rootMetadataOnly = false;
     unsigned queryUses = 0;
     unsigned maximumQueryUses = kMaximumWarmQueries;
     bool ownsSessionSlot = false, preparationOnly = false, preparationReady = false, preparationFailed = false;
@@ -2252,6 +2261,12 @@ struct Session::Impl
             sampleDirectory.clear();
         }
     }
+    static std::atomic<unsigned>& SessionCounter(FileMenuScope scope, bool startPin, bool metadata)
+    {
+        if (scope == FileMenuScope::Builtin) return builtinFileSessions;
+        if (scope == FileMenuScope::OpenWith) return openWithSessions;
+        return startPin ? startPinSessions : metadata ? metadataSessions : sessions;
+    }
     ~Impl()
     {
         channel.Close();
@@ -2259,8 +2274,7 @@ struct Session::Impl
         RemoveSample();
         RemoveRetiredSamples();
         if (ownsSessionSlot)
-            (builtinFileOnly ? builtinFileSessions : startPinOnly ? startPinSessions :
-                rootMetadataOnly ? metadataSessions : sessions).fetch_sub(1);
+            SessionCounter(fileMenuScope, startPinOnly, rootMetadataOnly).fetch_sub(1);
     }
 };
 thread_local std::vector<std::unique_ptr<Session::Impl>> Session::Impl::idle;
@@ -2313,8 +2327,7 @@ Session::Session(const Request &request, DWORD queryTimeoutMs, bool usePreparedW
 {
     MenuTiming timing("helper_start");
     const bool builtin = request.fileMenuScope != FileMenuScope::All;
-    auto &counter = builtin ? builtinFileSessions : request.startPinOnly ? startPinSessions :
-        request.rootMetadataOnly ? metadataSessions : sessions;
+    auto &counter = Impl::SessionCounter(request.fileMenuScope, request.startPinOnly, request.rootMetadataOnly);
     const auto limit = builtin || request.startPinOnly ? 1u :
         request.rootMetadataOnly ? kMaximumMetadataSessions : 2u;
     bool acquiredSlot = false;
@@ -2327,11 +2340,13 @@ Session::Session(const Request &request, DWORD queryTimeoutMs, bool usePreparedW
             return worker->generation != generation || !worker->process->Running() ||
                 GetTickCount64() - worker->born >= kWorkerLifetimeMs ||
                 (!worker->startPinOnly && worker->queryUses >= worker->maximumQueryUses) ||
-                (!builtin && !request.startPinOnly && !usePreparedWorker && !worker->startPinOnly && !worker->preparationOnly &&
+                (!builtin && worker->fileMenuScope == FileMenuScope::All && !request.startPinOnly && !usePreparedWorker &&
+                    !worker->startPinOnly && !worker->preparationOnly &&
                     worker->rootMetadataOnly == request.rootMetadataOnly);
         });
         const auto available = std::find_if(idle.begin(), idle.end(), [&](const auto &worker) {
-            if (builtin) return false;
+            if (worker->fileMenuScope != request.fileMenuScope) return false;
+            if (builtin) return true;
             if (request.startPinOnly) return worker->startPinOnly;
             if (!usePreparedWorker || worker->startPinOnly || worker->rootMetadataOnly != request.rootMetadataOnly) return false;
             if (!worker->preparationOnly) return worker->reusableQuery;
@@ -2359,8 +2374,8 @@ Session::Session(const Request &request, DWORD queryTimeoutMs, bool usePreparedW
         }
         if (!impl_) impl_ = std::make_unique<Impl>();
         impl_->startPinOnly = request.startPinOnly;
-        impl_->builtinFileOnly = builtin;
-        impl_->reusableQuery = usePreparedWorker && !request.startPinOnly;
+        impl_->fileMenuScope = request.fileMenuScope;
+        impl_->reusableQuery = builtin || (usePreparedWorker && !request.startPinOnly);
         impl_->rootMetadataOnly = request.rootMetadataOnly;
         impl_->maximumQueryUses = MaximumWorkerQueries(request);
         ++impl_->queryUses;
@@ -2383,7 +2398,7 @@ Session::Session(const Request &request, DWORD queryTimeoutMs, bool usePreparedW
         impl_->delivered = impl_->succeeded = false;
         impl_->statefulTokens.clear();
         impl_->archiveTokens.clear();
-        impl_->archivePaths = builtin ? request.paths : std::vector<std::wstring>{};
+        impl_->archivePaths = request.fileMenuScope == FileMenuScope::Builtin ? request.paths : std::vector<std::wstring>{};
         impl_->reply.reset();
         impl_->roots.reset();
         impl_->selectionContexts = 0;
@@ -2418,6 +2433,7 @@ Session::~Session()
 {
     const bool startPinOnly = impl_->startPinOnly;
     const bool metadataOnly = impl_->rootMetadataOnly;
+    const auto fileMenuScope = impl_->fileMenuScope;
     // Reuse only a successful, non-invoked worker explicitly opted into by the
     // service. Its owning STA and loaded handlers stay warm, while each new
     // query gets a fresh menu/selection. Host retains old callback targets.
@@ -2442,9 +2458,11 @@ Session::~Session()
                 impl_->born = GetTickCount64();
             }
             const auto pooled = std::count_if(Impl::idle.begin(), Impl::idle.end(), [=](const auto &worker) {
-                return worker->startPinOnly == startPinOnly && worker->rootMetadataOnly == metadataOnly;
+                return worker->fileMenuScope == fileMenuScope && worker->startPinOnly == startPinOnly &&
+                    worker->rootMetadataOnly == metadataOnly;
             });
-            if (pooled < (startPinOnly ? 1 : metadataOnly ? static_cast<int>(kMaximumMetadataSessions) : 2))
+            if (pooled < (fileMenuScope != FileMenuScope::All || startPinOnly ? 1 :
+                    metadataOnly ? static_cast<int>(kMaximumMetadataSessions) : 2))
             {
                 if (startPinOnly)
                 {
@@ -2495,7 +2513,7 @@ std::optional<Reply> Session::Poll()
         for (const auto &entry : entries)
         {
             if (entry.token && !entry.native && StatePairForVerb(entry.key)) impl_->statefulTokens.insert(entry.token);
-            if (impl_->builtinFileOnly && entry.enabled && entry.token && !entry.native)
+            if (impl_->fileMenuScope == FileMenuScope::Builtin && entry.enabled && entry.token && !entry.native)
                 if (const auto format = ArchiveCompressionForVerb(entry.key))
                     impl_->archiveTokens.emplace(entry.token, *format);
             identify(entry.children);
@@ -2523,7 +2541,7 @@ void Session::Invoke(UINT token, POINT position, HWND owner)
     AllowSetForegroundWindow(impl_->process->ProcessId());
     const auto invocationOwner = ShellInvocationOwner::Capture(owner);
     impl_->succeeded = false; // An invoked or failed session can never return to the query pool.
-    if (!impl_->builtinFileOnly && impl_->statefulTokens.contains(token))
+    if (impl_->fileMenuScope == FileMenuScope::All && impl_->statefulTokens.contains(token))
     {
         // This STA is the service worker, never the desktop UI thread. Observe
         // completion of these bounded state changes before retiring the cache.
