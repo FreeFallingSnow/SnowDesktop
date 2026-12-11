@@ -3292,5 +3292,7 @@
   "settings.animation.speed.windowTransition.description": "Umfasst auch die vom Dock aus geöffnete Schnellnavigation.",
   "settings.animation.speed.contextMenu": "Kontextmenüs",
   "settings.animation.speed.contextMenu.description": "Umfasst das Öffnen von Untermenüs und Komponentenvorschauen.",
-  "app.menu.page_navigation": "Seitennavigation"
+  "app.menu.page_navigation": "Seitennavigation",
+  "app.overlay.application_already_on_desktop": "Diese App ist bereits auf dem Desktop.",
+  "app.overlay.application_already_in_dock": "Diese App ist bereits im Dock angeheftet."
 }

@@ -3292,5 +3292,7 @@
   "settings.animation.speed.windowTransition.description": "Dock에서 여는 빠른 탐색에도 적용됩니다.",
   "settings.animation.speed.contextMenu": "상황에 맞는 메뉴",
   "settings.animation.speed.contextMenu.description": "하위 메뉴와 구성 요소 미리 보기를 열 때 적용됩니다.",
-  "app.menu.page_navigation": "페이지 이동"
+  "app.menu.page_navigation": "페이지 이동",
+  "app.overlay.application_already_on_desktop": "이 앱은 이미 바탕 화면에 있습니다.",
+  "app.overlay.application_already_in_dock": "이 앱은 이미 Dock에 고정되어 있습니다."
 }

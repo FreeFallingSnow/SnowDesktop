@@ -3292,5 +3292,7 @@
   "settings.animation.speed.windowTransition.description": "Inclui a navegação rápida aberta pelo Dock.",
   "settings.animation.speed.contextMenu": "Menus de contexto",
   "settings.animation.speed.contextMenu.description": "Inclui a abertura de submenus e prévias de componentes.",
-  "app.menu.page_navigation": "Navegar entre páginas"
+  "app.menu.page_navigation": "Navegar entre páginas",
+  "app.overlay.application_already_on_desktop": "Este aplicativo já está na área de trabalho.",
+  "app.overlay.application_already_in_dock": "Este aplicativo já está fixado no Dock."
 }

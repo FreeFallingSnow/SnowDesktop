@@ -3292,5 +3292,7 @@
   "settings.animation.speed.windowTransition.description": "Dock から開くクイックナビゲーションにも適用します。",
   "settings.animation.speed.contextMenu": "コンテキストメニュー",
   "settings.animation.speed.contextMenu.description": "サブメニューの展開とコンポーネントプレビューの表示に適用します。",
-  "app.menu.page_navigation": "ページ切り替え"
+  "app.menu.page_navigation": "ページ切り替え",
+  "app.overlay.application_already_on_desktop": "このアプリはすでにデスクトップにあります。",
+  "app.overlay.application_already_in_dock": "このアプリはすでにDockに固定されています。"
 }

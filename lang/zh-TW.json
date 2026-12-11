@@ -3292,5 +3292,7 @@
   "settings.animation.speed.windowTransition.description": "包括從 Dock 展開的快速導覽。",
   "settings.animation.speed.contextMenu": "右鍵選單",
   "settings.animation.speed.contextMenu.description": "包括子選單展開和元件預覽開啟時的動畫。",
-  "app.menu.page_navigation": "翻頁"
+  "app.menu.page_navigation": "翻頁",
+  "app.overlay.application_already_on_desktop": "此應用程式已在桌面上",
+  "app.overlay.application_already_in_dock": "此應用程式已釘選到 Dock"
 }

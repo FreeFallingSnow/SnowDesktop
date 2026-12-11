@@ -3292,5 +3292,7 @@
   "settings.animation.speed.windowTransition.description": "Dock üzerinden açılan hızlı gezinmeyi de kapsar.",
   "settings.animation.speed.contextMenu": "Bağlam menüleri",
   "settings.animation.speed.contextMenu.description": "Alt menülerin ve bileşen önizlemelerinin açılmasını kapsar.",
-  "app.menu.page_navigation": "Sayfa değiştirme"
+  "app.menu.page_navigation": "Sayfa değiştirme",
+  "app.overlay.application_already_on_desktop": "Bu uygulama zaten masaüstünde.",
+  "app.overlay.application_already_in_dock": "Bu uygulama zaten Dock'a sabitlenmiş."
 }
