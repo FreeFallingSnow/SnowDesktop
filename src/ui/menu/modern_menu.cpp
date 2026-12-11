@@ -2460,6 +2460,7 @@ private:
         if (keyboard)
         {
             activeDepth_ = popup.depth + 1;
+            // Focus the first row without opening another level.
             SelectNext(*popups_.back(), 1, true);
         }
         if (keyTipDepth_ == popup.depth + 1 || keyTipDepth_ == popup.depth)
@@ -2745,7 +2746,7 @@ private:
         RefreshKeyTipOverlay(popup);
     }
 
-    void SelectNext(Popup& popup, int direction, bool fromBoundary)
+    void SelectNext(Popup& popup, int direction, bool initialSelection)
     {
         const int count = static_cast<int>(popup.navigationOrder.size());
         if (count == 0)
@@ -2754,7 +2755,7 @@ private:
         const auto found = std::find(
             popup.navigationOrder.begin(),
             popup.navigationOrder.end(), current);
-        int position = fromBoundary || found == popup.navigationOrder.end()
+        int position = initialSelection || found == popup.navigationOrder.end()
             ? (direction > 0 ? -1 : count)
             : static_cast<int>(std::distance(
                 popup.navigationOrder.begin(), found));
@@ -2765,7 +2766,7 @@ private:
             if (IsSelectable((*popup.items)[index]))
             {
                 EnsureVisible(popup, index);
-                SetHoveredItem(popup, index, true);
+                SetHoveredItem(popup, index, true, !initialSelection);
                 return;
             }
         }
