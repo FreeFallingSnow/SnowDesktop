@@ -18,6 +18,7 @@
 namespace
 {
 constexpr UINT kDockPreviewSwitchDelayMs = 200;
+constexpr DWORD kDockCloseConfirmationObservationMs = 1500;
 
 RECT DockPreviewDwellBounds(POINT point, const DockWindowPreviewTarget& target)
 {
@@ -115,7 +116,7 @@ bool DesktopApp::IsDockAppClosePending(
 }
 
 bool DesktopApp::RequestTrackedDockWindowClose(
-    HWND window)
+    HWND window, bool revealConfirmation)
 {
     if (!window || !IsWindow(window))
         return false;
@@ -125,15 +126,60 @@ bool DesktopApp::RequestTrackedDockWindowClose(
 
     CancelDockWindowActivationObservation(root);
     const auto target = snowdesktop::window_support::protocol::Capture(root);
+    dockCloseConfirmation_ = {};
+    if (revealConfirmation && IsIconic(root) && target.process && target.thread)
+        dockCloseConfirmation_ = {root, GetForegroundWindow(), target.process, target.thread, GetTickCount()};
     dockPendingCloseWindows_[root] = GetTickCount64();
     if (RequestDockWindowClose(root))
         return true;
 
     const DWORD error = GetLastError();
+    dockCloseConfirmation_ = {};
     dockPendingCloseWindows_.erase(root);
     using namespace snowdesktop::window_support;
     NotifyWindowActionFailure(WindowAction::Close, error ? error : ERROR_GEN_FAILURE, target);
     return false;
+}
+
+void DesktopApp::ObserveDockCloseConfirmation(HWND window, DWORD eventTime)
+{
+    const auto observation = dockCloseConfirmation_;
+    if (!observation.source) return;
+    if (GetTickCount() - observation.requestedAt > kDockCloseConfirmationObservationMs)
+    {
+        dockCloseConfirmation_ = {};
+        return;
+    }
+    if (eventTime - observation.requestedAt > kDockCloseConfirmationObservationMs ||
+        !window || window == observation.source || GetAncestor(window, GA_ROOT) != window)
+        return;
+
+    const auto popup = snowdesktop::window_support::protocol::Capture(window);
+    const auto source = snowdesktop::window_support::protocol::Capture(observation.source);
+    if (popup.process != observation.process || popup.thread != observation.thread ||
+        source.process != observation.process || source.thread != observation.thread ||
+        !dockPendingCloseWindows_.contains(observation.source) || !IsIconic(observation.source) ||
+        !IsWindowVisible(window) || !IsWindowEnabled(window) || IsIconic(window))
+        return;
+
+    const HWND owner = GetWindow(window, GW_OWNER);
+    const LONG_PTR exStyle = GetWindowLongPtrW(window, GWL_EXSTYLE);
+    // Some task popups are owned by a hidden window on the same UI thread.
+    // Accept those and ordinary owned dialogs from this specific close request.
+    if (!(GetWindowLongPtrW(window, GWL_STYLE) & WS_POPUP) ||
+        (exStyle & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)) || !owner ||
+        (owner != observation.source &&
+         GetAncestor(window, GA_ROOTOWNER) != observation.source &&
+         (!(exStyle & WS_EX_APPWINDOW) || IsWindowVisible(owner) ||
+          GetWindowThreadProcessId(owner, nullptr) != observation.thread)))
+        return;
+
+    DWORD cloak = 0;
+    if (FAILED(DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloak, sizeof(cloak))) || cloak) return;
+    const HWND foreground = GetForegroundWindow();
+    dockCloseConfirmation_ = {};
+    if (foreground != window && foreground == observation.foreground)
+        SetForegroundWindow(window);
 }
 
 std::vector<DockWindowPreviewItem>
@@ -245,7 +291,7 @@ DesktopApp::CollectDockWindowPreviewItems(
 void DesktopApp::CloseDockWindowFromPreview(
     HWND window)
 {
-    if (!RequestTrackedDockWindowClose(window)) return;
+    if (!RequestTrackedDockWindowClose(window, true)) return;
     if (dockWindowPreview_ && dockWindowPreview_->IsVisible())
         dockWindowPreview_->RemoveWindow(window);
     if (!dockWindowPreview_ || !dockWindowPreview_->IsVisible() || dockWindowPreview_->IsClosing())
@@ -700,7 +746,11 @@ void CALLBACK DesktopApp::DockForegroundWinEventProc(HWINEVENTHOOK,
         {
             const HWND target = dockForegroundNotificationWindow_.load();
             auto* app = target ? reinterpret_cast<DesktopApp*>(GetWindowLongPtrW(target, GWLP_USERDATA)) : nullptr;
-            if (app) app->ScheduleReservedLayerCheck();
+            if (app)
+            {
+                if (event == EVENT_OBJECT_SHOW) app->ObserveDockCloseConfirmation(window, eventTime);
+                app->ScheduleReservedLayerCheck();
+            }
         }
         if (event == EVENT_OBJECT_REORDER) return;
     }

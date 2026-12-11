@@ -531,6 +531,8 @@
 
 ### CF-016 候选回收与人工验收登记存在竞争
 
+- **Dock 确认窗验收（2026-12-11）**。Task `task-aa14d72dedcb4332bf6a3fe8229727dd` 的批次 `e691c58b2a69465a9de04bc9c2920360`、Run `d30ba631340a41849e181fb0ffe1b267` 通过构建、激活与 `behavior_dock`。尝试 `acceptance-start` 时运行文件已回收，返回 `Saved runtime was retired by the retention policy`。下一次活跃 Run `e3227129cb014a7dbe9b329ff03fe174` 的 Hook SHA-256 相同，主程序不同。原始探针与生产入口补测分别关联实际 Run。本任务的后续计划声明验收保留期；未为登记重编旧候选。
+
 - **彩色 Emoji 事后复审（2026-12-09）**。用户收到 `b2c455336` 对应的实测说明后回复「没问题了，你再审阅下」，未逐项报告测试范围。后继 Task `task-5e0dfd716efc4afa851d1fea0592a84c` 先确认 Run `39373e09ffa946949da952c750d6ef1c` 已保存的主程序与激活路径 SHA-256 一致，再对批次 `abd1f70d61a84967b47ddc904bc6fcd8` 修订 2 执行 `acceptance-record`，收到 `Saved runtime was retired by the retention policy`。在任务和本条记录用户反馈。续修候选声明验收保留期，旧候选的实测反馈仍归原候选。
 
 - **融合栏宽度快调事后复审（2026-12-08）**。用户收到 `7b15a94ac` 对应的实测说明后反馈「没问题了，你再审阅一下」。后继 Task `task-ab6feb20fe2248cd8dbd0c7229ebc312` 对批次 `a44cf64bc02540bba7d4c41e6e8e30ac` 修订 6 执行 `acceptance-record -SourceTask fusion-center-max-width`，返回 `Saved runtime was retired by the retention policy`。原 Run `a70208726ebf491a90c74ccdf4b02efe` 的清单、激活回执和下一次激活备份中的主程序 SHA-256 一致，`retention.json` 记录 `superseded-runtime`。用本次复审提交保留用户反馈与原验证结果。后续有待实测的共同计划应声明验收保留期。
