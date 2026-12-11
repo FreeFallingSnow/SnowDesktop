@@ -158,7 +158,7 @@ struct RestoreCloakContext
 };
 inline thread_local RestoreCloakContext* restoreCloakContext = nullptr;
 
-inline LRESULT CALLBACK CloakBeforeRestore(int code, WPARAM wp, LPARAM lp) noexcept
+inline LRESULT CALLBACK PrepareRestoreBeforeExpansion(int code, WPARAM wp, LPARAM lp) noexcept
 {
     auto* context = restoreCloakContext;
     if (code != HCBT_MINMAX || !context || context->called ||
@@ -175,10 +175,10 @@ inline LRESULT CALLBACK CloakBeforeRestore(int code, WPARAM wp, LPARAM lp) noexc
     if (!SameOwner(context->source, context->owner) || !IsLiveOwner(context->owner) ||
         GetPropW(context->source, RecoveryProperty) == context->owner.token || !IsIconic(context->source))
         return 1;
-    if (context->useSystemRestore && dock_window_rules::HasDockRestoreForegroundHandoff(
-            context->source, context->previousForeground))
+    if (context->useSystemRestore)
     {
-        context->result = S_FALSE;
+        context->result = dock_window_rules::HasDockRestoreForegroundHandoff(
+            context->source, context->previousForeground) ? S_FALSE : S_OK;
         return 0;
     }
     const BOOL cloak = TRUE;
@@ -208,13 +208,14 @@ inline HRESULT RestoreWithCloak(HWND source, Owner owner) noexcept
         owner.process != ULongToHandle(GetCurrentProcessId());
     RestoreCloakContext context{source, owner, command, useSystemRestore,
         dock_window_rules::ReadDockRestoreForeground()};
-    const HHOOK hook = SetWindowsHookExW(WH_CBT, CloakBeforeRestore, nullptr, GetCurrentThreadId());
+    const HHOOK hook = SetWindowsHookExW(WH_CBT, PrepareRestoreBeforeExpansion, nullptr, GetCurrentThreadId());
     if (!hook) return HRESULT_FROM_WIN32(GetLastError() ? GetLastError() : ERROR_GEN_FAILURE);
-    // A reversal can retain a lease from the preceding minimize. Uncloak only
-    // while iconic, so Windows can process restore-related pending recalc state.
-    // Its HCBT_MINMAX callback then hides the source before geometry is expanded,
-    // rather than after ShowWindow returns and exposes native animation frames.
-    const BOOL cloak = FALSE;
+    // Prepare a system-command restore while the source is still iconic. A DWM
+    // cloak set inside that command's HCBT_MINMAX callback can outlive the
+    // restore on a later popup, even after the source has been uncloaked.
+    // For ShowWindow, clear any preceding minimize cloak while iconic so its
+    // pending recalc can run, then cloak in the callback before expansion.
+    const BOOL cloak = useSystemRestore ? TRUE : FALSE;
     HRESULT hr = DwmSetWindowAttribute(source, DWMWA_CLOAK, &cloak, sizeof(cloak));
     if (SUCCEEDED(hr))
     {
