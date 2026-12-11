@@ -765,6 +765,14 @@ ShellRenameResult ShellFileOperationWorker::Execute(
 
     const std::filesystem::path source(request.sourcePath);
     const auto directory = source.parent_path();
+    if (!source.is_absolute() || !source.has_filename())
+    {
+        result.status = E_INVALIDARG;
+        return finish();
+    }
+    const auto samePath = [](const std::wstring& left, const std::wstring& right) {
+        return CompareStringOrdinal(left.c_str(), -1, right.c_str(), -1, TRUE) == CSTR_EQUAL;
+    };
     std::wstring uniqueName = request.newName;
     // Preserve the existing collision suffix convention, but use the actual
     // source directory (including the public desktop) and allow case changes.
@@ -788,7 +796,20 @@ ShellRenameResult ShellFileOperationWorker::Execute(
     PIDLIST_ABSOLUTE sourceId = nullptr;
     PIDLIST_ABSOLUTE parentId = nullptr;
     PCUITEMID_CHILD child = nullptr;
+    bool desktopChild = false;
     if (!request.desktopChildId.empty())
+    {
+        // Items supplied by an additional filesystem directory can carry an
+        // absolute PIDL in the desktop model. Only a verified direct child
+        // may be passed to the desktop folder's SetNameOf.
+        const auto* id = reinterpret_cast<PCIDLIST_ABSOLUTE>(request.desktopChildId.data());
+        PWSTR path = nullptr;
+        if (!ILIsEmpty(id) && ILIsChild(id) &&
+            SUCCEEDED(SHGetNameFromIDList(id, SIGDN_FILESYSPATH, &path)))
+            desktopChild = path && samePath(source.wstring(), path);
+        CoTaskMemFree(path);
+    }
+    if (desktopChild)
     {
         result.status = SHGetDesktopFolder(&parent);
         if (SUCCEEDED(result.status))
@@ -828,7 +849,7 @@ ShellRenameResult ShellFileOperationWorker::Execute(
         {
             const auto* bytes = reinterpret_cast<const BYTE*>(absolute);
             result.absoluteId.assign(bytes, bytes + ILGetSize(absolute));
-            if (!request.desktopChildId.empty())
+            if (desktopChild)
             {
                 bytes = reinterpret_cast<const BYTE*>(renamedChild);
                 result.desktopChildId.assign(bytes, bytes + ILGetSize(renamedChild));
@@ -836,7 +857,8 @@ ShellRenameResult ShellFileOperationWorker::Execute(
             PWSTR path = nullptr;
             if (SUCCEEDED(SHGetNameFromIDList(absolute, SIGDN_FILESYSPATH, &path)))
             {
-                result.path = path;
+                if (path && samePath(directory.wstring(), std::filesystem::path(path).parent_path().wstring()))
+                    result.path = path;
                 CoTaskMemFree(path);
             }
             SHFILEINFOW info{};

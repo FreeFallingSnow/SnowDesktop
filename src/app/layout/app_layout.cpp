@@ -16,6 +16,7 @@
 #include "app/widgets/widget_package_source_capture.h"
 #include "steam/steam_app_identity.h"
 #include "desktop/folder_mapping_visibility_rules.h"
+#include "desktop/desktop_content_directory.h"
 #include "desktop/desktop_membership_recovery.h"
 #include "layout/layout_scroll_save_rules.h"
 #include "layout/list_detail_rules.h"
@@ -784,6 +785,29 @@ void DesktopApp::LoadLayoutSlots()
         return IsGroupedWidget(
             widgets_[widgetIndex]);
     });
+
+    // A Desktop Files member cannot own the storage directory or the folder
+    // that contains it. Drop stale references before the first file read.
+    const std::filesystem::path storage = snowdesktop::desktop_content_directory::Directory(
+        generalSettings_.dockContentStorageDirectory);
+    if (!storage.empty())
+    {
+        const auto isStorageContainer = [&](const std::wstring& key) {
+            const std::filesystem::path path(key);
+            return path.is_absolute() && snowdesktop::desktop_content_directory::Contains(
+                path.lexically_normal(), storage.lexically_normal());
+        };
+        for (auto& widget : widgets_)
+        {
+            if (widget.type != DesktopWidgetType::FileCategories || !IsDockContentWidget(widget)) continue;
+            std::vector<std::wstring> invalid;
+            for (const auto& key : widget.itemKeys)
+                if (isStorageContainer(key)) invalid.push_back(key);
+            for (const auto& missing : widget.missingItems)
+                if (isStorageContainer(missing.key)) invalid.push_back(missing.key);
+            snowdesktop::desktop_membership_recovery::Forget(widget, invalid);
+        }
+    }
     NormalizeDockRecycleBinPosition();
 
     // Dock coordinates are not desktop pages. Migrate both current Dock

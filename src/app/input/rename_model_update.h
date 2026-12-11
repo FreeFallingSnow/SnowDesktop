@@ -116,16 +116,11 @@ inline Changes Apply(const ShellRenameResult& result, const std::wstring& newLay
             !migration::KeysEqual(item.parsingName, result.sourcePath))
             continue;
         item.layoutKey = newLayoutKey;
-        if (changes.needsReload || result.desktopChildId.empty())
-        {
-            // A mapped-folder alias can also be a desktop item. Its desktop
-            // namespace child must be rediscovered rather than guessed.
-            changes.needsReload = true;
-            continue;
-        }
+        if (changes.needsReload) continue;
         Pidl absoluteCopy(ILCloneFull(absolute));
-        Pidl childCopy(ILCloneFull(reinterpret_cast<PCIDLIST_ABSOLUTE>(
-            result.desktopChildId.data())));
+        const auto* childId = result.desktopChildId.empty()
+            ? absolute : reinterpret_cast<PCIDLIST_ABSOLUTE>(result.desktopChildId.data());
+        Pidl childCopy(ILCloneFull(childId));
         if (!absoluteCopy.get() || !childCopy.get())
         {
             changes.needsReload = true;
