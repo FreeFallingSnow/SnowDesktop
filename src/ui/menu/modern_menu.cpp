@@ -2680,7 +2680,7 @@ private:
 
     void RefreshKeyTipOverlay(Popup& popup)
     {
-        if (popup.entrance || !IsWindowVisible(popup.hwnd))
+        if (popup.depth != keyTipDepth_ || popup.entrance || !IsWindowVisible(popup.hwnd))
         {
             popup.keyTipOverlay.Hide();
             return;
@@ -2700,8 +2700,8 @@ private:
         for (const int index : popup.navigationOrder)
         {
             const auto& item = (*popup.items)[index];
-            const auto* keys = VisibleKeyTip(popup, item);
-            if (!keys) continue;
+            const auto* keys = FindKeyTip(item);
+            if (!keys || !IsSelectable(item)) continue;
             const RECT row = ItemScreenRect(popup, index);
             const POINT center{row.left + (row.right - row.left) / 2, row.top + (row.bottom - row.top) / 2};
             if (!PtInRect(&viewport, center) || (item.horizontalScrollAction && !PtInRect(&horizontalViewport, center)))
@@ -2713,8 +2713,11 @@ private:
         for (const auto& other : popups_)
             if (other.get() != &popup && IsWindowVisible(other->hwnd))
                 otherPanels.push_back(menuBounds(*other));
-        popup.keyTipOverlay.Show(popup.hwnd, PlaceKeyTipBadges(anchors, panel, popup.workArea, otherPanels, options_.dpi),
-            quickTextFont_ ? quickTextFont_ : textFont_, options_.dpi, lightTheme_);
+        auto badges = PlaceKeyTipBadges(anchors, panel, popup.workArea, otherPanels, options_.dpi);
+        // Reserve every badge's position before narrowing a multi-key prefix.
+        std::erase_if(badges, [&](const KeyTipBadge& badge) { return !badge.keys.starts_with(keyTipPrefix_); });
+        popup.keyTipOverlay.Show(popup.hwnd, std::move(badges), quickTextFont_ ? quickTextFont_ : textFont_,
+            options_.dpi, lightTheme_);
     }
 
     void SelectKeyTip(wchar_t character)
