@@ -199,10 +199,13 @@ struct Session::State
         if (failure.presentation == Presentation::LogOnly) return;
         std::lock_guard lock(mutex);
         if (closed) return;
-        const auto now = GetTickCount64();
-        if (last == description && now - lastAt < 10000) return;
-        last = description;
-        lastAt = now;
+        if (failure.deduplicate)
+        {
+            const auto now = GetTickCount64();
+            if (last == description && now - lastAt < 10000) return;
+            last = description;
+            lastAt = now;
+        }
         // Always log every failure; bound pending UI work during an error storm.
         if (pending.size() < 16) pending.push_back(failure);
         if (window) PostMessageW(window, kDeliver, 0, 0);

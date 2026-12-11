@@ -1720,16 +1720,19 @@ private:
     /** @brief 从磁盘文件加载布局信息（槽位记录、页面配置等）。 */
     void LoadLayoutSlots();
     /** @brief 将当前布局信息保存到磁盘文件。 */
-    bool SaveLayoutSlots(bool notifyFailure = true, bool background = false);
+    bool SaveLayoutSlots(bool notifyFailure = true, bool background = false,
+        std::wstring* failureDetail = nullptr);
+    bool ConfirmLayoutSaveForExit();
     void RequestLayoutSave();
     bool FinishLayoutSave(const snowdesktop::LayoutSaveQueue::Result& result,
-        std::uint64_t revision, bool notifyFailure);
+        std::uint64_t revision, bool notifyFailure, std::wstring* failureDetail = nullptr);
     void FlushQueuedLayoutSave();
     void DeferScrollLayoutSave();
     void CancelDeferredLayoutSave();
     snowdesktop::LayoutScrollSave layoutScrollSave_;
     bool layoutSavePending_ = false;
-    bool layoutSaveFailureNotified_ = false;
+    bool layoutExitSaveInProgress_ = false;
+    std::optional<std::uint64_t> layoutSaveFailureNoticeRevision_;
     snowdesktop::LayoutSaveQueue layoutSaveQueue_;
     std::uint64_t layoutSaveRevision_ = 0;
     std::uint64_t queuedLayoutSaveRevision_ = 0;

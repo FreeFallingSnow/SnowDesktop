@@ -908,24 +908,65 @@ void DesktopApp::RequestLayoutSave()
 }
 
 bool DesktopApp::FinishLayoutSave(const snowdesktop::LayoutSaveQueue::Result& result,
-    std::uint64_t revision, bool notifyFailure)
+    std::uint64_t revision, bool notifyFailure, std::wstring* failureDetail)
 {
-    if (revision != layoutSaveRevision_) return result.saved;
+    const bool current = revision == layoutSaveRevision_;
+    if (!current && !failureDetail) return result.saved;
     if (result.saved)
     {
-        layoutSavePending_ = false;
-        layoutSaveFailureNotified_ = false;
+        if (current)
+        {
+            layoutSavePending_ = false;
+            layoutSaveFailureNoticeRevision_.reset();
+        }
         return true;
     }
-    layoutSavePending_ = true;
     const auto detail = L"Layout save failed: " + Utf8ToWide(result.error);
     WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Layout, detail.c_str(), DiagnosticLogLevel::Error);
-    if (notifyFailure && !layoutSaveFailureNotified_)
+    if (failureDetail) *failureDetail = detail;
+    if (!current) return false;
+    layoutSavePending_ = true;
+    if (notifyFailure && !layoutSaveFailureNoticeRevision_)
     {
-        layoutSaveFailureNotified_ = true;
-        snowdesktop::operation_feedback::Report({"app.operation.layoutUnsaved", detail});
+        using namespace snowdesktop::operation_feedback;
+        layoutSaveFailureNoticeRevision_ = revision;
+        Report({
+            .messageKey = "app.operation.layoutUnsaved",
+            .detail = detail,
+            .stillRelevant = [this, revision] {
+                return layoutSavePending_ && layoutSaveFailureNoticeRevision_ == revision;
+            },
+            .presentation = Presentation::Notification,
+            .deduplicate = false,
+        });
     }
     return false;
+}
+
+bool DesktopApp::ConfirmLayoutSaveForExit()
+{
+    if (exitRequested_ || layoutExitSaveInProgress_) return false;
+    layoutExitSaveInProgress_ = true;
+    struct ResetFlag
+    {
+        bool& flag;
+        ~ResetFlag() { flag = false; }
+    } reset{layoutExitSaveInProgress_};
+
+    while (!layoutReload_.Pending() && desktopItemsReady_ && !gridPages_.empty())
+    {
+        std::wstring detail;
+        if (SaveLayoutSlots(false, false, &detail)) return true;
+        // Canceling the upgrade-backup prompt aborts this exit request too.
+        if (detail.empty()) return false;
+
+        using namespace snowdesktop::operation_feedback;
+        const auto choice = ChooseRecovery(ShellDialogOwnerHwnd(),
+            {"app.operation.layoutUnsaved", std::move(detail), 0, true},
+            _LW("app.operation.continueWithoutSaving"));
+        if (choice != RecoveryChoice::Retry) return choice == RecoveryChoice::Continue;
+    }
+    return true;
 }
 
 void DesktopApp::FlushQueuedLayoutSave()
@@ -934,12 +975,13 @@ void DesktopApp::FlushQueuedLayoutSave()
         FinishLayoutSave(*result, queuedLayoutSaveRevision_, false);
 }
 
-bool DesktopApp::SaveLayoutSlots(bool notifyFailure, bool background)
+bool DesktopApp::SaveLayoutSlots(bool notifyFailure, bool background, std::wstring* failureDetail)
 {
+    // The final save or the decision to proceed without it precedes teardown.
+    if (exitRequested_) return false;
     // Only the explicitly scoped gesture setter may defer its next save.
-    // Session shutdown (notifyFailure=false) and all other transactions keep
-    // their synchronous result, even while a large-icon gesture exists.
-    if (!background && notifyFailure && !exitRequested_ && desktopItemsReady_ &&
+    // Exit and Windows session shutdown (notifyFailure=false) require a synchronous result.
+    if (!background && notifyFailure && desktopItemsReady_ &&
         !gridPages_.empty() && !layoutReload_.Pending() &&
         snowdesktop::InteractiveLayoutSave::Consume(this))
     {
@@ -984,15 +1026,6 @@ bool DesktopApp::SaveLayoutSlots(bool notifyFailure, bool background)
     }
 
     layoutSavePending_ = true;
-    const auto failed = [this, notifyFailure](const std::wstring& detail) {
-        WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Layout, detail.c_str(), DiagnosticLogLevel::Error);
-        if (notifyFailure && !layoutSaveFailureNotified_)
-        {
-            layoutSaveFailureNotified_ = true;
-            snowdesktop::operation_feedback::Report({"app.operation.layoutUnsaved", detail});
-        }
-        return false;
-    };
     // Container membership is committed before this persistence boundary.
     // Storage uses ordinary geometry while retaining the desktop appearance.
     // Rendering a temporary drag target never changes this membership.
@@ -1290,7 +1323,6 @@ bool DesktopApp::SaveLayoutSlots(bool notifyFailure, bool background)
         if (i + 1 != quickNavigation_->tabOrder.size()) file << ", ";
     }
     file << "]\n}\n";
-    std::string saveError;
     const bool changedDesktop = snowdesktop::debug_profile::Enabled() &&
         snowdesktop::debug_profile::Current().configuration.pendingDesktopChange;
     // Only copied paths and serialized data cross the worker boundary. Model
@@ -1310,14 +1342,10 @@ bool DesktopApp::SaveLayoutSlots(bool notifyFailure, bool background)
             }, controlHwnd_ ? controlHwnd_ : hwnd_, kBackgroundShellReadyMessage))
             return true; // Accepted snapshot; pending clears only on completion.
     }
-    if (!FinishLayoutSave(layoutSaveQueue_.SaveNow(std::move(write)), revision, notifyFailure))
-        return false;
-    if (!snowdesktop::debug_profile::AcknowledgeDesktopChange(saveError))
-    {
-        layoutSavePending_ = true;
-        return failed(Utf8ToWide(saveError));
-    }
-    return true;
+    auto result = layoutSaveQueue_.SaveNow(std::move(write));
+    if (result.saved)
+        result.saved = snowdesktop::debug_profile::AcknowledgeDesktopChange(result.error);
+    return FinishLayoutSave(result, revision, notifyFailure, failureDetail);
 }
 
 /**

@@ -30,6 +30,8 @@ struct Failure
     std::function<bool()> stillRelevant;
     WarningAction warningAction = WarningAction::None;
     Presentation presentation = Presentation::Default;
+    // A caller that tracks each outstanding failure can report a new one immediately after recovery.
+    bool deduplicate = true;
 };
 inline bool ShouldPresent(const Failure& failure) noexcept
 {

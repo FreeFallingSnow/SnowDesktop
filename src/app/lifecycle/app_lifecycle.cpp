@@ -1561,14 +1561,18 @@ void DesktopApp::InvalidateAllWidgetSlots()
 
 void DesktopApp::RequestExit()
 {
-    if (exitRequested_)
+    if (exitRequested_ || layoutExitSaveInProgress_)
         return;
+    // Another instance can send WM_CLOSE and then wait for this process to exit.
+    // Acknowledge receipt before the layout recovery prompt can enter a modal loop.
+    if ((InSendMessageEx(nullptr) & (ISMEX_SEND | ISMEX_REPLIED)) == ISMEX_SEND)
+        ReplyMessage(0);
     if (settingsWindow_ && settingsWindow_->IsVisible() &&
         !settingsWindow_->FlushPendingChanges())
     {
         return;
     }
-    CompleteExitRequest();
+    if (ConfirmLayoutSaveForExit()) CompleteExitRequest();
 }
 
 void DesktopApp::CompleteExitRequest()
@@ -1649,7 +1653,6 @@ void DesktopApp::CompleteExitRequest()
         return;
     }
 
-    SaveLayoutSlots();
     RemoveTrayIcon();
     ResetDesktopWindowResources();
     if (controlHwnd_ && IsWindow(controlHwnd_))
@@ -1660,7 +1663,7 @@ void DesktopApp::CompleteExitRequest()
 
 bool DesktopApp::RequestRestart()
 {
-    if (exitRequested_ || preparedRestart_) return false;
+    if (exitRequested_ || preparedRestart_ || layoutExitSaveInProgress_) return false;
     if (settingsWindow_ && settingsWindow_->IsVisible() &&
         !settingsWindow_->FlushPendingChanges())
     {
@@ -1689,6 +1692,7 @@ bool DesktopApp::RequestRestart()
             _LW("app.run.restart_failed"), MB_OK | MB_ICONERROR);
         return false;
     }
+    if (!ConfirmLayoutSaveForExit()) return false;
 
     WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Runtime, (L"Application restart prepared: pid=" +
         std::to_wstring(GetCurrentProcessId()) + L" child=" +
