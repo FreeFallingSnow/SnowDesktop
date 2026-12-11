@@ -3297,5 +3297,6 @@
   "app.overlay.application_already_on_desktop": "This app is already on the desktop.",
   "app.overlay.application_already_in_dock": "This app is already pinned to the Dock.",
   "settings.desktopContentStorage.chooseEmptyLocation": "Choose a location where SnowDesktopOutSide is an empty folder or the name is unused.",
-  "app.operation.continueWithoutSaving": "Continue without saving"
+  "app.operation.continueWithoutSaving": "Continue without saving",
+  "app.overlay.application_collected_by_widget": "Shortcut moved to “{0}”."
 }

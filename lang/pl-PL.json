@@ -3297,5 +3297,6 @@
   "app.overlay.application_already_on_desktop": "Ta aplikacja jest już na pulpicie.",
   "app.overlay.application_already_in_dock": "Ta aplikacja jest już przypięta do Docka.",
   "settings.desktopContentStorage.chooseEmptyLocation": "Wybierz lokalizację, w której SnowDesktopOutSide jest pustym folderem lub ta nazwa jest wolna.",
-  "app.operation.continueWithoutSaving": "Kontynuuj bez zapisywania"
+  "app.operation.continueWithoutSaving": "Kontynuuj bez zapisywania",
+  "app.overlay.application_collected_by_widget": "Przeniesiono skrót do „{0}”."
 }

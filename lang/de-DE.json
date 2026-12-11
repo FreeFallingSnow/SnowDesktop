@@ -3297,5 +3297,6 @@
   "app.overlay.application_already_on_desktop": "Diese App ist bereits auf dem Desktop.",
   "app.overlay.application_already_in_dock": "Diese App ist bereits im Dock angeheftet.",
   "settings.desktopContentStorage.chooseEmptyLocation": "Wählen Sie einen Speicherort, an dem SnowDesktopOutSide ein leerer Ordner ist oder der Name noch nicht verwendet wird.",
-  "app.operation.continueWithoutSaving": "Ohne Speichern fortfahren"
+  "app.operation.continueWithoutSaving": "Ohne Speichern fortfahren",
+  "app.overlay.application_collected_by_widget": "Die Verknüpfung wurde zu „{0}“ verschoben."
 }

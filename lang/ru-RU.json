@@ -3297,5 +3297,6 @@
   "app.overlay.application_already_on_desktop": "Это приложение уже есть на рабочем столе.",
   "app.overlay.application_already_in_dock": "Это приложение уже закреплено в Dock.",
   "settings.desktopContentStorage.chooseEmptyLocation": "Выберите папку, в которой SnowDesktopOutSide является пустой папкой или это имя ещё не занято.",
-  "app.operation.continueWithoutSaving": "Продолжить без сохранения"
+  "app.operation.continueWithoutSaving": "Продолжить без сохранения",
+  "app.overlay.application_collected_by_widget": "Ярлык перемещён в «{0}»."
 }

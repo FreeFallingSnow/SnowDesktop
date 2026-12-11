@@ -3297,5 +3297,6 @@
   "app.overlay.application_already_on_desktop": "此应用已在桌面上",
   "app.overlay.application_already_in_dock": "此应用已固定到 Dock",
   "settings.desktopContentStorage.chooseEmptyLocation": "请选择一个位置，确保其中的 SnowDesktopOutSide 是空文件夹，或这个名称尚未被占用。",
-  "app.operation.continueWithoutSaving": "不保存并继续"
+  "app.operation.continueWithoutSaving": "不保存并继续",
+  "app.overlay.application_collected_by_widget": "快捷方式已收纳到“{0}”"
 }

@@ -3297,5 +3297,6 @@
   "app.overlay.application_already_on_desktop": "Cette application est déjà sur le bureau.",
   "app.overlay.application_already_in_dock": "Cette application est déjà épinglée au Dock.",
   "settings.desktopContentStorage.chooseEmptyLocation": "Choisissez un emplacement où SnowDesktopOutSide est un dossier vide ou un nom encore inutilisé.",
-  "app.operation.continueWithoutSaving": "Continuer sans enregistrer"
+  "app.operation.continueWithoutSaving": "Continuer sans enregistrer",
+  "app.overlay.application_collected_by_widget": "Le raccourci a été déplacé dans « {0} »."
 }

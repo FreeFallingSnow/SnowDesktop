@@ -3297,5 +3297,6 @@
   "app.overlay.application_already_on_desktop": "このアプリはすでにデスクトップにあります。",
   "app.overlay.application_already_in_dock": "このアプリはすでにDockに固定されています。",
   "settings.desktopContentStorage.chooseEmptyLocation": "SnowDesktopOutSide が空のフォルダーであるか、その名前が使われていない場所を選択してください。",
-  "app.operation.continueWithoutSaving": "保存せずに続行"
+  "app.operation.continueWithoutSaving": "保存せずに続行",
+  "app.overlay.application_collected_by_widget": "ショートカットを「{0}」に移動しました。"
 }

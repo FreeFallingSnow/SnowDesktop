@@ -3297,5 +3297,6 @@
   "app.overlay.application_already_on_desktop": "Este aplicativo já está na área de trabalho.",
   "app.overlay.application_already_in_dock": "Este aplicativo já está fixado no Dock.",
   "settings.desktopContentStorage.chooseEmptyLocation": "Escolha um local onde SnowDesktopOutSide seja uma pasta vazia ou esse nome ainda esteja disponível.",
-  "app.operation.continueWithoutSaving": "Continuar sem salvar"
+  "app.operation.continueWithoutSaving": "Continuar sem salvar",
+  "app.overlay.application_collected_by_widget": "O atalho foi movido para “{0}”."
 }

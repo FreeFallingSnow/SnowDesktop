@@ -3297,5 +3297,6 @@
   "app.overlay.application_already_on_desktop": "Esta aplicación ya está en el escritorio.",
   "app.overlay.application_already_in_dock": "Esta aplicación ya está anclada al Dock.",
   "settings.desktopContentStorage.chooseEmptyLocation": "Elige una ubicación donde SnowDesktopOutSide sea una carpeta vacía o ese nombre esté disponible.",
-  "app.operation.continueWithoutSaving": "Continuar sin guardar"
+  "app.operation.continueWithoutSaving": "Continuar sin guardar",
+  "app.overlay.application_collected_by_widget": "Se movió el acceso directo a «{0}»."
 }

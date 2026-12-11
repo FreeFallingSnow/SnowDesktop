@@ -3297,5 +3297,6 @@
   "app.overlay.application_already_on_desktop": "이 앱은 이미 바탕 화면에 있습니다.",
   "app.overlay.application_already_in_dock": "이 앱은 이미 Dock에 고정되어 있습니다.",
   "settings.desktopContentStorage.chooseEmptyLocation": "SnowDesktopOutSide가 빈 폴더이거나 그 이름이 사용되지 않은 위치를 선택하세요.",
-  "app.operation.continueWithoutSaving": "저장하지 않고 계속"
+  "app.operation.continueWithoutSaving": "저장하지 않고 계속",
+  "app.overlay.application_collected_by_widget": "바로 가기를 ‘{0}’(으)로 옮겼습니다."
 }
