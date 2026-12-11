@@ -146,24 +146,22 @@ inline void CALLBACK CheckRestorePopupActivation(HWND window, UINT, UINT_PTR tim
     // CBT runs before activation takes effect. The timer runs on the same
     // thread after Windows has had a chance to finish the foreground change.
     if (!token || token != watch.token || !CanObserveRestorePopup(watch) || !IsRestorePopup(window, watch.source) ||
-        !IsWindowVisible(window) || !IsWindowEnabled(window) || IsIconic(window)) return;
+        GetForegroundWindow() != window || !IsWindowVisible(window) || !IsWindowEnabled(window) || IsIconic(window))
+        return;
 
-    const HWND foreground = GetForegroundWindow();
-    const bool witnessedReturn = window == watch.popup && watch.returnedToSource &&
-        GetPropW(window, RestorePopupProperty) == token;
-    if (foreground != window && (foreground != watch.source || !witnessedReturn)) return;
     DWORD flags = 0;
     if (FAILED(DwmGetWindowAttribute(window, DWMWA_CLOAKED, &flags, sizeof(flags)))) return;
     if (!flags)
     {
-        if (foreground == window) RememberRestorePopup(watch, window);
+        RememberRestorePopup(watch, window);
         return;
     }
-    // A witnessed task popup kept its visible style, yet acquired an app
-    // cloak after focus passed back to its recently restored window.
-    if (flags != DWM_CLOAKED_APP || !witnessedReturn) return;
+    // Windows selected the same previously visible popup again, but it
+    // remained app-cloaked after a focus round trip through the restore source.
+    if (flags != DWM_CLOAKED_APP || window != watch.popup || !watch.returnedToSource ||
+        GetPropW(window, RestorePopupProperty) != token) return;
     const BOOL uncloak = FALSE;
-    if (SUCCEEDED(DwmSetWindowAttribute(window, DWMWA_CLOAK, &uncloak, sizeof(uncloak))) && foreground == window)
+    if (SUCCEEDED(DwmSetWindowAttribute(window, DWMWA_CLOAK, &uncloak, sizeof(uncloak))))
         watch.returnedToSource = false;
 }
 
@@ -191,10 +189,7 @@ inline void ObserveRestorePopupActivation(HWND window, HWND previous) noexcept
                 RememberRestorePopup(watch, previous);
         }
         if (previous && previous == watch.popup && GetPropW(previous, RestorePopupProperty) == watch.token)
-        {
             watch.returnedToSource = true;
-            ScheduleRestorePopupCheck(previous, watch.token);
-        }
         return;
     }
     if ((previous == watch.source || window == watch.popup) && IsRestorePopup(window, watch.source))
