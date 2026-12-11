@@ -36,26 +36,15 @@ struct Card
 {
     muxc::Border root{nullptr};
     muxc::StackPanel content{nullptr};
-    muxc::Grid header{nullptr};
     muxc::TextBlock title{nullptr};
-    void Initialize(const mux::Style& style, const muxc::StackPanel& parent)
+    void Initialize(const mux::Style& style, const muxc::StackPanel& parent, bool showHeading = true)
     {
         root = muxc::Border{};
         content = muxc::StackPanel{};
         content.Spacing(2);
-        header = muxc::Grid{};
-        header.ColumnSpacing(12);
-        muxc::ColumnDefinition heading{};
-        heading.Width(mux::GridLengthHelper::FromValueAndType(1, mux::GridUnitType::Star));
-        muxc::ColumnDefinition action{};
-        action.Width(mux::GridLengthHelper::Auto());
-        header.ColumnDefinitions().Append(heading);
-        header.ColumnDefinitions().Append(action);
-        title = muxc::TextBlock{};
-        presenter_controls::StyleSettingsSectionHeading(title);
-        title.VerticalAlignment(mux::VerticalAlignment::Center);
-        header.Children().Append(title);
-        presenter_controls::InitializeSettingsGroup(root, header, content, style);
+        if (showHeading)
+            title = muxc::TextBlock{};
+        presenter_controls::InitializeSettingsGroup(root, title, content, style);
         parent.Children().Append(root);
     }
 };
@@ -111,32 +100,34 @@ struct AnimationPerformancePagePresenter::Impl
         (void)navigate;
         root = muxc::StackPanel{};
         root.Spacing(presenter_controls::kSettingsSectionSpacing);
-        generalCard.Initialize(style, root);
+        modeCard.Initialize(style, root, false);
         speedCard.Initialize(style, root);
+        desktopCard.Initialize(style, root);
+        widgetCard.Initialize(style, root);
         dockCard.content = muxc::StackPanel{};
         dockCard.content.Spacing(2);
         dockRoot.Children().Append(dockCard.content);
         dockOverview.Initialize(style, root);
         dockOverview.content.Children().Append(dockHost);
         performanceCard.Initialize(style, root);
-        AddChoice(mode, generalCard, "mode", "animation.mode", animation::DefaultMode,
+        AddChoice(mode, modeCard, "mode", "animation.mode", animation::DefaultMode,
             {L10N_KEY("settings.animation.option.followSystem"),
              L10N_KEY("settings.animation.option.alwaysOn"),
              L10N_KEY("settings.animation.option.off")});
-        AddChoice(popup, generalCard, "popup", "animation.popup", 2,
+        AddChoice(popup, desktopCard, "popup", "animation.popup", 2,
             {L10N_KEY("settings.animation.option.off"),
              L10N_KEY("settings.animation.option.fade"),
              L10N_KEY("settings.animation.option.scale")});
-        AddChoice(submenuEntrance, generalCard, "submenuEntrance", "animation.submenuEntrance",
+        AddChoice(submenuEntrance, desktopCard, "submenuEntrance", "animation.submenuEntrance",
             animation::DefaultSubmenuEffectForCurrentWindows(),
             {L10N_KEY("settings.animation.option.off"),
              L10N_KEY("settings.animation.submenuEntrance.slide"),
              L10N_KEY("settings.animation.submenuEntrance.fade")});
         HookGeneral(submenuEntrance, &GeneralSettings::contextMenuSubmenuEffect);
-        AddChoice(widgetHoverExpand, generalCard, "widgetHoverExpand", "animation.widgetHoverExpand",
+        AddChoice(widgetHoverExpand, widgetCard, "widgetHoverExpand", "animation.widgetHoverExpand",
             animation::NoEffect, {L10N_KEY("settings.animation.option.none"),
                 L10N_KEY("settings.animation.option.roll")});
-        AddChoice(widgetHoverVisibility, generalCard, "widgetHoverVisibility", "animation.widgetHoverVisibility",
+        AddChoice(widgetHoverVisibility, widgetCard, "widgetHoverVisibility", "animation.widgetHoverVisibility",
             GeneralSettings::kDefaultWidgetHoverVisibilityEffect, {L10N_KEY("settings.animation.option.none"),
                 L10N_KEY("settings.animation.option.fade")});
         InitializeChoice(speed, speedCard.content, L10N_KEY("settings.animation.speed.global"), "animation.speed", 1,
@@ -165,7 +156,7 @@ struct AnimationPerformancePagePresenter::Impl
         HookGeneral(widgetHoverExpand, &GeneralSettings::widgetHoverExpandEffect);
         HookGeneral(widgetHoverVisibility, &GeneralSettings::widgetHoverVisibilityEffect);
         HookGeneral(speed, &GeneralSettings::animationSpeed);
-        AddChoice(nativeWindowSlide, generalCard, "nativeWindowSlide", "animation.nativeWindowSlide",
+        AddChoice(nativeWindowSlide, desktopCard, "nativeWindowSlide", "animation.nativeWindowSlide",
             GeneralSettings::kDefaultNativeWindowSlideAnimationEnabled ? 1 : 0,
             {L10N_KEY("settings.animation.nativeWindowSlide.option.followMinimize"),
              L10N_KEY("settings.animation.nativeWindowSlide.option.slideToEdge")});
@@ -275,7 +266,8 @@ struct AnimationPerformancePagePresenter::Impl
         for (const auto* choice : {&mode, &popup, &submenuEntrance, &widgetHoverExpand, &widgetHoverVisibility,
             &speed, &nativeWindowSlide, &hover, &launch, &window, &frameLimit})
             presenter_controls::StyleSettingsSubrow(choice->row.root,
-                choice == &mode || choice == &speed || choice == &hover || choice == &frameLimit, 0);
+                choice == &mode || choice == &speed || choice == &popup ||
+                choice == &widgetHoverExpand || choice == &hover || choice == &frameLimit, 0);
         presenter_controls::StyleSettingsSubrow(scaleRow.root, false, 0);
         for (const auto* control : {&energySaver, &onBattery})
             presenter_controls::StyleSettingsSubrow(control->row.root, false, 0);
@@ -286,7 +278,7 @@ struct AnimationPerformancePagePresenter::Impl
     DockPageActions actions;
     muxc::StackPanel dockRoot;
     muxc::StackPanel root{nullptr};
-    Card generalCard, speedCard, dockCard, dockOverview, performanceCard;
+    Card modeCard, speedCard, desktopCard, widgetCard, dockCard, dockOverview, performanceCard;
     muxc::ContentControl dockHost;
     Choice mode, popup, submenuEntrance, widgetHoverExpand, widgetHoverVisibility, speed, nativeWindowSlide, hover, launch, window, frameLimit;
     std::array<Choice, animation::kSpeedOverrideMembers.size()> speedOverrides;
@@ -483,9 +475,10 @@ struct AnimationPerformancePagePresenter::Impl
     {
         const bool wasUpdating = updating;
         updating = true;
-        generalCard.title.Text(L("settings.animation.general"));
         speedCard.title.Text(L("settings.animation.speed"));
         speedDisclosure.Header(winrt::box_value(L("settings.animation.speed.overrides")));
+        desktopCard.title.Text(L("settings.animation.desktopAndMenus"));
+        widgetCard.title.Text(L("settings.animation.widgets"));
         dockOverview.title.Text(L("settings.animation.dock"));
         performanceCard.title.Text(L("settings.animation.performance"));
         for (auto* choice : {&mode, &popup, &submenuEntrance, &widgetHoverExpand, &widgetHoverVisibility,
