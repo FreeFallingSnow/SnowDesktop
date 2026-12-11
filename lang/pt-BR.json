@@ -3271,7 +3271,7 @@
   "settings.desktopContentStorage.moveIntoDock": "Mover para o armazenamento do Dock",
   "settings.desktopContentStorage.copyIntoDock": "Copiar para o armazenamento do Dock",
   "settings.desktopContentStorage.linkIntoDock": "Criar atalho no armazenamento do Dock",
-  "settings.desktopContentStorage.confirmEnable": "Ative esta opção para mostrar as duas pastas na área de trabalho do aplicativo e mover os arquivos guardados no Dock para a pasta abaixo. Ao desativar, esses arquivos voltam à sua área de trabalho pessoal. Continuar?",
+  "settings.desktopContentStorage.confirmEnable": "Os arquivos guardados no Dock serão movidos para a pasta abaixo. Os demais arquivos que já estiverem nessa pasta serão movidos para sua área de trabalho pessoal. Ao desativar a opção, os arquivos guardados no Dock também voltarão à sua área de trabalho pessoal. Os itens mapeados permanecem no local atual. Continuar?",
   "settings.desktopContentStorage.crossVolume": "Esta pasta fica em uma unidade diferente da área de trabalho do Windows. Os arquivos são copiados antes de serem movidos, o que pode demorar mais.",
   "app.interact.select_folder_or_library": "Selecione a pasta ou biblioteca para mapear",
   "app.library.locationUnavailable": "Este local da biblioteca está indisponível",

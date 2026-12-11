@@ -3271,7 +3271,7 @@
   "settings.desktopContentStorage.moveIntoDock": "In den Dock-Speicher verschieben",
   "settings.desktopContentStorage.copyIntoDock": "In den Dock-Speicher kopieren",
   "settings.desktopContentStorage.linkIntoDock": "Verknüpfung im Dock-Speicher erstellen",
-  "settings.desktopContentStorage.confirmEnable": "Wenn Sie diese Option aktivieren, zeigt die Software-Oberfläche beide Ordner an und verschiebt im Dock abgelegte Dateien in den Ordner unten. Beim Ausschalten werden die Dateien auf den persönlichen Desktop zurückverschoben. Fortfahren?",
+  "settings.desktopContentStorage.confirmEnable": "Im Dock abgelegte Dateien werden in den unten angegebenen Ordner verschoben. Andere Dateien in diesem Ordner werden auf den persönlichen Desktop verschoben. Beim Ausschalten werden auch die im Dock abgelegten Dateien auf den persönlichen Desktop zurückverschoben. Zuordnungen bleiben am bisherigen Speicherort. Fortfahren?",
   "settings.desktopContentStorage.crossVolume": "Dieser Ordner liegt auf einem anderen Laufwerk als der Windows-Desktop. Die Dateien werden beim Verschieben zuerst kopiert. Das kann länger dauern.",
   "app.interact.select_folder_or_library": "Ordner oder Bibliothek zum Zuordnen auswählen",
   "app.library.locationUnavailable": "Dieser Bibliotheksspeicherort ist nicht verfügbar",

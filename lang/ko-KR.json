@@ -3271,7 +3271,7 @@
   "settings.desktopContentStorage.moveIntoDock": "Dock 저장 폴더로 이동",
   "settings.desktopContentStorage.copyIntoDock": "Dock 저장 폴더로 복사",
   "settings.desktopContentStorage.linkIntoDock": "Dock 저장 폴더에 바로 가기 만들기",
-  "settings.desktopContentStorage.confirmEnable": "이 기능을 켜면 소프트웨어 바탕 화면에서 두 폴더의 콘텐츠를 함께 표시하고 Dock에 정리한 파일을 아래 폴더로 이동합니다. 기능을 끄면 파일이 개인 바탕 화면으로 돌아갑니다. 계속하시겠습니까?",
+  "settings.desktopContentStorage.confirmEnable": "Dock에 정리한 파일은 아래 폴더로 이동합니다. 그 폴더에 이미 있는 다른 파일은 개인 바탕 화면으로 이동합니다. 이 기능을 끄면 Dock에 정리한 파일도 개인 바탕 화면으로 돌아갑니다. 매핑된 항목은 원래 위치에 유지됩니다. 계속하시겠습니까?",
   "settings.desktopContentStorage.crossVolume": "이 폴더는 Windows 바탕 화면과 다른 드라이브에 있습니다. 이동하기 전에 파일을 복사하므로 시간이 더 걸릴 수 있습니다.",
   "app.interact.select_folder_or_library": "매핑할 폴더 또는 라이브러리 선택",
   "app.library.locationUnavailable": "이 라이브러리 위치를 사용할 수 없습니다",

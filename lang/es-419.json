@@ -3271,7 +3271,7 @@
   "settings.desktopContentStorage.moveIntoDock": "Mover al almacenamiento del Dock",
   "settings.desktopContentStorage.copyIntoDock": "Copiar al almacenamiento del Dock",
   "settings.desktopContentStorage.linkIntoDock": "Crear acceso directo en el almacenamiento del Dock",
-  "settings.desktopContentStorage.confirmEnable": "Al activar la opción, el escritorio de la aplicación mostrará el contenido de ambas carpetas y moverá los archivos guardados en el Dock a la carpeta de abajo. Al desactivarla, los archivos volverán a tu escritorio personal. ¿Quieres continuar?",
+  "settings.desktopContentStorage.confirmEnable": "Los archivos guardados en el Dock se moverán a la carpeta de abajo. Los demás archivos que ya estén en esa carpeta se moverán a tu escritorio personal. Si desactivas esta opción, los archivos guardados en el Dock también volverán a tu escritorio personal. Los elementos vinculados conservarán su ubicación. ¿Quieres continuar?",
   "settings.desktopContentStorage.crossVolume": "Esta carpeta se encuentra en una unidad distinta de la del escritorio de Windows. Durante el traslado se copian primero los archivos y la operación puede tardar más.",
   "app.interact.select_folder_or_library": "Selecciona la carpeta o biblioteca que quieres vincular",
   "app.library.locationUnavailable": "Esta ubicación de la biblioteca no está disponible",
