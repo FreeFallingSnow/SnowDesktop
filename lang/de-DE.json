@@ -3308,5 +3308,7 @@
   "app.overlay.group_dissolved": "Die Gruppe wurde aufgelöst. Ihre Widgets bleiben erhalten.",
   "app.overlay.path_copied": "Pfad kopiert.",
   "app.overlay.shortcut_created": "Desktopverknüpfung erstellt.",
-  "app.overlay.shortcut_create_failed": "Die Verknüpfung konnte nicht erstellt werden."
+  "app.overlay.shortcut_create_failed": "Die Verknüpfung konnte nicht erstellt werden.",
+  "settings.desktopContentStorage.existingItems": "Bereits vorhandene Dateien und Ordner",
+  "settings.desktopContentStorage.readDirectoryFailed": "Der Inhalt des Speicherordners konnte nicht gelesen werden."
 }

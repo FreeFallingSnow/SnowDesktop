@@ -3308,5 +3308,7 @@
   "app.overlay.group_dissolved": "Группа расформирована, её виджеты сохранены.",
   "app.overlay.path_copied": "Путь скопирован.",
   "app.overlay.shortcut_created": "Ярлык создан на рабочем столе.",
-  "app.overlay.shortcut_create_failed": "Не удалось создать ярлык."
+  "app.overlay.shortcut_create_failed": "Не удалось создать ярлык.",
+  "settings.desktopContentStorage.existingItems": "Существующие файлы и папки",
+  "settings.desktopContentStorage.readDirectoryFailed": "Не удалось прочитать содержимое папки хранения."
 }

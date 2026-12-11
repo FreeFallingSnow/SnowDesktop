@@ -3308,5 +3308,7 @@
   "app.overlay.group_dissolved": "Se ha eliminado el grupo y se han conservado sus widgets.",
   "app.overlay.path_copied": "Ruta copiada.",
   "app.overlay.shortcut_created": "Se ha creado el acceso directo en el escritorio.",
-  "app.overlay.shortcut_create_failed": "No se ha podido crear el acceso directo."
+  "app.overlay.shortcut_create_failed": "No se ha podido crear el acceso directo.",
+  "settings.desktopContentStorage.existingItems": "Archivos y carpetas existentes",
+  "settings.desktopContentStorage.readDirectoryFailed": "No se ha podido leer el contenido de la carpeta de almacenamiento."
 }

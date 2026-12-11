@@ -3308,5 +3308,7 @@
   "app.overlay.group_dissolved": "그룹이 해제되었습니다. 위젯은 그대로 유지됩니다.",
   "app.overlay.path_copied": "경로가 복사되었습니다.",
   "app.overlay.shortcut_created": "바탕 화면에 바로 가기가 만들어졌습니다.",
-  "app.overlay.shortcut_create_failed": "바로 가기를 만들 수 없습니다."
+  "app.overlay.shortcut_create_failed": "바로 가기를 만들 수 없습니다.",
+  "settings.desktopContentStorage.existingItems": "기존 파일 및 폴더",
+  "settings.desktopContentStorage.readDirectoryFailed": "저장 폴더의 내용을 읽을 수 없습니다."
 }

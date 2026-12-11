@@ -3308,5 +3308,7 @@
   "app.overlay.group_dissolved": "Groupe supprimé. Ses widgets ont été conservés.",
   "app.overlay.path_copied": "Chemin copié.",
   "app.overlay.shortcut_created": "Raccourci créé sur le bureau.",
-  "app.overlay.shortcut_create_failed": "Impossible de créer le raccourci."
+  "app.overlay.shortcut_create_failed": "Impossible de créer le raccourci.",
+  "settings.desktopContentStorage.existingItems": "Fichiers et dossiers existants",
+  "settings.desktopContentStorage.readDirectoryFailed": "Impossible de lire le contenu du dossier de stockage."
 }

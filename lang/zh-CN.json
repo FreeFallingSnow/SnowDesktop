@@ -3308,5 +3308,7 @@
   "app.overlay.group_dissolved": "已解散组件组，组内组件已保留",
   "app.overlay.path_copied": "路径已复制",
   "app.overlay.shortcut_created": "已创建桌面快捷方式",
-  "app.overlay.shortcut_create_failed": "无法创建快捷方式"
+  "app.overlay.shortcut_create_failed": "无法创建快捷方式",
+  "settings.desktopContentStorage.existingItems": "已有的文件和文件夹",
+  "settings.desktopContentStorage.readDirectoryFailed": "无法读取存储文件夹中的内容。"
 }

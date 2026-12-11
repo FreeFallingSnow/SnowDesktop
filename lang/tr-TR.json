@@ -3308,5 +3308,7 @@
   "app.overlay.group_dissolved": "Grup dağıtıldı, bileşenleri korundu.",
   "app.overlay.path_copied": "Yol kopyalandı.",
   "app.overlay.shortcut_created": "Masaüstü kısayolu oluşturuldu.",
-  "app.overlay.shortcut_create_failed": "Kısayol oluşturulamadı."
+  "app.overlay.shortcut_create_failed": "Kısayol oluşturulamadı.",
+  "settings.desktopContentStorage.existingItems": "Mevcut dosyalar ve klasörler",
+  "settings.desktopContentStorage.readDirectoryFailed": "Depolama klasörünün içeriği okunamadı."
 }

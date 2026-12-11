@@ -3308,5 +3308,7 @@
   "app.overlay.group_dissolved": "グループを解除しました。ウィジェットは保持されています。",
   "app.overlay.path_copied": "パスをコピーしました。",
   "app.overlay.shortcut_created": "デスクトップにショートカットを作成しました。",
-  "app.overlay.shortcut_create_failed": "ショートカットを作成できませんでした。"
+  "app.overlay.shortcut_create_failed": "ショートカットを作成できませんでした。",
+  "settings.desktopContentStorage.existingItems": "既存のファイルとフォルダー",
+  "settings.desktopContentStorage.readDirectoryFailed": "保存先フォルダーの内容を読み取れませんでした。"
 }

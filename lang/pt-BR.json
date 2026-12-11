@@ -3308,5 +3308,7 @@
   "app.overlay.group_dissolved": "O grupo foi desfeito e seus widgets foram mantidos.",
   "app.overlay.path_copied": "Caminho copiado.",
   "app.overlay.shortcut_created": "Atalho criado na área de trabalho.",
-  "app.overlay.shortcut_create_failed": "Não foi possível criar o atalho."
+  "app.overlay.shortcut_create_failed": "Não foi possível criar o atalho.",
+  "settings.desktopContentStorage.existingItems": "Arquivos e pastas existentes",
+  "settings.desktopContentStorage.readDirectoryFailed": "Não foi possível ler o conteúdo da pasta de armazenamento."
 }

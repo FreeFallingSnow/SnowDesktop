@@ -3308,5 +3308,7 @@
   "app.overlay.group_dissolved": "已解除元件群組，群組內的元件已保留",
   "app.overlay.path_copied": "路徑已複製",
   "app.overlay.shortcut_created": "已建立桌面捷徑",
-  "app.overlay.shortcut_create_failed": "無法建立捷徑"
+  "app.overlay.shortcut_create_failed": "無法建立捷徑",
+  "settings.desktopContentStorage.existingItems": "現有的檔案和資料夾",
+  "settings.desktopContentStorage.readDirectoryFailed": "無法讀取儲存資料夾中的內容。"
 }

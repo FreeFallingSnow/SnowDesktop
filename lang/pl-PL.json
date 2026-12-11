@@ -3308,5 +3308,7 @@
   "app.overlay.group_dissolved": "Grupę rozwiązano. Jej widżety zostały zachowane.",
   "app.overlay.path_copied": "Skopiowano ścieżkę.",
   "app.overlay.shortcut_created": "Utworzono skrót na pulpicie.",
-  "app.overlay.shortcut_create_failed": "Nie udało się utworzyć skrótu."
+  "app.overlay.shortcut_create_failed": "Nie udało się utworzyć skrótu.",
+  "settings.desktopContentStorage.existingItems": "Istniejące pliki i foldery",
+  "settings.desktopContentStorage.readDirectoryFailed": "Nie udało się odczytać zawartości folderu przechowywania."
 }
