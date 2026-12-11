@@ -134,10 +134,10 @@ PersonalizationSettings PersonalizationSettings::GlassTransparentPreset()
 PersonalizationSettings PersonalizationSettings::AcrylicDarkPreset()
 {
     PersonalizationSettings s = DarkPreset();
-    // Match the neutral #202020 tint used by Windows dark shell panels.
-    s.widgetBgR = s.widgetBgG = s.widgetBgB = 32.f / 255.f;
+    // Use the neutral dark menu tint.
+    s.widgetBgR = s.widgetBgG = s.widgetBgB = 44.f / 255.f;
     s.widgetBorderR = 1.0f; s.widgetBorderG = 1.0f; s.widgetBorderB = 1.0f;
-    s.widgetAlpha = snowdesktop::acrylic_opacity::CompensatePresetOpacity(0.80f, false);
+    s.widgetAlpha = snowdesktop::acrylic_opacity::kDarkPresetOpacity;
     s.widgetBorderAlpha = 0.0f;
     s.backgroundPreset = kAppearancePresetAcrylicDark;
     s.gradientEndA = 0.0f;
@@ -157,10 +157,10 @@ PersonalizationSettings PersonalizationSettings::AcrylicDarkPreset()
 PersonalizationSettings PersonalizationSettings::AcrylicLightPreset()
 {
     PersonalizationSettings s = LightPreset();
-    // Match the neutral #F3F3F3 tint used by Windows light shell panels.
-    s.widgetBgR = s.widgetBgG = s.widgetBgB = 243.f / 255.f;
+    // The equivalent single tint for the light menu rounds to #FCFCFC.
+    s.widgetBgR = s.widgetBgG = s.widgetBgB = 252.f / 255.f;
     s.widgetBorderR = 1.0f; s.widgetBorderG = 1.0f; s.widgetBorderB = 1.0f;
-    s.widgetAlpha = snowdesktop::acrylic_opacity::CompensatePresetOpacity(0.80f, true);
+    s.widgetAlpha = snowdesktop::acrylic_opacity::kLightPresetOpacity;
     s.widgetBorderAlpha = 0.0f;
     s.backgroundPreset = kAppearancePresetAcrylicLight;
     s.gradientEndA = 0.0f;
@@ -272,17 +272,13 @@ PersonalizationSettings MakeQuickNavigationAppearancePreset(int presetId)
         break;
     case kAppearancePresetAcrylicDark:
         s = PersonalizationSettings::AcrylicDarkPreset();
-        s.widgetBgR = s.widgetBgG = s.widgetBgB = 44.0f / 255.0f;
         s.widgetBorderR = s.widgetBorderG = s.widgetBorderB = 0.580f;
-        s.widgetAlpha = snowdesktop::acrylic_opacity::CompensatePresetOpacity(0.83f, false);
         s.widgetBorderAlpha = 0.32f;
         s.glassBlurRadius = 30.0f;
         break;
     case kAppearancePresetAcrylicLight:
         s = PersonalizationSettings::AcrylicLightPreset();
-        s.widgetBgR = s.widgetBgG = s.widgetBgB = 0.970f;
         s.widgetBorderR = s.widgetBorderG = s.widgetBorderB = 0.710f;
-        s.widgetAlpha = snowdesktop::acrylic_opacity::CompensatePresetOpacity(0.88f, true);
         s.widgetBorderAlpha = 0.34f;
         s.glassBlurRadius = 28.0f;
         break;
@@ -306,7 +302,7 @@ PersonalizationSettings MakeCollectionPopupAppearancePreset(int presetId)
 {
     PersonalizationSettings s =
         MakeQuickNavigationAppearancePreset(presetId);
-    // Preserve collection materials independently of navigation styling.
+    // Use the collection edge strength with the shared panel material.
     s.widgetEdgeHighlightStrength = MakeAppearancePreset(s.backgroundPreset).widgetEdgeHighlightStrength;
     switch (s.backgroundPreset)
     {
@@ -316,15 +312,11 @@ PersonalizationSettings MakeCollectionPopupAppearancePreset(int presetId)
         s.widgetAlpha = .96f; s.widgetBorderAlpha = .70f;
         break;
     case kAppearancePresetAcrylicDark:
-        s.widgetBgR = .065f; s.widgetBgG = .080f; s.widgetBgB = .110f;
         s.widgetBorderR = .58f; s.widgetBorderG = .66f; s.widgetBorderB = .78f;
-        s.widgetAlpha = snowdesktop::acrylic_opacity::CompensatePresetOpacity(.75f, false);
         s.widgetBorderAlpha = .72f;
         break;
     case kAppearancePresetAcrylicLight:
-        s.widgetBgR = .935f; s.widgetBgG = .955f; s.widgetBgB = .985f;
         s.widgetBorderR = .72f; s.widgetBorderG = .77f; s.widgetBorderB = .86f;
-        s.widgetAlpha = snowdesktop::acrylic_opacity::CompensatePresetOpacity(.75f, true);
         s.widgetBorderAlpha = .78f;
         break;
     case kAppearancePresetDark:
@@ -337,8 +329,7 @@ PersonalizationSettings MakeCollectionPopupAppearancePreset(int presetId)
     if (s.widgetEdgeHighlightEnabled)
     {
         // Collection popups participate in the independent edge-light
-        // treatment. Keep the readability-tuned panel tint, but do not stack
-        // the Quick Navigation outline underneath the additive bevel.
+        // treatment. Draw only its additive bevel.
         s.widgetBorderAlpha = 0.0f;
     }
     return s;
