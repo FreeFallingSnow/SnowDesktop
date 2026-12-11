@@ -170,6 +170,8 @@
 
 ### CF-010 等待结束回执过大
 
+- **位置参数未限定 Task 查询（2026-12-11）**：翻页菜单 Task `task-98b2b1c51e1c4a238303b45fbb00905f` 在续修批次 `c7fcf2ed4b2943d7afd0873157a56f3f` 修订 3 使用 `scripts/build.bat task-list <Task ID>` 读取修订。调用误把位置参数当作范围，CLI 接受后返回完整任务历史，工具截断回执（chunk `72c0a3`）。源码确认该入口仅以 `-Files` 限定范围。改用 `status ID -Batch` 的精简回执。后续可拒绝未使用的位置参数，并提示单 Task 查询入口。没有因此追加构建。
+
 - **无参状态查询续证（2026-12-10）**。Task `win-d-multi-window-animation` 使用 `scripts/build.bat status` 核对活动候选，输出历史账本并被截断。`begin` 返回 `7fa554c1ad624afb8b0d00180bb53a8b`，随后定向 `status -Batch 7fa554c1ad624afb8b0d00180bb53a8b` 确认该批次正在编辑，候选 `d8c7a85e91974a3fbe5bf0937671e4df` 已冻结且在 Run `2eafe99daa784ff0bf2f874d0d74574a` 中构建。无参状态默认精简仍待处理，未为本条反馈执行构建。
 
 - **无参状态查询续证（2026-12-09）**。Task `widget-source-switch-banner` 运行 `scripts/build.bat status` 核对共同候选，回执展开历史 Task 账本并被截断。当时共同编辑窗口为 `4bb482453bf94a1cb26aa9378d469a43`，活动候选为 `ffd57adcb1b3480580132d9aefb5eb8b`。后续沿用 `begin` 返回的批次和定向回执。无参状态默认精简仍待处理，未为反馈追加构建。
@@ -660,6 +662,8 @@
 - **空闲桌面补证（2026-11-17）**：Task `idle-desktop-visibility`，批次 `c2f3cda8ee704e2b8e14946249f7e1d7` 修订 0、Run `c3bb18646e63485a8b58f91e2e55e900`，入口 `ready-and-wait`。本任务改动四个文件，产品日志 `c2f3cda8ee704e2b8e14946249f7e1d7.log.product.log` 还记录未改动的 `settings_window_host.cpp` 编译。源码确认修改的 `desktop_idle_hide.h` 由 `app/app.h` 包含。产品 `build-targets` 阶段记录 671.979 秒（Run 的 `stages.*.jsonl`），设置目标的实际失效链和单独成本待核对。Release 和三项定向测试通过，直接复用原 Run 记录。
 
 ### CF-025 文件观察提前结束
+
+- **冻结提交被其他认领路径的修改挡住（2026-12-11）**：翻页菜单 Task `task-98b2b1c51e1c4a238303b45fbb00905f` 的续修批次 `c7fcf2ed4b2943d7afd0873157a56f3f` 修订 3、Run `aafebe9385c6415fa4c07d03dd32cab8` 通过 Release 与定向测试。提交仅列 `src/app/menus/app_background_menu.cpp`，因仍在原认领范围内的 `modern_menu.cpp` 已由动效任务接手续改，返回 `Claimed source changed after ready; frozen Git checkpoint refused.`。在批次 `31d0d91b988d4301ac41d1b2ff19d23e` 只重新认领待提交源码，并与原候选比对 SHA-256 后保存为 `c97c5e8ea`。没有因此重新编译。后续可评估按提交路径核对冻结摘要和交接状态，保留其他认领路径的证据。
 
 - **取消预览重播后的说明接线（2026-12-11）**。Task `animation-speed-disclosure-layout` 在批次 `1855e41d12354ffb9c629051f89f4e81` 修订 0 的认领被拒绝，`control_settings_guidance.h` 含 Dock 从 Run `e5da12dcc4c845d6a25dfe4956416e29` 带回的待提交说明。经用户授权交给原认领者应用两行补丁，逆向检查通过。保留双方归属，共用原续修窗口。同时保留本地化预检问题 `52967c5737db4c19a5057844baa3fd54`，关联 Dock 的两条产品名称译文。
 
