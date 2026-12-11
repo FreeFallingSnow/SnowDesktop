@@ -892,6 +892,7 @@ public:
             return 0;
         }
         case WM_KEYDOWN:
+            if (wParam == VK_ESCAPE && HandleMenuEscape(hwnd, lParam)) return 0;
             if (keyTipDepth_ >= 0) return 0;
             textDuplicateImeResult_.clear();
             if(textInputComposing_)return DefWindowProcW(hwnd,message,wParam,lParam);
@@ -2498,6 +2499,30 @@ private:
         return belongsTo(options_.owner) || belongsTo(options_.zOrderOwner);
     }
 
+    bool HandleMenuEscape(HWND inputWindow, LPARAM keyFlags)
+    {
+        // One physical press should never dismiss more than one level.
+        if (keyFlags & (1LL << 30)) return true;
+        if (popups_.size() > 1)
+        {
+            // A mouse-opened child can be visible without owning keyboard focus.
+            Popup& child = *popups_.back();
+            if (child.depth == ActiveDepth()) CancelTextInputComposition(inputWindow);
+            if (IsTextInputEditor(child))
+                CancelTextInputEditor(child);
+            else
+            {
+                ReturnFromSubmenu(child.depth);
+                if (Popup* parent = ActivePopup()) Render(*parent);
+            }
+            return true;
+        }
+        if (keyTipDepth_ < 0) return false;
+        SetKeyTipScope(nullptr);
+        if (Popup* popup = ActivePopup(); popup && FindFocusedTextInput(*popup)) Render(*popup);
+        return true;
+    }
+
     void HandleKey(WPARAM key)
     {
         Popup* popup = ActivePopup();
@@ -2519,9 +2544,7 @@ private:
         case VK_LEFT:
             if (popup->depth > 0)
             {
-                const int closingDepth = popup->depth;
-                ReturnFromSubmenu(closingDepth);
-                activeDepth_ = std::max(0, closingDepth - 1);
+                ReturnFromSubmenu(popup->depth);
                 if (Popup* parent = ActivePopup())
                     Render(*parent);
             }
@@ -2547,12 +2570,6 @@ private:
             if (IsTextInputEditor(*popup))
             {
                 CancelTextInputEditor(*popup);
-            }
-            else if (popup->depth > 0)
-            {
-                const int closingDepth = popup->depth;
-                ReturnFromSubmenu(closingDepth);
-                activeDepth_ = std::max(0, closingDepth - 1);
             }
             else
             {
@@ -2784,6 +2801,9 @@ private:
         // only exposes that original key before TranslateMessage is called.
         const auto key = message.wParam == VK_PROCESSKEY
             ? ImmGetVirtualKey(message.hwnd) : static_cast<UINT>(message.wParam);
+        if (key == VK_ESCAPE && pressed && !(message.lParam & (1LL << 29)) &&
+            HandleMenuEscape(message.hwnd, message.lParam))
+            return true;
         if (key == VK_MENU || key == VK_LMENU || key == VK_RMENU)
         {
             if (control) return keyTipDepth_ >= 0;
@@ -2791,18 +2811,7 @@ private:
             {
                 const bool visible = keyTipDepth_ >= 0 && keyTipDepth_ < static_cast<int>(popups_.size());
                 SetKeyTipScope(visible ? nullptr : AccessKeyPopup());
-                if (keyTipDepth_ >= 0 && textInputComposing_)
-                {
-                    if (const auto context = ImmGetContext(message.hwnd))
-                    {
-                        ImmNotifyIME(context, NI_COMPOSITIONSTR, CPS_CANCEL, 0);
-                        ImmReleaseContext(message.hwnd, context);
-                    }
-                    textInputComposing_ = false;
-                    textInputComposition_.clear();
-                    textInputCompositionCursor_ = 0;
-                    textHighSurrogate_ = 0;
-                }
+                if (keyTipDepth_ >= 0) CancelTextInputComposition(message.hwnd);
                 if (textInput) Render(*popup);
             }
             return true;
@@ -2813,12 +2822,6 @@ private:
             !(snowdesktop::private_pointer::KeyState(VK_SHIFT) & 0x8000);
         if (keyTipDepth_ >= 0)
         {
-            if (key == VK_ESCAPE)
-            {
-                SetKeyTipScope(nullptr);
-                if (textInput) Render(*popup);
-                return true;
-            }
             if (key == VK_F4 && message.message == WM_SYSKEYDOWN) return false;
             if (!textInput && !control &&
                 (key == VK_RETURN || key == VK_TAB || (key >= VK_LEFT && key <= VK_DOWN)))
@@ -3147,6 +3150,20 @@ private:
         return result;
     }
 
+    void CancelTextInputComposition(HWND inputWindow)
+    {
+        if (!textInputComposing_) return;
+        if (const auto context = ImmGetContext(inputWindow))
+        {
+            ImmNotifyIME(context, NI_COMPOSITIONSTR, CPS_CANCEL, 0);
+            ImmReleaseContext(inputWindow, context);
+        }
+        textInputComposing_ = false;
+        textInputComposition_.clear();
+        textInputCompositionCursor_ = 0;
+        textHighSurrogate_ = 0;
+    }
+
     void CancelTextInputEditor(Popup& popup)
     {
         // Discard this editor session's draft before returning to its parent.
@@ -3163,9 +3180,7 @@ private:
             Cancel();
             return;
         }
-        const int depth = popup.depth;
-        ReturnFromSubmenu(depth);
-        activeDepth_ = depth - 1;
+        ReturnFromSubmenu(popup.depth);
         if (Popup* parent = ActivePopup()) Render(*parent);
     }
 
@@ -3925,6 +3940,7 @@ private:
     void ReturnFromSubmenu(int depth)
     {
         RequirePointerMovementForHover();
+        activeDepth_ = depth - 1;
         CloseFromDepth(depth);
     }
 
