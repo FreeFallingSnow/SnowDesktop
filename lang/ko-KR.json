@@ -3319,5 +3319,7 @@
   "app.menu.archive.compressTo": "다음 형식으로 압축",
   "app.menu.archive.extractAll": "모두 압축 풀기…",
   "app.menu.archive.otherOptions": "기타 옵션",
-  "app.menu.archive.formatFile": "{0} 파일"
+  "app.menu.archive.formatFile": "{0} 파일",
+  "app.overlay.file_collection_result": "‘{1}’에 {0}개를 모았습니다.",
+  "app.overlay.file_collection_empty": "‘{0}’에 모을 바탕 화면 항목이 없습니다."
 }

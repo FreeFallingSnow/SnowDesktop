@@ -3319,5 +3319,7 @@
   "app.menu.archive.compressTo": "壓縮成",
   "app.menu.archive.extractAll": "解壓縮全部…",
   "app.menu.archive.otherOptions": "其他選項",
-  "app.menu.archive.formatFile": "{0} 檔案"
+  "app.menu.archive.formatFile": "{0} 檔案",
+  "app.overlay.file_collection_result": "已將 {0} 個項目收納至「{1}」",
+  "app.overlay.file_collection_empty": "沒有可收納至「{0}」的桌面項目"
 }

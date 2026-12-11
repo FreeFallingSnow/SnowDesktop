@@ -3319,5 +3319,7 @@
   "app.menu.archive.compressTo": "Compresser vers",
   "app.menu.archive.extractAll": "Extraire tout…",
   "app.menu.archive.otherOptions": "Autres options",
-  "app.menu.archive.formatFile": "Fichier {0}"
+  "app.menu.archive.formatFile": "Fichier {0}",
+  "app.overlay.file_collection_result": "Éléments ajoutés à « {1} » ({0}).",
+  "app.overlay.file_collection_empty": "Aucun élément du bureau à ranger dans « {0} »."
 }

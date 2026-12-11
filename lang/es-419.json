@@ -3319,5 +3319,7 @@
   "app.menu.archive.compressTo": "Comprimir en",
   "app.menu.archive.extractAll": "Extraer todo…",
   "app.menu.archive.otherOptions": "Otras opciones",
-  "app.menu.archive.formatFile": "Archivo {0}"
+  "app.menu.archive.formatFile": "Archivo {0}",
+  "app.overlay.file_collection_result": "Elementos añadidos a «{1}» ({0}).",
+  "app.overlay.file_collection_empty": "No hay elementos del escritorio para reunir en «{0}»."
 }

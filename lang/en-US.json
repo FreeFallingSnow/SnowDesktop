@@ -3319,5 +3319,7 @@
   "app.menu.archive.compressTo": "Compress to",
   "app.menu.archive.extractAll": "Extract All…",
   "app.menu.archive.otherOptions": "Other options",
-  "app.menu.archive.formatFile": "{0} file"
+  "app.menu.archive.formatFile": "{0} file",
+  "app.overlay.file_collection_result": "Added {0} to “{1}” from the desktop.",
+  "app.overlay.file_collection_empty": "No desktop items to collect into “{0}”."
 }

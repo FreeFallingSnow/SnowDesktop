@@ -3319,5 +3319,7 @@
   "app.menu.archive.compressTo": "压缩到",
   "app.menu.archive.extractAll": "全部解压缩…",
   "app.menu.archive.otherOptions": "其他选项",
-  "app.menu.archive.formatFile": "{0} 文件"
+  "app.menu.archive.formatFile": "{0} 文件",
+  "app.overlay.file_collection_result": "已将 {0} 项收纳到“{1}”",
+  "app.overlay.file_collection_empty": "没有可收纳到“{0}”的桌面项目"
 }

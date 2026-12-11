@@ -3319,5 +3319,7 @@
   "app.menu.archive.compressTo": "Сжать в",
   "app.menu.archive.extractAll": "Извлечь всё…",
   "app.menu.archive.otherOptions": "Другие параметры",
-  "app.menu.archive.formatFile": "Файл {0}"
+  "app.menu.archive.formatFile": "Файл {0}",
+  "app.overlay.file_collection_result": "Собрано в «{1}» ({0}).",
+  "app.overlay.file_collection_empty": "Нет элементов рабочего стола для перемещения в «{0}»."
 }

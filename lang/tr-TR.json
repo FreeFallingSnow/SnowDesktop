@@ -3319,5 +3319,7 @@
   "app.menu.archive.compressTo": "Şu biçimde sıkıştır",
   "app.menu.archive.extractAll": "Tümünü ayıkla…",
   "app.menu.archive.otherOptions": "Diğer seçenekler",
-  "app.menu.archive.formatFile": "{0} dosyası"
+  "app.menu.archive.formatFile": "{0} dosyası",
+  "app.overlay.file_collection_result": "“{1}” içinde {0} öğe toplandı.",
+  "app.overlay.file_collection_empty": "“{0}” içine toplanacak masaüstü öğesi yok."
 }

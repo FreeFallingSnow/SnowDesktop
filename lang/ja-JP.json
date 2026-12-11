@@ -3319,5 +3319,7 @@
   "app.menu.archive.compressTo": "圧縮先",
   "app.menu.archive.extractAll": "すべて展開…",
   "app.menu.archive.otherOptions": "その他のオプション",
-  "app.menu.archive.formatFile": "{0} ファイル"
+  "app.menu.archive.formatFile": "{0} ファイル",
+  "app.overlay.file_collection_result": "「{1}」に {0} 件追加しました。",
+  "app.overlay.file_collection_empty": "「{0}」に追加できるデスクトップ項目がありません。"
 }

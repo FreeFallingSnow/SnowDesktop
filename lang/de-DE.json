@@ -3319,5 +3319,7 @@
   "app.menu.archive.compressTo": "Komprimieren in",
   "app.menu.archive.extractAll": "Alle extrahieren…",
   "app.menu.archive.otherOptions": "Weitere Optionen",
-  "app.menu.archive.formatFile": "{0}-Datei"
+  "app.menu.archive.formatFile": "{0}-Datei",
+  "app.overlay.file_collection_result": "Einträge in „{1}“ einsortiert ({0}).",
+  "app.overlay.file_collection_empty": "Keine passenden Desktop-Einträge für „{0}“."
 }

@@ -3319,5 +3319,7 @@
   "app.menu.archive.compressTo": "Kompresuj do",
   "app.menu.archive.extractAll": "Wyodrębnij wszystko…",
   "app.menu.archive.otherOptions": "Inne opcje",
-  "app.menu.archive.formatFile": "Plik {0}"
+  "app.menu.archive.formatFile": "Plik {0}",
+  "app.overlay.file_collection_result": "Elementy zebrane w „{1}” ({0}).",
+  "app.overlay.file_collection_empty": "Brak elementów pulpitu do zebrania w „{0}”."
 }
