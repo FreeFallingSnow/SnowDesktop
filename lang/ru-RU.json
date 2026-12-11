@@ -3321,5 +3321,6 @@
   "app.menu.archive.otherOptions": "Другие параметры",
   "app.menu.archive.formatFile": "Файл {0}",
   "app.overlay.file_collection_result": "Собрано в «{1}» ({0}).",
-  "app.overlay.file_collection_empty": "Нет элементов рабочего стола для перемещения в «{0}»."
+  "app.overlay.file_collection_empty": "Нет элементов рабочего стола для перемещения в «{0}».",
+  "settings.desktopContentStorage.locationLocked": "Перед изменением расположения отключите хранилище и дождитесь возврата файлов."
 }

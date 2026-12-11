@@ -3321,5 +3321,6 @@
   "app.menu.archive.otherOptions": "其他選項",
   "app.menu.archive.formatFile": "{0} 檔案",
   "app.overlay.file_collection_result": "已將 {0} 個項目收納至「{1}」",
-  "app.overlay.file_collection_empty": "沒有可收納至「{0}」的桌面項目"
+  "app.overlay.file_collection_empty": "沒有可收納至「{0}」的桌面項目",
+  "settings.desktopContentStorage.locationLocked": "請先關閉桌面內容儲存，等檔案移回桌面後再更改位置。"
 }

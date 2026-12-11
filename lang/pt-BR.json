@@ -3321,5 +3321,6 @@
   "app.menu.archive.otherOptions": "Outras opções",
   "app.menu.archive.formatFile": "Arquivo {0}",
   "app.overlay.file_collection_result": "Itens reunidos em “{1}” ({0}).",
-  "app.overlay.file_collection_empty": "Nenhum item da área de trabalho para reunir em “{0}”."
+  "app.overlay.file_collection_empty": "Nenhum item da área de trabalho para reunir em “{0}”.",
+  "settings.desktopContentStorage.locationLocked": "Desative o armazenamento e aguarde o retorno dos arquivos antes de mudar o local."
 }

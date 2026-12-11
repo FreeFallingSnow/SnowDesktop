@@ -3321,5 +3321,6 @@
   "app.menu.archive.otherOptions": "Otras opciones",
   "app.menu.archive.formatFile": "Archivo {0}",
   "app.overlay.file_collection_result": "Elementos añadidos a «{1}» ({0}).",
-  "app.overlay.file_collection_empty": "No hay elementos del escritorio para reunir en «{0}»."
+  "app.overlay.file_collection_empty": "No hay elementos del escritorio para reunir en «{0}».",
+  "settings.desktopContentStorage.locationLocked": "Desactiva el almacenamiento y espera a que se devuelvan los archivos antes de cambiar la ubicación."
 }
