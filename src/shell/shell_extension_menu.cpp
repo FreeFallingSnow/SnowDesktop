@@ -54,6 +54,8 @@ constexpr unsigned kMaximumWarmQueries = 8;
 // Management keeps lighter root metadata, while retained vendor callbacks are
 // still bounded by both this query count and the same five-minute lifetime.
 constexpr unsigned kMaximumMetadataQueries = 32;
+constexpr auto CompressToRegistry = L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\CommandStore\\shell\\Windows.CompressTo";
+constexpr auto ExtractRegistry = L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\CommandStore\\shell\\Windows.CompressedFile.extract";
 unsigned MaximumWorkerQueries(const Request& request)
 {
     return request.rootMetadataOnly ? kMaximumMetadataQueries : kMaximumWarmQueries;
@@ -1047,9 +1049,7 @@ struct Host
                 candidates.push_back({registration.verbs.front(), registration.id, {}});
         if (request.fileMenuScope != FileMenuScope::All && !request.background)
         {
-            const auto handler = RegistryString(
-                L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\CommandStore\\shell\\Windows.CompressTo",
-                L"ExplorerCommandHandler", HKEY_LOCAL_MACHINE);
+            const auto handler = RegistryString(CompressToRegistry, L"ExplorerCommandHandler", HKEY_LOCAL_MACHINE);
             if (StateCommandLower(Utf8(handler)) == CompressToCommand && HandlerEnabled(handler))
                 candidates.push_back({Utf8(handler), {}, {}});
         }
@@ -2013,6 +2013,63 @@ struct Host
     }
 };
 } // namespace
+
+std::vector<Entry> BuildBuiltinFilePlaceholders(const Request& request)
+{
+    if (request.background || request.paths.empty() || request.paths.size() > 256) return {};
+    const auto shell = GetModuleHandleW(L"shell32.dll");
+    if (!shell) return {};
+
+    size_t folders = 0, files = 0;
+    for (const auto& path : request.paths)
+    {
+        const auto attributes = GetFileAttributesW(path.c_str());
+        if (attributes == INVALID_FILE_ATTRIBUTES) continue;
+        if (attributes & FILE_ATTRIBUTE_DIRECTORY) ++folders;
+        else ++files;
+    }
+    const auto extension = Lower(PathFindExtensionW(request.paths.front().c_str()));
+    const bool single = request.paths.size() == 1;
+    std::vector<Entry> rows;
+    const auto add = [&](HMODULE module, UINT resource, std::string_view key) {
+        wchar_t title[256]{};
+        if (!LoadStringW(module, resource, title, static_cast<int>(std::size(title)))) return false;
+        auto label = DecodeMenuLabel(title);
+        Entry row;
+        row.key = key;
+        row.label = std::move(label.text);
+        row.accessKey = label.accessKey;
+        row.enabled = false;
+        rows.push_back(std::move(row));
+        return true;
+    };
+    if (single && (folders || extension == L".exe" || extension == L".lnk" || extension == L".appref-ms"))
+        add(shell, 51606, "pintostartscreen");
+    if (folders == request.paths.size() && !RegistryString(L"Folder\\shell\\pintohome", L"MUIVerb").empty())
+        add(shell, 51601, "pintohome");
+    if (files == request.paths.size() && !RegistryString(L"*\\shell\\pintohomefile", L"MUIVerb").empty())
+        add(shell, 51608, "pintohomefile");
+
+    if (StateCommandLower(Utf8(RegistryString(CompressToRegistry, L"ExplorerCommandHandler",
+            HKEY_LOCAL_MACHINE))) == CompressToCommand)
+    {
+        const HMODULE explorer = LoadLibraryExW(L"Windows.UI.FileExplorer.dll", nullptr,
+            LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_SEARCH_SYSTEM32);
+        if (explorer)
+        {
+            if (!add(explorer, 52484, CompressToCommand)) add(explorer, 51797, CompressToCommand);
+            FreeLibrary(explorer);
+        }
+    }
+    constexpr std::array<std::wstring_view, 10> additionalArchives{
+        L".7z", L".rar", L".tar", L".gz", L".tgz", L".bz2", L".tbz2", L".xz", L".txz", L".zst"};
+    if (single && files == 1 && (extension == L".zip" ||
+            (std::find(additionalArchives.begin(), additionalArchives.end(),
+                std::wstring_view(extension)) != additionalArchives.end() &&
+             !RegistryString(ExtractRegistry, L"ExplorerCommandHandler", HKEY_LOCAL_MACHINE).empty())))
+        add(shell, 37514, "extract");
+    return rows;
+}
 
 std::uint64_t MenuCacheGeneration() { return Caches().generation; }
 bool TakeMenuRegistryChanges() { auto &state = Caches(); state.Poll(); return std::exchange(state.dirty, false); }

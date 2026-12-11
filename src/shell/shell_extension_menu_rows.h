@@ -7,6 +7,17 @@
 
 namespace snowdesktop::shell_extensions::presentation_detail
 {
+inline std::string_view BuiltinFileSlot(std::string_view verb)
+{
+    const auto key = StateCommandLower(verb);
+    if (const auto* pair = StatePairForVerb(key); pair && pair->id != "state:taskbar-pin")
+        return pair->id;
+    if (key == StartPinCommand) return "state:start-pin";
+    if (IsBuiltinFileExtractKey(key)) return "extract";
+    if (key == CompressToCommand || key == "windows.compressto") return CompressToCommand;
+    return {};
+}
+
 inline const wchar_t* BuiltinFileGlyph(std::string_view verb)
 {
     const auto key = StateCommandLower(verb);

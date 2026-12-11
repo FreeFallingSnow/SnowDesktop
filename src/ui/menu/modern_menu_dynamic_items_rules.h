@@ -10,13 +10,29 @@ inline bool ApplyPrefetchedChildren(std::vector<Item> &current, const std::vecto
                                     bool safe, Before before, After after)
 {
     if (!safe) return false;
+    const auto ordinary = [](const Item& row) {
+        return !row.separator && !row.quickAction && !row.inlineAction && !row.textInput;
+    };
     bool changed = false;
     for (auto &item : current)
     {
+        // A disabled command placeholder reserves an ordinary row. Its
+        // confirmed action may have a different name and icon in that slot.
+        const bool pendingCommand = item.childrenPending && !item.enabled && ordinary(item);
         const auto next = std::find_if(updated.begin(), updated.end(), [&](const auto &candidate) {
-            return item.command && candidate.command == item.command && candidate.label == item.label;
+            return item.command && candidate.command == item.command &&
+                (candidate.label == item.label ||
+                    (pendingCommand && !candidate.childrenPending && ordinary(candidate)));
         });
         if (next == updated.end()) continue;
+        if (pendingCommand && !next->childrenPending && ordinary(*next))
+        {
+            before(item.children);
+            item = *next;
+            after(item.children);
+            changed = true;
+            continue;
+        }
         // Image content does not move the row or change its command target.
         // Correct interim artwork even while its loaded cascade stays open.
         if (next->image && item.image != next->image)

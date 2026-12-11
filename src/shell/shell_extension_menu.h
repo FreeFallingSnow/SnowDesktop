@@ -158,6 +158,7 @@ class Session
     std::unique_ptr<Impl> impl_;
 };
 void ExtractArchiveFromMenu(std::wstring path, HWND owner, std::function<void(bool)> completed);
+std::vector<Entry> BuildBuiltinFilePlaceholders(const Request& request);
 // Internal host/settings cache boundary, not a component API. Registry change
 // notifications invalidate the warm worker and settings catalogue generation.
 std::uint64_t MenuCacheGeneration();
