@@ -600,7 +600,6 @@ void DesktopApp::RefreshDockFolderPopup(
         {
             ClearPopupDragTarget();
             ClearPopupMouseDownItem();
-            CancelDockFolderPopupIconLoads();
         }
         if (dockFolderPopupContainer_) dockFolderPopupContainer_->InvalidateFilterCache();
         RefreshDockFolderPopupGeometry(present);
@@ -753,6 +752,8 @@ void DesktopApp::RefreshDockFolderPopup(
         }
     }
 
+    const bool firstLibraryListing = !folderPreview_ && snapshot && view.libraryLocations &&
+        !view.libraryFolderAvailable.value_or(false) && view.folderEntries.empty();
     const bool accepted = snowdesktop::dock_folder_popup_read::Refresh(
         dockFolderPopupWidget_.sourceFolderPath, snapshot,
         dockFolderPopupAvailable_, dockFolderPopupLoading_,
@@ -775,6 +776,8 @@ void DesktopApp::RefreshDockFolderPopup(
     if (!accepted) return;
     if (previewDirectoryLoaded)
         popupScrollOffset_ = folderPreview_->pages.back().scroll;
+    if (firstLibraryListing && dockFolderPopupAvailable_)
+        popupScrollOffset_ = view.scrollOffset;
     if (folderPreview_ && snapshot && !dockFolderPopupAvailable_)
         ClearDockFolderPopupEntries();
     if (snapshot && snapshot->complete && dockFolderPopupAvailable_)

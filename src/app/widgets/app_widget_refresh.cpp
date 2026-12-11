@@ -293,19 +293,21 @@ bool DesktopApp::BindLibraryContentFolder(DesktopWidget& widget, const std::wstr
     if (std::ranges::find(members, path, &snowdesktop::item_location::LibraryMember::path) == members.end())
         return false;
 
+    const bool activePopup = &widget == &dockFolderPopupWidget_;
+    const bool opening = widget.sourceFolderPath == widget.sourceLibraryAddress;
+    if (remember && !opening && (!activePopup || !dockFolderPopupLoading_))
+        folderPreviewViews_.Set(L"library-scroll:" + LibraryFolderOrderKey(widget),
+            {widget.sourceLibraryAddress, snowdesktop::folder_preview::ViewPage{widget.sourceFolderPath,
+                activePopup ? popupScrollOffset_ : widget.scrollOffset, {}, widget.activeCategoryId,
+                widget.categoryTabOrder, widget.tabScrollOffset}});
+
     if (widget.sourceFolderPath != path)
     {
-        const bool activePopup = &widget == &dockFolderPopupWidget_;
-        const bool opening = widget.sourceFolderPath == widget.sourceLibraryAddress;
-        if (remember && !opening)
-            folderPreviewViews_.Set(L"library-scroll:" + LibraryFolderOrderKey(widget),
-                {widget.sourceLibraryAddress, snowdesktop::folder_preview::ViewPage{widget.sourceFolderPath,
-                    activePopup ? popupScrollOffset_ : widget.scrollOffset, {}, widget.activeCategoryId,
-                    widget.categoryTabOrder, widget.tabScrollOffset}});
         if (!inactivePreview) SaveLibraryFolderOrder(widget);
+        if (activePopup) CancelDockFolderPopupIconLoads();
         for (const auto& entry : widget.folderEntries)
             if (entry.iconBitmap) EraseD2DIconCacheForBitmap(entry.iconBitmap);
-        if (activePopup) widget.scrollOffset = popupScrollOffset_;
+        if (activePopup && !dockFolderPopupLoading_) widget.scrollOffset = popupScrollOffset_;
         LibraryFolderContent previousContent;
         SwapLibraryFolderContent(widget, previousContent);
         if (!opening && std::ranges::find(members, widget.sourceFolderPath,

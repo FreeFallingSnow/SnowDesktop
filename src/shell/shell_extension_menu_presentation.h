@@ -1,4 +1,5 @@
 #pragma once
+#include "layout/item_location.h"
 #include "ui/menu/modern_menu.h"
 #include "ui/menu/menu_icon_render.h"
 #include "shell_extension_diagnostics.h"
@@ -8,6 +9,7 @@
 #include <algorithm>
 #include <iterator>
 #include <set>
+#include <utility>
 #include <shlobj.h>
 #include <shlwapi.h>
 
@@ -160,6 +162,7 @@ class Presentation
         imageDpi_ = options.dpi ? options.dpi : USER_DEFAULT_SCREEN_DPI;
         MoveMoreToBottom(items, moreCommand);
         StartBuiltinFileMenu(items, openCommand, std::move(openWithLabel));
+        if (builtinFileMenuPending_) AddBuiltinFilePlaceholders(items, moreCommand);
         if (cached_) UpdateNormal(items, cached_->entries, moreCommand, false, cachedOriginal_);
         if (!normalDone_)
         {
@@ -168,9 +171,8 @@ class Presentation
         }
         if (builtinFileMenuPending_)
         {
-            constexpr DWORD firstPaintBudgetMs = 150;
             MenuTiming timing("builtin_file.first_paint");
-            const auto reply = builtinFileMenu_->PollForFirstPaint(firstPaintBudgetMs);
+            const auto reply = builtinFileMenu_->PollForFirstPaint(0);
             if (reply) CompleteBuiltinFileMenu(items, *reply, moreCommand);
             timing.Record(reply ? (reply->ok ? "ready" : "unavailable") : "pending");
         }
@@ -255,7 +257,8 @@ class Presentation
     static bool CanPrepareOpenWith(const std::wstring &path)
     {
         const auto eligibleType = [](const wchar_t *extension) {
-            return !PathIsExe(extension) && lstrcmpiW(extension, L".url") != 0 &&
+            return !item_location::IsLibraryAddress(extension) &&
+                !PathIsExe(extension) && lstrcmpiW(extension, L".url") != 0 &&
                 lstrcmpiW(extension, L".website") != 0 && lstrcmpiW(extension, L".appref-ms") != 0;
         };
         const auto *extension = PathFindExtensionW(path.c_str());
@@ -272,7 +275,8 @@ class Presentation
         if (!link || link->GetPath(target, static_cast<int>(std::size(target)), &saved, SLGP_RAWPATH) != S_OK ||
             !target[0] || (saved.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
             return false;
-        return eligibleType(PathFindExtensionW(saved.cFileName[0] ? saved.cFileName : target));
+        return !item_location::IsLibraryAddress(target) &&
+            eligibleType(PathFindExtensionW(saved.cFileName[0] ? saved.cFileName : target));
     }
     void StartBuiltinFileMenu(std::vector<modern_menu::Item> &items, UINT openCommand, std::wstring openWithLabel)
     {
@@ -307,11 +311,25 @@ class Presentation
         row.childrenPending = true;
         items.insert(std::next(anchor), std::move(row));
     }
+    void AddBuiltinFilePlaceholders(std::vector<modern_menu::Item> &items, UINT moreCommand)
+    {
+        std::vector<modern_menu::Item> pendingRows;
+        for (const auto& entry : BuildBuiltinFilePlaceholders(source_))
+        {
+            auto row = Convert({entry}, {}, false, true).front();
+            row.childrenPending = true;
+            builtinPlaceholders_.emplace(presentation_detail::BuiltinFileSlot(entry.key), row.command);
+            pendingRows.push_back(std::move(row));
+        }
+        hasBuiltinFileRows_ = !pendingRows.empty();
+        Insert(items, pendingRows, moreCommand, true);
+    }
     void CompleteBuiltinFileMenu(std::vector<modern_menu::Item> &items, const Reply &reply, UINT moreCommand)
     {
         builtinFileMenuPending_ = false;
         const Entry* chooser = nullptr;
         std::vector<modern_menu::Item> additions;
+        bool filledPlaceholder = false;
         if (reply.ok)
         {
             for (const auto& entry : reply.entries)
@@ -322,19 +340,37 @@ class Presentation
                     const bool extract = source_.paths.size() == 1 && entry.token && entry.children.empty() &&
                         IsBuiltinFileExtractKey(StateCommandLower(entry.key));
                     if (extract && extractCommand_) continue;
-                    auto row = Convert({entry}, {}, false, true);
+                    const auto slot = builtinPlaceholders_.find(presentation_detail::BuiltinFileSlot(entry.key));
+                    const auto pending = slot == builtinPlaceholders_.end() ? items.end() :
+                        std::find_if(items.begin(), items.end(), [&](const auto& item) {
+                            return item.command == slot->second;
+                        });
+                    if (pending != items.end() && !pending->childrenPending) continue;
+                    auto row = Convert({entry}, {}, false, true, pending != items.end() ? pending->command : 0);
                     if (extract)
                     {
                         extractCommand_ = row.front().command;
                         builtinFileTokens_.erase(extractCommand_);
                     }
-                    additions.push_back(std::move(row.front()));
+                    if (pending != items.end())
+                    {
+                        *pending = std::move(row.front());
+                        filledPlaceholder = true;
+                    }
+                    else
+                        additions.push_back(std::move(row.front()));
                 }
             }
         }
+        const auto removed = std::erase_if(items, [&](const auto& item) {
+            return item.childrenPending && std::any_of(builtinPlaceholders_.begin(), builtinPlaceholders_.end(),
+                [&](const auto& slot) { return slot.second == item.command; });
+        });
+        builtinPlaceholders_.clear();
         CompleteOpenWith(items, chooser);
-        hasBuiltinFileRows_ = !additions.empty();
+        hasBuiltinFileRows_ = filledPlaceholder || !additions.empty();
         Insert(items, additions, moreCommand, true);
+        if (removed) presentation_detail::RemoveEmptySeparators(items);
         if (!reply.ok) builtinFileMenu_.reset();
     }
     void CompleteOpenWith(std::vector<modern_menu::Item> &items, const Entry* chooser)
@@ -362,7 +398,6 @@ class Presentation
     }
     void UpdateBuiltinFileDivider(std::vector<modern_menu::Item> &items) const
     {
-        if (!hasBuiltinFileRows_) return;
         const auto isExtension = [this](const auto &item) { return rowEntries_.contains(item.command); };
         const auto divider = std::find_if(items.begin(), items.end(), [](const auto &item) {
             return item.separator && item.command == BuiltinFileDivider;
@@ -370,9 +405,10 @@ class Presentation
         if (divider != items.end())
         {
             const auto next = std::next(divider);
-            if (next != items.end() && isExtension(*next)) return;
+            if (hasBuiltinFileRows_ && next != items.end() && isExtension(*next)) return;
             items.erase(divider);
         }
+        if (!hasBuiltinFileRows_) return;
         const auto firstExtension = std::find_if(items.begin(), items.end(), isExtension);
         if (firstExtension != items.end() && firstExtension != items.begin() && !std::prev(firstExtension)->separator)
         {
@@ -543,13 +579,14 @@ class Presentation
             if (rowEntries_.contains(item.command)) item = std::move(*root++);
     }
     std::vector<modern_menu::Item> Convert(const std::vector<Entry> &entries,
-                                           const CommandReference &parent = {}, bool original = false, bool builtin = false)
+                                           const CommandReference &parent = {}, bool original = false,
+                                           bool builtin = false, UINT firstCommand = 0)
     {
         std::vector<modern_menu::Item> result;
         for (const auto &e : entries)
         {
             modern_menu::Item item;
-            item.command = ++nextCommand_;
+            item.command = firstCommand ? std::exchange(firstCommand, 0u) : ++nextCommand_;
             CommandReference reference;
             if (builtin)
             {
@@ -625,6 +662,7 @@ class Presentation
     MenuService &service_;
     std::function<void(bool)> completed_;
     std::unique_ptr<Session> builtinFileMenu_;
+    std::map<std::string_view, UINT> builtinPlaceholders_;
     std::map<UINT, UINT> builtinFileTokens_;
     UINT openWithCommand_ = 0;
     UINT extractCommand_ = 0;

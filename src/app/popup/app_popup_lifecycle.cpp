@@ -355,6 +355,17 @@ void DesktopApp::OpenDockFolderPopupAt(
                 widgets_[widgetIndex].contentSortColumn;
             dockFolderPopupWidget_.contentSortAscending =
                 widgets_[widgetIndex].contentSortAscending;
+            if (auto& view = dockFolderPopupWidget_; view.libraryLocations)
+            {
+                LibraryFolderContent saved;
+                saved.categoryId = view.activeCategoryId;
+                saved.categoryOrder = view.categoryTabOrder;
+                InitializeLibraryFolderContent(view, view.sourceFolderPath, saved, false);
+                view.scrollOffset = saved.scroll;
+                view.tabScrollOffset = saved.tabScroll;
+                view.activeCategoryId = std::move(saved.categoryId);
+                view.categoryTabOrder = std::move(saved.categoryOrder);
+            }
         }
     }
     else
@@ -594,6 +605,8 @@ void DesktopApp::FinalizeCloseCollectionPopup()
     const RECT previewBounds = folderPreview_ ? popupRect_ : RECT{};
     const bool temporaryPreview = folderPreview_ && folderPreview_->IsTemporary();
     DiscardFolderPreview();
+    if (dockFolderPopupOpen_ && !folderPreview_ && dockFolderPopupAvailable_ && !dockFolderPopupLoading_)
+        BindLibraryContentFolder(dockFolderPopupWidget_, dockFolderPopupWidget_.sourceFolderPath, true);
     const bool collectAllDesktopBackdrops = !IsCollectionPopupHostedByFloatingWindow() ||
         dragSession_.HasContext() || dragDropController_.IsExternalDragActive();
     if (listTitleHoverPopup_) ClearListTitleHover();
