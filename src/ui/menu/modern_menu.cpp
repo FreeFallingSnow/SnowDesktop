@@ -49,8 +49,8 @@ namespace
 
 constexpr wchar_t kMenuWindowClass[] =
     L"SnowDesktop.ModernMenuPopup";
-constexpr UINT_PTR kSubmenuOpenTimer = 1;
-constexpr UINT_PTR kSubmenuCloseTimer = 2;
+constexpr UINT_PTR kSubmenuHoverTimer = 1;
+constexpr int kHoverResumeDistanceDip = 4;
 constexpr UINT_PTR kTextCaretTimer = 3;
 constexpr UINT_PTR kSubmenuEntranceTimer = 4;
 constexpr UINT kTextCaretBlinkMs = 530;
@@ -168,6 +168,8 @@ using DwmExtendFrameIntoClientAreaFn = HRESULT(WINAPI*)(
 class MenuController;
 thread_local MenuController* gControlController = nullptr;
 
+enum class SubmenuHover { None, Open, Close };
+
 struct Popup
 {
     DesktopBackdropCompositor content;
@@ -180,6 +182,8 @@ struct Popup
     int hoveredItem = -1;
     int keyboardItem = -1;
     bool hoverNeedsReport = false;
+    SubmenuHover submenuHover = SubmenuHover::None;
+    ULONGLONG submenuHoverDue = 0;
     int scrollOffset = 0;
     snowdesktop::touch_input::Contact touchContact;
     DWORD touchDownTime = 0;
@@ -680,8 +684,7 @@ public:
                     PtInRect(&popup.horizontalScrollRect, point);
                 popup.scrollHover = 0;
                 SetHoveredItem(popup, -1, false, false);
-                KillTimer(hwnd, kSubmenuOpenTimer);
-                KillTimer(hwnd, kSubmenuCloseTimer);
+                CancelSubmenuHover(popup);
                 return 0;
             }
             if (contact.Owns(wParam))
@@ -748,8 +751,6 @@ public:
         case WM_MOUSEMOVE:
         {
             if (touched || (!touch::CanHover() && !snowdesktop::private_pointer::Active())) return 0;
-            TRACKMOUSEEVENT tracking{ sizeof(tracking), TME_LEAVE, hwnd, 0 };
-            snowdesktop::private_pointer::TrackLeave(&tracking);
             const POINT clientPoint{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
             if (rowDragSource_ && rowDragWindow_ == hwnd)
             {
@@ -765,11 +766,16 @@ public:
                     return 0;
                 }
             }
-            const POINT point = popup.ScenePoint(clientPoint);
+            const bool resumingHover = hoverWaitingForMotion_;
+            POINT hoverPoint = clientPoint;
+            if (resumingHover && !ResumePointerHover(hwnd, hoverPoint)) return 0;
+            TRACKMOUSEEVENT tracking{ sizeof(tracking), TME_LEAVE, hwnd, 0 };
+            snowdesktop::private_pointer::TrackLeave(&tracking);
+            const POINT point = popup.ScenePoint(hoverPoint);
             const int hover = ScrollHintDirection(popup, point);
             const bool changed = popup.scrollHover != hover;
             popup.scrollHover = hover;
-            SetHoveredItem(popup, HitTest(popup, point), false);
+            SetHoveredItem(popup, HitTest(popup, point), false, true, resumingHover);
             if (changed) Render(popup);
             return 0;
         }
@@ -786,7 +792,7 @@ public:
             Cancel();
             return 0;
         case WM_MOUSELEAVE:
-            if (!touch::CanHover() && !snowdesktop::private_pointer::Active()) return 0;
+            if (hoverWaitingForMotion_ || (!touch::CanHover() && !snowdesktop::private_pointer::Active())) return 0;
             if (popup.scrollHover) { popup.scrollHover = 0; Render(popup); }
             if (popup.depth == ActiveDepth() && popup.hoveredItem >= 0)
             {
@@ -913,19 +919,28 @@ public:
                 if (Popup* active = ActivePopup())
                     Render(*active);
             }
-            else if (wParam == kSubmenuOpenTimer)
+            else if (wParam == kSubmenuHoverTimer)
             {
-                KillTimer(hwnd, kSubmenuOpenTimer);
-                if ((touch::CanHover() || snowdesktop::private_pointer::Active()) && popup.hoveredItem >= 0)
-                    OpenSubmenu(popup, popup.hoveredItem, false);
-            }
-            else if (wParam == kSubmenuCloseTimer)
-            {
-                KillTimer(hwnd, kSubmenuCloseTimer);
-                if (!touch::CanHover() && !snowdesktop::private_pointer::Active()) return 0;
-                CloseFromDepth(popup.depth + 1);
-                if (popup.hwnd && IsWindow(popup.hwnd))
-                    Render(popup);
+                const auto action = popup.submenuHover;
+                // KillTimer leaves previously queued messages in the queue.
+                if (action == SubmenuHover::None) return 0;
+                const ULONGLONG now = GetTickCount64();
+                if (now < popup.submenuHoverDue)
+                {
+                    SetTimer(hwnd, kSubmenuHoverTimer, static_cast<UINT>(popup.submenuHoverDue - now), nullptr);
+                    return 0;
+                }
+                CancelSubmenuHover(popup);
+                if (hoverWaitingForMotion_ || (!touch::CanHover() && !snowdesktop::private_pointer::Active())) return 0;
+                if (action == SubmenuHover::Open)
+                {
+                    if (popup.hoveredItem >= 0) OpenSubmenu(popup, popup.hoveredItem, false);
+                }
+                else
+                {
+                    CloseFromDepth(popup.depth + 1);
+                    if (popup.hwnd && IsWindow(popup.hwnd)) Render(popup);
+                }
             }
             return 0;
         case WM_IME_STARTCOMPOSITION:
@@ -1498,6 +1513,7 @@ private:
                 break;
             }
         }
+        RequirePointerMovementForHover();
         if (Render(*rawPopup))
         {
             if (rawPopup->entrance)
@@ -2184,8 +2200,55 @@ private:
         return -1;
     }
 
-    void SetHoveredItem(Popup& popup, int index, bool keyboard, bool updateChildren = true)
+    void CancelSubmenuHover(Popup& popup)
     {
+        if (std::exchange(popup.submenuHover, SubmenuHover::None) != SubmenuHover::None)
+            KillTimer(popup.hwnd, kSubmenuHoverTimer);
+    }
+
+    void ScheduleSubmenuHover(Popup& popup, SubmenuHover action)
+    {
+        if (hoverWaitingForMotion_) return;
+        const UINT delay = action == SubmenuHover::Open ? kSubmenuOpenDelayMs : kSubmenuCloseDelayMs;
+        const ULONGLONG due = GetTickCount64() + delay;
+        if (SetTimer(popup.hwnd, kSubmenuHoverTimer, delay, nullptr))
+        {
+            popup.submenuHover = action;
+            popup.submenuHoverDue = due;
+        }
+    }
+
+    void RequirePointerMovementForHover()
+    {
+        hoverWaitingForMotion_ = true;
+        hoverOrigin_.reset();
+        POINT pointer{};
+        if (snowdesktop::private_pointer::CursorPosition(&pointer)) hoverOrigin_ = pointer;
+        for (const auto& popup : popups_) CancelSubmenuHover(*popup);
+    }
+
+    bool ResumePointerHover(HWND hwnd, POINT& point)
+    {
+        POINT pointer{};
+        if (!snowdesktop::private_pointer::CursorPosition(&pointer)) return false;
+        if (!hoverOrigin_)
+        {
+            hoverOrigin_ = pointer;
+            return false;
+        }
+        const int distance = Scale(kHoverResumeDistanceDip, options_.dpi);
+        if (std::abs(pointer.x - hoverOrigin_->x) < distance &&
+            std::abs(pointer.y - hoverOrigin_->y) < distance) return false;
+        if (snowdesktop::private_pointer::WindowAtPoint(pointer) != hwnd || !ScreenToClient(hwnd, &pointer))
+            return false;
+        point = pointer;
+        hoverWaitingForMotion_ = false;
+        return true;
+    }
+
+    void SetHoveredItem(Popup& popup, int index, bool keyboard, bool updateChildren = true, bool refresh = false)
+    {
+        if (!keyboard && index >= 0 && hoverWaitingForMotion_) return;
         if (index >= 0 &&
             static_cast<size_t>(index) < popup.items->size() &&
             (*popup.items)[index].separator)
@@ -2194,19 +2257,16 @@ private:
         if (popup.depth > 0 &&
             popup.depth - 1 < static_cast<int>(popups_.size()))
         {
-            const HWND parentWindow = popups_[popup.depth - 1]->hwnd;
-            KillTimer(parentWindow, kSubmenuOpenTimer);
-            KillTimer(parentWindow, kSubmenuCloseTimer);
+            CancelSubmenuHover(*popups_[popup.depth - 1]);
         }
-        if (popup.hoveredItem == index && !keyboard)
+        if (popup.hoveredItem == index && !keyboard && !refresh)
         {
             if (std::exchange(popup.hoverNeedsReport, false))
                 ReportHoveredItem(popup, index, false);
             return;
         }
 
-        KillTimer(popup.hwnd, kSubmenuOpenTimer);
-        KillTimer(popup.hwnd, kSubmenuCloseTimer);
+        CancelSubmenuHover(popup);
         popup.hoveredItem = keyboard ? -1 : index;
         popup.keyboardItem = keyboard ? index : -1;
         popup.hoverNeedsReport = false;
@@ -2219,16 +2279,14 @@ private:
             if (keyboard)
                 OpenSubmenu(popup, index, true);
             else
-                SetTimer(popup.hwnd, kSubmenuOpenTimer,
-                    kSubmenuOpenDelayMs, nullptr);
+                ScheduleSubmenuHover(popup, SubmenuHover::Open);
         }
         else if (updateChildren && HasOpenChild(popup))
         {
             if (keyboard)
-                CloseFromDepth(popup.depth + 1);
+                ReturnFromSubmenu(popup.depth + 1);
             else
-                SetTimer(popup.hwnd, kSubmenuCloseTimer,
-                    kSubmenuCloseDelayMs, nullptr);
+                ScheduleSubmenuHover(popup, SubmenuHover::Close);
         }
         Render(popup);
     }
@@ -2360,7 +2418,7 @@ private:
 
     void OpenSubmenu(Popup& popup, int index, bool keyboard, bool animate = true)
     {
-        KillTimer(popup.hwnd, kSubmenuCloseTimer);
+        CancelSubmenuHover(popup);
         if (index < 0 || static_cast<size_t>(index) >= popup.items->size())
             return;
         Item& item = (*popup.items)[index];
@@ -2371,6 +2429,7 @@ private:
         {
             if (keyboard)
             {
+                RequirePointerMovementForHover();
                 activeDepth_ = popup.depth + 1;
                 if (keyTipDepth_ == popup.depth)
                     SetKeyTipScope(popups_[activeDepth_].get());
@@ -2461,7 +2520,7 @@ private:
             if (popup->depth > 0)
             {
                 const int closingDepth = popup->depth;
-                CloseFromDepth(closingDepth);
+                ReturnFromSubmenu(closingDepth);
                 activeDepth_ = std::max(0, closingDepth - 1);
                 if (Popup* parent = ActivePopup())
                     Render(*parent);
@@ -2492,7 +2551,7 @@ private:
             else if (popup->depth > 0)
             {
                 const int closingDepth = popup->depth;
-                CloseFromDepth(closingDepth);
+                ReturnFromSubmenu(closingDepth);
                 activeDepth_ = std::max(0, closingDepth - 1);
             }
             else
@@ -3105,7 +3164,7 @@ private:
             return;
         }
         const int depth = popup.depth;
-        CloseFromDepth(depth);
+        ReturnFromSubmenu(depth);
         activeDepth_ = depth - 1;
         if (Popup* parent = ActivePopup()) Render(*parent);
     }
@@ -3602,6 +3661,11 @@ private:
     void ReportHoverAfterScroll(Popup& popup)
     {
         if (!options_.onHover) return;
+        if (hoverWaitingForMotion_)
+        {
+            ReportHoveredItem(popup, -1, false);
+            return;
+        }
         POINT point{};
         const bool overPopup =
             snowdesktop::private_pointer::CursorPosition(&point) &&
@@ -3856,6 +3920,12 @@ private:
         if (popups_.empty())
             return nullptr;
         return popups_[ActiveDepth()].get();
+    }
+
+    void ReturnFromSubmenu(int depth)
+    {
+        RequirePointerMovementForHover();
+        CloseFromDepth(depth);
     }
 
     void CloseFromDepth(int depth)
@@ -4170,6 +4240,8 @@ private:
     HFONT quickFluentIconFont_ = nullptr;
     HFONT quickFontAwesomeIconFont_ = nullptr;
     std::vector<std::unique_ptr<Popup>> popups_;
+    std::optional<POINT> hoverOrigin_;
+    bool hoverWaitingForMotion_ = false;
     DWORD openedAt_ = 0;
     int activeDepth_ = 0;
     int keyTipDepth_ = -1;
