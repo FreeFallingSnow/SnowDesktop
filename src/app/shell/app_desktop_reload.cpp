@@ -922,6 +922,7 @@ void DesktopApp::ReloadItems(bool reloadLayoutFromDisk,
     layoutReload_.Request(reloadLayoutFromDisk);
     if (!snapshot)
     {
+        nextDesktopContentCheck_ = 0;
         if (!initialShellReadPending_)
         {
             BeginIconLoadGeneration();

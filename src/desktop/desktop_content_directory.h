@@ -42,7 +42,7 @@ inline bool IsTopLevelFile(const std::filesystem::path& directory, const std::fi
 // The alternate name is derived from the original path, so it can be found
 // again by reading the directories even after an interrupted session.
 inline std::filesystem::path CollisionName(const std::filesystem::path& source,
-    std::wstring_view normalizedSource)
+    std::wstring_view normalizedSource, unsigned occurrence = 1)
 {
     std::uint64_t hash = 14695981039346656037ull;
     for (const wchar_t character : normalizedSource)
@@ -50,7 +50,9 @@ inline std::filesystem::path CollisionName(const std::filesystem::path& source,
         hash ^= static_cast<std::uint64_t>(character);
         hash *= 1099511628211ull;
     }
-    const auto suffix = L" (" + std::to_wstring(hash) + L")";
+    auto suffix = L" (" + std::to_wstring(hash);
+    if (occurrence > 1) suffix += L"-" + std::to_wstring(occurrence);
+    suffix += L")";
     auto extension = source.extension().wstring();
     auto name = source.stem().wstring();
     if (suffix.size() + extension.size() >= 255) extension.clear();

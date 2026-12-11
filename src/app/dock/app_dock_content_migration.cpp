@@ -2,7 +2,6 @@
 #include "common/utils.h"
 #include "desktop/desktop_content_directory.h"
 #include "desktop/desktop_item_reference_migration.h"
-#include "dock/dock_drop_model.h"
 #include "settings/settings_controller.h"
 #include "settings/settings_snapshot.h"
 #include "shell/shell_item_visibility.h"
@@ -22,6 +21,7 @@ struct ContentMove
     fs::path source;
     fs::path directory;
     bool storing = false;
+    std::wstring destinationName{};
 };
 }
 
@@ -123,52 +123,57 @@ void DesktopApp::ContinueDockContentMigration()
             for (const auto& key : widget.itemKeys) dockOwned.insert(ToUpperInvariant(actualPath(key)));
     }
 
-    std::unordered_set<std::wstring> known = mapped;
-    for (const auto& entry : layoutRecords_) known.insert(ToUpperInvariant(actualPath(entry.first)));
     std::unordered_set<std::wstring> visited;
     std::vector<ContentMove> moves;
+    const bool storageIsMapped = mapped.contains(ToUpperInvariant(storageDirectory.wstring()));
     const auto consider = [&](const std::wstring& key) {
         const fs::path path = actualPath(key);
         const auto actualKey = ToUpperInvariant(path.wstring());
         if (!visited.insert(actualKey).second || mapped.contains(actualKey) || !path.has_filename()) return;
         const bool stored = contentDirectory::IsTopLevelFile(storageDirectory, path);
-        const bool belongsInStorage = enabled && dockOwned.contains(actualKey);
+        const bool collectedInDock = dockOwned.contains(actualKey);
+        if (stored && storageIsMapped && !collectedInDock) return;
+        const bool belongsInStorage = enabled && collectedInDock;
         if (stored == belongsInStorage) return;
         if (!stored && !inWindowsDesktop(path)) return;
         if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) return;
         moves.push_back({key, path, belongsInStorage ? storageDirectory : desktop, belongsInStorage});
     };
     for (const auto& key : references)
-    {
-        known.insert(ToUpperInvariant(actualPath(key)));
         consider(key);
-    }
     for (const auto& entry : layoutRecords_)
         if (contentDirectory::IsTopLevelFile(storageDirectory, actualPath(entry.first)))
             consider(entry.first);
 
-    // The merged desktop already has the files from both roots. Give newly
-    // discovered storage entries their own Dock slot when room is available.
-    if (enabled && !mapped.contains(ToUpperInvariant(storageDirectory.wstring())))
+    // A desktop grid record remembers where an icon is shown. The file itself
+    // supplies the path, and only the existing Dock/component references own it.
+    for (const auto& item : items_)
+        if (contentDirectory::IsTopLevelFile(storageDirectory, item.parsingName) &&
+            !snowdesktop::shell_item_visibility::IsAlwaysHidden(item.parsingName))
+            consider(item.layoutKey);
+
+    // Plan every name before queuing the first move. Existing files stay in
+    // place, and queued moves cannot claim each other's names.
+    std::unordered_set<std::wstring> destinations;
+    for (auto& move : moves)
     {
-        std::vector<std::wstring> unassigned;
-        const auto hasCapacity = DockDropServices().capacity;
-        for (const auto& item : items_)
+        const auto sourceKey = ToUpperInvariant(move.source.wstring());
+        for (unsigned occurrence = 0; occurrence < 10000; ++occurrence)
         {
-            const auto& path = item.parsingName;
-            if (!contentDirectory::IsTopLevelFile(storageDirectory, path) ||
-                known.contains(ToUpperInvariant(path)) ||
-                snowdesktop::shell_item_visibility::IsAlwaysHidden(path)) continue;
-            if (!hasCapacity(unassigned.size() + 1)) break;
-            unassigned.push_back(path);
-        }
-        if (AddMaterializedItemsToDock(unassigned, dockEntries_.size()))
-        {
-            ApplyPageMapping();
-            LayoutItems();
-            RequestLayoutSave();
+            const auto name = occurrence == 0 ? move.source.filename() :
+                contentDirectory::CollisionName(move.source, sourceKey, occurrence);
+            const auto target = move.directory / name;
+            const auto key = ToUpperInvariant(target.wstring());
+            if (destinations.contains(key) || GetFileAttributesW(target.c_str()) != INVALID_FILE_ATTRIBUTES)
+                continue;
+            const DWORD error = GetLastError();
+            if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND) break;
+            destinations.insert(key);
+            move.destinationName = name.wstring();
+            break;
         }
     }
+    std::erase_if(moves, [](const auto& move) { return move.destinationName.empty(); });
 
     if (moves.empty()) return;
     struct Batch
@@ -182,20 +187,16 @@ void DesktopApp::ContinueDockContentMigration()
     if (settingsController_)
         settingsController_->SetDesktopContentMigrationStatus({0, batch->total, true, false, moves.front().storing});
 
-    std::unordered_set<std::wstring> destinations;
     for (const auto& move : moves)
     {
         snowdesktop::ShellFileOperationRequest request;
         request.backgroundMaintenance = true;
         request.result = std::make_shared<snowdesktop::ShellFileOperationResult>();
-        const auto destination = move.directory / move.source.filename();
-        const bool collision = !destinations.insert(ToUpperInvariant(destination.wstring())).second ||
-            GetFileAttributesW(destination.c_str()) != INVALID_FILE_ATTRIBUTES;
-        const auto name = collision ? contentDirectory::CollisionName(move.source, ToUpperInvariant(move.source.wstring()))
-            : fs::path{};
+        // Keep the Shell's no-overwrite collision behavior if another process
+        // creates the chosen name after planning and before the move runs.
         request.steps.push_back({FO_MOVE, {move.source.wstring()}, move.directory.wstring(),
             static_cast<FILEOP_FLAGS>(FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT | FOF_RENAMEONCOLLISION),
-            {}, name.wstring()});
+            {}, move.destinationName});
 
         auto finish = [this, batch, result = request.result, move, rebind](bool) {
             for (const auto& output : result->outputs)
