@@ -64,7 +64,7 @@ struct DesktopInputRecoveryCheck
     HWND render = nullptr;
     HWND view = nullptr;
     POINT point{};
-    ULONGLONG observedAt = 0;
+    double checkAfterMilliseconds = 0.0;
     Phase phase = Phase::Observe;
 };
 
@@ -1585,8 +1585,20 @@ void DesktopApp::WatchDesktopHost(HWND settledHost)
         return;
     }
 
-    constexpr ULONGLONG kInputSettleMs = 1000;
-    if (inputCheck.phase != InputPhase::Observe && now - inputCheck.observedAt < kInputSettleMs)
+    const auto checkSoon = [this, &inputCheck](InputPhase phase, UINT delayMilliseconds) {
+        const double checkAfter = snowdesktop::UiAnimationScheduler::MonotonicMilliseconds() +
+            delayMilliseconds;
+        inputCheck.phase = phase;
+        inputCheck.checkAfterMilliseconds = checkAfter;
+        uiAnimationScheduler_.ScheduleOnce(delayMilliseconds,
+            [this, control = controlHwnd_, phase, checkAfter](snowdesktop::UiScheduleToken) {
+                if (desktopInputCheck.control == control && desktopInputCheck.phase == phase &&
+                    desktopInputCheck.checkAfterMilliseconds == checkAfter)
+                    WatchDesktopHost();
+            });
+    };
+    const double inputCheckNow = snowdesktop::UiAnimationScheduler::MonotonicMilliseconds();
+    if (inputCheckNow + 0.05 < inputCheck.checkAfterMilliseconds)
         return;
 
     POINT point = inputCheck.point;
@@ -1600,7 +1612,10 @@ void DesktopApp::WatchDesktopHost(HWND settledHost)
             WriteDiagnosticLogEntry(L"DesktopInputRecovery result=restored; replacement owns pointer hit");
             inputCheck = {controlHwnd_};
         }
-        else if (inputCheck.phase == InputPhase::Verify)
+        // A quick check can confirm success. Give a still-native hit the
+        // normal host-watch interval to settle before recording failure.
+        else if (inputCheck.phase == InputPhase::Verify &&
+            inputCheckNow >= inputCheck.checkAfterMilliseconds + kDesktopHostWatchIntervalMs)
         {
             WriteDiagnosticLogEntry(L"DesktopInputRecovery result=still-native after desktop recreation",
                 DiagnosticLogLevel::Warning);
@@ -1616,7 +1631,11 @@ void DesktopApp::WatchDesktopHost(HWND settledHost)
     }
     if (inputCheck.phase == InputPhase::Observe)
     {
-        inputCheck = {controlHwnd_, hwnd_, current.defView, point, now, InputPhase::Confirm};
+        // Recheck suspicious input promptly while leaving the periodic host
+        // watch in charge of idle discovery and any deferred attempts.
+        constexpr UINT kInputConfirmationDelayMs = 150;
+        inputCheck = {controlHwnd_, hwnd_, current.defView, point};
+        checkSoon(InputPhase::Confirm, kInputConfirmationDelayMs);
         return;
     }
 
@@ -1625,14 +1644,14 @@ void DesktopApp::WatchDesktopHost(HWND settledHost)
         hwnd_, currentHost, current.defView, point.x, point.y);
     WriteDiagnosticLogEntry(message, DiagnosticLogLevel::Warning);
     inputCheck.phase = InputPhase::Recreating;
-    inputCheck.observedAt = now;
     desktopHostRecoveryInProgress_ = true;
     const BOOL destroyed = DestroyWindow(hwnd_);
     desktopHostRecoveryInProgress_ = false;
     if (destroyed)
     {
-        inputCheck.phase = InputPhase::Verify;
         RecoverDesktopHostAfterExplorerRestart();
+        constexpr UINT kInputVerificationDelayMs = 200;
+        checkSoon(InputPhase::Verify, kInputVerificationDelayMs);
     }
     else
     {
