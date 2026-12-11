@@ -2127,8 +2127,7 @@ private:
         for (size_t i = 0; i < popup.itemRects.size(); ++i)
         {
             const Item& item = (*popup.items)[i];
-            if (item.inlineContent == InlineContent::Heading ||
-                item.inlineContent == InlineContent::Spacer)
+            if (item.inlineContent == InlineContent::Spacer)
                 continue;
             POINT itemPoint = contentPoint;
             if (item.horizontalScrollAction)
@@ -2137,8 +2136,21 @@ private:
                     continue;
                 itemPoint.x += popup.horizontalScrollOffset;
             }
-            if (PtInRect(&popup.itemRects[i], itemPoint))
+            if (!PtInRect(&popup.itemRects[i], itemPoint))
+                continue;
+            if (item.inlineContent != InlineContent::Heading)
                 return static_cast<int>(i);
+
+            // The caption and trailing arrow open the same submenu.
+            for (size_t j = i + 1; j < popup.items->size(); ++j)
+            {
+                const Item& action = (*popup.items)[j];
+                if (!action.inlineAction || action.inlineGroup != item.inlineGroup)
+                    break;
+                if (IsSelectable(action) && !action.children.empty())
+                    return static_cast<int>(j);
+            }
+            return -1;
         }
         return -1;
     }
