@@ -267,9 +267,10 @@ private:
     bool PrepareRestoredWindow(double nowMilliseconds);
     void AdvanceRestoreImageBuild(double nowMilliseconds);
     bool BeginPresentationBarrier(RestorePresentationPhase phase);
-    bool AcquireSourceCloak(bool nativeRestorePending = false);
+    bool AcquireSourceCloak();
     bool BeginRestoreBackground();
-    bool PositionRestoreBackground(RECT bounds);
+    bool PrepareSourceBackground();
+    bool PositionSourceBackground(RECT bounds);
     std::optional<HRESULT> AcknowledgeRestoreBackground(double nowMilliseconds);
     bool AwaitingRestoreBackground() const noexcept
     {
@@ -320,9 +321,9 @@ private:
         compositionTarget_;
     Microsoft::WRL::ComPtr<IDCompositionVisual2>
         compositionVisual_;
-    Microsoft::WRL::ComPtr<IDCompositionVisual2> restoreRoot_;
-    snowdesktop::dock_thumbnail::SharedVisual restoreBackground_;
-    RECT restoreBackgroundBounds_{};
+    Microsoft::WRL::ComPtr<IDCompositionVisual2> backgroundRoot_;
+    snowdesktop::dock_thumbnail::SharedVisual sourceBackground_;
+    RECT sourceBackgroundBounds_{};
     Microsoft::WRL::ComPtr<IDCompositionScaleTransform>
         compositionScaleTransform_;
     Microsoft::WRL::ComPtr<IDCompositionEffectGroup>
