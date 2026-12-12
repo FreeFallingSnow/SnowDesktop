@@ -40,8 +40,18 @@ bool HasMethod(IUnknown* item, const BYTE* method)
 void Collect(HWND taskband, Request& request)
 {
     request.error = ERROR_NOT_SUPPORTED;
-    const HMODULE module = GetModuleHandleW(L"Taskbar.dll");
-    if (!module || request.adapter.image.imageSize > 64 * 1024 * 1024 || !Validate({reinterpret_cast<const BYTE*>(module), request.adapter.image.imageSize}, request.adapter)) return;
+    const bool membershipOnly = request.action == Action::Membership;
+    if (request.adapter.image.imageSize > 64 * 1024 * 1024) return;
+    const auto validImage = [&](HMODULE module) {
+        return module && Validate({reinterpret_cast<const BYTE*>(module), request.adapter.image.imageSize},
+            request.adapter, membershipOnly);
+    };
+    HMODULE module = GetModuleHandleW(L"Taskbar.dll");
+    if (!validImage(module))
+    {
+        module = GetModuleHandleW(nullptr);
+        if (!membershipOnly || !validImage(module)) return;
+    }
     DWORD taskbandProcess = 0;
     if (GetWindowThreadProcessId(taskband, &taskbandProcess) != GetCurrentThreadId() ||
         taskbandProcess != GetCurrentProcessId() || !Current(request.target)) return;
@@ -72,10 +82,18 @@ void Collect(HWND taskband, Request& request)
     Microsoft::WRL::ComPtr<IUnknown> group, item;
     if (FAILED(find(manager, reinterpret_cast<HWND>(request.target.window), &group, &item)) || !item)
     { request.error = ERROR_NOT_FOUND; return; }
-    for (Symbol symbol : {Symbol::GetButtons, Symbol::GetImageList, Symbol::GetWindow})
-        if (!HasMethod(item.Get(), base + request.adapter.Get(symbol).begin)) return;
+    if (!HasMethod(item.Get(), base + request.adapter.Get(Symbol::GetWindow).begin)) return;
     const auto window = reinterpret_cast<Window>(const_cast<BYTE*>(base) + request.adapter.Get(Symbol::GetWindow).begin);
     if (window(item.Get()) != reinterpret_cast<HWND>(request.target.window)) return;
+    if (membershipOnly)
+    {
+        if (!group || !Current(request.target)) return;
+        request.snapshot.target = request.target;
+        request.error = ERROR_SUCCESS;
+        return;
+    }
+    for (Symbol symbol : {Symbol::GetButtons, Symbol::GetImageList})
+        if (!HasMethod(item.Get(), base + request.adapter.Get(symbol).begin)) return;
     const auto buttons = reinterpret_cast<Buttons>(const_cast<BYTE*>(base) + request.adapter.Get(Symbol::GetButtons).begin);
     const auto images = reinterpret_cast<Images>(const_cast<BYTE*>(base) + request.adapter.Get(Symbol::GetImageList).begin);
     int count = 0;
@@ -112,7 +130,7 @@ void Collect(HWND taskband, Request& request)
     }
     if (!Current(request.target)) return;
     request.error = ERROR_SUCCESS;
-    if (!request.click) return;
+    if (request.action != Action::Click) return;
     request.error = ERROR_NOT_FOUND;
     if (!request.expectedIdentity || request.expectedIdentity != request.snapshot.identity) return;
     for (DWORD index = 0; index < request.snapshot.count; ++index)

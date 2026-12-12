@@ -127,8 +127,8 @@ DesktopApp::CollectDockWindowPreviewItems(
             !context->regularItems || !context->proxyCohorts)
             return TRUE;
 
-        const bool taskWindow = IsDockTaskWindow(
-            window, context->includeCloaked);
+        const bool taskWindow = context->includeCloaked ? IsDockTaskWindow(window, true) :
+            context->owner->IsDockTaskWindowForPresentation(window);
         const bool taskbarDocumentProxyCandidate =
             !taskWindow && context->preferTaskbarDocumentProxies &&
             (context->includeCloaked ? IsDockTaskbarDocumentProxyCandidate(window) :

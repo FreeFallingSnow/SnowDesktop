@@ -11,6 +11,11 @@ inline constexpr wchar_t kMessage[] = L"SnowDesktop.ThumbnailToolbar.Query.v1";
 inline constexpr DWORD kMagic = 0x53445448, kVersion = 1;
 inline constexpr size_t kMaximumButtons = 7, kIconExtent = 64;
 enum class Symbol : size_t { FindWindow, GetButtons, GetImageList, GetWindow, Count };
+enum class Action : DWORD { Toolbar = 0, Click = 1, Membership = 2 };
+inline constexpr bool IsMembershipSymbol(size_t index)
+{
+    return index == static_cast<size_t>(Symbol::FindWindow) || index == static_cast<size_t>(Symbol::GetWindow);
+}
 struct Adapter
 {
     taskbar_hook::AutoHideImageIdentity image;
@@ -18,14 +23,16 @@ struct Adapter
     std::array<taskbar_hook::AutoHideFunction, static_cast<size_t>(Symbol::Count)> functions{};
     const auto& Get(Symbol symbol) const { return functions[static_cast<size_t>(symbol)]; }
 };
-inline bool Validate(std::span<const BYTE> bytes, const Adapter& adapter)
+inline bool Validate(std::span<const BYTE> bytes, const Adapter& adapter, bool membershipOnly = false)
 {
     const taskbar_hook::AutoHideImageView image(bytes);
     if (image.Identity() != std::optional(adapter.image)) return false;
     for (DWORD table : {adapter.windowVtable, adapter.managerVtable})
         if (!table || table > bytes.size() || 8 > bytes.size() - table || image.Executable(table, table + 8)) return false;
-    for (const auto& function : adapter.functions)
+    for (size_t index = 0; index < adapter.functions.size(); ++index)
     {
+        if (membershipOnly && !IsMembershipSymbol(index)) continue;
+        const auto& function = adapter.functions[index];
         std::array<BYTE, 16> entry{};
         if (!image.Executable(function.begin, function.end) ||
             function.end - function.begin < entry.size() ||
@@ -82,7 +89,8 @@ struct Request
     std::uint64_t ownerCreation = 0;
     Adapter adapter;
     Target target;
-    DWORD click = FALSE, button = 0;
+    Action action = Action::Toolbar;
+    DWORD button = 0;
     std::uint64_t expectedIdentity = 0;
     volatile LONG complete = 0;
     DWORD error = ERROR_IO_PENDING, dismiss = FALSE;

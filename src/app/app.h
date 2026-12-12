@@ -1230,11 +1230,13 @@ private:
     static DockAppIdentity ReadDockAppIdentity(const std::wstring& path);
     std::wstring GetDockWindowAppUserModelIdAsync(HWND window, bool* pending = nullptr);
     snowdesktop::dock_refresh_cache::Cache<std::wstring, HWND> dockWindowAppIds_;
+    snowdesktop::dock_refresh_cache::Cache<bool, HWND> dockTaskbarMembership_;
     DockWindowVisualState GetDockWindowVisualState(size_t itemIndex) const;
     void RefreshDockForegroundState();
     void HandleDockShellHook(WPARAM event, HWND window);
     void PruneDockWindowAttention(HWND acknowledgedWindow = nullptr);
     void HandleDockWindowListChanged(HWND window, DWORD event);
+    bool IsDockTaskWindowForPresentation(HWND window);
     void RetireDockWindowTitle(HWND window);
     void UpdateDockWindowTitleGeometry();
     void RefreshDockRunningWindows(bool invalidateChanged = true,

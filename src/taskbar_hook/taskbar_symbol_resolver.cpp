@@ -211,6 +211,58 @@ DWORD DownloadPdb(const std::filesystem::path& destination, const std::wstring& 
     return ERROR_SUCCESS;
 }
 
+std::optional<DWORD> ResolveImageSymbol(HANDLE process, DWORD64 base, DWORD imageSize,
+    const char* module, const char* decorated)
+{
+    alignas(SYMBOL_INFO) std::array<BYTE, sizeof(SYMBOL_INFO) + MAX_SYM_NAME> storage{};
+    auto* symbol = reinterpret_cast<SYMBOL_INFO*>(storage.data());
+    symbol->SizeOfStruct = sizeof(SYMBOL_INFO);
+    symbol->MaxNameLen = MAX_SYM_NAME;
+    const std::string name = std::string(module) + "!" + decorated;
+    if (!SymFromName(process, name.c_str(), symbol) || std::strcmp(symbol->Name, decorated) ||
+        symbol->ModBase != base || symbol->Address <= base || symbol->Address - base >= imageSize)
+        return {};
+    return static_cast<DWORD>(symbol->Address - base);
+}
+
+void ReadThumbnailSymbols(std::span<const BYTE> bytes, const AutoHideImageIdentity& identity,
+    AutoHideResolution& resolution, const auto& resolve, bool membershipOnly)
+{
+    using namespace thumbnail_toolbar;
+    resolution.thumbnailError = ERROR_NOT_SUPPORTED;
+    const auto window = resolve("??_7CTaskBand@@6BCImpWndProc@@@");
+    const auto manager = resolve("??_7CTaskBand@@6BITaskListManager@@@");
+    if (!window || !manager) return;
+    Adapter thumbnail;
+    thumbnail.image = identity;
+    thumbnail.windowVtable = *window;
+    thumbnail.managerVtable = *manager;
+    constexpr std::array names{
+        "?GetTaskFromWindow@CTaskBand@@UEAAJPEAUHWND__@@PEAPEAUITaskGroup@@PEAPEAUITaskItem@@@Z",
+        "?GetThumbButtons@CTaskItem@@UEAAPEAUtagTHUMBBUTTON32@@PEAH@Z",
+        "?ThumbBarGetImageList@CTaskItem@@UEAAPEAU_IMAGELIST@@XZ",
+        "?GetWindow@CWindowTaskItem@@UEAAPEAUHWND__@@XZ"
+    };
+    const AutoHideImageView image(bytes);
+    for (size_t index = 0; index < names.size(); ++index)
+    {
+        if (membershipOnly && !IsMembershipSymbol(index)) continue;
+        const auto address = resolve(names[index]);
+        if (!address) return;
+        auto function = image.Function(*address);
+        if (!function)
+        {
+            AutoHideFunction leaf{*address, *address + 16};
+            if (image.Executable(leaf.begin, leaf.end) && image.Read(leaf.begin, leaf.entry)) function = leaf;
+        }
+        if (!function) return;
+        thumbnail.functions[index] = *function;
+    }
+    if (!Validate(bytes, thumbnail, membershipOnly)) return;
+    resolution.thumbnail = thumbnail;
+    resolution.thumbnailError = ERROR_SUCCESS;
+}
+
 DWORD ReadSymbols(const std::filesystem::path& dll, const std::filesystem::path& directory,
     const AutoHideImageView& image, std::span<const BYTE> bytes, AutoHideResolution& resolution, bool& matched)
 {
@@ -232,14 +284,7 @@ DWORD ReadSymbols(const std::filesystem::path& dll, const std::filesystem::path&
     // Resolve independently: a missing auto-hide method must not disable an
     // otherwise compatible tray snapshot, or vice versa.
     const auto resolve = [&](const char* decorated) -> std::optional<DWORD> {
-        alignas(SYMBOL_INFO) std::array<BYTE, sizeof(SYMBOL_INFO) + MAX_SYM_NAME> storage{};
-        auto* symbol = reinterpret_cast<SYMBOL_INFO*>(storage.data());
-        symbol->SizeOfStruct = sizeof(SYMBOL_INFO); symbol->MaxNameLen = MAX_SYM_NAME;
-        const std::string name = std::string("SnowTaskbar!") + decorated;
-        if (!SymFromName(process, name.c_str(), symbol) || std::strcmp(symbol->Name, decorated) ||
-            symbol->ModBase != kBase || symbol->Address < kBase ||
-            symbol->Address - kBase >= adapter.image.imageSize) return {};
-        return static_cast<DWORD>(symbol->Address - kBase);
+        return ResolveImageSymbol(process, kBase, adapter.image.imageSize, "SnowTaskbar", decorated);
     };
     static constexpr const char* vectorPrefix =
         "@?$produce@U?$convertible_observable_vector@UNotificationAreaIcon@Shell@UI@WindowsUdk@winrt@@V?$vector@UNotificationAreaIcon@Shell@UI@WindowsUdk@winrt@@V?$allocator@UNotificationAreaIcon@Shell@UI@WindowsUdk@winrt@@@std@@@std@@Usingle_threaded_collection_base@impl@5@@impl@winrt@@U?$IVector@UNotificationAreaIcon@Shell@UI@WindowsUdk@winrt@@@Collections@Foundation@Windows@3@@impl@winrt@@";
@@ -257,34 +302,9 @@ DWORD ReadSymbols(const std::filesystem::path& dll, const std::filesystem::path&
         std::string("?get_Size") + vectorPrefix + "UEAAHPEAI@Z",
         std::string("?GetAt") + vectorPrefix + "UEAAHIPEAPEAX@Z"
     };
-    auto& thumbnail = resolution.thumbnail;
-    thumbnail = {}; thumbnail.image = adapter.image;
-    const auto windowTable = resolve("??_7CTaskBand@@6BCImpWndProc@@@");
-    const auto managerTable = resolve("??_7CTaskBand@@6BITaskListManager@@@");
-    static constexpr std::array thumbnailNames{
-        "?GetTaskFromWindow@CTaskBand@@UEAAJPEAUHWND__@@PEAPEAUITaskGroup@@PEAPEAUITaskItem@@@Z",
-        "?GetThumbButtons@CTaskItem@@UEAAPEAUtagTHUMBBUTTON32@@PEAH@Z",
-        "?ThumbBarGetImageList@CTaskItem@@UEAAPEAU_IMAGELIST@@XZ",
-        "?GetWindow@CWindowTaskItem@@UEAAPEAUHWND__@@XZ"
-    };
-    bool thumbnailCompatible = windowTable && managerTable;
-    if (thumbnailCompatible) { thumbnail.windowVtable = *windowTable; thumbnail.managerVtable = *managerTable; }
-    for (size_t index = 0; thumbnailCompatible && index < thumbnailNames.size(); ++index)
-    {
-        const auto address = resolve(thumbnailNames[index]);
-        if (!address) { thumbnailCompatible = false; break; }
-        auto function = image.Function(*address);
-        if (!function)
-        {
-            AutoHideFunction leaf{*address, *address + 16};
-            if (image.Executable(leaf.begin, leaf.end) && image.Read(leaf.begin, leaf.entry)) function = leaf;
-        }
-        if (!function) { thumbnailCompatible = false; break; }
-        thumbnail.functions[index] = *function;
-    }
-    resolution.thumbnailError = thumbnailCompatible && thumbnail_toolbar::Validate(bytes, thumbnail)
-        ? ERROR_SUCCESS : ERROR_NOT_SUPPORTED;
-    if (resolution.thumbnailError != ERROR_SUCCESS) thumbnail = {};
+    ReadThumbnailSymbols(bytes, adapter.image, resolution, resolve, false);
+    if (resolution.thumbnailError != ERROR_SUCCESS)
+        ReadThumbnailSymbols(bytes, adapter.image, resolution, resolve, true);
     auto& modern = resolution.modernTray; modern = {}; modern.image = adapter.image;
     const auto root = resolve("?g_trayUI@@3V?$ComPtr@UITrayUI@@@WRL@Microsoft@@A");
     const auto itemVtable = resolve("??_7NotificationAreaIcon2@implementation@Shell@UI@WindowsUdk@winrt@@6B@");
@@ -361,17 +381,14 @@ static DWORD ResolveShowDesktopSymbol(const std::filesystem::path& cacheRoot, Sy
     if (!SymGetModuleInfoW64(process, base, &info) || info.SymType != SymPdb || info.PdbUnmatched ||
         info.PdbAge != identity->age || std::memcmp(&info.PdbSig70, &identity->pdb, sizeof(GUID)))
         return ERROR_REVISION_MISMATCH;
+    const auto resolve = [&](const char* decorated) {
+        return ResolveImageSymbol(process, base, identity->imageSize, "SnowExplorer", decorated);
+    };
+    ReadThumbnailSymbols(systemImage.bytes, *identity, exchange.result, resolve, true);
     // Exact Explorer ABI, as observed in Windhawk Windows Animations.
-    constexpr char name[] = "?_RaiseDesktop@CTray@@IEAAXW4RAISEDESKTOPFLAGS@@@Z";
-    alignas(SYMBOL_INFO) std::array<BYTE, sizeof(SYMBOL_INFO) + MAX_SYM_NAME> storage{};
-    auto* symbol = reinterpret_cast<SYMBOL_INFO*>(storage.data());
-    symbol->SizeOfStruct = sizeof(SYMBOL_INFO);
-    symbol->MaxNameLen = MAX_SYM_NAME;
-    const auto qualified = std::string("SnowExplorer!") + name;
-    if (!SymFromName(process, qualified.c_str(), symbol) || std::strcmp(symbol->Name, name) ||
-        symbol->ModBase != base || symbol->Address <= base || symbol->Address - base >= identity->imageSize)
-        return ERROR_PROC_NOT_FOUND;
-    const auto target = image.Function(static_cast<DWORD>(symbol->Address - base));
+    const auto symbol = resolve("?_RaiseDesktop@CTray@@IEAAXW4RAISEDESKTOPFLAGS@@@Z");
+    if (!symbol) return ERROR_PROC_NOT_FOUND;
+    const auto target = image.Function(*symbol);
     if (!target) return ERROR_BAD_EXE_FORMAT;
     exchange.result.showDesktop = {*identity, *target};
     SetPhase(exchange, SymbolPhase::Ready);

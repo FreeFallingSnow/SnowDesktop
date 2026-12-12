@@ -4,6 +4,7 @@
 #include "dock/dock_window_thumbnail.h"
 #include "dock/dock_window_preview.h"
 #include "dock/dock_window_transition.h"
+#include "dock/dock_thumbnail_toolbar.h"
 #include "platform/runtime_module_policy.h"
 #include "platform/window_support/window_support_runtime.h"
 #include "diagnostics/diagnostic_log.h"
@@ -476,7 +477,10 @@ void DesktopApp::HandleDockShellHook(WPARAM event, HWND window)
     // or destroying the HWND. Coalesce their Shell notifications into the
     // ordinary discovery pass so an already visible task is reclassified too.
     if (event == HSHELL_WINDOWCREATED || event == HSHELL_WINDOWDESTROYED)
+    {
+        dockTaskbarMembership_.Retain([window](HWND candidate) { return candidate != window; });
         dockWindowListChangedTick_.fetch_add(1, std::memory_order_relaxed);
+    }
     if (event == HSHELL_WINDOWDESTROYED)
         RetireDockWindowTitle(window);
 
@@ -634,7 +638,10 @@ void DesktopApp::HandleDockWindowListChanged(HWND window, DWORD event)
     }
     auto& previewOrder = snowdesktop::dock_window_order::Current();
     if (event == EVENT_OBJECT_DESTROY)
+    {
+        dockTaskbarMembership_.Retain([window](HWND candidate) { return candidate != window; });
         previewOrder.Forget(window);
+    }
     else
         previewOrder.Observe(window);
     const bool previewContainsWindow = dockWindowPreview_ && dockWindowPreview_->IsShowingWindow(window);
@@ -673,7 +680,7 @@ void DesktopApp::HandleDockWindowListChanged(HWND window, DWORD event)
         }
         return;
     }
-    if (!tracked && !IsDockTaskWindow(window)) return;
+    if (!tracked && !IsDockTaskWindowForPresentation(window)) return;
 
     if (tracked && (event == EVENT_OBJECT_CREATE || event == EVENT_OBJECT_SHOW))
     {
@@ -829,6 +836,7 @@ void DesktopApp::RefreshDockRunningWindows(
     const DWORD observedWindowStateTick = dockWindowListChangedTick_.load();
     snowdesktop::dock_window_order::Current().Prune();
     dockWindowAppIds_.Retain([](HWND window) { return IsWindow(window) != FALSE; });
+    dockTaskbarMembership_.Retain([](HWND window) { return IsWindow(window) != FALSE; });
     struct DockWindowTarget
     {
         std::wstring key;
@@ -936,7 +944,7 @@ void DesktopApp::RefreshDockRunningWindows(
         EnumWindows([](HWND window, LPARAM parameter) -> BOOL {
             auto* context = reinterpret_cast<EnumContext*>(parameter);
             snowdesktop::dock_source_cloak::RecoverStale(window);
-            const bool taskWindow = IsDockTaskWindow(window);
+            const bool taskWindow = context->owner->IsDockTaskWindowForPresentation(window);
             const bool documentProxy = !taskWindow && context->owner->dockSettings_.showWindowTitles &&
                 snowdesktop::dock_document_proxies::IsUncloakedProxy(window);
             if (!taskWindow && !documentProxy) return TRUE;
@@ -1971,6 +1979,45 @@ void DesktopApp::UpdateDockWindowActivationState(
         }
     }
     InvalidateDockRects();
+}
+
+bool DesktopApp::IsDockTaskWindowForPresentation(HWND window)
+{
+    if (IsDockTaskWindow(window)) return true;
+    using namespace snowdesktop;
+    if (!runtime_modules::Allowed(runtime_modules::Module::Taskbar) || !IsDockTaskWindow(window, true))
+        return false;
+
+    DWORD cloak = 0;
+    if (FAILED(DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloak, sizeof(cloak))) ||
+        !cloak || (cloak & ~(DWM_CLOAKED_APP | DWM_CLOAKED_INHERITED))) return false;
+
+    using thumbnail_toolbar::Capture;
+    const auto source = Capture(window);
+    const auto shell = Capture(FindWindowW(L"Shell_TrayWnd", nullptr));
+    if (!source.processCreation || !shell.processCreation) return false;
+    const auto stamp = [](const thumbnail_toolbar::Target& target) {
+        return std::to_wstring(target.window) + L":" + std::to_wstring(target.process) +
+            L":" + std::to_wstring(target.thread) + L":" + std::to_wstring(target.processCreation);
+    };
+    const auto version = stamp(source) + L":" + stamp(shell);
+    const auto request = dockTaskbarMembership_.ReadOrSubmit(window, version,
+        [this, window, source, shell, version](std::uint64_t ticket) {
+            shellVisualWork_.Submit(L"dock-taskbar-member:" + version + L":" + std::to_wstring(ticket),
+                [source, shell] { return thumbnail_toolbar::QueryTaskbarMembership(shell, source); },
+                [this, window, source, shell, ticket](std::optional<bool> listed) {
+                    if (Capture(window) != source || Capture(FindWindowW(L"Shell_TrayWnd", nullptr)) != shell)
+                        return;
+                    const auto changed = dockTaskbarMembership_.PublishWithLifetimeChanged(
+                        window, ticket, listed.value_or(false), listed ? std::chrono::seconds(2) : std::chrono::seconds(5));
+                    if (changed.value_or(false))
+                    {
+                        dockWindowListChangedTick_.fetch_add(1, std::memory_order_relaxed);
+                        RefreshDockWindowPreviewItems();
+                    }
+                }, hwnd_, kBackgroundShellReadyMessage);
+        });
+    return request.sameSourceVersion && request.value.value_or(false);
 }
 
 std::wstring DesktopApp::GetDockWindowAppUserModelIdAsync(HWND window, bool* pending)
