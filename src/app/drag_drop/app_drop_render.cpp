@@ -495,7 +495,10 @@ bool DesktopApp::ApplyPendingPlacement(PendingLandingCache& cache,
                 savedPageIds_, savedPageColumns_, savedPageRows_, gridPages_};
             if (!landing.copiedLargeIcon || landing.createdPath.empty() || !CanEditLargeIcons())
             {
+                const auto previousPage = cache.hideDesktopPlacement ? item.gridCell.pageId : std::wstring{};
                 const bool placed = snowdesktop::desktop_output_placement::Place(state, item, landing, usedSlots, services);
+                if (placed && !previousPage.empty() && previousPage != item.gridCell.pageId)
+                    QueueDragPageCleanup(true);
                 if (cache.desktopInsertion && (placed || !item.gridCell.pageId.empty()))
                 {
                     arrivalKeys.push_back(item.layoutKey);

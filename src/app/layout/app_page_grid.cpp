@@ -1719,9 +1719,10 @@ void DesktopApp::AddNewPage(bool notifyFailure, bool appendDuringDrag)
     if (hwnd_) InvalidateRect(hwnd_, nullptr, TRUE);
 }
 
-void DesktopApp::QueueDragPageCleanup()
+void DesktopApp::QueueDragPageCleanup(bool pruneEmptyPages)
 {
-    if (temporaryDragPageGuides_.empty() || dragPageCleanupToken_) return;
+    dragPagePrunePending_ |= pruneEmptyPages;
+    if ((!dragPagePrunePending_ && temporaryDragPageGuides_.empty()) || dragPageCleanupToken_) return;
     dragPageCleanupToken_ = uiAnimationScheduler_.ScheduleOnce(0, [this](auto token) {
         if (dragPageCleanupToken_ != token) return;
         dragPageCleanupToken_ = 0;
@@ -1731,8 +1732,9 @@ void DesktopApp::QueueDragPageCleanup()
 
 void DesktopApp::ReconcileDragPages()
 {
-    if (temporaryDragPageGuides_.empty() || exitRequested_ ||
+    if ((!dragPagePrunePending_ && temporaryDragPageGuides_.empty()) || exitRequested_ ||
         dragSession_.HasContext() || widgetAction_ != WidgetAction::None || barWidgetPointer_.dragging) return;
+    if (dragPagePrunePending_ && layoutReload_.Pending()) return;
 
     std::unordered_set<std::wstring> unusedGuides;
     std::unordered_set<std::wstring> emptyPages;
@@ -1745,24 +1747,37 @@ void DesktopApp::ReconcileDragPages()
         emptyPages.insert(widget.gridCell.pageId);
     }
 
-    // Keep pending file destinations valid until their placement is reconciled.
-    if (!emptyPages.empty() && std::ranges::any_of(pendingLandingCaches_, [&](const auto& cache) {
-        return cache.active && std::ranges::any_of(cache.entries, [&](const auto& entry) {
-            return entry.kind == DropLandingKind::DesktopCell && emptyPages.contains(entry.cell.pageId);
-        });
-    })) return;
+    // A remap can renumber pages. Let pending desktop placements resolve their
+    // captured page IDs and insertion boundary before pruning committed pages.
+    if ((dragPagePrunePending_ || !emptyPages.empty()) &&
+        std::ranges::any_of(pendingLandingCaches_, [&](const auto& cache) {
+            if (!cache.active) return false;
+            const auto holdsPage = [&](const std::wstring& pageId) {
+                return !pageId.empty() && (dragPagePrunePending_ || emptyPages.contains(pageId));
+            };
+            return (cache.desktopInsertion && holdsPage(cache.desktopInsertion->cell.pageId)) ||
+                std::ranges::any_of(cache.entries, [&](const auto& entry) {
+                    return entry.kind == DropLandingKind::DesktopCell && holdsPage(entry.cell.pageId);
+                });
+        })) return;
 
+    const bool prune = dragPagePrunePending_;
+    dragPagePrunePending_ = false;
     temporaryDragPageGuides_.clear();
-    if (unusedGuides.empty()) return;
-    const std::wstring popupId = popupWidgetIndex_ < widgets_.size() ? widgets_[popupWidgetIndex_].id : L"";
-    const std::wstring keyboardWidgetId = keyboardNavWidgetIndex_ < widgets_.size()
-        ? widgets_[keyboardNavWidgetIndex_].id : L"";
-    // Rebuild before releasing the widget records that current containers reference.
-    auto nextWidgets = widgets_;
-    std::erase_if(nextWidgets, [&](const auto& widget) { return unusedGuides.contains(widget.id); });
-    widgets_.swap(nextWidgets);
-    if (!popupId.empty()) popupWidgetIndex_ = FindWidgetIndexById(popupId);
-    if (!keyboardWidgetId.empty()) keyboardNavWidgetIndex_ = FindWidgetIndexById(keyboardWidgetId);
+    if (unusedGuides.empty() && !prune) return;
+    std::vector<DesktopWidget> previousWidgets;
+    if (!unusedGuides.empty())
+    {
+        const std::wstring popupId = popupWidgetIndex_ < widgets_.size() ? widgets_[popupWidgetIndex_].id : L"";
+        const std::wstring keyboardWidgetId = keyboardNavWidgetIndex_ < widgets_.size()
+            ? widgets_[keyboardNavWidgetIndex_].id : L"";
+        // Keep the old widget records alive until the runtime tree has rebuilt.
+        previousWidgets = widgets_;
+        std::erase_if(previousWidgets, [&](const auto& widget) { return unusedGuides.contains(widget.id); });
+        widgets_.swap(previousWidgets);
+        if (!popupId.empty()) popupWidgetIndex_ = FindWidgetIndexById(popupId);
+        if (!keyboardWidgetId.empty()) keyboardNavWidgetIndex_ = FindWidgetIndexById(keyboardWidgetId);
+    }
     ApplyPageMapping();
     LayoutItems();
     RequestLayoutSave();

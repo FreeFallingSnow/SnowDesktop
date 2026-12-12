@@ -2497,7 +2497,7 @@ private:
     void AddNewPage(bool notifyFailure = true, bool appendDuringDrag = false);
     GridSpan SavedOrDefaultPageGridDimensions(const std::wstring& pageId) const;
     DesktopWidget MakePageGuide(const std::wstring& pageId, GridSpan dimensions);
-    void QueueDragPageCleanup();
+    void QueueDragPageCleanup(bool pruneEmptyPages = false);
     void ReconcileDragPages();
     /** @brief 生成唯一的 __page:N 格式页面 ID。 */
     std::wstring GeneratePageId() const;
@@ -4463,6 +4463,7 @@ private:
     bool navHotEdgeCreatesPage_ = false;
     std::unordered_set<std::wstring> temporaryDragPageGuides_;
     snowdesktop::UiScheduleToken dragPageCleanupToken_ = 0;
+    bool dragPagePrunePending_ = false;
     bool navHotEdgeHintVisible_ = false;
     snowdesktop::NativeTooltip navHotEdgeTooltip_;
     snowdesktop::NativeTooltip dockTitleTooltip_;

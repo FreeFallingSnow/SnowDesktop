@@ -353,8 +353,14 @@ bool DesktopApp::ApplyDesktopIconArrival(const DesktopInsertionTarget& target, c
             if (!cell) return false;
             cells.push_back(std::move(*cell));
         }
+        bool changedPage = false;
         for (size_t i = 0; i < order.size(); ++i)
-            items_[order[i]].gridCell = std::move(cells[i]);
+        {
+            auto& cell = items_[order[i]].gridCell;
+            changedPage |= cell.pageId != cells[i].pageId;
+            cell = std::move(cells[i]);
+        }
+        if (changedPage) QueueDragPageCleanup(true);
         return true;
     };
     // When a batch genuinely overflows, insert the portion which landed here.
@@ -377,7 +383,11 @@ bool DesktopApp::CommitDesktopIconInsertion(const DesktopIconInsertion& insertio
     }
     for (size_t i = 0; i < indices.size(); ++i)
         items_[indices[i]].gridCell = insertion.placements[i].cell;
-    if (changedPage) ArrangeDesktopIcons(*desktopAutoArrangeMode_, true, true);
+    if (changedPage)
+    {
+        ArrangeDesktopIcons(*desktopAutoArrangeMode_, true, true);
+        QueueDragPageCleanup(true);
+    }
     LayoutItems();
     RequestLayoutSave();
     return true;

@@ -536,6 +536,13 @@ bool DesktopApp::MoveDockItemsToDesktop(
     std::optional<std::uint64_t> selectionRevision, const DesktopInsertionTarget* insertion)
 {
     const auto landings = PlanDockDesktopReturn(sourceItems, std::move(targetCell));
+    const bool prune = desktopAutoArrangeMode_ && std::ranges::any_of(landings, [this](const auto& landing) {
+        if (!landing.accepted || landing.type != DockEntryType::DesktopItem) return false;
+        const auto index = FindItemIndexByKey(landing.reference);
+        if (index >= items_.size()) return false;
+        const auto& page = items_[index].gridCell.pageId;
+        return !page.empty() && page != kDockPageId && page != landing.cell.pageId;
+    });
     // Delete-key/menu returns may animate. A drag already supplies its own
     // visual handoff and must release the source slot immediately.
     for (const auto& landing : landings)
@@ -571,6 +578,7 @@ bool DesktopApp::MoveDockItemsToDesktop(
     }
     NormalizeDockRecycleBinPosition();
     LayoutItems();
+    if (prune) QueueDragPageCleanup(true);
     return true;
 }
 
