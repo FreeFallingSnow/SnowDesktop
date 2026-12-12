@@ -617,6 +617,18 @@ DropPreviewList DesktopApp::BuildDropPreviewList(const DragSourceList& sourceLis
         GridCell targetCell = ResolveDesktopRequestCell(
             sourceList, dropPoint);
         bool internalMove = !IsDropFileBacked(sourceList, preview.targetKind, preview.action);
+        if (internalMove && IsAutoArrangeDesktopMove(sourceList, preview.action))
+        {
+            preview.hideDesktopPlacement = true;
+            if (IsDesktopIconInsertionMode())
+            {
+                PlanDesktopIconInsertion(sourceList, dropPoint, preview);
+                return preview;
+            }
+            if (std::ranges::all_of(sourceList.entries, [&](const auto& entry) {
+                    return entry.originalCell.pageId == targetCell.pageId;
+                })) return preview;
+        }
         if (internalMove && sourceList.SourceSurfaceKind() == snowdesktop::slot_contract::SlotSurfaceKind::Dock &&
             snowdesktop::desktop_drop_dispatch::OrdinaryFiles(sourceList))
         {

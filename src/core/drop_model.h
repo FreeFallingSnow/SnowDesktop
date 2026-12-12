@@ -419,6 +419,13 @@ struct DropLanding
     std::optional<GridSpan> plannedPageSize;
 };
 
+struct DesktopIconInsertion
+{
+    struct Placement { std::wstring key; GridCell cell; };
+    RECT line{};
+    std::vector<Placement> placements;
+};
+
 /**
  * @struct DropPreviewList
  * @brief 一次拖放操作的全部落地规划
@@ -451,6 +458,8 @@ struct DropPreviewList
     size_t groupInsertIndex = 0;
     std::wstring activateChildId;
     std::vector<DropLanding> landings;
+    bool hideDesktopPlacement = false;
+    std::optional<DesktopIconInsertion> desktopInsertion;
 
     bool Empty() const { return landings.empty(); }
 };

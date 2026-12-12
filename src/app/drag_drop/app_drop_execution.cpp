@@ -383,6 +383,9 @@ bool DesktopApp::ExecuteInternalDropPlan(const DragSourceList& sourceList,
 
     if (preview.targetKind == DropTargetKind::Desktop)
     {
+        if (preview.desktopInsertion)
+            return CommitDesktopIconInsertion(*preview.desktopInsertion);
+
         if (sourceList.hasCollectionGroupEntries ||
             sourceList.hasFileGroupEntries)
         {

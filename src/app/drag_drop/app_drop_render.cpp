@@ -329,6 +329,10 @@ void DesktopApp::DrawDesktopDropPreviewList(ID2D1DeviceContext* ctx,
     const DropPreviewList& preview)
 {
     if (!ctx) return;
+    if (preview.desktopInsertion)
+        DrawD2DRoundedRectangle(ctx, preview.desktopInsertion->line, 2.0f,
+            D2D1::ColorF(0.39f, 0.66f, 1.0f, 1.0f), D2D1::ColorF(0, 0.0f), 0.0f);
+    if (preview.hideDesktopPlacement) return;
     const snowdesktop::desktop_preview_source::Lookup sourceLookup(items_, dragSession_.IsActive());
     for (const auto& landing : preview.landings)
     {

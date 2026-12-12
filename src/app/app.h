@@ -2019,6 +2019,10 @@ private:
     void ToggleDesktopAutoArrange();
     bool ApplyDesktopAutoArrange();
     bool ArrangeDesktopIcons(int mode, bool ascending, bool keepLargeIcons);
+    bool IsAutoArrangeDesktopMove(const DragSourceList& sources, DropAction action) const;
+    bool IsDesktopIconInsertionMode() const;
+    void PlanDesktopIconInsertion(const DragSourceList& sources, POINT point, DropPreviewList& preview) const;
+    bool CommitDesktopIconInsertion(const DesktopIconInsertion& insertion);
     bool CanArrangeNativeDesktop() const;
     void ArrangeNativeDesktopFromSoftwareLayout(bool keepMenuOpen = false);
     void StartNextNativeDesktopArrangement();

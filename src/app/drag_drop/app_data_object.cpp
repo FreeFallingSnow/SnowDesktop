@@ -225,16 +225,17 @@ void DesktopApp::RefreshDragPresentationAnchor()
 
     Container* target = dragSession_.TargetContainer();
     const HitRegion region = dragSession_.TargetRegion();
+    const DragSourceList& sourceList = dragSession_.SourceList();
     if (target != GetDesktopGrid() ||
         region == HitRegion::None ||
         region == HitRegion::Handoff ||
-        region == HitRegion::Blocked)
+        region == HitRegion::Blocked ||
+        IsAutoArrangeDesktopMove(sourceList, dragSession_.Action()))
     {
         dragSession_.ClearPresentationAnchor();
         return;
     }
 
-    const DragSourceList& sourceList = dragSession_.SourceList();
     const POINT current = dragSession_.CurrentPoint();
     dragSession_.UpdatePresentationAnchor(
         ResolveDesktopRequestCell(sourceList, current));

@@ -238,6 +238,8 @@ bool DesktopApp::CollectPointerInteractionBounds(RECT& result)
             const auto& preview = GetCachedDesktopDropPreview(true,
                 dragSession_.SourceList(), desktop, slot, region,
                 DropActionToMods(dragSession_.Action()), dragSession_.CurrentPoint());
+            if (preview.desktopInsertion) add(preview.desktopInsertion->line, 3);
+            if (preview.hideDesktopPlacement) return true;
             // An empty preview can trigger the distinct blocked-large-icon
             // renderer in DesktopGrid. Keep its proven full path.
             if (preview.Empty()) return false;

@@ -117,7 +117,7 @@ DWORD DesktopApp::CommitInternalDragRelease(POINT point, DWORD keys, DWORD allow
     if (effect && dockInsertion) DockContainer::FinishFreeOrderForDrag(*this, true);
     if (effect && save) RequestLayoutSave();
     if (effect && libraryDrop) FolderMapping::AcceptLibraryLocationDrop(*this, *libraryDrop);
-    if (!selectResults)
+    if (!selectResults && (effect || !preview.hideDesktopPlacement))
     {
         const bool selectedDestination = effect && !dropWidgetId.empty() && SelectWidgetInteractionOwner(dropWidgetId);
         if (!selectedDestination && (canDrop || removeDockPin) && (effect || !touch))

@@ -501,6 +501,9 @@ std::wstring DesktopGrid::GetDragHint(Slot* slot, HitRegion region,
         app_->IsAutoCollectFileCategorySource(sourceList))
         return _LW("core.drag.auto_collect_off_first");
 
+    if (app_->IsAutoArrangeDesktopMove(sourceList, DropActionFromMods(mods, DropAction::Move)))
+        return {};
+
     // Internal drag
     if (altDown)  return _LW("core.drag.release_shortcut_here");
     if (ctrlDown) return _LW("core.drag.release_copy_here");
@@ -693,6 +696,7 @@ void DesktopGrid::DrawDropPreview(ID2D1DeviceContext* ctx, Slot* slot, HitRegion
         hasItemDrag ? app_->dragSession_.SourceList() : DragSourceList{},
         this, slot, region, mods, dragPoint);
     app_->DrawDesktopDropPreviewList(ctx, preview);
+    if (preview.hideDesktopPlacement) return;
     if (hasItemDrag && preview.Empty() && !preview.fileBacked &&
         app_->dragSession_.SourceList().origin == this)
     {

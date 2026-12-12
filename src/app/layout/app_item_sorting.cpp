@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cwchar>
 #include <optional>
 #include <tuple>
@@ -27,6 +28,31 @@
 
 namespace
 {
+bool IsFixedDesktopSortIcon(const DesktopItem& item)
+{
+    return item.largeIcon || item.gridSpan.columns != 1 || item.gridSpan.rows != 1;
+}
+
+auto DesktopSortKey(const GridCell& cell, bool horizontal)
+{
+    return horizontal ? std::pair{cell.row, cell.column} : std::pair{cell.column, cell.row};
+}
+
+std::optional<GridCell> NextDesktopSortCell(const GridPage& page, bool horizontal, GridSpan span,
+    const snowdesktop::grid_occupancy::Slots& used, int& nextSlot)
+{
+    const int stride = std::max(1, horizontal ? page.columns : page.rows);
+    while (nextSlot < page.columns * page.rows)
+    {
+        const int slot = nextSlot++;
+        GridCell cell{page.id, slot / stride, slot % stride};
+        if (horizontal) std::swap(cell.column, cell.row);
+        if (snowdesktop::grid_occupancy::Fits(page, cell, span) &&
+            !snowdesktop::grid_occupancy::Occupied(used, cell, span)) return cell;
+    }
+    return std::nullopt;
+}
+
 std::unordered_set<size_t> TypeDirectoryIndices(std::vector<DesktopItem>& items,
     const std::vector<size_t>& indices, int mode)
 {
@@ -109,6 +135,141 @@ bool DesktopApp::ApplyDesktopAutoArrange()
     return true;
 }
 
+bool DesktopApp::IsAutoArrangeDesktopMove(const DragSourceList& sources, DropAction action) const
+{
+    if (!desktopAutoArrangeMode_ || action != DropAction::Move || sources.Empty() || containers_.empty() ||
+        sources.origin != containers_.front().get()) return false;
+    return std::ranges::all_of(sources.entries, [this](const auto& source) {
+        if (source.kind != DropSourceKind::DesktopIcon || source.desktopWidgetIcon || source.desktopKey.empty())
+            return false;
+        const auto index = FindItemIndexByKey(source.desktopKey);
+        return index < items_.size() && !IsFixedDesktopSortIcon(items_[index]) && !IsItemInAnyWidget(items_[index]);
+    });
+}
+
+bool DesktopApp::IsDesktopIconInsertionMode() const
+{
+    return desktopAutoArrangeMode_ == snowdesktop::desktop_item_sort_rules::kFillGapsHorizontal ||
+        desktopAutoArrangeMode_ == snowdesktop::desktop_item_sort_rules::kFillGapsVertical;
+}
+
+void DesktopApp::PlanDesktopIconInsertion(const DragSourceList& sources, POINT point, DropPreviewList& preview) const
+{
+    const auto* page = GridPageFromPoint(point);
+    if (!page || IsRectEmpty(&page->workArea) || !PtInRect(&page->bounds, point)) return;
+    const bool horizontal = desktopAutoArrangeMode_ == snowdesktop::desktop_item_sort_rules::kFillGapsHorizontal;
+
+    std::unordered_map<size_t, size_t> sourceIndices;
+    std::vector<size_t> moving;
+    for (const auto& source : sources.entries)
+    {
+        const auto index = FindItemIndexByKey(source.desktopKey);
+        if (index >= items_.size() || !sourceIndices.try_emplace(index, source.sourceIndex).second) return;
+        moving.push_back(index);
+    }
+    const auto sortKey = [&](size_t index) { return DesktopSortKey(items_[index].gridCell, horizontal); };
+    const auto pageIndex = [&](const auto& cell) {
+        return std::ranges::find(savedPageIds_, cell.pageId) - savedPageIds_.begin();
+    };
+    std::ranges::stable_sort(moving, {}, [&](size_t index) {
+        return std::pair{pageIndex(items_[index].gridCell), sortKey(index)};
+    });
+
+    snowdesktop::grid_occupancy::Slots used;
+    std::vector<size_t> order;
+    for (size_t index = 0; index < items_.size(); ++index)
+    {
+        const auto& item = items_[index];
+        if (item.gridCell.pageId != page->id || item.name.empty() || IsItemInAnyWidget(item) ||
+            sourceIndices.contains(index)) continue;
+        if (IsFixedDesktopSortIcon(item)) MarkGridArea(used, item.gridCell, item.gridSpan);
+        else order.push_back(index);
+    }
+    for (const auto& widget : widgets_)
+        if (!IsGroupedWidget(widget) && widget.gridCell.pageId == page->id)
+            snowdesktop::grid_occupancy::MarkWidget(used, widget);
+    std::ranges::stable_sort(order, {}, sortKey);
+
+    const GridCell hovered = CellFromPoint(point);
+    const RECT hoverBounds = GetGridRect(gridPages_, hovered, {1, 1});
+    const auto hoverKey = DesktopSortKey(hovered, horizontal);
+    const bool after = horizontal ? point.x >= (hoverBounds.left + hoverBounds.right) / 2 :
+        point.y >= (hoverBounds.top + hoverBounds.bottom) / 2;
+    const auto split = std::ranges::find_if(order, [&](size_t index) {
+        return after ? sortKey(index) > hoverKey : sortKey(index) >= hoverKey;
+    });
+    // At a wrap, keep the line on the side of the icon the pointer is over.
+    const bool afterAnchor = split != order.begin() &&
+        (split == order.end() || (after && sortKey(*(split - 1)) == hoverKey));
+    std::optional<GridCell> anchor;
+    if (afterAnchor) anchor = items_[*(split - 1)].gridCell;
+    else if (split != order.end()) anchor = items_[*split].gridCell;
+    order.insert(split, moving.begin(), moving.end());
+
+    DesktopIconInsertion insertion;
+    std::vector<DropLanding> landings;
+    int nextSlot = 0;
+    for (const auto index : order)
+    {
+        const auto cell = NextDesktopSortCell(*page, horizontal, {1, 1}, used, nextSlot);
+        if (!cell) return;
+        insertion.placements.push_back({items_[index].layoutKey, *cell});
+        if (const auto source = sourceIndices.find(index); source != sourceIndices.end())
+        {
+            if (!anchor) anchor = *cell;
+            DropLanding landing;
+            landing.kind = DropLandingKind::DesktopCell;
+            landing.sourceIndex = source->second;
+            landing.cell = *cell;
+            landings.push_back(std::move(landing));
+        }
+    }
+    if (!anchor || landings.empty()) return;
+
+    RECT line = GetGridRect(gridPages_, *anchor, {1, 1});
+    const LONG halfThickness = std::max(1L, std::lround(1.5f * GetGridPageCuScale(*page)));
+    if (horizontal)
+    {
+        const LONG edge = afterAnchor ? line.right + page->gapX / 2 : line.left - page->gapX / 2;
+        const LONG x = std::clamp(edge, page->workArea.left, page->workArea.right - 1);
+        line.left = x - halfThickness;
+        line.right = x + halfThickness;
+    }
+    else
+    {
+        const LONG edge = afterAnchor ? line.bottom + page->gapY / 2 : line.top - page->gapY / 2;
+        const LONG y = std::clamp(edge, page->workArea.top, page->workArea.bottom - 1);
+        line.top = y - halfThickness;
+        line.bottom = y + halfThickness;
+    }
+    IntersectRect(&insertion.line, &line, &page->workArea);
+    preview.anchorCell = landings.front().cell;
+    preview.landings = std::move(landings);
+    preview.desktopInsertion = std::move(insertion);
+}
+
+bool DesktopApp::CommitDesktopIconInsertion(const DesktopIconInsertion& insertion)
+{
+    if (!IsDesktopIconInsertionMode() || insertion.placements.empty()) return false;
+    std::vector<size_t> indices;
+    indices.reserve(insertion.placements.size());
+    bool changedPage = false;
+    for (const auto& placement : insertion.placements)
+    {
+        const auto index = FindItemIndexByKey(placement.key);
+        if (index >= items_.size() || IsFixedDesktopSortIcon(items_[index]) || IsItemInAnyWidget(items_[index]))
+            return false;
+        changedPage |= items_[index].gridCell.pageId != placement.cell.pageId;
+        indices.push_back(index);
+    }
+    for (size_t i = 0; i < indices.size(); ++i)
+        items_[indices[i]].gridCell = insertion.placements[i].cell;
+    if (changedPage) ArrangeDesktopIcons(*desktopAutoArrangeMode_, true, true);
+    LayoutItems();
+    RequestLayoutSave();
+    return true;
+}
+
 bool DesktopApp::ArrangeDesktopIcons(int mode, bool ascending, bool keepLargeIcons)
 {
     const bool horizontal = mode == snowdesktop::desktop_item_sort_rules::kFillGapsHorizontal;
@@ -126,7 +287,7 @@ bool DesktopApp::ArrangeDesktopIcons(int mode, bool ascending, bool keepLargeIco
             const auto& cell = item.gridCell;
             const auto& pageId = cell.pageId.empty() && firstPage ? firstPage->id : cell.pageId;
             if (pageId != page.id) continue;
-            if (singleCellOnly && (item.largeIcon || item.gridSpan.columns != 1 || item.gridSpan.rows != 1))
+            if (singleCellOnly && IsFixedDesktopSortIcon(item))
                 MarkGridArea(usedSlots, {pageId, cell.column, cell.row}, item.gridSpan);
             else
                 order.push_back(i);
@@ -135,11 +296,7 @@ bool DesktopApp::ArrangeDesktopIcons(int mode, bool ascending, bool keepLargeIco
         if (fillGaps)
         {
             std::stable_sort(order.begin(), order.end(), [this, horizontal](size_t a, size_t b) {
-                const auto& first = items_[a].gridCell;
-                const auto& second = items_[b].gridCell;
-                return horizontal
-                    ? std::tie(first.row, first.column) < std::tie(second.row, second.column)
-                    : std::tie(first.column, first.row) < std::tie(second.column, second.row);
+                return DesktopSortKey(items_[a].gridCell, horizontal) < DesktopSortKey(items_[b].gridCell, horizontal);
             });
         }
         else
@@ -158,29 +315,18 @@ bool DesktopApp::ArrangeDesktopIcons(int mode, bool ascending, bool keepLargeIco
 
         std::vector<PendingGridMove> placements;
         placements.reserve(order.size());
-        const int stride = std::max(1, horizontal ? page.columns : page.rows);
         int nextSlot = 0;
         for (size_t itemIndex : order)
         {
             const auto span = items_[itemIndex].gridSpan;
-            bool placed = false;
-            for (int slot = nextSlot; slot < page.columns * page.rows; ++slot)
-            {
-                GridCell cell{page.id, slot / stride, slot % stride};
-                if (horizontal) std::swap(cell.column, cell.row);
-                if (cell.column + span.columns > page.columns || cell.row + span.rows > page.rows) continue;
-                if (AreGridSlotsMarked(usedSlots, cell, span)) continue;
-                placements.push_back({itemIndex, cell});
-                if (singleCellOnly)
-                    nextSlot = slot + 1;
-                else
-                    MarkGridArea(usedSlots, cell, span);
-                placed = true;
-                break;
-            }
+            int slot = nextSlot;
+            const auto cell = NextDesktopSortCell(page, horizontal, span, usedSlots, slot);
             // Sorting is transactional: a packed page may have no valid new
             // arrangement. Preserve every original position in that case.
-            if (!placed) return;
+            if (!cell) return;
+            placements.push_back({itemIndex, *cell});
+            if (singleCellOnly) nextSlot = slot;
+            else MarkGridArea(usedSlots, *cell, span);
         }
         for (const auto& placement : placements)
         {
