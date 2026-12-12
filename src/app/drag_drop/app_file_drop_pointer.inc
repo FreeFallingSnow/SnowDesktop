@@ -7,7 +7,7 @@ bool DesktopApp::RouteFileDropPointer(UINT message, POINT point)
     auto& drag = fileDropDrag_;
     if (message == WM_LBUTTONDOWN)
     {
-        if (drag.ticket || !hwnd_ || !ResolveFileDropPointer(point, true, false)) return false;
+        if (drag.ticket || trayDragPreview_ || !hwnd_ || !ResolveFileDropPointer(point, true, false)) return false;
         drag.down = drag.current = point;
         drag.capture = hwnd_;
         pointer::SetPointerCapture(hwnd_);
@@ -15,10 +15,15 @@ bool DesktopApp::RouteFileDropPointer(UINT message, POINT point)
         return true;
     }
     if (!drag.ticket) return false;
+    snowdesktop::performance::Scope trace("desktop.input", "pending_file.pointer");
     const bool release = message == WM_LBUTTONUP;
     const bool cancel = message == WM_CANCELMODE;
-    RECT dirty = drag.marker;
-    UnionRect(&dirty, &dirty, &drag.ghost);
+    const RECT previous = drag.marker;
+    const auto previousIndex = drag.dockIndex;
+    const bool previousAfter = drag.after;
+    const bool previousInsertion = drag.insertion;
+    const bool previousHorizontalBar = drag.horizontalBar;
+    const float previousPad = drag.pad;
     if (!cancel)
     {
         drag.current = point;
@@ -26,20 +31,21 @@ bool DesktopApp::RouteFileDropPointer(UINT message, POINT point)
             std::abs(point.y - drag.down.y) >= GetSystemMetrics(SM_CYDRAG);
         if (drag.dragging)
         {
-            drag.marker = {};
-            drag.ghost = {};
-            if (ResolveFileDropPointer(point, false, release) && !release)
+            // Move the shared compact surface first. A pointer move within
+            // one target never requires a desktop, widget or popup repaint.
+            if (!release)
             {
-                if (!drag.dock)
-                {
-                    const LONG half = std::clamp(std::max(drag.marker.right - drag.marker.left,
-                        drag.marker.bottom - drag.marker.top) / 2, 24L, 48L);
-                    drag.ghost = {point.x - half, point.y - half, point.x + half, point.y + half};
-                    InflateRect(&drag.ghost, 12, 6);
-                }
-                UnionRect(&dirty, &dirty, &drag.ghost);
-                UnionRect(&dirty, &dirty, &drag.marker);
+                SyncDragPreviewWindow();
+                if (!drag.ticket || (drag.sceneRevision == dragSession_.StaticSceneRevision() &&
+                    PtInRect(&drag.hitBounds, point))) return true;
             }
+            snowdesktop::performance::Scope resolve("desktop.input", "pending_file.target");
+            drag.marker = {};
+            drag.hitBounds = {};
+            drag.sceneRevision = dragSession_.StaticSceneRevision();
+            drag.insertion = drag.after = drag.horizontalBar = false;
+            drag.pad = 0.f;
+            if (!ResolveFileDropPointer(point, false, release)) drag.marker = {};
         }
     }
     const auto dock = drag.dock;
@@ -47,16 +53,41 @@ bool DesktopApp::RouteFileDropPointer(UINT message, POINT point)
     if (cancel || release)
     {
         const HWND captured = drag.capture;
+        const bool dragging = drag.dragging;
         drag = {};
+        if (dragging) HideDragPreviewWindow();
         if (pointer::Capture() == captured) pointer::ReleasePointerCapture();
     }
-    if (!IsRectEmpty(&dirty))
+    if (EqualRect(&previous, &drag.marker) && (IsRectEmpty(&previous) ||
+        (previousIndex == drag.dockIndex && previousAfter == drag.after &&
+         previousInsertion == drag.insertion && previousHorizontalBar == drag.horizontalBar &&
+         previousPad == drag.pad))) return true;
+
+    snowdesktop::performance::Scope present("desktop.input", "pending_file.marker");
+    if (dock)
     {
-        InflateRect(&dirty, 6, 8);
-        InvalidateRect(hwnd_, &dirty, FALSE);
+        for (const auto& container : containers_)
+            if (auto* target = dynamic_cast<DockContainer*>(container.get()); target && target->GetMonitor() == dock)
+                if (auto* host = FindPersistentDockHost(target); host && IsPersistentDockHostEffectivelyFloating(*host))
+                {
+                    InvalidateFloatingDockWindow(*host, true);
+                    return true;
+                }
     }
-    if (popup) InvalidateFloatingPopupWindow(false);
-    if (dock) InvalidateFloatingDockWindow(false);
+    if (popup && ShouldShowFloatingPopupWindow())
+    {
+        InvalidateFloatingPopupWindow(true);
+        return true;
+    }
+    const auto invalidate = [&](RECT bounds, float pad) {
+        if (IsRectEmpty(&bounds)) return;
+        const LONG margin = static_cast<LONG>(std::ceil(pad)) + 4;
+        InflateRect(&bounds, margin, margin);
+        InvalidateRect(hwnd_, &bounds, FALSE);
+    };
+    invalidate(previous, previousPad);
+    invalidate(drag.marker, drag.pad);
+    PresentDesktopPointerUpdate();
     return true;
 }
 
@@ -75,7 +106,8 @@ bool DesktopApp::ResolveFileDropPointer(POINT point, bool press, bool commit)
         if (!dock) return false;
         if (press)
         {
-            const auto* hit = dock->PendingFileAt(point);
+            RECT bounds{};
+            const auto* hit = dock->PendingFileAt(point, bounds);
             if (!hit) return false;
             for (const auto& cache : pendingLandingCaches_)
                 if (cache.waitingForFiles && cache.dockMonitor == dock->GetMonitor())
@@ -86,6 +118,7 @@ bool DesktopApp::ResolveFileDropPointer(POINT point, bool press, bool commit)
                             drag.sourceIndex = file.sourceIndex;
                             drag.appearance = file.appearance;
                             drag.dock = cache.dockMonitor;
+                            drag.sourceBounds = bounds;
                             drag.dockFiles = cache.dockSection ? *cache.dockSection == DockEntrySection::Files :
                                 file.appearance->isDirectory;
                             return true;
@@ -125,7 +158,10 @@ bool DesktopApp::ResolveFileDropPointer(POINT point, bool press, bool commit)
         return ResolveFileDropMember(point, press, commit, overPopup ? popup : nullptr, widgetIndex);
     if (desktopIconsHidden_ || (desktopAutoArrangeMode_ && !IsDesktopIconInsertionMode())) return false;
 
-    const auto cell = CellFromPoint(point);
+    const POINT origin{drag.sourceBounds.left + point.x - drag.down.x,
+        drag.sourceBounds.top + point.y - drag.down.y};
+    const auto cell = press || desktopAutoArrangeMode_ ? CellFromPoint(point) :
+        ResolveGridDragCell(gridPages_, point, origin, GetFirstPageGridPage());
     const auto* page = FindGridPage(gridPages_, cell.pageId);
     if (!page || !PtInRect(&page->bounds, point)) return false;
     if (press)
@@ -141,6 +177,7 @@ bool DesktopApp::ResolveFileDropPointer(POINT point, bool press, bool commit)
                 drag.sourceIndex = entry.sourceIndex;
                 if (file) drag.appearance = file->appearance;
                 drag.page = cell.pageId;
+                drag.sourceBounds = GetGridRect(gridPages_, cell);
                 return true;
             }
         }
@@ -148,19 +185,69 @@ bool DesktopApp::ResolveFileDropPointer(POINT point, bool press, bool commit)
     }
     if (cell.pageId != drag.page) return false;
 
+    const auto target = GetGridRect(gridPages_, cell);
+    const bool fill = desktopAutoArrangeMode_.has_value();
+    const bool horizontal = desktopAutoArrangeMode_ == snowdesktop::desktop_item_sort_rules::kFillGapsHorizontal;
+    const bool after = horizontal ? point.x >= (target.left + target.right) / 2 :
+        point.y >= (target.top + target.bottom) / 2;
+    namespace search = snowdesktop::desktop_drop_cache;
+    const search::BestCellKey keyForMove{cell,
+        search::ResolveSearchDirection(point.x - drag.down.x, point.y - drag.down.y),
+        drag.sceneRevision};
+    if (fill)
+        drag.hitBounds = snowdesktop::file_drop_presentation::HitHalf(target, !horizontal, after);
+    else
+    {
+        GridCell cached;
+        if (drag.freeCell.TryGet(!commit, keyForMove, cached))
+        {
+            drag.marker = GetGridRect(gridPages_, cached);
+            return true;
+        }
+    }
+
+    // Keep compact footprints, not a string key per occupied grid cell. In
+    // free mode only probe neighbors if the original target is occupied.
+    std::vector<RECT> occupied;
+    const auto obstacle = [&](const GridCell& start, GridSpan span) {
+        const RECT area{start.column, start.row, start.column + span.columns, start.row + span.rows};
+        if (!fill) occupied.push_back(area);
+        return !fill || !PtInRect(&area, {cell.column, cell.row});
+    };
+    for (const auto& widget : widgets_)
+        if (widget.gridCell.pageId == cell.pageId && occupancy::ReservesCells(widget) &&
+            !widget.barPlacement.ReplacesDesktop() && !IsGroupedWidget(widget) &&
+            !obstacle(widget.gridCell, widget.gridSpan)) return false;
+
     GridCell* source = nullptr;
     std::vector<GridCell*> cells;
-    occupancy::Slots used;
-    for (const auto& widget : widgets_)
-        if (!IsGroupedWidget(widget) && widget.gridCell.pageId == cell.pageId && !widget.barPlacement.ReplacesDesktop())
-            occupancy::MarkWidget(used, widget);
+    const GridCell* previous = nullptr;
+    const GridCell* next = nullptr;
+    const auto key = [horizontal](const GridCell& value) { return positions::GridKey(value, horizontal); };
+    const auto consider = [&](GridCell& at, GridSpan span, bool ordinary, bool moving) {
+        if (!ordinary) return obstacle(at, span);
+        if (moving) source = &at;
+        if (!fill) return moving || obstacle(at, span);
+        if (commit) cells.push_back(&at);
+        else if (!moving)
+        {
+            // Exclude the source when finding the same neighboring half
+            // boundary as the normal single-file insertion preview.
+            if (after ? key(at) <= key(cell) : key(at) < key(cell))
+            {
+                if (!previous || key(at) > key(*previous)) previous = &at;
+            }
+            else if (!next || key(at) < key(*next)) next = &at;
+        }
+        return true;
+    };
     for (auto& item : items_)
     {
-        if (item.gridCell.pageId != cell.pageId || item.name.empty() || IsItemInAnyWidget(item)) continue;
-        const bool ordinary = !item.largeIcon && item.gridSpan.columns == 1 && item.gridSpan.rows == 1;
-        if (ordinary) cells.push_back(&item.gridCell);
-        if (ordinary && !drag.result.empty() && PathsEqualInsensitive(item.layoutKey, drag.result)) source = &item.gridCell;
-        else if (!ordinary || !desktopAutoArrangeMode_) occupancy::Mark(used, item.gridCell, item.gridSpan);
+        if (item.gridCell.pageId != cell.pageId || item.name.empty()) continue;
+        const bool moving = !drag.result.empty() && PathsEqualInsensitive(item.layoutKey, drag.result);
+        if (IsItemInAnyWidget(item)) continue;
+        if (!consider(item.gridCell, item.gridSpan,
+            !item.largeIcon && item.gridSpan.columns == 1 && item.gridSpan.rows == 1, moving)) return false;
     }
     for (auto& cache : pendingLandingCaches_)
     {
@@ -168,48 +255,50 @@ bool DesktopApp::ResolveFileDropPointer(POINT point, bool press, bool commit)
         for (auto& entry : cache.entries)
         {
             if (entry.cell.pageId != cell.pageId || entry.kind != DropLandingKind::DesktopCell) continue;
-            const bool ordinary = positions::IsOrdinary(entry);
-            if (ordinary) cells.push_back(&entry.cell);
-            if (ordinary && cache.visualId == drag.ticket && entry.sourceIndex == drag.sourceIndex)
-                source = &entry.cell;
-            else if (!ordinary || !desktopAutoArrangeMode_) occupancy::Mark(used, entry.cell, entry.span);
+            if (!consider(entry.cell, entry.span, positions::IsOrdinary(entry),
+                cache.visualId == drag.ticket && entry.sourceIndex == drag.sourceIndex)) return false;
         }
     }
-    if (!source || occupancy::Occupied(used, cell, {1, 1})) return false;
-    drag.marker = GetGridRect(gridPages_, cell);
-    if (desktopAutoArrangeMode_)
+    if (!source) return false;
+    if (!fill)
     {
-        const bool horizontal = *desktopAutoArrangeMode_ == snowdesktop::desktop_item_sort_rules::kFillGapsHorizontal;
-        const bool after = horizontal ? point.x >= (drag.marker.left + drag.marker.right) / 2 :
-            point.y >= (drag.marker.top + drag.marker.bottom) / 2;
+        const auto canPlace = [&](const GridCell& candidate) {
+            return std::ranges::none_of(occupied, [&](const auto& rect) {
+                return PtInRect(&rect, {candidate.column, candidate.row});
+            });
+        };
+        const auto landing = search::FindBestCell(drag.freeCell, !commit, keyForMove,
+            false, page->columns, page->rows, canPlace);
+        if (!canPlace(landing)) { drag.freeCell.Clear(); return false; }
+        if (!commit)
+        {
+            drag.marker = GetGridRect(gridPages_, landing);
+            return true;
+        }
+        *source = landing;
+    }
+    else if (!commit)
+    {
+        const bool trailing = previous && (!next || (after && key(*previous) == key(cell)));
+        const auto* anchor = trailing ? previous : next;
+        const RECT bounds = GetGridRect(gridPages_, anchor ? *anchor : *source);
+        drag.insertion = true;
+        drag.marker = DesktopInsertionLine(*page, bounds, horizontal, trailing);
+        return true;
+    }
+    else
+    {
         GridCell anchor;
-        if (!positions::Insert(std::move(cells), source, cell, horizontal, after, commit, anchor)) return false;
-        const auto bounds = GetGridRect(gridPages_, anchor);
-        const bool trailing = positions::GridKey(anchor, horizontal) < positions::GridKey(cell, horizontal) ||
-            (positions::SameCell(anchor, cell) && after);
-        if (horizontal)
-        {
-            const auto edge = trailing ? bounds.right : bounds.left;
-            drag.marker = {edge - 2, bounds.top, edge + 2, bounds.bottom};
-        }
-        else
-        {
-            const auto edge = trailing ? bounds.bottom : bounds.top;
-            drag.marker = {bounds.left, edge - 2, bounds.right, edge + 2};
-        }
+        if (!positions::Insert(std::move(cells), source, cell, horizontal, after, true, anchor)) return false;
     }
-    else if (commit) *source = cell;
-    if (commit)
-    {
-        if (request != pendingLandingCaches_.end())
-            for (auto& entry : request->entries)
-                if (entry.sourceIndex == drag.sourceIndex) entry.reserved = true;
-        const auto dirtyPage = page->bounds;
-        LayoutItems();
-        RequestLayoutSave();
-        InvalidateDragStaticScene();
-        InvalidateRect(hwnd_, &dirtyPage, FALSE);
-    }
+    if (request != pendingLandingCaches_.end())
+        for (auto& entry : request->entries)
+            if (entry.sourceIndex == drag.sourceIndex) entry.reserved = true;
+    const auto dirtyPage = page->bounds;
+    LayoutItems();
+    RequestLayoutSave();
+    InvalidateDragStaticScene();
+    InvalidateRect(hwnd_, &dirtyPage, FALSE);
     return true;
 }
 
@@ -262,25 +351,57 @@ bool DesktopApp::ResolveFileDropMember(POINT point, bool press, bool commit, Des
             drag.owner = model->id;
             drag.directory = model->sourceFolderPath;
             drag.popup = popup != nullptr;
+            drag.sourceBounds = rect;
+            drag.concealed = view ? view->IsPrivacyActive() : IsWidgetPrivacyActive(*popup, popupRect_, point);
+            if (view ? view->SingleColumn() : UsesCollectionPopupList(*popup))
+            {
+                const RECT icon = GetItemIconRect(rect);
+                const LONG dx = point.x - (icon.left + icon.right) / 2;
+                const LONG dy = point.y - (icon.top + icon.bottom) / 2;
+                OffsetRect(&drag.sourceBounds, dx, dy);
+            }
             return true;
         }
         return false;
     }
 
-    const bool list = view ? model->listMode : UsesCollectionPopupList(*popup);
+    const bool horizontalBar = view ? view->GetInsertionStyle() == BarStyle::HBar :
+        UsesCollectionPopupList(*popup) && GetCollectionPopupColumnCount(popupRect_) == 1;
     const size_t count = layout.Count(members.Count());
     size_t at = count;
     RECT hit{};
-    for (size_t i = 0; i < count; ++i)
+    // Scrolling views may have thousands of rows above the viewport. Seek
+    // the first candidate row and keep the linear fallback for sparse views.
+    size_t first = 0;
+    if (count > 32 && (!view || view->GetScrollOffset() > 0))
+    {
+        size_t end = count;
+        while (first < end)
+        {
+            const size_t mid = first + (end - first) / 2;
+            const RECT bounds = rectAt(mid);
+            if (IsRectEmpty(&bounds)) { first = 0; break; }
+            if (bounds.bottom <= point.y) first = mid + 1;
+            else end = mid;
+        }
+    }
+    for (size_t i = first; i < count; ++i)
     {
         const auto rect = rectAt(i);
+        if (rect.top > point.y) break;
         if (!PtInRect(&rect, point)) continue;
         hit = rect;
-        const bool after = list ? point.y >= (rect.top + rect.bottom) / 2 : point.x >= (rect.left + rect.right) / 2;
+        const bool after = horizontalBar ? point.y >= (rect.top + rect.bottom) / 2 :
+            point.x >= (rect.left + rect.right) / 2;
         at = i + (after ? 1u : 0u);
-        const auto edge = list ? (after ? rect.bottom : rect.top) : (after ? rect.right : rect.left);
-        drag.marker = list ? RECT{rect.left, edge - 2, rect.right, edge + 2}
-                           : RECT{edge - 2, rect.top, edge + 2, rect.bottom};
+        drag.marker = rect;
+        drag.insertion = true;
+        drag.after = after;
+        drag.horizontalBar = horizontalBar;
+        const RECT half = snowdesktop::file_drop_presentation::HitHalf(rect, horizontalBar, after);
+        IntersectRect(&drag.hitBounds, &half, &viewport);
+        if (at && at < count)
+            drag.pad = snowdesktop::widget_item_layout::InsertionBoundaryPad(rectAt(at - 1), rectAt(at), !horizontalBar);
         break;
     }
     if (IsRectEmpty(&hit)) drag.marker = rectAt(count);

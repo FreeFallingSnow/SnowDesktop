@@ -350,23 +350,7 @@ void DesktopApp::PlanDesktopIconInsertion(const DragSourceList& sources, POINT p
         if (!anchor) anchor = *freeCell;
     }
 
-    RECT line = GetGridRect(gridPages_, *anchor, {1, 1});
-    const LONG halfThickness = std::max(1L, std::lround(1.5f * GetGridPageCuScale(*page)));
-    if (horizontal)
-    {
-        const LONG edge = afterAnchor ? line.right + page->gapX / 2 : line.left - page->gapX / 2;
-        const LONG x = std::clamp(edge, page->workArea.left, page->workArea.right - 1);
-        line.left = x - halfThickness;
-        line.right = x + halfThickness;
-    }
-    else
-    {
-        const LONG edge = afterAnchor ? line.bottom + page->gapY / 2 : line.top - page->gapY / 2;
-        const LONG y = std::clamp(edge, page->workArea.top, page->workArea.bottom - 1);
-        line.top = y - halfThickness;
-        line.bottom = y + halfThickness;
-    }
-    IntersectRect(&insertion.line, &line, &page->workArea);
+    insertion.line = DesktopInsertionLine(*page, GetGridRect(gridPages_, *anchor), horizontal, afterAnchor);
     preview.desktopInsertion = std::move(insertion);
 }
 

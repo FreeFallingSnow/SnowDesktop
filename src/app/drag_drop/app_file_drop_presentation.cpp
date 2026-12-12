@@ -6,6 +6,9 @@
 #include "ui/input/private_pointer.h"
 #include "app/layout/grid_geometry.h"
 #include "layout/grid_occupancy.h"
+#include "widget/runtime/widget_item_layout.h"
+#include "diagnostics/performance_trace.h"
+#include "desktop/desktop_drop_search.h"
 
 using snowdesktop::file_drop_presentation::Layout;
 
@@ -121,6 +124,7 @@ void DesktopApp::CaptureFileDropAppearance(PendingLandingCache& cache, const Dra
                 {
                     target->iconBitmap = std::exchange(pixels->bitmap, nullptr);
                     target->iconBitmapSize = pixels->size;
+                    if (fileDropDrag_.appearance == target) fileDropDrag_.previewDirty = true;
                 }
                 const bool metadata = pixels->hasAttributes || !pixels->typeName.empty();
                 if (pixels->hasAttributes)

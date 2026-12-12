@@ -1,5 +1,6 @@
 #pragma once
 #include "core/drop_model.h"
+#include "desktop/desktop_drop_cache.h"
 
 namespace snowdesktop::file_drop_presentation
 {
@@ -88,6 +89,15 @@ struct Gap
     size_t order = 0;
 };
 
+inline RECT HitHalf(RECT bounds, bool horizontalBar, bool after)
+{
+    if (horizontalBar)
+        (after ? bounds.top : bounds.bottom) = (bounds.top + bounds.bottom) / 2;
+    else
+        (after ? bounds.left : bounds.right) = (bounds.left + bounds.right) / 2;
+    return bounds;
+}
+
 // Capture survives a Shell refresh and container reconstruction. Never keep
 // an Item, slot, widget pointer or vector iterator across a message boundary.
 struct Drag
@@ -102,8 +112,19 @@ struct Drag
     size_t dockIndex = 0;
     bool dragging = false;
     POINT down{}, current{};
+    RECT sourceBounds{};
+    bool previewDirty = true;
+    bool concealed = false;
+    // Only reuse the marker inside the same hit region. Button-up always
+    // resolves the current model, including any completed Shell output.
+    RECT hitBounds{};
+    desktop_drop_cache::BestCellEntry freeCell;
+    std::uint64_t sceneRevision = 0;
     RECT marker{};
-    RECT ghost{};
+    bool insertion = false;
+    bool after = false;
+    bool horizontalBar = false;
+    float pad = 0.f;
     HWND capture = nullptr;
 };
 

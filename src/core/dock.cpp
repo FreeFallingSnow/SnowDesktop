@@ -4309,14 +4309,18 @@ RECT DockContainer::InsertionBodyBounds(const Slot& slot, RECT visual) const
     return visual;
 }
 
-const FolderEntry* DockContainer::PendingFileAt(POINT point)
+const FolderEntry* DockContainer::PendingFileAt(POINT point, RECT& hitBounds)
 {
     GetSlots();
     for (const auto& group : pendingFileCells_)
         for (const auto& [bounds, file] : group)
         {
             const auto visual = GetElementVisualRect(bounds, point);
-            if (file && PtInRect(&visual, point)) return file.get();
+            if (file && PtInRect(&visual, point))
+            {
+                hitBounds = visual;
+                return file.get();
+            }
         }
     return nullptr;
 }

@@ -272,7 +272,7 @@ public:
     // the hit boundary until materialization can split the actual batch.
     size_t GetExternalDropInsertIndex(Slot* slot, HitRegion region) const;
     size_t GetInsertIndexAtPoint(POINT pt) const;
-    const FolderEntry* PendingFileAt(POINT point);
+    const FolderEntry* PendingFileAt(POINT point, RECT& hitBounds);
     size_t PendingFileBoundary(POINT point, bool folders) const;
     std::optional<size_t> GetSeparatorInsertIndex(POINT point) const;
     DockEntrySection GetSectionAtPoint(POINT point) const;

@@ -116,6 +116,7 @@ void DesktopApp::ContinueFileDropRead(const PendingLandingCache* read, PendingLa
             fileDropDrag_.ticket = next.visualId;
             fileDropDrag_.sourceIndex = file.sourceIndex;
             fileDropDrag_.appearance = file.appearance;
+            fileDropDrag_.previewDirty = true;
         }
         const auto entry = std::ranges::find(next.entries, file.sourceIndex, &PendingLandingEntry::sourceIndex);
         if (entry == next.entries.end() || entry->kind != DropLandingKind::DesktopCell) continue;
@@ -204,6 +205,11 @@ PendingLandingCache DesktopApp::TakeFileDropVisual(std::uint64_t id)
 
 void DesktopApp::InvalidateFileDropVisual(const PendingLandingCache& cache, bool layoutChanged)
 {
+    if (layoutChanged && fileDropDrag_.ticket)
+    {
+        fileDropDrag_.hitBounds = {};
+        fileDropDrag_.freeCell.Clear();
+    }
     if (!hwnd_) return;
     if (cache.dockMonitor)
     {
@@ -292,12 +298,6 @@ void DesktopApp::DrawFileDropPlaceholders(ID2D1DeviceContext* context, const Des
     const bool showDrag = drag.dragging && !drag.dock && !IsRectEmpty(&drag.marker) &&
         (model ? model->id == drag.owner && model->sourceFolderPath == drag.directory :
             !widget && !drag.page.empty());
-    const auto drawDrag = [&](bool privacy) {
-        if (!showDrag) return;
-        DrawD2DRoundedRectangle(context, drag.marker, 2.f, D2D1::ColorF(.39f, .66f, 1.f, .28f),
-            D2D1::ColorF(.39f, .66f, 1.f, .95f), 2.f);
-        if (!IsRectEmpty(&drag.ghost)) DrawPendingFile(context, drag.ghost, privacy ? nullptr : drag.appearance.get());
-    };
     if (!widget)
     {
         for (const auto& request : pendingLandingCaches_)
@@ -311,7 +311,7 @@ void DesktopApp::DrawFileDropPlaceholders(ID2D1DeviceContext* context, const Des
                     file ? file->appearance.get() : nullptr);
             }
         }
-        drawDrag(false);
+        if (showDrag) DrawDesktopFileMarker(context, drag.marker, drag.insertion);
         return;
     }
 
@@ -334,7 +334,13 @@ void DesktopApp::DrawFileDropPlaceholders(ID2D1DeviceContext* context, const Des
             DrawPendingFile(context, rect, privateView ? nullptr : gap.file.get(), view, list, light);
         if (single) break;
     }
-    drawDrag(privateView);
+    if (showDrag)
+    {
+        const Slot target(view, drag.marker, 0, SlotLifetime::TransientDragTarget);
+        target.DrawDropIndicatorWithStyle(context, !drag.insertion ? HitRegion::Empty :
+            drag.after ? HitRegion::SortAfter : HitRegion::SortBefore,
+            drag.horizontalBar ? BarStyle::HBar : BarStyle::VBar, drag.pad);
+    }
     context->PopAxisAlignedClip();
 }
 
@@ -434,13 +440,23 @@ void DesktopApp::ApplyPendingFolderPreviewPlacements(
         MessageBeep(MB_ICONWARNING);
 }
 
+void DesktopApp::DrawDesktopFileMarker(ID2D1DeviceContext* context, const RECT& bounds, bool insertion)
+{
+    if (insertion)
+        DrawD2DRoundedRectangle(context, bounds, 2.0f,
+            D2D1::ColorF(0.39f, 0.66f, 1.0f, 1.0f), D2D1::ColorF(0, 0.0f), 0.0f);
+    else
+        DrawD2DRoundedRectangle(context, bounds, 6.0f,
+            D2D1::ColorF(0.39f, 0.66f, 1.0f, 0.12f),
+            D2D1::ColorF(0.39f, 0.66f, 1.0f, 0.50f), 2.0f);
+}
+
 void DesktopApp::DrawDesktopDropPreviewList(ID2D1DeviceContext* ctx,
     const DropPreviewList& preview)
 {
     if (!ctx) return;
     if (preview.desktopInsertion)
-        DrawD2DRoundedRectangle(ctx, preview.desktopInsertion->line, 2.0f,
-            D2D1::ColorF(0.39f, 0.66f, 1.0f, 1.0f), D2D1::ColorF(0, 0.0f), 0.0f);
+        DrawDesktopFileMarker(ctx, preview.desktopInsertion->line, true);
     if (preview.hideDesktopPlacement &&
         std::ranges::none_of(preview.landings, &DropLanding::showManualDesktopPlacement)) return;
     const snowdesktop::desktop_preview_source::Lookup sourceLookup(items_, dragSession_.IsActive());
@@ -470,9 +486,7 @@ void DesktopApp::DrawDesktopDropPreviewList(ID2D1DeviceContext* ctx,
                 continue;
             }
         }
-        DrawD2DRoundedRectangle(ctx, targetRect, 6.0f,
-            D2D1::ColorF(0.39f, 0.66f, 1.0f, 0.12f),
-            D2D1::ColorF(0.39f, 0.66f, 1.0f, 0.50f), 2.0f);
+        DrawDesktopFileMarker(ctx, targetRect, false);
     }
 }
 

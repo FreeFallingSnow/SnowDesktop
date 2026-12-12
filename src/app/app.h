@@ -916,7 +916,8 @@ private:
     HRESULT CreateOrResizeDragPreviewCompositionSurface(
         UINT width, UINT height);
     bool RenderDragPreviewCompositionFrame(
-        const RECT& desktopBounds);
+        const RECT& desktopBounds, bool pendingFile);
+    void PresentDragPreviewWindow(RECT contentBounds, bool pendingFile);
     void SyncDragPreviewWindow();
     // Tray pointer capture reuses the desktop/Dock presentation window without
     // manufacturing an Item or starting a desktop/OLE drag session.
@@ -2865,6 +2866,7 @@ private:
     bool IsAutoCollectFileCategorySource(const DragSourceList& sourceList) const;
     /** @brief 在 D2D 上下文中绘制桌面放置预览列表。 @param ctx D2D 上下文 @param preview 放置预览列表 */
     void DrawDesktopDropPreviewList(ID2D1DeviceContext* ctx, const DropPreviewList& preview);
+    void DrawDesktopFileMarker(ID2D1DeviceContext* context, const RECT& bounds, bool insertion);
     /** @brief 获取或重建缓存的桌面放置预览（位置/动作不变时复用缓存，避免每帧重建）。 */
     const DropPreviewList& GetCachedDesktopDropPreview(bool hasItemDrag, const DragSourceList& sourceList,
         Container* target, Slot* slot, HitRegion region, int mods, POINT dragPoint);

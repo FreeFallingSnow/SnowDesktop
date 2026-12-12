@@ -164,7 +164,7 @@ HRESULT DesktopApp::CreateOrResizeDragPreviewCompositionSurface(
 }
 
 bool DesktopApp::RenderDragPreviewCompositionFrame(
-    const RECT& desktopBounds)
+    const RECT& desktopBounds, bool pendingFile)
 {
     if (graphicsDeviceRecovery_.Pending())
         return false;
@@ -219,7 +219,18 @@ bool DesktopApp::RenderDragPreviewCompositionFrame(
     const auto& dragItems = dragSession_.Items();
     snowdesktop::SystemIconPlaceholderDemand::Paint placeholderPaint(systemIconDemand_,
         snowdesktop::SystemIconPlaceholderDemand::Host::Drag, dragPreviewHwnd_);
-    const std::size_t previewItemCount = std::min(
+    if (pendingFile)
+    {
+        const auto& drag = fileDropDrag_;
+        const auto appearance = drag.concealed ? nullptr : drag.appearance;
+        if (appearance)
+        {
+            FolderEntryIcon icon(appearance.get(), nullptr, this);
+            icon.Draw(context.Get(), dragPreviewItemBounds_.front(), 3);
+        }
+        else DrawPendingFile(context.Get(), dragPreviewItemBounds_.front(), nullptr);
+    }
+    const std::size_t previewItemCount = pendingFile ? 0 : std::min(
         dragPreviewItemIndices_.size(),
         dragPreviewItemBounds_.size());
     for (std::size_t previewIndex = 0;
@@ -313,6 +324,15 @@ bool DesktopApp::RenderDragPreviewCompositionFrame(
 
 void DesktopApp::SyncDragPreviewWindow()
 {
+    if (fileDropDrag_.dragging && !dragSession_.IsActive())
+    {
+        const auto& drag = fileDropDrag_;
+        RECT bounds = drag.sourceBounds;
+        OffsetRect(&bounds, drag.current.x - drag.down.x, drag.current.y - drag.down.y);
+        dragPreviewItemBounds_.assign(1, bounds);
+        PresentDragPreviewWindow(bounds, true);
+        return;
+    }
     if (trayDragPreview_)
     {
         if (!dragSession_.IsActive()) { SyncTrayDragPreviewWindow(); return; }
@@ -467,6 +487,11 @@ void DesktopApp::SyncDragPreviewWindow()
             contentBounds.bottom, itemBounds.bottom);
     }
 
+    PresentDragPreviewWindow(contentBounds, false);
+}
+
+void DesktopApp::PresentDragPreviewWindow(RECT contentBounds, bool pendingFile)
+{
     // Preserve icon shadows and Dock bounce overdraw without allocating a
     // desktop-sized transparent target.
     constexpr LONG kOverdraw = 8;
@@ -545,19 +570,20 @@ void DesktopApp::SyncDragPreviewWindow()
 
     const auto materialMonitor = MonitorFromWindow(dragPreviewHwnd_, MONITOR_DEFAULTTONULL);
     const bool needsRender =
-        !dragPreviewDcompSurface_ ||
+        !dragPreviewDcompSurface_ || !previewWasVisible ||
         geometryChanged ||
         materialMonitor != dragPreviewMaterialMonitor_ ||
-        dragPreviewRenderRevision_ !=
-            dragSession_.StaticSceneRevision();
+        (pendingFile ? fileDropDrag_.previewDirty :
+            dragPreviewRenderRevision_ != dragSession_.StaticSceneRevision());
     if (needsRender &&
-        !RenderDragPreviewCompositionFrame(contentBounds))
+        !RenderDragPreviewCompositionFrame(contentBounds, pendingFile))
     {
         HideDragPreviewWindow();
         return;
     }
     if (needsRender)
     {
+        if (pendingFile) fileDropDrag_.previewDirty = false;
         // Submit the compact surface before any desktop/Dock feedback paint.
         // The outer pointer message may still have larger work to do, but the
         // compositor can start presenting the ghost immediately.
