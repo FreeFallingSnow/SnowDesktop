@@ -416,8 +416,14 @@ bool DesktopApp::CommitNativeDockFileDrop(const DragSourceList& sources, DropAct
             {
                 std::vector<std::wstring> moved;
                 moved.reserve(result->outputs.size());
-                for (const auto& output : result->outputs) moved.push_back(output.source);
+                bool favoritesChanged = false;
+                for (const auto& output : result->outputs)
+                {
+                    moved.push_back(output.source);
+                    favoritesChanged |= MigrateQuickNavigationDesktopFavorite(output.source, output.destination);
+                }
                 CompleteDockFileMove(sources, moved);
+                if (favoritesChanged) NotifyQuickNavigationFavoritesChanged();
             }
             else RequestShellRefresh();
         }, false, result);

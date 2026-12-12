@@ -65,6 +65,8 @@ void DesktopApp::RebindDesktopContentPath(const std::wstring& oldKey, const std:
     if (folderPreview_ && folderPreview_->folderHome) rebindMapping(folderPreview_->folderHome->data);
     for (auto& [host, preview] : inactiveInlineFolderPreviews_) rebindMapping(preview.model.data);
     if (mappingChanged) SyncFolderChangeNotifications();
+    if (MigrateQuickNavigationDesktopFavorite(oldKey, destination))
+        NotifyQuickNavigationFavoritesChanged();
 }
 
 bool DesktopApp::RecoverDesktopContentReferences(bool completeRead)

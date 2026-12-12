@@ -3,6 +3,7 @@
 #include "common/l10n.h"
 #include "widget/runtime/widget_engine.h"
 #include "common/utils.h"
+#include "desktop/desktop_content_directory.h"
 #include "icons/icon_render_rules.h"
 #include "quick_navigation_helpers.h"
 #include "navigation/quick_navigation_rules.h"
@@ -587,6 +588,8 @@ DesktopApp::BuildQuickNavigationContentModel(const RECT* overlay) const
                 {
                     const size_t first = prefixEntries.size();
                     const std::wstring favoriteLabel = _LW("app.nav.favorites");
+                    const auto desktopRoots = snowdesktop::desktop_content_directory::DesktopRoots(
+                        ActiveDesktopContentDirectory());
                     for (size_t i = 0; i < navigationSettings_.favorites.size(); ++i)
                     {
                         const auto& favorite = navigationSettings_.favorites[i];
@@ -594,6 +597,19 @@ DesktopApp::BuildQuickNavigationContentModel(const RECT* overlay) const
                         entry.source = favoriteLabel;
                         entry.favoriteIndex = i;
                         const std::wstring target = Utf8ToWide(favorite.target);
+                        const size_t itemIndex = ResolveQuickNavigationDesktopFavorite(favorite, desktopRoots);
+                        if (itemIndex < items_.size())
+                        {
+                            entry.kind = QuickNavigationEntry::Kind::DesktopItem;
+                            entry.itemIndex = itemIndex;
+                            entry.name = items_[itemIndex].name;
+                            entry.path = items_[itemIndex].parsingName;
+                            if (entry.name.empty())
+                                entry.name = Utf8ToWide(favorite.name);
+                            if (!entry.name.empty())
+                                prefixEntries.push_back(std::move(entry));
+                            continue;
+                        }
                         switch (favorite.type)
                         {
                         case QuickNavigationFavoriteType::File:
@@ -611,38 +627,7 @@ DesktopApp::BuildQuickNavigationContentModel(const RECT* overlay) const
                                 prefixEntries.push_back(std::move(entry));
                             break;
                         case QuickNavigationFavoriteType::DesktopItem:
-                        {
-                            size_t itemIndex = FindItemIndexByKey(
-                                Utf8ToWide(favorite.desktopKey));
-                            if (itemIndex >= items_.size())
-                            {
-                                const std::wstring normalizedTarget =
-                                    ToUpperInvariant(target);
-                                itemIndex = static_cast<size_t>(-1);
-                                for (size_t index = 0;
-                                    index < items_.size(); ++index)
-                                {
-                                    if (ToUpperInvariant(
-                                            items_[index].parsingName) ==
-                                        normalizedTarget)
-                                    {
-                                        itemIndex = index;
-                                        break;
-                                    }
-                                }
-                            }
-                            if (itemIndex >= items_.size())
-                                break;
-                            entry.kind = QuickNavigationEntry::Kind::DesktopItem;
-                            entry.itemIndex = itemIndex;
-                            entry.name = items_[itemIndex].name;
-                            entry.path = items_[itemIndex].parsingName;
-                            if (entry.name.empty())
-                                entry.name = Utf8ToWide(favorite.name);
-                            if (!entry.name.empty())
-                                prefixEntries.push_back(std::move(entry));
                             break;
-                        }
                         case QuickNavigationFavoriteType::Application:
                         {
                             const auto* app =

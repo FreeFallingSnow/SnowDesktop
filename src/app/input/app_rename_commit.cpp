@@ -81,6 +81,7 @@ void DesktopApp::ApplyPendingRenames()
     bool popupChanged = false;
     bool usageChanged = false;
     bool categoryChanged = false;
+    bool favoritesChanged = false;
     ULONGLONG shellMs = 0;
     for (const auto& result : pending)
     {
@@ -97,6 +98,7 @@ void DesktopApp::ApplyPendingRenames()
         const auto changes = snowdesktop::rename_model_update::Apply(
             *result, ToUpperInvariant(result->path), items_, widgets_, dockEntries_,
             dockFolderPopupOpen_ ? &dockFolderPopupWidget_ : nullptr);
+        favoritesChanged |= MigrateQuickNavigationDesktopFavorite(result->sourcePath, result->path);
         if (changes.needsReload || changes.folderRootsChanged) RequestShellRefresh();
         changed = changed || !result->path.empty();
         desktopViewsChanged = desktopViewsChanged || (!result->path.empty() &&
@@ -183,6 +185,8 @@ void DesktopApp::ApplyPendingRenames()
         }
         if (usageChanged)
             SaveDockUsageStats();
+        if (favoritesChanged)
+            NotifyQuickNavigationFavoritesChanged();
         InvalidateDragStaticScene();
         InvalidateRect(hwnd_, nullptr, FALSE);
         InvalidateFloatingPopupWindow(false);

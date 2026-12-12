@@ -1665,7 +1665,11 @@ private:
         const std::wstring& path, const std::wstring& displayName = {}) const;
     QuickNavigationFavorite CreateQuickNavigationFavoriteFromApp(
         const QuickNavigationAppEntry& entry) const;
-    bool IsQuickNavigationFavorite(const std::wstring& target) const;
+    size_t ResolveQuickNavigationDesktopFavorite(const QuickNavigationFavorite& favorite,
+        const std::vector<std::filesystem::path>& desktopRoots) const;
+    std::optional<size_t> FindQuickNavigationFavorite(const QuickNavigationFavorite& favorite) const;
+    bool MigrateQuickNavigationDesktopFavorite(const std::wstring& source, const std::wstring& destination);
+    void RefreshQuickNavigationDesktopFavoriteAddresses();
     bool AddQuickNavigationFavorite(QuickNavigationFavorite favorite);
     bool ToggleQuickNavigationFavorite(QuickNavigationFavorite favorite);
     bool ReorderQuickNavigationFavorite(size_t from, size_t to);

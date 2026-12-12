@@ -1346,6 +1346,8 @@ void DesktopApp::ReloadItems(bool reloadLayoutFromDisk,
         ScheduleDataCleanup();
         ScheduleIconCustomizationCleanup();
     }
+    if (!incremental && desktopItemsReady_ && (!snapshot || snapshot->desktopComplete))
+        RefreshQuickNavigationDesktopFavoriteAddresses();
     BeginNewItemRename(newItemRename);
     if (!incremental || !ActiveDesktopContentDirectory().empty()) ContinueDockContentMigration();
 }

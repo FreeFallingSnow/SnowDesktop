@@ -12,6 +12,8 @@
 #include "common/utils.h"
 #include "ui/input/text_input_window.h"
 #include "settings/settings_controller.h"
+#include "desktop/desktop_content_directory.h"
+#include "desktop/desktop_content_identity.h"
 #include "quick_navigation_theme.h"
 #include "quick_navigation_helpers.h"
 #include "navigation/quick_navigation_query.h"
@@ -139,20 +141,133 @@ DesktopApp::CreateQuickNavigationFavoriteFromApp(
     return favorite;
 }
 
-bool DesktopApp::IsQuickNavigationFavorite(
-    const std::wstring& target) const
+size_t DesktopApp::ResolveQuickNavigationDesktopFavorite(const QuickNavigationFavorite& favorite,
+    const std::vector<std::filesystem::path>& desktopRoots) const
 {
-    if (target.empty())
+    namespace content = snowdesktop::desktop_content_directory;
+    constexpr auto missing = static_cast<size_t>(-1);
+    if (favorite.type == QuickNavigationFavoriteType::Application) return missing;
+    const bool desktopItem = favorite.type == QuickNavigationFavoriteType::DesktopItem;
+    const auto key = Utf8ToWide(favorite.desktopKey);
+    if (desktopItem && !key.empty())
+    {
+        const auto index = FindItemIndexByKey(key);
+        if (index < items_.size()) return index;
+    }
+
+    const auto target = Utf8ToWide(favorite.target);
+    const auto& pathText = target.empty() ? key : target;
+    const std::filesystem::path path(pathText);
+    const bool onDesktop = content::IsDesktopFile(desktopRoots, path);
+    if (desktopItem || onDesktop)
+    {
+        const auto exact = FindItemIndexByKey(pathText);
+        if (exact < items_.size()) return exact;
+    }
+    if (!onDesktop)
+    {
+        // Older Shell items can use a parsing name that differs from the layout key.
+        if (desktopItem && !target.empty())
+            for (size_t index = 0; index < items_.size(); ++index)
+                if (PathsEqualInsensitive(items_[index].parsingName, target)) return index;
+        return missing;
+    }
+    if (!desktopItemsReady_) return missing;
+
+    size_t match = missing;
+    for (const auto& root : desktopRoots)
+    {
+        if (content::IsTopLevelFile(root, path)) continue;
+        const auto index = FindItemIndexByKey((root / path.filename()).wstring());
+        if (index >= items_.size() || index == match) continue;
+        if (match < items_.size()) return missing;
+        match = index;
+    }
+    if (match >= items_.size()) return missing;
+    // A file omitted by the current view can still occupy its original path.
+    if (GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES) return missing;
+    const DWORD error = GetLastError();
+    if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND) return missing;
+
+    const auto& candidate = items_[match].parsingName;
+    const auto attributes = GetFileAttributesW(candidate.c_str());
+    if (attributes == INVALID_FILE_ATTRIBUTES) return missing;
+    for (const auto& root : desktopRoots)
+    {
+        const auto other = (root / path.filename()).wstring();
+        if (PathsEqualInsensitive(other, pathText) || PathsEqualInsensitive(other, candidate)) continue;
+        if (GetFileAttributesW(other.c_str()) != INVALID_FILE_ATTRIBUTES) return missing;
+        const DWORD otherError = GetLastError();
+        if (otherError != ERROR_FILE_NOT_FOUND && otherError != ERROR_PATH_NOT_FOUND) return missing;
+    }
+    if (!desktopItem && ((attributes & FILE_ATTRIBUTE_DIRECTORY) != 0) !=
+            (favorite.type == QuickNavigationFavoriteType::Folder)) return missing;
+    const auto identity = desktopContentFileIdentities_.find(ToUpperInvariant(pathText));
+    if (identity != desktopContentFileIdentities_.end() &&
+        snowdesktop::desktop_content_identity::Read(candidate) != identity->second) return missing;
+    return match;
+}
+
+std::optional<size_t> DesktopApp::FindQuickNavigationFavorite(const QuickNavigationFavorite& favorite) const
+{
+    const auto& favorites = navigationSettings_.favorites;
+    const auto target = Utf8ToWide(favorite.target);
+    if (target.empty()) return std::nullopt;
+    for (size_t i = 0; i < favorites.size(); ++i)
+        if (PathsEqualInsensitive(Utf8ToWide(favorites[i].target), target)) return i;
+
+    const auto roots = snowdesktop::desktop_content_directory::DesktopRoots(ActiveDesktopContentDirectory());
+    const auto item = ResolveQuickNavigationDesktopFavorite(favorite, roots);
+    if (item >= items_.size()) return std::nullopt;
+    for (size_t i = 0; i < favorites.size(); ++i)
+        if (ResolveQuickNavigationDesktopFavorite(favorites[i], roots) == item) return i;
+    return std::nullopt;
+}
+
+bool DesktopApp::MigrateQuickNavigationDesktopFavorite(const std::wstring& source, const std::wstring& destination)
+{
+    if (source.empty() || destination.empty() || source == destination || navigationSettings_.favorites.empty())
         return false;
-    const std::wstring normalized =
-        ToUpperInvariant(target);
-    return std::any_of(
-        navigationSettings_.favorites.begin(),
-        navigationSettings_.favorites.end(),
-        [&](const QuickNavigationFavorite& favorite) {
-            return ToUpperInvariant(
-                Utf8ToWide(favorite.target)) == normalized;
-        });
+    namespace content = snowdesktop::desktop_content_directory;
+    const auto roots = content::DesktopRoots(ActiveDesktopContentDirectory());
+    if (!content::IsDesktopFile(roots, source) || !content::IsDesktopFile(roots, destination)) return false;
+
+    bool changed = false;
+    for (auto& favorite : navigationSettings_.favorites)
+    {
+        if (favorite.type == QuickNavigationFavoriteType::Application) continue;
+        const auto& address = favorite.desktopKey.empty() ? favorite.target : favorite.desktopKey;
+        if (!PathsEqualInsensitive(Utf8ToWide(address), source)) continue;
+        favorite.type = QuickNavigationFavoriteType::DesktopItem;
+        favorite.target = WideToUtf8(destination);
+        favorite.desktopKey = WideToUtf8(ToUpperInvariant(destination));
+        changed = true;
+    }
+    return changed;
+}
+
+void DesktopApp::RefreshQuickNavigationDesktopFavoriteAddresses()
+{
+    if (navigationSettings_.favorites.empty()) return;
+    namespace content = snowdesktop::desktop_content_directory;
+    const auto roots = content::DesktopRoots(ActiveDesktopContentDirectory());
+    bool changed = false;
+    for (auto& favorite : navigationSettings_.favorites)
+    {
+        const auto index = ResolveQuickNavigationDesktopFavorite(favorite, roots);
+        if (index >= items_.size()) continue;
+        const auto& item = items_[index];
+        if (!content::IsDesktopFile(roots, item.parsingName)) continue;
+        const auto target = WideToUtf8(item.parsingName);
+        const auto key = WideToUtf8(item.layoutKey);
+        if (favorite.type == QuickNavigationFavoriteType::DesktopItem &&
+            favorite.target == target && favorite.desktopKey == key) continue;
+        favorite.type = QuickNavigationFavoriteType::DesktopItem;
+        favorite.target = target;
+        favorite.desktopKey = key;
+        changed = true;
+    }
+    if (changed) NotifyQuickNavigationFavoritesChanged();
 }
 
 bool DesktopApp::AddQuickNavigationFavorite(
@@ -162,8 +277,7 @@ bool DesktopApp::AddQuickNavigationFavorite(
         favorite.name.empty() ||
         navigationSettings_.favorites.size() >= 200)
         return false;
-    if (IsQuickNavigationFavorite(
-            Utf8ToWide(favorite.target)))
+    if (FindQuickNavigationFavorite(favorite))
         return true;
     navigationSettings_.favorites.push_back(
         std::move(favorite));
@@ -176,18 +290,9 @@ bool DesktopApp::ToggleQuickNavigationFavorite(
 {
     if (favorite.target.empty())
         return false;
-    const std::wstring normalized =
-        ToUpperInvariant(Utf8ToWide(favorite.target));
-    const auto it = std::find_if(
-        navigationSettings_.favorites.begin(),
-        navigationSettings_.favorites.end(),
-        [&](const QuickNavigationFavorite& current) {
-            return ToUpperInvariant(
-                Utf8ToWide(current.target)) == normalized;
-        });
-    if (it != navigationSettings_.favorites.end())
+    if (const auto index = FindQuickNavigationFavorite(favorite))
     {
-        navigationSettings_.favorites.erase(it);
+        navigationSettings_.favorites.erase(navigationSettings_.favorites.begin() + *index);
         NotifyQuickNavigationFavoritesChanged();
         return true;
     }
@@ -200,8 +305,7 @@ void DesktopApp::AppendQuickNavigationFavoriteMenuItem(
     if (!navigationSettings_.favoritesEnabled ||
         !menu || favorite.target.empty())
         return;
-    const bool exists = IsQuickNavigationFavorite(
-        Utf8ToWide(favorite.target));
+    const bool exists = FindQuickNavigationFavorite(favorite).has_value();
     AppendMenuW(
         menu, MF_STRING,
         kContextFavoriteQuickNavigationCommand,
