@@ -350,7 +350,7 @@ std::optional<DWORD> DesktopApp::TryDropShellNamespaceFiles(
     else
     {
         auto preview = destination ? destination->preview :
-            BuildExternalDesktopPreviewList(CellFromPoint(point), sources.entries.size());
+            BuildExternalDesktopPreviewList(CellFromPoint(point), sources.entries.size(), point);
         if (destination)
         {
             preview.landings.clear();
@@ -959,7 +959,7 @@ HRESULT DesktopApp::HandleOleDropWithMenu(
                 IsDesktopApplicationShortcutTarget(GetDesktopGrid(), target, region, desktopIconsHidden_))
             {
                 if (const auto cell = CellFromPoint(clientPoint); !cell.pageId.empty())
-                    preview = BuildExternalDesktopPreviewList(cell, 1);
+                    preview = BuildExternalDesktopPreviewList(cell, 1, clientPoint);
             }
         }
         dragDropController_.EndExternalDrag();
@@ -1633,7 +1633,7 @@ HRESULT DesktopApp::HandleOleDropWithMenu(
         dataObject, bareDesktopTarget, sourceUsesAsyncMode, keyState, *effect,
         [&](DWORD selectedEffect) {
             ExternalSlotDestination destination;
-            destination.preview = BuildExternalDesktopPreviewList(delayedFileTargetCell, 1);
+            destination.preview = BuildExternalDesktopPreviewList(delayedFileTargetCell, 1, clientPoint);
             destination.volumeDefault = snowdesktop::default_file_drop_action::Requested(keyState, *effect);
             destination.preview.action = DropActionFromMods(static_cast<int>(
                 snowdesktop::ole_drag_rules::ModifiersForDropEffect(selectedEffect)));
@@ -1652,7 +1652,7 @@ HRESULT DesktopApp::HandleOleDropWithMenu(
         // before any physical destination commit. Delegating that batch to
         // Shell can otherwise publish the first file before a later read fails.
         ExternalSlotDestination destination;
-        destination.preview = BuildExternalDesktopPreviewList(delayedFileTargetCell, 1);
+        destination.preview = BuildExternalDesktopPreviewList(delayedFileTargetCell, 1, clientPoint);
         destination.preview.action = DropAction::Copy;
         *effect = DropExternalSlotContent(dataObject, destination, DROPEFFECT_COPY, true, {});
         EndDragSession();
@@ -1877,11 +1877,12 @@ HRESULT DesktopApp::HandleOleDropWithMenu(
                     return handledByPreflight;
                 };
 
-            const auto readVisual = BeginFileDropRead(BuildExternalDesktopPreviewList(delayedFileTargetCell, 1), false);
+            const auto desktopPreview = BuildExternalDesktopPreviewList(delayedFileTargetCell, 1, clientPoint);
+            const auto readVisual = BeginFileDropRead(desktopPreview, false);
             auto completed = [
                 this, readVisual, desktopDirectory, selectionRevision,
                 previousDirectoryPaths,
-                existingDesktopKeys, delayedFileTargetCell,
+                existingDesktopKeys, delayedFileTargetCell, desktopPreview,
                 bareDesktopUrl, bareDesktopUrls,
                 preflightState](bool succeeded) mutable {
                 TakeFileDropVisual(readVisual);
@@ -1904,10 +1905,9 @@ HRESULT DesktopApp::HandleOleDropWithMenu(
                     size_t{1}, descriptors.size(),
                     workerContentPaths.size(),
                     newPaths ? newPaths->size() : size_t{0}});
-                const DropPreviewList requestedPreview =
-                    BuildExternalDesktopPreviewList(
-                        delayedFileTargetCell,
-                        expectedFileCount);
+                auto requestedPreview = desktopPreview;
+                requestedPreview.landings = BuildExternalDesktopPreviewList(delayedFileTargetCell,
+                    expectedFileCount).landings;
                 std::vector<std::wstring> privateResourceTargets;
                 for (const auto& candidate : workerSnapshot.candidates)
                 {
@@ -2310,7 +2310,7 @@ HRESULT DesktopApp::HandleOleDropWithMenu(
         {
             DropPreviewList requestedPreview =
                 BuildExternalDesktopPreviewList(
-                    delayedFileTargetCell, 1);
+                    delayedFileTargetCell, 1, clientPoint);
             if (QueueUrlDropDownload(
                     bareDesktopUrls,
                     std::move(requestedPreview)))

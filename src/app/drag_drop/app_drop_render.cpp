@@ -15,6 +15,11 @@ std::uint64_t DesktopApp::BeginFileDropRead(const DropPreviewList& preview, bool
     const std::vector<std::wstring>& knownPaths)
 {
     PendingLandingCache cache;
+    if (preview.targetKind == DropTargetKind::Desktop && !preview.pinMaterializedItemsToDock)
+    {
+        cache.hideDesktopPlacement = preview.hideDesktopPlacement;
+        if (preview.desktopInsertion) cache.desktopInsertion = preview.desktopInsertion->target;
+    }
     if (preview.pinMaterializedItemsToDock)
     {
         cache.dockMonitor = preview.dockMonitor;
@@ -76,7 +81,7 @@ std::uint64_t DesktopApp::BeginFileDropVisual(PendingLandingCache cache, bool pr
     const DragSourceList* sources, DropAction action)
 {
     if (cache.entries.empty() && cache.folderPlacements.empty() && !cache.dockMonitor &&
-        !cache.dropSelectionRevision) return 0;
+        !cache.dropSelectionRevision && !cache.desktopInsertion) return 0;
     const auto id = ++nextFileDropVisual_;
     const bool dock = cache.dockMonitor != nullptr;
     cache.visualId = id;
@@ -148,6 +153,7 @@ void DesktopApp::InvalidateFileDropVisual(const PendingLandingCache& cache, bool
     {
         if (entry.kind == DropLandingKind::DesktopCell)
         {
+            if (cache.hideDesktopPlacement) continue;
             const RECT rect = GetGridRect(gridPages_, entry.cell, entry.span);
             UnionRect(&dirty, &dirty, &rect);
         }
@@ -202,7 +208,7 @@ void DesktopApp::DrawFileDropPlaceholders(ID2D1DeviceContext* context, const Des
     {
         for (const auto& request : pendingLandingCaches_)
         {
-            if (!request.active || !request.visualId || request.dockMonitor) continue;
+            if (!request.active || !request.visualId || request.dockMonitor || request.hideDesktopPlacement) continue;
             for (const auto& entry : request.entries)
             {
                 if (entry.kind != DropLandingKind::DesktopCell) continue;
@@ -386,7 +392,7 @@ const DropPreviewList& DesktopApp::GetCachedDesktopDropPreview(
         [&]() -> DropPreviewList {
             GridCell targetCell = CellFromPoint(dragPoint);
             if (targetCell.pageId.empty()) return {};
-            return BuildExternalDesktopPreviewList(targetCell, externalCount);
+            return BuildExternalDesktopPreviewList(targetCell, externalCount, dragPoint);
         });
 }
 
@@ -463,7 +469,8 @@ bool DesktopApp::ApplyPendingPlacement(PendingLandingCache& cache,
     // the current widget entries here could consume a batch before its files
     // appear in that old directory list.
     std::optional<bool> selectResults;
-    return snowdesktop::pending_drop::ApplyEntries(cache, widgets_, items_, claimed,
+    std::vector<std::wstring> arrivalKeys;
+    const bool changed = snowdesktop::pending_drop::ApplyEntries(cache, widgets_, items_, claimed,
         ToUpperInvariant,
         [](const DesktopItem& item, const std::wstring& sourceName) {
             return MatchPendingName(item.name, sourceName) ||
@@ -487,7 +494,15 @@ bool DesktopApp::ApplyPendingPlacement(PendingLandingCache& cache,
             const snowdesktop::desktop_output_placement::State state{
                 savedPageIds_, savedPageColumns_, savedPageRows_, gridPages_};
             if (!landing.copiedLargeIcon || landing.createdPath.empty() || !CanEditLargeIcons())
-                return snowdesktop::desktop_output_placement::Place(state, item, landing, usedSlots, services);
+            {
+                const bool placed = snowdesktop::desktop_output_placement::Place(state, item, landing, usedSlots, services);
+                if (cache.desktopInsertion && (placed || !item.gridCell.pageId.empty()))
+                {
+                    arrivalKeys.push_back(item.layoutKey);
+                    return true;
+                }
+                return placed;
+            }
 
             auto placement = landing;
             if (placement.cell.pageId.empty()) placement.cell = item.gridCell;
@@ -533,6 +548,9 @@ bool DesktopApp::ApplyPendingPlacement(PendingLandingCache& cache,
                 selectResults = BeginDropResultSelection(cache.dropSelectionRevision);
             item.selected = *selectResults || wasSelected;
         });
+    if (cache.desktopInsertion && !arrivalKeys.empty())
+        return ApplyDesktopIconArrival(*cache.desktopInsertion, arrivalKeys) || changed;
+    return changed;
 }
 
 // ── 网格全局函数 ──────────────────────────────────────────

@@ -230,7 +230,7 @@ void DesktopApp::RefreshDragPresentationAnchor()
         region == HitRegion::None ||
         region == HitRegion::Handoff ||
         region == HitRegion::Blocked ||
-        IsAutoArrangeDesktopMove(sourceList, dragSession_.Action()))
+        CanAutoArrangeDesktopArrival(sourceList, dragSession_.Action()))
     {
         dragSession_.ClearPresentationAnchor();
         return;

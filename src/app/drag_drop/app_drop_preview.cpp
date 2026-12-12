@@ -657,6 +657,7 @@ DropPreviewList DesktopApp::BuildDropPreviewList(const DragSourceList& sourceLis
                 landing.cell = result.cell; landing.span = result.span;
                 preview.landings.push_back(std::move(landing));
             }
+            SetDesktopArrivalPreview(sourceList, dropPoint, preview);
             return preview;
         }
         if (internalMove)
@@ -664,6 +665,7 @@ DropPreviewList DesktopApp::BuildDropPreviewList(const DragSourceList& sourceLis
         preview.anchorCell = targetCell;
         preview.fileBacked = !internalMove;
         preview.landings = BuildDesktopLandings(sourceList, targetCell, internalMove);
+        SetDesktopArrivalPreview(sourceList, dropPoint, preview);
         return preview;
     }
 
@@ -793,7 +795,8 @@ DropPreviewList DesktopApp::BuildDropPreviewList(const DragSourceList& sourceLis
  * @param count 外部文件数量。
  * @return 拖拽预览列表。
  */
-DropPreviewList DesktopApp::BuildExternalDesktopPreviewList(GridCell targetCell, size_t count) const
+DropPreviewList DesktopApp::BuildExternalDesktopPreviewList(GridCell targetCell, size_t count,
+    std::optional<POINT> point) const
 {
     DragSourceList list;
     list.hasExternalFiles = true;
@@ -812,6 +815,7 @@ DropPreviewList DesktopApp::BuildExternalDesktopPreviewList(GridCell targetCell,
     preview.fileBacked = true;
     preview.anchorCell = targetCell;
     preview.landings = BuildDesktopLandings(list, targetCell, false);
+    if (point) SetDesktopArrivalPreview(list, *point, preview);
     return preview;
 }
 

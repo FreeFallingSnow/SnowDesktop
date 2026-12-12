@@ -533,7 +533,7 @@ std::vector<snowdesktop::dock_desktop_return::Landing> DesktopApp::PlanDockDeskt
 
 bool DesktopApp::MoveDockItemsToDesktop(
     const std::vector<Item*>& sourceItems, GridCell targetCell,
-    std::optional<std::uint64_t> selectionRevision)
+    std::optional<std::uint64_t> selectionRevision, const DesktopInsertionTarget* insertion)
 {
     const auto landings = PlanDockDesktopReturn(sourceItems, std::move(targetCell));
     // Delete-key/menu returns may animate. A drag already supplies its own
@@ -544,6 +544,14 @@ bool DesktopApp::MoveDockItemsToDesktop(
                 if (auto* dock = dynamic_cast<DockContainer*>(container.get()))
                     dock->PrepareEntryRemoval(landing.entryIndex);
     if (!snowdesktop::dock_desktop_return::Apply(dockEntries_, widgets_, items_, landings, DockDesktopReturnServices())) return false;
+    if (insertion)
+    {
+        RefreshCollectedKeysCache();
+        std::vector<std::wstring> keys;
+        for (const auto& landing : landings)
+            if (landing.accepted && landing.type == DockEntryType::DesktopItem) keys.push_back(landing.reference);
+        ApplyDesktopIconArrival(*insertion, keys);
+    }
     if (BeginDropResultSelection(selectionRevision))
     {
         for (const auto& landing : landings)

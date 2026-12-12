@@ -200,7 +200,8 @@ DropReceipt DesktopGrid::OnItemsDropped(const ItemDrop& drop)
         const auto submitted = snowdesktop::desktop_drop_dispatch::Dock(true, drop.sources, drop.modifiers,
             [&] {
                 return drop.Allows(action) && app_->MoveDockItemsToDesktop(sourceItems,
-                    app_->ResolveDesktopRequestCell(drop.sources, drop.point), drop.sources.dropSelectionRevision);
+                    app_->ResolveDesktopRequestCell(drop.sources, drop.point), drop.sources.dropSelectionRevision,
+                    drop.preview.desktopInsertion ? &drop.preview.desktopInsertion->target : nullptr);
             }, [&](const auto& sources, int) {
                 action = drop.preview.action;
                 return drop.Allows(action) && app_->ExecuteDropPipeline(sources, drop.preview);
@@ -436,6 +437,16 @@ std::wstring DesktopGrid::GetDragHint(Slot* slot, HitRegion region,
 
     const DragSourceList& sourceList =
         app_->dragSession_.SourceList();
+    if (region != HitRegion::Handoff &&
+        app_->CanAutoArrangeDesktopArrival(sourceList, DropActionFromMods(mods, DropAction::Move)))
+    {
+        if (!ctrlDown && !altDown && app_->IsAutoCollectFileCategorySource(sourceList))
+            return _LW("core.drag.auto_collect_off_first");
+        if (app_->IsAutoArrangeDesktopMove(sourceList, DropActionFromMods(mods, DropAction::Move))) return {};
+        if (altDown) return _LW("core.drag.release_create_shortcut");
+        if (ctrlDown) return _LW("core.drag.release_copy_desktop");
+        return _LW("core.drag.release_move_desktop");
+    }
     if (!ctrlDown && !altDown && dynamic_cast<DockContainer*>(origin) &&
         std::any_of(sourceItems.begin(), sourceItems.end(), [](Item* item) { return dynamic_cast<DockEntryItem*>(item) != nullptr; }))
     {
@@ -500,9 +511,6 @@ std::wstring DesktopGrid::GetDragHint(Slot* slot, HitRegion region,
     if (!ctrlDown && !altDown &&
         app_->IsAutoCollectFileCategorySource(sourceList))
         return _LW("core.drag.auto_collect_off_first");
-
-    if (app_->IsAutoArrangeDesktopMove(sourceList, DropActionFromMods(mods, DropAction::Move)))
-        return {};
 
     // Internal drag
     if (altDown)  return _LW("core.drag.release_shortcut_here");

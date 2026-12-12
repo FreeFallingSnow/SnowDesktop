@@ -383,7 +383,7 @@ bool DesktopApp::ExecuteInternalDropPlan(const DragSourceList& sourceList,
 
     if (preview.targetKind == DropTargetKind::Desktop)
     {
-        if (preview.desktopInsertion)
+        if (preview.desktopInsertion && !preview.desktopInsertion->placements.empty())
             return CommitDesktopIconInsertion(*preview.desktopInsertion);
 
         if (sourceList.hasCollectionGroupEntries ||
@@ -414,7 +414,17 @@ bool DesktopApp::ExecuteInternalDropPlan(const DragSourceList& sourceList,
             RefreshCollectedKeysCache();
         };
         services.mapPages = [this] { ApplyPageMapping(); };
-        services.committed = [this] {
+        services.committed = [this, &preview, &sourceList] {
+            if (preview.desktopInsertion)
+            {
+                std::vector<std::wstring> keys;
+                for (const auto& landing : preview.landings)
+                {
+                    const auto source = std::ranges::find(sourceList.entries, landing.sourceIndex, &DragSourceEntry::sourceIndex);
+                    if (source != sourceList.entries.end()) keys.push_back(source->desktopKey);
+                }
+                ApplyDesktopIconArrival(preview.desktopInsertion->target, keys);
+            }
             LayoutItems();
             RequestLayoutSave();
             InvalidateRect(hwnd_, nullptr, TRUE);

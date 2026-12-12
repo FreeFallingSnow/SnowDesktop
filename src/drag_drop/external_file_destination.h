@@ -89,9 +89,7 @@ bool Commit(const CapturedDestination& destination,
     }
     else if (preview.targetKind == DropTargetKind::Desktop)
     {
-        const auto action = preview.action;
-        preview = services.desktopPreview(preview.anchorCell, paths.size());
-        preview.action = action;
+        preview.landings = services.desktopPreview(preview.anchorCell, paths.size()).landings;
     }
     else return false;
 

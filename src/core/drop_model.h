@@ -419,10 +419,19 @@ struct DropLanding
     std::optional<GridSpan> plannedPageSize;
 };
 
+struct DesktopInsertionTarget
+{
+    GridCell cell;
+    std::wstring neighborKey;
+    bool after = false;
+    bool horizontal = false;
+};
+
 struct DesktopIconInsertion
 {
     struct Placement { std::wstring key; GridCell cell; };
     RECT line{};
+    DesktopInsertionTarget target;
     std::vector<Placement> placements;
 };
 
@@ -614,6 +623,8 @@ struct PendingLandingCache
     size_t dockInsertIndex = 0;
     std::optional<DockEntrySection> dockSection;
     std::vector<PendingLandingEntry> entries;
+    bool hideDesktopPlacement = false;
+    std::optional<DesktopInsertionTarget> desktopInsertion;
     std::vector<PendingFolderPlacement> folderPlacements;
     std::unordered_set<std::wstring> existingDesktopKeys;
     bool active = false;
@@ -635,6 +646,8 @@ struct PendingLandingCache
         dockInsertIndex = 0;
         dockSection.reset();
         entries.clear();
+        hideDesktopPlacement = false;
+        desktopInsertion.reset();
         folderPlacements.clear();
         existingDesktopKeys.clear();
         active = false;

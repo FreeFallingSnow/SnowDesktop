@@ -153,20 +153,72 @@ bool DesktopApp::IsDesktopIconInsertionMode() const
         desktopAutoArrangeMode_ == snowdesktop::desktop_item_sort_rules::kFillGapsVertical;
 }
 
-void DesktopApp::PlanDesktopIconInsertion(const DragSourceList& sources, POINT point, DropPreviewList& preview) const
+bool DesktopApp::CanAutoArrangeDesktopArrival(const DragSourceList& sources, DropAction action) const
+{
+    return desktopAutoArrangeMode_ && !sources.Empty() && std::ranges::all_of(sources.entries,
+        [&](const auto& source) {
+            if (source.desktopWidgetIcon || (source.kind != DropSourceKind::DesktopIcon &&
+                    source.kind != DropSourceKind::FolderEntry && source.kind != DropSourceKind::ExternalFile &&
+                    source.kind != DropSourceKind::SearchResult)) return false;
+            if (action == DropAction::Link) return true;
+            if (source.originalSpan.columns != 1 || source.originalSpan.rows != 1) return false;
+            const auto index = FindItemIndexByKey(source.desktopKey.empty() ? source.dockReference : source.desktopKey);
+            return index >= items_.size() || !IsFixedDesktopSortIcon(items_[index]);
+        });
+}
+
+void DesktopApp::SetDesktopArrivalPreview(const DragSourceList& sources, POINT point, DropPreviewList& preview) const
+{
+    if (!CanAutoArrangeDesktopArrival(sources, preview.action)) return;
+    preview.hideDesktopPlacement = true;
+    if (IsDesktopIconInsertionMode()) PlanDesktopIconInsertion(sources, point, preview, false);
+}
+
+std::vector<size_t> DesktopApp::DesktopIconSortOrder(const GridPage& page, bool horizontal,
+    const std::unordered_set<size_t>& moving, std::unordered_set<std::wstring>& used) const
+{
+    std::vector<size_t> order;
+    for (size_t index = 0; index < items_.size(); ++index)
+    {
+        const auto& item = items_[index];
+        if (item.gridCell.pageId != page.id || item.name.empty() || IsItemInAnyWidget(item) || moving.contains(index))
+            continue;
+        if (IsFixedDesktopSortIcon(item)) MarkGridArea(used, item.gridCell, item.gridSpan);
+        else order.push_back(index);
+    }
+    for (const auto& widget : widgets_)
+        if (!IsGroupedWidget(widget) && widget.gridCell.pageId == page.id)
+            snowdesktop::grid_occupancy::MarkWidget(used, widget);
+    std::ranges::stable_sort(order, {}, [&](size_t index) { return DesktopSortKey(items_[index].gridCell, horizontal); });
+    return order;
+}
+
+void DesktopApp::PlanDesktopIconInsertion(const DragSourceList& sources, POINT point, DropPreviewList& preview,
+    bool reorderExisting) const
 {
     const auto* page = GridPageFromPoint(point);
     if (!page || IsRectEmpty(&page->workArea) || !PtInRect(&page->bounds, point)) return;
     const bool horizontal = desktopAutoArrangeMode_ == snowdesktop::desktop_item_sort_rules::kFillGapsHorizontal;
 
     std::unordered_map<size_t, size_t> sourceIndices;
+    std::unordered_set<size_t> movingIndices;
     std::vector<size_t> moving;
-    for (const auto& source : sources.entries)
-    {
-        const auto index = FindItemIndexByKey(source.desktopKey);
-        if (index >= items_.size() || !sourceIndices.try_emplace(index, source.sourceIndex).second) return;
-        moving.push_back(index);
-    }
+    if (reorderExisting || !preview.fileBacked)
+        for (const auto& source : sources.entries)
+        {
+            const auto index = FindItemIndexByKey(source.desktopKey.empty() ? source.dockReference : source.desktopKey);
+            if (index >= items_.size())
+            {
+                if (reorderExisting) return;
+                continue;
+            }
+            if (!movingIndices.insert(index).second) continue;
+            if (reorderExisting)
+            {
+                sourceIndices.emplace(index, source.sourceIndex);
+                moving.push_back(index);
+            }
+        }
     const auto sortKey = [&](size_t index) { return DesktopSortKey(items_[index].gridCell, horizontal); };
     const auto pageIndex = [&](const auto& cell) {
         return std::ranges::find(savedPageIds_, cell.pageId) - savedPageIds_.begin();
@@ -176,19 +228,7 @@ void DesktopApp::PlanDesktopIconInsertion(const DragSourceList& sources, POINT p
     });
 
     snowdesktop::grid_occupancy::Slots used;
-    std::vector<size_t> order;
-    for (size_t index = 0; index < items_.size(); ++index)
-    {
-        const auto& item = items_[index];
-        if (item.gridCell.pageId != page->id || item.name.empty() || IsItemInAnyWidget(item) ||
-            sourceIndices.contains(index)) continue;
-        if (IsFixedDesktopSortIcon(item)) MarkGridArea(used, item.gridCell, item.gridSpan);
-        else order.push_back(index);
-    }
-    for (const auto& widget : widgets_)
-        if (!IsGroupedWidget(widget) && widget.gridCell.pageId == page->id)
-            snowdesktop::grid_occupancy::MarkWidget(used, widget);
-    std::ranges::stable_sort(order, {}, sortKey);
+    auto order = DesktopIconSortOrder(*page, horizontal, movingIndices, used);
 
     const GridCell hovered = CellFromPoint(point);
     const RECT hoverBounds = GetGridRect(gridPages_, hovered, {1, 1});
@@ -202,29 +242,50 @@ void DesktopApp::PlanDesktopIconInsertion(const DragSourceList& sources, POINT p
     const bool afterAnchor = split != order.begin() &&
         (split == order.end() || (after && sortKey(*(split - 1)) == hoverKey));
     std::optional<GridCell> anchor;
-    if (afterAnchor) anchor = items_[*(split - 1)].gridCell;
-    else if (split != order.end()) anchor = items_[*split].gridCell;
-    order.insert(split, moving.begin(), moving.end());
-
     DesktopIconInsertion insertion;
+    if (!order.empty())
+    {
+        const auto& neighbor = items_[afterAnchor ? *(split - 1) : *split];
+        anchor = neighbor.gridCell;
+        insertion.target.neighborKey = neighbor.layoutKey;
+    }
+    insertion.target.cell = anchor.value_or(hovered);
+    insertion.target.after = afterAnchor;
+    insertion.target.horizontal = horizontal;
     std::vector<DropLanding> landings;
     int nextSlot = 0;
-    for (const auto index : order)
+    if (reorderExisting)
     {
-        const auto cell = NextDesktopSortCell(*page, horizontal, {1, 1}, used, nextSlot);
-        if (!cell) return;
-        insertion.placements.push_back({items_[index].layoutKey, *cell});
-        if (const auto source = sourceIndices.find(index); source != sourceIndices.end())
+        order.insert(split, moving.begin(), moving.end());
+        for (const auto index : order)
         {
-            if (!anchor) anchor = *cell;
-            DropLanding landing;
-            landing.kind = DropLandingKind::DesktopCell;
-            landing.sourceIndex = source->second;
-            landing.cell = *cell;
-            landings.push_back(std::move(landing));
+            const auto cell = NextDesktopSortCell(*page, horizontal, {1, 1}, used, nextSlot);
+            if (!cell) return;
+            insertion.placements.push_back({items_[index].layoutKey, *cell});
+            if (const auto source = sourceIndices.find(index); source != sourceIndices.end())
+            {
+                if (!anchor) anchor = *cell;
+                DropLanding landing;
+                landing.kind = DropLandingKind::DesktopCell;
+                landing.sourceIndex = source->second;
+                landing.cell = *cell;
+                landings.push_back(std::move(landing));
+            }
         }
+        if (!anchor || landings.empty()) return;
+        preview.anchorCell = landings.front().cell;
+        preview.landings = std::move(landings);
     }
-    if (!anchor || landings.empty()) return;
+    else
+    {
+        std::optional<GridCell> freeCell;
+        for (size_t i = 0; i <= order.size(); ++i)
+        {
+            freeCell = NextDesktopSortCell(*page, horizontal, {1, 1}, used, nextSlot);
+            if (!freeCell) return;
+        }
+        if (!anchor) anchor = *freeCell;
+    }
 
     RECT line = GetGridRect(gridPages_, *anchor, {1, 1});
     const LONG halfThickness = std::max(1L, std::lround(1.5f * GetGridPageCuScale(*page)));
@@ -243,9 +304,61 @@ void DesktopApp::PlanDesktopIconInsertion(const DragSourceList& sources, POINT p
         line.bottom = y + halfThickness;
     }
     IntersectRect(&insertion.line, &line, &page->workArea);
-    preview.anchorCell = landings.front().cell;
-    preview.landings = std::move(landings);
     preview.desktopInsertion = std::move(insertion);
+}
+
+bool DesktopApp::ApplyDesktopIconArrival(const DesktopInsertionTarget& target, const std::vector<std::wstring>& keys)
+{
+    using namespace snowdesktop::desktop_item_sort_rules;
+    if (desktopAutoArrangeMode_ != (target.horizontal ? kFillGapsHorizontal : kFillGapsVertical)) return false;
+    const auto* page = FindGridPage(gridPages_, target.cell.pageId);
+    if (!page) return false;
+
+    const auto place = [&](bool targetOnly) {
+        std::unordered_set<size_t> moving;
+        std::vector<size_t> arrivals;
+        for (const auto& key : keys)
+        {
+            const auto index = FindItemIndexByKey(key);
+            if (index >= items_.size() || IsItemInAnyWidget(items_[index]) || IsFixedDesktopSortIcon(items_[index]) ||
+                (targetOnly && items_[index].gridCell.pageId != page->id)) continue;
+            if (moving.insert(index).second) arrivals.push_back(index);
+        }
+        if (arrivals.empty()) return false;
+
+        snowdesktop::grid_occupancy::Slots used;
+        auto order = DesktopIconSortOrder(*page, target.horizontal, moving, used);
+        const auto neighbor = FindItemIndexByKey(target.neighborKey);
+        auto split = std::ranges::find(order, neighbor);
+        if (split != order.end())
+        {
+            if (target.after) ++split;
+        }
+        else
+        {
+            const auto edge = DesktopSortKey(target.cell, target.horizontal);
+            split = std::ranges::find_if(order, [&](size_t index) {
+                const auto key = DesktopSortKey(items_[index].gridCell, target.horizontal);
+                return target.after ? key > edge : key >= edge;
+            });
+        }
+        order.insert(split, arrivals.begin(), arrivals.end());
+
+        std::vector<GridCell> cells;
+        cells.reserve(order.size());
+        int nextSlot = 0;
+        for (size_t i = 0; i < order.size(); ++i)
+        {
+            auto cell = NextDesktopSortCell(*page, target.horizontal, {1, 1}, used, nextSlot);
+            if (!cell) return false;
+            cells.push_back(std::move(*cell));
+        }
+        for (size_t i = 0; i < order.size(); ++i)
+            items_[order[i]].gridCell = std::move(cells[i]);
+        return true;
+    };
+    // When a batch genuinely overflows, insert the portion which landed here.
+    return place(false) || place(true);
 }
 
 bool DesktopApp::CommitDesktopIconInsertion(const DesktopIconInsertion& insertion)

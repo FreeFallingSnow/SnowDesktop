@@ -1127,7 +1127,7 @@ private:
     std::vector<snowdesktop::dock_desktop_return::Landing> PlanDockDesktopReturn(
         const std::vector<Item*>& sourceItems, GridCell target) const;
     bool MoveDockItemsToDesktop(const std::vector<Item*>& sourceItems, GridCell targetCell,
-        std::optional<std::uint64_t> selectionRevision = {});
+        std::optional<std::uint64_t> selectionRevision = {}, const DesktopInsertionTarget* insertion = nullptr);
     void RestoreDockEntriesToDesktop();
     void ShowDockActionResult(HMONITOR monitor, const wchar_t* text);
     bool AddMaterializedItemsToDock(
@@ -2021,8 +2021,14 @@ private:
     bool ArrangeDesktopIcons(int mode, bool ascending, bool keepLargeIcons);
     bool IsAutoArrangeDesktopMove(const DragSourceList& sources, DropAction action) const;
     bool IsDesktopIconInsertionMode() const;
-    void PlanDesktopIconInsertion(const DragSourceList& sources, POINT point, DropPreviewList& preview) const;
+    bool CanAutoArrangeDesktopArrival(const DragSourceList& sources, DropAction action) const;
+    void SetDesktopArrivalPreview(const DragSourceList& sources, POINT point, DropPreviewList& preview) const;
+    void PlanDesktopIconInsertion(const DragSourceList& sources, POINT point, DropPreviewList& preview,
+        bool reorderExisting = true) const;
     bool CommitDesktopIconInsertion(const DesktopIconInsertion& insertion);
+    bool ApplyDesktopIconArrival(const DesktopInsertionTarget& target, const std::vector<std::wstring>& keys);
+    std::vector<size_t> DesktopIconSortOrder(const GridPage& page, bool horizontal,
+        const std::unordered_set<size_t>& moving, std::unordered_set<std::wstring>& used) const;
     bool CanArrangeNativeDesktop() const;
     void ArrangeNativeDesktopFromSoftwareLayout(bool keepMenuOpen = false);
     void StartNextNativeDesktopArrangement();
@@ -2657,7 +2663,8 @@ private:
      * @param count 项目数量
      * @return 放置预览列表
      */
-    DropPreviewList BuildExternalDesktopPreviewList(GridCell targetCell, size_t count) const;
+    DropPreviewList BuildExternalDesktopPreviewList(GridCell targetCell, size_t count,
+        std::optional<POINT> point = std::nullopt) const;
     /**
      * @brief 执行完整的放置流水线（包括内部移动和外部文件放置）。
      * @param sourceList 拖拽源列表

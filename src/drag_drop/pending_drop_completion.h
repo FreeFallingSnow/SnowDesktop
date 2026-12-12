@@ -19,6 +19,11 @@ PendingLandingCache BuildLanding(const DragSourceList& sources, const DropPrevie
     PendingLandingCache cache;
     cache.existingDesktopKeys = existingKeys;
     cache.tick = tick;
+    if (preview.targetKind == DropTargetKind::Desktop && !preview.pinMaterializedItemsToDock)
+    {
+        cache.hideDesktopPlacement = preview.hideDesktopPlacement;
+        if (preview.desktopInsertion) cache.desktopInsertion = preview.desktopInsertion->target;
+    }
     for (const auto& landing : preview.landings)
     {
         if (landing.kind != DropLandingKind::DesktopCell && landing.kind != DropLandingKind::WidgetIndex)
@@ -43,6 +48,28 @@ PendingLandingCache BuildLanding(const DragSourceList& sources, const DropPrevie
         entry.insertIndex = landing.insertIndex;
         entry.widgetId = landing.widgetId;
         cache.entries.push_back(std::move(entry));
+    }
+    if (cache.desktopInsertion)
+    {
+        for (const auto& source : sources.entries)
+        {
+            if (std::ranges::find(cache.entries, source.sourceIndex, &PendingLandingEntry::sourceIndex) !=
+                cache.entries.end()) continue;
+            PendingLandingEntry entry;
+            entry.kind = DropLandingKind::DesktopCell;
+            entry.sourceIndex = source.sourceIndex;
+            entry.action = preview.action;
+            entry.sourcePath = source.filePath;
+            entry.sourceName = source.filePath.empty() ? source.displayName : fileName(source.filePath);
+            if (createdPathsBySource)
+            {
+                const auto created = createdPathsBySource->find(source.sourceIndex);
+                if (created == createdPathsBySource->end()) continue;
+                entry.createdPath = created->second;
+            }
+            cache.entries.push_back(std::move(entry));
+        }
+        std::ranges::stable_sort(cache.entries, {}, &PendingLandingEntry::sourceIndex);
     }
     cache.active = !cache.entries.empty();
     return cache;
@@ -99,7 +126,7 @@ inline void Complete(Queue& queue, PendingLandingCache cache,
         entry.createdPath = *output->second;
         return false;
     });
-    if (desktopTarget && cache.dropSelectionRevision)
+    if ((desktopTarget && cache.dropSelectionRevision) || cache.desktopInsertion)
     {
         std::unordered_set<std::wstring> plannedPaths;
         for (const auto& entry : cache.entries)
@@ -108,12 +135,17 @@ inline void Complete(Queue& queue, PendingLandingCache cache,
         {
             if (output.destination.empty() || !plannedPaths.insert(ToUpperInvariant(output.destination)).second)
                 continue;
-            // Enumeration positioned this output without a preview cell.
+            // Include any output without a preview cell in the final batch.
             PendingLandingEntry entry;
-            entry.kind = DropLandingKind::None;
+            entry.kind = cache.desktopInsertion ? DropLandingKind::DesktopCell : DropLandingKind::None;
+            const auto original = std::ranges::find_if(cache.files, [&](const auto& file) {
+                return _wcsicmp(file.sourcePath.c_str(), output.source.c_str()) == 0;
+            });
+            entry.sourceIndex = original == cache.files.end() ? static_cast<size_t>(-1) : original->sourceIndex;
             entry.createdPath = output.destination;
             cache.entries.push_back(std::move(entry));
         }
+        if (cache.desktopInsertion) std::ranges::stable_sort(cache.entries, {}, &PendingLandingEntry::sourceIndex);
     }
     for (auto& placement : cache.folderPlacements)
     {
