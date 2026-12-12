@@ -843,6 +843,7 @@
 - **源码确认**：`Start-RunAcceptance` 校验 Run 请求的单个任务归属，请求记录为同行 `task-40977fc85edd4847b361a242933a430d`。`Start-TaskAcceptance` 按共同批次成员校验其计划、修订与保存产物身份。
 - **处理与下一步**：本轮用 `acceptance-start -Batch a036f2a9fe804d96880eb29a51112ea6 -Revision 0` 取得验收 `a3d21708dd10438aaaec822d365636d9`，复用原候选。建议遇到共同 Run 归属不匹配时，提示对应批次入口并保留现有成员和产物校验。
 - **并行激活续证**：原验收登记后，Run `f0c23e6c26774d29b6a8375942befe66` 替换了本地运行文件。本批六份输入的快照哈希一致，四项离屏预览复核相同。该 Run 的批次成员只有其原任务。本轮关闭旧验收区间，在任务证据中独立记录当前 EXE 指纹及待观察步骤。
+- **并行激活期间控制连接超时（2026-12-12）**。Task `task-665d3940489d46d89f1b167ca743f4e9` 批次 `57127eddef124ec8ae0a4d09d1cbd81f` 修订 0，Run `eea97afff0cb4365b687479ffe8711be` 验收时，`pair.ps1 -Only restore -To options` 报 `Connect` 超时及 `Primary Dock monitor is unavailable.`。同期 Run `c0e96bab793a4e56a46099329a661f8f` 替换了 EXE。核对两批 Hook 与 Creo 已加载文件的 SHA-256 一致，单独重试选项还原通过，未重编。验收 `d7a9441241834b1d86e56b4980579bff` 区分了两次运行。建议控制连接超时时提示当前激活状态和 Run，便于判断需补验的步骤。
 
 ### CF-036 Codex 跨对话等待返回通用错误
 
