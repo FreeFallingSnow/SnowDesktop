@@ -68,9 +68,10 @@ bool DockExternalMinimize::IsMinimizeButtonPress(HWND window, POINT screenPoint)
         !IsRectEmpty(&title.rgrect[2]) && PtInRect(&title.rgrect[2], screenPoint);
 }
 
-void DockExternalMinimize::UpdateTargets(std::span<const HWND> windows)
+void DockExternalMinimize::UpdateTargets(std::span<const HWND> windows, std::span<const HWND> animated)
 {
     if (!receiver_) return;
+    namespace minimize = snowdesktop::dock_minimize;
     // The app supplies a sorted snapshot. Keep the internal entry point safe
     // for other callers too, without copying the usual already-sorted input.
     std::span<const HWND> desired = windows;
@@ -89,6 +90,7 @@ void DockExternalMinimize::UpdateTargets(std::span<const HWND> windows)
         {
             if (OwnsTarget(it->first))
             {
+                minimize::ReleaseTransitionOverride(it->first, receiver_);
                 const auto owner = snowdesktop::dock_source_cloak::ReadOwner(it->first);
                 // Release persists recovery on the source thread before its
                 // bounded send, so a timeout no longer depends on this hook.
@@ -145,7 +147,26 @@ void DockExternalMinimize::UpdateTargets(std::span<const HWND> windows)
         SetPropW(receiver_, snowdesktop::dock_minimize::kRevisionProperty, ULongToHandle(++targetRevision_));
     if (needsHelper) StartHelper();
     for (const HWND window : windows)
-        if (OwnsTarget(window)) snowdesktop::dock_source_cloak::RecoverStale(window);
+    {
+        if (!OwnsTarget(window)) continue;
+        snowdesktop::dock_source_cloak::RecoverStale(window);
+        const HWND existing = minimize::TransitionOverrideOwner(window);
+        if (existing && existing != receiver_ && !minimize::HasLiveOwner(existing))
+            minimize::ReleaseTransitionOverride(window, existing);
+        const bool eligible = GetPropW(window, minimize::kReadyProperty) == receiver_ &&
+            GetPropW(window, minimize::kCloakDispatcherProperty) &&
+            std::ranges::find(animated, window) != animated.end();
+        if (!eligible)
+        {
+            minimize::ReleaseTransitionOverride(window, receiver_);
+            continue;
+        }
+        if (minimize::TransitionOverrideOwner(window) ||
+            !SetPropW(window, minimize::kTransitionOverrideProperty, receiver_)) continue;
+        const BOOL disabled = TRUE;
+        if (FAILED(DwmSetWindowAttribute(window, DWMWA_TRANSITIONS_FORCEDISABLED, &disabled, sizeof(disabled))))
+            RemovePropW(window, minimize::kTransitionOverrideProperty);
+    }
 }
 
 void DockExternalMinimize::StartHelper()
@@ -180,6 +201,7 @@ void DockExternalMinimize::Stop() noexcept
         (void)process;
         if (OwnsTarget(window))
         {
+            snowdesktop::dock_minimize::ReleaseTransitionOverride(window, receiver_);
             const auto owner = snowdesktop::dock_source_cloak::ReadOwner(window);
             // A timed-out Release leaves the source-thread recovery timer
             // responsible for uncloaking after the application resumes.

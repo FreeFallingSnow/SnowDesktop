@@ -16,7 +16,8 @@ public:
     snowdesktop::UiAnimationScheduler& Scheduler();
     bool Configure(const snowdesktop::window_support::protocol::Request& request);
     bool Start(const snowdesktop::window_support::protocol::Target& target, bool restore);
-    bool PrepareShowDesktop(const snowdesktop::window_support::protocol::ShowDesktopPreparation& preparation, bool alignOnly);
+    bool PrepareShowDesktop(const snowdesktop::window_support::protocol::ShowDesktopPreparation& preparation,
+        bool alignOnly, bool restoring);
     void Cancel(bool complete);
     void Snapshot(snowdesktop::window_support::protocol::Response& response);
     void AnnotatePointerEvents(snowdesktop::window_support::protocol::Response& response);

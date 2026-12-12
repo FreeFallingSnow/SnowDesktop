@@ -42,6 +42,7 @@ public:
     bool StartShellMinimizeBatch(DWORD deadline, DWORD action, bool slideToEdge, ID2D1Device* d2d,
         IDCompositionDesktopDevice* composition, LARGE_INTEGER groupBegin = {}, HWND dockBoundary = nullptr,
         bool deferDockStack = false);
+    bool StartShellRestoreBatch(DWORD deadline, DWORD action);
     bool AlignOutgoingDockStack(DWORD deadline, DWORD action, DWORD peerProcess = 0) const;
     void CancelMinimize(HWND window, DWORD deadline);
     bool ObserveWindow(HWND window, DWORD event);
@@ -56,7 +57,7 @@ public:
 private:
     struct Entry;
     struct Route;
-    bool PrepareOutgoingTransition(DockWindowTransition& transition, DWORD action, LARGE_INTEGER groupBegin);
+    bool PrepareOutgoingTransition(HWND source, DockWindowTransition& transition, DWORD action, LARGE_INTEGER groupBegin);
     void BeginOutgoingSlides(DWORD action, LARGE_INTEGER groupBegin);
     void RetireEntry(std::vector<std::unique_ptr<Entry>>::iterator entry);
     void Prune();

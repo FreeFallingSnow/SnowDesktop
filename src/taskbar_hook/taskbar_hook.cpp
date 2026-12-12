@@ -1967,6 +1967,22 @@ using RaiseDesktop = void(__cdecl*)(void*, int);
 RaiseDesktop originalRaiseDesktop = nullptr;
 std::atomic<HWND> showDesktopTaskbar = nullptr;
 
+bool DesktopRestorePresentationPending(DWORD action)
+{
+    struct State { HANDLE action; bool pending; } state{ULongToHandle(action), false};
+    EnumWindows([](HWND window, LPARAM closure) -> BOOL {
+        auto& state = *reinterpret_cast<State*>(closure);
+        if (GetPropW(window, snowdesktop::dock_minimize::kGroupRestorePendingProperty) != state.action)
+            return TRUE;
+        wchar_t type[48]{};
+        if (!GetClassNameW(window, type, static_cast<int>(std::size(type))) ||
+            wcscmp(type, L"SnowDesktopDockWindowTransition") != 0) return TRUE;
+        state.pending = true;
+        return FALSE;
+    }, reinterpret_cast<LPARAM>(&state));
+    return state.pending;
+}
+
 void __cdecl BeforeRaiseDesktop(void* tray, int flags)
 {
     namespace show = snowdesktop::taskbar_hook::show_desktop;
@@ -1983,15 +1999,30 @@ void __cdecl BeforeRaiseDesktop(void* tray, int flags)
             GetPropW(taskbar, snowdesktop::hook_entry::kOwnerProperty) == ULongToHandle(process) &&
             GetPropW(receiver, minimize::kShowDesktopSlideEnabledProperty))
         {
-            if (flags == 2) minimize::ArmShowDesktopAction(receiver);
-            else if (const UINT message = show::PrepareMessage())
+            const bool restoring = flags == 2;
+            if (restoring) minimize::ArmShowDesktopAction(receiver);
+            if (const UINT message = restoring ? show::PrepareRestoreMessage() : show::PrepareMessage())
             {
-                DWORD_PTR ignored = 0;
+                DWORD_PTR prepared = 0;
                 DWORD deadline = GetTickCount() + show::kPrepareBudgetMs;
                 if (!deadline) --deadline;
                 preparing = true;
-                SendMessageTimeoutW(receiver, message, reinterpret_cast<WPARAM>(taskbar),
-                    static_cast<LPARAM>(deadline), SMTO_ABORTIFHUNG, show::kPrepareBudgetMs, &ignored);
+                const DWORD action = restoring ? minimize::CurrentShowDesktopAction(receiver) : 0;
+                const bool sent = SendMessageTimeoutW(receiver, message, reinterpret_cast<WPARAM>(taskbar),
+                    static_cast<LPARAM>(deadline), SMTO_ABORTIFHUNG, show::kPrepareBudgetMs, &prepared) != 0;
+                if (restoring && sent && prepared && action)
+                {
+                    // Explorer still owns the original restore. Let the window
+                    // animation processes present the group before releasing it.
+                    const ULONGLONG until = GetTickCount64() + show::kRestorePresentationBudgetMs;
+                    while (GetTickCount64() < until && DesktopRestorePresentationPending(action))
+                    {
+                        MSG ignored{};
+                        PeekMessageW(&ignored, nullptr, 0, 0, PM_NOREMOVE | PM_QS_SENDMESSAGE);
+                        MsgWaitForMultipleObjectsEx(0, nullptr, 10, QS_SENDMESSAGE, MWMO_INPUTAVAILABLE);
+                    }
+                    if (!minimize::CurrentShowDesktopAction(receiver)) minimize::ArmShowDesktopAction(receiver);
+                }
                 preparing = false;
             }
         }

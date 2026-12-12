@@ -106,7 +106,7 @@ inline HWND ResolveDockWindowTransitionInsertAfter(HWND keepBelow, bool hostOwns
 /**
  * @brief 使用 DWM 共享窗口图像在应用窗口与 Dock 图标之间播放过渡。
  *
- * 不采集或缓存窗口截图。共享图像不可用时由调用方执行系统窗口操作。
+ * 收起可保留已提交的 DWM 共享图像供还原复用。共享图像不可用时由调用方执行系统窗口操作。
  * 呈现窗口不抢焦点且鼠标穿透，由宿主维护 Dock 层级。
  */
 class DockWindowTransition
@@ -143,6 +143,8 @@ public:
         bool prepareForShowDesktop = false);
     bool StartExternalRestore(HWND sourceWindow, DWORD deadline,
         const DesktopSlideDestinationProvider& desktopDestination, RECT dockRect = {});
+    bool BeginRetainedDesktopRestore(HWND sourceWindow, DWORD action);
+    bool HasRetainedMinimizeScene() const;
     bool ReverseShowDesktop(DockWindowTransitionDirection direction, DWORD deadline, bool slideToEdge);
     bool IsWaitingForShowDesktopDockStack() const noexcept { return awaitingShowDesktopDockStack_; }
     bool IsWaitingForDesktopSlideOut() const;
@@ -176,6 +178,7 @@ public:
     }
     void EnableHelperRouting() noexcept { helperRouting_ = true; }
     bool ReadyForAnimation() const noexcept { return compositionDevice_ && hwnd_ && animationScheduler_; }
+    bool SupportsRetainedHandoff() const noexcept { return compositionDevice_ && animationScheduler_; }
     HWND GetPresentationWindow() const noexcept;
     void RefreshOcclusion();
     void Cancel();
@@ -206,7 +209,8 @@ private:
     struct PresentationBarrier;
     struct RestoreCloak;
     struct RetiredScene;
-    enum class RestorePresentationPhase { None, BuildingImage, PreparedImage, AlignedImage, ExposedSource, TransparentOverlay };
+    enum class RestorePresentationPhase { None, BuildingImage, PreparedImage, BeforeNativeRestore,
+        AlignedImage, ExposedSource, TransparentOverlay };
     static constexpr ULONGLONG kAnimationDurationMs = 240;
     static constexpr ULONGLONG
         kMinimumReverseDurationMs = 80;
@@ -269,6 +273,9 @@ private:
     void AdvanceRestoreImageBuild(double nowMilliseconds);
     bool BeginPresentationBarrier(RestorePresentationPhase phase);
     bool AcquireSourceCloak(bool nativeRestorePending = false);
+    bool PrepareMinimizeSource();
+    void ParkMinimizedScene();
+    bool BeginRetainedRestore(HWND source, RECT anchor, RestoreCallback callback, HWND keepBelow, DWORD desktopAction = 0);
     bool BeginRestoreCloak();
     static void CALLBACK RunRestoreCloak(PTP_CALLBACK_INSTANCE instance, void* context);
     bool PrepareMinimizePresentation(double nowMilliseconds);
@@ -362,6 +369,9 @@ private:
     std::optional<PendingRestoreReversal> pendingRestoreReversal_;
     bool awaitingMinimizePresentation_ = false;
     bool pendingExternalRestore_ = false;
+    bool retainMinimizeScene_ = false;
+    bool parkedMinimizeScene_ = false;
+    bool restoreAtLastFrame_ = false;
     RECT minimizeSourceWindowRect_{};
     std::function<void(HWND)> minimizeRequest_;
     bool externalMinimizeObserved_ = false;

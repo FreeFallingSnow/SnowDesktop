@@ -109,14 +109,14 @@ bool WindowEdgeReveal::Start(HWND window, Phase phase, DWORD deadline, DWORD sho
                 wire::Current((*existing)->identity))
             {
                 if (!sameAction && (transition.IsWaitingForShowDesktopDockStack() || transition.IsWaitingForDesktopSlideOut()) &&
-                    !PrepareOutgoingTransition(transition, showDesktopAction, groupBegin))
+                    !PrepareOutgoingTransition(window, transition, showDesktopAction, groupBegin))
                     return false;
                 previous->action = showDesktopAction;
                 return true;
             }
             if (transition.ReverseShowDesktop(direction, deadline, slideToEdge))
             {
-                if (!restoring && !PrepareOutgoingTransition(transition, showDesktopAction, groupBegin))
+                if (!restoring && !PrepareOutgoingTransition(window, transition, showDesktopAction, groupBegin))
                 {
                     transition.Cancel();
                     return false;
@@ -193,7 +193,7 @@ bool WindowEdgeReveal::Start(HWND window, Phase phase, DWORD deadline, DWORD sho
         transition.StartExternalMinimize(window, dockRect, deadline, keepBelow, destination, !slideToEdge);
     if (!started || showDesktopAction_ != showDesktopAction) return false;
 
-    if (!restoring && !PrepareOutgoingTransition(transition, showDesktopAction, groupBegin))
+    if (!restoring && !PrepareOutgoingTransition(window, transition, showDesktopAction, groupBegin))
         return false;
     if (!cleanupToken_)
         cleanupToken_ = scheduler_.ScheduleInterval(kCleanupIntervalMs, [this](UiScheduleToken) { Prune(); });
@@ -204,9 +204,14 @@ bool WindowEdgeReveal::Start(HWND window, Phase phase, DWORD deadline, DWORD sho
     return true;
 }
 
-bool WindowEdgeReveal::PrepareOutgoingTransition(DockWindowTransition& transition, DWORD action, LARGE_INTEGER groupBegin)
+bool WindowEdgeReveal::PrepareOutgoingTransition(HWND source, DockWindowTransition& transition,
+    DWORD action, LARGE_INTEGER groupBegin)
 {
-    if (!SetPropW(transition.GetPresentationWindow(), kOutgoingDockActionProperty, ULongToHandle(action))) return false;
+    const HWND presentation = transition.GetPresentationWindow();
+    if (!SetPropW(presentation, kOutgoingDockActionProperty, ULongToHandle(action))) return false;
+    if (dock_minimize::HasTransitionOverride(source) &&
+        (!SetPropW(presentation, dock_minimize::kPresentationSourceProperty, source) ||
+         !SetPropW(source, dock_minimize::kOutgoingPresentationProperty, presentation))) return false;
     if (outgoingStartToken_) return true;
 
     // Resolve any remaining stack work after returning to the message loop.
@@ -313,6 +318,35 @@ bool WindowEdgeReveal::StartShellMinimizeBatch(DWORD deadline, DWORD action, boo
     return prepared != 0;
 }
 
+bool WindowEdgeReveal::StartShellRestoreBatch(DWORD deadline, DWORD action)
+{
+    if (resetting_ || !action || showDesktopRestoring_ || !animation::RuntimeAnimationsEnabled()) return false;
+    bool started = false;
+    for (const auto& entry : entries_)
+    {
+        if (!dock_minimize::RequestIsCurrent(deadline, GetTickCount())) break;
+        const auto source = wire::Window(entry->identity);
+        if (!wire::Current(entry->identity) || !eligible_(source)) continue;
+        const auto route = std::ranges::find_if(routes_, [&](const Route& route) {
+            return wire::Window(route.identity) == source && wire::Current(route.identity);
+        });
+        if (route == routes_.end() || route->action != showDesktopAction_) continue;
+        if (entry->transition.BeginRetainedDesktopRestore(source, action))
+        {
+            route->action = action;
+            started = true;
+        }
+    }
+    if (started)
+    {
+        if (outgoingStartToken_) scheduler_.Cancel(std::exchange(outgoingStartToken_, 0));
+        outgoingBeginTime_ = {};
+        showDesktopAction_ = action;
+        showDesktopRestoring_ = true;
+    }
+    return started;
+}
+
 bool WindowEdgeReveal::AlignOutgoingDockStack(DWORD deadline, DWORD action, DWORD peerProcess) const
 {
     if (!action || showDesktopAction_ != action || showDesktopRestoring_) return false;
@@ -322,7 +356,15 @@ bool WindowEdgeReveal::AlignOutgoingDockStack(DWORD deadline, DWORD action, DWOR
     for (HWND source = GetTopWindow(nullptr); source && dock_minimize::RequestIsCurrent(deadline, GetTickCount());
          source = GetWindow(source, GW_HWNDNEXT))
     {
-        const auto owner = dock_source_cloak::ReadOwner(source);
+        auto owner = dock_source_cloak::ReadOwner(source);
+        if (!owner.window)
+        {
+            const auto presentation = reinterpret_cast<HWND>(GetPropW(source, dock_minimize::kOutgoingPresentationProperty));
+            DWORD process = 0;
+            if (presentation && GetPropW(presentation, dock_minimize::kPresentationSourceProperty) == source &&
+                GetWindowThreadProcessId(presentation, &process))
+                owner = {presentation, ULongToHandle(process), GetPropW(presentation, dock_source_cloak::HostTokenProperty)};
+        }
         // The helper may also move overlays belonging to its authenticated host.
         // The source lease and action tag identify the prepared overlays.
         if ((owner.process == ownProcess || (allowedPeer && owner.process == allowedPeer)) &&
@@ -448,7 +490,7 @@ void WindowEdgeReveal::Prune()
     {
         const auto entry = std::ranges::find_if(entries_, [this](const auto& item) {
             const auto& transition = item->transition;
-            if (transition.IsFinishing()) return false;
+            if (transition.IsFinishing() || transition.HasRetainedMinimizeScene()) return false;
             return !transition.IsActive() || !transition.HasDesktopSlideSource() ||
                 ((transition.IsWaitingForDesktopSlideOut() || transition.IsWaitingForShowDesktopDockStack()) &&
                     GetPropW(transition.GetPresentationWindow(), kOutgoingDockActionProperty) !=

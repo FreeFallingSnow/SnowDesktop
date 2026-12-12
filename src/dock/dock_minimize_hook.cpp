@@ -42,7 +42,20 @@ void NotifyDockMinimizeHost(HWND window, bool minimizing, bool showDesktopOnly =
     if (showDesktopOnly && !showDesktopSlide) return;
     if (minimizing && showDesktopSlide && preparedWindow == window && preparedAction == action) return;
     const auto* dockRestore = snowdesktop::dock_source_cloak::restoreCloakContext;
-    if (!minimizing && (!action || (dockRestore && dockRestore->source == window))) return;
+    if (!minimizing)
+    {
+        if (dockRestore && dockRestore->source == window) return;
+        const auto prepared = reinterpret_cast<HWND>(GetPropW(window, minimize::kPreparedRestoreProperty));
+        DWORD presenter = 0;
+        const bool preparedHere = prepared && GetWindowThreadProcessId(prepared, &presenter) &&
+            presenter == HandleToULong(GetPropW(receiver, minimize::kOwnerProperty));
+        if (preparedHere) return;
+        if (!action)
+        {
+            minimize::ReleaseTransitionOverride(window, receiver);
+            return;
+        }
+    }
 
     notifying = true;
     const UINT message = minimizing ? minimize::RequestMessage() : minimize::RestoreRequestMessage();
@@ -73,6 +86,8 @@ void NotifyDockMinimizeHost(HWND window, bool minimizing, bool showDesktopOnly =
         const UINT cancel = minimize::CancelMessage();
         if (cancel) PostMessageW(receiver, cancel, reinterpret_cast<WPARAM>(window), static_cast<LPARAM>(deadline));
     }
+    if (!sent || !result || (pending && GetPropW(window, minimize::kPresentationPendingProperty) == pending))
+        minimize::ReleaseTransitionOverride(window, receiver);
     notifying = false;
 }
 }

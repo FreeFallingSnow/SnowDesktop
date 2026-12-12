@@ -130,6 +130,7 @@ private:
 
 void DesktopApp::UpdateDockExternalMinimizeTargets()
 {
+    namespace show = snowdesktop::taskbar_hook::show_desktop;
     const bool protectTaskbar = (snowdesktop::runtime_modules::Allowed(snowdesktop::runtime_modules::Module::Taskbar) && snowdesktop::runtime_modules::Allowed(snowdesktop::runtime_modules::Module::WindowMinimize)) && ShouldProtectAutoHideTaskbar(dockSettings_, generalSettings_.dockEnabled,
         IsSystemTaskbarAutoHideEnabled());
     const bool moduleAllowed = snowdesktop::runtime_modules::Allowed(snowdesktop::runtime_modules::Module::WindowMinimize);
@@ -145,7 +146,6 @@ void DesktopApp::UpdateDockExternalMinimizeTargets()
     if (receiver)
     {
         constexpr auto property = snowdesktop::dock_minimize::kShowDesktopSlideEnabledProperty;
-        namespace show = snowdesktop::taskbar_hook::show_desktop;
         if (minimizeAllEnabled)
             SetPropW(receiver, snowdesktop::dock_minimize::kMinimizeAllEnabledProperty, ULongToHandle(1));
         else
@@ -273,6 +273,7 @@ void DesktopApp::UpdateDockExternalMinimizeTargets()
     helperTargets.command = wire::Command::ConfigureTargets;
     helperTargets.target = wire::Capture(receiver);
     std::vector<HWND> nativeTargets;
+    std::vector<HWND> animatedTargets;
     std::vector<HWND> administratorTargets;
     std::vector<HWND> fullscreenSkipped;
     for (const HWND window : windows)
@@ -283,7 +284,16 @@ void DesktopApp::UpdateDockExternalMinimizeTargets()
             continue;
         }
         if (support::WindowSupport().Resolve(support::Capability::MinimizeAnimation, window).provider != support::Provider::Helper)
-        { nativeTargets.push_back(window); continue; }
+        {
+            nativeTargets.push_back(window);
+            const auto target = animate && dockWindowTransition_->SupportsRetainedHandoff()
+                ? dockWindowTransition_->ResolveMinimizeTarget(window) : std::nullopt;
+            const auto& imageApi = snowdesktop::dock_thumbnail::WindowImageApi();
+            if (imageApi.create && imageApi.querySize && ((target && DockWindowEffectForMonitor(target->monitor) != 0) ||
+                (nativeSlide && dcompDevice_ && show::HasObserver(receiver))))
+                animatedTargets.push_back(window);
+            continue;
+        }
         if (helperTargets.targetCount == helperTargets.targets.size()) continue;
         wire::Target target;
         target.identity = wire::Capture(window);
@@ -305,7 +315,7 @@ void DesktopApp::UpdateDockExternalMinimizeTargets()
         if (dockWindowTransition_) dockWindowTransition_->ObserveNativeMinimize(window);
     }
     support::WindowSupport().Submit(helperTargets);
-    dockExternalMinimize_->UpdateTargets(nativeTargets);
+    dockExternalMinimize_->UpdateTargets(nativeTargets, animatedTargets);
     snowdesktop::runtime_modules::SetWindowMinimizeTargets(administratorTargets, fullscreenSkipped);
     const auto registrations = dockExternalMinimize_->RegistrationStatistics();
     const auto cloakRegistrations = dockExternalMinimize_->CloakStatistics();

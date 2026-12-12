@@ -806,10 +806,11 @@ bool Runtime::Submit(protocol::Request request, Completion completion)
     return true;
 }
 std::shared_ptr<ShowDesktopCompletion> Runtime::PrepareShowDesktop(
-    protocol::ShowDesktopPreparation preparation, bool alignOnly)
+    protocol::ShowDesktopPreparation preparation, bool alignOnly, bool restoring)
 {
     std::lock_guard guard(impl_->mutex);
-    const auto capability = alignOnly ? Capability::ShowDesktopLayerOrder : Capability::ShowDesktopAnimation;
+    const auto capability = restoring ? Capability::ShowDesktopRetainedRestore :
+        alignOnly ? Capability::ShowDesktopLayerOrder : Capability::ShowDesktopAnimation;
     if (!impl_->running || !impl_->showDesktopTargetsConfigured ||
         impl_->status.capabilities.helperState != ProviderState::Ready ||
         !Contains(impl_->status.capabilities.helper, capability))
@@ -818,7 +819,8 @@ std::shared_ptr<ShowDesktopCompletion> Runtime::PrepareShowDesktop(
     if (!completion->event_) return {};
     if (impl_->showDesktopWork) impl_->showDesktopWork->completion->Complete(false);
     auto& work = impl_->showDesktopWork.emplace();
-    work.request.command = alignOnly ? protocol::Command::AlignShowDesktop : protocol::Command::PrepareShowDesktop;
+    work.request.command = restoring ? protocol::Command::PrepareShowDesktopRestore :
+        alignOnly ? protocol::Command::AlignShowDesktop : protocol::Command::PrepareShowDesktop;
     work.request.preparation = preparation;
     work.completion = completion;
     impl_->wake.notify_one();

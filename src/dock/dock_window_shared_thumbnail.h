@@ -160,6 +160,15 @@ public:
         if (thumbnail_) DwmUnregisterThumbnail(std::exchange(thumbnail_, nullptr));
     }
 
+    HRESULT Freeze() const noexcept
+    {
+        if (!thumbnail_) return E_UNEXPECTED;
+        DWM_THUMBNAIL_PROPERTIES properties{};
+        // Freeze this relationship without changing the source HWND.
+        properties.dwFlags = 0x00100000;
+        return DwmUpdateThumbnailProperties(thumbnail_, &properties);
+    }
+
     Microsoft::WRL::ComPtr<IDCompositionVisual3> visual;
 
 private:

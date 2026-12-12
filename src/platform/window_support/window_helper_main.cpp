@@ -128,7 +128,7 @@ struct Engine
             (pointer.Available() ? Mask(Capability::PointerObservation) : 0u) |
             (animation.Available() ? Mask(Capability::MinimizeAnimation) |
                 Mask(Capability::ShowDesktopAnimation) | Mask(Capability::ShowDesktopLayerOrder) |
-                Mask(Capability::ShowDesktopStagedDock) : 0u);
+                Mask(Capability::ShowDesktopStagedDock) | Mask(Capability::ShowDesktopRetainedRestore) : 0u);
     }
     protocol::Response Execute(const protocol::Request& request, const protocol::ShowDesktopPreparation& preparation)
     {
@@ -139,7 +139,8 @@ struct Engine
         if (protocol::IsShowDesktopCommand(request.command))
         {
             response.succeeded = animation.PrepareShowDesktop(preparation,
-                request.command == protocol::Command::AlignShowDesktop);
+                request.command == protocol::Command::AlignShowDesktop,
+                request.command == protocol::Command::PrepareShowDesktopRestore);
             return response;
         }
         const HWND window = protocol::Window(request.target);
