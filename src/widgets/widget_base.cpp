@@ -2973,6 +2973,8 @@ void ScrollingItemWidget::DrawMemberCells(ID2D1DeviceContext* context, RECT view
     const bool interactive = !IsPreviewRendering() && PtInRect(&viewport, pointer);
     const bool useDemoIdentity = paint.listMode && paint.demoCollection &&
         app_->ShouldUseDemoCollectionIdentity(paint.demoCollection);
+    const auto& drag = app_->fileDropDrag_;
+    const bool hideOutput = !drag.result.empty() && !IsPreviewRendering() && drag.InMemberView(GetContentViewData());
     std::vector<std::pair<Item*, RECT>> foregroundTitles;
     for (const auto& slot : GetSlots())
     {
@@ -2992,6 +2994,12 @@ void ScrollingItemWidget::DrawMemberCells(ID2D1DeviceContext* context, RECT view
                         app_->GetItemIconRect(cell, app_->ResolveItemTitleLines(data_, IsPopupHosted())), 1.0f);
             }
             continue;
+        }
+        if (hideOutput)
+        {
+            const auto* icon = dynamic_cast<const DesktopIcon*>(item);
+            const auto* desktop = icon ? icon->GetDesktopItem() : nullptr;
+            if (desktop ? drag.HidesOutput(desktop->layoutKey) : drag.HidesOutput(item->GetPath())) continue;
         }
         const bool hovered = interactive && PtInRect(&cell, pointer);
         // Native matches use the view's presentation even when the search owns their backing entry.

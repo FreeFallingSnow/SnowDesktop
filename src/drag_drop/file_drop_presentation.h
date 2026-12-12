@@ -126,6 +126,21 @@ struct Drag
     bool horizontalBar = false;
     float pad = 0.f;
     HWND capture = nullptr;
+
+    // Keep the logical slot while the floating preview owns its pixels.
+    // The materialized item can replace the placeholder during capture.
+    bool HidesPending(std::uint64_t batch, size_t index) const
+    {
+        return dragging && ticket == batch && sourceIndex == index;
+    }
+    bool HidesOutput(const std::wstring& key) const
+    {
+        return dragging && !result.empty() && _wcsicmp(result.c_str(), key.c_str()) == 0;
+    }
+    bool InMemberView(const DesktopWidget* model) const
+    {
+        return dragging && model && !owner.empty() && model->id == owner && model->sourceFolderPath == directory;
+    }
 };
 
 // Indices in the model remain valid for selection and commit. Only visible

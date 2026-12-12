@@ -577,6 +577,7 @@ void DesktopApp::DrawCollectionPopup(
         GetCollectionPopupContentHeight(widget, popupRect_, targetContent), scrollFadeLength);
     const size_t popupItemCount = GetPopupItemCount(widget);
     const auto& pending = FileDropMemberLayout(widget, nullptr);
+    const bool draggingMember = fileDropDrag_.InMemberView(&widget);
     const auto displayCount = pending.Count(popupItemCount);
     const size_t fanCapacity = GetCollectionPopupFanVisibleCount(popupRect_);
     const double fanOffset = fan ? GetCollectionPopupFanScrollOffset(popupRect_) : 0;
@@ -787,6 +788,7 @@ void DesktopApp::DrawCollectionPopup(
         {
             const size_t entryIndex = GetPopupFolderEntryIndex(widget, i);
             FolderEntry& entry = dockFolderPopupWidget_.folderEntries[entryIndex];
+            if (draggingMember && fileDropDrag_.HidesOutput(entry.fullPath)) continue;
             if (privatePreview)
             {
                 popupListRenderer.DrawPrivacyPlaceholder(ctx, itemRect, {}, entry.isDirectory);
@@ -834,6 +836,7 @@ void DesktopApp::DrawCollectionPopup(
         }
         else
         {
+            if (draggingMember && fileDropDrag_.HidesOutput(popupKeys[i])) continue;
             size_t itemIndex = FindItemIndexByKey(popupKeys[i]);
             if (itemIndex == static_cast<size_t>(-1))
             {
@@ -914,6 +917,7 @@ void DesktopApp::DrawCollectionPopup(
         unavailable.isCut = true;
         for (const auto& gap : pending.gaps)
         {
+            if (fileDropDrag_.HidesPending(gap.ticket, gap.sourceIndex)) continue;
             const auto* file = gap.file && !privatePreview ? gap.file.get() : &unavailable;
             drawFanItem(gap.position, *file, nullptr, file);
         }

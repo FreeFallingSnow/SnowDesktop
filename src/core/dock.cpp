@@ -530,6 +530,8 @@ void DockEntryItem::Draw(ID2D1DeviceContext* context, RECT rect, int state)
     if (entry && app_)
     {
         const auto* dock = dynamic_cast<const DockContainer*>(container_);
+        if (dock && app_->fileDropDrag_.dock == dock->GetMonitor() &&
+            entry->type == DockEntryType::DesktopItem && app_->fileDropDrag_.HidesOutput(entry->reference)) return;
         if (entry->type == DockEntryType::QuickSearch) return;
         if (entry->type == DockEntryType::Separator)
         {
@@ -5365,6 +5367,8 @@ void DockContainer::DrawContents(ID2D1DeviceContext* context, const RECT* damage
     const auto drawPendingFiles = [&](bool folder) {
         for (const auto& [cell, file] : pendingFileCells_[folder])
         {
+            const auto& drag = app_->fileDropDrag_;
+            if (drag.dragging && drag.dock == GetMonitor() && file && file == drag.appearance) continue;
             if (!(folder && !layout.scrollsFiles) && !isVisibleInViewport(cell)) continue;
             const RECT visual = visualRectFor(cell);
             const int size = GetElementIconSize(cell, visual);

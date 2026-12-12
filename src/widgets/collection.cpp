@@ -455,6 +455,8 @@ void Collection::DrawContent(ID2D1DeviceContext* context, RECT body)
     auto& slots = GetSlots();
     const snowdesktop::file_drop_presentation::Layout emptyLayout;
     const auto& pending = fixedLargeFolder ? PendingFileLayout() : emptyLayout;
+    const auto& drag = app_->fileDropDrag_;
+    const bool draggingMember = !preview && drag.InMemberView(data_);
     const size_t modelCount = data_->itemKeys.size();
     const size_t displayItemCount = pending.Count(modelCount);
     const auto presentation = GetCollectionPresentation(
@@ -500,6 +502,7 @@ void Collection::DrawContent(ID2D1DeviceContext* context, RECT body)
             continue;
         }
         const DesktopItem& di = *item;
+        if (draggingMember && drag.HidesOutput(di.layoutKey)) continue;
 
         if (compact)
         {
@@ -580,12 +583,14 @@ void Collection::DrawContent(ID2D1DeviceContext* context, RECT body)
             const auto [first, last] = pending.ModelRange({inlineCapacity, mosaicEnd}, modelCount);
             for (size_t index = first; index < last; ++index)
             {
+                if (draggingMember && drag.HidesOutput(data_->itemKeys[index])) continue;
                 const auto position = pending.Member(index);
                 if (position && *position >= inlineCapacity && *position < mosaicEnd)
                     icons[*position - inlineCapacity] = resolveItem(data_->itemKeys[index]);
             }
             for (const auto& gap : pending.gaps)
-                if (gap.position >= inlineCapacity && gap.position < mosaicEnd)
+                if (!drag.HidesPending(gap.ticket, gap.sourceIndex) &&
+                    gap.position >= inlineCapacity && gap.position < mosaicEnd)
                     gaps[gap.position - inlineCapacity] = &gap;
             const bool hasRemainingIcon =
                 (!preview && app_->initialShellReadPending_ && inlineCapacity < displayItemCount) ||

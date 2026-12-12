@@ -18,6 +18,7 @@ bool DesktopApp::RouteFileDropPointer(UINT message, POINT point)
     snowdesktop::performance::Scope trace("desktop.input", "pending_file.pointer");
     const bool release = message == WM_LBUTTONUP;
     const bool cancel = message == WM_CANCELMODE;
+    const bool wasDragging = drag.dragging;
     const RECT previous = drag.marker;
     const auto previousIndex = drag.dockIndex;
     const bool previousAfter = drag.after;
@@ -50,6 +51,46 @@ bool DesktopApp::RouteFileDropPointer(UINT message, POINT point)
     }
     const auto dock = drag.dock;
     const bool popup = drag.popup;
+    const bool sourceChanged = wasDragging != (drag.dragging && !cancel && !release);
+    RECT sourceDamage{};
+    if (sourceChanged && !dock)
+    {
+        // The first move can already be outside the container, and Escape
+        // need not have a marker to erase. Refresh the source independently.
+        sourceDamage = drag.sourceBounds;
+        if (popup) sourceDamage = popupRect_;
+        else if (!drag.owner.empty())
+        {
+            // A list preview follows the cursor, not the original row. The
+            // host may also have scrolled or been rebuilt during the copy.
+            auto index = FindCollectionGroupIndexForChild(drag.owner);
+            if (index >= widgets_.size()) index = FindFileGroupIndexForChild(drag.owner);
+            if (index >= widgets_.size()) index = FindWidgetIndexById(drag.owner);
+            if (index < widgets_.size()) sourceDamage = widgets_[index].bounds;
+        }
+        else
+        {
+            if (!drag.result.empty())
+            {
+                const auto index = FindItemIndexByKey(drag.result);
+                if (index < items_.size()) sourceDamage = items_[index].bounds;
+            }
+            else
+            {
+                const auto request = std::ranges::find(pendingLandingCaches_, drag.ticket, &PendingLandingCache::visualId);
+                if (request != pendingLandingCaches_.end())
+                {
+                    const auto entry = std::ranges::find(request->entries, drag.sourceIndex, &PendingLandingEntry::sourceIndex);
+                    if (entry != request->entries.end()) sourceDamage = GetGridRect(gridPages_, entry->cell, entry->span);
+                }
+            }
+            if (!IsRectEmpty(&sourceDamage))
+            {
+                const RECT title = GetItemTextRect(sourceDamage, true);
+                UnionRect(&sourceDamage, &sourceDamage, &title);
+            }
+        }
+    }
     if (cancel || release)
     {
         const HWND captured = drag.capture;
@@ -58,7 +99,7 @@ bool DesktopApp::RouteFileDropPointer(UINT message, POINT point)
         if (dragging) HideDragPreviewWindow();
         if (pointer::Capture() == captured) pointer::ReleasePointerCapture();
     }
-    if (EqualRect(&previous, &drag.marker) && (IsRectEmpty(&previous) ||
+    if (!sourceChanged && EqualRect(&previous, &drag.marker) && (IsRectEmpty(&previous) ||
         (previousIndex == drag.dockIndex && previousAfter == drag.after &&
          previousInsertion == drag.insertion && previousHorizontalBar == drag.horizontalBar &&
          previousPad == drag.pad))) return true;
@@ -68,12 +109,17 @@ bool DesktopApp::RouteFileDropPointer(UINT message, POINT point)
     {
         for (const auto& container : containers_)
             if (auto* target = dynamic_cast<DockContainer*>(container.get()); target && target->GetMonitor() == dock)
+            {
                 if (auto* host = FindPersistentDockHost(target); host && IsPersistentDockHostEffectivelyFloating(*host))
                 {
                     InvalidateFloatingDockWindow(*host, true);
                     return true;
                 }
+                if (sourceChanged) sourceDamage = target->GetAnimationVisualBounds();
+                break;
+            }
     }
+    if (popup && sourceChanged) InvalidateCollectionPopupContent();
     if (popup && ShouldShowFloatingPopupWindow())
     {
         InvalidateFloatingPopupWindow(true);
@@ -85,6 +131,7 @@ bool DesktopApp::RouteFileDropPointer(UINT message, POINT point)
         InflateRect(&bounds, margin, margin);
         InvalidateRect(hwnd_, &bounds, FALSE);
     };
+    invalidate(sourceDamage, 0.f);
     invalidate(previous, previousPad);
     invalidate(drag.marker, drag.pad);
     PresentDesktopPointerUpdate();

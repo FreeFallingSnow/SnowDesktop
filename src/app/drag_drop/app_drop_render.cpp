@@ -296,7 +296,7 @@ void DesktopApp::DrawFileDropPlaceholders(ID2D1DeviceContext* context, const Des
     const auto& drag = fileDropDrag_;
     const auto* model = !popup && view ? view->GetContentViewData() : widget;
     const bool showDrag = drag.dragging && !drag.dock && !IsRectEmpty(&drag.marker) &&
-        (model ? model->id == drag.owner && model->sourceFolderPath == drag.directory :
+        (model ? drag.InMemberView(model) :
             !widget && !drag.page.empty());
     if (!widget)
     {
@@ -305,7 +305,8 @@ void DesktopApp::DrawFileDropPlaceholders(ID2D1DeviceContext* context, const Des
             if (!snowdesktop::file_drop_positions::IsDesktop(request)) continue;
             for (const auto& entry : request.entries)
             {
-                if (entry.kind != DropLandingKind::DesktopCell) continue;
+                if (entry.kind != DropLandingKind::DesktopCell ||
+                    drag.HidesPending(request.visualId, entry.sourceIndex)) continue;
                 const auto* file = request.FindFile(entry.sourceIndex);
                 DrawPendingFile(context, GetGridRect(gridPages_, entry.cell, entry.span),
                     file ? file->appearance.get() : nullptr);
@@ -327,6 +328,11 @@ void DesktopApp::DrawFileDropPlaceholders(ID2D1DeviceContext* context, const Des
     for (const auto& gap : layout.gaps)
     {
         const bool single = !popup && view->IsSingleCellPresentation();
+        if (drag.HidesPending(gap.ticket, gap.sourceIndex))
+        {
+            if (single) break;
+            continue;
+        }
         const RECT rect = popup ? FileDropPopupCell(*popup, gap.position) :
             single ? view->GetBodyRect() : view->GetMemberLayoutRect(gap.position);
         RECT visible{};
