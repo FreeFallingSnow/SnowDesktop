@@ -218,7 +218,7 @@ void DesktopApp::HandleDockForegroundInteractionChanged(HWND window, DWORD event
     else clear(0);
 }
 
-void DesktopApp::UpdateSystemShowDesktopLayerGuard()
+void DesktopApp::UpdateSystemShowDesktopLayerGuard(bool preparingClassicDesktop)
 {
     using GuardAction = snowdesktop::floating_dock_rules::
         SystemShowDesktopLayerGuardAction;
@@ -244,6 +244,13 @@ void DesktopApp::UpdateSystemShowDesktopLayerGuard()
         else
             foregroundKind = Foreground::Application;
     }
+    // The synchronous Show Desktop request precedes Explorer raising WorkerW.
+    // At that point the renderer can still own focus, or the previous worker
+    // can already be hidden. Only this request can start protection early.
+    if (preparingClassicDesktop && foreground &&
+        (foreground == hwnd_ || foreground == GetAncestor(hwnd_, GA_ROOT) ||
+            IsShellDesktopForegroundWindow(foreground)))
+        foregroundKind = Foreground::ShellDesktop;
     if (foregroundKind == Foreground::ShellDesktop ||
         foregroundKind == Foreground::DesktopSurface)
         systemShowDesktopLastProtectedForegroundTick_ = now;

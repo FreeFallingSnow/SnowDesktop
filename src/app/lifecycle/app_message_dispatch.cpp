@@ -197,7 +197,7 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             floatingDockHostActive_)
         {
             dockSystemMinimizeStartedTick_.store(GetTickCount64());
-            UpdateSystemShowDesktopLayerGuard();
+            UpdateSystemShowDesktopLayerGuard(true);
         }
         const DWORD action = minimizeAll ? minimize::CurrentMinimizeAllAction(hwnd) : minimize::CurrentShowDesktopAction(hwnd);
         const bool slideToEdge = !minimizeAll && generalSettings_.nativeWindowSlideAnimationEnabled;

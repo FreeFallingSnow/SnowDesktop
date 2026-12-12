@@ -1290,7 +1290,7 @@ private:
     bool HandleDockExternalMinimize(HWND window, DWORD deadline);
     void PrepareDockWindowMinimize(HWND window, const wchar_t* origin, DWORD deadline = 0);
     void HandleDockForegroundInteractionChanged(HWND window, DWORD eventTime);
-    void UpdateSystemShowDesktopLayerGuard();
+    void UpdateSystemShowDesktopLayerGuard(bool preparingClassicDesktop = false);
     bool IsShellDesktopForegroundWindow(HWND window) const;
     bool IsSystemTaskbarHookRequired(const DockSettings& settings) const;
     PersonalizationSettings ResolveSystemTaskbarDynamicAppearance(
