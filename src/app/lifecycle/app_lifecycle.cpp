@@ -96,7 +96,18 @@ LRESULT CALLBACK ClassicDesktopHostProc(HWND window, UINT message, WPARAM wp, LP
     return DefWindowProcW(window, message, wp, lp);
 }
 
-HWND CreateClassicDesktopHost(HINSTANCE instance, HWND worker, const RECT& bounds)
+HWND ClassicDesktopOwner(HWND host, const RECT& bounds)
+{
+    if (const HWND worker = layer::FindClassicDesktopWorker(host, bounds))
+        return worker;
+    // At sign-in Explorer may not create its full-screen WorkerW until
+    // the very first Show Desktop. Keep the renderer out of DefView's
+    // sibling list even then, so Explorer cannot move it with the icons.
+    return host && host == GetShellWindow() &&
+        FindWindowExW(host, nullptr, L"SHELLDLL_DefView", nullptr) ? host : nullptr;
+}
+
+HWND CreateClassicDesktopHost(HINSTANCE instance, HWND owner, const RECT& bounds)
 {
     WNDCLASSEXW windowClass{sizeof(windowClass)};
     windowClass.hInstance = instance;
@@ -105,13 +116,13 @@ HWND CreateClassicDesktopHost(HINSTANCE instance, HWND worker, const RECT& bound
     if (!RegisterClassExW(&windowClass) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS)
         return nullptr;
 
-    // An owned popup follows the shell worker in Z order. Its render children
+    // An owned popup follows its Shell owner in Z order. Its render children
     // keep their own visibility when Explorer hides the worker itself.
     return snowdesktop::CreateShellOverlayWindowEx(
         WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP,
         layer::kClassicPresentationClass, L"", WS_POPUP | WS_CLIPCHILDREN | WS_CLIPSIBLINGS,
         bounds.left, bounds.top, bounds.right - bounds.left, bounds.bottom - bounds.top,
-        worker, nullptr, instance, nullptr);
+        owner, nullptr, instance, nullptr);
 }
 
 // Explorer can restore an application between the owned popup and the desktop.
@@ -145,7 +156,15 @@ bool ClassicHostCoversApplication(HWND presentation, HWND anchor, const RECT& bo
 bool PositionClassicDesktopHost(HWND presentation, HWND shellHost, const RECT& bounds, bool newlyCreated)
 {
     HWND anchor = GetAncestor(shellHost, GA_ROOT);
-    const HWND worker = GetWindow(presentation, GW_OWNER);
+    HWND worker = GetWindow(presentation, GW_OWNER);
+    if (worker && worker != shellHost && worker == GetShellWindow() &&
+        layer::FindClassicDesktopWorker(shellHost, bounds) == shellHost)
+    {
+        // Change only the top-level popup owner. The render child and its
+        // composition target remain attached throughout the first Win+D.
+        SetWindowLongPtrW(presentation, GWLP_HWNDPARENT, reinterpret_cast<LONG_PTR>(shellHost));
+        worker = GetWindow(presentation, GW_OWNER);
+    }
     if (!IsWindowVisible(anchor)) anchor = nullptr;
     if (worker && IsWindowVisible(worker) && (!anchor || layer::IsAbove(worker, anchor)))
         anchor = worker;
@@ -556,8 +575,8 @@ void DesktopApp::AttachWindowToDesktopHost(HWND host)
         virtualLeft_ + virtualWidth_, virtualTop_ + virtualHeight_};
     HWND parent = layer::PresentationParent(hwnd_, host);
     if (parent == host && IsClassicSystemTaskbar())
-        if (const HWND worker = layer::FindClassicDesktopWorker(host, bounds))
-            if (const HWND presentation = CreateClassicDesktopHost(instance_, worker, bounds))
+        if (const HWND owner = ClassicDesktopOwner(host, bounds))
+            if (const HWND presentation = CreateClassicDesktopHost(instance_, owner, bounds))
                 parent = presentation;
 
     if (parent != host && !PositionClassicDesktopHost(parent, host, bounds, parent != previousPresentation))
@@ -1556,7 +1575,7 @@ void DesktopApp::WatchDesktopHost(HWND settledHost)
     {
         const RECT bounds{virtualLeft_, virtualTop_,
             virtualLeft_ + virtualWidth_, virtualTop_ + virtualHeight_};
-        if (layer::FindClassicDesktopWorker(currentHost, bounds))
+        if (ClassicDesktopOwner(currentHost, bounds))
         {
             desktopHostRecoveryInProgress_ = true;
             AttachWindowToDesktopHost(currentHost);
