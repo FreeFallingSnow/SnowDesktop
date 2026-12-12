@@ -689,8 +689,12 @@ bool DesktopApp::ApplyAutoCollectFileCategoryWidgets(FileCollectionCounts* defer
     // component can be re-placed instead of reviving their stale cell.
     std::unordered_set<std::wstring> ownedBefore;
     for (const auto& widget : widgets_)
+    {
+        // Folder mappings list directory entries without taking desktop ownership.
+        if (widget.type == DesktopWidgetType::FolderMapping) continue;
         for (const auto& key : widget.itemKeys)
             if (!key.empty()) ownedBefore.insert(ToUpperInvariant(key));
+    }
     // Normalize persisted selections too, without switching off unrelated scopes.
     for (size_t i = 0; i < widgets_.size(); ++i)
         changed = EnforceAutoCollectFileCategorySelection(i) || changed;
