@@ -1137,16 +1137,28 @@ private:
     void SelectDockDropResults(const std::vector<DockEntry>& destinations,
         std::optional<std::uint64_t> selectionRevision);
     bool CanPinExistingDesktopPaths(const std::vector<std::wstring>& paths) const;
+    bool AreDesktopContentPaths(const std::vector<std::wstring>& paths) const;
+    DragSourceList DesktopFileSources(const std::vector<std::wstring>& paths) const;
+    bool PinDockEntries(const std::vector<DockEntry>& additions, size_t insertIndex,
+        const snowdesktop::dock_drop_model::Services& services,
+        std::optional<std::uint64_t> selectionRevision, HMONITOR monitor);
+    bool PinMovedDesktopFiles(const std::vector<std::wstring>& paths, size_t insertIndex,
+        std::optional<DockEntrySection> section, std::optional<std::uint64_t> selectionRevision,
+        HMONITOR monitor = nullptr);
     bool IsDockContentWidget(const DesktopWidget& widget) const;
     bool IsDockDragSource(const DragSourceList& sources) const;
     bool IsDockFileDrag(const DragSourceList& sources) const;
     bool IsNativeDockDropAt(POINT point, const DragSourceList& sources) const;
+    std::wstring NativeDockDropHint(POINT point, DWORD modifiers) const;
+    void PlaceNativeDropIcons(std::vector<std::wstring> paths, POINT screenPoint);
     bool CommitNativeDockFileDrop(const DragSourceList& sources, DropAction action, POINT screenPoint);
     void CompleteDockFileMove(const DragSourceList& sources, const std::vector<std::wstring>& paths);
     void ContinueDockContentMigration();
     std::wstring ActiveDesktopContentDirectory() const;
     bool RecoverDesktopContentReferences(bool completeRead);
+    bool UpdateDesktopContentAddress(const std::wstring& oldKey, const std::wstring& destination);
     void RebindDesktopContentPath(const std::wstring& oldKey, const std::wstring& destination);
+    void FollowDesktopFileMoves(const snowdesktop::ShellFileOperationResult& result);
     bool IsStoredDesktopContentPath(const std::wstring& path) const;
     using DockMiddleClickEntry = std::pair<DockEntryType, std::wstring>;
     std::optional<DockMiddleClickEntry> DockMiddleClickEntryAtPoint(const DockContainer& dock, POINT point) const;
@@ -4719,6 +4731,13 @@ private:
     HWND nativeDesktopArrangeMenu_ = nullptr;
     bool nativeDesktopArrangeInFlight_ = false;
     std::uint64_t nativeDesktopDropSerial_ = 0;
+    // Transient Explorer placement only. File ownership lives in the ordinary layout.
+    struct NativeDesktopDrop
+    {
+        std::vector<std::wstring> paths;
+        POINT screenPoint{};
+    };
+    std::vector<NativeDesktopDrop> nativeDesktopDrops_;
     struct NativeDesktopArrangeRequest
     {
         snowdesktop::windows_desktop_layout::ArrangeOptions options;

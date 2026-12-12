@@ -609,7 +609,7 @@ HRESULT DesktopApp::HandleOleDragEnter(
         targetRegion != HitRegion::Blocked;
     const bool explicitDockMapping = externalDockTarget && generalSettings_.dockContentStorageEnabled &&
         snowdesktop::dock_drop_rules::WantsDesktopMapping(keyState) &&
-        CanPinExistingDesktopPaths(externalFileDropPaths_);
+        AreDesktopContentPaths(externalFileDropPaths_);
     const bool externalDockMapping = explicitDockMapping ||
         (externalDockTarget && !generalSettings_.dockContentStorageEnabled);
     const bool externalLogicalReference =
@@ -746,7 +746,7 @@ HRESULT DesktopApp::HandleOleDragOver(
         targetRegion != HitRegion::Blocked;
     const bool explicitDockMapping = externalDockTarget && generalSettings_.dockContentStorageEnabled &&
         snowdesktop::dock_drop_rules::WantsDesktopMapping(keyState) &&
-        CanPinExistingDesktopPaths(externalFileDropPaths_);
+        AreDesktopContentPaths(externalFileDropPaths_);
     const bool externalDockMapping = explicitDockMapping ||
         (externalDockTarget && !generalSettings_.dockContentStorageEnabled);
     const bool externalLogicalReference =
@@ -2429,7 +2429,7 @@ HRESULT DesktopApp::HandleOleDropWithMenu(
             dock && externalDockMappingTarget &&
             dock == externalDropDock)
         {
-            if (!stagedDropPathLease && CanPinExistingDesktopPaths(dropPaths))
+            if (!stagedDropPathLease && AreDesktopContentPaths(dropPaths))
             {
                 const auto mappingEffect = snowdesktop::dock_drop_rules::ChooseExternalMappingEffect(*effect);
                 const bool pinned = mappingEffect != DROPEFFECT_NONE &&

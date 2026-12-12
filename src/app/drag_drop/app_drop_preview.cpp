@@ -395,13 +395,10 @@ bool DesktopApp::IsDropFileBacked(const DragSourceList& sourceList,
     if (sourceList.Empty()) return false;
     if (targetKind == DropTargetKind::FolderMapping) return true;
     if (action == DropAction::Copy || action == DropAction::Link) return true;
-    if (targetKind == DropTargetKind::Desktop)
-    {
-        const bool stored = std::ranges::any_of(sourceList.entries, [&](const auto& entry) {
-            return IsStoredDesktopContentPath(entry.filePath);
-        });
-        if (stored || (IsDockFileDrag(sourceList) && !CanPinExistingDesktopPaths(sourceList.FilePaths()))) return true;
-    }
+    // A change of ownership within the desktop does not require a Shell drop.
+    // Maintenance resolves the physical location once the new layout is saved.
+    if (targetKind == DropTargetKind::Desktop && IsDockFileDrag(sourceList) &&
+        !AreDesktopContentPaths(sourceList.FilePaths())) return true;
     return sourceList.hasExternalFiles || sourceList.hasFolderEntries;
 }
 
@@ -790,19 +787,12 @@ DropPreviewList DesktopApp::BuildDropPreviewList(const DragSourceList& sourceLis
         if (preview.targetWidget->dateHeaders && reorder)
             return preview;
         preview.fileBacked = !reorder && IsDropFileBacked(sourceList, preview.targetKind, preview.action);
-        if (preview.targetKind == DropTargetKind::KeyedWidget && preview.action == DropAction::Move &&
-            !IsDockContentWidget(*preview.targetWidget))
-            preview.fileBacked |= std::ranges::any_of(sourceList.entries, [&](const auto& entry) {
-                return IsStoredDesktopContentPath(entry.filePath);
-            });
-        if (generalSettings_.dockContentStorageEnabled && preview.targetKind == DropTargetKind::KeyedWidget &&
+        if (preview.fileBacked && generalSettings_.dockContentStorageEnabled && preview.targetKind == DropTargetKind::KeyedWidget &&
             preview.targetWidget && IsDockContentWidget(*preview.targetWidget) &&
             (!sourceList.hasOriginWidget || sourceList.originWidgetId != preview.targetWidget->id))
         {
             const auto paths = sourceList.FilePaths();
-            preview.storeInDockDirectory = paths.size() == sourceList.entries.size() && CanPinExistingDesktopPaths(paths) &&
-                std::ranges::none_of(sourceList.entries, [](const auto& item) { return item.fromDock; });
-            preview.fileBacked |= preview.storeInDockDirectory;
+            preview.storeInDockDirectory = paths.size() == sourceList.entries.size() && AreDesktopContentPaths(paths);
         }
         for (const auto* entry : snowdesktop::desktop_icon_drop_order::WidgetInsertionSources(
                 sourceList, savedPageIds_))

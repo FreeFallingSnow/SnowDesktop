@@ -470,16 +470,7 @@ bool DesktopApp::PasteClipboardToFolderMapping(size_t widgetIndex)
 bool DesktopApp::PasteClipboardToFolderPath(
     const std::wstring& targetFolderPath, bool pasteToDesktop, std::wstring keyedWidgetId)
 {
-    if (targetFolderPath.empty())
-        return false;
-    const DWORD attributes =
-        GetFileAttributesW(
-            targetFolderPath.c_str());
-    if (attributes ==
-            INVALID_FILE_ATTRIBUTES ||
-        (attributes &
-            FILE_ATTRIBUTE_DIRECTORY) == 0)
-        return false;
+    if (keyedWidgetId.empty() && targetFolderPath.empty()) return false;
 
     // Clipboard providers may enter their own COM/Shell loop while rendering
     // data. Keep native hover animation live until negotiation has returned.
@@ -538,13 +529,14 @@ bool DesktopApp::PasteClipboardToFolderPath(
         clipboardSequence, static_cast<int>(source), asynchronous, static_cast<int>(action));
     WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Input, pasteMessage);
     auto operationCompletion = [this, action, clipboardSequence, pasteStarted, keyedOutputs,
-        widgetId = std::move(keyedWidgetId), keyedType, insertIndex](bool succeeded) mutable {
+        widgetId = keyedWidgetId, keyedType, insertIndex](bool succeeded) mutable {
         wchar_t completionMessage[224]{};
         swprintf_s(completionMessage, L"Clipboard paste completed: sequence=%lu success=%d elapsed_ms=%llu",
             clipboardSequence, succeeded, GetTickCount64() - pasteStarted);
         WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Input, completionMessage, succeeded ? DiagnosticLogLevel::Info : DiagnosticLogLevel::Warning);
         if (keyedOutputs && !keyedOutputs->outputs.empty())
         {
+            if (action == DropAction::Move) FollowDesktopFileMoves(*keyedOutputs);
             // Bind the actual filenames, including Shell collision renames and
             // cut files already on the desktop. Never infer new paths from a directory diff.
             const size_t target = FindWidgetIndexById(widgetId);
@@ -588,18 +580,36 @@ bool DesktopApp::PasteClipboardToFolderPath(
     const bool createLocalLinks = keyedOutputs && action == DropAction::Link &&
         source == snowdesktop::external_drop_content::ClipboardFileSource::FilePaths;
     std::vector<std::wstring> localPaths;
+    std::vector<std::wstring> desktopMoves;
     bool copyDesktopFiles = false;
-    if ((pasteToDesktop || keyedOutputs) && action == DropAction::Copy &&
+    if ((pasteToDesktop || keyedOutputs) && (action == DropAction::Copy || action == DropAction::Move) &&
         source == snowdesktop::external_drop_content::ClipboardFileSource::FilePaths)
     {
         namespace desktopContent = snowdesktop::desktop_content_directory;
         const auto roots = desktopContent::DesktopRoots(ActiveDesktopContentDirectory());
         localPaths = snowdesktop::external_drop_content::ReadFilePaths(clipObj.Get());
-        copyDesktopFiles = std::ranges::any_of(localPaths, [&](const auto& path) {
-            return desktopContent::IsDesktopFile(roots, path);
-        });
+        for (const auto& path : localPaths)
+        {
+            if (!desktopContent::IsDesktopFile(roots, path)) continue;
+            if (action == DropAction::Move) desktopMoves.push_back(path);
+            else copyDesktopFiles = true;
+        }
+        if (!desktopMoves.empty() && keyedOutputs)
+        {
+            const auto index = FindWidgetIndexById(keyedWidgetId);
+            if (index >= widgets_.size() || widgets_[index].type != keyedType) return false;
+            auto target = CaptureWidgetPasteDestination(widgets_[index]);
+            if (!target) return false;
+            target->preview.action = DropAction::Move;
+            target->preview.storeInDockDirectory = generalSettings_.dockContentStorageEnabled &&
+                IsDockContentWidget(widgets_[index]);
+            return CommitExternalSlotPaths(*target, localPaths, false, false,
+                std::move(operationCompletion), false, {});
+        }
     }
-    if (!createLocalLinks && !copyDesktopFiles && (keyedOutputs ||
+    const DWORD attributes = GetFileAttributesW(destinationPath.c_str());
+    if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_DIRECTORY)) return false;
+    if (!createLocalLinks && !copyDesktopFiles && desktopMoves.empty() && (keyedOutputs ||
             source == snowdesktop::external_drop_content::ClipboardFileSource::ShellObjects || asynchronous))
     {
         // Keep namespace IDs and FileContents intact; a phone item cannot be
@@ -635,7 +645,7 @@ bool DesktopApp::PasteClipboardToFolderPath(
     auto paths = localPaths.empty() ? snowdesktop::external_drop_content::ReadFilePaths(clipObj.Get())
                                    : std::move(localPaths);
     if (paths.empty()) return false;
-    if (action == DropAction::Move)
+    if (action == DropAction::Move && desktopMoves.empty())
     {
         snowdesktop::RemoveClipboardMoveNoOps(paths, destinationPath);
         if (paths.empty())
@@ -658,6 +668,29 @@ bool DesktopApp::PasteClipboardToFolderPath(
         sourceList.entries.push_back(std::move(entry));
     }
 
+    if (!desktopMoves.empty())
+    {
+        // Materialization returns the original path for desktop members and
+        // moves only the other files. Revoke ownership only for actual results.
+        auto result = std::make_shared<snowdesktop::ShellFileOperationResult>();
+        auto completed = [this, result, desktopMoves = std::move(desktopMoves),
+            done = std::move(operationCompletion)](bool succeeded) mutable {
+            std::erase_if(desktopMoves, [&](const auto& path) {
+                return std::ranges::none_of(result->outputs, [&](const auto& output) {
+                    return PathsEqualInsensitive(path, output.source);
+                });
+            });
+            if (!desktopMoves.empty())
+            {
+                CompleteDockFileMove(DesktopFileSources(desktopMoves), desktopMoves);
+                ApplyAutoCollectFileCategoryWidgets();
+                LayoutItems();
+            }
+            done(succeeded);
+        };
+        return MaterializeFilesToDesktop(sourceList, action, false, nullptr,
+            std::move(completed), false, result, destinationPath);
+    }
     if (createLocalLinks)
         return MaterializeFilesToDesktop(sourceList, action, false, nullptr,
             std::move(operationCompletion), false, std::move(keyedOutputs), destinationPath);

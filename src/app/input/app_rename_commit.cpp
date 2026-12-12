@@ -98,7 +98,7 @@ void DesktopApp::ApplyPendingRenames()
         const auto changes = snowdesktop::rename_model_update::Apply(
             *result, ToUpperInvariant(result->path), items_, widgets_, dockEntries_,
             dockFolderPopupOpen_ ? &dockFolderPopupWidget_ : nullptr);
-        favoritesChanged |= MigrateQuickNavigationDesktopFavorite(result->sourcePath, result->path);
+        favoritesChanged |= UpdateDesktopContentAddress(ToUpperInvariant(result->sourcePath), result->path);
         if (changes.needsReload || changes.folderRootsChanged) RequestShellRefresh();
         changed = changed || !result->path.empty();
         desktopViewsChanged = desktopViewsChanged || (!result->path.empty() &&

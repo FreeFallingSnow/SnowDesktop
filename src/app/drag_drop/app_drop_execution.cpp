@@ -862,9 +862,12 @@ bool DesktopApp::MaterializeFilesToDesktop(const DragSourceList& sourceList,
     {
         auto sources = sourceList;
         std::vector<snowdesktop::ShellFileOperationOutput> alreadyThere;
+        const auto roots = snowdesktop::desktop_content_directory::DesktopRoots(ActiveDesktopContentDirectory());
         std::erase_if(sources.entries, [&](const auto& entry) {
+            // A mixed batch may also contain files that already belong to this
+            // desktop. Their actual path stays valid until placement is committed.
             if (!PathsEqualInsensitive(std::filesystem::path(entry.filePath).parent_path().wstring(), directory) &&
-                !(destinationOverride.empty() && CanPinExistingDesktopPaths({entry.filePath}))) return false;
+                !snowdesktop::desktop_content_directory::IsDesktopFile(roots, entry.filePath)) return false;
             if (GetFileAttributesW(entry.filePath.c_str()) != INVALID_FILE_ATTRIBUTES)
                 alreadyThere.push_back({entry.filePath, entry.filePath});
             return true;
@@ -1061,27 +1064,23 @@ bool DesktopApp::ExecuteFileBackedDropPlan(const DragSourceList& sourceList,
         auto done, bool sync, auto outputs) {
         return MaterializeFilesToFolder(sources, path, action, std::move(done), sync, std::move(outputs));
     };
-    services.pin = [this, section = preview.dockSection, revision = sourceList.dropSelectionRevision](const auto& paths, size_t index) {
+    services.pin = [this, section = preview.dockSection, revision = sourceList.dropSelectionRevision,
+        moving = preview.storeInDockDirectory && preview.action == DropAction::Move](const auto& paths, size_t index) {
+        if (moving) return PinMovedDesktopFiles(paths, index, section, revision);
         return AddMaterializedItemsToDock(paths, index, false, section, revision);
     };
     services.savePins = [this] { RequestLayoutSave(); };
-    services.forgetMovedKeys = [this, storage = preview.storeInDockDirectory](const auto& keys) {
+    services.forgetMovedKeys = [this, target = preview.targetKind](const auto& keys) {
+        if (keys.empty()) return;
         RemoveDesktopKeysFromWidgets(keys);
-        if (!storage)
-        {
-            for (const auto& key : keys)
-            {
-                if (!IsStoredDesktopContentPath(key)) continue;
-                std::erase_if(dockEntries_, [&](const auto& entry) {
-                    return entry.type == DockEntryType::DesktopItem && PathsEqualInsensitive(entry.reference, key);
-                });
-            }
-            return;
-        }
         std::erase_if(dockEntries_, [&](const auto& entry) {
-            return entry.type == DockEntryType::DesktopItem && std::ranges::any_of(keys, [&](const auto& key) {
-                return PathsEqualInsensitive(entry.reference, key);
-            });
+            if (entry.type != DockEntryType::DesktopItem) return false;
+            if (target == DropTargetKind::FolderMapping)
+            {
+                if (!IsStoredDesktopContentPath(entry.reference)) return false;
+            }
+            else if (entry.keepOnDesktop) return false;
+            return std::ranges::any_of(keys, [&](const auto& key) { return PathsEqualInsensitive(entry.reference, key); });
         });
     };
     const auto previewDirectory = preview.targetWidget && preview.targetWidget->id == kDockFolderPopupWidgetId &&

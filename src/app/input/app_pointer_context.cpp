@@ -413,10 +413,11 @@ bool DesktopApp::ChooseRightDragDropAction(POINT point, DWORD& keyState,
     Container* target = dragSession_.TargetContainer();
     Slot* slot = dragSession_.TargetSlot();
     const HitRegion region = dragSession_.TargetRegion();
-    const bool nativeDockDrop = !externalSource && IsNativeDockDropAt(point, dragSession_.SourceList());
+    const bool dockRemoval = !externalSource && !GetDockDragOutRemovalHint(point).empty();
+    const bool nativeDockDrop = !externalSource && !dockRemoval && IsNativeDockDropAt(point, dragSession_.SourceList());
     if (nativeDockDrop && !IsDockFileDrag(dragSession_.SourceList())) return false;
-    const bool dockRemoval = !externalSource && !nativeDockDrop &&
-        !GetDockDragOutRemovalHint(point).empty();
+    if (nativeDockDrop && IsAutoCollectFileCategorySource(dragSession_.SourceList()))
+        allowedEffects &= ~DROPEFFECT_MOVE;
     const bool nativeGridClear = handleDrag && std::none_of(widgets_.begin(), widgets_.end(),
         [&](const auto& widget) {
             if (widget.id == sourceId || IsGroupedWidget(widget) ||
@@ -469,7 +470,7 @@ bool DesktopApp::ChooseRightDragDropAction(POINT point, DWORD& keyState,
     menuContext.externalFileCount = dragDropController_.ExternalSummary().fileCount;
     menuContext.dockStorageTarget = menuContext.targetDock && generalSettings_.dockContentStorageEnabled && !externalContent;
     menuContext.desktopFilesToDock = menuContext.dockStorageTarget && !menuContext.sourceDock && region != HitRegion::Handoff &&
-        CanPinExistingDesktopPaths(externalSource ? externalFileDropPaths_ : dragSession_.SourceList().FilePaths());
+        AreDesktopContentPaths(externalSource ? externalFileDropPaths_ : dragSession_.SourceList().FilePaths());
     if (menuContext.dockStorageTarget && externalSource && menuContext.externalFileCount > 0)
         menuContext.sourceHasPaths = true;
     menuContext.preview = [&](DWORD modifiers) {

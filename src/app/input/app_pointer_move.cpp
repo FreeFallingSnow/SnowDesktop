@@ -1317,9 +1317,9 @@ void DesktopApp::OnMouseMoveAt(
             dragSession_.UpdateTarget(nullptr, nullptr, HitRegion::None);
             SyncDragPreviewWindow();
             if (dragPreviewSynced) *dragPreviewSynced = true;
-            if (IsDockFileDrag(dragSession_.SourceList()))
-                ShowDragHintWindow(current, _LW("settings.desktopContentStorage.dropOnDesktop"));
-            else HideDragHintWindow();
+            const auto hint = NativeDockDropHint(current, currentMods);
+            if (hint.empty()) HideDragHintWindow();
+            else ShowDragHintWindow(current, hint);
             return;
         }
         RevealSoftwareDesktopForDockDrag(current);
@@ -1672,7 +1672,7 @@ void DesktopApp::OnMouseMoveAt(
             dragSession_.Source() == GetDesktopGrid() &&
             dynamic_cast<DockContainer*>(dragSession_.TargetContainer()) &&
             dragSession_.TargetRegion() != HitRegion::Handoff && dragSession_.TargetRegion() != HitRegion::Blocked &&
-            CanPinExistingDesktopPaths(dragSession_.SourceList().FilePaths()))
+            AreDesktopContentPaths(dragSession_.SourceList().FilePaths()))
             hint = _LW("core.dock.release_dock_map_full");
         else hint = GetCurrentDragTargetHint(currentMods);
 

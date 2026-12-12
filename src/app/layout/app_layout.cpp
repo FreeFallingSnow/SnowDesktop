@@ -166,6 +166,7 @@ void DesktopApp::LoadLayoutSlots()
             snowdesktop::desktop_content_directory::Directory(generalSettings_.dockContentStorageDirectory)) ||
         !snowdesktop::desktop_content_directory::ValidDirectory(desktopContentManagedDirectory_))
         desktopContentManagedDirectory_.clear();
+    nativeDesktopDrops_.clear();
     desktopContentFileIdentities_.clear();
     for (const auto& [key, identity] : document.desktopContentFileIdentities)
         desktopContentFileIdentities_.try_emplace(ToUpperInvariant(Utf8ToWide(key)), identity);

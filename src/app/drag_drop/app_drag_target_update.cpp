@@ -307,9 +307,9 @@ std::wstring DesktopApp::GetCurrentDragTargetHint(
     {
         const auto& sources = dragSession_.SourceList();
         const bool nativeDesktopFiles = dragDropController_.IsExternalDragActive() && !externalOwnedContent_ &&
-            (CanPinExistingDesktopPaths(externalFileDropPaths_) || (!customDesktopVisible_ && externalFileDropPaths_.empty()));
+            (AreDesktopContentPaths(externalFileDropPaths_) || (!customDesktopVisible_ && externalFileDropPaths_.empty()));
         const bool softwareDesktopFiles = !dragDropController_.IsExternalDragActive() &&
-            sources.origin == (containers_.empty() ? nullptr : containers_.front().get()) && CanPinExistingDesktopPaths(sources.FilePaths());
+            sources.origin == (containers_.empty() ? nullptr : containers_.front().get()) && AreDesktopContentPaths(sources.FilePaths());
         if (!generalSettings_.dockContentStorageEnabled && (nativeDesktopFiles || softwareDesktopFiles))
         {
             auto hint = dock->GetDragHint(slot, region, dragSession_.Items(), dragSession_.Source(), mods);

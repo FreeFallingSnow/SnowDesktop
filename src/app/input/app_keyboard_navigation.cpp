@@ -49,7 +49,7 @@ void DesktopApp::RefreshDragHintFromKeyboard()
     std::wstring hint;
     if (overNativeDesktop)
     {
-        if (IsDockFileDrag(dragSession_.SourceList())) hint = _LW("settings.desktopContentStorage.dropOnDesktop");
+        hint = NativeDockDropHint(dragSession_.CurrentPoint(), mods);
     }
     else
     {

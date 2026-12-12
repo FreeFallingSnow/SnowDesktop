@@ -9,15 +9,18 @@
 DWORD DesktopApp::CommitInternalDragRelease(POINT point, DWORD keys, DWORD allowed)
 {
     const int mods = keys & (MK_CONTROL | MK_SHIFT | MK_ALT);
-    if (IsNativeDockDropAt(point, dragSession_.SourceList()))
+    // A mapped or frequent icon owns only its Dock entrance, including over Explorer.
+    const bool removeDockPin = !GetDockDragOutRemovalHint(point).empty();
+    if (!removeDockPin && IsNativeDockDropAt(point, dragSession_.SourceList()))
     {
         auto sources = dragSession_.SourceList();
         const auto effect = IsDockFileDrag(sources) ? ChooseDropEffect(keys, allowed) : DROPEFFECT_NONE;
+        const bool autoCollected = effect == DROPEFFECT_MOVE && IsAutoCollectFileCategorySource(sources);
         POINT screenPoint = point;
         const bool hasScreenPoint = ClientToScreen(hwnd_, &screenPoint) != FALSE;
         EndDragSession();
         ReleaseCapturePreservingPointerState();
-        if (!effect || !hasScreenPoint) return DROPEFFECT_NONE;
+        if (!effect || !hasScreenPoint || autoCollected) return DROPEFFECT_NONE;
         return CommitNativeDockFileDrop(sources, DropActionFromClipboardEffect(effect), screenPoint)
             ? effect : DROPEFFECT_NONE;
     }
@@ -27,7 +30,6 @@ DWORD DesktopApp::CommitInternalDragRelease(POINT point, DWORD keys, DWORD allow
     auto* target = dragSession_.TargetContainer();
     auto* slot = dragSession_.TargetSlot();
     const auto region = dragSession_.TargetRegion();
-    const bool removeDockPin = !GetDockDragOutRemovalHint(point).empty();
     const bool canDrop = target && region != HitRegion::None && region != HitRegion::Blocked;
     const bool touch = !snowdesktop::private_pointer::Active() &&
         snowdesktop::touch_input::IsCurrentTouchInput();
