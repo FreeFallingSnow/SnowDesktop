@@ -1195,6 +1195,9 @@ private:
         std::optional<RECT> requestedAnchor, bool restoring) const;
     void ActivateDockWindowFromPreview(HWND window);
     void ActivateDockWindowFromPreviewAnimated(HWND window);
+    HWND DockPreviewCloakSource(HWND window) const;
+    void RecoverDockWindowFromPreview(HWND window);
+    void ObserveDockCloakAfterActivation(HWND window);
     void ActivateOrToggleDockTaskWindow(HWND window, RECT anchorScreen);
     struct DockWindowActivationOutcome
     {

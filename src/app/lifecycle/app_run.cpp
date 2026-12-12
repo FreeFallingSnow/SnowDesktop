@@ -768,6 +768,8 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
         });
     if (dockWindowPreview_)
         dockWindowPreview_->SetPinBorderAppearance(CurrentPersonalization());
+    if (dockWindowPreview_)
+        dockWindowPreview_->SetCloakRecoveryCallback([this](HWND window) { RecoverDockWindowFromPreview(window); });
     if (!CreateDesktopInputWindow(parent))
     {
         WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Runtime, L"CreateInputWindow FAILED", DiagnosticLogLevel::Error);

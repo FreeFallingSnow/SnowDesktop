@@ -7,6 +7,7 @@ struct DockWindowPreviewItem
 {
     HWND window = nullptr;
     std::wstring title;
+    bool canRecoverDisplay = false;
 };
 
 struct DockWindowPreviewGrid

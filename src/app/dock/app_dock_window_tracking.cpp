@@ -1571,6 +1571,7 @@ bool DesktopApp::ActivateOrToggleDockItem(
     else
     {
         const bool minimized = IsIconic(target) != FALSE;
+        ObserveDockCloakAfterActivation(target);
         const bool reverseMinimize =
             transitionActiveForTarget &&
             activeTransitionDirection ==
@@ -1711,6 +1712,7 @@ bool DesktopApp::ActivateOrToggleDockWindow(
             transitionActiveForTarget &&
             activeTransitionDirection ==
                 DockWindowTransitionDirection::Minimize;
+        ObserveDockCloakAfterActivation(target);
         if (minimized || reverseMinimize)
             window_support::WindowSupport().ObserveWindowAction(window_support::WindowAction::Restore, target);
         const bool animateRestore =
@@ -1858,7 +1860,8 @@ void DesktopApp::ActivateOrToggleDockTaskWindow(HWND window, RECT anchorScreen)
         ? windowRules::ResolveDockTransitionClickAction(windowRules::DockClickAction::None, true,
             dockWindowTransition_->GetDirection() == DockWindowTransitionDirection::Restore)
         : windowRules::ResolveDockWindowPreviewClickAction(
-            IsIconic(target) != FALSE, ResolveDockSemanticForegroundWindow() == target);
+            IsIconic(target) != FALSE,
+            ResolveDockSemanticForegroundWindow() == target && !DockPreviewCloakSource(target));
     const auto anchor = IsRectEmpty(&anchorScreen) ? std::nullopt : std::optional{anchorScreen};
     if (!ActivateOrToggleDockWindow(window, action, nullptr, anchor))
         ActivateDockWindowFromPreview(window);
@@ -1882,6 +1885,7 @@ void DesktopApp::ActivateDockWindowFromPreview(HWND window)
     }
 
     const bool minimized = restoring;
+    ObserveDockCloakAfterActivation(target);
     if (minimized)
         window_support::WindowSupport().ObserveWindowAction(window_support::WindowAction::Restore, target);
     const DockWindowActivationOutcome outcome =

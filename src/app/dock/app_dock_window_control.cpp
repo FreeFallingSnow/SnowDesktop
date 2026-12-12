@@ -3,7 +3,9 @@
 #include "dock/dock_window_preview.h"
 #include "ui/input/touch_input.h"
 #include "dock/dock_window_transition.h"
+#include "dock/dock_window_source_cloak.h"
 #include "common/utils.h"
+#include "common/l10n.h"
 #include "platform/window_support/window_support_runtime.h"
 #include "dock_platform_helpers.h"
 #include "dock_document_proxies.h"
@@ -18,6 +20,15 @@
 namespace
 {
 constexpr UINT kDockPreviewSwitchDelayMs = 200;
+
+DWORD ReadAppSideCloak(HWND window)
+{
+    DWORD flags = 0;
+    constexpr DWORD appSide = DWM_CLOAKED_APP | DWM_CLOAKED_INHERITED;
+    if (!window || FAILED(DwmGetWindowAttribute(window, DWMWA_CLOAKED, &flags, sizeof(flags))) ||
+        (flags & ~appSide)) return 0;
+    return flags;
+}
 
 RECT DockPreviewDwellBounds(POINT point, const DockWindowPreviewTarget& target)
 {
@@ -168,7 +179,8 @@ DesktopApp::CollectDockWindowPreviewItems(
         if (taskbarDocumentProxyCandidate)
             context->proxyCohorts->Add(window, processId, std::move(title));
         else
-            context->regularItems->push_back({window, std::move(title)});
+            context->regularItems->push_back({window, std::move(title),
+                !context->includeCloaked && context->owner->DockPreviewCloakSource(window) != nullptr});
         return TRUE;
     }, reinterpret_cast<LPARAM>(&context));
 
@@ -198,6 +210,100 @@ DesktopApp::CollectDockWindowPreviewItems(
 void DesktopApp::CloseDockWindowFromPreview(HWND window)
 {
     SendDockWindowCloseRequest(window);
+}
+
+HWND DesktopApp::DockPreviewCloakSource(HWND window) const
+{
+    const DWORD cloak = ReadAppSideCloak(window);
+    if (!cloak || (dockWindowTransition_ && dockWindowTransition_->IsActiveFor(window))) return nullptr;
+    const HWND source = (cloak & DWM_CLOAKED_APP) ? window : GetWindow(window, GW_OWNER);
+    if (!source || !IsWindowVisible(source) ||
+        snowdesktop::dock_source_cloak::ReadOwner(source).token ||
+        (dockWindowTransition_ && dockWindowTransition_->IsActiveFor(source))) return nullptr;
+    if (source == window) return source;
+
+    // A directly owned window can retain its owner's cloak. Limit the manual
+    // action to an owner that is itself a visible task-window candidate.
+    DWORD process = 0, ownerProcess = 0;
+    GetWindowThreadProcessId(window, &process);
+    GetWindowThreadProcessId(source, &ownerProcess);
+    return process && process == ownerProcess && IsDockTaskWindow(source, true) &&
+        ReadAppSideCloak(source) == DWM_CLOAKED_APP ? source : nullptr;
+}
+
+void DesktopApp::RecoverDockWindowFromPreview(HWND window)
+{
+    namespace support = snowdesktop::window_support;
+    namespace wire = support::protocol;
+    const auto preview = wire::Capture(window);
+    if (!wire::Current(preview)) return;
+    POINT cursor{};
+    GetCursorPos(&cursor);
+    const auto complete = [this, preview, cursor](bool recovered) {
+        if (exitRequested_ || !wire::Current(preview)) return;
+        const HWND target = wire::Window(preview);
+        RefreshDockWindowPreviewItems();
+        if (recovered) ActivateDockWindowFromPreview(target);
+        else if (ReadAppSideCloak(target))
+            ShowOperationHint(OperationHint::ActionResult, _LW("dock.preview.cloak_recovery_failed"), cursor);
+    };
+    const HWND source = DockPreviewCloakSource(window);
+    const auto owner = wire::Capture(source);
+    if (!wire::Current(owner) || !IsDockTaskWindowForPresentation(window))
+    {
+        complete(false);
+        return;
+    }
+    auto& service = support::WindowSupport();
+    if (service.Resolve(support::Capability::WindowControl, source).provider == support::Provider::Helper)
+    {
+        wire::Request request;
+        request.command = wire::Command::RecoverCloakedWindow;
+        request.target = owner;
+        if (!service.Submit(request, [complete](const wire::Response& response) { complete(response.succeeded != FALSE); }))
+            complete(false);
+        return;
+    }
+    static std::uint64_t sequence = 0;
+    if (!shellVisualWork_.Submit(L"dock-manual-uncloak:" + std::to_wstring(++sequence), [preview, owner] {
+        return wire::Current(preview) && wire::Current(owner) &&
+            (preview.window == owner.window || GetWindow(wire::Window(preview), GW_OWNER) == wire::Window(owner)) &&
+            SUCCEEDED(snowdesktop::dock_source_cloak::RequestManualUncloak(wire::Window(owner)));
+    }, complete, hwnd_, kBackgroundShellReadyMessage)) complete(false);
+}
+
+void DesktopApp::ObserveDockCloakAfterActivation(HWND window)
+{
+    if (!IsIconic(window) && !ReadAppSideCloak(window) &&
+        !(dockWindowTransition_ && dockWindowTransition_->IsActiveFor(window))) return;
+    namespace wire = snowdesktop::window_support::protocol;
+    const auto target = wire::Capture(window);
+    if (!wire::Current(target)) return;
+    POINT cursor{};
+    GetCursorPos(&cursor);
+    const auto deadline = GetTickCount64() + 4000;
+    uiAnimationScheduler_.ScheduleInterval(100,
+        [this, target, cursor, deadline, settledSince = ULONGLONG{}](snowdesktop::UiScheduleToken token) mutable {
+            const ULONGLONG now = GetTickCount64();
+            const HWND observed = wire::Window(target);
+            const bool transitioning = dockWindowTransition_ && dockWindowTransition_->IsActiveFor(observed);
+            if (exitRequested_ || now >= deadline || !wire::Current(target) ||
+                (transitioning && dockWindowTransition_->GetDirection() == DockWindowTransitionDirection::Minimize))
+            {
+                uiAnimationScheduler_.Cancel(token);
+                return;
+            }
+            if (transitioning) { settledSince = 0; return; }
+            if (!settledSince) { settledSince = now; return; }
+            if (now - settledSince < 200) return;
+            uiAnimationScheduler_.Cancel(token);
+            if (!ReadAppSideCloak(observed) || !IsDockTaskWindow(observed, true)) return;
+
+            ShowOperationHint(OperationHint::ActionResult,
+                _LW(DockPreviewCloakSource(observed) ? "dock.preview.cloak_recovery_hint" :
+                    "dock.preview.cloak_recovery_failed"), cursor);
+            RefreshDockWindowPreviewItems();
+        });
 }
 
 void DesktopApp::CloseDockApplicationWindows(const DockAppIdentity& identity)

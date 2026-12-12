@@ -33,6 +33,7 @@ RECT CalculateDockWindowPreviewCloseButtonRect(
     const RECT& cardRect, UINT dpi);
 RECT CalculateDockWindowPreviewPinButtonRect(
     const RECT& cardRect, UINT dpi);
+RECT CalculateDockWindowPreviewRecoveryButtonRect(const RECT& cardRect, UINT dpi);
 bool IsPointInDockWindowPreviewCloseButton(
     POINT point, const RECT& cardRect, UINT dpi);
 bool IsPointInDockPreviewTransitionRegion(
@@ -73,6 +74,7 @@ public:
     void UpdateAnchor(RECT anchorScreen, DockPosition dockPosition, bool keepPlacement = false);
     void SetDockTitleHover(HWND window);
     void SetPinBorderAppearance(const PersonalizationSettings& settings) { windowPins_.SetAppearance(settings); }
+    void SetCloakRecoveryCallback(ActivateCallback callback) { cloakRecoveryCallback_ = std::move(callback); }
     void SetPeekAnchorResolver(std::function<HWND(HWND)> resolver) { peekAnchorResolver_ = std::move(resolver); }
     void SetPeekActivateCallback(ActivateCallback callback)
     {
@@ -157,6 +159,7 @@ private:
     int CardIndexAtPoint(POINT point) const;
     int CloseButtonIndexAtPoint(POINT point) const;
     int PinButtonIndexAtPoint(POINT point) const;
+    int RecoveryButtonIndexAtPoint(POINT point) const;
 
     HINSTANCE instance_ = nullptr;
     HWND hwnd_ = nullptr;
@@ -165,6 +168,7 @@ private:
     ActivateCallback peekActivateCallback_;
     CloseCallback closeCallback_;
     DockWindowPin windowPins_;
+    ActivateCallback cloakRecoveryCallback_;
     snowdesktop::dock_peek::Session windowPeek_;
     snowdesktop::dock_peek::WindowIdentity peekCandidate_;
     HWND peekOwner_ = nullptr;
@@ -235,6 +239,7 @@ private:
     int hoveredIndex_ = -1;
     int hoveredCloseIndex_ = -1;
     int hoveredPinIndex_ = -1;
+    int hoveredRecoveryIndex_ = -1;
     UINT dpi_ = 96;
     POINT transitionOriginScreen_{};
     bool hasTransitionOrigin_ = false;

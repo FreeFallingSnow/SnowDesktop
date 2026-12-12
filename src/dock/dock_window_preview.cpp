@@ -624,6 +624,14 @@ RECT CalculateDockWindowPreviewPinButtonRect(
     return pin;
 }
 
+RECT CalculateDockWindowPreviewRecoveryButtonRect(const RECT& cardRect, UINT dpi)
+{
+    RECT recovery = CalculateDockWindowPreviewPinButtonRect(cardRect, dpi);
+    if (IsRectEmpty(&recovery)) return {};
+    OffsetRect(&recovery, recovery.left - recovery.right - PreviewActionGap(cardRect, dpi), 0);
+    return recovery.left >= cardRect.left ? recovery : RECT{};
+}
+
 bool IsPointInDockWindowPreviewCloseButton(
     POINT point, const RECT& cardRect, UINT dpi)
 {
@@ -977,7 +985,7 @@ void DockWindowPreview::Show(
     hoveredTitleWindow_ = hoveredTitleWindow;
     hoveredIndex_ = -1;
     hoveredCloseIndex_ = -1;
-    hoveredPinIndex_ = -1;
+    hoveredPinIndex_ = hoveredRecoveryIndex_ = -1;
     const POINT anchorCenter{
         (placementAnchorScreen_.left + placementAnchorScreen_.right) / 2,
         (placementAnchorScreen_.top + placementAnchorScreen_.bottom) / 2
@@ -1117,7 +1125,10 @@ void DockWindowPreview::UpdateItems(const std::vector<DockWindowPreviewItem>& it
     }
     const auto& previous = touchOpened_ ? touchItems_ : items_;
     if (current.size() == previous.size() && std::equal(current.begin(), current.end(), previous.begin(),
-            [](const auto& left, const auto& right) { return left.window == right.window && left.title == right.title; }))
+            [](const auto& left, const auto& right) {
+                return left.window == right.window && left.title == right.title &&
+                    left.canRecoverDisplay == right.canRecoverDisplay;
+            }))
         return;
     const HWND owner = peekOwner_;
     Show(current, anchorScreen_, dockPosition_, lightTheme_, owner, touchOpened_, hoveredTitleWindow_);
@@ -1461,7 +1472,7 @@ void DockWindowPreview::RemoveWindow(HWND window)
     trackingWindow_ = nullptr;
     retainedLeaveWindow_ = nullptr;
     retainedLeaveRearmed_ = false;
-    hoveredIndex_ = hoveredCloseIndex_ = hoveredPinIndex_ = -1;
+    hoveredIndex_ = hoveredCloseIndex_ = hoveredPinIndex_ = hoveredRecoveryIndex_ = -1;
     ClearToolbarTooltips();
     pressedToolbar_.reset();
     hoveredToolbar_ = {-1, -1};
@@ -1531,7 +1542,7 @@ void DockWindowPreview::Hide()
     placementAnchorScreen_ = {};
     hoveredIndex_ = -1;
     hoveredCloseIndex_ = -1;
-    hoveredPinIndex_ = -1;
+    hoveredPinIndex_ = hoveredRecoveryIndex_ = -1;
     trackingMouse_ = false;
     trackingWindow_ = nullptr;
     retainedLeaveWindow_ = nullptr;
@@ -1638,7 +1649,7 @@ bool DockWindowPreview::IsCleared() const
         panelSize_.cy == 0 &&
         hoveredIndex_ == -1 &&
         hoveredCloseIndex_ == -1 &&
-        hoveredPinIndex_ == -1 &&
+        hoveredPinIndex_ == -1 && hoveredRecoveryIndex_ == -1 &&
         !trackingMouse_ &&
         !hasTransitionOrigin_ &&
         !hideTimerArmed_;
@@ -1740,14 +1751,27 @@ void DockWindowPreview::Paint(HWND window)
             std::min(bounds.bottom, bounds.top + titleHeight)
         };
         RECT pinRect = CalculateDockWindowPreviewPinButtonRect(bounds, dpi_);
-        titleRect.right = std::max(
-            titleRect.left,
-            (IsRectEmpty(&pinRect) ? closeRect.left : pinRect.left) -
-                std::max(2, ScaleForDpi(4, dpi_)));
+        const RECT recoveryRect = items_[index].canRecoverDisplay
+            ? CalculateDockWindowPreviewRecoveryButtonRect(bounds, dpi_) : RECT{};
+        const LONG firstAction = !IsRectEmpty(&recoveryRect) ? recoveryRect.left :
+            (IsRectEmpty(&pinRect) ? closeRect.left : pinRect.left);
+        titleRect.right = std::max(titleRect.left, firstAction - std::max(2, ScaleForDpi(4, dpi_)));
         SetTextColor(dc, text);
         DrawTextW(dc, items_[index].title.c_str(), -1, &titleRect,
             DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS |
             DT_NOPREFIX);
+
+        if (!IsRectEmpty(&recoveryRect))
+        {
+            if (static_cast<int>(index) == hoveredRecoveryIndex_)
+            {
+                HBRUSH recoveryFill = CreateSolidBrush(hovered);
+                FillRect(dc, &recoveryRect, recoveryFill);
+                DeleteObject(recoveryFill);
+            }
+            SetTextColor(dc, highlight);
+            DrawCenteredActionGlyph(dc, actionFont, snowdesktop::menu_fluent_glyphs::kShowFrequent, recoveryRect);
+        }
 
         const bool pinned = DockWindowPin::IsPinned(items_[index].window);
         const bool pinHovered = static_cast<int>(index) == hoveredPinIndex_;
@@ -1856,6 +1880,17 @@ int DockWindowPreview::PinButtonIndexAtPoint(POINT point) const
     {
         const RECT pin = CalculateDockWindowPreviewPinButtonRect(cardRects_[index], dpi_);
         if (PtInRect(&pin, point)) return static_cast<int>(index);
+    }
+    return -1;
+}
+
+int DockWindowPreview::RecoveryButtonIndexAtPoint(POINT point) const
+{
+    for (size_t index = 0; index < cardRects_.size() && index < items_.size(); ++index)
+    {
+        if (!items_[index].canRecoverDisplay) continue;
+        const RECT button = CalculateDockWindowPreviewRecoveryButtonRect(cardRects_[index], dpi_);
+        if (PtInRect(&button, point)) return static_cast<int>(index);
     }
     return -1;
 }
@@ -2041,15 +2076,18 @@ void DockWindowPreview::OnMouseMove(HWND window, POINT point)
     const int hoveredClose =
         CloseButtonIndexAtPoint(point);
     const int hoveredPin = PinButtonIndexAtPoint(point);
+    const int hoveredRecovery = RecoveryButtonIndexAtPoint(point);
     const auto hoveredToolbar = ToolbarButtonAtPoint(point);
-    if (hoveredClose >= 0 || hoveredPin >= 0 || ToolbarRegionAtPoint(point) >= 0) CancelPeek();
+    if (hoveredClose >= 0 || hoveredPin >= 0 || hoveredRecovery >= 0 || ToolbarRegionAtPoint(point) >= 0) CancelPeek();
     else UpdatePeekTarget(hovered >= 0 ? items_[hovered].window : nullptr);
     if (hovered != hoveredIndex_ ||
-        hoveredClose != hoveredCloseIndex_ || hoveredPin != hoveredPinIndex_ || hoveredToolbar != hoveredToolbar_)
+        hoveredClose != hoveredCloseIndex_ || hoveredPin != hoveredPinIndex_ ||
+        hoveredRecovery != hoveredRecoveryIndex_ || hoveredToolbar != hoveredToolbar_)
     {
         hoveredIndex_ = hovered;
         hoveredCloseIndex_ = hoveredClose;
         hoveredPinIndex_ = hoveredPin;
+        hoveredRecoveryIndex_ = hoveredRecovery;
         hoveredToolbar_ = hoveredToolbar;
         InvalidatePopups();
     }
@@ -2105,7 +2143,7 @@ void DockWindowPreview::RefreshPointerTracking(bool layoutChanged)
         trackingMouse_ = false;
         trackingWindow_ = retainedLeaveWindow_ = nullptr;
         retainedLeaveRearmed_ = false;
-        hoveredIndex_ = hoveredCloseIndex_ = hoveredPinIndex_ = -1;
+        hoveredIndex_ = hoveredCloseIndex_ = hoveredPinIndex_ = hoveredRecoveryIndex_ = -1;
         // The geometry can change before User32 finishes its hit-test handoff.
         // Sample now for a stationary initial entry, then once after this
         // native dispatch turn. A stale old-layout leave cannot win that race.
@@ -2130,8 +2168,8 @@ void DockWindowPreview::RefreshPointerTracking(bool layoutChanged)
     trackingMouse_ = false;
     trackingWindow_ = nullptr;
     const bool hoverChanged = hoveredIndex_ >= 0 || hoveredCloseIndex_ >= 0 ||
-        hoveredPinIndex_ >= 0 || hoveredToolbar_.first >= 0;
-    hoveredIndex_ = hoveredCloseIndex_ = hoveredPinIndex_ = -1;
+        hoveredPinIndex_ >= 0 || hoveredRecoveryIndex_ >= 0 || hoveredToolbar_.first >= 0;
+    hoveredIndex_ = hoveredCloseIndex_ = hoveredPinIndex_ = hoveredRecoveryIndex_ = -1;
     hoveredToolbar_ = {-1, -1};
     UpdatePeekTarget(nullptr);
     if (layoutChanged || hoverChanged) InvalidatePopups();
@@ -2199,7 +2237,7 @@ void DockWindowPreview::OnMouseLeave(HWND window)
     trackingWindow_ = nullptr;
     hoveredIndex_ = -1;
     hoveredCloseIndex_ = -1;
-    hoveredPinIndex_ = -1;
+    hoveredPinIndex_ = hoveredRecoveryIndex_ = -1;
     hoveredToolbar_ = {-1, -1};
     pressedToolbar_.reset();
     InvalidatePopups();
@@ -2223,6 +2261,13 @@ void DockWindowPreview::OnLeftButtonUp(POINT point)
                 native.id == pressed->button && snowdesktop::thumbnail_toolbar::Interactive(native))
                 toolbarClient_->Invoke(*pressed);
         }
+        return;
+    }
+    if (const int index = RecoveryButtonIndexAtPoint(point); index >= 0)
+    {
+        const HWND target = items_[index].window;
+        CancelPeek(true);
+        if (cloakRecoveryCallback_) cloakRecoveryCallback_(target);
         return;
     }
     const int pinIndex = PinButtonIndexAtPoint(point);
@@ -2278,7 +2323,7 @@ void DockWindowPreview::OnLeftButtonUp(POINT point)
 
 void DockWindowPreview::OnMiddleButtonUp(POINT point)
 {
-    if (ToolbarRegionAtPoint(point) >= 0) return;
+    if (ToolbarRegionAtPoint(point) >= 0 || RecoveryButtonIndexAtPoint(point) >= 0) return;
     CloseWindowAtIndex(CardIndexAtPoint(point));
 }
 
@@ -2459,7 +2504,8 @@ LRESULT CALLBACK DockWindowPreview::WindowProc(
         {
             const int index = preview->CardIndexAtPoint(point);
             if (index < 0 || preview->CloseButtonIndexAtPoint(point) >= 0 ||
-                preview->PinButtonIndexAtPoint(point) >= 0 || preview->ToolbarRegionAtPoint(point) >= 0)
+                preview->PinButtonIndexAtPoint(point) >= 0 || preview->RecoveryButtonIndexAtPoint(point) >= 0 ||
+                preview->ToolbarRegionAtPoint(point) >= 0)
                 break;
             contact.Begin(wParam, screen);
             preview->touchMoved_ = false;

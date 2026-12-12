@@ -6,6 +6,7 @@
 #include "window_pointer_observer.h"
 #include "dock/dock_window_pin.h"
 #include "dock/dock_window_helper_animation.h"
+#include "dock/dock_window_source_cloak.h"
 #include "theme/personalization.h"
 #include "platform/operation_feedback.h"
 
@@ -146,7 +147,7 @@ struct Engine
         const bool targeted = request.command == protocol::Command::TogglePin ||
             request.command == protocol::Command::CloseWindow || request.command == protocol::Command::MinimizeWindow ||
             request.command == protocol::Command::RestoreWindow || request.command == protocol::Command::StartMinimize ||
-            request.command == protocol::Command::StartRestore;
+            request.command == protocol::Command::StartRestore || request.command == protocol::Command::RecoverCloakedWindow;
         if (targeted && (!protocol::Current(request.target) || !TargetInCurrentSession(window)))
         { response.error = ERROR_INVALID_WINDOW_HANDLE; return response; }
         SetLastError(ERROR_SUCCESS);
@@ -190,6 +191,14 @@ struct Engine
             // Foreground ownership is independent of access to show/restore.
             // The host keeps its existing activation/readback policy.
             break;
+        case protocol::Command::RecoverCloakedWindow:
+        {
+            const HRESULT result = dock_source_cloak::RequestManualUncloak(window);
+            response.succeeded = SUCCEEDED(result);
+            if (FAILED(result)) response.error = HRESULT_FACILITY(result) == FACILITY_WIN32
+                ? HRESULT_CODE(result) : ERROR_GEN_FAILURE;
+            break;
+        }
         case protocol::Command::ConfigureTargets:
             response.succeeded = animation.Configure(request);
             break;
