@@ -260,6 +260,7 @@ void DesktopApp::RecoverDockWindowFromPreview(HWND window)
         wire::Request request;
         request.command = wire::Command::RecoverCloakedWindow;
         request.target = owner;
+        request.animation.identity = preview;
         if (!service.Submit(request, [complete](const wire::Response& response) { complete(response.succeeded != FALSE); }))
             complete(false);
         return;
@@ -282,8 +283,9 @@ void DesktopApp::ObserveDockCloakAfterActivation(HWND window)
     POINT cursor{};
     GetCursorPos(&cursor);
     const auto deadline = GetTickCount64() + 4000;
+    const auto settledSince = std::make_shared<ULONGLONG>(0);
     uiAnimationScheduler_.ScheduleInterval(100,
-        [this, target, cursor, deadline, settledSince = ULONGLONG{}](snowdesktop::UiScheduleToken token) mutable {
+        [this, target, cursor, deadline, settledSince](snowdesktop::UiScheduleToken token) {
             const ULONGLONG now = GetTickCount64();
             const HWND observed = wire::Window(target);
             const bool transitioning = dockWindowTransition_ && dockWindowTransition_->IsActiveFor(observed);
@@ -293,9 +295,9 @@ void DesktopApp::ObserveDockCloakAfterActivation(HWND window)
                 uiAnimationScheduler_.Cancel(token);
                 return;
             }
-            if (transitioning) { settledSince = 0; return; }
-            if (!settledSince) { settledSince = now; return; }
-            if (now - settledSince < 200) return;
+            if (transitioning) { *settledSince = 0; return; }
+            if (!*settledSince) { *settledSince = now; return; }
+            if (now - *settledSince < 200) return;
             uiAnimationScheduler_.Cancel(token);
             if (!ReadAppSideCloak(observed) || !IsDockTaskWindow(observed, true)) return;
 

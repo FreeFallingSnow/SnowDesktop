@@ -193,6 +193,13 @@ struct Engine
             break;
         case protocol::Command::RecoverCloakedWindow:
         {
+            const auto& preview = request.animation.identity;
+            if (!protocol::Current(preview) || preview.process != request.target.process ||
+                (preview.window != request.target.window && GetWindow(protocol::Window(preview), GW_OWNER) != window))
+            {
+                response.error = ERROR_INVALID_WINDOW_HANDLE;
+                break;
+            }
             const HRESULT result = dock_source_cloak::RequestManualUncloak(window);
             response.succeeded = SUCCEEDED(result);
             if (FAILED(result)) response.error = HRESULT_FACILITY(result) == FACILITY_WIN32
