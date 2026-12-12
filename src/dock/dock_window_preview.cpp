@@ -42,8 +42,9 @@ namespace
 
 constexpr wchar_t kDockWindowPreviewClassName[] =
     L"SnowDesktopDockWindowPreview";
-// dismiss_20_regular from the same pinned Fluent Regular font as kPin.
-constexpr wchar_t kCloseGlyph[] = L"\uF369";
+// Action glyphs from the same pinned Fluent Regular font as kPin.
+constexpr wchar_t kCloseGlyph[] = L"\uF369"; // dismiss_20_regular
+constexpr wchar_t kRestoreDisplayGlyph[] = L"\uE5F2"; // eye_20_regular
 
 int ScaleForDpi(int value, UINT dpi)
 {
@@ -1770,7 +1771,7 @@ void DockWindowPreview::Paint(HWND window)
                 DeleteObject(recoveryFill);
             }
             SetTextColor(dc, highlight);
-            DrawCenteredActionGlyph(dc, actionFont, snowdesktop::menu_fluent_glyphs::kShowFrequent, recoveryRect);
+            DrawCenteredActionGlyph(dc, actionFont, kRestoreDisplayGlyph, recoveryRect);
         }
 
         const bool pinned = DockWindowPin::IsPinned(items_[index].window);
