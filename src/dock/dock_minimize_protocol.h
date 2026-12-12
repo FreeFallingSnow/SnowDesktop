@@ -1,7 +1,6 @@
 #pragma once
 
 #include <windows.h>
-#include <dwmapi.h>
 
 namespace snowdesktop::dock_minimize
 {
@@ -9,11 +8,6 @@ inline constexpr wchar_t kTargetProperty[] = L"SnowDesktop.Dock.MinimizeTarget.v
 inline constexpr wchar_t kOwnerProperty[] = L"SnowDesktop.Dock.MinimizeOwner.v1";
 inline constexpr wchar_t kRevisionProperty[] = L"SnowDesktop.Dock.MinimizeRevision.v1";
 inline constexpr wchar_t kReadyProperty[] = L"SnowDesktop.Dock.MinimizeReady.v1";
-inline constexpr wchar_t kTransitionOverrideProperty[] = L"SnowDesktop.Dock.TransitionOverride.v1";
-inline constexpr wchar_t kGroupRestorePendingProperty[] = L"SnowDesktop.Dock.GroupRestorePending.v1";
-inline constexpr wchar_t kPreparedRestoreProperty[] = L"SnowDesktop.Dock.PreparedRestore.v1";
-inline constexpr wchar_t kOutgoingPresentationProperty[] = L"SnowDesktop.Dock.OutgoingPresentation.v1";
-inline constexpr wchar_t kPresentationSourceProperty[] = L"SnowDesktop.Dock.PresentationSource.v1";
 // A live transition HWND holds the original CBT request only until its first
 // frame is acknowledged. Older hosts/hooks simply keep their existing path.
 inline constexpr wchar_t kPresentationPendingProperty[] = L"SnowDesktop.Dock.MinimizePresentation.v1";
@@ -35,28 +29,6 @@ inline bool HasLiveOwner(HWND receiver) noexcept
     return receiver && GetWindowThreadProcessId(receiver, &process) && process &&
         GetPropW(receiver, kOwnerProperty) == ULongToHandle(process) &&
         GetPropW(receiver, kRevisionProperty) != nullptr;
-}
-
-inline HWND TransitionOverrideOwner(HWND window) noexcept
-{
-    return reinterpret_cast<HWND>(GetPropW(window, kTransitionOverrideProperty));
-}
-
-inline bool HasTransitionOverride(HWND window) noexcept
-{
-    const HWND owner = TransitionOverrideOwner(window);
-    return owner && GetPropW(window, kReadyProperty) == owner &&
-        GetPropW(window, kTargetProperty) == owner && HasLiveOwner(owner);
-}
-
-inline bool ReleaseTransitionOverride(HWND window, HWND owner) noexcept
-{
-    if (!owner || TransitionOverrideOwner(window) != owner) return false;
-    const BOOL disabled = FALSE;
-    if (FAILED(DwmSetWindowAttribute(window, DWMWA_TRANSITIONS_FORCEDISABLED, &disabled, sizeof(disabled))))
-        return false;
-    RemovePropW(window, kTransitionOverrideProperty);
-    return true;
 }
 
 // DWORD ticks are shared by x86/x64 and deliberately wrap at 49.7 days.

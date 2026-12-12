@@ -67,7 +67,7 @@ public:
     void ObserveWindowAction(WindowAction action, HWND target, DWORD timeoutMs = 5000);
     bool Submit(protocol::Request request, Completion completion = {});
     std::shared_ptr<ShowDesktopCompletion> PrepareShowDesktop(
-        protocol::ShowDesktopPreparation preparation, bool alignOnly = false, bool restoring = false);
+        protocol::ShowDesktopPreparation preparation, bool alignOnly = false);
     void Configure(bool enabled, HWND owner, std::function<void(DWORD)> completion);
     protocol::Response HelperSnapshot() const;
 private:

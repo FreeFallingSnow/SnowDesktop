@@ -79,23 +79,15 @@ struct DockWindowHelperAnimation::Impl
     void UpdateHooks()
     {
         std::vector<HWND> windows;
-        std::vector<HWND> animated;
-        const bool nativeSlide = ShowDesktopMode(false) == minimize::ShowDesktopMode::ScreenEdge;
-        const auto& imageApi = snowdesktop::dock_thumbnail::WindowImageApi();
         for (const auto& target : targets)
         {
             const HWND window = wire::Window(target.identity);
             if (wire::Current(target.identity) && !snowdesktop::dock_minimize::UsesNativeTransition(window))
-            {
                 windows.push_back(window);
-                if (imageApi.create && imageApi.querySize &&
-                    ((target.animate && !IsRectEmpty(&target.anchor)) || nativeSlide))
-                    animated.push_back(window);
-            }
         }
         std::sort(windows.begin(), windows.end(), std::less<HWND>{});
         windows.erase(std::unique(windows.begin(), windows.end()), windows.end());
-        hooks.UpdateTargets(windows, animated);
+        hooks.UpdateTargets(windows);
     }
     static LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wp, LPARAM lp)
     {
@@ -243,11 +235,10 @@ bool DockWindowHelperAnimation::Start(const wire::Target& target, bool restore)
         if (phase == DockWindowRestoreTransitionPhase::ActivateRestored) SetForegroundWindow(source);
     }, below);
 }
-bool DockWindowHelperAnimation::PrepareShowDesktop(const wire::ShowDesktopPreparation& preparation,
-    bool alignOnly, bool restoring)
+bool DockWindowHelperAnimation::PrepareShowDesktop(const wire::ShowDesktopPreparation& preparation, bool alignOnly)
 {
     const HWND host = wire::Window(impl_->hostReceiver);
-    const DWORD minimizeAll = restoring ? 0 : minimize::CurrentMinimizeAllAction(host);
+    const DWORD minimizeAll = minimize::CurrentMinimizeAllAction(host);
     const auto mode = impl_->ShowDesktopMode(minimizeAll != 0);
     if (!Available() || impl_->targets.empty() || mode == minimize::ShowDesktopMode::Disabled ||
         !minimize::RequestIsCurrent(preparation.deadline, GetTickCount()) ||
@@ -255,8 +246,6 @@ bool DockWindowHelperAnimation::PrepareShowDesktop(const wire::ShowDesktopPrepar
         return false;
     if (alignOnly)
         return impl_->showDesktop->AlignOutgoingDockStack(preparation.deadline, preparation.action, impl_->hostReceiver.process);
-    if (restoring)
-        return impl_->showDesktop->StartShellRestoreBatch(preparation.deadline, preparation.action);
 
     HWND dockBoundary = reinterpret_cast<HWND>(GetPropW(wire::Window(impl_->hostReceiver), Reveal::DockBoundaryProperty));
     DWORD dockProcess = 0;

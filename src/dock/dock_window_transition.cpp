@@ -812,13 +812,6 @@ bool DockWindowTransition::StartMinimize(
     if (helperRouting_ && snowdesktop::window_support::WindowSupport().Resolve(
             snowdesktop::window_support::Capability::MinimizeAnimation, sourceWindow).provider !=
             snowdesktop::window_support::Provider::InProcess) return false;
-    if (IsActiveFor(sourceWindow) && restoreAtLastFrame_ && !restoreRequested_ && IsIconic(sourceWindow_))
-    {
-        RemovePropW(sourceWindow_, snowdesktop::dock_minimize::kPreparedRestoreProperty);
-        restoreAtLastFrame_ = false;
-        if (!Reverse(DockWindowTransitionDirection::Minimize, {})) Finish();
-        return true; // The outstanding restore was superseded while still iconic.
-    }
     ObserveMinimize(sourceWindow, dockRect, true);
     if (IsActiveFor(sourceWindow) && pendingRestoreReversal_ && !pendingRestoreReversal_->showDesktopDeadline)
     {
@@ -844,9 +837,6 @@ bool DockWindowTransition::StartMinimize(
             sourceWindow, snowdesktop::window_support::Provider::InProcess, ERROR_NOT_SUPPORTED);
         return StartHelperAnimation(sourceWindow, dockRect, keepBelowWindow, false);
     }
-    if (!started)
-        snowdesktop::dock_minimize::ReleaseTransitionOverride(sourceWindow,
-            snowdesktop::dock_minimize::TransitionOverrideOwner(sourceWindow));
     return started;
 }
 
@@ -991,20 +981,6 @@ bool DockWindowTransition::StartRestore(
             snowdesktop::window_support::Provider::InProcess) return false;
     if (!restoreCallback)
         return false;
-    namespace minimize = snowdesktop::dock_minimize;
-    if (minimize::HasTransitionOverride(sourceWindow))
-    {
-        if (IsActiveFor(sourceWindow) && restoreAtLastFrame_)
-        {
-            restoreCallback_ = std::move(restoreCallback);
-            return true;
-        }
-        if (BeginRetainedRestore(sourceWindow, dockRect, restoreCallback, keepBelowWindow)) return true;
-        // A cold restore has no known drawable frame while the HWND is iconic.
-        minimize::ReleaseTransitionOverride(sourceWindow, minimize::TransitionOverrideOwner(sourceWindow));
-        if (IsActiveFor(sourceWindow)) Finish();
-        return false;
-    }
     const bool started = Start(
         sourceWindow, dockRect,
         DockWindowTransitionDirection::Restore,
@@ -1025,86 +1001,11 @@ bool DockWindowTransition::StartExternalRestore(HWND sourceWindow, DWORD deadlin
     if (snowdesktop::dock_minimize::UsesNativeTransition(sourceWindow) ||
         !snowdesktop::dock_minimize::RequestIsCurrent(deadline, GetTickCount()))
         return false;
-    if (restoreAtLastFrame_ && restoreRequested_ && IsActiveFor(sourceWindow)) return true;
-    if (snowdesktop::dock_minimize::HasTransitionOverride(sourceWindow))
-    {
-        // An Explorer without group preparation must keep its normal restore.
-        snowdesktop::dock_minimize::ReleaseTransitionOverride(sourceWindow,
-            snowdesktop::dock_minimize::TransitionOverrideOwner(sourceWindow));
-        return false;
-    }
     if (IsActive()) Finish();
     // The caller is inside the native window's restore notification. The
     // overlay follows that operation and never submits a second restore.
     return Start(sourceWindow, dockRect, DockWindowTransitionDirection::Restore,
         [](HWND, DockWindowRestoreTransitionPhase) {}, nullptr, deadline, desktopDestination, IsUsableRect(dockRect));
-}
-
-bool DockWindowTransition::HasRetainedMinimizeScene() const
-{
-    return parkedMinimizeScene_ && SourceIdentityCurrent() && IsIconic(sourceWindow_) &&
-        snowdesktop::dock_minimize::HasTransitionOverride(sourceWindow_);
-}
-
-bool DockWindowTransition::BeginRetainedDesktopRestore(HWND source, DWORD action)
-{
-    return BeginRetainedRestore(source, dockRect_, [](HWND, DockWindowRestoreTransitionPhase) {}, nullptr, action);
-}
-
-bool DockWindowTransition::BeginRetainedRestore(HWND source, RECT anchor, RestoreCallback callback,
-    HWND keepBelow, DWORD desktopAction)
-{
-    namespace minimize = snowdesktop::dock_minimize;
-    const bool reversing = IsActive() && retainMinimizeScene_ &&
-        direction_ == DockWindowTransitionDirection::Minimize && IsIconic(sourceWindow_);
-    if ((!HasRetainedMinimizeScene() && !reversing) || source != sourceWindow_ || !hwnd_ ||
-        !SystemWindowAnimationsEnabled(effect_) ||
-        (!desktopAction && !EqualRect(&dockRect_, &anchor))) return false;
-    if (!SetPropW(source, minimize::kPreparedRestoreProperty, hwnd_)) return false;
-    if (desktopAction && !SetPropW(hwnd_, minimize::kGroupRestorePendingProperty, ULongToHandle(desktopAction)))
-    {
-        RemovePropW(source, minimize::kPreparedRestoreProperty);
-        return false;
-    }
-
-    parkedMinimizeScene_ = false;
-    restoreAtLastFrame_ = true;
-    if (reversing)
-    {
-        awaitingSlideOutPresentation_ = false;
-        if (Reverse(DockWindowTransitionDirection::Restore, std::move(callback))) return true;
-        Finish();
-        return false;
-    }
-    direction_ = DockWindowTransitionDirection::Restore;
-    restoreCallback_ = std::move(callback);
-    transitionStartTimeMs_ = animationStartTimeMs_ = MonotonicTimeMilliseconds();
-    animationDurationMs_ = TransitionDuration(effect_);
-    fromRect_ = effect_ == 2 ? windowRect_ : ResolveTransitionAnchor();
-    toRect_ = windowRect_;
-    collapseFrom_ = 1.0;
-    collapseTo_ = 0.0;
-    animationFromOpacity_ = effect_ == DesktopEdgeSlideEffect ? 255 : ResolveDockWindowTransitionOpacity(direction_, 0);
-    animationToOpacity_ = 255;
-    hasLastFrame_ = false;
-    lastGenieCollapse_ = -1.0;
-    compositionTimelineActive_ = false;
-    const HWND above = ResolveDockWindowTransitionInsertAfter(keepBelow, static_cast<bool>(presentationCallback_));
-    if (!ApplyFrame(0.0) || !SetWindowPos(hwnd_, above, 0, 0, 0, 0,
-            SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW))
-    {
-        Finish();
-        return false;
-    }
-    presenting_ = true;
-    if (presentationCallback_) presentationCallback_(hwnd_);
-    if (!presenting_ || !ScheduleAnimationWake())
-    {
-        Finish();
-        return false;
-    }
-    if (diagnosticCallback_) diagnosticCallback_(L"Dock restore: retained image before native restore");
-    return true;
 }
 
 bool DockWindowTransition::ReverseShowDesktop(
@@ -1557,8 +1458,7 @@ bool DockWindowTransition::Start(
             snowdesktop::dock_minimize::RequestIsCurrent(nativeDeadline, GetTickCount()) &&
             SetPropW(hwnd_, snowdesktop::dock_minimize::kPresentationDeadlineProperty,
                 ULongToHandle(nativeDeadline));
-        const bool cloaked = canCloak && (restoring
-            ? AcquireSourceCloak(true) && sourceCloaked_ : PrepareMinimizeSource());
+        const bool cloaked = canCloak && AcquireSourceCloak(restoring) && sourceCloaked_;
         RemovePropW(hwnd_, snowdesktop::dock_minimize::kPresentationDeadlineProperty);
         if (!cloaked || (!restoring && IsIconic(sourceWindow_)) ||
             !snowdesktop::dock_minimize::RequestIsCurrent(nativeDeadline, GetTickCount()))
@@ -1681,42 +1581,6 @@ bool DockWindowTransition::AcquireSourceCloak(bool nativeRestorePending)
     return true;
 }
 
-bool DockWindowTransition::PrepareMinimizeSource()
-{
-    if (!snowdesktop::dock_minimize::HasTransitionOverride(sourceWindow_)) return AcquireSourceCloak();
-    // The original native minimize can follow immediately. Preserve the
-    // prepared scene for the next restore while this HWND is still drawable.
-    HRESULT hr = S_OK;
-    if (genieWindowImages_.empty()) hr = compositionWindowImage_.Freeze();
-    else for (auto& image : genieWindowImages_)
-    {
-        hr = image.Freeze();
-        if (FAILED(hr)) break;
-    }
-    if (FAILED(hr))
-    {
-        LogAbort(L"retain-source-image", hr);
-        snowdesktop::dock_minimize::ReleaseTransitionOverride(sourceWindow_,
-            snowdesktop::dock_minimize::TransitionOverrideOwner(sourceWindow_));
-        return false;
-    }
-    retainMinimizeScene_ = true;
-    return true;
-}
-
-void DockWindowTransition::ParkMinimizedScene()
-{
-    if (animationToken_) animationScheduler_->Cancel(std::exchange(animationToken_, 0));
-    ShowWindow(hwnd_, SW_HIDE);
-    externalMinimize_ = false;
-    externalMinimizeObserved_ = false;
-    awaitingSlideOutPresentation_ = false;
-    presentationBarrier_.reset();
-    compositionTimelineActive_ = false;
-    parkedMinimizeScene_ = true;
-    if (std::exchange(presenting_, false) && presentationCallback_) presentationCallback_(nullptr);
-}
-
 void CALLBACK DockWindowTransition::RunRestoreCloak(PTP_CALLBACK_INSTANCE instance, void* context)
 {
     if (instance) CallbackMayRunLong(instance);
@@ -1817,11 +1681,9 @@ bool DockWindowTransition::PrepareMinimizePresentation(double now)
         IsWindowVisible(sourceWindow_) && !IsIconic(sourceWindow_) &&
         ResolveVisibleWindowRect(sourceWindow_, frame) && EqualRect(&frame, &windowRect_) &&
         (!externalMinimize_ || snowdesktop::dock_minimize::RequestIsCurrent(externalMinimizeDeadline_, GetTickCount()));
-    if (!ready || !PrepareMinimizeSource() ||
+    if (!ready || !AcquireSourceCloak() ||
         (externalMinimize_ && !snowdesktop::dock_minimize::RequestIsCurrent(externalMinimizeDeadline_, GetTickCount())))
     {
-        snowdesktop::dock_minimize::ReleaseTransitionOverride(sourceWindow_,
-            snowdesktop::dock_minimize::TransitionOverrideOwner(sourceWindow_));
         LogAbort(L"minimize-presentation-or-cloak", FAILED(*result) ? *result : E_ABORT);
         CompleteImmediately();
         return false;
@@ -2054,8 +1916,7 @@ bool DockWindowTransition::Reverse(
             return false;
         }
     }
-    else if (direction_ == DockWindowTransitionDirection::Restore && !restoreAtLastFrame_ &&
-        !restoredGeometryReady && !BeginRestoreCloak())
+    else if (direction_ == DockWindowTransitionDirection::Restore && !restoredGeometryReady && !BeginRestoreCloak())
     {
         Finish();
         return false;
@@ -3018,12 +2879,6 @@ bool DockWindowTransition::OnAnimationFrame(
         Finish();
         return false;
     }
-    if (restoreAtLastFrame_ && !restoreRequested_ && !IsIconic(sourceWindow_))
-    {
-        // An independent activation can beat the planned native restore.
-        Finish();
-        return false;
-    }
     if (externalMinimize_)
     {
         if (awaitingMinimizePresentation_ &&
@@ -3083,8 +2938,7 @@ bool DockWindowTransition::OnAnimationFrame(
                 (GetWindowLongPtrW(hwnd_, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0);
             diagnosticCallback_(message);
         }
-        if (SUCCEEDED(*presented) && retainMinimizeScene_ && IsIconic(sourceWindow_)) ParkMinimizedScene();
-        else Finish();
+        Finish();
         return false;
     }
     if (awaitingMinimizePresentation_)
@@ -3151,24 +3005,6 @@ bool DockWindowTransition::OnAnimationFrame(
         {
             Finish();
             return false;
-        }
-        if (restorePresentationPhase_ == RestorePresentationPhase::BeforeNativeRestore)
-        {
-            const auto result = PresentationBarrierResult(now);
-            if (!result) return true;
-            presentationBarrier_.reset();
-            restorePresentationPhase_ = RestorePresentationPhase::None;
-            if (FAILED(*result))
-            {
-                CompleteRestoreAfterRenderFailure();
-                return false;
-            }
-            // Completing a prepared group only releases the Explorer detour.
-            // Ordinary Dock activation issues its accepted request here.
-            restoreRequested_ = true;
-            RemovePropW(hwnd_, snowdesktop::dock_minimize::kGroupRestorePendingProperty);
-            restoreCallback_(sourceWindow_, DockWindowRestoreTransitionPhase::RequestRestore);
-            return IsActive();
         }
         if (restorePresentationPhase_ == RestorePresentationPhase::AlignedImage)
         {
@@ -3356,12 +3192,6 @@ bool DockWindowTransition::OnAnimationFrame(
         restoreCleanupDeadlineMs_ =
             now + static_cast<double>(
                 kRestoreCleanupTimeoutMs);
-        if (restoreAtLastFrame_ && !restoreRequested_ &&
-            !BeginPresentationBarrier(RestorePresentationPhase::BeforeNativeRestore))
-        {
-            CompleteRestoreAfterRenderFailure();
-            return false;
-        }
         return true;
     }
     if (effect_ == DesktopEdgeSlideEffect && direction_ == DockWindowTransitionDirection::Minimize)
@@ -3372,11 +3202,6 @@ bool DockWindowTransition::OnAnimationFrame(
         presentationBarrierDeadlineMs_ = now + kRestoreCleanupTimeoutMs;
         BeginPresentationBarrier(RestorePresentationPhase::None);
         return true;
-    }
-    if (retainMinimizeScene_ && IsIconic(sourceWindow_))
-    {
-        ParkMinimizedScene();
-        return false;
     }
     Finish();
     return false;
@@ -3632,9 +3457,6 @@ void DockWindowTransition::
 CompleteRestoreAfterRenderFailure()
 {
     const auto identity = snowdesktop::window_support::protocol::Capture(sourceWindow_);
-    if (restoreAtLastFrame_ && IsIconic(sourceWindow_))
-        snowdesktop::dock_minimize::ReleaseTransitionOverride(sourceWindow_,
-            snowdesktop::dock_minimize::TransitionOverrideOwner(sourceWindow_));
     auto callback = direction_ == DockWindowTransitionDirection::Restore ?
         std::move(restoreCallback_) : RestoreCallback{};
     Finish();
@@ -3712,15 +3534,9 @@ void DockWindowTransition::Finish()
             SetPropW(sourceCloakWindow_, cloak::RecoveryProperty, owner.token);
     }
     restoreCloak_.reset();
-    if (restoreAtLastFrame_ && SourceIdentityCurrent() &&
-        GetPropW(sourceWindow_, snowdesktop::dock_minimize::kPreparedRestoreProperty) == hwnd_)
-        RemovePropW(sourceWindow_, snowdesktop::dock_minimize::kPreparedRestoreProperty);
-    if (SourceIdentityCurrent() && GetPropW(sourceWindow_, snowdesktop::dock_minimize::kOutgoingPresentationProperty) == hwnd_)
-        RemovePropW(sourceWindow_, snowdesktop::dock_minimize::kOutgoingPresentationProperty);
     ClearExternalPresentationWait();
     awaitingMinimizePresentation_ = false;
     pendingExternalRestore_ = false;
-    retainMinimizeScene_ = parkedMinimizeScene_ = restoreAtLastFrame_ = false;
     pendingRestoreReversal_.reset();
     minimizeSourceWindowRect_ = {};
     minimizeRequest_ = {};
@@ -3750,8 +3566,6 @@ void DockWindowTransition::Finish()
     {
         RemovePropW(transitionWindow, kThumbnailTimelineProperty);
         RemovePropW(transitionWindow, DesktopDockStackReadyProperty);
-        RemovePropW(transitionWindow, snowdesktop::dock_minimize::kGroupRestorePendingProperty);
-        RemovePropW(transitionWindow, snowdesktop::dock_minimize::kPresentationSourceProperty);
         ShowWindow(
             transitionWindow, SW_HIDE);
         SetWindowRgn(
@@ -3928,7 +3742,7 @@ bool DockWindowTransition::IsActive() const
         const auto snapshot = snowdesktop::window_support::WindowSupport().HelperSnapshot();
         if (snapshot.animationActive && snowdesktop::window_support::protocol::Current(snapshot.animationTarget)) return true;
     }
-    return !parkedMinimizeScene_ && sourceWindow_ != nullptr && compositionTarget_;
+    return sourceWindow_ != nullptr && compositionTarget_;
 }
 
 bool DockWindowTransition::IsActiveFor(

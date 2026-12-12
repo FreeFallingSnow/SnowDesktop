@@ -160,8 +160,7 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     }
     if (msg >= 0xC000 && (msg == snowdesktop::taskbar_hook::show_desktop::PrepareMessage() ||
-        msg == snowdesktop::taskbar_hook::show_desktop::PrepareMinimizeAllMessage() ||
-        msg == snowdesktop::taskbar_hook::show_desktop::PrepareRestoreMessage()))
+        msg == snowdesktop::taskbar_hook::show_desktop::PrepareMinimizeAllMessage()))
     {
         namespace show = snowdesktop::taskbar_hook::show_desktop;
         namespace minimize = snowdesktop::dock_minimize;
@@ -176,16 +175,6 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             return 0;
         const DWORD deadline = static_cast<DWORD>(lp);
         if (!minimize::RequestIsCurrent(deadline, GetTickCount())) return 0;
-        if (msg == show::PrepareRestoreMessage())
-        {
-            const DWORD action = minimize::CurrentShowDesktopAction(hwnd);
-            if (!action) return 0;
-            auto helper = snowdesktop::window_support::WindowSupport().PrepareShowDesktop(
-                {action, deadline, 0}, false, true);
-            const bool local = windowEdgeReveal_->StartShellRestoreBatch(deadline, action);
-            const bool elevated = helper && helper->Wait(minimize::RemainingRequestTime(deadline, GetTickCount()));
-            return local || elevated;
-        }
         minimize::ArmGroupAction(hwnd, minimizeAll);
         const DWORD action = minimizeAll ? minimize::CurrentMinimizeAllAction(hwnd) : minimize::CurrentShowDesktopAction(hwnd);
         const bool slideToEdge = !minimizeAll && generalSettings_.nativeWindowSlideAnimationEnabled;

@@ -12,7 +12,7 @@ public:
     ~DockExternalMinimize() { Stop(); }
     bool Start(HWND receiver, const std::wstring& nativeDll,
         std::wstring helperExecutable, std::wstring helperDll);
-    void UpdateTargets(std::span<const HWND> windows, std::span<const HWND> animated = {});
+    void UpdateTargets(std::span<const HWND> windows);
     void Stop() noexcept;
     bool OwnsTarget(HWND window) const noexcept;
     bool IsMinimizeButtonPress(HWND window, POINT screenPoint) const noexcept;
