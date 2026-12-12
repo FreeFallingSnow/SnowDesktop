@@ -3270,7 +3270,7 @@
   "settings.desktopContentStorage.moveIntoDock": "Przenieś do folderu Docka",
   "settings.desktopContentStorage.copyIntoDock": "Skopiuj do folderu Docka",
   "settings.desktopContentStorage.linkIntoDock": "Utwórz skrót w folderze Docka",
-  "settings.desktopContentStorage.confirmEnable": "Pliki zebrane w Docku zostaną przeniesione do folderu poniżej. Pozostałe pliki znajdujące się już w tym folderze zostaną przeniesione na pulpit osobisty. Po wyłączeniu opcji pliki zebrane w Docku również wrócą na pulpit osobisty. Powiązania są aktualizowane po przeniesieniu plików źródłowych. Kontynuować?",
+  "settings.desktopContentStorage.confirmEnable": "Pliki zebrane w Docku zostaną przeniesione do folderu poniżej. Pozostałe pliki znajdujące się już w tym folderze zostaną przeniesione na pulpit osobisty. Po wyłączeniu opcji pliki zebrane w Docku również wrócą na pulpit osobisty. Powiązania są aktualizowane po przeniesieniu plików źródłowych.\n\nPliki z tego folderu i z pulpitu systemu Windows o tej samej nazwie i identycznej zawartości zostaną automatycznie scalone. Zbędna kopia trafi do Kosza. Pliki z pulpitu publicznego zostaną zachowane.\n\nKontynuować?",
   "settings.desktopContentStorage.crossVolume": "Ten folder znajduje się na innym dysku niż pulpit Windows. Pliki są najpierw kopiowane, więc przenoszenie może potrwać dłużej.",
   "app.interact.select_folder_or_library": "Wybierz folder lub bibliotekę do zmapowania",
   "app.library.locationUnavailable": "Ta lokalizacja biblioteki jest niedostępna",

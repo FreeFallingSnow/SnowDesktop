@@ -3270,7 +3270,7 @@
   "settings.desktopContentStorage.moveIntoDock": "移入 Dock 存储文件夹",
   "settings.desktopContentStorage.copyIntoDock": "复制到 Dock 存储文件夹",
   "settings.desktopContentStorage.linkIntoDock": "在 Dock 存储文件夹创建快捷方式",
-  "settings.desktopContentStorage.confirmEnable": "开启后，Dock 收纳的文件会移入下方文件夹。这个文件夹里未被 Dock 收纳的文件会移到个人桌面。关闭后，Dock 收纳的文件也会移回个人桌面。映射会跟随源文件移动。是否继续？",
+  "settings.desktopContentStorage.confirmEnable": "开启后，Dock 收纳的文件会移入下方文件夹。这个文件夹里未被 Dock 收纳的文件会移到个人桌面。关闭后，Dock 收纳的文件也会移回个人桌面。映射会跟随源文件移动。\n\n下方文件夹与 Windows 桌面中同名且内容相同的文件会自动合并，多余的副本会送入回收站。公共桌面的原件会保留。\n\n是否继续？",
   "settings.desktopContentStorage.crossVolume": "此文件夹和 Windows 桌面不在同一个盘上。移动会先复制文件，可能需要更长时间。",
   "app.interact.select_folder_or_library": "选择要映射的文件夹或库",
   "app.library.locationUnavailable": "此库位置不可用",

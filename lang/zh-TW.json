@@ -3270,7 +3270,7 @@
   "settings.desktopContentStorage.moveIntoDock": "移入 Dock 儲存資料夾",
   "settings.desktopContentStorage.copyIntoDock": "複製到 Dock 儲存資料夾",
   "settings.desktopContentStorage.linkIntoDock": "在 Dock 儲存資料夾建立捷徑",
-  "settings.desktopContentStorage.confirmEnable": "開啟後，Dock 收納的檔案會移入下方資料夾。這個資料夾內未由 Dock 收納的檔案會移到個人桌面。關閉後，Dock 收納的檔案也會移回個人桌面。對應會隨來源檔案移動。要繼續嗎？",
+  "settings.desktopContentStorage.confirmEnable": "開啟後，Dock 收納的檔案會移入下方資料夾。這個資料夾內未由 Dock 收納的檔案會移到個人桌面。關閉後，Dock 收納的檔案也會移回個人桌面。對應會隨來源檔案移動。\n\n下方資料夾與 Windows 桌面中同名且內容相同的檔案會自動合併，多餘的副本會移至資源回收筒。公用桌面上的原始檔案會保留。\n\n要繼續嗎？",
   "settings.desktopContentStorage.crossVolume": "此資料夾與 Windows 桌面位於不同磁碟機。移動會先複製檔案，可能需要較長時間。",
   "app.interact.select_folder_or_library": "選擇要對應的資料夾或媒體櫃",
   "app.library.locationUnavailable": "此媒體櫃位置無法使用",

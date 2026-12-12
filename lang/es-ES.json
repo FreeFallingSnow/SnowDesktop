@@ -3270,7 +3270,7 @@
   "settings.desktopContentStorage.moveIntoDock": "Mover al almacenamiento del Dock",
   "settings.desktopContentStorage.copyIntoDock": "Copiar al almacenamiento del Dock",
   "settings.desktopContentStorage.linkIntoDock": "Crear acceso directo en el almacenamiento del Dock",
-  "settings.desktopContentStorage.confirmEnable": "Los archivos guardados en el Dock se trasladarán a la carpeta de abajo. Los demás archivos que ya estén en esa carpeta se trasladarán a tu escritorio personal. Al desactivar la opción, los archivos guardados en el Dock también volverán a tu escritorio personal. Los vínculos siguen a los archivos de origen cuando se trasladan. ¿Continuar?",
+  "settings.desktopContentStorage.confirmEnable": "Los archivos guardados en el Dock se trasladarán a la carpeta de abajo. Los demás archivos que ya estén en esa carpeta se trasladarán a tu escritorio personal. Al desactivar la opción, los archivos guardados en el Dock también volverán a tu escritorio personal. Los vínculos siguen a los archivos de origen cuando se trasladan.\n\nSi un archivo de esta carpeta tiene el mismo nombre y contenido que otro del escritorio de Windows, se combinarán automáticamente. La copia sobrante irá a la papelera de reciclaje. Se conservarán los archivos del escritorio público.\n\n¿Continuar?",
   "settings.desktopContentStorage.crossVolume": "Esta carpeta está en una unidad distinta de la del escritorio de Windows. Al mover los archivos se realiza primero una copia y puede tardar más.",
   "app.interact.select_folder_or_library": "Selecciona la carpeta o biblioteca que quieres asignar",
   "app.library.locationUnavailable": "Esta ubicación de la biblioteca no está disponible",

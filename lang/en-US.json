@@ -3270,7 +3270,7 @@
   "settings.desktopContentStorage.moveIntoDock": "Move into Dock storage",
   "settings.desktopContentStorage.copyIntoDock": "Copy into Dock storage",
   "settings.desktopContentStorage.linkIntoDock": "Create a shortcut in Dock storage",
-  "settings.desktopContentStorage.confirmEnable": "Files collected into Dock move to the folder below. Any other files already in that folder move to your personal desktop. Turning this off returns the files collected into Dock to your personal desktop too. Mappings follow their source files when they move. Continue?",
+  "settings.desktopContentStorage.confirmEnable": "Files collected into Dock move to the folder below. Any other files already in that folder move to your personal desktop. Turning this off returns the files collected into Dock to your personal desktop too. Mappings follow their source files when they move.\n\nIf a file in this folder has the same name and contents as a file on the Windows desktop, the two are automatically merged. The extra copy goes to the Recycle Bin. Files on the public desktop are kept.\n\nContinue?",
   "settings.desktopContentStorage.crossVolume": "This folder is on a different drive from the Windows desktop. Moving files involves copying them first and may take longer.",
   "app.interact.select_folder_or_library": "Select Folder or Library to Map",
   "app.library.locationUnavailable": "This library location is unavailable",

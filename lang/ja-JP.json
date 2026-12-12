@@ -3270,7 +3270,7 @@
   "settings.desktopContentStorage.moveIntoDock": "Dock の保存先に移動",
   "settings.desktopContentStorage.copyIntoDock": "Dock の保存先にコピー",
   "settings.desktopContentStorage.linkIntoDock": "Dock の保存先にショートカットを作成",
-  "settings.desktopContentStorage.confirmEnable": "Dock に収納したファイルは下のフォルダーに移動します。そのフォルダーにあるその他のファイルは個人用デスクトップに移動します。この機能を無効にすると、Dock に収納したファイルも個人用デスクトップに戻ります。元のファイルが移動すると、マッピング先も更新されます。続行しますか？",
+  "settings.desktopContentStorage.confirmEnable": "Dock に収納したファイルは下のフォルダーに移動します。そのフォルダーにあるその他のファイルは個人用デスクトップに移動します。この機能を無効にすると、Dock に収納したファイルも個人用デスクトップに戻ります。元のファイルが移動すると、マッピング先も更新されます。\n\nこのフォルダーと Windows デスクトップに名前も内容も同じファイルがある場合は、自動的に 1 つにまとめ、余分なコピーをごみ箱に移動します。パブリック デスクトップのファイルは残ります。\n\n続行しますか？",
   "settings.desktopContentStorage.crossVolume": "このフォルダーは Windows デスクトップとは別のドライブにあります。移動の前にコピーが行われるため、時間がかかる場合があります。",
   "app.interact.select_folder_or_library": "マッピングするフォルダーまたはライブラリを選択",
   "app.library.locationUnavailable": "このライブラリの場所は利用できません",

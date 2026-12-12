@@ -3270,7 +3270,7 @@
   "settings.desktopContentStorage.moveIntoDock": "Déplacer vers le stockage du Dock",
   "settings.desktopContentStorage.copyIntoDock": "Copier dans le stockage du Dock",
   "settings.desktopContentStorage.linkIntoDock": "Créer un raccourci dans le stockage du Dock",
-  "settings.desktopContentStorage.confirmEnable": "Les fichiers rangés dans le Dock seront déplacés vers le dossier ci-dessous. Les autres fichiers déjà présents dans ce dossier seront déplacés vers votre bureau personnel. Si vous désactivez cette option, les fichiers rangés dans le Dock reviendront eux aussi sur votre bureau personnel. Les associations suivent le déplacement des fichiers sources. Continuer ?",
+  "settings.desktopContentStorage.confirmEnable": "Les fichiers rangés dans le Dock seront déplacés vers le dossier ci-dessous. Les autres fichiers déjà présents dans ce dossier seront déplacés vers votre bureau personnel. Si vous désactivez cette option, les fichiers rangés dans le Dock reviendront eux aussi sur votre bureau personnel. Les associations suivent le déplacement des fichiers sources.\n\nLes fichiers de ce dossier et du bureau Windows dont le nom et le contenu sont identiques seront automatiquement fusionnés. La copie en trop ira dans la Corbeille. Les fichiers du bureau public seront conservés.\n\nContinuer ?",
   "settings.desktopContentStorage.crossVolume": "Ce dossier et le bureau Windows se trouvent sur des lecteurs différents. Les fichiers sont d’abord copiés, ce qui peut allonger le déplacement.",
   "app.interact.select_folder_or_library": "Sélectionner le dossier ou la bibliothèque à associer",
   "app.library.locationUnavailable": "Cet emplacement de la bibliothèque est indisponible",
