@@ -91,6 +91,7 @@ bool Scene::SameContent(const Scene& other)const
     {
         const auto& a=nodes[i];const auto& b=other.nodes[i];
         if(a.id!=b.id||a.hoverGroup!=b.hoverGroup||a.role!=b.role||!SameRect(a.bounds,b.bounds)||!SameRect(a.clip,b.clip)||
+            !SameRect(a.paintInset,b.paintInset)||
             a.text!=b.text||a.detail!=b.detail||a.glyph!=b.glyph||a.detailGlyph!=b.detailGlyph||a.trailingGlyph!=b.trailingGlyph||
             a.tooltip!=b.tooltip||a.accessibilityLabel!=b.accessibilityLabel||
             a.fontSize!=b.fontSize||a.value!=b.value||a.glyphSize!=b.glyphSize||a.fluentGlyph!=b.fluentGlyph||a.enabled!=b.enabled||a.selected!=b.selected||
@@ -333,7 +334,8 @@ HRESULT Draw(ID2D1DeviceContext* dc, IDWriteFactory* factory, const Scene& scene
         }
         const auto& n = scene.nodes[nodeIndex];
         if (HasClip(n.clip)) dc->PushAxisAlignedClip(n.clip, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-        const auto r = n.bounds;
+        const auto r = D2D1::RectF(n.bounds.left + n.paintInset.left, n.bounds.top + n.paintInset.top,
+            n.bounds.right - n.paintInset.right, n.bounds.bottom - n.paintInset.bottom);
         const bool groupedCard=n.role==Role::Card&&!n.hoverGroup.empty();
         const bool hot = groupedCard ? hoverNode&&hoverNode->hoverGroup==n.hoverGroup :
             n.id==hovered&&n.CanOpenContextMenu();

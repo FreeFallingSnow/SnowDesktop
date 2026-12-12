@@ -44,6 +44,8 @@ struct Node
     // Style belongs to each continuous sample segment, including after gaps.
     std::vector<bool> dashedPaths;
     bool fillPaths = false, chartGrid = true;
+    // Keep visual spacing inside adjacent input cells. Input and accessibility use bounds.
+    D2D1_RECT_F paintInset{};
     bool Interactive() const;
     bool CanOpenContextMenu() const;
 };

@@ -818,7 +818,8 @@ void SystemPanelModel::SaveQuickControls()
 void SystemPanelModel::QuickControls(float& y)
 {
     Add("quick.heading",ui::Role::Text,Rect(16,y,scene_.width-60,28),_LW("controlCenter.quickControls")).fontSize=12;
-    auto& manage=Add("quick.manage",ui::Role::Icon,Rect(scene_.width-40,y+2,24,24),L"",L"\uE70F");
+    auto& manage=Add("quick.manage",ui::Role::Icon,Rect(scene_.width-44,y,32,32),L"",L"\uE70F");
+    manage.paintInset={4,2,4,6};
     manage.glyphSize=13;
     manage.tooltip=manage.accessibilityLabel=_LW("controlCenter.manageButtons");Command(manage.id,[this]{Select("quick-manage");});y+=32;
     constexpr int columns=4;const float slot=(scene_.width-16)/columns;int index=0;
@@ -966,13 +967,15 @@ void SystemPanelModel::ManageQuickControls(float& y)
         for(const int delta:{-1,1})
         {
             const auto nodeId=prefix+(delta<0?".up":".down");
-            auto& move=Add(nodeId,ui::Role::Icon,Rect(right-(delta<0?100.f:68.f),y+4,28,32),L"",delta<0?L"\uE70E":L"\uE70D");
+            auto& move=Add(nodeId,ui::Role::Icon,Rect(right-(delta<0?102.f:70.f),y,32,40),L"",delta<0?L"\uE70E":L"\uE70D");
+            move.paintInset={2,4,2,4};
             // A control outside the order has no slot to reorder yet.
             move.enabled=configured&&(delta<0?position>0:position+1<settings_.quickControlOrder.size());
             move.tooltip=move.accessibilityLabel=name+L" · "+_LW(delta<0?"controlCenter.moveUp":"controlCenter.moveDown");
             Command(nodeId,[this,id,delta]{auto& order=settings_.quickControlOrder;const auto at=std::find(order.begin(),order.end(),id);if(at==order.end())return;const auto next=at-order.begin()+delta;if(next<0||next>=static_cast<std::ptrdiff_t>(order.size()))return;std::swap(order[static_cast<std::size_t>(at-order.begin())],order[static_cast<std::size_t>(next)]);SaveQuickControls();});
         }
-        auto& show=Add(prefix+".visible",ui::Role::CheckBox,Rect(right-36,y+4,36,32));
+        auto& show=Add(prefix+".visible",ui::Role::CheckBox,Rect(right-38,y,38,40));
+        show.paintInset={2,4,0,4};
         show.selected=visible;show.tooltip=show.accessibilityLabel=name+L" · "+_LW(visible?"controlCenter.hideButton":"controlCenter.showButton");
         Command(show.id,[this,id]{
             if(QuickControlVisible(id))
@@ -1051,7 +1054,8 @@ void SystemPanelModel::WifiPage(float& y)
     const bool powered=available&&enabled->boolean;
     const bool denied=(snapshot&&snapshot->error=="accessDenied")||j::String(current,"error")=="accessDenied";
     const auto radioGroup="wifi.radio:"+interface_;
-    auto& scan=Add("wifi.scan",ui::Role::Icon,Rect(scene_.width-152,10,36,36),L"",L"\uE72C");scan.enabled=powered;
+    auto& scan=Add("wifi.scan",ui::Role::Icon,Rect(scene_.width-152,10,40,36),L"",L"\uE72C");scan.enabled=powered;
+    scan.paintInset.right=4;
     scan.tooltip=scan.accessibilityLabel=_LW("controlCenter.scan");
     if(!interface_.empty())BindAction("wifi.scan","wifi.scan:"+interface_,interface_,{},radioGroup);
     Command("wifi.scan",[this]{Start("network.wifi.scan",{{"interfaceId",interface_}});});
@@ -1270,7 +1274,7 @@ void SystemPanelModel::Media(float& y)
     for(const auto* command:{"previous","toggle","next"})
     {
         const std::string id=std::string("media.")+command;
-        auto& node=Add(id,ui::Role::Icon,Rect(controlsLeft+index*36,y,32,32),L"",
+        auto& node=Add(id,ui::Role::Icon,Rect(controlsLeft-2+index*36,y-2,36,36),L"",
             index==0?L"\uE892":index==2?L"\uE893":selected->playbackStatus=="playing"?L"\uE769":L"\uE768");
         node.tooltip=_LW((std::string("controlCenter.")+command).c_str());
         node.enabled=index==0?selected->controls.canPrevious:index==2?selected->controls.canNext:selected->controls.canPlayPause;
@@ -1563,15 +1567,20 @@ void SystemPanelModel::Calendar()
                 if(const auto day=calendarDetails_.find(*date);day!=calendarDetails_.end()&&day->second.day==1)
                 {nextSecondaryMonth=*date;break;}
     const bool hasToggle=calendarDetails_.contains(monthStart);
+    const bool toggleInHeading=hasToggle && monthWidth<222.f;
     const auto monthText=calendarDisplaySecondary_&&!calendarDetails_.at(monthStart).monthHeading.empty()?Wide(calendarDetails_.at(monthStart).monthHeading):
         std::to_wstring(month->year)+L" / "+std::to_wstring(month->month);
-    auto& monthLabel=Add("calendar.month",ui::Role::Text,Rect(monthLeft,monthTop,toolbar>36?monthWidth:monthWidth-(hasToggle?224.f:150.f),32),monthText);
+    const float headingSpace=toggleInHeading?80.f:toolbar>36?0.f:hasToggle?224.f:150.f;
+    auto& monthLabel=Add("calendar.month",ui::Role::Text,Rect(monthLeft,monthTop,monthWidth-headingSpace,32),monthText);
     monthLabel.bold=true;monthLabel.fontSize=16;monthLabel.tooltip.clear();
     if(hasToggle)
     {
         const auto target=calendarDisplaySecondary_?_LW("statusBar.calendarGregorianShort"):
             CalendarButtonLabel(source_.calendar.secondaryCalendarId?source_.calendar.secondaryCalendarId():std::string{},language);
-        auto& toggle=Add("calendar.toggleCalendar",ui::Role::Button,Rect(monthLeft+monthWidth-220,buttonsTop,72,32),target);
+        const auto toggleBounds=toggleInHeading?Rect(monthLeft+monthWidth-76,monthTop,76,36):
+            Rect(monthLeft+monthWidth-222,buttonsTop,76,36);
+        auto& toggle=Add("calendar.toggleCalendar",ui::Role::Button,toggleBounds,target);
+        toggle.paintInset={2,0,2,4};
         toggle.centered=true;toggle.fontSize=12;
         toggle.tooltip=_LW(calendarDisplaySecondary_?"statusBar.calendarShowGregorian":"statusBar.calendarShowSecondary");
         toggle.accessibilityLabel=toggle.tooltip;
@@ -1581,12 +1590,14 @@ void SystemPanelModel::Calendar()
             scroll_=0;
         });
     }
-    auto& todayButton=Add("calendar.today",ui::Role::Button,Rect(monthLeft+monthWidth-144,buttonsTop,68,32),_LW("app.widget.date_picker.today"));todayButton.centered=true;todayButton.fontSize=12;
+    auto& todayButton=Add("calendar.today",ui::Role::Button,Rect(monthLeft+monthWidth-146,buttonsTop,74,36),_LW("app.widget.date_picker.today"));todayButton.centered=true;todayButton.fontSize=12;
+    todayButton.paintInset={2,0,4,4};
     Command("calendar.today",[this,today]{date_=today;month_=calendarDisplaySecondary_?today:date_.substr(0,7)+"-01";if(!CalendarEditing())scroll_=0;calendarNotice_.clear();});
     for(int i=0;i<2;++i)
     {
         const auto id=i?"calendar.next":"calendar.previous";
-        auto& n=Add(id,ui::Role::Icon,Rect(monthLeft+monthWidth-70+i*36.f,buttonsTop,32,32),L"",i?L"\uE76C":L"\uE76B");
+        auto& n=Add(id,ui::Role::Icon,Rect(monthLeft+monthWidth-72+i*36.f,buttonsTop,36,36),L"",i?L"\uE76C":L"\uE76B");
+        n.paintInset={2,0,2,4};
         n.tooltip=_LW(i?"app.widget.date_picker.next":"app.widget.date_picker.previous");
         n.enabled=calendarDisplaySecondary_?
             (i?nextSecondaryMonth.has_value():calendar::CalendarService::AddDays(monthStart,-1).has_value()):
@@ -1618,7 +1629,8 @@ void SystemPanelModel::Calendar()
         const auto& date=dates[i];if(!date)continue;
         const auto d=calendar::CalendarService::GetDateInfo(*date);if(!d)continue;
         const auto displayed=calendarDisplaySecondary_&&calendarDetails_.contains(*date)?calendarDetails_.at(*date).day:d->day;
-        auto& n=Add("date:"+*date,ui::Role::ListItem,Rect(monthLeft+(i%7)*cell,gridTop+28+(i/7)*34.f,cell-4,30),std::to_wstring(displayed));
+        auto& n=Add("date:"+*date,ui::Role::ListItem,ui::DateTimePicker::DayBounds(monthLeft,gridTop+26,cell,34.f,i),std::to_wstring(displayed));
+        n.paintInset={2,2,2,2};
         n.centered=true;n.outlined=*date==date_;n.selected=n.accent=*date==today;n.fontSize=13;
         if(calendarDisplaySecondary_)
         {

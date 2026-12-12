@@ -27,6 +27,13 @@ public:
     int Minutes() const{return minutes_;}
     static std::wstring TimeText(int minutes)
     {wchar_t value[16]{};swprintf_s(value,L"%02d:%02d",minutes/60,minutes%60);return value;}
+    static D2D1_RECT_F DayBounds(float left,float top,float cell,float stride,int index)
+    {
+        // Use the same edge calculation on both sides of a fractional-width column.
+        const int column=index%7;
+        const float y=top+(index/7)*stride;
+        return D2D1::RectF(left-2+column*cell,y,left-2+(column+1)*cell,y+stride);
+    }
     static std::array<std::optional<std::string>,42> MonthDates(const std::string& month)
     {
         std::array<std::optional<std::string>,42> result;
@@ -82,10 +89,12 @@ public:
             const bool narrow=content<280;const float controls=narrow?72.f:44.f,grid=controls+38.f;
             auto& label=add("picker.month",Role::Text,rect(left,44,narrow?content:content-150,28),
                 std::to_wstring(month->year)+L" / "+std::to_wstring(month->month));label.bold=true;label.fontSize=16;
-            auto& now=add("picker.today",Role::Button,rect(left+content-144,controls,68,30),_LW("app.widget.date_picker.today"));now.centered=true;now.fontSize=12;now.enabled=calendar::CalendarService::GetDateInfo(today).has_value();
+            auto& now=add("picker.today",Role::Button,rect(left+content-146,controls,74,36),_LW("app.widget.date_picker.today"));now.centered=true;now.fontSize=12;now.enabled=calendar::CalendarService::GetDateInfo(today).has_value();
+            now.paintInset={2,0,4,6};
             for(int i=0;i<2;++i)
             {
-                auto& arrow=add(i?"picker.next":"picker.previous",Role::Icon,rect(left+content-70+i*36.f,controls,32,30));
+                auto& arrow=add(i?"picker.next":"picker.previous",Role::Icon,rect(left+content-72+i*36.f,controls,36,36));
+                arrow.paintInset={2,0,2,6};
                 arrow.glyph=i?L"\uE76C":L"\uE76B";arrow.tooltip=_LW(i?"app.widget.date_picker.next":"app.widget.date_picker.previous");
                 arrow.enabled=i?month->year<9999||month->month<12:month->year>1||month->month>1;
             }
@@ -101,7 +110,8 @@ public:
             {
                 const auto info=calendar::CalendarService::GetDateInfo(*dates[i]);
                 const float stride=narrow?28.f:30.f;
-                auto& day=add("picker.day:"+*dates[i],Role::ListItem,rect(left+(i%7)*cell,grid+24+(i/7)*stride,cell-4,stride-2),std::to_wstring(info->day));
+                auto& day=add("picker.day:"+*dates[i],Role::ListItem,DayBounds(left,grid+23,cell,stride,i),std::to_wstring(info->day));
+                day.paintInset={2,1,2,1};
                 day.centered=true;day.selected=day.accent=*dates[i]==date_;day.outlined=*dates[i]==today;day.secondary=info->month!=month->month;day.fontSize=13;
                 day.accessibilityLabel=day.tooltip=std::wstring(dates[i]->begin(),dates[i]->end());
             }
@@ -122,7 +132,8 @@ public:
                 {
                     const int choice=selected+offset;if(choice<0||choice>(minute?59:23))continue;
                     const auto text=choice<10?L"0"+std::to_wstring(choice):std::to_wstring(choice);
-                    auto& valueNode=add(prefix+(offset==0?std::string("current"):std::to_string(choice)),Role::ListItem,rect(x+4,136+(offset+2)*32.f,column-8,30),text);
+                    auto& valueNode=add(prefix+(offset==0?std::string("current"):std::to_string(choice)),Role::ListItem,rect(x,135+(offset+2)*32.f,column,32),text);
+                    valueNode.paintInset={4,1,4,1};
                     valueNode.centered=true;valueNode.selected=valueNode.accent=offset==0;valueNode.secondary=offset!=0;
                     valueNode.fontSize=offset==0?22.f:17.f;valueNode.accessibilityLabel=std::wstring(label)+L" "+text;
                 }
