@@ -51,6 +51,7 @@
 #include "shell/shell_extension_service.h"
 
 #include <algorithm>
+#include <dwmapi.h>
 
 namespace
 {
@@ -112,6 +113,31 @@ HWND CreateClassicDesktopHost(HINSTANCE instance, HWND worker, const RECT& bound
         worker, nullptr, instance, nullptr);
 }
 
+// Explorer can restore an application between the owned popup and the desktop.
+// Hidden helpers in that gap are normal and must not cause repeated restacking.
+bool ClassicHostCoversApplication(HWND presentation, HWND anchor, const RECT& bounds)
+{
+    HWND window = GetWindow(anchor, GW_HWNDPREV);
+    for (unsigned remaining = 256; window && window != presentation && remaining; --remaining)
+    {
+        const HWND candidate = window;
+        window = GetWindow(candidate, GW_HWNDPREV);
+        if (!IsWindowVisible(candidate) || IsIconic(candidate)) continue;
+        const LONG_PTR style = GetWindowLongPtrW(candidate, GWL_EXSTYLE);
+        if (style & (WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW)) continue;
+        RECT area{}, overlap{};
+        if (!GetWindowRect(candidate, &area) || !IntersectRect(&overlap, &bounds, &area)) continue;
+        wchar_t name[64]{};
+        if (!GetClassNameW(candidate, name, 64) ||
+            lstrcmpW(name, L"Progman") == 0 || lstrcmpW(name, L"WorkerW") == 0)
+            continue;
+        DWORD cloak = 0;
+        if (SUCCEEDED(DwmGetWindowAttribute(candidate, DWMWA_CLOAKED, &cloak, sizeof(cloak))) && !cloak)
+            return layer::IsAbove(presentation, candidate);
+    }
+    return false;
+}
+
 bool PositionClassicDesktopHost(HWND presentation, HWND shellHost, const RECT& bounds, bool newlyCreated)
 {
     HWND anchor = GetAncestor(shellHost, GA_ROOT);
@@ -123,7 +149,8 @@ bool PositionClassicDesktopHost(HWND presentation, HWND shellHost, const RECT& b
 
     RECT area{};
     const bool sameBounds = GetWindowRect(presentation, &area) && EqualRect(&area, &bounds);
-    const bool placed = !newlyCreated && (!anchor || layer::IsAbove(presentation, anchor));
+    const bool placed = !newlyCreated && (!anchor || (layer::IsAbove(presentation, anchor) &&
+        !ClassicHostCoversApplication(presentation, anchor, bounds)));
     if (sameBounds && placed) return true;
 
     HWND after = nullptr;
