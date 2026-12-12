@@ -10,7 +10,7 @@
   "license": "MIT",
   "name": "Little Whale Balance Checker",
   "nameKey": "lua_widget.api_balance_whale.name",
-  "version": "1.0.6",
+  "version": "1.0.7",
   "description": "View API balances and key quotas in whale or data mode.",
   "descriptionKey": "lua_widget.api_balance_whale.description",
   "locales": {
@@ -76,7 +76,11 @@
       "lua_widget.api_balance_whale.preview_compact": "紧凑",
       "lua_widget.api_balance_whale.preview_wide": "宽幅",
       "lua_widget.api_balance_whale.show_details": "查看明细",
-      "lua_widget.api_balance_whale.back_to_whale": "返回小鲸"
+      "lua_widget.api_balance_whale.back_to_whale": "返回小鲸",
+      "lua_widget.api_balance_whale.portrait": "自定义形象",
+      "lua_widget.api_balance_whale.portrait_hint": "允许读取所选图片后生效。清除图片可恢复小鲸鱼。",
+      "lua_widget.api_balance_whale.custom_accent": "使用自定义主题色",
+      "lua_widget.api_balance_whale.accent": "主题色"
     },
     "zh-TW": {
       "lua_widget.api_balance_whale.name": "小鯨魚餘額查詢",
@@ -140,7 +144,11 @@
       "lua_widget.api_balance_whale.preview_compact": "精簡",
       "lua_widget.api_balance_whale.preview_wide": "寬幅",
       "lua_widget.api_balance_whale.show_details": "查看明細",
-      "lua_widget.api_balance_whale.back_to_whale": "返回小鯨"
+      "lua_widget.api_balance_whale.back_to_whale": "返回小鯨",
+      "lua_widget.api_balance_whale.portrait": "自訂形象",
+      "lua_widget.api_balance_whale.portrait_hint": "允許讀取所選圖片後生效。清除圖片即可還原小鯨魚。",
+      "lua_widget.api_balance_whale.custom_accent": "使用自訂主題色",
+      "lua_widget.api_balance_whale.accent": "主題色"
     },
     "en-US": {
       "lua_widget.api_balance_whale.name": "Little Whale Balance Checker",
@@ -204,7 +212,11 @@
       "lua_widget.api_balance_whale.preview_compact": "Compact",
       "lua_widget.api_balance_whale.preview_wide": "Wide",
       "lua_widget.api_balance_whale.show_details": "View details",
-      "lua_widget.api_balance_whale.back_to_whale": "Back to whale"
+      "lua_widget.api_balance_whale.back_to_whale": "Back to whale",
+      "lua_widget.api_balance_whale.portrait": "Custom image",
+      "lua_widget.api_balance_whale.portrait_hint": "Allow access to the selected image. Clear it to restore the whale.",
+      "lua_widget.api_balance_whale.custom_accent": "Use a custom accent color",
+      "lua_widget.api_balance_whale.accent": "Accent color"
     },
     "ja-JP": {
       "lua_widget.api_balance_whale.name": "小さなクジラの残高確認",
@@ -268,7 +280,11 @@
       "lua_widget.api_balance_whale.preview_compact": "コンパクト",
       "lua_widget.api_balance_whale.preview_wide": "ワイド",
       "lua_widget.api_balance_whale.show_details": "詳細を見る",
-      "lua_widget.api_balance_whale.back_to_whale": "クジラに戻る"
+      "lua_widget.api_balance_whale.back_to_whale": "クジラに戻る",
+      "lua_widget.api_balance_whale.portrait": "カスタム画像",
+      "lua_widget.api_balance_whale.portrait_hint": "選択した画像の読み取りを許可してください。選択を解除するとクジラに戻ります。",
+      "lua_widget.api_balance_whale.custom_accent": "テーマカラーをカスタマイズ",
+      "lua_widget.api_balance_whale.accent": "テーマカラー"
     },
     "ko-KR": {
       "lua_widget.api_balance_whale.name": "아기 고래 잔액 조회",
@@ -332,7 +348,11 @@
       "lua_widget.api_balance_whale.preview_compact": "작게",
       "lua_widget.api_balance_whale.preview_wide": "넓게",
       "lua_widget.api_balance_whale.show_details": "상세 보기",
-      "lua_widget.api_balance_whale.back_to_whale": "고래로 돌아가기"
+      "lua_widget.api_balance_whale.back_to_whale": "고래로 돌아가기",
+      "lua_widget.api_balance_whale.portrait": "사용자 지정 이미지",
+      "lua_widget.api_balance_whale.portrait_hint": "선택한 이미지의 읽기를 허용하세요. 선택을 해제하면 고래가 다시 표시됩니다.",
+      "lua_widget.api_balance_whale.custom_accent": "사용자 지정 테마 색상 사용",
+      "lua_widget.api_balance_whale.accent": "테마 색상"
     },
     "de-DE": {
       "lua_widget.api_balance_whale.name": "Kleiner Wal – Guthabenabfrage",
@@ -396,7 +416,11 @@
       "lua_widget.api_balance_whale.preview_compact": "Kompakt",
       "lua_widget.api_balance_whale.preview_wide": "Breit",
       "lua_widget.api_balance_whale.show_details": "Details anzeigen",
-      "lua_widget.api_balance_whale.back_to_whale": "Zurück zum Wal"
+      "lua_widget.api_balance_whale.back_to_whale": "Zurück zum Wal",
+      "lua_widget.api_balance_whale.portrait": "Eigenes Bild",
+      "lua_widget.api_balance_whale.portrait_hint": "Erlaube den Zugriff auf das ausgewählte Bild. Entferne die Auswahl, um den Wal wieder anzuzeigen.",
+      "lua_widget.api_balance_whale.custom_accent": "Eigene Akzentfarbe verwenden",
+      "lua_widget.api_balance_whale.accent": "Akzentfarbe"
     },
     "fr-FR": {
       "lua_widget.api_balance_whale.name": "Solde de la petite baleine",
@@ -460,7 +484,11 @@
       "lua_widget.api_balance_whale.preview_compact": "Compact",
       "lua_widget.api_balance_whale.preview_wide": "Large",
       "lua_widget.api_balance_whale.show_details": "Voir les détails",
-      "lua_widget.api_balance_whale.back_to_whale": "Retour à la baleine"
+      "lua_widget.api_balance_whale.back_to_whale": "Retour à la baleine",
+      "lua_widget.api_balance_whale.portrait": "Image personnalisée",
+      "lua_widget.api_balance_whale.portrait_hint": "Autorisez la lecture de l’image choisie. Effacez la sélection pour retrouver la baleine.",
+      "lua_widget.api_balance_whale.custom_accent": "Personnaliser la couleur d’accentuation",
+      "lua_widget.api_balance_whale.accent": "Couleur d’accentuation"
     },
     "es-ES": {
       "lua_widget.api_balance_whale.name": "Consulta de saldo de la ballenita",
@@ -524,7 +552,11 @@
       "lua_widget.api_balance_whale.preview_compact": "Compacto",
       "lua_widget.api_balance_whale.preview_wide": "Ancho",
       "lua_widget.api_balance_whale.show_details": "Ver detalles",
-      "lua_widget.api_balance_whale.back_to_whale": "Volver a la ballena"
+      "lua_widget.api_balance_whale.back_to_whale": "Volver a la ballena",
+      "lua_widget.api_balance_whale.portrait": "Imagen personalizada",
+      "lua_widget.api_balance_whale.portrait_hint": "Permite la lectura de la imagen elegida. Borra la selección para recuperar la ballena.",
+      "lua_widget.api_balance_whale.custom_accent": "Usar un color de énfasis personalizado",
+      "lua_widget.api_balance_whale.accent": "Color de énfasis"
     },
     "es-419": {
       "lua_widget.api_balance_whale.name": "Consulta de saldo de la ballenita",
@@ -588,7 +620,11 @@
       "lua_widget.api_balance_whale.preview_compact": "Compacto",
       "lua_widget.api_balance_whale.preview_wide": "Ancho",
       "lua_widget.api_balance_whale.show_details": "Ver detalles",
-      "lua_widget.api_balance_whale.back_to_whale": "Volver a la ballena"
+      "lua_widget.api_balance_whale.back_to_whale": "Volver a la ballena",
+      "lua_widget.api_balance_whale.portrait": "Imagen personalizada",
+      "lua_widget.api_balance_whale.portrait_hint": "Permite el acceso a la imagen elegida. Quita la selección para volver a ver la ballena.",
+      "lua_widget.api_balance_whale.custom_accent": "Usar un color de acento personalizado",
+      "lua_widget.api_balance_whale.accent": "Color de acento"
     },
     "pt-BR": {
       "lua_widget.api_balance_whale.name": "Consulta de saldo da baleinha",
@@ -652,7 +688,11 @@
       "lua_widget.api_balance_whale.preview_compact": "Compacto",
       "lua_widget.api_balance_whale.preview_wide": "Amplo",
       "lua_widget.api_balance_whale.show_details": "Ver detalhes",
-      "lua_widget.api_balance_whale.back_to_whale": "Voltar à baleia"
+      "lua_widget.api_balance_whale.back_to_whale": "Voltar à baleia",
+      "lua_widget.api_balance_whale.portrait": "Imagem personalizada",
+      "lua_widget.api_balance_whale.portrait_hint": "Permita a leitura da imagem selecionada. Limpe a seleção para voltar a ver a baleia.",
+      "lua_widget.api_balance_whale.custom_accent": "Usar cor de destaque personalizada",
+      "lua_widget.api_balance_whale.accent": "Cor de destaque"
     },
     "ru-RU": {
       "lua_widget.api_balance_whale.name": "Кит и баланс API",
@@ -716,7 +756,11 @@
       "lua_widget.api_balance_whale.preview_compact": "компактный",
       "lua_widget.api_balance_whale.preview_wide": "Широкий",
       "lua_widget.api_balance_whale.show_details": "Смотреть детали",
-      "lua_widget.api_balance_whale.back_to_whale": "Возвращение к китам"
+      "lua_widget.api_balance_whale.back_to_whale": "Возвращение к китам",
+      "lua_widget.api_balance_whale.portrait": "Своё изображение",
+      "lua_widget.api_balance_whale.portrait_hint": "Разрешите чтение выбранного изображения. Сбросьте выбор, чтобы вернуть китёнка.",
+      "lua_widget.api_balance_whale.custom_accent": "Использовать свой цвет акцента",
+      "lua_widget.api_balance_whale.accent": "Цвет акцента"
     },
     "pl-PL": {
       "lua_widget.api_balance_whale.name": "Wieloryb i saldo API",
@@ -780,7 +824,11 @@
       "lua_widget.api_balance_whale.preview_compact": "Kompakt",
       "lua_widget.api_balance_whale.preview_wide": "Wielki",
       "lua_widget.api_balance_whale.show_details": "Zobacz szczegóły",
-      "lua_widget.api_balance_whale.back_to_whale": "Powrót do wieloryba"
+      "lua_widget.api_balance_whale.back_to_whale": "Powrót do wieloryba",
+      "lua_widget.api_balance_whale.portrait": "Własny obraz",
+      "lua_widget.api_balance_whale.portrait_hint": "Zezwól na odczyt wybranego obrazu. Wyczyść wybór, aby przywrócić wieloryba.",
+      "lua_widget.api_balance_whale.custom_accent": "Użyj własnego koloru akcentu",
+      "lua_widget.api_balance_whale.accent": "Kolor akcentu"
     },
     "tr-TR": {
       "lua_widget.api_balance_whale.name": "Balina ile API Bakiyesi",
@@ -844,7 +892,11 @@
       "lua_widget.api_balance_whale.preview_compact": "Kompakt",
       "lua_widget.api_balance_whale.preview_wide": "Geniş",
       "lua_widget.api_balance_whale.show_details": "Ayrıntıları göster",
-      "lua_widget.api_balance_whale.back_to_whale": "Balinaya geri dön"
+      "lua_widget.api_balance_whale.back_to_whale": "Balinaya geri dön",
+      "lua_widget.api_balance_whale.portrait": "Özel görsel",
+      "lua_widget.api_balance_whale.portrait_hint": "Seçilen görselin okunmasına izin verin. Balinayı geri getirmek için seçimi temizleyin.",
+      "lua_widget.api_balance_whale.custom_accent": "Özel vurgu rengi kullan",
+      "lua_widget.api_balance_whale.accent": "Vurgu rengi"
     }
   },
   "defaultSize": {
@@ -927,7 +979,10 @@
   "optionalFeatures": [
     "draw.text.inkAlignment",
     "draw.glyph",
-    "task.shell.openUri"
+    "task.shell.openUri",
+    "settings.fileHandle",
+    "task.filesystem.image",
+    "agent.settingDescriptions"
   ],
   "resources": {
     "whale": {
@@ -939,7 +994,8 @@
     "network.internet"
   ],
   "optionalPermissions": [
-    "shell.launch"
+    "shell.launch",
+    "filesystem.userSelected.read"
   ],
   "slots": {}
 }
