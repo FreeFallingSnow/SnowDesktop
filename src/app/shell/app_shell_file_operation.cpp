@@ -205,7 +205,7 @@ bool DesktopApp::QueueShellFileOperation(
         ? controlHwnd_ : hwnd_;
     if (!completionWindow || !IsWindow(completionWindow) ||
         (request.steps.empty() && request.exactFileCopies.empty() &&
-         request.shortcuts.empty()))
+         request.shortcuts.empty() && !request.desktopDuplicate))
         return false;
 
     auto* result = new (std::nothrow)
@@ -906,6 +906,10 @@ void DesktopApp::RefreshShellItemsAsync()
             InvalidateRect(hwnd_, nullptr, FALSE);
             InvalidateDockRects();
             if (widgetEngine_) widgetEngine_->NotifyDesktopChanged("reload");
+            // An edit can turn a same-named pair into identical files without
+            // changing desktop membership. Preserve the backoff on failed IO.
+            if (generalSettings_.dockContentStorageEnabled && nextDesktopContentCheck_ == UINT64_MAX)
+                nextDesktopContentCheck_ = 0;
             ContinueDockContentMigration();
         }
         else

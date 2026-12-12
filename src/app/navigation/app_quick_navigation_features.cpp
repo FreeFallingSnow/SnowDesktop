@@ -203,7 +203,9 @@ size_t DesktopApp::ResolveQuickNavigationDesktopFavorite(const QuickNavigationFa
     if (!desktopItem && ((attributes & FILE_ATTRIBUTE_DIRECTORY) != 0) !=
             (favorite.type == QuickNavigationFavoriteType::Folder)) return missing;
     const auto identity = desktopContentFileIdentities_.find(ToUpperInvariant(pathText));
-    if (identity != desktopContentFileIdentities_.end() &&
+    // A same-named file in another desktop root may be unrelated. Only a
+    // recorded file identity or an explicit operation can relocate a favorite.
+    if (identity == desktopContentFileIdentities_.end() ||
         snowdesktop::desktop_content_identity::Read(candidate) != identity->second) return missing;
     return match;
 }
@@ -232,12 +234,19 @@ bool DesktopApp::MigrateQuickNavigationDesktopFavorite(const std::wstring& sourc
     const auto roots = content::DesktopRoots(ActiveDesktopContentDirectory());
     if (!content::IsDesktopFile(roots, source) || !content::IsDesktopFile(roots, destination)) return false;
 
+    const auto pointsTo = [](const auto& favorite, const auto& path) {
+        return favorite.type != QuickNavigationFavoriteType::Application &&
+            PathsEqualInsensitive(Utf8ToWide(favorite.desktopKey.empty() ? favorite.target : favorite.desktopKey), path);
+    };
+    if (!PathsEqualInsensitive(source, destination) && std::ranges::any_of(navigationSettings_.favorites,
+        [&](const auto& favorite) { return pointsTo(favorite, destination); }))
+        return std::erase_if(navigationSettings_.favorites,
+            [&](const auto& favorite) { return pointsTo(favorite, source); }) != 0;
+
     bool changed = false;
     for (auto& favorite : navigationSettings_.favorites)
     {
-        if (favorite.type == QuickNavigationFavoriteType::Application) continue;
-        const auto& address = favorite.desktopKey.empty() ? favorite.target : favorite.desktopKey;
-        if (!PathsEqualInsensitive(Utf8ToWide(address), source)) continue;
+        if (!pointsTo(favorite, source)) continue;
         favorite.type = QuickNavigationFavoriteType::DesktopItem;
         favorite.target = WideToUtf8(destination);
         favorite.desktopKey = WideToUtf8(ToUpperInvariant(destination));

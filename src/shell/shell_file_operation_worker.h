@@ -18,6 +18,7 @@
 namespace snowdesktop
 {
 namespace external_drop_content { struct ShellFileSource; }
+namespace desktop_content_duplicates { class Match; }
 namespace file_history { class History; struct Result; struct Entry; struct Description; }
 
 /** @brief Localized suffixes captured when submitting a desktop duplicate. */
@@ -85,6 +86,8 @@ struct ShellFileOperationRequest
     // Runs on the file-operation STA when the Shell starts recycling a source.
     std::function<void(const std::wstring&)> recycleStarted{};
     bool backgroundMaintenance = false;
+    // A verified pair is an exclusive maintenance operation, never a plain delete.
+    std::shared_ptr<const desktop_content_duplicates::Match> desktopDuplicate{};
 };
 
 /** A rename owns only copied paths/PIDL bytes, never UI-thread COM objects. */

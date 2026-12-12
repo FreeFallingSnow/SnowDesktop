@@ -2,6 +2,7 @@
 #include "platform/operation_feedback.h"
 #include "shell_file_operation_progress.h"
 #include "shell_file_history.h"
+#include "desktop/desktop_content_duplicates.h"
 #include "drag_drop/clipboard_file_operation.h"
 
 #include <objbase.h>
@@ -554,7 +555,7 @@ bool ShellFileOperationWorker::Enqueue(
     ShellFileOperationRequest request, Completion completion)
 {
     if (request.steps.empty() && request.exactFileCopies.empty() &&
-        request.shortcuts.empty())
+        request.shortcuts.empty() && !request.desktopDuplicate)
         return false;
 
     Task pending{ std::move(request), std::move(completion) };
@@ -889,6 +890,8 @@ ShellRenameResult ShellFileOperationWorker::Execute(
 bool ShellFileOperationWorker::Execute(
     const ShellFileOperationRequest& request, std::vector<file_history::Entry>* recycled)
 {
+    if (request.desktopDuplicate)
+        return request.backgroundMaintenance && request.desktopDuplicate->Recycle();
     bool attempted = false;
     std::optional<operation_feedback::Failure> failure;
     const auto isCancellation = [](DWORD code) {

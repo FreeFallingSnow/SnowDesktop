@@ -1,6 +1,7 @@
 #pragma once
 
 #include <windows.h>
+#include <shellapi.h>
 #include <shlobj.h>
 #include <shobjidl.h>
 #include <sherrors.h>
@@ -128,7 +129,7 @@ public:
     IFACEMETHODIMP PostCopyItem(DWORD, IShellItem*, IShellItem*, LPCWSTR, HRESULT, IShellItem*) override { return S_OK; }
     IFACEMETHODIMP PreDeleteItem(DWORD flags, IShellItem* item) override
     {
-        if (!Matches(item)) return S_OK;
+        if (!Matches(item)) return strictRecycle ? E_ABORT : S_OK;
         if (strictRecycle && !(flags & TSF_DELETE_RECYCLE_IF_POSSIBLE)) return E_ABORT;
         if ((strictRecycle || entry.identity.valid) && !(Identify(entry.original) == entry.identity))
             return HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
@@ -168,7 +169,8 @@ public:
 };
 
 inline HRESULT Recycle(const std::vector<std::wstring>& paths, DWORD flags, Group& recorded,
-    bool strict = false, const std::function<void(const std::wstring&)>& recycleStarted = {})
+    bool strict = false, const std::function<void(const std::wstring&)>& recycleStarted = {},
+    const Identity* expected = nullptr)
 {
     using namespace Microsoft::WRL;
     ComPtr<IFileOperation> operation;
@@ -185,6 +187,7 @@ inline HRESULT Recycle(const std::vector<std::wstring>& paths, DWORD flags, Grou
         auto sink = Make<Progress>();
         if (!sink) return E_OUTOFMEMORY;
         sink->entry = {Entry::Kind::Delete, path, {}, Identify(path), {}};
+        if (expected && !(sink->entry.identity == *expected)) return HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
         if (strict && !sink->entry.identity.valid) return HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
         sink->strictRecycle = strict;
         sink->recycleStarted = recycleStarted;
