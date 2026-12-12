@@ -9,6 +9,7 @@
 #include "dock/dock_minimize_protocol.h"
 #include "dock/dock_window_preview.h"
 #include "dock/dock_window_transition.h"
+#include "dock/dock_window_source_cloak.h"
 #include "common/l10n.h"
 #include "taskbar_dynamic/search_visibility_detector.h"
 #include "shell/native_start_menu.h"
@@ -132,7 +133,10 @@ bool ClassicHostCoversApplication(HWND presentation, HWND anchor, const RECT& bo
             lstrcmpW(name, L"Progman") == 0 || lstrcmpW(name, L"WorkerW") == 0)
             continue;
         DWORD cloak = 0;
-        if (SUCCEEDED(DwmGetWindowAttribute(candidate, DWMWA_CLOAKED, &cloak, sizeof(cloak))) && !cloak)
+        // An app temporarily cloaked by our restore animation already owns
+        // its final stack slot. Shell-cloaked desktops must stay excluded.
+        if (SUCCEEDED(DwmGetWindowAttribute(candidate, DWMWA_CLOAKED, &cloak, sizeof(cloak))) &&
+            (!cloak || !snowdesktop::dock_source_cloak::TaskWindowCloakFlags(candidate, cloak)))
             return layer::IsAbove(presentation, candidate);
     }
     return false;

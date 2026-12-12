@@ -152,6 +152,26 @@ inline bool IsAbove(HWND window, HWND sibling) noexcept
     return false;
 }
 
+// Keep the desktop below the restored source and its animation before either
+// is exposed. Never move the application, break the pair or reorder Explorer.
+inline void PlaceClassicDesktopBelowRestore(HWND source, HWND image) noexcept
+{
+    const HWND presentation = FindWindowW(kClassicPresentationClass, nullptr);
+    if (!presentation || GetWindowThreadProcessId(presentation, nullptr) != GetCurrentThreadId() ||
+        !IsWindowVisible(presentation) || !source || !image || IsIconic(source) ||
+        GetWindow(source, GW_HWNDNEXT) != image || !IsAbove(presentation, source))
+        return;
+
+    const HWND worker = GetWindow(presentation, GW_OWNER);
+    const HWND shell = GetShellWindow();
+    if (!worker || !shell || WindowProcessId(worker) != WindowProcessId(shell)) return;
+    if ((IsWindowVisible(worker) && !IsAbove(image, worker)) ||
+        (IsWindowVisible(shell) && !IsAbove(image, shell)))
+        return;
+    SetWindowPos(presentation, image, 0, 0, 0, 0,
+        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+}
+
 inline InputTarget ProbeInputTarget(HWND render, HWND host, HWND desktopView, POINT point) noexcept
 {
     RECT bounds{};

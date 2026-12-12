@@ -8,6 +8,7 @@
 #include "dock_window_source_cloak.h"
 #include "layout/popup_motion_curve.h"
 #include "desktop/window_edge_slide_geometry.h"
+#include "desktop/desktop_layer_recovery.h"
 #include "platform/shell_overlay_window.h"
 #include "settings/animation_settings.h"
 #include "platform/window_support/window_support_runtime.h"
@@ -3269,6 +3270,8 @@ bool DockWindowTransition::PrepareRestoredWindow(double now)
         }
         retiredWindowImage_.Reset();
         retiredGenieWindowImages_.clear();
+        if (followSourceStack_ && sourceCloaked_)
+            snowdesktop::desktop_layer_recovery::PlaceClassicDesktopBelowRestore(sourceWindow_, hwnd_);
         animationStartTimeMs_ = MonotonicTimeMilliseconds();
         preparingRestore_ = false;
         if (diagnosticCallback_) diagnosticCallback_(L"Dock restore prepared: full-geometry before animation");
@@ -3478,6 +3481,7 @@ ActivateRestoredWindowForHandoff()
         if (restack)
             SetWindowPos(hwnd_, sourceWindow_, 0, 0, 0, 0,
                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+        snowdesktop::desktop_layer_recovery::PlaceClassicDesktopBelowRestore(sourceWindow_, hwnd_);
         if (diagnosticCallback_)
         {
             wchar_t message[208]{};
