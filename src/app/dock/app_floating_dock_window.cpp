@@ -444,7 +444,14 @@ bool DesktopApp::SyncPersistentDockHosts()
                     std::move(created));
             }
             host->container = dock;
-            host->sourceRect = {};
+            // The HWND and its last committed pixels survive a container rebind.
+            // Keep their origin available when sizing the replacement scene.
+            RECT screenRect = host->sourceRect;
+            OffsetRect(&screenRect, virtualLeft_, virtualTop_);
+            RECT actualRect{};
+            if (!host->hwnd || !GetWindowRect(host->hwnd, &actualRect) ||
+                !EqualRect(&actualRect, &screenRect))
+                host->sourceRect = {};
             host->dockRect = {};
             host->animationVisualRect = {};
             host->popupRect = {};
@@ -1092,6 +1099,27 @@ CalculateFloatingDockStableSourceRect(
                             static_cast<int>(std::ceil(96.f * tooltipScale))),
                 visualEdgeWidth);
 
+    // Widget lanes follow the magnified panel. Consume the existing reserve
+    // before moving the HWND: otherwise the old scene moves with the window
+    // until the compositor presents pixels relative to the new origin.
+    // On rebind, release excess space after a large layout or edge change.
+    const RECT required = snowdesktop::floating_dock_rules::ExpandForBorderOverdraw(
+        dockRect, visualEdgeWidth);
+    const RECT previous = host.sourceRect;
+    if (!IsRectEmpty(&previous) && !IsRectEmpty(&required))
+    {
+        const LONG slackX = std::max(required.left - sourceRect.left, sourceRect.right - required.right);
+        const LONG slackY = std::max(required.top - sourceRect.top, sourceRect.bottom - required.bottom);
+        if (previous.left <= required.left && previous.left >= sourceRect.left - slackX)
+            sourceRect.left = previous.left;
+        if (previous.right >= required.right && previous.right <= sourceRect.right + slackX)
+            sourceRect.right = previous.right;
+        if (previous.top <= required.top && previous.top >= sourceRect.top - slackY)
+            sourceRect.top = previous.top;
+        if (previous.bottom >= required.bottom && previous.bottom <= sourceRect.bottom + slackY)
+            sourceRect.bottom = previous.bottom;
+    }
+
     if (DockLayoutForMonitor(host.monitor).showOnlyWhenSummoned || host.occludedFloatingPresentation ||
         host.container->IsMergedWithStatusBar())
     {
@@ -1242,11 +1270,13 @@ void DesktopApp::UpdateFloatingDockWindowBounds(
     host.explicitDismissRect = nextDismissRect;
     // Collection and folder popups live in the shared floating popup host.
     // Dock hover titles also have their own native window.
-    RECT requiredSourceRect =
+    const RECT requiredSourceRect =
         CalculateFloatingDockStableSourceRect(host);
     const RECT previousSourceRect =
         floatingDockSourceRect_;
-    if (IsRectEmpty(&floatingDockSourceRect_))
+    // SyncPersistentDockHosts clears dockRect on rebind. Only then may
+    // the allocation shrink, just as it does on the first layout.
+    if (IsRectEmpty(&floatingDockSourceRect_) || IsRectEmpty(&floatingDockRect_))
         floatingDockSourceRect_ = requiredSourceRect;
     else
     {
