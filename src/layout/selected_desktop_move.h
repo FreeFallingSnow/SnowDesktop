@@ -17,6 +17,7 @@ struct State
     const std::vector<DesktopItem>& items;
     const std::vector<DesktopWidget>& widgets;
     const std::vector<GridPage>& pages;
+    const std::vector<PendingLandingCache>* pending = nullptr;
 };
 struct Services
 {
@@ -77,6 +78,15 @@ inline Selection Resolve(State state, const Services& services, const DragSource
 
 inline bool Occupied(State state, const GridCell& cell, GridSpan span, const Services& services, const Selection* ignored = nullptr)
 {
+    if (state.pending)
+        for (const auto& request : *state.pending)
+        {
+            if (!request.active || !request.visualId || request.dockMonitor) continue;
+            for (const auto& entry : request.entries)
+                if (entry.kind == DropLandingKind::DesktopCell && entry.cell.pageId == cell.pageId &&
+                    cell.column < entry.cell.column + entry.span.columns && entry.cell.column < cell.column + span.columns &&
+                    cell.row < entry.cell.row + entry.span.rows && entry.cell.row < cell.row + span.rows) return true;
+        }
     const auto& items_ = state.items; const auto& widgets_ = state.widgets;
     for (size_t index = 0; index < items_.size(); ++index)
     {

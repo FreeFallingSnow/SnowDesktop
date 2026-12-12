@@ -27,6 +27,7 @@
 #include "drag_drop/drop_pipeline.h"
 #include "drag_drop/desktop_drop_dispatch.h"
 #include "drag_drop/internal_desktop_drop.h"
+#include "drag_drop/file_drop_positions.h"
 #include <tuple>
 
 // Internal and file-backed drop-plan execution.
@@ -970,6 +971,7 @@ void DesktopApp::StorePendingLandingCache(const DragSourceList& sourceList,
     if (createdPathsBySource) cache.dropSelectionRevision = sourceList.dropSelectionRevision;
     cache.visualId = ++nextFileDropVisual_;
     CaptureFileDropAppearance(cache, sourceList);
+    ContinueFileDropRead(preview.readPlacement.get(), cache);
     fileDropLayouts_.clear();
     snowdesktop::pending_drop::Publish(pendingLandingCaches_, std::move(cache));
 }
@@ -1033,7 +1035,7 @@ bool DesktopApp::ExecuteFileBackedDropPlan(const DragSourceList& sourceList,
         }
     }
     snowdesktop::file_drop_execution::Services services;
-    services.beginPlacement = [this, revision = sourceList.dropSelectionRevision, dockTarget = preview.pinMaterializedItemsToDock,
+    services.beginPlacement = [this, read = preview.readPlacement, revision = sourceList.dropSelectionRevision, dockTarget = preview.pinMaterializedItemsToDock,
         desktopTarget = preview.targetKind == DropTargetKind::Desktop,
         monitor = preview.dockMonitor, index = preview.dockInsertIndex, section = preview.dockSection](PendingLandingCache cache,
             const DragSourceList& sources, DropAction action) {
@@ -1047,7 +1049,7 @@ bool DesktopApp::ExecuteFileBackedDropPlan(const DragSourceList& sourceList,
         }
         else if (desktopTarget && action == DropAction::Copy)
             CaptureDesktopLargeIconCopies(cache, sources);
-        return BeginFileDropVisual(std::move(cache), true, &sources, action);
+        return BeginFileDropVisual(std::move(cache), true, &sources, action, read.get());
     };
     services.takePlacement = [this](std::uint64_t id) { return TakeFileDropVisual(id); };
     services.snapshotDesktopKeys = [this] { return SnapshotDesktopKeys(); };
@@ -1068,6 +1070,27 @@ bool DesktopApp::ExecuteFileBackedDropPlan(const DragSourceList& sourceList,
         moving = preview.storeInDockDirectory && preview.action == DropAction::Move](const auto& paths, size_t index) {
         if (moving) return PinMovedDesktopFiles(paths, index, section, revision);
         return AddMaterializedItemsToDock(paths, index, false, section, revision);
+    };
+    services.pinned = [this](const PendingLandingCache& placement, const snowdesktop::ShellFileOperationResult& result) {
+        if (fileDropDrag_.ticket != placement.visualId &&
+            std::ranges::none_of(placement.files, [](const auto& file) { return file.position.has_value(); })) return;
+        auto bound = placement;
+        for (auto& file : bound.files)
+        {
+            const auto output = std::ranges::find_if(result.outputs, [&](const auto& value) {
+                return PathsEqualInsensitive(value.source, file.sourcePath);
+            });
+            if (output == result.outputs.end() || output->destination.empty()) continue;
+            file.destination = output->destination;
+            if (fileDropDrag_.ticket == placement.visualId && fileDropDrag_.sourceIndex == file.sourceIndex)
+                fileDropDrag_.result = file.destination;
+        }
+        if (snowdesktop::file_drop_positions::Restore(dockEntries_, bound, placement.existingDesktopKeys,
+                [](const DockEntry& entry) -> const auto& { return entry.reference; }))
+        {
+            NormalizeDockRecycleBinPosition();
+            LayoutItems();
+        }
     };
     services.savePins = [this] { RequestLayoutSave(); };
     services.forgetMovedKeys = [this, target = preview.targetKind](const auto& keys) {

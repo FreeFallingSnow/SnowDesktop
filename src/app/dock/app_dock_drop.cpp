@@ -572,6 +572,7 @@ snowdesktop::dock_desktop_return::Services DesktopApp::DockDesktopReturnServices
     services.owned = [this](const auto& item) { return IsItemInAnyWidget(item); };
     services.itemIndex = [this](const auto& key) { return FindItemIndexByKey(key); };
     services.autoArrange = desktopAutoArrangeMode_.has_value();
+    services.pending = &pendingLandingCaches_;
     return services;
 }
 

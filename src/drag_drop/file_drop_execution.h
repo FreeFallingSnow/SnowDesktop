@@ -23,6 +23,7 @@ struct Services
     std::function<void()> savePins;
     std::function<void(const std::vector<std::wstring>&)> forgetMovedKeys;
     std::function<void()> refresh;
+    std::function<void(const PendingLandingCache&, const ShellFileOperationResult&)> pinned;
     std::function<std::uint64_t(PendingLandingCache, const DragSourceList&, DropAction)> beginPlacement;
     std::function<PendingLandingCache(std::uint64_t)> takePlacement;
 };
@@ -70,6 +71,7 @@ inline bool Execute(const DragSourceList& sources, const DropPreviewList& previe
                         if (services.pathsEqual(source.filePath, output.source)) paths.push_back(output.destination);
                 if (services.pin(paths, dockInsertIndex))
                 {
+                    if (services.pinned) services.pinned(placement, *result);
                     services.savePins();
                     // The new Dock references are real now, but the Shell model
                     // can still be reading their destination paths.

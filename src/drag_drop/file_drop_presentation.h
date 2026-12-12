@@ -83,6 +83,28 @@ struct Gap
     size_t boundary;
     std::shared_ptr<FolderEntry> file;
     size_t position = 0;
+    std::uint64_t ticket = 0;
+    size_t sourceIndex = 0;
+    size_t order = 0;
+};
+
+// Capture survives a Shell refresh and container reconstruction. Never keep
+// an Item, slot, widget pointer or vector iterator across a message boundary.
+struct Drag
+{
+    std::uint64_t ticket = 0;
+    size_t sourceIndex = 0;
+    std::shared_ptr<FolderEntry> appearance;
+    std::wstring owner, directory, page, result;
+    bool popup = false;
+    HMONITOR dock = nullptr;
+    bool dockFiles = false;
+    size_t dockIndex = 0;
+    bool dragging = false;
+    POINT down{}, current{};
+    RECT marker{};
+    RECT ghost{};
+    HWND capture = nullptr;
 };
 
 // Indices in the model remain valid for selection and commit. Only visible
@@ -95,7 +117,9 @@ struct Layout
     {
         std::sort(hidden.begin(), hidden.end());
         hidden.erase(std::unique(hidden.begin(), hidden.end()), hidden.end());
-        std::stable_sort(gaps.begin(), gaps.end(), [](const auto& a, const auto& b) { return a.boundary < b.boundary; });
+        std::stable_sort(gaps.begin(), gaps.end(), [](const auto& a, const auto& b) {
+            return a.boundary != b.boundary ? a.boundary < b.boundary : a.order < b.order;
+        });
         for (size_t i = 0; i < gaps.size(); ++i)
         {
             const auto before = std::lower_bound(hidden.begin(), hidden.end(), gaps[i].boundary) - hidden.begin();

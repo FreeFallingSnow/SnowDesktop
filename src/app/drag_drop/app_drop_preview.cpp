@@ -638,6 +638,11 @@ DropPreviewList DesktopApp::BuildDropPreviewList(const DragSourceList& sourceLis
 
             namespace occupancy = snowdesktop::grid_occupancy;
             occupancy::Slots used;
+            for (const auto& cache : pendingLandingCaches_)
+                if (cache.active && cache.visualId && !cache.dockMonitor)
+                    for (const auto& entry : cache.entries)
+                        if (entry.kind == DropLandingKind::DesktopCell && entry.cell.pageId == page->id)
+                            occupancy::Mark(used, entry.cell, entry.span);
             for (const auto& widget : widgets_)
                 if (widget.gridCell.pageId == page->id && !IsGroupedWidget(widget))
                     occupancy::MarkWidget(used, widget);

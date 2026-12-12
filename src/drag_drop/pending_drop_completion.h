@@ -115,7 +115,12 @@ inline void Complete(Queue& queue, PendingLandingCache cache,
     std::unordered_map<std::wstring, const std::wstring*> destinations;
     for (const auto& output : result.outputs)
         destinations.emplace(ToUpperInvariant(output.source), &output.destination);
-    std::erase_if(cache.files, [&](const auto& file) { return !destinations.contains(ToUpperInvariant(file.sourcePath)); });
+    std::erase_if(cache.files, [&](auto& file) {
+        const auto output = destinations.find(ToUpperInvariant(file.sourcePath));
+        if (output == destinations.end()) return true;
+        file.destination = *output->second;
+        return false;
+    });
     cache.UpdateMovedSourceKeys();
     size_t omitted = 0;
     std::erase_if(cache.entries, [&](PendingLandingEntry& entry) {

@@ -3,6 +3,7 @@
 #include "drag_drop/pending_drop_completion.h"
 #include "drag_drop/pending_drop_placement.h"
 #include "drag_drop/desktop_output_placement.h"
+#include "drag_drop/file_drop_positions.h"
 #include "icons/large_icon_renderer.h"
 #include "desktop_preview_source.h"
 #include "desktop_preview_cache.h"
@@ -66,6 +67,14 @@ std::uint64_t DesktopApp::BeginFileDropRead(const DropPreviewList& preview, bool
         }
     }
     DragSourceList sources;
+    // Delayed OLE data can expose a landing before it exposes any paths.
+    // Keep the same per-source boundary available for a drag during the read.
+    if (knownPaths.empty() && !cache.dockMonitor)
+    {
+        for (const auto& entry : cache.entries)
+            cache.files.emplace_back().sourceIndex = entry.sourceIndex;
+        if (cache.files.empty() && !cache.folderPlacements.empty()) cache.files.emplace_back();
+    }
     for (const auto& path : knownPaths)
     {
         DragSourceEntry entry;
@@ -74,11 +83,61 @@ std::uint64_t DesktopApp::BeginFileDropRead(const DropPreviewList& preview, bool
         entry.displayName = FileNameFromPath(path);
         sources.entries.push_back(std::move(entry));
     }
-    return BeginFileDropVisual(std::move(cache), present, &sources, preview.action);
+    return BeginFileDropVisual(std::move(cache), present, &sources, preview.action, preview.readPlacement.get());
+}
+
+void DesktopApp::FinishFileDropRead(std::uint64_t id, DropPreviewList& preview)
+{
+    if (!id) return;
+    auto read = TakeFileDropVisual(id);
+    if (!read.visualId) return;
+    for (auto& file : read.files) file.appearance.reset();
+    preview.readPlacement = std::make_shared<PendingLandingCache>(std::move(read));
+}
+
+void DesktopApp::ContinueFileDropRead(const PendingLandingCache* read, PendingLandingCache& next)
+{
+    if (!read) return;
+    for (auto& file : next.files)
+    {
+        const auto* old = read->FindFile(file.sourceIndex);
+        if (old && !old->sourcePath.empty() && !PathsEqualInsensitive(old->sourcePath, file.sourcePath))
+        {
+            const auto match = std::ranges::find_if(read->files, [&](const auto& candidate) {
+                return PathsEqualInsensitive(candidate.sourcePath, file.sourcePath);
+            });
+            if (match == read->files.end()) continue;
+            old = &*match;
+        }
+        if (old) file.position = old->position;
+        const auto previous = old ? old->sourceIndex : file.sourceIndex;
+        if (fileDropDrag_.ticket == read->visualId && fileDropDrag_.sourceIndex == previous)
+        {
+            fileDropDrag_.ticket = next.visualId;
+            fileDropDrag_.sourceIndex = file.sourceIndex;
+            fileDropDrag_.appearance = file.appearance;
+        }
+        const auto entry = std::ranges::find(next.entries, file.sourceIndex, &PendingLandingEntry::sourceIndex);
+        if (entry == next.entries.end() || entry->kind != DropLandingKind::DesktopCell) continue;
+        const auto prior = std::ranges::find(read->entries, previous, &PendingLandingEntry::sourceIndex);
+        if (prior == read->entries.end() || !prior->reserved || prior->kind != DropLandingKind::DesktopCell) continue;
+        // The expanded batch may already have allocated this cell to a
+        // sibling. Swap reservations instead of publishing duplicate cells.
+        for (auto& other : next.entries)
+            if (&other != &*entry && snowdesktop::file_drop_positions::SameCell(other.cell, prior->cell))
+            {
+                other.cell = entry->cell;
+                other.plannedPageSize = entry->plannedPageSize;
+                break;
+            }
+        entry->cell = prior->cell;
+        entry->plannedPageSize = prior->plannedPageSize;
+        entry->reserved = true;
+    }
 }
 
 std::uint64_t DesktopApp::BeginFileDropVisual(PendingLandingCache cache, bool present,
-    const DragSourceList* sources, DropAction action)
+    const DragSourceList* sources, DropAction action, const PendingLandingCache* read)
 {
     if (cache.entries.empty() && cache.folderPlacements.empty() && !cache.dockMonitor &&
         !cache.dropSelectionRevision && !cache.desktopInsertion) return 0;
@@ -87,11 +146,20 @@ std::uint64_t DesktopApp::BeginFileDropVisual(PendingLandingCache cache, bool pr
     cache.visualId = id;
     cache.movingFiles = action == DropAction::Move;
     if (sources) CaptureFileDropAppearance(cache, *sources);
+    ContinueFileDropRead(read, cache);
     cache.UpdateMovedSourceKeys();
     cache.waitingForFiles = true;
     cache.active = true;
     pendingLandingCaches_.push_back(std::move(cache));
     fileDropLayouts_.clear();
+    if (desktopAutoArrangeMode_ && desktopItemsReady_ &&
+        snowdesktop::file_drop_positions::IsDesktop(pendingLandingCaches_.back()) &&
+        ArrangeDesktopIcons(*desktopAutoArrangeMode_, desktopAutoArrangeAscending_, true))
+    {
+        if (!dragSession_.HasContext() && GetDesktopGrid()) GetDesktopGrid()->InvalidateSlots();
+        InvalidateDragStaticScene();
+        if (hwnd_) InvalidateRect(hwnd_, nullptr, FALSE);
+    }
     InvalidateFileDropVisual(pendingLandingCaches_.back(), true);
     if (present && hwnd_)
     {
@@ -114,6 +182,22 @@ PendingLandingCache DesktopApp::TakeFileDropVisual(std::uint64_t id)
     fileDropLayouts_.clear();
     cache.waitingForFiles = false;
     InvalidateFileDropVisual(cache, true);
+    // Take and Complete run in one UI callback. Repack only after successful
+    // outputs have been republished, so a cancellation closes just its holes.
+    const bool desktop = desktopAutoArrangeMode_ && snowdesktop::file_drop_positions::IsDesktop(cache);
+    if (desktop || id == fileDropDrag_.ticket)
+        uiAnimationScheduler_.ScheduleOnce(0, [this, desktop, id](auto) {
+            if (exitRequested_) return;
+            if (fileDropDrag_.ticket == id && fileDropDrag_.result.empty() &&
+                std::ranges::none_of(pendingLandingCaches_, [&](const auto& request) {
+                    return request.visualId == id && request.FindFile(fileDropDrag_.sourceIndex);
+                }))
+                RouteFileDropPointer(WM_CANCELMODE, {});
+            if (!desktop || !ApplyDesktopAutoArrange()) return;
+            if (auto* grid = GetDesktopGrid()) grid->InvalidateSlots();
+            InvalidateDragStaticScene();
+            if (hwnd_) InvalidateRect(hwnd_, nullptr, FALSE);
+        });
     QueueDragPageCleanup();
     return cache;
 }
@@ -153,7 +237,6 @@ void DesktopApp::InvalidateFileDropVisual(const PendingLandingCache& cache, bool
     {
         if (entry.kind == DropLandingKind::DesktopCell)
         {
-            if (cache.hideDesktopPlacement) continue;
             const RECT rect = GetGridRect(gridPages_, entry.cell, entry.span);
             UnionRect(&dirty, &dirty, &rect);
         }
@@ -203,12 +286,23 @@ void DesktopApp::InvalidateFileDropVisual(const PendingLandingCache& cache, bool
 void DesktopApp::DrawFileDropPlaceholders(ID2D1DeviceContext* context, const DesktopWidget* widget,
     WidgetContainer* view, const RECT* popup)
 {
-    if (pendingLandingCaches_.empty()) return;
+    if (pendingLandingCaches_.empty() && !fileDropDrag_.ticket) return;
+    const auto& drag = fileDropDrag_;
+    const auto* model = !popup && view ? view->GetContentViewData() : widget;
+    const bool showDrag = drag.dragging && !drag.dock && !IsRectEmpty(&drag.marker) &&
+        (model ? model->id == drag.owner && model->sourceFolderPath == drag.directory :
+            !widget && !drag.page.empty());
+    const auto drawDrag = [&](bool privacy) {
+        if (!showDrag) return;
+        DrawD2DRoundedRectangle(context, drag.marker, 2.f, D2D1::ColorF(.39f, .66f, 1.f, .28f),
+            D2D1::ColorF(.39f, .66f, 1.f, .95f), 2.f);
+        if (!IsRectEmpty(&drag.ghost)) DrawPendingFile(context, drag.ghost, privacy ? nullptr : drag.appearance.get());
+    };
     if (!widget)
     {
         for (const auto& request : pendingLandingCaches_)
         {
-            if (!request.active || !request.visualId || request.dockMonitor || request.hideDesktopPlacement) continue;
+            if (!snowdesktop::file_drop_positions::IsDesktop(request)) continue;
             for (const auto& entry : request.entries)
             {
                 if (entry.kind != DropLandingKind::DesktopCell) continue;
@@ -217,11 +311,12 @@ void DesktopApp::DrawFileDropPlaceholders(ID2D1DeviceContext* context, const Des
                     file ? file->appearance.get() : nullptr);
             }
         }
+        drawDrag(false);
         return;
     }
 
     const auto& layout = FileDropMemberLayout(*widget, popup ? nullptr : view);
-    if (layout.gaps.empty()) return;
+    if (layout.gaps.empty() && !showDrag) return;
     const RECT viewport = popup ? GetCollectionPopupContentRect(*popup) : view->GetContentViewportRect();
     const bool light = popup ? collectionPopupLightTheme_ : view->UsesLightContentTheme();
     const bool list = popup ? UsesCollectionPopupList(*widget) :
@@ -239,6 +334,7 @@ void DesktopApp::DrawFileDropPlaceholders(ID2D1DeviceContext* context, const Des
             DrawPendingFile(context, rect, privateView ? nullptr : gap.file.get(), view, list, light);
         if (single) break;
     }
+    drawDrag(privateView);
     context->PopAxisAlignedClip();
 }
 
@@ -268,6 +364,13 @@ bool DesktopApp::ApplyPendingFolderPlacements(
         })) return false;
     return snowdesktop::pending_drop::ApplyFolder(cache, targetWidget, widgetId, popupSourceId,
         MatchPendingName, ToUpperInvariant, PathsEqualInsensitive, [&](const auto& paths) {
+            if (fileDropDrag_.ticket && fileDropDrag_.ticket == cache.visualId)
+                if (const auto* file = cache.FindFile(fileDropDrag_.sourceIndex); file && !file->destination.empty() &&
+                    std::ranges::find(paths, file->destination) != paths.end() &&
+                    std::ranges::none_of(cache.folderPlacements, [&](const auto& group) {
+                        return group.existingPaths.contains(ToUpperInvariant(file->destination));
+                    }))
+                    fileDropDrag_.result = file->destination;
             if (!cache.dropSelectionRevision || (!livePopup && widgetId.empty())) return;
             std::unordered_set<std::wstring> outputPaths;
             for (const auto& path : paths) outputPaths.insert(ToUpperInvariant(path));
@@ -429,6 +532,11 @@ bool DesktopApp::ApplyPendingPlacement(PendingLandingCache& cache,
     auto usedSlots = snowdesktop::desktop_output_placement::Used(widgets_, items_, claimed, cache.existingDesktopKeys,
         ToUpperInvariant, [this](const auto& widget) { return IsGroupedWidget(widget); },
         [this](const auto& item) { return IsItemInAnyWidget(item); });
+    for (const auto& other : pendingLandingCaches_)
+        if (&other != &cache && snowdesktop::file_drop_positions::IsDesktop(other))
+            for (const auto& entry : other.entries)
+                if (entry.kind == DropLandingKind::DesktopCell)
+                    MarkGridArea(usedSlots, entry.cell, entry.span);
     const bool hasLargeIconCopies = std::any_of(cache.entries.begin(), cache.entries.end(),
         [](const auto& landing) { return landing.copiedLargeIcon.has_value(); });
     if (hasLargeIconCopies)
@@ -472,6 +580,7 @@ bool DesktopApp::ApplyPendingPlacement(PendingLandingCache& cache,
     // appear in that old directory list.
     std::optional<bool> selectResults;
     std::vector<std::wstring> arrivalKeys;
+    std::unordered_set<std::wstring> touched;
     const bool changed = snowdesktop::pending_drop::ApplyEntries(cache, widgets_, items_, claimed,
         ToUpperInvariant,
         [](const DesktopItem& item, const std::wstring& sourceName) {
@@ -501,7 +610,7 @@ bool DesktopApp::ApplyPendingPlacement(PendingLandingCache& cache,
                 const bool placed = snowdesktop::desktop_output_placement::Place(state, item, landing, usedSlots, services);
                 if (placed && !previousPage.empty() && previousPage != item.gridCell.pageId)
                     QueueDragPageCleanup(true);
-                if (cache.desktopInsertion && (placed || !item.gridCell.pageId.empty()))
+                if (!landing.reserved && cache.desktopInsertion && (placed || !item.gridCell.pageId.empty()))
                 {
                     arrivalKeys.push_back(item.layoutKey);
                     return true;
@@ -527,9 +636,14 @@ bool DesktopApp::ApplyPendingPlacement(PendingLandingCache& cache,
         },
         [&](const std::wstring& id) {
             RefreshCollectedKeysCache();
+            touched.insert(id);
             if (auto* widget = findWidgetContainer(id)) widget->InvalidateSlots();
         },
         [&](DesktopItem& item, const PendingLandingEntry& landing, bool wasSelected) {
+            if (fileDropDrag_.ticket && fileDropDrag_.ticket == cache.visualId &&
+                fileDropDrag_.sourceIndex == landing.sourceIndex &&
+                !cache.existingDesktopKeys.contains(ToUpperInvariant(item.layoutKey)))
+                fileDropDrag_.result = item.layoutKey;
             if (!item.iconBitmap)
             {
                 if (const auto* source = cache.FindFile(landing.sourceIndex); source && source->appearance)
@@ -553,6 +667,18 @@ bool DesktopApp::ApplyPendingPlacement(PendingLandingCache& cache,
                 selectResults = BeginDropResultSelection(cache.dropSelectionRevision);
             item.selected = *selectResults || wasSelected;
         });
+    for (const auto& id : touched)
+    {
+        const auto index = FindWidgetIndexById(id);
+        if (index >= widgets_.size()) continue;
+        auto& widget = widgets_[index];
+        const int mode = snowdesktop::file_drop_positions::SortMode(widget);
+        if (mode != snowdesktop::folder_sort_rules::kManual)
+            SortWidgetContents(index, mode, widget.contentSortAscending, false);
+        else
+            snowdesktop::file_drop_positions::Restore(widget.itemKeys, cache, cache.existingDesktopKeys,
+                [](const auto& name) -> const auto& { return name; });
+    }
     if (cache.desktopInsertion && !arrivalKeys.empty())
         return ApplyDesktopIconArrival(*cache.desktopInsertion, arrivalKeys) || changed;
     return changed;

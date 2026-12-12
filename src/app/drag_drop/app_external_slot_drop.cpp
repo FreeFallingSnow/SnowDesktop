@@ -321,7 +321,8 @@ bool DesktopApp::CommitExternalApplicationShortcut(const content::ApplicationSou
     snowdesktop::ShellFileOperationRequest request;
     request.shortcuts.push_back({source.id, path, {}, true, source.targetId});
     request.result = std::make_shared<snowdesktop::ShellFileOperationResult>();
-    const auto ticket = BeginFileDropVisual(std::move(landing), synchronously, &sources, DropAction::Link);
+    const auto ticket = BeginFileDropVisual(std::move(landing), synchronously, &sources, DropAction::Link,
+        preview.readPlacement.get());
     auto completed = [this, path, ticket, result = request.result,
         completion = std::move(completion)](bool succeeded) mutable {
         pendingDesktopMaterializedPaths_.Release({path});
@@ -689,7 +690,8 @@ DWORD DesktopApp::DropExternalSlotContent(IDataObject* dataObject,
         desktopApplicationDrop, componentDrop, shellApplication, allowedEffects](const content::Content& input,
         FileOperationCompletion finished, bool synchronously) {
         // Expand the provisional read indicator into the exact source batch.
-        TakeFileDropVisual(readVisual);
+        auto resolved = destination;
+        FinishFileDropRead(readVisual, resolved.preview);
         auto application = shellApplication;
         if (!application && !input.owned &&
             (!input.copyOnly || destination.fileDropTarget) &&
@@ -705,13 +707,12 @@ DWORD DesktopApp::DropExternalSlotContent(IDataObject* dataObject,
                     : snowdesktop::ole_drag_rules::ChooseDropEffect(0,
                         allowedEffects & (DROPEFFECT_LINK | DROPEFFECT_COPY), DROPEFFECT_LINK);
             return *committedEffect != DROPEFFECT_NONE &&
-                CommitExternalApplicationShortcut(*application, destination.preview,
+                CommitExternalApplicationShortcut(*application, resolved.preview,
                     std::move(finished), synchronously);
         }
         // The tab's original owner is part of this explicit destination. A
         // replacement group or detached child cannot receive a pending drop.
         if (!activationGroupId.empty() && !resolveActivationGroup()) return false;
-        auto resolved = destination;
         if (resolved.preview.pinMaterializedItemsToDock && !resolved.preview.storeInDockDirectory)
             resolved.preview.action = DropAction::Link;
         if (resolved.preview.storeInDockDirectory)

@@ -170,6 +170,8 @@
 
 ### CF-010 等待结束回执过大
 
+- **无参状态查询续证（2026-12-12）**。Task `file-drop-live-placeholders-1212` 在核对前序批次 `2d02523dffef4090a0a7271f75c82fb9` 的共享路径时调用 `scripts/build.bat status`，回执展开历史账本并被工具截断（chunk `b14b32`）。后续使用 `status -Batch` 确认边界，已在新批次 `da15e45596474ab9bd218a7e6cec7595` 继续工作。建议无参查询默认只显示当前批次摘要，历史详情按需展开。
+
 - **无参状态查询续证（2026-12-11）**。Task `task-0aaba718871743adbbc634711cf1aedb` 用 `scripts/build.bat status` 核对在建候选，回执展开历史账本并被工具截断。当时可见候选 `5b47dbc411df4450885bae2198b7b92c` 正在构建。后续沿用 `begin` 返回的批次 `2e0bd8e865864249bc2615e90ce56402` 和原等待进程。无参入口默认精简仍待处理，未为反馈增加构建。
 
 - **无参状态查询续证（2026-12-11）**。Task `layout-save-failure-notice` 用 `scripts/build.bat status` 核对共同候选，回执展开历史账本并被工具截断。当时可见候选 `2371b5cf9a514843aeb2daf723f37193` 正在构建。改用 `status layout-save-failure-notice -Batch 09763dd82d7e4c4daed5f3beb017f71a` 读取本任务和活动候选摘要。无参入口默认精简仍待处理，未为反馈增加构建。

@@ -1131,6 +1131,29 @@ void DesktopApp::ReloadItems(bool reloadLayoutFromDisk,
         }
     }
 
+    // A transfer can coexist with a directory refresh or a newly created
+    // file. Reserve its cell before allocating unrelated unslotted items.
+    // Bind an actual output only by the Shell-confirmed destination.
+    for (const auto& request : pendingLandingCaches_)
+    {
+        if (!request.active || !request.visualId || request.dockMonitor) continue;
+        for (const auto& entry : request.entries)
+        {
+            if (entry.kind != DropLandingKind::DesktopCell || entry.cell.pageId.empty() ||
+                !savedPageIds.contains(entry.cell.pageId) ||
+                AreGridSlotsMarked(usedSlots, entry.cell, entry.span)) continue;
+            if (!request.waitingForFiles && !entry.createdPath.empty())
+            {
+                const auto index = FindItemIndexByKey(entry.createdPath);
+                if (index < items_.size() && items_[index].gridCell.pageId.empty() &&
+                    PathsEqualInsensitive(items_[index].parsingName, entry.createdPath) &&
+                    !request.existingDesktopKeys.contains(ToUpperInvariant(items_[index].layoutKey)) &&
+                    !IsItemInAnyWidget(items_[index]))
+                    items_[index].gridCell = entry.cell;
+            }
+            MarkGridArea(usedSlots, entry.cell, entry.span);
+        }
+    }
     const auto newItemRename = ApplyPendingNewItems(&usedSlots, &pendingNewPaths);
 
     // Assign free cells to unslotted items

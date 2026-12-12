@@ -222,7 +222,7 @@ void DesktopApp::OnUrlDropDownloadCompleted(LPARAM lParam)
     std::unique_ptr<UrlDropDownloadUiCompletion> completion(
         reinterpret_cast<UrlDropDownloadUiCompletion*>(lParam));
     if (!completion) return;
-    TakeFileDropVisual(completion->visualId);
+    FinishFileDropRead(completion->visualId, completion->preview);
     if (exitRequested_)
     {
         DiscardDownloadedUrlDropFile(completion->result);

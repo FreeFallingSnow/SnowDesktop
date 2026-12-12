@@ -1885,7 +1885,8 @@ HRESULT DesktopApp::HandleOleDropWithMenu(
                 existingDesktopKeys, delayedFileTargetCell, desktopPreview,
                 bareDesktopUrl, bareDesktopUrls,
                 preflightState](bool succeeded) mutable {
-                TakeFileDropVisual(readVisual);
+                auto requestedPreview = desktopPreview;
+                FinishFileDropRead(readVisual, requestedPreview);
                 const DropReferenceSnapshot workerSnapshot =
                     preflightState->Snapshot();
                 const auto descriptors =
@@ -1905,7 +1906,6 @@ HRESULT DesktopApp::HandleOleDropWithMenu(
                     size_t{1}, descriptors.size(),
                     workerContentPaths.size(),
                     newPaths ? newPaths->size() : size_t{0}});
-                auto requestedPreview = desktopPreview;
                 requestedPreview.landings = BuildExternalDesktopPreviewList(delayedFileTargetCell,
                     expectedFileCount).landings;
                 std::vector<std::wstring> privateResourceTargets;

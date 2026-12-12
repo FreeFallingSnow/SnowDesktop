@@ -110,6 +110,20 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         msg != WM_TIMER || wp != kWidgetRefreshTimerId);
     if (HandleDockTouch(hwnd, msg, wp, lp) || HandleDesktopTouchEdge(hwnd, msg, wp, lp) ||
         HandleTouchScroll(hwnd, msg, wp, lp)) return 0;
+    if (fileDropDrag_.ticket && hwnd == fileDropDrag_.capture)
+    {
+        if (msg == WM_MOUSEMOVE || msg == WM_LBUTTONUP)
+        {
+            RouteFileDropPointer(msg, {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)});
+            return 0;
+        }
+        if (msg == WM_CANCELMODE || msg == WM_CAPTURECHANGED || msg == WM_DESTROY ||
+            (msg == WM_KEYDOWN && wp == VK_ESCAPE))
+        {
+            RouteFileDropPointer(WM_CANCELMODE, {});
+            if (msg == WM_KEYDOWN) return 0;
+        }
+    }
     std::optional<snowdesktop::touch_input::RoutedTouch> promotedContact;
     if ((msg == WM_LBUTTONDOWN || msg == WM_LBUTTONUP) &&
         !snowdesktop::touch_input::routingTouch && !snowdesktop::private_pointer::Active() &&

@@ -431,7 +431,13 @@ struct DesktopInsertionTarget
 
 struct DesktopIconInsertion
 {
-    struct Placement { std::wstring key; GridCell cell; };
+    struct Placement
+    {
+        std::wstring key;
+        GridCell cell;
+        std::uint64_t ticket = 0;
+        size_t sourceIndex = 0;
+    };
     RECT line{};
     DesktopInsertionTarget target;
     std::vector<Placement> placements;
@@ -447,6 +453,7 @@ struct DesktopIconInsertion
  * 系统在拖拽过程中实时更新此结构（随鼠标移动重新计算布局），
  * 并在拖放完成时将 landings 转换为 PendingLandingCache 执行落地。
  */
+struct PendingLandingCache;
 struct DropPreviewList
 {
     DropTargetKind targetKind = DropTargetKind::Unknown;
@@ -471,6 +478,9 @@ struct DropPreviewList
     std::vector<DropLanding> landings;
     bool hideDesktopPlacement = false;
     std::optional<DesktopIconInsertion> desktopInsertion;
+    // The read stage ends before Shell can expand the final batch. Carry
+    // only its live positions, never the original UI item's address.
+    std::shared_ptr<const PendingLandingCache> readPlacement;
 
     bool Empty() const { return landings.empty(); }
 };
@@ -539,6 +549,9 @@ struct PendingLandingEntry
     std::wstring widgetId;
     std::optional<GridSpan> plannedPageSize;
     std::optional<snowdesktop::LargeIconConfig> copiedLargeIcon;
+    // The current grid position has already participated in layout. Do not
+    // replay an earlier insertion boundary when the Shell output arrives.
+    bool reserved = false;
 };
 
 /**
@@ -587,6 +600,12 @@ struct PendingFolderPlacement
  */
 struct PendingLandingCache
 {
+    struct Boundary
+    {
+        size_t index = 0;
+        std::wstring before;
+        size_t order = 0;
+    };
     struct FileVisual
     {
         size_t sourceIndex = 0;
@@ -594,6 +613,8 @@ struct PendingLandingCache
         std::wstring desktopKey;
         std::shared_ptr<FolderEntry> appearance;
         RECT sourceBounds{};
+        std::wstring destination;
+        std::optional<Boundary> position;
     };
     std::vector<FileVisual> files;
     std::unordered_set<std::wstring> movedSourceKeys;

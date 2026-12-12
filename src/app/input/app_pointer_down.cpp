@@ -304,6 +304,8 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
         IsWindow(floatingPopupHwnd_))
         interactionCaptureHwnd =
             floatingPopupHwnd_;
+    if (message == WM_LBUTTONDOWN && !pendingLandingCaches_.empty() && !dragSession_.HasContext() &&
+        RouteFileDropPointer(WM_LBUTTONDOWN, pt)) return;
     dockPressedContainer_ = pointDock;
     dockPressedVisualBounds_ = {};
     dockPressedRunningIconSize_ = 0;

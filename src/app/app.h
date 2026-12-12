@@ -2045,7 +2045,8 @@ private:
     bool CommitDesktopIconInsertion(const DesktopIconInsertion& insertion);
     bool ApplyDesktopIconArrival(const DesktopInsertionTarget& target, const std::vector<std::wstring>& keys);
     std::vector<size_t> DesktopIconSortOrder(const GridPage& page, bool horizontal,
-        const std::unordered_set<size_t>& moving, std::unordered_set<std::wstring>& used) const;
+        const std::unordered_set<size_t>& moving, std::unordered_set<std::wstring>& used,
+        std::vector<DesktopIconInsertion::Placement>& pending) const;
     bool CanArrangeNativeDesktop() const;
     void ArrangeNativeDesktopFromSoftwareLayout(bool keepMenuOpen = false);
     void StartNextNativeDesktopArrangement();
@@ -5041,9 +5042,16 @@ private:
     /** @name 待处理放置缓存（源列表 -> 预览在外壳刷新后仍存活） */
     /** @{ */
     std::vector<PendingLandingCache> pendingLandingCaches_;
+    snowdesktop::file_drop_presentation::Drag fileDropDrag_;
+    bool RouteFileDropPointer(UINT message, POINT point);
+    bool ResolveFileDropPointer(POINT point, bool press, bool commit);
+    bool ResolveFileDropMember(POINT point, bool press, bool commit, DesktopWidget* popup, size_t index);
     std::uint64_t nextFileDropVisual_ = 0;
     std::uint64_t BeginFileDropVisual(PendingLandingCache cache, bool present,
-        const DragSourceList* sources = nullptr, DropAction action = DropAction::Copy);
+        const DragSourceList* sources = nullptr, DropAction action = DropAction::Copy,
+        const PendingLandingCache* read = nullptr);
+    void FinishFileDropRead(std::uint64_t id, DropPreviewList& preview);
+    void ContinueFileDropRead(const PendingLandingCache* read, PendingLandingCache& next);
     std::uint64_t BeginFileDropRead(const DropPreviewList& preview, bool present,
         const std::wstring& widgetId = {}, const std::wstring& folderPath = {}, bool popup = false,
         const std::vector<std::wstring>& knownPaths = {});
@@ -5071,6 +5079,8 @@ private:
         std::uint64_t generation = 0;
         size_t memberCount = 0;
         std::wstring folderPath;
+        int mode = 0;
+        bool ascending = true;
         snowdesktop::file_drop_presentation::Layout layout;
     };
     mutable std::unordered_map<const WidgetContainer*, FileDropViewLayout> fileDropLayouts_;

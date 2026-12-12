@@ -81,6 +81,7 @@ bool Commit(const CapturedDestination& destination,
         const auto insertIndex = preview.dockInsertIndex;
         const auto section = preview.dockSection;
         preview = services.desktopPreview(preview.anchorCell, paths.size());
+        preview.readPlacement = destination.preview.readPlacement;
         preview.pinMaterializedItemsToDock = true;
         preview.storeInDockDirectory = store;
         preview.dockInsertIndex = insertIndex;

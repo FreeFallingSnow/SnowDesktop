@@ -4101,7 +4101,8 @@ std::vector<std::unique_ptr<Slot>> DockContainer::BuildSlots()
                         incoming.emplace_back(boundary, nullptr);
                     for (const auto& file : request.files)
                         if ((request.dockSection ? *request.dockSection == DockEntrySection::Files : file.appearance->isDirectory) == folder)
-                            incoming.emplace_back(boundary, file.appearance);
+                            incoming.emplace_back(file.position ? std::clamp(file.position->index, first, end) : boundary,
+                                file.appearance);
                 }
         std::stable_sort(incoming.begin(), incoming.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
         const auto cellAt = [&](float begin, float amount) {
@@ -4306,6 +4307,25 @@ RECT DockContainer::InsertionBodyBounds(const Slot& slot, RECT visual) const
     start += (end - start - length) / 2;
     end = start + length;
     return visual;
+}
+
+const FolderEntry* DockContainer::PendingFileAt(POINT point)
+{
+    GetSlots();
+    for (const auto& group : pendingFileCells_)
+        for (const auto& [bounds, file] : group)
+        {
+            const auto visual = GetElementVisualRect(bounds, point);
+            if (file && PtInRect(&visual, point)) return file.get();
+        }
+    return nullptr;
+}
+
+size_t DockContainer::PendingFileBoundary(POINT point, bool folders) const
+{
+    const auto main = SortableEntryCount();
+    return GetInsertIndexAtPoint(point, snowdesktop::dock_folder_rules::GroupInsertRange(
+        folders, main, FolderEntryCount()));
 }
 
 size_t DockContainer::GetInsertIndexAtPoint(POINT pt) const
@@ -4562,6 +4582,12 @@ void DockContainer::DrawInsertionPreview(ID2D1DeviceContext* context, size_t ins
 std::vector<D2D1_ROUNDED_RECT> DockContainer::ResolveInsertionPreview(size_t insertIndex) const
 {
     if (!app_) return {};
+    if (app_->fileDropDrag_.dock == GetMonitor() && app_->fileDropDrag_.dragging)
+    {
+        const bool files = app_->fileDropDrag_.dockFiles;
+        return {ResolvePartitionInsertionPreview(insertIndex,
+            snowdesktop::dock_folder_rules::GroupInsertRange(files, SortableEntryCount(), FolderEntryCount()), files)};
+    }
     if (app_->dockRunningDrag_)
     {
         namespace running = snowdesktop::dock_running_drag;
@@ -5371,6 +5397,9 @@ void DockContainer::DrawContents(ID2D1DeviceContext* context, const RECT* damage
     drawScrollablePass(true);
     DrawEntryRemovals(context, false);
     drawPendingFiles(false);
+    if (app_->fileDropDrag_.dock == GetMonitor() && app_->fileDropDrag_.dragging &&
+        !IsRectEmpty(&app_->fileDropDrag_.marker))
+        DrawInsertionPreview(context, app_->fileDropDrag_.dockIndex);
     if (layout.scrollsFiles)
     {
         DrawEntryRemovals(context, true);

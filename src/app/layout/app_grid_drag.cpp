@@ -350,7 +350,7 @@ GridCell DesktopApp::CellFromDragOrigin(POINT origin, POINT pointer) const
  */
 bool DesktopApp::IsGridAreaOccupiedByUnselected(const GridCell& cell, GridSpan span) const
 {
-    return snowdesktop::selected_desktop_move::Occupied({items_, widgets_, gridPages_}, cell, span,
+    return snowdesktop::selected_desktop_move::Occupied({items_, widgets_, gridPages_, &pendingLandingCaches_}, cell, span,
         {[this](const auto& item) { return IsItemInAnyWidget(item); }, [this](const auto& widget) { return IsGroupedWidget(widget); }});
 }
 
@@ -361,7 +361,7 @@ bool DesktopApp::IsGridAreaOccupiedByUnselected(const GridCell& cell, GridSpan s
  */
 std::vector<DesktopApp::PendingGridMove> DesktopApp::BuildSelectedMove(GridCell targetCell, const DragSourceList* sources) const
 {
-    const auto planned = snowdesktop::selected_desktop_move::Build({items_, widgets_, gridPages_}, std::move(targetCell),
+    const auto planned = snowdesktop::selected_desktop_move::Build({items_, widgets_, gridPages_, &pendingLandingCaches_}, std::move(targetCell),
         {[this](const auto& item) { return IsItemInAnyWidget(item); }, [this](const auto& widget) { return IsGroupedWidget(widget); }}, sources);
     std::vector<PendingGridMove> result;
     for (const auto& move : planned) result.push_back({move.index, move.cell, move.widget});
@@ -384,7 +384,7 @@ GridCell DesktopApp::FindBestDropCell(const DragSourceList& sourceList, GridCell
             return landings.front().cell;
         return targetCell;
     }
-    return snowdesktop::selected_desktop_move::FindBest({items_, widgets_, gridPages_},
+    return snowdesktop::selected_desktop_move::FindBest({items_, widgets_, gridPages_, &pendingLandingCaches_},
         {[this](const auto& item) { return IsItemInAnyWidget(item); }, [this](const auto& widget) { return IsGroupedWidget(widget); }},
         sourceList, std::move(targetCell), bestDropCellCache_,
         {!containers_.empty() && sourceList.origin == containers_.front().get(), dragSession_.IsActive(),

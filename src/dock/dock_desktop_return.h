@@ -2,6 +2,7 @@
 
 #include "common/constants.h"
 #include "common/types.h"
+#include "core/drop_model.h"
 #include "layout/grid_occupancy.h"
 #include <algorithm>
 #include <functional>
@@ -23,6 +24,7 @@ struct Services
     std::function<bool(const DesktopItem&)> owned;
     std::function<size_t(const std::wstring&)> itemIndex;
     bool autoArrange = false;
+    const std::vector<PendingLandingCache>* pending = nullptr;
 };
 struct Landing
 {
@@ -55,6 +57,12 @@ inline std::vector<Landing> Plan(State state, std::vector<size_t> indices, GridC
         if (state.entries[index].type == DockEntryType::DesktopItem) movingKeys.insert(services.normalize(state.entries[index].reference));
 
     grid_occupancy::Slots used;
+    if (services.pending)
+        for (const auto& cache : *services.pending)
+            if (cache.active && cache.visualId && !cache.dockMonitor)
+                for (const auto& entry : cache.entries)
+                    if (entry.kind == DropLandingKind::DesktopCell && entry.cell.pageId == page->id)
+                        grid_occupancy::Mark(used, entry.cell, entry.span);
     for (const auto& widget : state.widgets)
         if (!services.grouped(widget) && widget.gridCell.pageId != kDockPageId)
             grid_occupancy::MarkWidget(used, widget);
