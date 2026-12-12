@@ -7,6 +7,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <vector>
 
 namespace snowdesktop::dock_source_cloak
@@ -174,11 +175,20 @@ struct AppWrite
 {
     unsigned long long epoch = 0;
     HWND hwnd;
-    explicit AppWrite(HWND window) noexcept : hwnd(window)
+    std::optional<bool> requested;
+
+    AppWrite(HWND window, const void* data, SIZE_T size) noexcept : hwnd(window)
     {
-        const std::lock_guard lock(observation.mutex);
-        epoch = observation.active;
-        if (epoch) ++observation.pending;
+        {
+            const std::lock_guard lock(observation.mutex);
+            epoch = observation.active;
+            if (epoch) ++observation.pending;
+        }
+        // Snapshot the caller's BOOL without assuming the pointer is valid.
+        BOOL value = FALSE;
+        if (epoch && size >= sizeof(value) &&
+            ReadProcessMemory(GetCurrentProcess(), data, &value, sizeof(value), nullptr))
+            requested = value != FALSE;
     }
     void Complete(bool succeeded) const noexcept
     {
@@ -189,6 +199,11 @@ struct AppWrite
         --observation.pending;
         if (!window.thread) return;
         ++observation.changes;
+        // Explorer's Shell uncloak also goes through these setters. If the
+        // APP bit still belongs to the animation, a FALSE request must not
+        // turn it into an explicit hide or revoke an earlier real hide.
+        if (requested.has_value() && window.flags != MAXDWORD &&
+            *requested != ((window.flags & DWM_CLOAKED_APP) != 0)) return;
         try
         {
             auto& record = Track(hwnd, window.thread);
@@ -214,7 +229,9 @@ HRESULT WINAPI ObserveDwm(HWND hwnd, DWORD attribute, const void* data, DWORD si
 {
     if (attribute != DWMWA_CLOAK || !observation.active)
         return originalDwm(hwnd, attribute, data, size);
-    const AppWrite write(hwnd);
+    const auto previousError = GetLastError();
+    const AppWrite write(hwnd, data, size);
+    SetLastError(previousError);
     const HRESULT result = originalDwm(hwnd, attribute, data, size);
     const auto error = GetLastError();
     write.Complete(SUCCEEDED(result));
@@ -224,15 +241,16 @@ HRESULT WINAPI ObserveDwm(HWND hwnd, DWORD attribute, const void* data, DWORD si
 
 BOOL WINAPI ObserveComposition(HWND hwnd, CompositionData* data) noexcept
 {
-    // WCA_CLOAK is also set directly by some applications. Defer validation
-    // of the caller's pointer to USER32 instead of dereferencing it here.
+    // Some applications call WCA_CLOAK directly. Pass the original pointer
+    // to USER32 even if we cannot inspect the caller's descriptor.
     if (!observation.active || !data || hwnd == animationWrite) return originalComposition(hwnd, data);
     const auto previousError = GetLastError();
-    int attribute = 0;
-    const bool readable = ReadProcessMemory(GetCurrentProcess(), data, &attribute, sizeof(attribute), nullptr) != FALSE;
+    CompositionData descriptor{};
+    const bool readable = ReadProcessMemory(GetCurrentProcess(), data, &descriptor, sizeof(descriptor), nullptr) != FALSE;
     SetLastError(previousError);
-    if (readable && attribute != kCompositionCloak) return originalComposition(hwnd, data);
-    const AppWrite write(hwnd);
+    if (!readable || descriptor.attribute != kCompositionCloak) return originalComposition(hwnd, data);
+    const AppWrite write(hwnd, descriptor.data, descriptor.size);
+    SetLastError(previousError);
     const BOOL result = originalComposition(hwnd, data);
     const auto error = GetLastError();
     write.Complete(result != FALSE);
