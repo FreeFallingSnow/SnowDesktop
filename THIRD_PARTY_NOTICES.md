@@ -312,9 +312,9 @@ The license is retained in `puff.h` and copied to release packages as `licenses/
 
 ## MinHook
 
-用于任务栏与 Wallpaper Engine 捕获 Hook。
+用于任务栏、Dock 窗口动画和 Wallpaper Engine 捕获 Hook。
 
-Provides Windows API hooks for the taskbar and Wallpaper Engine capture.
+Provides Windows API hooks for the taskbar, Dock window animations and Wallpaper Engine capture.
 
 | 项目 / Field | 内容 / Value |
 | --- | --- |
@@ -326,7 +326,8 @@ Provides Windows API hooks for the taskbar and Wallpaper Engine capture.
 | 本地内容 / Local content | 用途（中文） | Purpose (English) |
 | --- | --- | --- |
 | [third_party/minhook/](third_party/minhook/) | 接口、Hook、跳板、缓冲及 x86/x64 指令解码；构建按架构选择源码 | Interfaces, hooks, trampolines, buffers, and x86/x64 instruction decoding; sources are selected by build architecture |
-| [CMakeLists.txt](CMakeLists.txt)、[wallpaper_hook/CMakeLists.txt](src/wallpaper_hook/CMakeLists.txt) | 宿主和独立 Hook 构建入口 | Host and standalone-hook build entries |
+| [hook.c](third_party/minhook/src/hook.c) | Dock 版本优先枚举当前进程的线程，快照不完整时沿用上游枚举方式 | The Dock build enumerates threads in the current process first and falls back to upstream enumeration for incomplete snapshots |
+| [CMakeLists.txt](CMakeLists.txt)、[dock/CMakeLists.txt](src/dock/CMakeLists.txt)、[wallpaper_hook/CMakeLists.txt](src/wallpaper_hook/CMakeLists.txt) | 宿主和独立 Hook 构建入口 | Host and standalone-hook build entries |
 
 **分发 / Distribution**
 

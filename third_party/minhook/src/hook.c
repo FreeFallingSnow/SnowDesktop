@@ -1,4 +1,4 @@
-﻿/*
+/*
  *  MinHook - The Minimalistic API Hooking Library for x64/x86
  *  Copyright (C) 2009-2017 Tsuda Kageyu.
  *  All rights reserved.
@@ -28,6 +28,9 @@
 
 #include <windows.h>
 #include <tlhelp32.h>
+#ifdef SNOWDESKTOP_DOCK_CLOAK_OBSERVER
+#include <processsnapshot.h>
+#endif
 #include <limits.h>
 
 #include "../include/MinHook.h"
@@ -260,11 +263,66 @@ static VOID ProcessThreadIPs(HANDLE hThread, UINT pos, UINT action)
 }
 
 //-------------------------------------------------------------------------
+#ifdef SNOWDESKTOP_DOCK_CLOAK_OBSERVER
+// SnowDesktop toggles its observers at the boundaries of a window animation.
+// Avoid walking every thread on the machine on the application's UI thread.
+// Accept only a complete snapshot. Keep MinHook's original fallback below.
+static BOOL EnumerateLocalThreads(PFROZEN_THREADS pThreads)
+{
+    const DWORD processId = GetCurrentProcessId();
+    const DWORD current = GetCurrentThreadId();
+    HPSS snapshot = NULL;
+    HPSSWALK marker = NULL;
+    PSS_THREAD_INFORMATION info;
+    PSS_THREAD_ENTRY entry;
+    DWORD seen = 0, count = 0;
+    BOOL foundCurrent = FALSE;
+    LPDWORD items = NULL;
+    if (PssCaptureSnapshot(GetCurrentProcess(), PSS_CAPTURE_THREADS, 0, &snapshot) != ERROR_SUCCESS)
+        return FALSE;
+    if (PssQuerySnapshot(snapshot, PSS_QUERY_THREAD_INFORMATION, &info, sizeof(info)) == ERROR_SUCCESS &&
+        info.ThreadsCaptured && info.ThreadsCaptured <= UINT_MAX / sizeof(DWORD) &&
+        PssWalkMarkerCreate(NULL, &marker) == ERROR_SUCCESS)
+    {
+        items = (LPDWORD)HeapAlloc(g_hHeap, 0, sizeof(DWORD) * info.ThreadsCaptured);
+        if (items)
+        {
+            DWORD status;
+            while ((status = PssWalkSnapshot(snapshot, PSS_WALK_THREADS, marker, &entry, sizeof(entry))) == ERROR_SUCCESS)
+            {
+                if (seen >= info.ThreadsCaptured || entry.ProcessId != processId)
+                    break;
+                ++seen;
+                if (entry.ThreadId == current)
+                    foundCurrent = TRUE;
+                else
+                    items[count++] = entry.ThreadId;
+            }
+            if (status == ERROR_NO_MORE_ITEMS && seen == info.ThreadsCaptured && foundCurrent)
+            {
+                pThreads->pItems = items;
+                pThreads->capacity = info.ThreadsCaptured;
+                pThreads->size = count;
+            }
+            else
+                HeapFree(g_hHeap, 0, items);
+        }
+        PssWalkMarkerFree(marker);
+    }
+    PssFreeSnapshot(GetCurrentProcess(), snapshot);
+    return pThreads->pItems != NULL;
+}
+#endif
+
 static BOOL EnumerateThreads(PFROZEN_THREADS pThreads)
 {
     BOOL succeeded = FALSE;
-
-    HANDLE hSnapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+    HANDLE hSnapshot;
+#ifdef SNOWDESKTOP_DOCK_CLOAK_OBSERVER
+    if (EnumerateLocalThreads(pThreads))
+        return TRUE;
+#endif
+    hSnapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
     if (hSnapshot != INVALID_HANDLE_VALUE)
     {
         THREADENTRY32 te;
@@ -416,7 +474,7 @@ static MH_STATUS EnableHookLL(UINT pos, BOOL enable)
         {
             PJMP_REL_SHORT pShortJmp = (PJMP_REL_SHORT)pHook->pTarget;
             pShortJmp->opcode = 0xEB;
-            pShortJmp->operand = (UINT8)(0 - (sizeof(JMP_REL_SHORT) + sizeof(JMP_REL)));
+            pShortJmp->operand = (UINT8)(UCHAR_MAX + 1u - sizeof(JMP_REL_SHORT) - sizeof(JMP_REL));
         }
     }
     else
@@ -432,8 +490,8 @@ static MH_STATUS EnableHookLL(UINT pos, BOOL enable)
     // Just-in-case measure.
     FlushInstructionCache(GetCurrentProcess(), pPatchTarget, patchSize);
 
-    pHook->isEnabled   = enable;
-    pHook->queueEnable = enable;
+    pHook->isEnabled   = enable ? 1 : 0;
+    pHook->queueEnable = pHook->isEnabled;
 
     return MH_OK;
 }
@@ -609,7 +667,7 @@ MH_STATUS WINAPI MH_CreateHook(LPVOID pTarget, LPVOID pDetour, LPVOID *ppOrigina
                             pHook->pDetour     = ct.pDetour;
 #endif
                             pHook->pTrampoline = ct.pTrampoline;
-                            pHook->patchAbove  = ct.patchAbove;
+                            pHook->patchAbove  = ct.patchAbove ? 1 : 0;
                             pHook->isEnabled   = FALSE;
                             pHook->queueEnable = FALSE;
                             pHook->nIP         = ct.nIP;
@@ -793,14 +851,14 @@ static MH_STATUS QueueHook(LPVOID pTarget, BOOL queueEnable)
         {
             UINT i;
             for (i = 0; i < g_hooks.size; ++i)
-                g_hooks.pItems[i].queueEnable = queueEnable;
+                g_hooks.pItems[i].queueEnable = queueEnable ? 1 : 0;
         }
         else
         {
             UINT pos = FindHookEntry(pTarget);
             if (pos != INVALID_HOOK_POS)
             {
-                g_hooks.pItems[pos].queueEnable = queueEnable;
+                g_hooks.pItems[pos].queueEnable = queueEnable ? 1 : 0;
             }
             else
             {
