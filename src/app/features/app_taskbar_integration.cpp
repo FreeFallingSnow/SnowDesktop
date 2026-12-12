@@ -245,10 +245,11 @@ void DesktopApp::UpdateSystemShowDesktopLayerGuard(bool preparingClassicDesktop)
             foregroundKind = Foreground::Application;
     }
     // The synchronous Show Desktop request precedes Explorer raising WorkerW.
-    // At that point the renderer can still own focus, or the previous worker
+    // The renderer or its keyboard proxy can still own focus, or the worker
     // can already be hidden. Only this request can start protection early.
     if (preparingClassicDesktop && foreground &&
-        (foreground == hwnd_ || foreground == GetAncestor(hwnd_, GA_ROOT) ||
+        (foreground == hwnd_ || foreground == inputHwnd_ ||
+            foreground == GetAncestor(hwnd_, GA_ROOT) ||
             IsShellDesktopForegroundWindow(foreground)))
         foregroundKind = Foreground::ShellDesktop;
     if (foregroundKind == Foreground::ShellDesktop ||
