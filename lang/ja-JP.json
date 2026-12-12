@@ -3323,5 +3323,8 @@
   "app.overlay.file_collection_result": "「{1}」に {0} 件追加しました。",
   "app.overlay.file_collection_empty": "「{0}」に追加できるデスクトップ項目がありません。",
   "settings.desktopContentStorage.locationLocked": "保存先を変更する前に、機能をオフにしてファイルが戻るまでお待ちください。",
-  "app.menu.auto_arrange": "自動整列"
+  "app.menu.auto_arrange": "自動整列",
+  "dock.preview.recover_display": "表示を復元",
+  "dock.preview.cloak_recovery_hint": "ウィンドウが予期せず非表示になった可能性があります。Dock のプレビューで「表示を復元」を選んでください。",
+  "dock.preview.cloak_recovery_failed": "ウィンドウはまだ非表示で、表示を復元できませんでした。"
 }

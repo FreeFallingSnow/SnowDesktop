@@ -3323,5 +3323,8 @@
   "app.overlay.file_collection_result": "Elementos añadidos a «{1}» ({0}).",
   "app.overlay.file_collection_empty": "No hay elementos del escritorio para reunir en «{0}».",
   "settings.desktopContentStorage.locationLocked": "Desactiva el almacenamiento y espera a que se devuelvan los archivos antes de cambiar la ubicación.",
-  "app.menu.auto_arrange": "Organizar automáticamente"
+  "app.menu.auto_arrange": "Organizar automáticamente",
+  "dock.preview.recover_display": "Volver a mostrar",
+  "dock.preview.cloak_recovery_hint": "Puede que la ventana se haya ocultado de forma imprevista. Selecciona «Volver a mostrar» en su vista previa del Dock.",
+  "dock.preview.cloak_recovery_failed": "La ventana sigue oculta y no se ha podido mostrar."
 }

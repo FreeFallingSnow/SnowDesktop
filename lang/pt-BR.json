@@ -3323,5 +3323,8 @@
   "app.overlay.file_collection_result": "Itens reunidos em “{1}” ({0}).",
   "app.overlay.file_collection_empty": "Nenhum item da área de trabalho para reunir em “{0}”.",
   "settings.desktopContentStorage.locationLocked": "Desative o armazenamento e aguarde o retorno dos arquivos antes de mudar o local.",
-  "app.menu.auto_arrange": "Organizar automaticamente"
+  "app.menu.auto_arrange": "Organizar automaticamente",
+  "dock.preview.recover_display": "Mostrar novamente",
+  "dock.preview.cloak_recovery_hint": "A janela pode ter sido ocultada inesperadamente. Selecione “Mostrar novamente” na prévia do Dock.",
+  "dock.preview.cloak_recovery_failed": "A janela continua oculta e não pôde ser exibida."
 }

@@ -3323,5 +3323,8 @@
   "app.overlay.file_collection_result": "已將 {0} 個項目收納至「{1}」",
   "app.overlay.file_collection_empty": "沒有可收納至「{0}」的桌面項目",
   "settings.desktopContentStorage.locationLocked": "請先關閉桌面內容儲存，等檔案移回桌面後再更改位置。",
-  "app.menu.auto_arrange": "自動排列"
+  "app.menu.auto_arrange": "自動排列",
+  "dock.preview.recover_display": "恢復顯示",
+  "dock.preview.cloak_recovery_hint": "視窗可能被異常遮蔽。請在 Dock 縮圖中選擇「恢復顯示」。",
+  "dock.preview.cloak_recovery_failed": "視窗仍被遮蔽，暫時無法恢復顯示。"
 }

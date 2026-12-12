@@ -3323,5 +3323,8 @@
   "app.overlay.file_collection_result": "“{1}” içinde {0} öğe toplandı.",
   "app.overlay.file_collection_empty": "“{0}” içine toplanacak masaüstü öğesi yok.",
   "settings.desktopContentStorage.locationLocked": "Konumu değiştirmeden önce depolamayı kapatın ve dosyaların geri taşınmasını bekleyin.",
-  "app.menu.auto_arrange": "Otomatik düzenle"
+  "app.menu.auto_arrange": "Otomatik düzenle",
+  "dock.preview.recover_display": "Pencereyi göster",
+  "dock.preview.cloak_recovery_hint": "Pencere beklenmedik şekilde gizlenmiş olabilir. Dock önizlemesinde “Pencereyi göster” seçeneğini kullanın.",
+  "dock.preview.cloak_recovery_failed": "Pencere hâlâ gizli ve gösterilemedi."
 }

@@ -3323,5 +3323,8 @@
   "app.overlay.file_collection_result": "Éléments ajoutés à « {1} » ({0}).",
   "app.overlay.file_collection_empty": "Aucun élément du bureau à ranger dans « {0} ».",
   "settings.desktopContentStorage.locationLocked": "Désactivez le stockage et attendez le retour des fichiers avant de modifier son emplacement.",
-  "app.menu.auto_arrange": "Réorganiser automatiquement"
+  "app.menu.auto_arrange": "Réorganiser automatiquement",
+  "dock.preview.recover_display": "Réafficher la fenêtre",
+  "dock.preview.cloak_recovery_hint": "La fenêtre a peut-être été masquée de façon inattendue. Sélectionnez « Réafficher la fenêtre » dans son aperçu du Dock.",
+  "dock.preview.cloak_recovery_failed": "La fenêtre est toujours masquée et n’a pas pu être réaffichée."
 }

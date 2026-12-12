@@ -3323,5 +3323,8 @@
   "app.overlay.file_collection_result": "Added {0} to “{1}” from the desktop.",
   "app.overlay.file_collection_empty": "No desktop items to collect into “{0}”.",
   "settings.desktopContentStorage.locationLocked": "Turn off storage and wait for its files to return before changing the location.",
-  "app.menu.auto_arrange": "Auto Arrange"
+  "app.menu.auto_arrange": "Auto Arrange",
+  "dock.preview.recover_display": "Restore visibility",
+  "dock.preview.cloak_recovery_hint": "The window may be unexpectedly hidden. Select Restore visibility on its Dock preview.",
+  "dock.preview.cloak_recovery_failed": "The window is still hidden and could not be shown."
 }

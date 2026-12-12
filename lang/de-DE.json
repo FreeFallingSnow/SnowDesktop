@@ -3323,5 +3323,8 @@
   "app.overlay.file_collection_result": "Einträge in „{1}“ einsortiert ({0}).",
   "app.overlay.file_collection_empty": "Keine passenden Desktop-Einträge für „{0}“.",
   "settings.desktopContentStorage.locationLocked": "Deaktivieren Sie die Speicherung und warten Sie, bis die Dateien zurückverschoben wurden, bevor Sie den Speicherort ändern.",
-  "app.menu.auto_arrange": "Automatisch anordnen"
+  "app.menu.auto_arrange": "Automatisch anordnen",
+  "dock.preview.recover_display": "Fenster einblenden",
+  "dock.preview.cloak_recovery_hint": "Das Fenster ist möglicherweise unerwartet ausgeblendet. Wählen Sie in der Dock-Vorschau „Fenster einblenden“.",
+  "dock.preview.cloak_recovery_failed": "Das Fenster ist weiterhin ausgeblendet und konnte nicht angezeigt werden."
 }

@@ -3323,5 +3323,8 @@
   "app.overlay.file_collection_result": "‘{1}’에 {0}개를 모았습니다.",
   "app.overlay.file_collection_empty": "‘{0}’에 모을 바탕 화면 항목이 없습니다.",
   "settings.desktopContentStorage.locationLocked": "위치를 변경하려면 저장 기능을 끄고 파일이 돌아올 때까지 기다리세요.",
-  "app.menu.auto_arrange": "자동 정렬"
+  "app.menu.auto_arrange": "자동 정렬",
+  "dock.preview.recover_display": "창 다시 표시",
+  "dock.preview.cloak_recovery_hint": "창이 예기치 않게 숨겨졌을 수 있습니다. Dock 미리 보기에서 ‘창 다시 표시’를 선택하세요.",
+  "dock.preview.cloak_recovery_failed": "창이 여전히 숨겨져 있어 다시 표시할 수 없습니다."
 }
