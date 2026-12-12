@@ -35,6 +35,23 @@ namespace window_support = snowdesktop::window_support;
 
 constexpr UINT kDockWindowActivationObservationIntervalMs = 100;
 
+HWND FindOriginalWindowForGhost(HWND window)
+{
+    wchar_t className[16]{};
+    if (!GetClassNameW(window, className, static_cast<int>(std::size(className))) ||
+        wcscmp(className, L"Ghost") != 0) return nullptr;
+
+    using FindWindowPair = HWND(WINAPI*)(HWND);
+    const HMODULE user32 = GetModuleHandleW(L"user32.dll");
+    static const auto originalFromGhost = reinterpret_cast<FindWindowPair>(
+        GetProcAddress(user32, "HungWindowFromGhostWindow"));
+    static const auto ghostFromOriginal = reinterpret_cast<FindWindowPair>(
+        GetProcAddress(user32, "GhostWindowFromHungWindow"));
+    if (!originalFromGhost || !ghostFromOriginal) return nullptr;
+    const HWND original = originalFromGhost(window);
+    return original && original != window && ghostFromOriginal(original) == window ? original : nullptr;
+}
+
 void IssueDockNativeMinimize(HWND target)
 {
     snowdesktop::dock_taskbar_diagnostics::Record(L"before-native-minimize", target);
@@ -1987,7 +2004,13 @@ void DesktopApp::UpdateDockWindowActivationState(
 
 bool DesktopApp::IsDockTaskWindowForPresentation(HWND window)
 {
-    if (IsDockTaskWindow(window)) return true;
+    if (IsDockTaskWindow(window))
+    {
+        // The system may expose both the hung source and its replacement.
+        // Preserve the replacement when the original has no Dock entry.
+        const HWND original = FindOriginalWindowForGhost(window);
+        return !original || !IsDockTaskWindow(original);
+    }
     using namespace snowdesktop;
     if (!runtime_modules::Allowed(runtime_modules::Module::Taskbar) || !IsDockTaskWindow(window, true))
         return false;
