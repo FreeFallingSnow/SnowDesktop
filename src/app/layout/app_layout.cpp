@@ -843,6 +843,14 @@ void DesktopApp::LoadLayoutSlots()
     }
     NormalizeDockRecycleBinPosition();
 
+    std::unordered_set<std::wstring> storedKeys;
+    for (const auto& widget : widgets_)
+    {
+        if (widget.type == DesktopWidgetType::FolderMapping) continue;
+        for (const auto& key : widget.itemKeys)
+            storedKeys.insert(ToUpperInvariant(key));
+    }
+
     // Dock coordinates are not desktop pages. Migrate both current Dock
     // entries and layouts previously polluted by a normalized Dock pseudo-page.
     std::unordered_set<std::wstring> legacyDockPageCandidates;
@@ -857,6 +865,8 @@ void DesktopApp::LoadLayoutSlots()
             if (!widget.gridCell.pageId.empty() && widget.gridCell.pageId != kDockPageId)
                 legacyDockPageCandidates.insert(widget.gridCell.pageId);
             widget.gridCell = { kDockPageId, 0, 0 };
+            // The mapping moves to the Dock while its directory entries keep their own placements.
+            if (widget.type == DesktopWidgetType::FolderMapping) continue;
             for (const auto& key : widget.itemKeys)
             {
                 auto record = layoutRecords_.find(ToUpperInvariant(key));
@@ -871,8 +881,10 @@ void DesktopApp::LoadLayoutSlots()
             continue;
         }
 
-        if (entry.keepOnDesktop) continue;
-        auto record = layoutRecords_.find(ToUpperInvariant(entry.reference));
+        if (entry.type != DockEntryType::DesktopItem || entry.keepOnDesktop) continue;
+        const auto key = ToUpperInvariant(entry.reference);
+        storedKeys.insert(key);
+        auto record = layoutRecords_.find(key);
         if (record == layoutRecords_.end()) continue;
         if (!record->second.cell.pageId.empty() &&
             record->second.cell.pageId != kDockPageId)
@@ -882,10 +894,13 @@ void DesktopApp::LoadLayoutSlots()
         record->second.hasGrid = true;
     }
 
-    std::unordered_set<std::wstring> widgetOwnedKeys;
-    for (const auto& widget : widgets_)
-        for (const auto& key : widget.itemKeys)
-            widgetOwnedKeys.insert(ToUpperInvariant(key));
+    // Recover placements previously saved in the Dock page without an owner.
+    for (auto& [key, record] : layoutRecords_)
+    {
+        if (record.cell.pageId != kDockPageId || storedKeys.contains(key)) continue;
+        record.cell = {};
+        record.legacySlot = -1;
+    }
 
     for (const auto& candidate : legacyDockPageCandidates)
     {
@@ -898,7 +913,7 @@ void DesktopApp::LoadLayoutSlots()
         {
             hasDesktopContent = std::any_of(layoutRecords_.begin(), layoutRecords_.end(),
                 [&](const auto& pair) {
-                    return !widgetOwnedKeys.contains(pair.first) &&
+                    return !storedKeys.contains(pair.first) &&
                         pair.second.hasGrid && pair.second.cell.pageId == candidate;
                 });
         }
