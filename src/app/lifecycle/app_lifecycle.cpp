@@ -1545,6 +1545,31 @@ void DesktopApp::WatchDesktopHost(HWND settledHost)
 
     const bool needsImmediateRecovery = parentMissing || knownHostMissing || knownListViewMissing ||
         inputMissing || overlayHidden || explorerChanged;
+    // At logon Explorer may create its desktop WorkerW after our first
+    // frame. A healthy direct attachment would otherwise stay in the live
+    // host sync path forever, moving with DefView on every Win+D.
+    if (!needsImmediateRecovery && parent == currentHost && !separatePresentation &&
+        !desktopPassthroughActive_ && !ExplorerRecoveryActive() && !reloading_ &&
+        !compositionPaintInProgress_ && !updatingDisplayTopology_ &&
+        !graphicsDeviceRecovery_.Pending() && IsClassicSystemTaskbar() &&
+        current.defView && layer::IsHostReady(currentHost, current.defView, currentExplorerPid))
+    {
+        const RECT bounds{virtualLeft_, virtualTop_,
+            virtualLeft_ + virtualWidth_, virtualTop_ + virtualHeight_};
+        if (layer::FindClassicDesktopWorker(currentHost, bounds))
+        {
+            desktopHostRecoveryInProgress_ = true;
+            AttachWindowToDesktopHost(currentHost);
+            desktopHostRecoveryInProgress_ = false;
+            if (layer::ClassicPresentationHost(hwnd_))
+            {
+                desktopWindows_ = current;
+                cancelHostSettleCheck();
+                ApplyFloatingDockLayerPolicy();
+                return;
+            }
+        }
+    }
     if (separatePresentation && !needsImmediateRecovery)
     {
         // DefView can migrate between two Explorer windows while the owned
@@ -1555,6 +1580,8 @@ void DesktopApp::WatchDesktopHost(HWND settledHost)
             const RECT bounds{virtualLeft_, virtualTop_,
                 virtualLeft_ + virtualWidth_, virtualTop_ + virtualHeight_};
             PositionClassicDesktopHost(presentation, currentHost, bounds, false);
+            if (hostChanged && current.defView)
+                ApplyFloatingDockLayerPolicy();
         }
     }
     else if (needsImmediateRecovery || hostChanged || parentDetached)

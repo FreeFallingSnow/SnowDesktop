@@ -84,6 +84,7 @@ inline HWND FindClassicDesktopWorker(HWND shellHost, const RECT& bounds) noexcep
     if (!explorer) return nullptr;
 
     HWND match = nullptr;
+    bool ambiguous = false;
     for (HWND worker = nullptr; (worker = FindWindowExW(nullptr, worker, L"WorkerW", nullptr));)
     {
         if (WindowProcessId(worker) != explorer || GetWindow(worker, GW_OWNER) ||
@@ -92,12 +93,14 @@ inline HWND FindClassicDesktopWorker(HWND shellHost, const RECT& bounds) noexcep
             continue;
         RECT area{};
         if (!GetWindowRect(worker, &area) || !EqualRect(&area, &bounds)) continue;
-        // Several Explorer workers can coexist. Only a unique desktop-sized
-        // tool window identifies the classic layer, including while hidden.
-        if (match) return nullptr;
+        // The live DefView parent identifies the desktop even if another
+        // desktop-sized WorkerW coexists while Explorer is starting.
+        if (worker == shellHost && FindWindowExW(worker, nullptr, L"SHELLDLL_DefView", nullptr))
+            return worker;
+        if (match) ambiguous = true;
         match = worker;
     }
-    return match;
+    return ambiguous ? nullptr : match;
 }
 
 // Synchronize an existing visible child without reapplying its styles or Z order.

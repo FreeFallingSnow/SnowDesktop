@@ -660,7 +660,7 @@ void DesktopApp::ApplyFloatingDockLayerPolicy(
         const HWND ordinaryFullscreen = fullscreenWindow && !pair::IsTopmost(fullscreenWindow)
             ? fullscreenWindow : nullptr;
         bool placed = alreadyRestored || layer::RestoreDesktopLayer(
-            host.hwnd, desktopHost, isApplicationWindow, isDockWindow, placePair,
+            host.hwnd, desktopRoot, isApplicationWindow, isDockWindow, placePair,
             ordinaryFullscreen ? ordinaryFullscreen : GetAncestor(host.desktopLayerForegroundWindow, GA_ROOT));
         // The application scan may race a native reorder. Put the pair behind
         // the actual fullscreen source, even if the desktop scan accepted it.

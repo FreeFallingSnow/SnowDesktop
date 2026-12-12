@@ -7,6 +7,7 @@
 #include "widget/view/widget_surface_renderer.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "dock/dock_window_rules.h"
+#include "dock/dock_settings.h"
 #include "dock/dock_window_preview.h"
 #include "dock/dock_window_transition.h"
 #include "dock/dock_external_minimize.h"
@@ -190,6 +191,14 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         const DWORD deadline = static_cast<DWORD>(lp);
         if (!minimize::RequestIsCurrent(deadline, GetTickCount())) return 0;
         minimize::ArmGroupAction(hwnd, minimizeAll);
+        // On an empty classic desktop Explorer still raises WorkerW, but no
+        // application will send MINIMIZESTART to protect the Dock.
+        if (!minimizeAll && IsClassicSystemTaskbar() && generalSettings_.dockEnabled &&
+            floatingDockHostActive_)
+        {
+            dockSystemMinimizeStartedTick_.store(GetTickCount64());
+            UpdateSystemShowDesktopLayerGuard();
+        }
         const DWORD action = minimizeAll ? minimize::CurrentMinimizeAllAction(hwnd) : minimize::CurrentShowDesktopAction(hwnd);
         const bool slideToEdge = !minimizeAll && generalSettings_.nativeWindowSlideAnimationEnabled;
         if (minimizeAll)
