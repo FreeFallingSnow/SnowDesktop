@@ -66,8 +66,54 @@ snowdesktop::list_detail_rules::Column ContentSortColumnForMode(int mode)
 
 void DesktopApp::SortIcons(int mode, bool ascending)
 {
+    if (desktopAutoArrangeMode_)
+    {
+        desktopAutoArrangeMode_ = mode;
+        desktopAutoArrangeAscending_ = ascending;
+        RebuildContainersAndItems();
+    }
+    else
+    {
+        const bool moved = ArrangeDesktopIcons(mode, ascending, false);
+        const bool fillGaps = mode == snowdesktop::desktop_item_sort_rules::kFillGapsHorizontal ||
+            mode == snowdesktop::desktop_item_sort_rules::kFillGapsVertical;
+        if (!fillGaps) LayoutItems();
+        else if (!moved) return;
+    }
+    SaveLayoutSlots();
+    InvalidateRect(hwnd_, nullptr, TRUE);
+}
+
+void DesktopApp::ToggleDesktopAutoArrange()
+{
+    if (desktopAutoArrangeMode_)
+    {
+        desktopAutoArrangeMode_.reset();
+        desktopAutoArrangeAscending_ = true;
+        SaveLayoutSlots();
+        return;
+    }
+
+    desktopAutoArrangeMode_ = snowdesktop::desktop_item_sort_rules::kFillGapsVertical;
+    SortIcons(*desktopAutoArrangeMode_, true);
+}
+
+bool DesktopApp::ApplyDesktopAutoArrange()
+{
+    if (!desktopAutoArrangeMode_ || !desktopItemsReady_ || dragSession_.HasContext() ||
+        widgetAction_ != WidgetAction::None || barWidgetPointer_.dragging)
+        return false;
+    if (!ArrangeDesktopIcons(*desktopAutoArrangeMode_, desktopAutoArrangeAscending_, true))
+        return false;
+    RequestLayoutSave();
+    return true;
+}
+
+bool DesktopApp::ArrangeDesktopIcons(int mode, bool ascending, bool keepLargeIcons)
+{
     const bool horizontal = mode == snowdesktop::desktop_item_sort_rules::kFillGapsHorizontal;
     const bool fillGaps = horizontal || mode == snowdesktop::desktop_item_sort_rules::kFillGapsVertical;
+    const bool singleCellOnly = fillGaps || keepLargeIcons;
     const GridPage* firstPage = GetFirstPageGridPage();
     bool moved = false;
     auto sortForPage = [&](const GridPage& page) {
@@ -77,12 +123,10 @@ void DesktopApp::SortIcons(int mode, bool ascending)
         {
             auto& item = items_[i];
             if (item.name.empty() || IsItemInAnyWidget(item)) continue;
-            auto& cell = item.gridCell;
-            if (!fillGaps && cell.pageId.empty() && firstPage)
-                cell.pageId = firstPage->id;
+            const auto& cell = item.gridCell;
             const auto& pageId = cell.pageId.empty() && firstPage ? firstPage->id : cell.pageId;
             if (pageId != page.id) continue;
-            if (fillGaps && (item.largeIcon || item.gridSpan.columns != 1 || item.gridSpan.rows != 1))
+            if (singleCellOnly && (item.largeIcon || item.gridSpan.columns != 1 || item.gridSpan.rows != 1))
                 MarkGridArea(usedSlots, {pageId, cell.column, cell.row}, item.gridSpan);
             else
                 order.push_back(i);
@@ -127,7 +171,7 @@ void DesktopApp::SortIcons(int mode, bool ascending)
                 if (cell.column + span.columns > page.columns || cell.row + span.rows > page.rows) continue;
                 if (AreGridSlotsMarked(usedSlots, cell, span)) continue;
                 placements.push_back({itemIndex, cell});
-                if (fillGaps)
+                if (singleCellOnly)
                     nextSlot = slot + 1;
                 else
                     MarkGridArea(usedSlots, cell, span);
@@ -142,27 +186,20 @@ void DesktopApp::SortIcons(int mode, bool ascending)
         {
             auto& item = items_[placement.index];
             const auto& cell = placement.cell;
-            if (fillGaps && item.gridCell.pageId == cell.pageId &&
+            if (item.gridCell.pageId == cell.pageId &&
                 item.gridCell.column == cell.column && item.gridCell.row == cell.row)
                 continue;
             item.gridCell = cell;
             item.slot = SlotFromCell(gridPages_, cell);
-            if (fillGaps)
-            {
-                // A full layout pass can resize or displace large icons.
-                item.bounds = GetGridRect(gridPages_, cell, item.gridSpan);
-                moved = true;
-            }
+            item.bounds = GetGridRect(gridPages_, cell, item.gridSpan);
+            moved = true;
         }
     };
 
     for (const auto& page : gridPages_)
         sortForPage(page);
 
-    if (fillGaps && !moved) return;
-    if (!fillGaps) LayoutItems();
-    SaveLayoutSlots();
-    InvalidateRect(hwnd_, nullptr, TRUE);
+    return moved;
 }
 
 bool DesktopApp::CanArrangeNativeDesktop() const

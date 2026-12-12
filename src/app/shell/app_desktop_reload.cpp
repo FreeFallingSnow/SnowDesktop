@@ -1261,7 +1261,8 @@ void DesktopApp::ReloadItems(bool reloadLayoutFromDisk,
             startingLayoutRevision == layoutPassRevision_ &&
             startupLayout->Matches(items_, widgets_, dockEntries_, gridPages_, dockAreas_, savedPageIds_);
     };
-    bool retainedStartupContainers = !placedDesktopOutputs && sameStartupLayout();
+    bool retainedStartupContainers = !placedDesktopOutputs && sameStartupLayout() &&
+        !ApplyDesktopAutoArrange();
     if (!retainedStartupContainers)
         LayoutItems();
     if (!placedDesktopOutputs && applyPlacements(false))

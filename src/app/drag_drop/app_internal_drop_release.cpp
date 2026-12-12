@@ -135,6 +135,8 @@ DWORD DesktopApp::CommitInternalDragRelease(POINT point, DWORD keys, DWORD allow
         if (!removeDockPin) ApplyPageMapping();
         LayoutItems();
     }
+    else if (effect && ApplyDesktopAutoArrange())
+        RebuildContainersAndItems();
     if (effect && selectResults)
     {
         if (folderPreview_ && folderPreview_->inlineBounds)

@@ -796,6 +796,10 @@ bool DecodeDocument(const JsonValue& root, Document& document,
         !ReadOptionalInteger(root, "widgetContentOptionsSchemaVersion",
             "widgetContentOptionsSchemaVersion",
             decoded.widgetContentOptionsSchemaVersion, error) ||
+        !ReadOptionalInteger(root, "desktopAutoArrangeMode", "desktopAutoArrangeMode",
+            decoded.desktopAutoArrangeMode, error) ||
+        !ReadOptionalRootBoolean(root, "desktopAutoArrangeAscending",
+            decoded.desktopAutoArrangeAscending, error) ||
         !ReadOptionalString(root, "firstPageMonitor", "firstPageMonitor",
             decoded.firstPageMonitor, error) ||
         !ReadOptionalString(root, "lastPageMonitor", "lastPageMonitor",

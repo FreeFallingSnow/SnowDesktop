@@ -262,6 +262,7 @@ void DesktopApp::RebuildContainersAndItems()
             item.gridSpan = {1, 1};
             item.bounds = GetGridRect(gridPages_, item.gridCell, item.gridSpan);
         }
+    ApplyDesktopAutoArrange();
     const auto& collectedKeys = collectedKeysCache_;
 
     // DesktopGrid

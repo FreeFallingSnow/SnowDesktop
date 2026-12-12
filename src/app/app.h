@@ -2016,6 +2016,9 @@ private:
     bool HandlePageNavClick(POINT point);
     /** @brief 按名称、类型、修改日期或大小对自由桌面图标排序。 */
     void SortIcons(int mode, bool ascending);
+    void ToggleDesktopAutoArrange();
+    bool ApplyDesktopAutoArrange();
+    bool ArrangeDesktopIcons(int mode, bool ascending, bool keepLargeIcons);
     bool CanArrangeNativeDesktop() const;
     void ArrangeNativeDesktopFromSoftwareLayout(bool keepMenuOpen = false);
     void StartNextNativeDesktopArrangement();
@@ -4226,6 +4229,8 @@ private:
     /** @name 数据模型 */
     /** @{ */
     std::vector<DesktopItem> items_;
+    std::optional<int> desktopAutoArrangeMode_;
+    bool desktopAutoArrangeAscending_ = true;
     std::unordered_map<std::wstring, size_t> itemIndexByKeyCache_;
     std::vector<GridPage> gridPages_;
     std::vector<DesktopWidget> widgets_;

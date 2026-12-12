@@ -88,6 +88,7 @@ constexpr int kFontWeightPercentPresets[] = {25, 50, 75, 100, 125, 150, 175};
 constexpr UINT kFillGapsDefaultCommand = 41834;
 constexpr UINT kFillGapsHorizontalCommand = 41835;
 constexpr UINT kFillGapsVerticalCommand = 41836;
+constexpr UINT kDesktopAutoArrangeCommand = 41837;
 constexpr UINT kContextPageSettings = 41558;
 constexpr UINT kContextOfficialWorkshopFilters = 41559;
 constexpr UINT kContextOfficialWorkshopWidgets = 41560;
@@ -2438,6 +2439,22 @@ void DesktopApp::ShowBackgroundContextMenu(POINT screenPoint)
         AppendMenuW(sortMenu, MF_STRING, kFillGapsDefaultCommand, _LW("app.menu.sort_fill_gaps"));
         AppendMenuW(sortMenu, MF_STRING, kFillGapsHorizontalCommand, _LW("app.menu.sort_fill_horizontal"));
         AppendMenuW(sortMenu, MF_STRING, kFillGapsVerticalCommand, _LW("app.menu.sort_fill_vertical"));
+        AppendMenuW(sortMenu, MF_SEPARATOR, 0, nullptr);
+        std::wstring autoArrangeLabel = _LW("app.menu.auto_arrange");
+        autoArrangeLabel += L'\t';
+        autoArrangeLabel += _LW(desktopAutoArrangeMode_ ? "app.interact.on" : "app.interact.off");
+        AppendMenuW(sortMenu, MF_STRING, kDesktopAutoArrangeCommand, autoArrangeLabel.c_str());
+        if (desktopAutoArrangeMode_)
+        {
+            for (const auto& row : snowdesktop::sort_menu::kRows)
+                if (row.mode == *desktopAutoArrangeMode_)
+                    CheckMenuItem(sortMenu, desktopAutoArrangeAscending_ ? row.ascendingCommand : row.descendingCommand,
+                        MF_BYCOMMAND | MF_CHECKED);
+            if (*desktopAutoArrangeMode_ == snowdesktop::desktop_item_sort_rules::kFillGapsHorizontal)
+                CheckMenuItem(sortMenu, kFillGapsHorizontalCommand, MF_BYCOMMAND | MF_CHECKED);
+            else if (*desktopAutoArrangeMode_ == snowdesktop::desktop_item_sort_rules::kFillGapsVertical)
+                CheckMenuItem(sortMenu, kFillGapsVerticalCommand, MF_BYCOMMAND | MF_CHECKED);
+        }
         AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(sortMenu), _LW("app.menu.sort_by"));
     }
 
@@ -2835,6 +2852,8 @@ void DesktopApp::ShowBackgroundContextMenu(POINT screenPoint)
         SetMenuItemInlineAction(sortMenu, kFillGapsDefaultCommand, kFillGapsDefaultCommand, false, false, true);
         SetMenuItemInlineAction(sortMenu, kFillGapsHorizontalCommand, kFillGapsDefaultCommand, true, false, true);
         SetMenuItemInlineAction(sortMenu, kFillGapsVerticalCommand, kFillGapsDefaultCommand, true, false, true);
+        SetMenuItemIcon(sortMenu, kDesktopAutoArrangeCommand,
+            snowdesktop::menu_fluent_glyphs::kSort, MenuIconFont::FluentRegular);
     }
     if (widgetMenu)
     {
@@ -3139,6 +3158,10 @@ void DesktopApp::ShowBackgroundContextMenu(POINT screenPoint)
     else if (command == kFillGapsDefaultCommand || command == kFillGapsVerticalCommand)
     {
         SortIcons(snowdesktop::desktop_item_sort_rules::kFillGapsVertical, true);
+    }
+    else if (command == kDesktopAutoArrangeCommand)
+    {
+        ToggleDesktopAutoArrange();
     }
     else if (command >= kContextAddLuaWidgetFirst &&
         command < kContextAddLuaWidgetFirst +

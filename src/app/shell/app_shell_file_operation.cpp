@@ -895,6 +895,7 @@ void DesktopApp::RefreshShellItemsAsync()
         if (contentOnly)
         {
             ApplyFileRemovalRefresh(*snapshot);
+            if (ApplyDesktopAutoArrange()) RebuildContainersAndItems();
             // Nested changes do not alter desktop membership, but can change
             // recursive matches. Refresh queries without replacing their state.
             for (auto& container : containers_)

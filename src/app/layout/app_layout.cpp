@@ -20,6 +20,7 @@
 #include "desktop/desktop_membership_recovery.h"
 #include "layout/layout_scroll_save_rules.h"
 #include "layout/list_detail_rules.h"
+#include "layout/desktop_item_sort_rules.h"
 #include "interactive_layout_save.h"
 #include "icons/large_icon_backup.h"
 #include "icons/icon_appearance_codec.h"
@@ -97,6 +98,8 @@ void DesktopApp::LoadLayoutSlots()
     if (loadResult.status ==
         snowdesktop::layout_storage::LoadStatus::Missing)
     {
+        desktopAutoArrangeMode_.reset();
+        desktopAutoArrangeAscending_ = true;
         initializeGridFromWindows_ = true;
         return;
     }
@@ -149,6 +152,11 @@ void DesktopApp::LoadLayoutSlots()
     // A clear-layout document intentionally has no page or placement records.
     // Existing layouts (including last-good recovery) remain authoritative.
     initializeGridFromWindows_ = snowdesktop::layout_storage::NeedsGridInitialization(document);
+    desktopAutoArrangeMode_ = document.desktopAutoArrangeMode;
+    if (desktopAutoArrangeMode_ && (*desktopAutoArrangeMode_ < snowdesktop::folder_sort_rules::kName ||
+            *desktopAutoArrangeMode_ > snowdesktop::desktop_item_sort_rules::kFillGapsVertical))
+        desktopAutoArrangeMode_.reset();
+    desktopAutoArrangeAscending_ = document.desktopAutoArrangeAscending.value_or(true);
     desktopItemsReady_ = false;
     layoutRecords_.clear();
     widgets_.clear();
@@ -1221,8 +1229,11 @@ bool DesktopApp::SaveLayoutSlots(bool notifyFailure, bool background, std::wstri
 
     file << "{\n  \"layoutSchemaVersion\": 1"
          << ",\n  \"widgetTitleSchemaVersion\": 1"
-         << ",\n  \"widgetContentOptionsSchemaVersion\": 4"
-         << ",\n  \"firstPageMonitor\": \"" << JsonEscapeUtf8(firstPageMonitorId_)
+         << ",\n  \"widgetContentOptionsSchemaVersion\": 4";
+    if (desktopAutoArrangeMode_)
+        file << ",\n  \"desktopAutoArrangeMode\": " << *desktopAutoArrangeMode_
+             << ",\n  \"desktopAutoArrangeAscending\": " << (desktopAutoArrangeAscending_ ? "true" : "false");
+    file << ",\n  \"firstPageMonitor\": \"" << JsonEscapeUtf8(firstPageMonitorId_)
          << "\",\n  \"lastPageMonitor\": \""  << JsonEscapeUtf8(lastPageMonitorId_)
          << "\",\n  \"dockEnabled\": " << (generalSettings_.dockEnabled ? "true" : "false")
          << ",\n  \"dockLayout\": " << snowdesktop::layout_storage::SerializeDockLayout(dockSettings_, dockSettings_.monitorVisibility)
