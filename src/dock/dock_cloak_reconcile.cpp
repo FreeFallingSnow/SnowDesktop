@@ -1,0 +1,470 @@
+#include "dock_window_source_cloak.h"
+
+#include <MinHook.h>
+
+#include <algorithm>
+#include <atomic>
+#include <map>
+#include <mutex>
+#include <vector>
+
+namespace snowdesktop::dock_source_cloak
+{
+namespace
+{
+// A cloak write can recursively change owned windows. An owned window can
+// then leave the tree without losing its APP bit. Keep the baseline for the
+// whole process, including invisible windows and unrelated UI threads.
+struct Window
+{
+    DWORD thread = 0;
+    HWND owner = nullptr;
+    DWORD flags = MAXDWORD;
+};
+
+using Snapshot = std::map<HWND, Window>;
+
+Window ReadWindow(HWND hwnd) noexcept
+{
+    Window result;
+    DWORD process = 0;
+    result.thread = GetWindowThreadProcessId(hwnd, &process);
+    if (!result.thread || process != GetCurrentProcessId()) return {};
+    result.owner = GetWindow(hwnd, GW_OWNER);
+    DWORD flags = 0;
+    if (SUCCEEDED(DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &flags, sizeof(flags))))
+        result.flags = flags;
+    return result;
+}
+
+BOOL CALLBACK Collect(HWND hwnd, LPARAM context) noexcept
+{
+    const auto window = ReadWindow(hwnd);
+    if (window.thread)
+    {
+        try { reinterpret_cast<Snapshot*>(context)->emplace(hwnd, window); }
+        catch (...) { return FALSE; }
+    }
+    return TRUE;
+}
+
+bool Capture(Snapshot& windows) noexcept
+{
+    return EnumWindows(Collect, reinterpret_cast<LPARAM>(&windows)) != FALSE;
+}
+
+struct Record
+{
+    DWORD thread = 0;
+    DWORD before = 0;
+    bool fromAnimation = false;
+    bool appWrite = false;
+    bool keepHidden = false;
+};
+
+struct Lease
+{
+    HWND source;
+    Owner owner;
+};
+
+// LocalLeaseMutex serializes animation commands. Application setters may run
+// on other threads while a restore is sending messages; never wait on that
+// mutex in an observer, or hold this one across a call into the application.
+struct Observation
+{
+    std::mutex mutex;
+    std::map<HWND, Record> records;
+    std::atomic<unsigned long long> active{0};
+    unsigned long long serial = 0;
+    unsigned long long changes = 0;
+    unsigned pending = 0;
+    bool incomplete = false;
+};
+
+Observation observation;
+std::vector<Lease> leases;
+
+Record& Track(HWND hwnd, DWORD thread)
+{
+    auto& record = observation.records[hwnd];
+    if (!record.thread) record.thread = thread;
+    if (record.thread != thread) observation.incomplete = true;
+    return record;
+}
+
+bool Carrier(HWND hwnd)
+{
+    const auto it = observation.records.find(hwnd);
+    return it != observation.records.end() && it->second.fromAnimation && !it->second.appWrite;
+}
+
+// A new window may already be cloaked when it is first observable. Check
+// both ends of an owner change, including the owner it is about to leave.
+void ObserveOwner(HWND hwnd, const Window& before, const Window& after, unsigned long long epoch) noexcept
+{
+    const auto next = after.owner ? ReadWindow(after.owner) : Window{};
+    const std::lock_guard lock(observation.mutex);
+    if (epoch != observation.active) return;
+    --observation.pending;
+    if (!before.thread || before.thread != after.thread || before.owner == after.owner) return;
+    ++observation.changes;
+    try
+    {
+        auto& record = Track(hwnd, after.thread);
+        if (record.before || record.appWrite) return;
+        if (after.flags != DWM_CLOAKED_APP ||
+            (after.owner && (!next.thread || ((next.flags & DWM_CLOAKED_APP) && !Carrier(after.owner)))))
+            record.fromAnimation = false;
+        else if ((!before.flags && Carrier(after.owner)) ||
+            (before.flags == DWM_CLOAKED_APP && Carrier(before.owner)))
+            record.fromAnimation = true;
+    }
+    catch (...) { observation.incomplete = true; }
+}
+
+using SetOwner = LONG_PTR(WINAPI*)(HWND, int, LONG_PTR);
+SetOwner originalOwnerW = nullptr;
+SetOwner originalOwnerA = nullptr;
+
+template<SetOwner& original>
+LONG_PTR WINAPI ObserveLong(HWND hwnd, int index, LONG_PTR value) noexcept
+{
+    const auto epoch = observation.active.load();
+    if (!epoch || index != GWLP_HWNDPARENT) return original(hwnd, index, value);
+    const auto previousError = GetLastError();
+    {
+        const std::lock_guard lock(observation.mutex);
+        if (observation.active == epoch) ++observation.pending;
+    }
+    const auto before = ReadWindow(hwnd);
+    SetLastError(previousError);
+    const auto result = original(hwnd, index, value);
+    const auto error = GetLastError();
+    ObserveOwner(hwnd, before, ReadWindow(hwnd), epoch);
+    SetLastError(error);
+    return result;
+}
+
+// The same TRUE written by the application after propagation causes no
+// WinEvent. Observe the setters even if their output does not change.
+struct AppWrite
+{
+    unsigned long long epoch = 0;
+    HWND hwnd;
+    explicit AppWrite(HWND window) noexcept : hwnd(window)
+    {
+        const std::lock_guard lock(observation.mutex);
+        epoch = observation.active;
+        if (epoch) ++observation.pending;
+    }
+    void Complete(bool succeeded) const noexcept
+    {
+        if (!epoch) return;
+        const auto window = succeeded ? ReadWindow(hwnd) : Window{};
+        const std::lock_guard lock(observation.mutex);
+        if (epoch != observation.active) return;
+        --observation.pending;
+        if (!window.thread) return;
+        ++observation.changes;
+        try
+        {
+            auto& record = Track(hwnd, window.thread);
+            record.appWrite = true;
+            record.keepHidden = window.flags != MAXDWORD && (window.flags & DWM_CLOAKED_APP);
+            if (window.flags == MAXDWORD) observation.incomplete = true;
+        }
+        catch (...) { observation.incomplete = true; }
+    }
+};
+
+struct CompositionData { int attribute; void* data; SIZE_T size; };
+constexpr int kCompositionCloak = 17;
+using SetComposition = BOOL(WINAPI*)(HWND, CompositionData*);
+SetComposition originalComposition = nullptr;
+decltype(&DwmSetWindowAttribute) originalDwm = nullptr;
+thread_local HWND animationWrite = nullptr;
+
+HRESULT WINAPI ObserveDwm(HWND hwnd, DWORD attribute, const void* data, DWORD size) noexcept
+{
+    if (attribute != DWMWA_CLOAK || !observation.active)
+        return originalDwm(hwnd, attribute, data, size);
+    const AppWrite write(hwnd);
+    const HRESULT result = originalDwm(hwnd, attribute, data, size);
+    const auto error = GetLastError();
+    write.Complete(SUCCEEDED(result));
+    SetLastError(error);
+    return result;
+}
+
+BOOL WINAPI ObserveComposition(HWND hwnd, CompositionData* data) noexcept
+{
+    // WCA_CLOAK is also set directly by some applications. Defer validation
+    // of the caller's pointer to USER32 instead of dereferencing it here.
+    if (!observation.active || !data || hwnd == animationWrite) return originalComposition(hwnd, data);
+    const auto previousError = GetLastError();
+    int attribute = 0;
+    const bool readable = ReadProcessMemory(GetCurrentProcess(), data, &attribute, sizeof(attribute), nullptr) != FALSE;
+    SetLastError(previousError);
+    if (readable && attribute != kCompositionCloak) return originalComposition(hwnd, data);
+    const AppWrite write(hwnd);
+    const BOOL result = originalComposition(hwnd, data);
+    const auto error = GetLastError();
+    write.Complete(result != FALSE);
+    SetLastError(error);
+    return result;
+}
+
+void* targets[] = {
+    reinterpret_cast<void*>(&DwmSetWindowAttribute),
+    nullptr,
+    reinterpret_cast<void*>(&SetWindowLongPtrW),
+    reinterpret_cast<void*>(&SetWindowLongPtrA)
+};
+
+bool PrepareObservers() noexcept
+{
+    // StartRecoveryTimer has pinned this payload. Keep trampolines valid for
+    // calls in flight, but enable observation only across live animation leases.
+    const auto status = MH_Initialize();
+    if (status != MH_OK && status != MH_ERROR_ALREADY_INITIALIZED) return false;
+    targets[1] = reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"user32.dll"),
+        "SetWindowCompositionAttribute"));
+    return targets[1] &&
+        MH_CreateHook(targets[0], reinterpret_cast<void*>(&ObserveDwm),
+            reinterpret_cast<void**>(&originalDwm)) == MH_OK &&
+        MH_CreateHook(targets[1], reinterpret_cast<void*>(&ObserveComposition),
+            reinterpret_cast<void**>(&originalComposition)) == MH_OK &&
+        MH_CreateHook(targets[2], reinterpret_cast<void*>(&ObserveLong<originalOwnerW>),
+            reinterpret_cast<void**>(&originalOwnerW)) == MH_OK &&
+        MH_CreateHook(targets[3], reinterpret_cast<void*>(&ObserveLong<originalOwnerA>),
+            reinterpret_cast<void**>(&originalOwnerA)) == MH_OK;
+}
+
+bool SwitchObservers(bool enable) noexcept
+{
+    static const bool ready = PrepareObservers();
+    if (!ready) return false;
+    for (auto target : targets)
+        if ((enable ? MH_QueueEnableHook(target) : MH_QueueDisableHook(target)) != MH_OK)
+            return false;
+    return MH_ApplyQueued() == MH_OK;
+}
+
+HRESULT Write(HWND hwnd, BOOL cloak) noexcept
+{
+    if (!observation.active) return DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, &cloak, sizeof(cloak));
+    const auto previous = animationWrite;
+    animationWrite = hwnd;
+    const auto result = originalDwm(hwnd, DWMWA_CLOAK, &cloak, sizeof(cloak));
+    animationWrite = previous;
+    return result;
+}
+
+PTP_TIMER expiry = nullptr;
+
+void Stop() noexcept
+{
+    if (!observation.active.exchange(0)) return;
+    SetThreadpoolTimer(expiry, nullptr, 0, 0);
+    {
+        const std::lock_guard lock(observation.mutex);
+        observation.records.clear();
+    }
+    SwitchObservers(false);
+}
+
+// DestroyWindow also destroys the window's recovery timer. Retire observation
+// if the last source disappears without a release. Never write from this timer.
+void CALLBACK RetireDestroyedSources(PTP_CALLBACK_INSTANCE, void*, PTP_TIMER) noexcept
+{
+    const std::lock_guard lock(LocalLeaseMutex());
+    std::erase_if(leases, [](const Lease& lease) { return !SameOwner(lease.source, lease.owner); });
+    if (leases.empty()) Stop();
+}
+
+void Start() noexcept
+{
+    if (!expiry) expiry = CreateThreadpoolTimer(RetireDestroyedSources, nullptr, nullptr);
+    if (!expiry) return;
+    if (!SwitchObservers(true))
+    {
+        SwitchObservers(false);
+        return;
+    }
+    {
+        const std::lock_guard lock(observation.mutex);
+        observation.incomplete = false;
+        observation.pending = 0;
+        observation.changes = 0;
+        observation.active = ++observation.serial;
+    }
+    LARGE_INTEGER delay{};
+    delay.QuadPart = -20000000LL;
+    FILETIME due{delay.LowPart, static_cast<DWORD>(delay.HighPart)};
+    SetThreadpoolTimer(expiry, &due, 2000, 0);
+    Snapshot baseline;
+    if (!Capture(baseline))
+    {
+        Stop();
+        return;
+    }
+    const std::lock_guard lock(observation.mutex);
+    try
+    {
+        for (const auto& [hwnd, window] : baseline)
+        {
+            auto& record = Track(hwnd, window.thread);
+            record.before = window.flags;
+            if (!record.appWrite)
+                record.keepHidden = window.flags != MAXDWORD && (window.flags & DWM_CLOAKED_APP);
+        }
+    }
+    catch (...) { observation.incomplete = true; }
+}
+
+bool Under(const Snapshot& snapshot, HWND hwnd, HWND root) noexcept
+{
+    for (size_t remaining = snapshot.size(); hwnd && remaining; --remaining)
+    {
+        if (hwnd == root) return true;
+        const auto it = snapshot.find(hwnd);
+        if (it == snapshot.end()) break;
+        hwnd = it->second.owner;
+    }
+    return false;
+}
+
+void MarkPropagation(HWND source, const Snapshot& snapshot) noexcept
+{
+    const std::lock_guard lock(observation.mutex);
+    try
+    {
+        for (const auto& [hwnd, window] : snapshot)
+        {
+            if (window.flags != DWM_CLOAKED_APP || !Under(snapshot, hwnd, source)) continue;
+            auto& record = Track(hwnd, window.thread);
+            if (!record.before && !record.appWrite) record.fromAnimation = true;
+        }
+    }
+    catch (...) { observation.incomplete = true; }
+}
+
+bool Protected(HWND hwnd, DWORD thread) noexcept
+{
+    const std::lock_guard lock(observation.mutex);
+    const auto it = observation.records.find(hwnd);
+    return it != observation.records.end() && it->second.thread == thread && it->second.keepHidden;
+}
+
+// The ordinary source release is recursive too. Reassert only an APP bit
+// that was present immediately before this write and that the app still wants.
+HRESULT ReleaseRoot(HWND source, const Snapshot& before) noexcept
+{
+    const auto root = before.find(source);
+    if (root != before.end() && Protected(source, root->second.thread)) return S_OK;
+    const auto result = Write(source, FALSE);
+    if (FAILED(result)) return result;
+    for (const auto& [hwnd, window] : before)
+    {
+        if (hwnd == source || window.flags == MAXDWORD || !(window.flags & DWM_CLOAKED_APP) ||
+            !Under(before, hwnd, source) || !Protected(hwnd, window.thread)) continue;
+        const auto now = ReadWindow(hwnd);
+        if (now.thread == window.thread && now.owner == window.owner && !(now.flags & DWM_CLOAKED_APP) &&
+            Protected(hwnd, now.thread))
+            Write(hwnd, TRUE);
+    }
+    return result;
+}
+
+bool Residue(HWND hwnd, const Window& window) noexcept
+{
+    const auto it = observation.records.find(hwnd);
+    return window.flags == DWM_CLOAKED_APP && it != observation.records.end() &&
+        it->second.thread == window.thread && !it->second.before && Carrier(hwnd) &&
+        !ReadOwner(hwnd).window;
+}
+
+void Reconcile() noexcept
+{
+    // Compare every top-level window. Current ownership only matters for
+    // predicting which other APP bits a recursive clear would affect.
+    unsigned long long changes = 0;
+    {
+        const std::lock_guard lock(observation.mutex);
+        if (observation.pending || observation.incomplete) return;
+        changes = observation.changes;
+    }
+    Snapshot after;
+    if (!Capture(after)) return;
+    for (const auto& [hwnd, window] : after)
+    {
+        if (window.flags != DWM_CLOAKED_APP) continue;
+        const auto now = ReadWindow(hwnd);
+        if (now.thread != window.thread || now.flags != window.flags || now.owner != window.owner) continue;
+        {
+            const std::lock_guard lock(observation.mutex);
+            if (observation.pending || observation.incomplete || changes != observation.changes) return;
+            if (!Residue(hwnd, window)) continue;
+            const bool affectsOther = std::any_of(after.begin(), after.end(), [&](const auto& entry) {
+                const auto& [child, state] = entry;
+                return child != hwnd && (state.flags & DWM_CLOAKED_APP) &&
+                    Under(after, child, hwnd) && !Residue(child, state);
+            });
+            if (affectsOther) continue;
+        }
+        Write(hwnd, FALSE);
+    }
+}
+
+bool Matches(const Lease& lease, HWND source, Owner owner) noexcept
+{
+    return lease.source == source && lease.owner.window == owner.window &&
+        lease.owner.process == owner.process && lease.owner.token == owner.token;
+}
+}
+
+HRESULT SetAnimationCloak(HWND source, Owner owner, BOOL cloak, bool preparing) noexcept
+{
+    // An overlapping Win+D or a direction reversal must not rebase the
+    // process on a state that already includes our own temporary cloaks.
+    std::erase_if(leases, [](const Lease& lease) { return !SameOwner(lease.source, lease.owner); });
+    if (leases.empty()) Stop();
+    const auto matches = [&](const Lease& lease) { return Matches(lease, source, owner); };
+    const bool known = std::any_of(leases.begin(), leases.end(), matches);
+    if (!known)
+    {
+        if (!cloak && !preparing) return Write(source, FALSE);
+        try { leases.push_back({source, owner}); }
+        catch (...)
+        {
+            Stop();
+            return Write(source, cloak);
+        }
+        if (leases.size() == 1) Start();
+    }
+
+    Snapshot snapshot;
+    HRESULT result;
+    if (cloak)
+    {
+        result = Write(source, TRUE);
+        if (SUCCEEDED(result) && observation.active && Capture(snapshot)) MarkPropagation(source, snapshot);
+    }
+    else
+    {
+        result = observation.active && Capture(snapshot) ? ReleaseRoot(source, snapshot) : Write(source, FALSE);
+    }
+
+    if ((!cloak && !preparing && SUCCEEDED(result)) || (!known && FAILED(result)))
+    {
+        std::erase_if(leases, matches);
+        if (leases.empty() && observation.active)
+        {
+            if (SUCCEEDED(result) && SameOwner(source, owner)) Reconcile();
+            Stop();
+        }
+    }
+    return result;
+}
+}

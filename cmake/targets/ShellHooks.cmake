@@ -6,10 +6,13 @@ target_link_libraries(SnowDesktopHookEntry PRIVATE user32)
 set_property(TARGET SnowDesktopHookEntry PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 add_dependencies(SnowDesktop SnowDesktopHookEntry)
 
-add_library(SnowDesktopDockMinimizeHook SHARED src/dock/dock_minimize_hook.cpp)
+add_library(SnowDesktopDockMinimizeHook SHARED src/dock/dock_minimize_hook.cpp
+    src/dock/dock_cloak_reconcile.cpp ${MINHOOK64_SOURCES})
+target_include_directories(SnowDesktopDockMinimizeHook PRIVATE third_party/minhook/include)
 target_compile_features(SnowDesktopDockMinimizeHook PRIVATE cxx_std_20)
-target_compile_definitions(SnowDesktopDockMinimizeHook PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
-target_compile_options(SnowDesktopDockMinimizeHook PRIVATE /W4 /permissive- /EHsc /utf-8)
+target_compile_definitions(SnowDesktopDockMinimizeHook PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN
+    SNOWDESKTOP_DOCK_CLOAK_OBSERVER)
+target_compile_options(SnowDesktopDockMinimizeHook PRIVATE /W4 "$<$<COMPILE_LANGUAGE:CXX>:/permissive-;/EHsc>" /utf-8)
 target_link_libraries(SnowDesktopDockMinimizeHook PRIVATE user32 dwmapi)
 set_property(TARGET SnowDesktopDockMinimizeHook PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 include(ExternalProject)

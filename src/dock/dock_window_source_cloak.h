@@ -94,6 +94,17 @@ inline DWORD TaskWindowCloakFlags(HWND source, DWORD flags) noexcept
 
 inline void RemoveOwner(HWND source, Owner owner) noexcept;
 
+// Only the target-side hook can observe the application's own cloak writes.
+// Keep manual recovery separate from animation ownership.
+#ifdef SNOWDESKTOP_DOCK_CLOAK_OBSERVER
+HRESULT SetAnimationCloak(HWND source, Owner owner, BOOL cloak, bool preparing = false) noexcept;
+#else
+inline HRESULT SetAnimationCloak(HWND source, Owner, BOOL cloak, bool = false) noexcept
+{
+    return DwmSetWindowAttribute(source, DWMWA_CLOAK, &cloak, sizeof(cloak));
+}
+#endif
+
 inline void StopRecoveryTimer(HWND source) noexcept
 {
     const auto timer = reinterpret_cast<UINT_PTR>(RemovePropW(source, TimerProperty));
@@ -111,8 +122,7 @@ inline void CALLBACK RecoverOnSourceThread(HWND source, UINT, UINT_PTR timer, DW
         return;
     }
     if (GetPropW(source, RecoveryProperty) != owner.token && IsLiveOwner(owner)) return;
-    const BOOL cloak = FALSE;
-    if (SUCCEEDED(DwmSetWindowAttribute(source, DWMWA_CLOAK, &cloak, sizeof(cloak))) &&
+    if (SUCCEEDED(SetAnimationCloak(source, owner, FALSE)) &&
         SameOwner(source, owner))
     {
         StopRecoveryTimer(source);
@@ -182,8 +192,7 @@ inline LRESULT CALLBACK CloakBeforeRestore(int code, WPARAM wp, LPARAM lp) noexc
         context->result = S_FALSE;
         return 0;
     }
-    const BOOL cloak = TRUE;
-    context->result = DwmSetWindowAttribute(context->source, DWMWA_CLOAK, &cloak, sizeof(cloak));
+    context->result = SetAnimationCloak(context->source, context->owner, TRUE);
     if (SUCCEEDED(context->result) && GetPropW(context->source, RecoveryProperty) == context->owner.token)
         context->result = E_ABORT;
     // A failed hide must not let this preparation expose an expanded window.
@@ -215,8 +224,7 @@ inline HRESULT RestoreWithCloak(HWND source, Owner owner) noexcept
     // while iconic, so Windows can process restore-related pending recalc state.
     // Its HCBT_MINMAX callback then hides the source before geometry is expanded,
     // rather than after ShowWindow returns and exposes native animation frames.
-    const BOOL cloak = FALSE;
-    HRESULT hr = DwmSetWindowAttribute(source, DWMWA_CLOAK, &cloak, sizeof(cloak));
+    HRESULT hr = SetAnimationCloak(source, owner, FALSE, true);
     if (SUCCEEDED(hr))
     {
         restoreCloakContext = &context;
@@ -271,13 +279,12 @@ inline void HandleCommand(HWND source, const dock_minimize::CloakRequest& reques
     HRESULT hr = cancelled ? E_ABORT : expired ? HRESULT_FROM_WIN32(ERROR_TIMEOUT) :
         cloak ? StartRecoveryTimer(source) : S_OK;
     if (SUCCEEDED(hr)) hr = restore ? RestoreWithCloak(source, owner) :
-        DwmSetWindowAttribute(source, DWMWA_CLOAK, &cloak, sizeof(cloak));
+        SetAnimationCloak(source, owner, cloak);
     if (cloak && SUCCEEDED(hr) && !dock_minimize::CloakSendBudget(owner.window, 1))
     {
         // The native CBT request can be released as soon as this send returns.
         // Undo a cloak that completed after its animation deadline.
-        const BOOL uncloak = FALSE;
-        if (FAILED(DwmSetWindowAttribute(source, DWMWA_CLOAK, &uncloak, sizeof(uncloak))))
+        if (FAILED(SetAnimationCloak(source, owner, FALSE)))
             SetPropW(source, RecoveryProperty, owner.token);
         hr = HRESULT_FROM_WIN32(ERROR_TIMEOUT);
     }
