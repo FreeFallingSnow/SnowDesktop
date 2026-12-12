@@ -407,24 +407,27 @@ bool DesktopApp::ExecuteInternalDropPlan(const DragSourceList& sourceList,
         services.findWidget = [this](const auto& id) { return FindWidgetIndexById(id); };
         services.findItem = [this](const auto& key) { return FindItemIndexByKey(key); };
         services.slot = [this](const auto& cell) { return SlotFromCell(gridPages_, cell); };
-        services.prepareLayout = [this] {
+        services.prepareLayout = [this, &preview, &sourceList] {
             // Releasing existing items changes widget membership without a
             // Shell file event, so auto-collection must run at this boundary.
             ApplyAutoCollectFileCategoryWidgets();
             RefreshCollectedKeysCache();
-        };
-        services.mapPages = [this] { ApplyPageMapping(); };
-        services.committed = [this, &preview, &sourceList] {
+            // Resolve the captured boundary before mapping can reclaim an
+            // empty source page and renumber the destination.
             if (preview.desktopInsertion)
             {
                 std::vector<std::wstring> keys;
                 for (const auto& landing : preview.landings)
                 {
+                    if (landing.showManualDesktopPlacement) continue;
                     const auto source = std::ranges::find(sourceList.entries, landing.sourceIndex, &DragSourceEntry::sourceIndex);
                     if (source != sourceList.entries.end()) keys.push_back(source->desktopKey);
                 }
                 ApplyDesktopIconArrival(preview.desktopInsertion->target, keys);
             }
+        };
+        services.mapPages = [this] { ApplyPageMapping(); };
+        services.committed = [this] {
             LayoutItems();
             RequestLayoutSave();
             InvalidateRect(hwnd_, nullptr, TRUE);

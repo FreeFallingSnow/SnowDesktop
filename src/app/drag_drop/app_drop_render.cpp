@@ -338,11 +338,13 @@ void DesktopApp::DrawDesktopDropPreviewList(ID2D1DeviceContext* ctx,
     if (preview.desktopInsertion)
         DrawD2DRoundedRectangle(ctx, preview.desktopInsertion->line, 2.0f,
             D2D1::ColorF(0.39f, 0.66f, 1.0f, 1.0f), D2D1::ColorF(0, 0.0f), 0.0f);
-    if (preview.hideDesktopPlacement) return;
+    if (preview.hideDesktopPlacement &&
+        std::ranges::none_of(preview.landings, &DropLanding::showManualDesktopPlacement)) return;
     const snowdesktop::desktop_preview_source::Lookup sourceLookup(items_, dragSession_.IsActive());
     for (const auto& landing : preview.landings)
     {
-        if (landing.kind != DropLandingKind::DesktopCell) continue;
+        if (landing.kind != DropLandingKind::DesktopCell ||
+            (preview.hideDesktopPlacement && !landing.showManualDesktopPlacement)) continue;
         GridSpan span{
             std::max(1, landing.span.columns),
             std::max(1, landing.span.rows)

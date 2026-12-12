@@ -24,6 +24,7 @@ struct State
     int& offset;
     std::wstring& lastPage;
     std::uint64_t& revision;
+    bool deferPageCleanup = false;
 };
 struct Services
 {
@@ -52,6 +53,7 @@ inline bool Navigable(State state, const std::wstring& id, const Services& servi
 
 inline void Normalize(State state)
 {
+    if (state.deferPageCleanup) return;
     std::erase(state.ids, std::wstring(kDockPageId));
     state.columns.erase(kDockPageId); state.rows.erase(kDockPageId); state.names.erase(kDockPageId);
     if (state.ids.empty() || state.ids.size() > 9999) return;
@@ -85,6 +87,7 @@ inline void Normalize(State state)
 inline void Prune(State state, const Services& services)
 {
     services.refreshOwnership();
+    if (state.deferPageCleanup) return;
     state.offset = page_navigation_rules::PruneEmptyPages(state.ids, state.columns, state.rows, state.pages.size(), services.ready(),
         [&](const auto& id) { return Navigable(state, id, services); }, state.offset);
     std::erase_if(state.names, [&](const auto& entry) { return std::ranges::find(state.ids, entry.first) == state.ids.end(); });

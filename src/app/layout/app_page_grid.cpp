@@ -1719,6 +1719,22 @@ void DesktopApp::AddNewPage(bool notifyFailure, bool appendDuringDrag)
     if (hwnd_) InvalidateRect(hwnd_, nullptr, TRUE);
 }
 
+namespace
+{
+bool ReferencesDesktopPage(const PendingLandingCache& cache,
+    const std::unordered_set<std::wstring>* pageIds = nullptr)
+{
+    if (!cache.active) return false;
+    const auto holdsPage = [&](const std::wstring& pageId) {
+        return !pageId.empty() && (!pageIds || pageIds->contains(pageId));
+    };
+    return (cache.desktopInsertion && holdsPage(cache.desktopInsertion->cell.pageId)) ||
+        std::ranges::any_of(cache.entries, [&](const auto& entry) {
+            return entry.kind == DropLandingKind::DesktopCell && holdsPage(entry.cell.pageId);
+        });
+}
+}
+
 void DesktopApp::QueueDragPageCleanup(bool pruneEmptyPages)
 {
     dragPagePrunePending_ |= pruneEmptyPages;
@@ -1751,14 +1767,7 @@ void DesktopApp::ReconcileDragPages()
     // captured page IDs and insertion boundary before pruning committed pages.
     if ((dragPagePrunePending_ || !emptyPages.empty()) &&
         std::ranges::any_of(pendingLandingCaches_, [&](const auto& cache) {
-            if (!cache.active) return false;
-            const auto holdsPage = [&](const std::wstring& pageId) {
-                return !pageId.empty() && (dragPagePrunePending_ || emptyPages.contains(pageId));
-            };
-            return (cache.desktopInsertion && holdsPage(cache.desktopInsertion->cell.pageId)) ||
-                std::ranges::any_of(cache.entries, [&](const auto& entry) {
-                    return entry.kind == DropLandingKind::DesktopCell && holdsPage(entry.cell.pageId);
-                });
+            return ReferencesDesktopPage(cache, dragPagePrunePending_ ? nullptr : &emptyPages);
         })) return;
 
     const bool prune = dragPagePrunePending_;
@@ -1847,8 +1856,12 @@ DesktopWidget DesktopApp::MakePageGuide(const std::wstring& pageId, GridSpan dim
  */
 snowdesktop::page_mapping::State DesktopApp::PageMappingState()
 {
+    // Pending file completions use the page IDs captured at release. Mapping
+    // may still change which pages are visible while those IDs are in use.
+    const bool deferPageCleanup = std::ranges::any_of(pendingLandingCaches_,
+        [](const auto& cache) { return ReferencesDesktopPage(cache); });
     return {savedPageIds_, savedPageColumns_, savedPageRows_, savedPageNames_, layoutRecords_, widgets_, items_,
-        gridPages_, pageOffset_, lastMonitorPageId_, pageMutationRevision_};
+        gridPages_, pageOffset_, lastMonitorPageId_, pageMutationRevision_, deferPageCleanup};
 }
 
 snowdesktop::page_mapping::Services DesktopApp::PageMappingServices()
@@ -1894,7 +1907,9 @@ void DesktopApp::NormalizePageIds()
  */
 void DesktopApp::PruneEmptyOverflowPages()
 {
-    snowdesktop::page_mapping::Prune(PageMappingState(), PageMappingServices());
+    const auto state = PageMappingState();
+    if (state.deferPageCleanup) QueueDragPageCleanup(true);
+    snowdesktop::page_mapping::Prune(state, PageMappingServices());
 }
 
 /**
@@ -1926,7 +1941,9 @@ void DesktopApp::MapPagesToMonitors()
  */
 void DesktopApp::ApplyPageMapping()
 {
-    snowdesktop::page_mapping::Apply(PageMappingState(), PageMappingServices());
+    const auto state = PageMappingState();
+    if (state.deferPageCleanup) QueueDragPageCleanup(true);
+    snowdesktop::page_mapping::Apply(state, PageMappingServices());
     RefreshPageIndicator();
 }
 

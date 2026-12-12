@@ -588,6 +588,11 @@ is independent of the Lua component `apiVersion`.
 | `widgets.agentActions` | `{id}` | English descriptions and argument types of actions declared by the loaded Lua instance |
 | `widgets.invokeAgentAction` | `{id,action,arguments?}` | Validate the named action and arguments, then deliver an untrusted `agent.action` event to that instance |
 | `widgets.place` | `{id,pageId,column,row,columns,rows,ifLayoutRevision}` | Move or resize a desktop component using the existing displacement rules. Bar-only components have no desktop placement. |
+
+`desktop.previewEdits` validates the proposed `moveIcons` cells. The `icons`
+in a successful `desktop.applyEdits` response report the resulting desktop
+cells after layout. When Auto Arrange is enabled, its active sort mode can
+change those cells as part of the same edit.
 | `widgets.open` | `{id}` | Request a standalone native storage widget's popup |
 | `widgets.close` | `{}` | Request closing the current storage popup |
 | `navigation.open` | `{}` | Open Quick Navigation |

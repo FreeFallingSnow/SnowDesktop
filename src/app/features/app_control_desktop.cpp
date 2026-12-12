@@ -622,6 +622,8 @@ snowdesktop::control::Value DesktopApp::HandleControlDesktopEdits(
         return result;
     };
     auto widgetResults = Array(), iconResults = Array(), collectionResults = Array(), groupResults = Array();
+    std::vector<size_t> iconResultIndices;
+    iconResultIndices.reserve(iconMoves.size());
     std::unordered_map<std::wstring, size_t> resultIndexById;
     for (size_t i = 0; i < proposedWidgets.size(); ++i)
         resultIndexById.emplace(proposedWidgets[i].id, i);
@@ -657,6 +659,7 @@ snowdesktop::control::Value DesktopApp::HandleControlDesktopEdits(
         auto result = Location(icon.cell, icon.span);
         result.object.emplace("key", String(WideToUtf8(items_[index].layoutKey)));
         iconResults.array.push_back(std::move(result));
+        iconResultIndices.push_back(index);
     }
     for (size_t i = 0; i < proposedWidgets.size(); ++i)
     {
@@ -716,6 +719,14 @@ snowdesktop::control::Value DesktopApp::HandleControlDesktopEdits(
         keyboardNavWidgetIndex_ = NoIndex;
         EnsureNavTabOrder();
         LayoutItems();
+        auto& appliedIcons = result.object.at("icons").array;
+        for (size_t i = 0; i < iconResultIndices.size(); ++i)
+        {
+            const auto& item = items_[iconResultIndices[i]];
+            auto location = Location(item.gridCell, item.gridSpan);
+            location.object.emplace("key", std::move(appliedIcons[i].object.at("key")));
+            appliedIcons[i] = std::move(location);
+        }
         if (!newFolders.empty()) RequestFolderRefresh(newFolders);
         RequestLayoutSave();
         InvalidateDragStaticScene();

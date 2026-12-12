@@ -239,13 +239,13 @@ bool DesktopApp::CollectPointerInteractionBounds(RECT& result)
                 dragSession_.SourceList(), desktop, slot, region,
                 DropActionToMods(dragSession_.Action()), dragSession_.CurrentPoint());
             if (preview.desktopInsertion) add(preview.desktopInsertion->line, 3);
-            if (preview.hideDesktopPlacement) return true;
             // An empty preview can trigger the distinct blocked-large-icon
             // renderer in DesktopGrid. Keep its proven full path.
-            if (preview.Empty()) return false;
+            if (preview.Empty()) return preview.hideDesktopPlacement;
             for (const auto& landing : preview.landings)
             {
-                if (landing.kind != DropLandingKind::DesktopCell) continue;
+                if (landing.kind != DropLandingKind::DesktopCell ||
+                    (preview.hideDesktopPlacement && !landing.showManualDesktopPlacement)) continue;
                 const GridSpan span{std::max(1, landing.span.columns), std::max(1, landing.span.rows)};
                 const RECT cell = GetGridRect(gridPages_, landing.cell, span);
                 if (IsRectEmpty(&cell)) return false;

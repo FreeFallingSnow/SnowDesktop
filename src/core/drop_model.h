@@ -417,6 +417,8 @@ struct DropLanding
     // Preview-local virtual page geometry. The page is registered only by a
     // successful commit; hovering or cancelling never changes saved pages.
     std::optional<GridSpan> plannedPageSize;
+    // Keep a fixed item's outline when auto-arrange hides the ordinary ones.
+    bool showManualDesktopPlacement = false;
 };
 
 struct DesktopInsertionTarget
