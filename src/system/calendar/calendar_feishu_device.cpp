@@ -94,6 +94,8 @@ std::optional<JsonValue> Request(FeishuRegion region, std::string_view path, std
     HttpRequestOptions options;
     options.url = L"https://" + Utf8ToWide(host) + Utf8ToWide(std::string(path));
     options.allowedDomains = {host};
+    // Fixed HTTPS origin, no redirects. Let WinHTTP resolve proxy Fake-IP addresses.
+    options.allowHttpAndLocalTargets = true;
     options.method = L"POST";
     options.headers = L"Content-Type: application/x-www-form-urlencoded\r\n" + authorization;
     options.body = std::move(body);

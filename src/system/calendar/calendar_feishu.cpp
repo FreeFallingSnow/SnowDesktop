@@ -447,6 +447,8 @@ private:
         const auto host = std::string(FeishuApiHost(region));
         options.url = L"https://" + Utf8ToWide(host) + Utf8ToWide(path);
         options.allowedDomains = {host};
+        // Fixed HTTPS origin, no redirects. Let WinHTTP resolve proxy Fake-IP addresses.
+        options.allowHttpAndLocalTargets = true;
         options.method = method;
         options.headers = L"Content-Type: application/json; charset=utf-8\r\n";
         if (!bearer.empty()) options.headers += L"Authorization: Bearer " + Utf8ToWide(bearer) + L"\r\n";
