@@ -38,6 +38,22 @@ inline bool Occupied(const Slots& slots, const GridCell& cell, GridSpan span)
             if (slots.contains(cell.pageId + L":" + std::to_wstring(column) + L"," + std::to_wstring(row))) return true;
     return false;
 }
+// Continue a single-page scan. Consecutive 1x1 allocations only need the
+// cursor. Callers placing larger spans also mark each allocated rectangle.
+inline std::optional<GridCell> NextFree(const GridPage& page, bool horizontal, GridSpan span,
+    const Slots& used, int& nextSlot)
+{
+    const int stride = std::max(1, horizontal ? page.columns : page.rows);
+    while (nextSlot < page.columns * page.rows)
+    {
+        const int slot = nextSlot++;
+        GridCell cell{page.id, slot / stride, slot % stride};
+        if (horizontal) std::swap(cell.column, cell.row);
+        if (Fits(page, cell, span) && !Occupied(used, cell, span)) return cell;
+    }
+    return std::nullopt;
+}
+
 inline bool FindFree(const std::vector<GridPage>& pages, std::vector<size_t> pageOrder,
     GridSpan span, const Slots& usedSlots, GridCell& result,
     const std::wstring& preferredPageId = {}, int preferredStartSlot = 0)

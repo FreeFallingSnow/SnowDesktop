@@ -429,6 +429,17 @@ std::vector<DropLanding> DesktopApp::BuildDesktopLandings(
         if (firstPage) targetCell.pageId = firstPage->id;
     }
     const GridPage* page = FindGridPage(gridPages_, targetCell.pageId);
+    GridPage hiddenPage;
+    // A delayed Shell read expands the batch after release. The target can
+    // still exist even though the monitor now displays a different page.
+    if (!page && !internalMove && std::ranges::find(savedPageIds_, targetCell.pageId) != savedPageIds_.end())
+    {
+        const auto size = SavedOrDefaultPageGridDimensions(targetCell.pageId);
+        hiddenPage.id = targetCell.pageId;
+        hiddenPage.columns = size.columns;
+        hiddenPage.rows = size.rows;
+        page = &hiddenPage;
+    }
     if (!page) return landings;
 
     bool desktopToDesktopMove = internalMove &&

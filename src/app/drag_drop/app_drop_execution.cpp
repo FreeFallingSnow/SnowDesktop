@@ -25,7 +25,9 @@
 #include "drag_drop/desktop_file_materialization.h"
 #include "drag_drop/file_drop_execution.h"
 #include "drag_drop/drop_pipeline.h"
+#include "drag_drop/desktop_drop_dispatch.h"
 #include "drag_drop/internal_desktop_drop.h"
+#include <tuple>
 
 // Internal and file-backed drop-plan execution.
 
@@ -306,9 +308,25 @@ bool DesktopApp::ExecuteDropPipeline(const DragSourceList& sourceList,
     services.internal = [this](const DragSourceList& sources, const DropPreviewList& preview) {
         const auto widgetId = sources.dropSelectionRevision && preview.targetWidget
             ? preview.targetWidget->id : std::wstring{};
-        if (!ExecuteInternalDropPlan(sources, preview)) return false;
-        if (sources.dropSelectionRevision) SelectInternalDropResults(sources, preview, widgetId);
-        return true;
+        // Only a verified same-file move from a mapping can arrive here as
+        // an internal folder entry. Preserve the original file payload for
+        // every other destination, Copy, Link and overwrite operation.
+        const auto commit = [&](const DragSourceList& local) {
+            if (!ExecuteInternalDropPlan(local, preview)) return false;
+            if (local.dropSelectionRevision) SelectInternalDropResults(local, preview, widgetId);
+            return true;
+        };
+        if (preview.targetKind != DropTargetKind::Desktop || !sources.hasFolderEntries) return commit(sources);
+        if (!IsAutoArrangeDesktopMove(sources, preview.action) || !CanPinExistingDesktopPaths(sources.FilePaths()))
+            return false;
+        auto local = sources;
+        for (auto& entry : local.entries)
+        {
+            const auto index = FindItemIndexByKey(snowdesktop::desktop_drop_dispatch::MoveKey(entry));
+            if (index >= items_.size()) return false;
+            entry.desktopKey = items_[index].layoutKey;
+        }
+        return commit(local);
     };
     services.collectionTitle = _LW("widget.collection");
     services.filesTitle = _LW("widget.desktop_files");
@@ -416,13 +434,24 @@ bool DesktopApp::ExecuteInternalDropPlan(const DragSourceList& sourceList,
             // empty source page and renumber the destination.
             if (preview.desktopInsertion)
             {
-                std::vector<std::wstring> keys;
+                std::vector<const DragSourceEntry*> arrivals;
                 for (const auto& landing : preview.landings)
                 {
                     if (landing.showManualDesktopPlacement) continue;
                     const auto source = std::ranges::find(sourceList.entries, landing.sourceIndex, &DragSourceEntry::sourceIndex);
-                    if (source != sourceList.entries.end()) keys.push_back(source->desktopKey);
+                    if (source != sourceList.entries.end()) arrivals.push_back(&*source);
                 }
+                // The free-placement commit already changed gridCell. Mixed
+                // selections must retain the ordinary icons' pre-drag order.
+                if (sourceList.origin == GetDesktopGrid())
+                    std::ranges::stable_sort(arrivals, {}, [&](const auto* source) {
+                        const auto& cell = source->originalCell;
+                        const auto page = std::ranges::find(savedPageIds_, cell.pageId) - savedPageIds_.begin();
+                        return preview.desktopInsertion->target.horizontal
+                            ? std::tuple{page, cell.row, cell.column} : std::tuple{page, cell.column, cell.row};
+                    });
+                std::vector<std::wstring> keys;
+                for (const auto* source : arrivals) keys.push_back(source->desktopKey);
                 ApplyDesktopIconArrival(preview.desktopInsertion->target, keys);
             }
         };

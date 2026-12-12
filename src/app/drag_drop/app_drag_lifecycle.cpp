@@ -241,7 +241,8 @@ bool DesktopApp::CollectPointerInteractionBounds(RECT& result)
             if (preview.desktopInsertion) add(preview.desktopInsertion->line, 3);
             // An empty preview can trigger the distinct blocked-large-icon
             // renderer in DesktopGrid. Keep its proven full path.
-            if (preview.Empty()) return preview.hideDesktopPlacement;
+            if (preview.Empty()) return preview.hideDesktopPlacement &&
+                CanAutoArrangeDesktopArrival(dragSession_.SourceList(), preview.action);
             for (const auto& landing : preview.landings)
             {
                 if (landing.kind != DropLandingKind::DesktopCell ||

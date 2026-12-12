@@ -5,6 +5,7 @@
 #include "desktop/windows_desktop_layout.h"
 #include "desktop/windows_desktop_layout_registry.h"
 #include "dock/dock_folder_rules.h"
+#include "drag_drop/desktop_drop_dispatch.h"
 #include "diagnostics/debug_profile.h"
 #include "layout/folder_sort_rules.h"
 #include "layout/list_detail_rules.h"
@@ -46,21 +47,6 @@ bool IsAutoArrangeArrival(const DragSourceEntry& source, DropAction action, cons
 auto DesktopSortKey(const GridCell& cell, bool horizontal)
 {
     return horizontal ? std::pair{cell.row, cell.column} : std::pair{cell.column, cell.row};
-}
-
-std::optional<GridCell> NextDesktopSortCell(const GridPage& page, bool horizontal, GridSpan span,
-    const snowdesktop::grid_occupancy::Slots& used, int& nextSlot)
-{
-    const int stride = std::max(1, horizontal ? page.columns : page.rows);
-    while (nextSlot < page.columns * page.rows)
-    {
-        const int slot = nextSlot++;
-        GridCell cell{page.id, slot / stride, slot % stride};
-        if (horizontal) std::swap(cell.column, cell.row);
-        if (snowdesktop::grid_occupancy::Fits(page, cell, span) &&
-            !snowdesktop::grid_occupancy::Occupied(used, cell, span)) return cell;
-    }
-    return std::nullopt;
 }
 
 void MarkDesktopSortWidgets(const std::vector<DesktopWidget>& widgets, const GridPage& page,
@@ -155,13 +141,20 @@ bool DesktopApp::ApplyDesktopAutoArrange()
 
 bool DesktopApp::IsAutoArrangeDesktopMove(const DragSourceList& sources, DropAction action) const
 {
-    if (!desktopAutoArrangeMode_ || action != DropAction::Move || sources.Empty() || containers_.empty() ||
-        sources.origin != containers_.front().get()) return false;
-    return std::ranges::all_of(sources.entries, [this](const auto& source) {
-        if (source.kind != DropSourceKind::DesktopIcon || source.desktopWidgetIcon || source.desktopKey.empty())
-            return false;
-        const auto index = FindItemIndexByKey(source.desktopKey);
-        return index < items_.size() && !IsFixedDesktopSortIcon(items_[index]) && !IsItemInAnyWidget(items_[index]);
+    if (!desktopAutoArrangeMode_ || action != DropAction::Move || sources.Empty() || containers_.empty()) return false;
+    const bool mapping = sources.hasOriginWidget && sources.originWidgetType == DesktopWidgetType::FolderMapping;
+    if (!mapping && sources.origin != containers_.front().get()) return false;
+    return std::ranges::all_of(sources.entries, [this, mapping](const auto& source) {
+        if (source.kind != (mapping ? DropSourceKind::FolderEntry : DropSourceKind::DesktopIcon) ||
+            source.desktopWidgetIcon) return false;
+        const auto& key = snowdesktop::desktop_drop_dispatch::MoveKey(source);
+        if (key.empty()) return false;
+        const auto index = FindItemIndexByKey(key);
+        if (index >= items_.size()) return false;
+        const auto& item = items_[index];
+        if (mapping && (!PathsEqualInsensitive(item.layoutKey, key) || !PathsEqualInsensitive(item.parsingName, key) ||
+                IsStoredDesktopContentPath(source.filePath) || IsProtectedDesktopIcon(item))) return false;
+        return !IsFixedDesktopSortIcon(item) && !IsItemInAnyWidget(item);
     });
 }
 
@@ -239,7 +232,9 @@ void DesktopApp::PlanDesktopIconInsertion(const DragSourceList& sources, POINT p
                 movingWidgets.insert(source.widgetId);
                 continue;
             }
-            const auto index = FindItemIndexByKey(source.desktopKey.empty() ? source.dockReference : source.desktopKey);
+            const auto& key = reorderExisting ? snowdesktop::desktop_drop_dispatch::MoveKey(source) :
+                (source.desktopKey.empty() ? source.dockReference : source.desktopKey);
+            const auto index = FindItemIndexByKey(key);
             if (index >= items_.size())
             {
                 if (reorderExisting) return;
@@ -298,7 +293,7 @@ void DesktopApp::PlanDesktopIconInsertion(const DragSourceList& sources, POINT p
         order.insert(split, moving.begin(), moving.end());
         for (const auto index : order)
         {
-            const auto cell = NextDesktopSortCell(*page, horizontal, {1, 1}, used, nextSlot);
+            const auto cell = snowdesktop::grid_occupancy::NextFree(*page, horizontal, {1, 1}, used, nextSlot);
             if (!cell) return;
             insertion.placements.push_back({items_[index].layoutKey, *cell});
             if (const auto source = sourceIndices.find(index); source != sourceIndices.end())
@@ -320,7 +315,7 @@ void DesktopApp::PlanDesktopIconInsertion(const DragSourceList& sources, POINT p
         std::optional<GridCell> freeCell;
         for (size_t i = 0; i <= order.size(); ++i)
         {
-            freeCell = NextDesktopSortCell(*page, horizontal, {1, 1}, used, nextSlot);
+            freeCell = snowdesktop::grid_occupancy::NextFree(*page, horizontal, {1, 1}, used, nextSlot);
             if (!freeCell) return;
         }
         if (!anchor) anchor = *freeCell;
@@ -398,7 +393,7 @@ bool DesktopApp::ApplyDesktopIconArrival(const DesktopInsertionTarget& target, c
         int nextSlot = 0;
         for (size_t i = 0; i < order.size(); ++i)
         {
-            auto cell = NextDesktopSortCell(*page, target.horizontal, {1, 1}, used, nextSlot);
+            auto cell = snowdesktop::grid_occupancy::NextFree(*page, target.horizontal, {1, 1}, used, nextSlot);
             if (!cell) return false;
             cells.push_back(std::move(*cell));
         }
@@ -492,7 +487,7 @@ bool DesktopApp::ArrangeDesktopIcons(int mode, bool ascending, bool keepLargeIco
         {
             const auto span = items_[itemIndex].gridSpan;
             int slot = nextSlot;
-            const auto cell = NextDesktopSortCell(page, horizontal, span, usedSlots, slot);
+            const auto cell = snowdesktop::grid_occupancy::NextFree(page, horizontal, span, usedSlots, slot);
             // Sorting is transactional: a packed page may have no valid new
             // arrangement. Preserve every original position in that case.
             if (!cell) return;

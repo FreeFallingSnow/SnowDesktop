@@ -22,6 +22,7 @@ struct Services
     std::function<bool(const DesktopWidget&)> grouped;
     std::function<bool(const DesktopItem&)> owned;
     std::function<size_t(const std::wstring&)> itemIndex;
+    bool autoArrange = false;
 };
 struct Landing
 {
@@ -62,11 +63,27 @@ inline std::vector<Landing> Plan(State state, std::vector<size_t> indices, GridC
             !movingKeys.contains(services.normalize(item.layoutKey)))
             grid_occupancy::Mark(used, item.gridCell, item.gridSpan);
 
-    int slot = std::max(0, target.column) * std::max(1, page->rows) + std::max(0, target.row);
+    // An insertion boundary may be inside an occupied cell. Reserve real
+    // space for the whole group before unpinning any of its ordinary icons.
+    const bool arrange = services.autoArrange && std::all_of(indices.begin(), indices.end(), [&](size_t index) {
+        const auto& entry = state.entries[index];
+        if (entry.type != DockEntryType::DesktopItem) return false;
+        const auto item = services.itemIndex(entry.reference);
+        return item < state.items.size() && !state.items[item].largeIcon &&
+            state.items[item].gridSpan.columns == 1 && state.items[item].gridSpan.rows == 1;
+    });
+    int slot = arrange ? 0 : std::max(0, target.column) * std::max(1, page->rows) + std::max(0, target.row);
     std::vector<Landing> result;
     for (size_t index : indices)
     {
         const auto& entry = state.entries[index];
+        if (arrange)
+        {
+            const auto cell = grid_occupancy::NextFree(*page, false, {1, 1}, used, slot);
+            if (!cell) return {};
+            result.push_back({index, entry.type, entry.reference, *cell, {1, 1}, true});
+            continue;
+        }
         const auto widgetIndex = IsWidgetDockEntryType(entry.type) ? FindWidget(state.widgets, entry.reference) : state.widgets.size();
         const auto itemIndex = entry.type == DockEntryType::DesktopItem ? services.itemIndex(entry.reference) : state.items.size();
         Landing landing{index, entry.type, entry.reference, {target.pageId, 0, 0}, {1, 1}, false};

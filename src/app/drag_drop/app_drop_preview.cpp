@@ -616,8 +616,8 @@ DropPreviewList DesktopApp::BuildDropPreviewList(const DragSourceList& sourceLis
 
         GridCell targetCell = ResolveDesktopRequestCell(
             sourceList, dropPoint);
-        bool internalMove = !IsDropFileBacked(sourceList, preview.targetKind, preview.action);
-        if (internalMove && IsAutoArrangeDesktopMove(sourceList, preview.action))
+        const bool internalMove = !IsDropFileBacked(sourceList, preview.targetKind, preview.action);
+        if ((internalMove || sourceList.hasFolderEntries) && IsAutoArrangeDesktopMove(sourceList, preview.action))
         {
             preview.hideDesktopPlacement = true;
             if (IsDesktopIconInsertionMode())
@@ -625,9 +625,46 @@ DropPreviewList DesktopApp::BuildDropPreviewList(const DragSourceList& sourceLis
                 PlanDesktopIconInsertion(sourceList, dropPoint, preview);
                 return preview;
             }
-            if (std::ranges::all_of(sourceList.entries, [&](const auto& entry) {
-                    return entry.originalCell.pageId == targetCell.pageId;
-                })) return preview;
+            // Sorting will choose the final coordinates. Reserve one cell per
+            // icon on this page, without translating the selection rectangle.
+            const auto* page = FindGridPage(gridPages_, targetCell.pageId);
+            if (!page) return preview;
+            std::unordered_set<size_t> moving;
+            bool changesPage = false;
+            for (const auto& entry : sourceList.entries)
+            {
+                const auto index = FindItemIndexByKey(snowdesktop::desktop_drop_dispatch::MoveKey(entry));
+                if (index >= items_.size() || !moving.insert(index).second) return preview;
+                changesPage |= items_[index].gridCell.pageId != page->id;
+            }
+            if (!changesPage) return preview;
+
+            namespace occupancy = snowdesktop::grid_occupancy;
+            occupancy::Slots used;
+            for (const auto& widget : widgets_)
+                if (widget.gridCell.pageId == page->id && !IsGroupedWidget(widget))
+                    occupancy::MarkWidget(used, widget);
+            for (size_t i = 0; i < items_.size(); ++i)
+            {
+                const auto& item = items_[i];
+                if (item.gridCell.pageId == page->id && !item.name.empty() && !moving.contains(i) && !IsItemInAnyWidget(item))
+                    occupancy::Mark(used, item.gridCell, item.gridSpan);
+            }
+            std::vector<DropLanding> landings;
+            landings.reserve(sourceList.entries.size());
+            int nextSlot = 0;
+            for (const auto& entry : sourceList.entries)
+            {
+                const auto cell = occupancy::NextFree(*page, false, {1, 1}, used, nextSlot);
+                if (!cell) return preview;
+                auto& landing = landings.emplace_back();
+                landing.kind = DropLandingKind::DesktopCell;
+                landing.sourceIndex = entry.sourceIndex;
+                landing.cell = *cell;
+            }
+            preview.anchorCell = landings.front().cell;
+            preview.landings = std::move(landings);
+            return preview;
         }
         if (internalMove && sourceList.SourceSurfaceKind() == snowdesktop::slot_contract::SlotSurfaceKind::Dock &&
             snowdesktop::desktop_drop_dispatch::OrdinaryFiles(sourceList))

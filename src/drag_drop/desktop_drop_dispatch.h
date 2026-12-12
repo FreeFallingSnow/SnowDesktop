@@ -7,6 +7,13 @@
 
 namespace snowdesktop::desktop_drop_dispatch
 {
+// A folder mapping can project the very same file that is already loose
+// on the desktop. Use its path only for a verified, local desktop move.
+inline const std::wstring& MoveKey(const DragSourceEntry& entry)
+{
+    return entry.kind == DropSourceKind::FolderEntry ? entry.filePath : entry.desktopKey;
+}
+
 inline bool OrdinaryFiles(const DragSourceList& sources)
 {
     return !sources.Empty() && std::all_of(sources.entries.begin(), sources.entries.end(), [](const auto& entry) {

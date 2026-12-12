@@ -16,6 +16,19 @@ namespace
 constexpr std::uint64_t kPageLayoutHashOffset = 1469598103934665603ull;
 constexpr std::uint64_t kPageLayoutHashPrime = 1099511628211ull;
 
+bool ReferencesDesktopPage(const PendingLandingCache& cache,
+    const std::unordered_set<std::wstring>* pageIds = nullptr)
+{
+    if (!cache.active) return false;
+    const auto holdsPage = [&](const std::wstring& pageId) {
+        return !pageId.empty() && (!pageIds || pageIds->contains(pageId));
+    };
+    return (cache.desktopInsertion && holdsPage(cache.desktopInsertion->cell.pageId)) ||
+        std::ranges::any_of(cache.entries, [&](const auto& entry) {
+            return entry.kind == DropLandingKind::DesktopCell && holdsPage(entry.cell.pageId);
+        });
+}
+
 void MixPageLayoutHash(std::uint64_t& hash, std::uint64_t value) noexcept
 {
     for (int shift = 0; shift < 64; shift += 8)
@@ -199,6 +212,13 @@ snowdesktop::PageLayoutSnapshot DesktopApp::CapturePageLayoutSnapshot() const
 snowdesktop::page_management::RemovalPlan DesktopApp::PlanPageRemoval(
     const std::wstring& pageId) const
 {
+    // Analysis and commit both recheck the live queue, including after a
+    // confirmation dialog. Other pages remain editable during a transfer.
+    const std::unordered_set<std::wstring> removing{pageId};
+    if (std::ranges::any_of(pendingLandingCaches_, [&](const auto& cache) {
+            return ReferencesDesktopPage(cache, &removing);
+        })) return {};
+
     std::vector<snowdesktop::page_management::Placement> content;
     for (std::size_t i = 0; i < items_.size(); ++i)
     {
@@ -1717,22 +1737,6 @@ void DesktopApp::AddNewPage(bool notifyFailure, bool appendDuringDrag)
         ShowPageNotify(GetPageDisplayName(static_cast<int>(it - savedPageIds_.begin())));
 
     if (hwnd_) InvalidateRect(hwnd_, nullptr, TRUE);
-}
-
-namespace
-{
-bool ReferencesDesktopPage(const PendingLandingCache& cache,
-    const std::unordered_set<std::wstring>* pageIds = nullptr)
-{
-    if (!cache.active) return false;
-    const auto holdsPage = [&](const std::wstring& pageId) {
-        return !pageId.empty() && (!pageIds || pageIds->contains(pageId));
-    };
-    return (cache.desktopInsertion && holdsPage(cache.desktopInsertion->cell.pageId)) ||
-        std::ranges::any_of(cache.entries, [&](const auto& entry) {
-            return entry.kind == DropLandingKind::DesktopCell && holdsPage(entry.cell.pageId);
-        });
-}
 }
 
 void DesktopApp::QueueDragPageCleanup(bool pruneEmptyPages)

@@ -384,7 +384,7 @@ Value DescribePageSettingsFields()
     using namespace control;
     return Object({
         {"name", Object({{"type", String("string")}, {"maximumLength", Number(64)}, {"resetValue", String("")},
-            {"description", String("Rename the existing page without changing its identity or layout. An empty name restores the generated label. Rename and grid adjustments are separate transactions.")}})},
+            {"description", String("Rename the existing page without changing its identity or layout. An empty name restores the generated label. Rename and grid adjustments are separate transactions. A pending file drop prevents removal of its target page until placement finishes.")}})},
         {"columns", Object({{"type", String("integer")}, {"minimum", Number(1)}, {"maximum", Number(50)},
             {"description", String("Divide the page work area into this many columns. More columns can narrow the icon pitch and reduce the final icon size, even with the same desktop.itemIconSizeScale. Analyze together with rows via analyze-grid before changing dimensions; displaced items or resized components require confirmation.")}})},
         {"rows", Object({{"type", String("integer")}, {"minimum", Number(1)}, {"maximum", Number(50)},

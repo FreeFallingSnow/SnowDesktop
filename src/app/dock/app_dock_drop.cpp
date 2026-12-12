@@ -518,6 +518,7 @@ snowdesktop::dock_desktop_return::Services DesktopApp::DockDesktopReturnServices
     services.grouped = [this](const auto& widget) { return IsGroupedWidget(widget); };
     services.owned = [this](const auto& item) { return IsItemInAnyWidget(item); };
     services.itemIndex = [this](const auto& key) { return FindItemIndexByKey(key); };
+    services.autoArrange = desktopAutoArrangeMode_.has_value();
     return services;
 }
 

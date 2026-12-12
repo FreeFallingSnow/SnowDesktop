@@ -397,8 +397,6 @@ HitRegion DesktopGrid::HitTestDrag(POINT pt, Slot*& outSlot)
 std::wstring DesktopGrid::GetDragHint(Slot* slot, HitRegion region,
     const std::vector<Item*>& sourceItems, Container* origin, int mods) const
 {
-    (void)slot;
-
     if (!app_) return L"";
 
     bool ctrlDown = (mods & MK_CONTROL) != 0;
@@ -445,6 +443,12 @@ std::wstring DesktopGrid::GetDragHint(Slot* slot, HitRegion region,
         if (app_->IsAutoArrangeDesktopMove(sourceList, DropActionFromMods(mods, DropAction::Move))) return {};
         if (altDown) return _LW("core.drag.release_create_shortcut");
         if (ctrlDown) return _LW("core.drag.release_copy_desktop");
+        if (snowdesktop::desktop_drop_dispatch::OrdinaryFiles(sourceList))
+        {
+            const auto& preview = app_->GetCachedDesktopDropPreview(true, sourceList,
+                const_cast<DesktopGrid*>(this), slot, region, mods, dragPoint);
+            if (!preview.fileBacked && preview.Empty()) return _LW("core.drag.release_occupied");
+        }
         return _LW("core.drag.release_move_desktop");
     }
     if (!ctrlDown && !altDown && dynamic_cast<DockContainer*>(origin) &&
@@ -564,7 +568,11 @@ void DesktopGrid::DrawDropPreview(ID2D1DeviceContext* ctx, Slot* slot, HitRegion
                 return dockItem &&
                     (IsWidgetDockEntryType(dockItem->GetEntryType()) || app_->dragSession_.Action() == DropAction::Move);
         });
-        if (hasReturnEntry)
+        // Automatically arranged icons use the cached insertion line (or
+        // no manual marker for property sorting), including stored files.
+        const auto& sources = app_->dragSession_.SourceList();
+        if (hasReturnEntry && !(snowdesktop::desktop_drop_dispatch::OrdinaryFiles(sources) &&
+                app_->CanAutoArrangeDesktopArrival(sources, app_->dragSession_.Action())))
         {
             GridCell requested = app_->ResolveDesktopRequestCell(
                 app_->dragSession_.SourceList(), dragPoint);
@@ -704,7 +712,6 @@ void DesktopGrid::DrawDropPreview(ID2D1DeviceContext* ctx, Slot* slot, HitRegion
         hasItemDrag ? app_->dragSession_.SourceList() : DragSourceList{},
         this, slot, region, mods, dragPoint);
     app_->DrawDesktopDropPreviewList(ctx, preview);
-    if (preview.hideDesktopPlacement) return;
     if (hasItemDrag && preview.Empty() && !preview.fileBacked &&
         app_->dragSession_.SourceList().origin == this)
     {
@@ -736,12 +743,14 @@ void DesktopGrid::DrawDropPreview(ID2D1DeviceContext* ctx, Slot* slot, HitRegion
                 ctx->PushAxisAlignedClip(app_->ToD2DRect(page->bounds), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
                 for (const auto& entry : entries)
                 {
+                    const auto* sourceItem = previewSources.Find(entry);
+                    if (preview.hideDesktopPlacement && !sourceItem && !entry.desktopWidgetIcon) continue;
                     GridCell cell{anchor.pageId, anchor.column + entry.originalCell.column - left,
                         anchor.row + entry.originalCell.row - top};
                     DesktopWidget geometry; geometry.gridCell = cell;
                     geometry.bounds = GetGridRect(app_->gridPages_, cell, entry.originalSpan);
                     geometry.cellScale = GetGridPageCuScale(*page);
-                    if (const auto* sourceItem = previewSources.Find(entry))
+                    if (sourceItem)
                     {
                         const auto config = snowdesktop::large_icon_render_rules::ResolveComponentRadius(
                             app_->EffectiveLargeIconConfig(*sourceItem),
@@ -757,6 +766,7 @@ void DesktopGrid::DrawDropPreview(ID2D1DeviceContext* ctx, Slot* slot, HitRegion
             }
         }
     }
+    if (preview.hideDesktopPlacement) return;
     if (hasItemDrag &&
         (app_->dragSession_.SourceList().
                 hasCollectionGroupEntries ||
