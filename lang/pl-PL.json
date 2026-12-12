@@ -3322,5 +3322,6 @@
   "app.menu.archive.formatFile": "Plik {0}",
   "app.overlay.file_collection_result": "Elementy zebrane w „{1}” ({0}).",
   "app.overlay.file_collection_empty": "Brak elementów pulpitu do zebrania w „{0}”.",
-  "settings.desktopContentStorage.locationLocked": "Przed zmianą lokalizacji wyłącz przechowywanie i poczekaj na powrót plików."
+  "settings.desktopContentStorage.locationLocked": "Przed zmianą lokalizacji wyłącz przechowywanie i poczekaj na powrót plików.",
+  "app.menu.auto_arrange": "Rozmieść automatycznie"
 }

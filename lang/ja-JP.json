@@ -3322,5 +3322,6 @@
   "app.menu.archive.formatFile": "{0} ファイル",
   "app.overlay.file_collection_result": "「{1}」に {0} 件追加しました。",
   "app.overlay.file_collection_empty": "「{0}」に追加できるデスクトップ項目がありません。",
-  "settings.desktopContentStorage.locationLocked": "保存先を変更する前に、機能をオフにしてファイルが戻るまでお待ちください。"
+  "settings.desktopContentStorage.locationLocked": "保存先を変更する前に、機能をオフにしてファイルが戻るまでお待ちください。",
+  "app.menu.auto_arrange": "自動整列"
 }

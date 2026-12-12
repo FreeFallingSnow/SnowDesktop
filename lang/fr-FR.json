@@ -3322,5 +3322,6 @@
   "app.menu.archive.formatFile": "Fichier {0}",
   "app.overlay.file_collection_result": "Éléments ajoutés à « {1} » ({0}).",
   "app.overlay.file_collection_empty": "Aucun élément du bureau à ranger dans « {0} ».",
-  "settings.desktopContentStorage.locationLocked": "Désactivez le stockage et attendez le retour des fichiers avant de modifier son emplacement."
+  "settings.desktopContentStorage.locationLocked": "Désactivez le stockage et attendez le retour des fichiers avant de modifier son emplacement.",
+  "app.menu.auto_arrange": "Réorganiser automatiquement"
 }

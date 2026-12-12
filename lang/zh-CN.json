@@ -3322,5 +3322,6 @@
   "app.menu.archive.formatFile": "{0} 文件",
   "app.overlay.file_collection_result": "已将 {0} 项收纳到“{1}”",
   "app.overlay.file_collection_empty": "没有可收纳到“{0}”的桌面项目",
-  "settings.desktopContentStorage.locationLocked": "请先关闭桌面内容存储，等文件移回桌面后再更改位置。"
+  "settings.desktopContentStorage.locationLocked": "请先关闭桌面内容存储，等文件移回桌面后再更改位置。",
+  "app.menu.auto_arrange": "自动排列"
 }

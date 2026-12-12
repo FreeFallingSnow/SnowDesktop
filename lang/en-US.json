@@ -3322,5 +3322,6 @@
   "app.menu.archive.formatFile": "{0} file",
   "app.overlay.file_collection_result": "Added {0} to “{1}” from the desktop.",
   "app.overlay.file_collection_empty": "No desktop items to collect into “{0}”.",
-  "settings.desktopContentStorage.locationLocked": "Turn off storage and wait for its files to return before changing the location."
+  "settings.desktopContentStorage.locationLocked": "Turn off storage and wait for its files to return before changing the location.",
+  "app.menu.auto_arrange": "Auto Arrange"
 }
