@@ -305,6 +305,9 @@ void DesktopApp::UpdateSystemShowDesktopLayerGuard(bool preparingClassicDesktop)
     if (statusBar_)
         statusBar_->SetSystemShowDesktopActive(
             systemShowDesktopLayerGuardActive_);
+    // The guard timer can detect Show Desktop without the taskbar hook or
+    // a foreground notification. Coalesce with either when they did arrive.
+    if (action == GuardAction::Start) ScheduleReservedLayerCheck();
     WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Taskbar, guardTrace);
 }
 

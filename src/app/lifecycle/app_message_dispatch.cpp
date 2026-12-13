@@ -191,6 +191,9 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         const DWORD deadline = static_cast<DWORD>(lp);
         if (!minimize::RequestIsCurrent(deadline, GetTickCount())) return 0;
         minimize::ArmGroupAction(hwnd, minimizeAll);
+        // A Show Desktop request can arrive without a foreground change.
+        // Defer the native order check until after this synchronous Shell call.
+        if (!minimizeAll) ScheduleReservedLayerCheck();
         // On an empty classic desktop Explorer still raises WorkerW, but no
         // application will send MINIMIZESTART to protect the Dock.
         if (!minimizeAll && IsClassicSystemTaskbar() && generalSettings_.dockEnabled &&

@@ -1,7 +1,10 @@
 #include "platform/window_observation.h"
 #include "platform/fullscreen_rules.h"
+#include "common/constants.h"
+#include "diagnostics/diagnostic_log.h"
 #include "diagnostics/performance_trace.h"
 
+#include <cwchar>
 #include <dwmapi.h>
 #include <shobjidl.h>
 #include <wrl/client.h>
@@ -15,6 +18,32 @@ bool IsAppWindow(HWND window, LONG_PTR extended) noexcept
     return GetAncestor(window, GA_ROOT) == window &&
         !(extended & WS_EX_TOOLWINDOW) &&
         (!GetWindow(window, GW_OWNER) || (extended & WS_EX_APPWINDOW));
+}
+
+// TOPMOST ordering is desktop-wide. During sign-in there may be no application
+// on the Dock's monitor, and Show Desktop can minimize the last one elsewhere.
+// Our off-screen keyboard proxy stays in the ordinary band even in that case.
+const wchar_t* OrdinaryWindowKind(HWND window) noexcept
+{
+    if (!IsWindowVisible(window) || IsIconic(window)) return nullptr;
+    const LONG_PTR extended = GetWindowLongPtrW(window, GWL_EXSTYLE);
+    if (extended & WS_EX_TOPMOST) return nullptr;
+    DWORD process = 0;
+    if (!GetWindowThreadProcessId(window, &process)) return nullptr;
+    if (process == GetCurrentProcessId())
+    {
+        wchar_t name[64]{};
+        return GetClassNameW(window, name, 64) && lstrcmpW(name, kInputWindowClassName) == 0
+            ? L"input" : nullptr;
+    }
+    if (fullscreen::IsShellWindow(window))
+    {
+        // Only the desktop itself is a boundary. Explorer also owns taskbars
+        // and unrelated WorkerW windows that must retain their own ordering.
+        return (window == GetShellWindow() || FindWindowExW(window, nullptr, L"SHELLDLL_DefView", nullptr))
+            ? L"desktop" : nullptr;
+    }
+    return !(extended & WS_EX_NOACTIVATE) && IsAppWindow(window, extended) ? L"application" : nullptr;
 }
 
 WindowPlacement Placement(HMONITOR monitor, bool maximized, const RECT& frame,
@@ -79,28 +108,31 @@ bool IsReservedLayerOrdered(HMONITOR monitor, HWND content, HWND backdrop, HWND 
     // Walk from the desktop's front, including windows before a surface
     // whose TOPMOST style no longer agrees with its native position.
     bool anchorSeen = !dockAnchor;
-    const DWORD ownProcess = GetCurrentProcessId();
     const HWND last = hasVisibleBackdrop ? backdrop : content;
     HWND window = GetTopWindow(nullptr);
     for (unsigned visited = 0; window && visited < 4096; ++visited, window = GetWindow(window, GW_HWNDNEXT))
     {
         if (window == dockAnchor) anchorSeen = true;
         if (window == last) return anchorSeen;
-        if (!IsWindowVisible(window) || IsIconic(window) ||
-            MonitorFromWindow(window, MONITOR_DEFAULTTONULL) != monitor)
+        const auto* kind = OrdinaryWindowKind(window);
+        if (!kind) continue;
+        DWORD cloaked = 0;
+        if (SUCCEEDED(DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked)
             continue;
-        DWORD process = 0;
-        GetWindowThreadProcessId(window, &process);
-        const LONG_PTR extended = GetWindowLongPtrW(window, GWL_EXSTYLE);
-        if (process && process != ownProcess &&
-            !(extended & (WS_EX_TOPMOST | WS_EX_NOACTIVATE)) &&
-            IsAppWindow(window, extended) && !fullscreen::IsShellWindow(window))
+
+        // Preserve the first inversions even if opening a popup repairs them
+        // before the user can report the problem. Never log window titles.
+        static thread_local unsigned reports = 0;
+        if (reports < 8)
         {
-            DWORD cloaked = 0;
-            if (FAILED(DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) ||
-                !cloaked)
-                return false;
+            ++reports;
+            wchar_t message[256]{};
+            swprintf_s(message, L"Reserved layer out of order monitor=%p content=%p dock=%p "
+                L"above=%p aboveMonitor=%p kind=%ls", monitor, content, dockAnchor,
+                window, MonitorFromWindow(window, MONITOR_DEFAULTTONULL), kind);
+            WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Dock, message, DiagnosticLogLevel::Warning);
         }
+        return false;
     }
     return false;
 }
