@@ -42,8 +42,9 @@ namespace
 
 constexpr wchar_t kDockWindowPreviewClassName[] =
     L"SnowDesktopDockWindowPreview";
-// dismiss_20_regular from the same pinned Fluent Regular font as kPin.
-constexpr wchar_t kCloseGlyph[] = L"\uF369";
+// Action glyphs from the same pinned Fluent Regular font as kPin.
+constexpr wchar_t kCloseGlyph[] = L"\uF369"; // dismiss_20_regular
+constexpr wchar_t kRestoreDisplayGlyph[] = L"\uE5F2"; // eye_20_regular
 
 int ScaleForDpi(int value, UINT dpi)
 {
@@ -330,6 +331,119 @@ DockWindowPreviewGrid CalculateDockWindowPreviewGrid(
     return result;
 }
 
+static std::vector<size_t> FindEvenPreviewRowEnds(
+    const std::vector<int>& widths, size_t rows, int maximumWidth, int gap)
+{
+    if (rows == 1) return {widths.size()};
+    const size_t shortCount = widths.size() / rows;
+    const size_t extraRows = widths.size() % rows;
+    std::vector<std::int64_t> offsets(widths.size() + 1);
+    for (size_t index = 0; index < widths.size(); ++index)
+        offsets[index + 1] = offsets[index] + widths[index] + gap;
+    const auto fits = [&](size_t start, size_t end) {
+        return offsets[end] - offsets[start] - gap <= maximumWidth;
+    };
+
+    // A row contains shortCount or shortCount + 1 cards. Work backward so
+    // adding a card to an early row cannot leave an uneven suffix.
+    std::vector<std::vector<bool>> canFinish(rows + 1, std::vector<bool>(extraRows + 1));
+    canFinish[rows][extraRows] = true;
+    for (size_t remaining = rows; remaining > 0; --remaining)
+    {
+        const size_t row = remaining - 1;
+        for (size_t extra = 0; extra <= extraRows; ++extra)
+        {
+            const size_t start = row * shortCount + extra;
+            const size_t end = start + shortCount;
+            canFinish[row][extra] = (canFinish[row + 1][extra] && fits(start, end)) ||
+                (extra < extraRows && canFinish[row + 1][extra + 1] && fits(start, end + 1));
+        }
+    }
+    if (!canFinish[0][0]) return {};
+
+    std::vector<size_t> ends(rows);
+    size_t extra = 0;
+    size_t start = 0;
+    for (size_t row = 0; row < rows; ++row)
+    {
+        size_t end = start + shortCount;
+        if (extra < extraRows && canFinish[row + 1][extra + 1] && fits(start, end + 1))
+        {
+            ++end;
+            ++extra;
+        }
+        ends[row] = end;
+        start = end;
+    }
+    return ends;
+}
+
+static void ArrangeDockWindowPreviewCards(DockWindowPreviewLayout& layout, int maximumWidth, int gap)
+{
+    const auto rows = static_cast<size_t>(layout.rows);
+    const size_t count = layout.cardWidths.size();
+    const auto evenRowEnds = FindEvenPreviewRowEnds(layout.cardWidths, rows, maximumWidth, gap);
+    std::vector<size_t> earliestRowStarts;
+    if (evenRowEnds.empty())
+    {
+        // If the widths prevent an even split, pack from the right to find
+        // how early each suffix can start and still fit in the remaining rows.
+        earliestRowStarts.resize(rows);
+        int rowWidth = 0;
+        size_t suffixRow = rows - 1;
+        for (size_t index = count; index > 0; --index)
+        {
+            const int width = layout.cardWidths[index - 1];
+            if (rowWidth && width > maximumWidth - rowWidth - gap)
+            {
+                earliestRowStarts[suffixRow--] = index;
+                rowWidth = 0;
+            }
+            rowWidth += rowWidth ? gap + width : width;
+        }
+    }
+
+    layout.cardRects.reserve(count);
+    size_t rowStart = 0;
+    for (size_t row = 0; row < rows; ++row)
+    {
+        size_t end = count;
+        if (!evenRowEnds.empty()) end = evenRowEnds[row];
+        else if (row + 1 < rows)
+        {
+            const size_t remainingRows = rows - row;
+            const size_t balancedCount = (count - rowStart + remainingRows - 1) / remainingRows;
+            end = std::max(rowStart + balancedCount, earliestRowStarts[row + 1]);
+        }
+
+        const int top = static_cast<int>(row) * (layout.cardHeight + gap);
+        int right = 0;
+        size_t index = rowStart;
+        for (; index < end; ++index)
+        {
+            const int width = layout.cardWidths[index];
+            if (right && width > maximumWidth - right - gap) break;
+            const int left = right ? right + gap : 0;
+            right = left + width;
+            layout.cardRects.push_back({left, top, right, top + layout.cardHeight});
+        }
+        layout.columns = std::max(layout.columns, static_cast<int>(index - rowStart));
+        layout.panelWidth = std::max(layout.panelWidth, right);
+        rowStart = index;
+    }
+
+    for (size_t first = 0; first < layout.cardRects.size();)
+    {
+        size_t end = first + 1;
+        while (end < layout.cardRects.size() &&
+                layout.cardRects[end].top == layout.cardRects[first].top) ++end;
+        const int offset = (layout.panelWidth - layout.cardRects[end - 1].right) / 2;
+        for (size_t index = first; index < end; ++index)
+            OffsetRect(&layout.cardRects[index], offset, 0);
+        first = end;
+    }
+}
+
 DockWindowPreviewLayout CalculateDockWindowPreviewLayout(
     const std::vector<SIZE>& sourceSizes, int maximumWidth, int maximumHeight, UINT dpi,
     const std::vector<size_t>& toolbarButtons)
@@ -342,9 +456,9 @@ DockWindowPreviewLayout CalculateDockWindowPreviewLayout(
     const auto atHeight = [&](int height) {
         DockWindowPreviewLayout layout;
         layout.cardHeight = title + padding + height;
+        layout.rows = 1;
+        layout.cardWidths.reserve(sourceSizes.size());
         int rowWidth = 0;
-        int row = 0;
-        int columns = 0;
         for (size_t index = 0; index < sourceSizes.size(); ++index)
         {
             const SIZE size = sourceSizes[index];
@@ -356,35 +470,16 @@ DockWindowPreviewLayout CalculateDockWindowPreviewLayout(
             const int width = padding * 2 + std::max(minimumWidth, static_cast<int>(std::min<double>(
                 maximumWidth + 1.0, std::max(1.0, std::round(height * ratio)))));
             if (width > maximumWidth) return DockWindowPreviewLayout{};
-            if (rowWidth && rowWidth + gap + width > maximumWidth)
+            if (rowWidth && width > maximumWidth - rowWidth - gap)
             {
-                layout.columns = std::max(layout.columns, columns);
-                columns = 0;
                 rowWidth = 0;
-                ++row;
+                ++layout.rows;
             }
-            const int left = rowWidth ? rowWidth + gap : 0;
-            const int top = row * (layout.cardHeight + gap);
             layout.cardWidths.push_back(width);
-            layout.cardRects.push_back({left, top, left + width, top + layout.cardHeight});
             layout.cardWidth = std::max(layout.cardWidth, width);
-            rowWidth = left + width;
-            layout.panelWidth = std::max(layout.panelWidth, rowWidth);
-            ++columns;
+            rowWidth += rowWidth ? gap + width : width;
         }
-        layout.columns = std::max(layout.columns, columns);
-        layout.rows = row + 1;
-        layout.panelHeight = layout.rows * layout.cardHeight + row * gap;
-        for (size_t first = 0; first < layout.cardRects.size();)
-        {
-            size_t end = first + 1;
-            while (end < layout.cardRects.size() &&
-                    layout.cardRects[end].top == layout.cardRects[first].top) ++end;
-            const int offset = (layout.panelWidth - layout.cardRects[end - 1].right) / 2;
-            for (size_t index = first; index < end; ++index)
-                OffsetRect(&layout.cardRects[index], offset, 0);
-            first = end;
-        }
+        layout.panelHeight = layout.rows * layout.cardHeight + (layout.rows - 1) * gap;
         return layout;
     };
     DockWindowPreviewLayout best;
@@ -408,6 +503,7 @@ DockWindowPreviewLayout CalculateDockWindowPreviewLayout(
         best.cardWidths.assign(sourceSizes.size(), best.cardWidth);
         best.cardRects = CalculateDockWindowPreviewCardRects(sourceSizes.size(), best, dpi);
     }
+    else ArrangeDockWindowPreviewCards(best, maximumWidth, gap);
     return best;
 }
 
@@ -429,9 +525,10 @@ static std::vector<RECT> CalculatePreviewCardRects(
     for (int row = 0; row < grid.rows &&
         rowStartIndex < itemCount; ++row)
     {
+        const auto remainingRows = static_cast<size_t>(grid.rows - row);
+        const size_t balancedCount = (itemCount - rowStartIndex + remainingRows - 1) / remainingRows;
         const int itemsInRow = static_cast<int>(std::min<size_t>(
-            static_cast<size_t>(grid.columns),
-            itemCount - rowStartIndex));
+            static_cast<size_t>(grid.columns), balancedCount));
         const int rowWidth = itemsInRow * grid.cardWidth +
             std::max(0, itemsInRow - 1) * gap;
         const int rowLeft = std::max(
@@ -526,6 +623,14 @@ RECT CalculateDockWindowPreviewPinButtonRect(
     OffsetRect(&pin, -width - PreviewActionGap(cardRect, dpi), 0);
     if (pin.left < cardRect.left + inset) return {};
     return pin;
+}
+
+RECT CalculateDockWindowPreviewRecoveryButtonRect(const RECT& cardRect, UINT dpi)
+{
+    RECT recovery = CalculateDockWindowPreviewPinButtonRect(cardRect, dpi);
+    if (IsRectEmpty(&recovery)) return {};
+    OffsetRect(&recovery, recovery.left - recovery.right - PreviewActionGap(cardRect, dpi), 0);
+    return recovery.left >= cardRect.left ? recovery : RECT{};
 }
 
 bool IsPointInDockWindowPreviewCloseButton(
@@ -829,7 +934,7 @@ bool DockWindowPreview::EnsureWindows(size_t count)
 void DockWindowPreview::Show(
     const std::vector<DockWindowPreviewItem>& items,
     RECT anchorScreen, DockPosition dockPosition, bool lightTheme,
-    HWND dockLayerOwner, bool touchOpened)
+    HWND dockLayerOwner, bool touchOpened, HWND hoveredTitleWindow)
 {
     snowdesktop::performance::Scope trace("dock.preview", "show");
     const bool wasVisible = IsVisible();
@@ -872,15 +977,19 @@ void DockWindowPreview::Show(
         return;
     }
 
+    // An item refresh supplies the live hit anchor, which can move while
+    // the preview remains at its opening position.
+    if (!sameGroup || newAnchor) placementAnchorScreen_ = anchorScreen;
     anchorScreen_ = anchorScreen;
     dockPosition_ = dockPosition;
     lightTheme_ = lightTheme;
+    hoveredTitleWindow_ = hoveredTitleWindow;
     hoveredIndex_ = -1;
     hoveredCloseIndex_ = -1;
-    hoveredPinIndex_ = -1;
+    hoveredPinIndex_ = hoveredRecoveryIndex_ = -1;
     const POINT anchorCenter{
-        (anchorScreen.left + anchorScreen.right) / 2,
-        (anchorScreen.top + anchorScreen.bottom) / 2
+        (placementAnchorScreen_.left + placementAnchorScreen_.right) / 2,
+        (placementAnchorScreen_.top + placementAnchorScreen_.bottom) / 2
     };
     transitionOriginScreen_ = anchorCenter;
     hasTransitionOrigin_ = true;
@@ -918,7 +1027,7 @@ void DockWindowPreview::Show(
     StartToolbarTracking();
     Layout(context.workArea, dpi_);
     panelRect_ = ResolveDockWindowPreviewPanelPlacement(
-        anchorScreen_, dockPosition_, panelSize_,
+        placementAnchorScreen_, dockPosition_, panelSize_,
         context.workArea, dpi_);
     if (startSlide)
     {
@@ -1017,10 +1126,25 @@ void DockWindowPreview::UpdateItems(const std::vector<DockWindowPreviewItem>& it
     }
     const auto& previous = touchOpened_ ? touchItems_ : items_;
     if (current.size() == previous.size() && std::equal(current.begin(), current.end(), previous.begin(),
-            [](const auto& left, const auto& right) { return left.window == right.window && left.title == right.title; }))
+            [](const auto& left, const auto& right) {
+                return left.window == right.window && left.title == right.title &&
+                    left.canRecoverDisplay == right.canRecoverDisplay;
+            }))
         return;
     const HWND owner = peekOwner_;
-    Show(current, anchorScreen_, dockPosition_, lightTheme_, owner, touchOpened_);
+    Show(current, anchorScreen_, dockPosition_, lightTheme_, owner, touchOpened_, hoveredTitleWindow_);
+}
+
+void DockWindowPreview::SetDockTitleHover(HWND window)
+{
+    if (hoveredTitleWindow_ == window) return;
+    const HWND previous = std::exchange(hoveredTitleWindow_, window);
+    for (size_t index = 0; index < items_.size() && index < windows_.size(); ++index)
+    {
+        const HWND source = items_[index].window;
+        if (windows_[index] && (source == previous || source == window))
+            InvalidateRect(windows_[index], nullptr, FALSE);
+    }
 }
 
 void DockWindowPreview::StepTouchPage(int direction)
@@ -1148,7 +1272,7 @@ void DockWindowPreview::UnregisterThumbnails()
 }
 
 void DockWindowPreview::UpdateAnchor(
-    RECT anchorScreen, DockPosition dockPosition)
+    RECT anchorScreen, DockPosition dockPosition, bool keepPlacement)
 {
     snowdesktop::performance::Scope trace("dock.preview", "anchor");
     if (!hwnd_ || !IsWindowVisible(hwnd_) ||
@@ -1156,6 +1280,7 @@ void DockWindowPreview::UpdateAnchor(
         panelSize_.cx <= 0 || panelSize_.cy <= 0)
         return;
 
+    const bool placementFixed = keepPlacement && dockPosition_ == dockPosition;
     anchorScreen_ = anchorScreen;
     dockPosition_ = dockPosition;
     POINT pointer{};
@@ -1164,25 +1289,39 @@ void DockWindowPreview::UpdateAnchor(
     {
         transitionOriginScreen_ = pointer;
         hasTransitionOrigin_ = true;
+        if (placementFixed && pointerSession_ == PointerSession::AwaitingEntry)
+        {
+            entryOriginScreen_ = pointer;
+            entryOriginKnown_ = true;
+        }
     }
+    // Magnification still moves the Dock hit region and the path into the
+    // preview. Its cards stay where they opened during this pointer move.
+    if (placementFixed) return;
+    placementAnchorScreen_ = anchorScreen;
 
     const POINT anchorCenter{
-        (anchorScreen_.left + anchorScreen_.right) / 2,
-        (anchorScreen_.top + anchorScreen_.bottom) / 2
+        (placementAnchorScreen_.left + placementAnchorScreen_.right) / 2,
+        (placementAnchorScreen_.top + placementAnchorScreen_.bottom) / 2
     };
     const DockWindowPreviewMonitorContext context =
         ResolveDockWindowPreviewMonitorContext(anchorCenter);
-    bool layoutChanged = context.dpi != dpi_;
-    if (context.dpi != dpi_)
+    const bool layoutChanged = context.dpi != dpi_;
+    if (layoutChanged)
     {
         // 跨监视器 DPI 变化：卡片与缩略图目标必须按新 DPI 重新布局。
         dpi_ = context.dpi;
         Layout(context.workArea, dpi_);
         RegisterThumbnails();
     }
+    PositionCards(context.workArea, layoutChanged);
+}
+
+void DockWindowPreview::PositionCards(RECT monitorWorkArea, bool layoutChanged)
+{
     panelRect_ = ResolveDockWindowPreviewPanelPlacement(
-        anchorScreen_, dockPosition_, panelSize_,
-        context.workArea, dpi_);
+        placementAnchorScreen_, dockPosition_, panelSize_,
+        monitorWorkArea, dpi_);
     const LONG left = panelRect_.left + slideOffset_.x;
     const LONG top = panelRect_.top + slideOffset_.y;
     for (size_t index = 0; index < windows_.size(); ++index)
@@ -1197,7 +1336,7 @@ void DockWindowPreview::UpdateAnchor(
             previous.right - previous.left != card.right - card.left ||
             previous.bottom - previous.top != card.bottom - card.top;
         layoutChanged = layoutChanged || sizeChanged;
-        // Translate the existing card surfaces when the magnified anchor moves.
+        // Translate the existing card surfaces to the new placement.
         // A resize needs a new region and tooltip layout.
         SetWindowPos(windows_[index], nullptr,
             desired.left, desired.top,
@@ -1334,11 +1473,12 @@ void DockWindowPreview::RemoveWindow(HWND window)
     trackingWindow_ = nullptr;
     retainedLeaveWindow_ = nullptr;
     retainedLeaveRearmed_ = false;
-    hoveredIndex_ = hoveredCloseIndex_ = hoveredPinIndex_ = -1;
+    hoveredIndex_ = hoveredCloseIndex_ = hoveredPinIndex_ = hoveredRecoveryIndex_ = -1;
     ClearToolbarTooltips();
     pressedToolbar_.reset();
     hoveredToolbar_ = {-1, -1};
     const HWND popup = windows_[index];
+    if (hoveredTitleWindow_ == window) hoveredTitleWindow_ = nullptr;
     // Detach before destruction so WM_NCDESTROY cannot clear the new timer owner.
     windows_.erase(windows_.begin() + index);
     hwnd_ = windows_.front();
@@ -1352,8 +1492,8 @@ void DockWindowPreview::RemoveWindow(HWND window)
     }
     ReleaseThumbnails(measuredThumbnails_);
     if (popup) DestroyWindow(popup);
-    const POINT anchorCenter{(anchorScreen_.left + anchorScreen_.right) / 2,
-        (anchorScreen_.top + anchorScreen_.bottom) / 2};
+    const POINT anchorCenter{(placementAnchorScreen_.left + placementAnchorScreen_.right) / 2,
+        (placementAnchorScreen_.top + placementAnchorScreen_.bottom) / 2};
     const auto context = ResolveDockWindowPreviewMonitorContext(anchorCenter);
     dpi_ = context.dpi;
     StartToolbarTracking();
@@ -1361,9 +1501,7 @@ void DockWindowPreview::RemoveWindow(HWND window)
     RegisterThumbnails();
     // Reuse the surviving native cards and their Dock owner. Moving in the
     // current Z band must not renegotiate or lower the owner's promotion.
-    UpdateAnchor(anchorScreen_, dockPosition_);
-    UpdateToolbarTooltips();
-    RefreshPointerTracking(true);
+    PositionCards(context.workArea, true);
 }
 
 void DockWindowPreview::Hide()
@@ -1380,6 +1518,7 @@ void DockWindowPreview::Hide()
     pointerReconcilePending_ = false;
     pointerSession_ = PointerSession::AwaitingEntry;
     entryOriginKnown_ = false;
+    hoveredTitleWindow_ = nullptr;
     if (IsCleared())
     {
         SetSlideClosing(false);
@@ -1401,9 +1540,10 @@ void DockWindowPreview::Hide()
     thumbnailRects_.clear();
     panelSize_ = {};
     panelRect_ = {};
+    placementAnchorScreen_ = {};
     hoveredIndex_ = -1;
     hoveredCloseIndex_ = -1;
-    hoveredPinIndex_ = -1;
+    hoveredPinIndex_ = hoveredRecoveryIndex_ = -1;
     trackingMouse_ = false;
     trackingWindow_ = nullptr;
     retainedLeaveWindow_ = nullptr;
@@ -1421,6 +1561,7 @@ void DockWindowPreview::Dismiss()
         return;
     }
     KeepVisible(); // Cancel any pending hover dismissal before starting the slide.
+    SetDockTitleHover(nullptr);
     SetSlideClosing(true);
     if (!peekCommitting_) CancelPeek();
     if (trackingWindow_)
@@ -1509,7 +1650,7 @@ bool DockWindowPreview::IsCleared() const
         panelSize_.cy == 0 &&
         hoveredIndex_ == -1 &&
         hoveredCloseIndex_ == -1 &&
-        hoveredPinIndex_ == -1 &&
+        hoveredPinIndex_ == -1 && hoveredRecoveryIndex_ == -1 &&
         !trackingMouse_ &&
         !hasTransitionOrigin_ &&
         !hideTimerArmed_;
@@ -1517,7 +1658,8 @@ bool DockWindowPreview::IsCleared() const
 
 bool DockWindowPreview::IsShowingWindow(HWND window) const
 {
-    return std::any_of(items_.begin(), items_.end(),
+    const auto& items = TouchOpened() ? touchItems_ : items_;
+    return std::any_of(items.begin(), items.end(),
         [window](const DockWindowPreviewItem& item) {
             return item.window == window;
         });
@@ -1587,12 +1729,16 @@ void DockWindowPreview::Paint(HWND window)
     if (index < cardRects_.size() && index < items_.size())
     {
         const RECT& bounds = client;
-        HBRUSH fill = CreateSolidBrush(
-            static_cast<int>(index) == hoveredIndex_ ? hovered : card);
-        HPEN outline = CreatePen(PS_SOLID, 1, border);
+        const bool titleHovered = items_[index].window == hoveredTitleWindow_;
+        HBRUSH fill = CreateSolidBrush(titleHovered || static_cast<int>(index) == hoveredIndex_ ? hovered : card);
+        const COLORREF highlight = lightTheme_ ? RGB(0, 93, 186) : RGB(114, 181, 255);
+        const int highlightWidth = std::max(2, ScaleForDpi(2, dpi_));
+        HPEN outline = CreatePen(PS_SOLID, titleHovered ? highlightWidth : 1, titleHovered ? highlight : border);
         HGDIOBJ oldBrush = SelectObject(dc, fill);
         HGDIOBJ oldPen = SelectObject(dc, outline);
-        RoundRect(dc, bounds.left, bounds.top, bounds.right, bounds.bottom,
+        RECT frame = bounds;
+        if (titleHovered) InflateRect(&frame, -highlightWidth / 2, -highlightWidth / 2);
+        RoundRect(dc, frame.left, frame.top, frame.right, frame.bottom,
             corner, corner);
         SelectObject(dc, oldPen);
         SelectObject(dc, oldBrush);
@@ -1606,14 +1752,27 @@ void DockWindowPreview::Paint(HWND window)
             std::min(bounds.bottom, bounds.top + titleHeight)
         };
         RECT pinRect = CalculateDockWindowPreviewPinButtonRect(bounds, dpi_);
-        titleRect.right = std::max(
-            titleRect.left,
-            (IsRectEmpty(&pinRect) ? closeRect.left : pinRect.left) -
-                std::max(2, ScaleForDpi(4, dpi_)));
+        const RECT recoveryRect = items_[index].canRecoverDisplay
+            ? CalculateDockWindowPreviewRecoveryButtonRect(bounds, dpi_) : RECT{};
+        const LONG firstAction = !IsRectEmpty(&recoveryRect) ? recoveryRect.left :
+            (IsRectEmpty(&pinRect) ? closeRect.left : pinRect.left);
+        titleRect.right = std::max(titleRect.left, firstAction - std::max(2, ScaleForDpi(4, dpi_)));
         SetTextColor(dc, text);
         DrawTextW(dc, items_[index].title.c_str(), -1, &titleRect,
             DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS |
             DT_NOPREFIX);
+
+        if (!IsRectEmpty(&recoveryRect))
+        {
+            if (static_cast<int>(index) == hoveredRecoveryIndex_)
+            {
+                HBRUSH recoveryFill = CreateSolidBrush(hovered);
+                FillRect(dc, &recoveryRect, recoveryFill);
+                DeleteObject(recoveryFill);
+            }
+            SetTextColor(dc, highlight);
+            DrawCenteredActionGlyph(dc, actionFont, kRestoreDisplayGlyph, recoveryRect);
+        }
 
         const bool pinned = DockWindowPin::IsPinned(items_[index].window);
         const bool pinHovered = static_cast<int>(index) == hoveredPinIndex_;
@@ -1722,6 +1881,17 @@ int DockWindowPreview::PinButtonIndexAtPoint(POINT point) const
     {
         const RECT pin = CalculateDockWindowPreviewPinButtonRect(cardRects_[index], dpi_);
         if (PtInRect(&pin, point)) return static_cast<int>(index);
+    }
+    return -1;
+}
+
+int DockWindowPreview::RecoveryButtonIndexAtPoint(POINT point) const
+{
+    for (size_t index = 0; index < cardRects_.size() && index < items_.size(); ++index)
+    {
+        if (!items_[index].canRecoverDisplay) continue;
+        const RECT button = CalculateDockWindowPreviewRecoveryButtonRect(cardRects_[index], dpi_);
+        if (PtInRect(&button, point)) return static_cast<int>(index);
     }
     return -1;
 }
@@ -1883,6 +2053,7 @@ void DockWindowPreview::OnMouseMove(HWND window, POINT point)
 {
     snowdesktop::performance::Scope trace("dock.input", "preview.move");
     if (CardIndexAtPoint(point) >= 0) pointerSession_ = PointerSession::Entered;
+    SetDockTitleHover(nullptr);
     KeepVisible();
     POINT screen = point;
     const auto index = std::find(windows_.begin(), windows_.end(), window);
@@ -1906,15 +2077,18 @@ void DockWindowPreview::OnMouseMove(HWND window, POINT point)
     const int hoveredClose =
         CloseButtonIndexAtPoint(point);
     const int hoveredPin = PinButtonIndexAtPoint(point);
+    const int hoveredRecovery = RecoveryButtonIndexAtPoint(point);
     const auto hoveredToolbar = ToolbarButtonAtPoint(point);
-    if (hoveredClose >= 0 || hoveredPin >= 0 || ToolbarRegionAtPoint(point) >= 0) CancelPeek();
+    if (hoveredClose >= 0 || hoveredPin >= 0 || hoveredRecovery >= 0 || ToolbarRegionAtPoint(point) >= 0) CancelPeek();
     else UpdatePeekTarget(hovered >= 0 ? items_[hovered].window : nullptr);
     if (hovered != hoveredIndex_ ||
-        hoveredClose != hoveredCloseIndex_ || hoveredPin != hoveredPinIndex_ || hoveredToolbar != hoveredToolbar_)
+        hoveredClose != hoveredCloseIndex_ || hoveredPin != hoveredPinIndex_ ||
+        hoveredRecovery != hoveredRecoveryIndex_ || hoveredToolbar != hoveredToolbar_)
     {
         hoveredIndex_ = hovered;
         hoveredCloseIndex_ = hoveredClose;
         hoveredPinIndex_ = hoveredPin;
+        hoveredRecoveryIndex_ = hoveredRecovery;
         hoveredToolbar_ = hoveredToolbar;
         InvalidatePopups();
     }
@@ -1970,7 +2144,7 @@ void DockWindowPreview::RefreshPointerTracking(bool layoutChanged)
         trackingMouse_ = false;
         trackingWindow_ = retainedLeaveWindow_ = nullptr;
         retainedLeaveRearmed_ = false;
-        hoveredIndex_ = hoveredCloseIndex_ = hoveredPinIndex_ = -1;
+        hoveredIndex_ = hoveredCloseIndex_ = hoveredPinIndex_ = hoveredRecoveryIndex_ = -1;
         // The geometry can change before User32 finishes its hit-test handoff.
         // Sample now for a stationary initial entry, then once after this
         // native dispatch turn. A stale old-layout leave cannot win that race.
@@ -1995,8 +2169,8 @@ void DockWindowPreview::RefreshPointerTracking(bool layoutChanged)
     trackingMouse_ = false;
     trackingWindow_ = nullptr;
     const bool hoverChanged = hoveredIndex_ >= 0 || hoveredCloseIndex_ >= 0 ||
-        hoveredPinIndex_ >= 0 || hoveredToolbar_.first >= 0;
-    hoveredIndex_ = hoveredCloseIndex_ = hoveredPinIndex_ = -1;
+        hoveredPinIndex_ >= 0 || hoveredRecoveryIndex_ >= 0 || hoveredToolbar_.first >= 0;
+    hoveredIndex_ = hoveredCloseIndex_ = hoveredPinIndex_ = hoveredRecoveryIndex_ = -1;
     hoveredToolbar_ = {-1, -1};
     UpdatePeekTarget(nullptr);
     if (layoutChanged || hoverChanged) InvalidatePopups();
@@ -2064,7 +2238,7 @@ void DockWindowPreview::OnMouseLeave(HWND window)
     trackingWindow_ = nullptr;
     hoveredIndex_ = -1;
     hoveredCloseIndex_ = -1;
-    hoveredPinIndex_ = -1;
+    hoveredPinIndex_ = hoveredRecoveryIndex_ = -1;
     hoveredToolbar_ = {-1, -1};
     pressedToolbar_.reset();
     InvalidatePopups();
@@ -2088,6 +2262,13 @@ void DockWindowPreview::OnLeftButtonUp(POINT point)
                 native.id == pressed->button && snowdesktop::thumbnail_toolbar::Interactive(native))
                 toolbarClient_->Invoke(*pressed);
         }
+        return;
+    }
+    if (const int index = RecoveryButtonIndexAtPoint(point); index >= 0)
+    {
+        const HWND target = items_[index].window;
+        CancelPeek(true);
+        if (cloakRecoveryCallback_) cloakRecoveryCallback_(target);
         return;
     }
     const int pinIndex = PinButtonIndexAtPoint(point);
@@ -2143,7 +2324,7 @@ void DockWindowPreview::OnLeftButtonUp(POINT point)
 
 void DockWindowPreview::OnMiddleButtonUp(POINT point)
 {
-    if (ToolbarRegionAtPoint(point) >= 0) return;
+    if (ToolbarRegionAtPoint(point) >= 0 || RecoveryButtonIndexAtPoint(point) >= 0) return;
     CloseWindowAtIndex(CardIndexAtPoint(point));
 }
 
@@ -2160,8 +2341,7 @@ void DockWindowPreview::CloseWindowAtIndex(int index)
     closeForeground_ = foreground;
     closeSuccessor_ = nullptr;
     closeRetentionUntil_ = (foreground == target || process == GetCurrentProcessId()) ? GetTickCount64() + 2000 : 0;
-    if (items_.size() == 1) Dismiss();
-    else KeepVisible();
+    KeepVisible();
     if (closeCallback_ && target && IsWindow(target)) closeCallback_(target);
 }
 
@@ -2325,7 +2505,8 @@ LRESULT CALLBACK DockWindowPreview::WindowProc(
         {
             const int index = preview->CardIndexAtPoint(point);
             if (index < 0 || preview->CloseButtonIndexAtPoint(point) >= 0 ||
-                preview->PinButtonIndexAtPoint(point) >= 0 || preview->ToolbarRegionAtPoint(point) >= 0)
+                preview->PinButtonIndexAtPoint(point) >= 0 || preview->RecoveryButtonIndexAtPoint(point) >= 0 ||
+                preview->ToolbarRegionAtPoint(point) >= 0)
                 break;
             contact.Begin(wParam, screen);
             preview->touchMoved_ = false;

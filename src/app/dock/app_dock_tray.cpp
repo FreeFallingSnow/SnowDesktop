@@ -35,7 +35,7 @@ using TrayMenuBitmap = std::unique_ptr<std::remove_pointer_t<HBITMAP>, DeleteBit
 TrayMenuBitmap TrayBitmap(const tray::Icon& icon)
 {
     if (!icon.width || !icon.height || icon.width > 64 || icon.height > 64 ||
-        icon.pixels.size() != static_cast<size_t>(icon.width) * icon.height) return {};
+        icon.Pixels().size() != static_cast<size_t>(icon.width) * icon.height) return {};
     BITMAPINFO info{};
     info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
     info.bmiHeader.biWidth = static_cast<LONG>(icon.width);
@@ -45,7 +45,7 @@ TrayMenuBitmap TrayBitmap(const tray::Icon& icon)
     void* pixels = nullptr;
     TrayMenuBitmap bitmap(CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, &pixels, nullptr, 0));
     if (!bitmap || !pixels) return {};
-    std::copy(icon.pixels.begin(), icon.pixels.end(), static_cast<std::uint32_t*>(pixels));
+    std::ranges::copy(icon.Pixels(), static_cast<std::uint32_t*>(pixels));
     return bitmap;
 }
 
@@ -222,7 +222,6 @@ bool DesktopApp::TryActivateDockTray(const DockAppIdentity& identity, size_t ite
         !snowdesktop::runtime_modules::Allowed(snowdesktop::runtime_modules::Module::Tray)) return false;
     if (directDockItem && GetDockWindowVisualState(itemIndex) != DockWindowVisualState::Closed)
         return false;
-    if (IsDockAppClosePending(identity)) return true;
     const auto service = EnsureDockTrayService();
     const auto snapshot = service->Current();
     const auto targets = rules::CollectTargets(snapshot, dockSettings_.trayApplications,

@@ -164,6 +164,54 @@
       "metadata": "Composed from Microsoft Fluent System Icons Globe 24 Filled and Regular at 21d5d02f724be2aaf586564775fff73a18a76eb6. Preview candidate only; original paths unchanged.",
       "svgSha256": "58e6c1307f3029444836f5fdae0b42f68fd8d49c0a662276232d4947a7538a4f",
       "pngSha256": "3e5c3f571353b10b9daec69e014362bb90f63f4958a9da33ab44e284765b2149"
+    },
+    {
+      "file": "windows-display-light",
+      "metadata": "Microsoft Fluent System Icons Desktop 24 Regular and Settings 24 Filled at 21d5d02f724be2aaf586564775fff73a18a76eb6; the original gear is scaled over the monitor corner with a clearance mask. Context-menu artwork.",
+      "svgSha256": "89c0ce08dfc83f8313a9b197171b708835deb7b6a34b40ac129d581eedabc9c1",
+      "pngSha256": "529e1750e8fb7fc38840a73fdade34f88da495723911777af28644979bf3fb13"
+    },
+    {
+      "file": "windows-personalization-light",
+      "metadata": "SnowDesktop original artist’s brush with a blue outline and white fill on the tip. Context-menu artwork.",
+      "svgSha256": "62d929688d7343f54955f565534b1b0375969dcb9a09d4440571f19c8030fec0",
+      "pngSha256": "204892743854aa7da45d96608c6dbced20f2f416db76b9bb2f374a66fc9b02cb"
+    },
+    {
+      "file": "windows-display-dark",
+      "metadata": "Microsoft Fluent System Icons Desktop 24 Regular and Settings 24 Filled at 21d5d02f724be2aaf586564775fff73a18a76eb6; the original gear is scaled over the monitor corner with a clearance mask. Context-menu artwork.",
+      "svgSha256": "880fa737fd54996926ee525bcb969819aeef10830013487bff54a307a9d28333",
+      "pngSha256": "ad4fcc0466133bde4f02e89af7fd77e86a157f0986c8f5804720bd6ba99490dc"
+    },
+    {
+      "file": "windows-personalization-dark",
+      "metadata": "SnowDesktop original artist’s brush with a blue outline and white fill on the tip. Context-menu artwork.",
+      "svgSha256": "cc408defbd263391c6211ea724160120bb8d378ab2fadc43278056b04632bdc8",
+      "pngSha256": "d86826ddc8614ffab938d870deef316262ca97295306dbc030d8de46406fcfa6"
+    },
+    {
+      "file": "windows-file-pin-light",
+      "metadata": "Microsoft Fluent System Icons Pin 24 Regular at 21d5d02f724be2aaf586564775fff73a18a76eb6; neutral outline and transparent interior.",
+      "svgSha256": "0d89af52b2550f1b12b8aa152274ac2eb421ac9e6237f3efbb3eab5421cdc327",
+      "pngSha256": "a085cc7f3f43ef578364fe6a93c136c9112163924f65c6453cc7d8633ef389c0"
+    },
+    {
+      "file": "windows-file-favorite-light",
+      "metadata": "Microsoft Fluent System Icons Star 24 Regular at 21d5d02f724be2aaf586564775fff73a18a76eb6; neutral outline and transparent center.",
+      "svgSha256": "0308b14d056159248f77d28baa6b596875715041cd04c36466e30274d949574b",
+      "pngSha256": "78fa4178f84f29bf443b7761c751855a1dc6ebf0fa8bcf9435563872d8e1a85b"
+    },
+    {
+      "file": "windows-file-pin-dark",
+      "metadata": "Microsoft Fluent System Icons Pin 24 Regular at 21d5d02f724be2aaf586564775fff73a18a76eb6; neutral outline and transparent interior.",
+      "svgSha256": "16fd97b95d0ad125967c7f8d848e929bfadd495a5af3996da8a9fab3cf5497c3",
+      "pngSha256": "4992fc8a22737440c3d96bf24798b66c269cbc24dd2ef30a82af83c5f6612af0"
+    },
+    {
+      "file": "windows-file-favorite-dark",
+      "metadata": "Microsoft Fluent System Icons Star 24 Regular at 21d5d02f724be2aaf586564775fff73a18a76eb6; neutral outline and transparent center.",
+      "svgSha256": "8fe738df79d994460b28ba5f090e5564ff9095b8d668ff9e935b4de6f1036e42",
+      "pngSha256": "70ff43d82ab3822846e8bc613cd51dc88f3e68cca07b9a81c68ff4f4de6ab6d9"
     }
   ]
 }

@@ -123,6 +123,12 @@ inline void RouteClick(HWND window, POINT screen, bool context)
     if (IsWindow(window)) RouteMouse(window, context ? WM_RBUTTONUP : WM_LBUTTONUP, screen);
 }
 
+inline void RouteDoubleClick(HWND window, POINT screen)
+{
+    RouteMouse(window, WM_LBUTTONDBLCLK, screen, MK_LBUTTON);
+    if (IsWindow(window)) RouteMouse(window, WM_LBUTTONUP, screen);
+}
+
 inline WPARAM PanWheel(int pixels) noexcept
 {
     return MAKEWPARAM(0, 2 * std::clamp(pixels, -16384, 16383));
@@ -171,14 +177,15 @@ class TapSequence
 {
 public:
     void Reset() noexcept { window_ = nullptr; }
-    bool Complete(HWND window, POINT screen) noexcept
+    // A caller that has matched both taps to one control can omit the position.
+    bool Complete(HWND window, std::optional<POINT> screen = std::nullopt) noexcept
     {
         const ULONGLONG now = GetTickCount64();
         const bool doubleTap = window == window_ && now - time_ <= GetDoubleClickTime() &&
-            std::abs(screen.x - location_.x) <= GetSystemMetrics(SM_CXDOUBLECLK) / 2 &&
-            std::abs(screen.y - location_.y) <= GetSystemMetrics(SM_CYDOUBLECLK) / 2;
+            (!screen || (std::abs(screen->x - location_.x) <= GetSystemMetrics(SM_CXDOUBLECLK) / 2 &&
+                std::abs(screen->y - location_.y) <= GetSystemMetrics(SM_CYDOUBLECLK) / 2));
         window_ = doubleTap ? nullptr : window;
-        location_ = screen;
+        if (screen) location_ = *screen;
         time_ = now;
         return doubleTap;
     }

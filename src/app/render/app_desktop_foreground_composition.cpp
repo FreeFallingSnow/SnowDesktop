@@ -246,10 +246,10 @@ bool DesktopApp::PresentDesktopForegroundComposition(
         return true;
     }
 
-    const HRESULT initialized = CreateOrResizeCompositionSurface();
+    const HRESULT initialized = EnsureDesktopOutputComposition();
     if (FAILED(initialized))
     {
-        RecoverCompositionRenderFailure(L"Desktop output surfaces", initialized);
+        RecoverCompositionRenderFailure(L"Desktop output composition", initialized);
         return false;
     }
     if (initialized == S_FALSE || std::any_of(

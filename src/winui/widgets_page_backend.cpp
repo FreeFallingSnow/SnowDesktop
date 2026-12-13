@@ -79,12 +79,12 @@ WidgetAgentSkillTargetKind AgentSkillKindFor(
         return WidgetAgentSkillTargetKind::Codex;
     case AgentSkillTargetKind::ClaudeCode:
         return WidgetAgentSkillTargetKind::ClaudeCode;
-    case AgentSkillTargetKind::Cursor:
-        return WidgetAgentSkillTargetKind::Cursor;
+    case AgentSkillTargetKind::GrokBuild:
+        return WidgetAgentSkillTargetKind::GrokBuild;
     case AgentSkillTargetKind::GitHubCopilot:
         return WidgetAgentSkillTargetKind::GitHubCopilot;
-    case AgentSkillTargetKind::GeminiCli:
-        return WidgetAgentSkillTargetKind::GeminiCli;
+    case AgentSkillTargetKind::Antigravity:
+        return WidgetAgentSkillTargetKind::Antigravity;
     case AgentSkillTargetKind::Shared:
     default:
         return WidgetAgentSkillTargetKind::Shared;
@@ -745,6 +745,7 @@ struct WidgetsPageBackend::Impl final
     std::vector<snowdesktop::steam_bridge::SkillInstallStatus>
         agentSkillStatuses;
     std::optional<int> agentSkillSelectionOverride;
+    std::optional<bool> agentSkillBasicSelection;
     std::uint64_t generation = 0;
     std::uint64_t activation = 0;
     std::uint64_t revision = 0;
@@ -861,6 +862,8 @@ struct WidgetsPageBackend::Impl final
 
         }
         int detectedTargetMask = 0;
+        bool hasInstalledFull = false;
+        bool hasInstalledBasic = false;
         for (auto target :
             snowdesktop::steam_bridge::DefaultAgentSkillTargets())
         {
@@ -868,7 +871,8 @@ struct WidgetsPageBackend::Impl final
             auto status = snowdesktop::steam_bridge::InspectAgentSkill(
                 bundledSkill, bundledCli, std::move(target), error,
                 control ? snowdesktop::steam_bridge::AgentSkillPackage::Control
-                    : snowdesktop::steam_bridge::AgentSkillPackage::LuaWidget);
+                    : snowdesktop::steam_bridge::AgentSkillPackage::LuaWidget,
+                !control && agentSkillBasicSelection.value_or(false));
             if (!error.empty())
             {
                 if (!statusError.empty())
@@ -880,7 +884,8 @@ struct WidgetsPageBackend::Impl final
             const int bit = AgentSkillTargetBit(status.agent.kind);
             using snowdesktop::steam_bridge::SkillInstallState;
             bool installed = status.state == SkillInstallState::Current ||
-                status.state == SkillInstallState::UpdateAvailable;
+                status.state == SkillInstallState::UpdateAvailable ||
+                !status.legacyTarget.empty();
             if (!installed)
             {
                 std::error_code pathError;
@@ -888,7 +893,11 @@ struct WidgetsPageBackend::Impl final
                     status.target, pathError) && !pathError;
             }
             if (installed)
+            {
                 detectedTargetMask |= bit;
+                hasInstalledBasic |= status.installedBasicEdition;
+                hasInstalledFull |= !status.installedBasicEdition;
+            }
             const bool selected = selection
                 ? ((*selection & bit) != 0)
                 : installed;
@@ -896,8 +905,21 @@ struct WidgetsPageBackend::Impl final
                 AgentSkillKindFor(status.agent.kind), status.agent.id,
                 status.target.wstring(), AgentSkillStateFor(status.state),
                 status.installedRevision, status.bundledRevision,
-                selected, installed});
+                selected, installed, status.installedBasicEdition});
             statuses.push_back(std::move(status));
+        }
+        if (!control)
+        {
+            if (!agentSkillBasicSelection)
+            {
+                agentSkillBasicSelection = hasInstalledBasic && !hasInstalledFull;
+                if (*agentSkillBasicSelection)
+                {
+                    CaptureAgentSkillState();
+                    return;
+                }
+            }
+            state->agentSkillBasicEdition = *agentSkillBasicSelection;
         }
         targetMask = selection
             .value_or(detectedTargetMask);
@@ -2808,6 +2830,15 @@ struct WidgetsPageBackend::Impl final
             return false;
         }
 
+        auto successMessage = request.enabled
+            ? L("app.settings.widgets_switch_to_development_ok",
+                L"Switched to the development version.")
+            : snapshotPackage->hasInstalledVersion
+                ? L("app.settings.widgets_switch_to_installed_ok",
+                    L"Switched to the installed version.")
+                : L("app.settings.widgets_switch_to_builtin_ok",
+                    L"Switched to the built-in version.");
+
         std::vector<std::wstring> instances;
         for (const LuaWidget& widget : engine.GetWidgets())
             if (!widget.preview && widget.packageId == packageId)
@@ -2825,7 +2856,8 @@ struct WidgetsPageBackend::Impl final
         }
         if (!packageEnabled)
         {
-            FinishTask(WidgetsPageHostOperationResult::Success());
+            FinishTask(WidgetsPageHostOperationResult::Success(
+                true, std::move(successMessage)));
             return true;
         }
 
@@ -2849,7 +2881,8 @@ struct WidgetsPageBackend::Impl final
                 // treating a permission-blocked reload as toggle failure.
                 for (const std::wstring& instance : instances)
                     engine.UnloadWidget(instance);
-                FinishTask(WidgetsPageHostOperationResult::Success());
+                FinishTask(WidgetsPageHostOperationResult::Success(
+                    true, std::move(successMessage)));
                 return true;
             }
         }
@@ -2900,7 +2933,8 @@ struct WidgetsPageBackend::Impl final
                 std::move(message)));
             return false;
         }
-        FinishTask(WidgetsPageHostOperationResult::Success());
+        FinishTask(WidgetsPageHostOperationResult::Success(
+            true, std::move(successMessage)));
         return true;
     }
 
@@ -3243,10 +3277,31 @@ struct WidgetsPageBackend::Impl final
         return true;
     }
 
+    bool SetAgentSkillEdition(bool basic)
+    {
+        if (BusyForMutation()) return ReportBusy();
+        agentSkillBasicSelection = basic;
+        CaptureAgentSkillState();
+        state->developerActionStatus.clear();
+        Publish();
+        return true;
+    }
+
     bool ApplyAgentSkillSelection(bool control = false)
     {
         if (BusyForMutation()) return ReportBusy();
         CaptureAgentSkillState(control);
+        const auto& targets = control ? state->controlAgentSkills : state->agentSkills;
+        if (std::any_of(targets.begin(), targets.end(), [](const auto& target) {
+                return target.selected &&
+                    target.state == WidgetAgentSkillInstallState::Unavailable;
+            }))
+        {
+            (control ? state->controlAgentSkillActionStatus : state->developerActionStatus) =
+                control ? state->controlAgentSkillStatusError : state->agentSkillStatusError;
+            Publish();
+            return false;
+        }
         int installed = 0;
         int removed = 0;
         int failed = 0;
@@ -3259,7 +3314,8 @@ struct WidgetsPageBackend::Impl final
             using snowdesktop::steam_bridge::SkillInstallState;
             bool targetInstalled =
                 status.state == SkillInstallState::Current ||
-                status.state == SkillInstallState::UpdateAvailable;
+                status.state == SkillInstallState::UpdateAvailable ||
+                !status.legacyTarget.empty();
             if (!targetInstalled)
             {
                 std::error_code pathError;
@@ -3291,7 +3347,8 @@ struct WidgetsPageBackend::Impl final
                 if (firstError.empty()) firstError = std::move(error);
             }
         }
-        (control ? controlAgentSkillSelectionOverride : agentSkillSelectionOverride).reset();
+        if (failed == 0)
+            (control ? controlAgentSkillSelectionOverride : agentSkillSelectionOverride).reset();
         CaptureAgentSkillState(control);
         (control ? state->controlAgentSkillActionStatus : state->developerActionStatus) = FormatAgentSkillCounts(
             L(failed == 0
@@ -3863,6 +3920,8 @@ struct WidgetsPageBackend::Impl final
             return ApplyAgentSkillSelection();
         case WidgetsPageCommand::SetAgentSkillTargetSelection:
             return SetAgentSkillTargetSelection(request);
+        case WidgetsPageCommand::SetAgentSkillEdition:
+            return SetAgentSkillEdition(request.enabled);
         case WidgetsPageCommand::OpenDevelopmentFolder:
             return OpenDevelopmentFolder();
         case WidgetsPageCommand::PublishDevelopmentWorkspace:

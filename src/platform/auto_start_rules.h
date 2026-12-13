@@ -9,6 +9,18 @@ namespace snowdesktop
 
 // Retained after Explorer takes over a login launch, without delegating again.
 inline constexpr wchar_t kAutoStartBackgroundArgument[] = L"--snowdesktop-autostart";
+inline constexpr wchar_t kAutoStartSteamArgument[] = L"--snowdesktop-autostart-owner=steam";
+
+// Windows Task Scheduler values, in settings display order.
+inline constexpr std::array<int, 3> kAutoStartPriorityChoices{7, 1, 0};
+inline constexpr int kUnavailableAutoStartPriority = -1;
+
+inline constexpr bool IsAutoStartPriorityChoice(int priority) noexcept
+{
+    for (const int choice : kAutoStartPriorityChoices)
+        if (priority == choice) return true;
+    return false;
+}
 
 enum class UnifiedAutoStartOwner : std::uint8_t
 {

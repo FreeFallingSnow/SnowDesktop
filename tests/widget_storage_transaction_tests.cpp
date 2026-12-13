@@ -5,7 +5,10 @@
 #include "widget/preview/widget_preset_preview.h"
 #include "test_temporary_directory.h"
 
+#include <windows.h>
+
 #include <cstdlib>
+#include <fstream>
 #include <iostream>
 #include <iterator>
 #include <limits>
@@ -117,21 +120,21 @@ void TestPersistenceBytesAndFailureRecovery()
     const snowdesktop::test::TemporaryDirectory fixture;
     const auto& directory = fixture.path;
     const auto path = directory / L"storage.json";
-    const auto temporary = std::filesystem::path(path.wstring() + L".tmp");
-    const auto readText = [&] {
-        std::ifstream input(path, std::ios::binary);
+    const auto recovery = directory / L"storage.json.last-good";
+    const auto readText = [](const std::filesystem::path& file) {
+        std::ifstream input(file, std::ios::binary);
         return std::string(std::istreambuf_iterator<char>(input), {});
     };
     StorageMap loaded;
     Check(storage_persistence::SaveStorageMap(path, {}) &&
-        storage_persistence::ReadStorageMap(path, loaded, [](const auto&) { return false; }) && loaded.empty(),
+        storage_persistence::ReadStorageMap(path, loaded) && loaded.empty(),
         "empty storage remains readable as an empty map");
     std::string controls;
     for (int index = 0; index < 32; ++index) controls.push_back(static_cast<char>(index));
     StorageMap committed{{"z", ""}, {"line\n\"\\", "雪/emoji 😀"}, {"a", controls}};
     Check(storage_persistence::SaveStorageMap(path, committed), "write actual UTF-8 and control-character storage");
-    const auto expected = readText();
-    Check(storage_persistence::ReadStorageMap(path, loaded, [](const auto&) { return false; }) && loaded == committed,
+    const auto expected = readText(path);
+    Check(storage_persistence::ReadStorageMap(path, loaded) && loaded == committed,
         "storage reader preserves every key/value, empty value, Unicode and control escape");
     const StorageMap before = committed;
     const auto commit = [&] {
@@ -151,22 +154,24 @@ void TestPersistenceBytesAndFailureRecovery()
     Check(lock != INVALID_HANDLE_VALUE, "replacement failure fixture locks the actual target file");
     if (lock != INVALID_HANDLE_VALUE)
     {
-        Check(!commit() && committed == before && readText() == expected,
-            "failed atomic replacement reports failure and preserves both memory and disk");
+        Check(!commit() && committed == before && readText(path) == expected &&
+                readText(recovery) == expected,
+            "failed primary replacement preserves memory and both stored copies");
         CloseHandle(lock);
     }
-    lock = CreateFileW(temporary.c_str(), GENERIC_READ | GENERIC_WRITE, 0,
-        nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    Check(lock != INVALID_HANDLE_VALUE, "temporary-open failure fixture locks the actual temporary file");
+    lock = CreateFileW(recovery.c_str(), GENERIC_READ, FILE_SHARE_READ,
+        nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    Check(lock != INVALID_HANDLE_VALUE, "backup replacement failure fixture locks the recovery file");
     if (lock != INVALID_HANDLE_VALUE)
     {
-        Check(!commit() && committed == before && readText() == expected,
-            "failed temporary-file open reports failure and preserves both memory and disk");
+        Check(!commit() && committed == before && readText(path) == expected &&
+                readText(recovery) == expected,
+            "failed backup replacement preserves memory and both stored copies");
         CloseHandle(lock);
     }
     loaded.clear();
     Check(commit() &&
-            storage_persistence::ReadStorageMap(path, loaded, [](const auto&) { return false; }) &&
+            storage_persistence::ReadStorageMap(path, loaded) &&
             loaded == committed && loaded.at("instance.value") == "new",
         "an unlocked retry synchronously persists the complete transaction before success");
 }
@@ -342,7 +347,7 @@ void TestSettingsPreviewCommitIsolation()
     StorageMap saved;
     const auto reload=[&] {
         saved.clear();
-        return storage_persistence::ReadStorageMap(path,saved,[](const auto&){return false;});
+        return storage_persistence::ReadStorageMap(path,saved);
     };
     const auto save=[&] {
         return storage_persistence::SaveStorageMap(path,committed) && reload();

@@ -4,6 +4,7 @@
 
 #include "SettingsShell.xaml.h"
 #include "widget/view/widget_host_placeholder.h"
+#include "widget/permissions/widget_permission_state.h"
 #include "ui/render/app_font.h"
 #include "platform/usage_guide.h"
 #include "settings/settings_page_catalog.h"
@@ -766,8 +767,10 @@ void SettingsShell::EnsurePresentersForPage(SettingsPage page)
         break;
     case SettingsPage::About:
     case SettingsPage::Debug:
+    case SettingsPage::DiagnosticLogs:
         ensureHomeAbout();
         break;
+    case SettingsPage::DesktopContentStorage:
     case SettingsPage::Home:
     case SettingsPage::General:
     case SettingsPage::Desktop:
@@ -1140,7 +1143,9 @@ void SettingsShell::RefreshLocalizedText()
     setNavigationLabel(WidgetsItem(), Localize(snowdesktop::SettingsPageTitleKey(SettingsPage::Widgets)));
     setNavigationLabel(BackupItem(), Localize(snowdesktop::SettingsPageTitleKey(SettingsPage::BackupAndData)));
     setNavigationLabel(AdvancedSettingsItem(), Localize("modules.advanced"));
+    setNavigationLabel(DesktopContentStorageItem(), Localize(snowdesktop::SettingsPageTitleKey(SettingsPage::DesktopContentStorage)));
     setNavigationLabel(RuntimeModulesItem(), Localize("modules.title"));
+    setNavigationLabel(DiagnosticLogsItem(), Localize(snowdesktop::SettingsPageTitleKey(SettingsPage::DiagnosticLogs)));
     setNavigationLabel(AgentOperationsItem(), Localize("settings.agentOperations.title"));
     setNavigationLabel(AboutItem(), Localize("app.settings.about"));
     setNavigationLabel(DeveloperItem(), Localize("app.settings.widgets_developer_tools"));
@@ -1515,6 +1520,54 @@ bool SettingsShell::EnsureWidgetSettingsPresenter() noexcept
                 shell->RequestRoute(route);
             }
         };
+        callbacks.requestValuePermission = [weak = get_weak()](
+            snowdesktop::widget_runtime::WidgetSettingMutationGuard guard, std::string key,
+            snowdesktop::widget_runtime::InteractionValue value) {
+            const auto shell = weak.get();
+            if (!shell || shell->closed_ || !shell->widgetSettingsService_ || shell->activeDialog_)
+                return;
+            auto* service = shell->widgetSettingsService_;
+            const auto generation = shell->navigation_.Generation();
+            const auto review = service->ReviewValuePermission(guard, key, value);
+            if (!review)
+            {
+                (void)shell->ShowInfoForGeneration(generation, SettingsShellInfoSeverity::Error,
+                    shell->Localize("settings.status.error"), shell->Localize("settings.widget.saveFailed"));
+                return;
+            }
+            snowdesktop::winui::WidgetPermissionEditorRequest editor;
+            editor.packageName = winrt::to_hstring(review->packageName).c_str();
+            editor.author = winrt::to_hstring(review->author).c_str();
+            editor.version = winrt::to_hstring(review->version).c_str();
+            editor.sourceId = winrt::to_hstring(review->sourceId).c_str();
+            editor.sourceExternalItemId = winrt::to_hstring(review->sourceExternalItemId).c_str();
+            for (const auto& helper : review->nativeHelpers)
+                editor.nativeHelpers.push_back({{}, winrt::to_hstring(helper.path).c_str(),
+                    winrt::to_hstring(helper.sha256).c_str(), winrt::to_hstring(helper.purpose).c_str(),
+                    winrt::to_hstring(helper.operations).c_str(), winrt::to_hstring(helper.reason).c_str(),
+                    winrt::to_hstring(helper.denied).c_str()});
+            for (const auto& domain : review->networkDomains)
+                editor.declaredNetworkDomains.emplace_back(winrt::to_hstring(domain).c_str());
+            snowdesktop::winui::WidgetPermissionSnapshot permission;
+            permission.id = winrt::to_hstring(review->permission).c_str();
+            if (const auto label = snowdesktop::widget::WidgetPermissionLabelLocalizationKey(review->permission))
+                permission.labelKey = label;
+            permission.granted = review->permission != "native.execute";
+            editor.permissions.push_back(permission);
+            shell->ShowWidgetPermissionEditorAsync(generation, shell->navigation_.Route(), std::move(editor),
+                [weak, service, generation, guard = std::move(guard), key = std::move(key),
+                 value = std::move(value), id = std::move(permission.id), identity = review->identity](auto answer) {
+                    const auto activeShell = weak.get();
+                    if (!activeShell || activeShell->closed_ || activeShell->widgetSettingsService_ != service ||
+                        answer.action != snowdesktop::winui::WidgetPermissionEditorAction::Apply ||
+                        std::ranges::find(answer.grantedPermissions, id) == answer.grantedPermissions.end())
+                        return;
+                    const auto result = service->SetWithPermission(guard, key, value, identity, answer.nativeAcknowledged);
+                    if (!result.Succeeded())
+                        (void)activeShell->ShowInfoForGeneration(generation, SettingsShellInfoSeverity::Error,
+                            activeShell->Localize("settings.status.error"), activeShell->Localize("settings.widget.saveFailed"));
+                });
+        };
         callbacks.mutationCompleted =
             [this](std::string,
                    snowdesktop::widget_runtime::WidgetSettingMutationResult
@@ -1844,8 +1897,6 @@ bool SettingsShell::ApplySnapshot(
         const SettingsRoute previousRoute = navigation_.Route();
         const std::uint64_t previousGeneration = navigation_.Generation();
         runtimeModulePolicy_ = snapshot.values.general.runtimeModules;
-        advancedSettingsVisible_ = snapshot.values.general.showAdvancedSettings;
-        (void)navigation_.SetVisibility({navigation_.Visibility().developerTools, navigation_.Visibility().debug, advancedSettingsVisible_});
         if (!navigation_.ApplyControllerUpdate(
                 snapshot.route, snapshot.revision, snapshot.generation))
         {
@@ -1853,10 +1904,7 @@ bool SettingsShell::ApplySnapshot(
         }
         FontFamily(muxm::FontFamily{snowdesktop::app_fonts::XamlFamily()});
         sessionActive_ = snapshot.sessionActive;
-        advancedSettingsVisible_ = snapshot.values.general.showAdvancedSettings;
-        const auto replacement = navigation_.SetVisibility({navigation_.Visibility().developerTools, navigation_.Visibility().debug, advancedSettingsVisible_});
         RenderConditionalPages();
-        if (replacement && routeRequested_) routeRequested_(*replacement);
         if (runtimeModulesPage_) runtimeModulesPage_->ApplySnapshot(snapshot);
         desktopStyleDockEnabled_ = snapshot.values.general.dockEnabled;
         agentOperationsEnabled_ = snapshot.values.general.agentOperationsEnabled;
@@ -1972,12 +2020,9 @@ std::uint64_t SettingsShell::CurrentRevision() const noexcept
     return navigation_.Revision();
 }
 
-void SettingsShell::SetConditionalPagesVisible(
-    bool developerToolsVisible,
-    bool debugVisible)
+void SettingsShell::SetDebugPageVisible(bool visible)
 {
-    const auto replacement = navigation_.SetVisibility(
-        {developerToolsVisible, debugVisible, advancedSettingsVisible_});
+    const auto replacement = navigation_.SetVisibility({visible});
     RenderConditionalPages();
     if (!searchResults_.empty())
     {
@@ -2363,7 +2408,8 @@ void SettingsShell::HookEvents()
                      SettingsPage::WidgetBehavior,
                      SettingsPage::DesktopStyle, SettingsPage::QuickNavigation, SettingsPage::Dock, SettingsPage::StatusBar, SettingsPage::Taskbar,
                      SettingsPage::Widgets, SettingsPage::Calendar, SettingsPage::ScreenTime, SettingsPage::GameMode, SettingsPage::ContextMenu,
-                     SettingsPage::BackupAndData, SettingsPage::About, SettingsPage::RuntimeModules,
+                     SettingsPage::BackupAndData, SettingsPage::About, SettingsPage::RuntimeModules, SettingsPage::DiagnosticLogs,
+                     SettingsPage::DesktopContentStorage,
                      SettingsPage::DeveloperTools, SettingsPage::AgentOperations, SettingsPage::Debug})
             {
                 if (NavigationItemForPage(page) == item)
@@ -2560,12 +2606,12 @@ void SettingsShell::RenderNavigationSelection(bool revealCurrent)
     const auto selected = NavigationItemForPage(selectedPage);
     if (revealCurrent)
     {
-        if (selectedPage == SettingsPage::RuntimeModules) AdvancedSettingsItem().IsExpanded(true);
         switch (snowdesktop::SettingsPageCategory(selectedPage))
         {
         case snowdesktop::SettingsCategory::DesktopOrganization: DesktopOrganizationItem().IsExpanded(true); break;
         case snowdesktop::SettingsCategory::DesktopLayout: DesktopLayoutItem().IsExpanded(true); break;
         case snowdesktop::SettingsCategory::Appearance: PersonalizationItem().IsExpanded(true); break;
+        case snowdesktop::SettingsCategory::Advanced: AdvancedSettingsItem().IsExpanded(true); break;
         default: break;
         }
     }
@@ -2647,7 +2693,9 @@ void SettingsShell::ApplyNavigationIcons()
             L"ms-appx:///Assets/Settings/Icons/backup.svg", L"\xE74E"},
         IconDescriptor{AdvancedSettingsItem(), L"ms-appx:///Assets/Settings/Icons/general.svg", L"\xE713"},
         IconDescriptor{AgentOperationsItem(), L"ms-appx:///Assets/Settings/Icons/agent-operations.svg", L"\xE99A"},
+        IconDescriptor{DesktopContentStorageItem(), L"ms-appx:///Assets/Settings/Icons/desktop-content.svg", L"\xE8B7"},
         IconDescriptor{RuntimeModulesItem(), L"ms-appx:///Assets/Settings/Icons/widgets.svg", L"\xECA5"},
+        IconDescriptor{DiagnosticLogsItem(), L"ms-appx:///Assets/Settings/Icons/debug.svg", L"\xE7BA"},
         IconDescriptor{AboutItem(),
             L"ms-appx:///Assets/Settings/Icons/about.svg", L"\xE946"},
         IconDescriptor{DeveloperItem(),
@@ -2832,7 +2880,7 @@ void SettingsShell::RenderPageCards(bool forcePageCards)
 
     const auto usesGeneralPresenter = [](SettingsPage page) {
         return page == SettingsPage::QuickNavigation || page == SettingsPage::General ||
-            page == SettingsPage::Desktop ||
+            page == SettingsPage::Desktop || page == SettingsPage::DesktopContentStorage ||
             page == SettingsPage::Dock ||
             page == SettingsPage::DesktopPages;
     };
@@ -2889,10 +2937,12 @@ void SettingsShell::RenderPageCards(bool forcePageCards)
     const bool leavingHomeAbout = renderedPageRoute_ &&
         (renderedPageRoute_->page == SettingsPage::Home ||
             renderedPageRoute_->page == SettingsPage::About ||
-            renderedPageRoute_->page == SettingsPage::Debug) &&
+            renderedPageRoute_->page == SettingsPage::Debug ||
+            renderedPageRoute_->page == SettingsPage::DiagnosticLogs) &&
         pageRoute.page != SettingsPage::Home &&
         pageRoute.page != SettingsPage::About &&
-        pageRoute.page != SettingsPage::Debug;
+        pageRoute.page != SettingsPage::Debug &&
+        pageRoute.page != SettingsPage::DiagnosticLogs;
     if (leavingHomeAbout && homeAboutPage_)
         homeAboutPage_->Deactivate();
     const bool leavingPageLayout = renderedPageRoute_ &&
@@ -2943,7 +2993,7 @@ void SettingsShell::RenderPageCards(bool forcePageCards)
     muxc::Button moduleManage;
     moduleManage.Content(winrt::box_value(Localize("modules.manage")));
     moduleManage.Click([this](const auto&, const auto&) {
-        RequestRoute(advancedSettingsVisible_ ? SettingsRoute::ForPage(SettingsPage::RuntimeModules) : SettingsRoute::ForPage(SettingsPage::About, "about.showAdvancedSettings"));
+        RequestRoute(SettingsRoute::ForPage(SettingsPage::RuntimeModules));
     });
     moduleNotice_.ActionButton(moduleManage);
     PageCards().Children().Append(moduleNotice_);
@@ -3172,6 +3222,16 @@ void SettingsShell::RenderPageCards(bool forcePageCards)
             personalizationPage_->Activate();
         }
         break;
+    case SettingsPage::DesktopContentStorage:
+        if (generalPage_)
+        {
+            PageCards().Children().Append(generalPage_->DesktopContentStorageContent());
+            generalPage_->RegisterFocusTargets([this](std::string id, const mux::FrameworkElement& element) {
+                RegisterFocusTarget(std::move(id), element);
+            });
+            generalPage_->Activate();
+        }
+        break;
     case SettingsPage::Desktop:
         if (generalPage_)
         {
@@ -3340,7 +3400,8 @@ void SettingsShell::RenderPageCards(bool forcePageCards)
                 });
             registerDockFocus({
                 "dock.enable", "dock.position", "dock.layout",
-                "dock.monitor", "dock.thickness", "dock.edgeDistanceScale", "dock.mergedBarHeight", "dock.mergedIconScale", "dock.lastMonitorUseHomeSize",
+                "dock.monitor", "dock.thickness", "dock.edgeDistanceScale", "dock.mergedBarHeight",
+                "dock.mergedCenterWidthScalePercent", "dock.mergedIconScale", "dock.lastMonitorUseHomeSize",
                 "dock.floatingShortcutMode", "dock.floatingEdgeSwipe",
                 "dock.fullscreenPolicy",
                 "dock.fullscreenExceptions",
@@ -3461,7 +3522,7 @@ void SettingsShell::RenderPageCards(bool forcePageCards)
             PageCards().Children().Append(homeAboutPage_->AboutContent());
             for (const std::string_view focusId : {
                      "about.version", "about.profile", "about.project",
-                     "about.community", "about.thirdparty", "about.showAdvancedSettings"})
+                     "about.community", "about.thirdparty"})
             {
                 RegisterFocusTarget(std::string(focusId),
                     homeAboutPage_->FocusTarget(
@@ -3510,14 +3571,21 @@ void SettingsShell::RenderPageCards(bool forcePageCards)
                     homeAboutPage_->FocusTarget(
                         SettingsPage::Debug, focusId));
             }
-            RegisterFocusTarget("debug.logs.all",
-                homeAboutPage_->FocusTarget(SettingsPage::Debug, "debug.logs.all"));
+            homeAboutPage_->Activate(SettingsPage::Debug);
+        }
+        break;
+    case SettingsPage::DiagnosticLogs:
+        if (homeAboutPage_)
+        {
+            PageCards().Children().Append(homeAboutPage_->DiagnosticLogsContent());
+            for (const auto* id : {"diagnostic-logs.export", "debug.logs", "debug.logs.all"})
+                RegisterFocusTarget(id, homeAboutPage_->FocusTarget(SettingsPage::DiagnosticLogs, id));
             for (const auto& descriptor : snowdesktop::diagnostics::LogModules)
             {
                 const auto focusId = "debug.logs." + std::string(descriptor.id);
-                RegisterFocusTarget(focusId, homeAboutPage_->FocusTarget(SettingsPage::Debug, focusId));
+                RegisterFocusTarget(focusId, homeAboutPage_->FocusTarget(SettingsPage::DiagnosticLogs, focusId));
             }
-            homeAboutPage_->Activate(SettingsPage::Debug);
+            homeAboutPage_->Activate(SettingsPage::DiagnosticLogs);
         }
         break;
     default:
@@ -3690,11 +3758,6 @@ void SettingsShell::ApplyModuleRestrictions()
 
 void SettingsShell::RenderConditionalPages()
 {
-    AdvancedSettingsItem().Visibility(navigation_.Visibility().advancedSettings ? mux::Visibility::Visible : mux::Visibility::Collapsed);
-    DeveloperItem().Visibility(
-        navigation_.Visibility().developerTools
-            ? mux::Visibility::Visible
-            : mux::Visibility::Collapsed);
     DebugItem().Visibility(
         navigation_.Visibility().debug
             ? mux::Visibility::Visible
@@ -4090,6 +4153,8 @@ muxc::NavigationViewItem SettingsShell::NavigationItemForPage(
     case SettingsPage::WidgetSettings: return WidgetsItem();
     case SettingsPage::BackupAndData: return BackupItem();
     case SettingsPage::RuntimeModules: return RuntimeModulesItem();
+    case SettingsPage::DesktopContentStorage: return DesktopContentStorageItem();
+    case SettingsPage::DiagnosticLogs: return DiagnosticLogsItem();
     case SettingsPage::AgentOperations: return AgentOperationsItem();
     case SettingsPage::About: return AboutItem();
     case SettingsPage::DeveloperTools: return DeveloperItem();
@@ -4164,6 +4229,27 @@ winrt::fire_and_forget SettingsShell::ShowConfirmationAsync(
         dialog.XamlRoot(XamlRoot());
         dialog.Title(winrt::box_value(request.title));
         dialog.Content(winrt::box_value(request.message));
+        if (request.detailsList)
+        {
+            muxc::StackPanel content;
+            content.Spacing(8);
+            muxc::TextBlock message;
+            message.Text(request.message);
+            message.TextWrapping(mux::TextWrapping::Wrap);
+            content.Children().Append(message);
+            muxc::TextBlock label;
+            label.Text(request.detailsList->title);
+            content.Children().Append(label);
+            muxc::ListView entries;
+            entries.MaxHeight(192);
+            entries.SelectionMode(muxc::ListViewSelectionMode::None);
+            muxc::ScrollViewer::SetHorizontalScrollBarVisibility(entries, muxc::ScrollBarVisibility::Auto);
+            muxa::AutomationProperties::SetName(entries, label.Text());
+            for (const auto& name : request.detailsList->items)
+                entries.Items().Append(winrt::box_value(name));
+            content.Children().Append(entries);
+            dialog.Content(content);
+        }
         muxc::FlipView gallery{nullptr};
         std::vector<muxmi::BitmapImage> previewBitmaps;
         std::vector<std::wstring> previewTitles;
@@ -4473,20 +4559,21 @@ winrt::fire_and_forget SettingsShell::ShowWidgetPermissionEditorAsync(
                 "app.settings.widgets_revoke_permissions"));
         }
         dialog.CloseButtonText(Localize("app.settings.cancel"));
-        dialog.DefaultButton(request.nativeHelpers.empty() ? muxc::ContentDialogButton::Primary : muxc::ContentDialogButton::None);
+        const bool reviewsNativeHelpers = !request.nativeHelpers.empty();
+        dialog.DefaultButton(reviewsNativeHelpers ? muxc::ContentDialogButton::None : muxc::ContentDialogButton::Primary);
 
         muxc::StackPanel content;
         content.Spacing(8.0);
         content.MaxWidth(620.0);
         std::vector<std::pair<std::wstring, muxc::CheckBox>> editors;
         editors.reserve(request.permissions.size());
-        const auto appendHeading = [&](std::string_view key) {
+        const auto appendHeading = [&](const muxc::StackPanel& panel, std::string_view key) {
             muxc::TextBlock heading;
             heading.Text(Localize(key));
             heading.FontWeight(
                 winrt::Windows::UI::Text::FontWeights::SemiBold());
             heading.TextWrapping(mux::TextWrapping::Wrap);
-            content.Children().Append(heading);
+            panel.Children().Append(heading);
         };
         const auto appendPermission = [&](const auto& permission) {
             std::wstring label = permission.label;
@@ -4509,7 +4596,7 @@ winrt::fire_and_forget SettingsShell::ShowWidgetPermissionEditorAsync(
             });
         if (hasRequired)
         {
-            appendHeading(
+            appendHeading(content,
                 "app.widget_permission.permissions_required_heading");
             muxc::TextBlock notice;
             notice.Text(Localize(
@@ -4526,14 +4613,14 @@ winrt::fire_and_forget SettingsShell::ShowWidgetPermissionEditorAsync(
             });
         if (hasOptional)
         {
-            appendHeading(
+            appendHeading(content,
                 "app.widget_permission.permissions_optional_heading");
             for (const auto& permission : request.permissions)
                 if (!permission.required) appendPermission(permission);
         }
         if (!request.declaredNetworkDomains.empty())
         {
-            appendHeading("app.widget_permission.domains_heading");
+            appendHeading(content, "app.widget_permission.domains_heading");
             for (const std::wstring& domain :
                  request.declaredNetworkDomains)
             {
@@ -4544,52 +4631,85 @@ winrt::fire_and_forget SettingsShell::ShowWidgetPermissionEditorAsync(
             }
         }
         muxc::CheckBox nativeAcknowledgment;
+        muxc::InfoBar nativeWarning{nullptr};
+        constexpr auto nativeReviewDelay = std::chrono::seconds(10);
         const auto started = std::make_shared<std::chrono::steady_clock::time_point>();
         std::function<void()> updateNativeGate;
-        if (!request.nativeHelpers.empty())
+        if (reviewsNativeHelpers)
         {
+            muxc::StackPanel nativeDetails;
+            nativeDetails.Spacing(8.0);
             muxc::TextBlock identity;
             identity.Text(request.author + L" · " + request.version + L" · " + request.sourceId + L" · " + request.sourceExternalItemId);
             identity.TextWrapping(mux::TextWrapping::Wrap);
-            content.Children().Append(identity);
+            identity.FontSize(12.0);
+            identity.Margin({0.0, 8.0, 0.0, 4.0});
+            nativeDetails.Children().Append(identity);
             for (const auto& helper : request.nativeHelpers)
             {
+                muxc::StackPanel details;
+                details.Spacing(8.0);
+                details.Margin({0.0, 0.0, 0.0, 8.0});
                 const auto appendExplanation = [&](std::string_view key, const std::wstring& value) {
-                    appendHeading(key);
+                    muxc::StackPanel section;
+                    section.Spacing(3.0);
+                    appendHeading(section, key);
                     muxc::TextBlock text;
                     text.Text(value);
                     text.TextWrapping(mux::TextWrapping::Wrap);
                     text.IsTextSelectionEnabled(true);
-                    content.Children().Append(text);
+                    section.Children().Append(text);
+                    details.Children().Append(section);
                 };
-                appendExplanation("app.widget_permission.native_program", helper.path + L"\nSHA-256: " + helper.sha256);
+                appendExplanation("app.widget_permission.native_program", helper.path + L"\nSHA-256\n" + helper.sha256);
                 appendExplanation("app.widget_permission.native_purpose", helper.purpose);
                 appendExplanation("app.widget_permission.native_operations", helper.operations);
                 appendExplanation("app.widget_permission.native_reason", helper.reason);
                 appendExplanation("app.widget_permission.native_denied", helper.denied);
+                nativeDetails.Children().Append(details);
             }
-            muxc::InfoBar warning;
-            warning.IsOpen(true);
-            warning.IsClosable(false);
-            warning.Severity(muxc::InfoBarSeverity::Warning);
-            warning.Message(Localize("app.widget_permission.native_warning"));
-            content.Children().Append(warning);
+            content.Children().Append(nativeDetails);
+            nativeWarning = muxc::InfoBar();
+            nativeWarning.IsOpen(true);
+            nativeWarning.IsClosable(false);
+            nativeWarning.Severity(muxc::InfoBarSeverity::Warning);
+            nativeWarning.Message(Localize("app.widget_permission.native_warning"));
+            nativeWarning.Margin({0.0, 0.0, 0.0, 12.0});
             muxc::TextBlock acknowledgmentText;
             acknowledgmentText.Text(Localize("app.widget_permission.native_acknowledge"));
             acknowledgmentText.TextWrapping(mux::TextWrapping::Wrap);
             nativeAcknowledgment.Content(acknowledgmentText);
+            nativeAcknowledgment.Margin({0.0, 12.0, 0.0, 0.0});
             nativeAcknowledgment.IsChecked(false);
             muxa::AutomationProperties::SetName(nativeAcknowledgment, Localize("app.widget_permission.native_acknowledge"));
-            content.Children().Append(nativeAcknowledgment);
-            updateNativeGate = [this, dialog, editors, nativeAcknowledgment, started] {
+            updateNativeGate = [this, dialog, editors, nativeDetails, nativeWarning, nativeAcknowledgment,
+                nativeTimer, nativeReviewDelay, started] {
                 const bool selected = std::any_of(editors.begin(), editors.end(), [](const auto& entry) {
                     const auto checked = entry.second.IsChecked();
                     return entry.first == L"native.execute" && checked && checked.Value();
                 });
+                const auto visibility = selected ? mux::Visibility::Visible : mux::Visibility::Collapsed;
+                if (nativeDetails.Visibility() != visibility)
+                {
+                    nativeWarning.Visibility(visibility);
+                    nativeDetails.Visibility(visibility);
+                    nativeAcknowledgment.Visibility(visibility);
+                }
                 const auto now = std::chrono::steady_clock::now();
+                if (!selected)
+                {
+                    *started = {};
+                    const auto acknowledged = nativeAcknowledgment.IsChecked();
+                    if (acknowledged && acknowledged.Value()) nativeAcknowledgment.IsChecked(false);
+                }
+                else if (nativeTimer.IsEnabled() && *started == std::chrono::steady_clock::time_point{})
+                {
+                    // The timer is enabled once the dialog opens.
+                    *started = now;
+                }
                 const auto elapsed = *started == std::chrono::steady_clock::time_point{} ? 0LL :
                     std::chrono::duration_cast<std::chrono::seconds>(now - *started).count();
-                const auto remaining = std::max(0LL, 10LL - elapsed);
+                const auto remaining = std::max(0LL, nativeReviewDelay.count() - elapsed);
                 const auto acknowledged = nativeAcknowledgment.IsChecked();
                 dialog.IsPrimaryButtonEnabled(!selected || (remaining == 0 && acknowledged && acknowledged.Value()));
                 auto label = Localize("app.settings.apply");
@@ -4604,8 +4724,7 @@ winrt::fire_and_forget SettingsShell::ShowWidgetPermissionEditorAsync(
             nativeTimer.Interval(std::chrono::milliseconds(200));
             const auto tick = nativeTimer.Tick([updateNativeGate](const auto&, const auto&) { updateNativeGate(); });
             nativeRevokers.push_back([nativeTimer, tick] { nativeTimer.Tick(tick); });
-            const auto opened = dialog.Opened([started, nativeTimer, updateNativeGate](const auto&, const auto&) {
-                *started = std::chrono::steady_clock::now();
+            const auto opened = dialog.Opened([nativeTimer, updateNativeGate](const auto&, const auto&) {
                 nativeTimer.Start();
                 updateNativeGate();
             });
@@ -4625,11 +4744,32 @@ winrt::fire_and_forget SettingsShell::ShowWidgetPermissionEditorAsync(
             updateNativeGate();
         }
         muxc::ScrollViewer scroller;
-        scroller.MaxHeight(560.0);
+        scroller.MaxHeight(reviewsNativeHelpers ? 420.0 : 560.0);
         scroller.VerticalScrollBarVisibility(
             muxc::ScrollBarVisibility::Auto);
         scroller.Content(content);
-        dialog.Content(scroller);
+        if (reviewsNativeHelpers)
+        {
+            // The scroll indicator is overlaid on the viewport by WinUI.
+            content.Margin({0.0, 0.0, 20.0, 0.0});
+            scroller.HorizontalScrollMode(muxc::ScrollMode::Disabled);
+            muxc::Grid layout;
+            layout.MaxWidth(620.0);
+            for (const auto unit : { mux::GridUnitType::Auto, mux::GridUnitType::Star, mux::GridUnitType::Auto })
+            {
+                muxc::RowDefinition row;
+                row.Height({1.0, unit});
+                layout.RowDefinitions().Append(row);
+            }
+            muxc::Grid::SetRow(scroller, 1);
+            muxc::Grid::SetRow(nativeAcknowledgment, 2);
+            layout.Children().Append(nativeWarning);
+            layout.Children().Append(scroller);
+            layout.Children().Append(nativeAcknowledgment);
+            dialog.Content(layout);
+        }
+        else
+            dialog.Content(scroller);
 
         const auto result = co_await dialog.ShowAsync();
         nativeTimer.Stop();
@@ -4647,12 +4787,12 @@ winrt::fire_and_forget SettingsShell::ShowWidgetPermissionEditorAsync(
         {
             answer.action =
                 snowdesktop::winui::WidgetPermissionEditorAction::Apply;
-            if (!request.nativeHelpers.empty())
+            if (reviewsNativeHelpers)
             {
                 const auto checked = nativeAcknowledgment.IsChecked();
                 answer.nativeAcknowledged = checked && checked.Value() &&
                     *started != std::chrono::steady_clock::time_point{} &&
-                    std::chrono::steady_clock::now() - *started >= std::chrono::seconds(10);
+                    std::chrono::steady_clock::now() - *started >= nativeReviewDelay;
             }
             for (const auto& [permissionId, check] : editors)
             {

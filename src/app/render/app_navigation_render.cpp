@@ -1,5 +1,6 @@
 #include "ui/input/private_pointer.h"
 #include "ui/render/app_font.h"
+#include "ui/render/native_tooltip_visibility.h"
 #include "app/app.h"
 #include "navigation/navigation_settings.h"
 #include "common/l10n.h"
@@ -270,4 +271,7 @@ void DesktopApp::SyncPageNavHotEdgeTooltip()
     OffsetRect(&hint, virtualLeft_, virtualTop_);
     ConfigureFixedTooltip(navHotEdgeTooltip_, hwnd_);
     navHotEdgeTooltip_.ShowAt(message, hint, measured, dragging);
+    // The hot edge dismisses this popup when the pointer leaves. While it
+    // remains hovered, keep its text and backdrop together through restacks.
+    snowdesktop::native_tooltip_visibility::SetFeedbackRetention(navHotEdgeTooltip_.Window(), !dragging);
 }

@@ -6,8 +6,10 @@
 #include "desktop/window_edge_reveal.h"
 #include "explorer_recovery_overlay.h"
 #include "app/navigation/quick_navigation_state.h"
+#include "dock/dock_minimize_protocol.h"
 #include "dock/dock_window_preview.h"
 #include "dock/dock_window_transition.h"
+#include "dock/dock_window_source_cloak.h"
 #include "common/l10n.h"
 #include "taskbar_dynamic/search_visibility_detector.h"
 #include "shell/native_start_menu.h"
@@ -37,6 +39,10 @@
 #include "desktop/desktop_keyboard_rules.h"
 #include "desktop/desktop_input_activation.h"
 #include "desktop/desktop_layer_recovery.h"
+#include "desktop/windows_desktop_layout.h"
+#include "desktop/windows_desktop_layout_exit.h"
+#include "diagnostics/debug_profile.h"
+#include "platform/explorer_shell_launch.h"
 #include "widget/settings/widget_engine_settings_backend.h"
 #include "widget/settings/widget_settings_service.h"
 #include "platform/http_runtime.h"
@@ -44,6 +50,148 @@
 #include "platform/foreground_fullscreen.h"
 #include "platform/owned_window_shutdown.h"
 #include "shell/shell_extension_service.h"
+
+#include <algorithm>
+#include <dwmapi.h>
+
+namespace
+{
+namespace layer = snowdesktop::desktop_layer_recovery;
+
+struct DesktopInputRecoveryCheck
+{
+    enum class Phase { Observe, Recreating, Verify, WaitForHealthy };
+
+    HWND control = nullptr;
+    HWND view = nullptr;
+    POINT point{};
+    double checkAfterMilliseconds = 0.0;
+    Phase phase = Phase::Observe;
+};
+
+// The product host is unique on its UI thread. Its control window outlives
+// the renderer, so the same observation can verify the replacement.
+thread_local DesktopInputRecoveryCheck desktopInputCheck;
+thread_local snowdesktop::UiScheduleToken desktopInputProbeToken = 0;
+
+bool DesktopInputRecoveryIdle()
+{
+    GUITHREADINFO gui{sizeof(gui)};
+    if (!GetGUIThreadInfo(0, &gui) || gui.hwndCapture ||
+        (gui.flags & (GUI_INMOVESIZE | GUI_INMENUMODE | GUI_SYSTEMMENUMODE | GUI_POPUPMENUMODE)))
+        return false;
+
+    for (const int button : {VK_LBUTTON, VK_RBUTTON, VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2})
+        if (GetAsyncKeyState(button) & 0x8000) return false;
+    return true;
+}
+
+LRESULT CALLBACK ClassicDesktopHostProc(HWND window, UINT message, WPARAM wp, LPARAM lp)
+{
+    if (message == WM_MOUSEACTIVATE) return MA_NOACTIVATE;
+    if (message == WM_ERASEBKGND) return 1;
+    if (message == WM_PARENTNOTIFY && LOWORD(wp) == WM_DESTROY &&
+        lp == GetWindowLongPtrW(window, GWLP_USERDATA))
+        PostMessageW(window, WM_CLOSE, 0, 0);
+    return DefWindowProcW(window, message, wp, lp);
+}
+
+HWND ClassicDesktopOwner(HWND host, const RECT& bounds)
+{
+    if (const HWND worker = layer::FindClassicDesktopWorker(host, bounds))
+        return worker;
+    // At sign-in Explorer may not create its full-screen WorkerW until
+    // the very first Show Desktop. Keep the renderer out of DefView's
+    // sibling list even then, so Explorer cannot move it with the icons.
+    return host && host == GetShellWindow() &&
+        FindWindowExW(host, nullptr, L"SHELLDLL_DefView", nullptr) ? host : nullptr;
+}
+
+HWND CreateClassicDesktopHost(HINSTANCE instance, HWND owner, const RECT& bounds)
+{
+    WNDCLASSEXW windowClass{sizeof(windowClass)};
+    windowClass.hInstance = instance;
+    windowClass.lpfnWndProc = ClassicDesktopHostProc;
+    windowClass.lpszClassName = layer::kClassicPresentationClass;
+    if (!RegisterClassExW(&windowClass) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS)
+        return nullptr;
+
+    // An owned popup follows its Shell owner in Z order. Its render children
+    // keep their own visibility when Explorer hides the worker itself.
+    return snowdesktop::CreateShellOverlayWindowEx(
+        WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP,
+        layer::kClassicPresentationClass, L"", WS_POPUP | WS_CLIPCHILDREN | WS_CLIPSIBLINGS,
+        bounds.left, bounds.top, bounds.right - bounds.left, bounds.bottom - bounds.top,
+        owner, nullptr, instance, nullptr);
+}
+
+// Explorer can restore an application between the owned popup and the desktop.
+// Hidden helpers in that gap are normal and must not cause repeated restacking.
+bool ClassicHostCoversApplication(HWND presentation, HWND anchor, const RECT& bounds)
+{
+    HWND window = GetWindow(anchor, GW_HWNDPREV);
+    for (unsigned remaining = 256; window && window != presentation && remaining; --remaining)
+    {
+        const HWND candidate = window;
+        window = GetWindow(candidate, GW_HWNDPREV);
+        if (!IsWindowVisible(candidate) || IsIconic(candidate)) continue;
+        const LONG_PTR style = GetWindowLongPtrW(candidate, GWL_EXSTYLE);
+        if (style & (WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW)) continue;
+        RECT area{}, overlap{};
+        if (!GetWindowRect(candidate, &area) || !IntersectRect(&overlap, &bounds, &area)) continue;
+        wchar_t name[64]{};
+        if (!GetClassNameW(candidate, name, 64) ||
+            lstrcmpW(name, L"Progman") == 0 || lstrcmpW(name, L"WorkerW") == 0)
+            continue;
+        DWORD cloak = 0;
+        // An app temporarily cloaked by our restore animation already owns
+        // its final stack slot. Shell-cloaked desktops must stay excluded.
+        if (SUCCEEDED(DwmGetWindowAttribute(candidate, DWMWA_CLOAKED, &cloak, sizeof(cloak))) &&
+            (!cloak || !snowdesktop::dock_source_cloak::TaskWindowCloakFlags(candidate, cloak)))
+            return layer::IsAbove(presentation, candidate);
+    }
+    return false;
+}
+
+bool PositionClassicDesktopHost(HWND presentation, HWND shellHost, const RECT& bounds, bool newlyCreated)
+{
+    HWND anchor = GetAncestor(shellHost, GA_ROOT);
+    HWND worker = GetWindow(presentation, GW_OWNER);
+    if (worker && worker != shellHost && worker == GetShellWindow() &&
+        layer::FindClassicDesktopWorker(shellHost, bounds) == shellHost)
+    {
+        // Change only the top-level popup owner. The render child and its
+        // composition target remain attached throughout the first Win+D.
+        SetWindowLongPtrW(presentation, GWLP_HWNDPARENT, reinterpret_cast<LONG_PTR>(shellHost));
+        worker = GetWindow(presentation, GW_OWNER);
+    }
+    if (!IsWindowVisible(anchor)) anchor = nullptr;
+    if (worker && IsWindowVisible(worker) && (!anchor || layer::IsAbove(worker, anchor)))
+        anchor = worker;
+    if (!anchor && newlyCreated) return false;
+
+    RECT area{};
+    const bool sameBounds = GetWindowRect(presentation, &area) && EqualRect(&area, &bounds);
+    const bool placed = !newlyCreated && (!anchor || (layer::IsAbove(presentation, anchor) &&
+        !ClassicHostCoversApplication(presentation, anchor, bounds)));
+    if (sameBounds && placed) return true;
+
+    HWND after = nullptr;
+    UINT flags = SWP_NOACTIVATE | SWP_NOOWNERZORDER;
+    if (sameBounds) flags |= SWP_NOMOVE | SWP_NOSIZE;
+    if (placed)
+        flags |= SWP_NOZORDER;
+    else
+    {
+        after = GetWindow(anchor, GW_HWNDPREV);
+        if (after == presentation) after = GetWindow(after, GW_HWNDPREV);
+        if (!after || (GetWindowLongPtrW(after, GWL_EXSTYLE) & WS_EX_TOPMOST))
+            after = HWND_NOTOPMOST;
+    }
+    return SetWindowPos(presentation, after, bounds.left, bounds.top,
+        bounds.right - bounds.left, bounds.bottom - bounds.top, flags) != FALSE;
+}
+}
 
 // Desktop host lifecycle.
 
@@ -79,6 +227,7 @@ DesktopApp::~DesktopApp()
     if(systemDataProvider_)systemDataProvider_->Controls()->SetWake({});
     systemPanel_.reset();
     CancelStatusBarActivation();
+    nativeDesktopLayoutLifetime_.request_stop();
     dockAppBars_.reset();
     statusBar_.reset();
     dockTrayService_.reset();
@@ -87,6 +236,8 @@ DesktopApp::~DesktopApp()
     snowdesktop::shell_extensions::SharedMenuService().Shutdown();
     if (largeIconAssets_) largeIconAssets_->Stop();
     uiAnimationScheduler_.CancelAll();
+    desktopInputProbeToken = 0;
+    desktopInputCheck = {};
     DestroyTouchEdgeWindows();
     widgetHoverExpansionFrameToken_ = 0;
     widgetHoverExpansion_.clear();
@@ -163,7 +314,8 @@ DesktopApp::~DesktopApp()
         oleDragDropAdapter_->Detach();
     // Startup can fail before the control window exists. Retire every host
     // window before the startup failure dialog starts another message loop.
-    snowdesktop::RetireOwnedWindows({ &inputHwnd_, &hwnd_, &controlHwnd_ });
+    HWND classicHost = layer::ClassicPresentationHost(hwnd_);
+    snowdesktop::RetireOwnedWindows({ &inputHwnd_, &hwnd_, &classicHost, &controlHwnd_ });
 }
 
 void DesktopApp::ShutdownSettingsInfrastructure() noexcept
@@ -206,7 +358,7 @@ void DesktopApp::HideExplorerIcons()
  * @brief 恢复显示资源管理器桌面图标
  *
  * 重新查找 Explorer 当前的图标层；切回原生桌面时明确请求显示图标。
- * 确认图标层可见后才清除恢复请求，窗口重建期间由宿主监视器继续处理。
+ * 确认图标层可见且 Explorer 的显示开关已开启后才清除恢复请求。
  */
 void DesktopApp::RestoreExplorerIcons(bool force)
 {
@@ -231,6 +383,7 @@ void DesktopApp::RestoreExplorerIcons(bool force)
     case Result::MissingListView: outcome = L"missing-list-view"; break;
     case Result::WaitingForVisibility: outcome = L"waiting-for-visibility"; break;
     case Result::ShowFailed: outcome = L"show-failed"; break;
+    case Result::ShowSettingNotEnabled: outcome = L"show-setting-not-enabled"; break;
     default: break;
     }
     const HWND viewParent = desktop.defView ? GetAncestor(desktop.defView, GA_PARENT) : nullptr;
@@ -248,7 +401,7 @@ void DesktopApp::RestoreExplorerIconsOnExit()
     if (!explorerIconVisibility_.RestoreWhenReady(
             [] { return FindDesktopWindows().listView; }))
         WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Runtime,
-            L"Explorer icon restoration incomplete at exit: current desktop layer is not visible",
+            L"Explorer icon restoration incomplete at exit: visibility or Shell setting not restored",
             DiagnosticLogLevel::Warning);
 }
 
@@ -280,18 +433,22 @@ void DesktopApp::RegisterOleDropTarget()
 
 void DesktopApp::ResetDesktopWindowResources()
 {
+    const HWND classicHost = layer::ClassicPresentationHost(hwnd_);
     // Dock hosts are application-owned top-level windows. Recreating the
-    // Explorer-owned overlay must not retire their monitor-local reveal state
+    // desktop overlay must not retire their monitor-local reveal state
     // or reset the shared strip to hidden. Device recovery and exit still
     // release every Dock window and its composition resources.
     // WM_DESTROY can arrive before TaskbarCreated marks the replacement.
-    DWORD currentExplorerProcessId = 0;
-    GetWindowThreadProcessId(FindWindowW(L"Shell_TrayWnd", nullptr),
-        &currentExplorerProcessId);
+    const DWORD currentExplorerProcessId = snowdesktop::ShellDesktopProcessId();
     const bool replacingExplorer = explorerDesktopRecreatePending_ ||
         (desktopHostExplorerProcessId_ &&
             currentExplorerProcessId != desktopHostExplorerProcessId_);
-    const bool preserveDockHosts = replacingExplorer &&
+    // The old HWND has already been cleared by WM_DESTROY when the host
+    // recovery performs its own cleanup before creating the replacement.
+    const bool replacingLostInputWindow = controlHwnd_ &&
+        desktopInputCheck.control == controlHwnd_ && desktopHostRecoveryInProgress_ &&
+        desktopInputCheck.phase == DesktopInputRecoveryCheck::Phase::Recreating;
+    const bool preserveDockHosts = (replacingExplorer || replacingLostInputWindow) &&
         !exitRequested_ && !graphicsDeviceRecovery_.Pending();
     ResetWindowEdgeReveal();
     if (widgetAccessibilityProvider_ && hwnd_)
@@ -378,6 +535,8 @@ void DesktopApp::ResetDesktopWindowResources()
     navHotEdgeTooltip_.Close();
     dockTitleTooltip_.Close();
     luaWidgetTooltip_.Close();
+    operationHint_.Close();
+    operationHintKind_ = OperationHint::None;
     popupAnimationOverlay_ = {};
     luaWidgetPanelAnimationOverlay_ = {};
     drawing_.Reset();
@@ -388,6 +547,11 @@ void DesktopApp::ResetDesktopWindowResources()
     dcompVisual_.Reset();
     dcompTarget_.Reset();
     hwnd_ = nullptr;
+    if (classicHost)
+    {
+        ShowWindow(classicHost, SW_HIDE);
+        PostMessageW(classicHost, WM_CLOSE, 0, 0);
+    }
 }
 
 /**
@@ -403,8 +567,35 @@ void DesktopApp::AttachWindowToDesktopHost(HWND host)
     if (!hwnd_ || !IsWindow(hwnd_) || !host || !IsWindow(host))
         return;
 
-    if (GetParent(hwnd_) != host)
-        SetParent(hwnd_, host);
+    const HWND previousPresentation = layer::ClassicPresentationHost(hwnd_);
+    if (host == previousPresentation) host = desktopWindows_.host;
+    if (!host || !IsWindow(host)) return;
+
+    const RECT bounds{virtualLeft_, virtualTop_,
+        virtualLeft_ + virtualWidth_, virtualTop_ + virtualHeight_};
+    HWND parent = layer::PresentationParent(hwnd_, host);
+    if (parent == host && IsClassicSystemTaskbar())
+        if (const HWND owner = ClassicDesktopOwner(host, bounds))
+            if (const HWND presentation = CreateClassicDesktopHost(instance_, owner, bounds))
+                parent = presentation;
+
+    if (parent != host && !PositionClassicDesktopHost(parent, host, bounds, parent != previousPresentation))
+    {
+        if (parent != previousPresentation) DestroyWindow(parent);
+        parent = host;
+    }
+    if (GetAncestor(hwnd_, GA_PARENT) != parent)
+    {
+        SetParent(hwnd_, parent);
+        if (GetAncestor(hwnd_, GA_PARENT) != parent && parent != host)
+        {
+            if (parent != previousPresentation) DestroyWindow(parent);
+            parent = host;
+            SetParent(hwnd_, parent);
+        }
+    }
+    if (GetAncestor(hwnd_, GA_PARENT) != parent) return;
+    if (parent != host) SetWindowLongPtrW(parent, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(hwnd_));
 
     LONG_PTR style = GetWindowLongPtrW(hwnd_, GWL_STYLE);
     const bool showDesktop =
@@ -414,11 +605,14 @@ void DesktopApp::AttachWindowToDesktopHost(HWND host)
     SetWindowLongPtrW(hwnd_, GWL_STYLE, style);
 
     POINT origin{ virtualLeft_, virtualTop_ };
-    ScreenToClient(host, &origin);
+    ScreenToClient(parent, &origin);
     SetWindowPos(hwnd_, HWND_TOP, origin.x, origin.y, virtualWidth_, virtualHeight_,
         SWP_FRAMECHANGED | SWP_NOACTIVATE |
             (showDesktop ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
     desktopBackdropCompositor_.Reattach(hwnd_);
+    if (parent != host) layer::ShowOverlay(hwnd_, showDesktop ? SW_SHOWNOACTIVATE : SW_HIDE);
+    if (previousPresentation && previousPresentation != parent)
+        DestroyWindow(previousPresentation);
     if (inputHwnd_ && IsWindow(inputHwnd_))
         AttachInputWindowToDesktopHost(host);
     else
@@ -964,7 +1158,7 @@ bool DesktopApp::CreateDesktopOverlayWindow()
     if (FAILED(dcompDevice_->CreateVisual(&dcompVisual_)))
         return fail();
     dcompTarget_->SetRoot(dcompVisual_.Get());
-    if (FAILED(CreateOrResizeCompositionSurface()))
+    if (FAILED(EnsureDesktopOutputComposition()))
         return fail();
     if (desktopBackdropCompositor_.Initialize(hwnd_))
     {
@@ -1005,7 +1199,7 @@ bool DesktopApp::CreateDesktopOverlayWindow()
     if (widgetEngine_)
         widgetEngine_->RebindHostTimers();
 
-    ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
+    layer::ShowOverlay(hwnd_, SW_SHOWNOACTIVATE);
     ReconcileDesktopHoverState(
         snowdesktop::desktop_hover_rules::
             ReconcileMode::AllowImmediateActivation);
@@ -1021,7 +1215,7 @@ bool DesktopApp::CreateDesktopOverlayWindow()
  * 恢复 OLE 拖放注册与 Shell 变更通知，隐藏桌面图标。
  * 若原有窗口已失效则重建覆盖层窗口，并根据当前状态决定是否重载桌面项。
  */
-void DesktopApp::RecoverDesktopHostAfterExplorerRestart()
+void DesktopApp::RecoverDesktopHostAfterExplorerRestart(const DesktopWindows* confirmedDesktop)
 {
     // Bootstrap owns initial attachment; Shell COM calls can dispatch this
     // callback while the main thread is intentionally detached from Explorer.
@@ -1035,6 +1229,8 @@ void DesktopApp::RecoverDesktopHostAfterExplorerRestart()
     // The independent control timer will retry as soon as this frame unwinds.
     if (compositionPaintInProgress_ || desktopHostRecoveryInProgress_)
         return;
+    uiAnimationScheduler_.Cancel(desktopHostSettleCheck_.token);
+    desktopHostSettleCheck_ = {};
     desktopHostRecoveryInProgress_ = true;
     struct ResetFlag
     {
@@ -1057,8 +1253,7 @@ void DesktopApp::RecoverDesktopHostAfterExplorerRestart()
         return;
     }
 
-    namespace layer = snowdesktop::desktop_layer_recovery;
-    const DesktopWindows current = FindDesktopWindows();
+    const DesktopWindows current = confirmedDesktop ? *confirmedDesktop : FindDesktopWindows();
     const DesktopWindows previous = desktopWindows_;
     const HWND previousRender = hwnd_;
     const HWND previousParent = previousRender ? GetAncestor(previousRender, GA_PARENT) : nullptr;
@@ -1076,6 +1271,9 @@ void DesktopApp::RecoverDesktopHostAfterExplorerRestart()
     const auto candidateReady = [&] {
         return layer::IsHostReady(current.host, current.defView, candidatePid) &&
             (current.defView || current.host == fallbackHost || !canKeepPreviousHost());
+    };
+    const auto isAttached = [this](HWND host) {
+        return layer::IsOverlayVisibleOnHost(hwnd_, layer::PresentationParent(hwnd_, host));
     };
     const auto report = [&](const wchar_t* outcome, bool attached) {
         if (!snowdesktop::diagnostics::IsLogEnabled(DiagnosticLogModule::Rendering))
@@ -1095,13 +1293,38 @@ void DesktopApp::RecoverDesktopHostAfterExplorerRestart()
             hwnd_ && IsWindowVisible(hwnd_));
         WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Rendering, message, DiagnosticLogLevel::Debug);
     };
+
+    if (confirmedDesktop && candidateReady())
+    {
+        // The watcher confirmed the same live desktop view and renderer.
+        // Explorer may already have moved the child. Keep its presentation,
+        // input proxy, and Shell subscriptions while synchronizing the pair.
+        const RECT bounds{ virtualLeft_, virtualTop_,
+            virtualLeft_ + virtualWidth_, virtualTop_ + virtualHeight_ };
+        const HWND target = layer::PresentationParent(previousRender, current.host);
+        if (layer::SyncOverlayHost(previousRender, target, bounds))
+        {
+            desktopBackdropCompositor_.Reattach(previousRender);
+            if (exitRequested_ || !customDesktopVisible_ || hwnd_ != previousRender ||
+                !candidateReady() || !isAttached(current.host))
+            {
+                report(L"host-sync-pending", false);
+                return;
+            }
+            desktopWindows_ = current;
+            report(previousParent == target ? L"retained-host" : L"moved-live-host", true);
+            return;
+        }
+        report(L"host-sync-failed", false);
+    }
+
     const auto restorePreviousHost = [&] {
         if (!exitRequested_ && customDesktopVisible_ && !desktopPassthroughActive_ &&
             canKeepPreviousHost() && hwnd_ && IsWindow(hwnd_) &&
-            !layer::IsOverlayVisibleOnHost(hwnd_, fallbackHost))
+            !isAttached(fallbackHost))
         {
             AttachWindowToDesktopHost(fallbackHost);
-            if (layer::IsOverlayVisibleOnHost(hwnd_, fallbackHost))
+            if (isAttached(fallbackHost))
                 InvalidateRect(hwnd_, nullptr, FALSE);
         }
     };
@@ -1156,7 +1379,7 @@ void DesktopApp::RecoverDesktopHostAfterExplorerRestart()
     }
 
     if (exitRequested_ || !customDesktopVisible_ ||
-        !candidateReady() || !layer::IsOverlayVisibleOnHost(hwnd_, current.host))
+        !candidateReady() || !isAttached(current.host))
     {
         desktopWindows_ = previous;
         restorePreviousHost();
@@ -1181,20 +1404,52 @@ void DesktopApp::RecoverDesktopHostAfterExplorerRestart()
         ReloadItems(false);
     else if (hwnd_)
         InvalidateRect(hwnd_, nullptr, TRUE);
+
+    using InputPhase = DesktopInputRecoveryCheck::Phase;
+    auto& inputCheck = desktopInputCheck;
+    if (inputCheck.control == controlHwnd_ && inputCheck.phase == InputPhase::Recreating)
+    {
+        constexpr UINT kInputVerificationDelayMs = 200;
+        const double checkAfter = snowdesktop::UiAnimationScheduler::MonotonicMilliseconds() +
+            kInputVerificationDelayMs;
+        inputCheck.phase = InputPhase::Verify;
+        inputCheck.checkAfterMilliseconds = checkAfter;
+        uiAnimationScheduler_.ScheduleOnce(kInputVerificationDelayMs,
+            [this, control = controlHwnd_, checkAfter](snowdesktop::UiScheduleToken) {
+                if (desktopInputCheck.control == control && desktopInputCheck.phase == InputPhase::Verify &&
+                    desktopInputCheck.checkAfterMilliseconds == checkAfter)
+                    WatchDesktopHost();
+            });
+    }
 }
 
 /**
  * @brief 定时监视桌面宿主窗口状态
  *
- * 检查主窗口的父窗口是否仍为正确的桌面宿主窗口，
- * 若检测到宿主丢失、ListView 消失或宿主发生变化，
- * 则调用 RecoverDesktopHostAfterExplorerRestart 进行恢复。
+ * 检查桌面窗口及其宿主，立即处理宿主失效和 Explorer 重启。
+ * 同一个 Explorer 移动桌面视图时，先确认新的宿主持续存在。
  */
-void DesktopApp::WatchDesktopHost()
+void DesktopApp::WatchDesktopHost(HWND settledHost)
 {
     if (exitRequested_ || desktopStartupPresentationPending_ || desktopHostRecoveryInProgress_)
         return;
+    using InputPhase = DesktopInputRecoveryCheck::Phase;
+    auto& inputCheck = desktopInputCheck;
+    const auto stopInputProbe = [this] {
+        if (desktopInputProbeToken)
+            uiAnimationScheduler_.Cancel(std::exchange(desktopInputProbeToken, 0));
+    };
+    if (inputCheck.control != controlHwnd_)
+    {
+        stopInputProbe();
+        inputCheck = {controlHwnd_};
+    }
     ObserveExplorerRecovery();
+
+    const auto cancelHostSettleCheck = [this] {
+        uiAnimationScheduler_.Cancel(desktopHostSettleCheck_.token);
+        desktopHostSettleCheck_ = {};
+    };
 
     // Low-cost fallback for display-driver paths that do not broadcast the
     // usual display messages. This also catches a desktop child window that
@@ -1203,17 +1458,85 @@ void DesktopApp::WatchDesktopHost()
 
     if (!customDesktopVisible_)
     {
+        stopInputProbe();
+        inputCheck = {controlHwnd_};
+        cancelHostSettleCheck();
         if (explorerIconVisibility_.RestorePending())
             RestoreExplorerIcons();
         TryFinishExplorerRecovery();
+        if (!CanArrangeNativeDesktop() || ExplorerRecoveryActive() || nativeDesktopArrangeInFlight_ ||
+            displayTopologyWindowSyncPending_ || HasActiveContextMenuSession())
+            return;
+
+        const auto native = FindDesktopWindows();
+        DWORD explorerProcessId = 0;
+        if (!native.listView || !IsWindowVisible(native.listView) ||
+            !GetWindowThreadProcessId(native.listView, &explorerProcessId))
+            return;
+        const DWORD previousExplorer = nativeDesktopLayoutExplorerProcessId_;
+        if (previousExplorer == explorerProcessId &&
+            !snowdesktop::windows_desktop_layout::ShouldCaptureDesktopInput(
+                GetForegroundWindow(), dockPreviousForegroundWindow_.load(), native.defView))
+            return;
+
+        // Adopt Explorer's current icons on first observation. Only a process
+        // replacement seen while running may restore the previous Shell's layout.
+        const bool restore = previousExplorer && previousExplorer != explorerProcessId;
+        nativeDesktopArrangeInFlight_ = true;
+        if (shellModelWork_.Submit(kNativeDesktopArrangeWorkKey,
+                [explorerProcessId, previousExplorer, restore,
+                    stop = nativeDesktopLayoutLifetime_.get_token()]() -> std::optional<HRESULT> {
+                    if (restore)
+                        return snowdesktop::windows_desktop_layout::RestoreSavedIconLayout(
+                            explorerProcessId, previousExplorer, stop);
+                    return snowdesktop::windows_desktop_layout::SaveManualIconLayout(explorerProcessId, stop) ?
+                        S_OK : S_FALSE;
+                }, [this, restore](std::optional<HRESULT> status) {
+                    nativeDesktopArrangeInFlight_ = false;
+                    const HRESULT result = status.value_or(E_FAIL);
+                    if (restore && FAILED(result))
+                    {
+                        wchar_t message[128]{};
+                        swprintf_s(message, L"Native desktop icon layout recovery failed: 0x%08lX",
+                            static_cast<unsigned long>(result));
+                        WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Shell, message, DiagnosticLogLevel::Warning);
+                    }
+                    StartNextNativeDesktopArrangement();
+                }, controlHwnd_, kBackgroundShellReadyMessage))
+            nativeDesktopLayoutExplorerProcessId_ = explorerProcessId;
+        else
+            nativeDesktopArrangeInFlight_ = false;
         return;
+    }
+
+    if (!desktopInputProbeToken && controlHwnd_)
+    {
+        // Probe one point against the cached desktop. The normal host watch
+        // resolves and validates the live shell only after a reported miss.
+        constexpr UINT kDesktopInputProbeIntervalMs = 100;
+        desktopInputProbeToken = uiAnimationScheduler_.ScheduleInterval(kDesktopInputProbeIntervalMs,
+            [this](snowdesktop::UiScheduleToken) {
+                if (desktopInputCheck.phase != InputPhase::Observe || !controlHwnd_ ||
+                    exitRequested_ || !customDesktopVisible_ || desktopPassthroughActive_ ||
+                    desktopModifierPassthrough_.IsOpen() || snowdesktop::private_pointer::Active() ||
+                    desktopHostRecoveryInProgress_ || graphicsDeviceRecovery_.Pending() ||
+                    reloading_ || HasActiveContextMenuSession())
+                    return;
+
+                POINT point{};
+                if (GetCursorPos(&point) &&
+                    layer::ProbeInputTarget(hwnd_, desktopWindows_.host, desktopWindows_.defView, point) ==
+                        layer::InputTarget::Explorer)
+                    WatchDesktopHost();
+            });
     }
 
     // A pending Explorer restart must rebuild the DComp target even if Windows
     // automatically reparented the old HWND and it still reports as visible.
     // This also keeps the blurred background alive while desktop icons are
     // hidden by double-click.
-    if (explorerDesktopRecreatePending_ || !hwnd_ || !IsWindow(hwnd_))
+    if (inputCheck.phase == InputPhase::Recreating ||
+        explorerDesktopRecreatePending_ || !hwnd_ || !IsWindow(hwnd_))
     {
         RecoverDesktopHostAfterExplorerRestart();
         TryFinishExplorerRecovery();
@@ -1222,8 +1545,9 @@ void DesktopApp::WatchDesktopHost()
 
     DesktopWindows current = FindDesktopWindows();
     HWND currentHost = current.host;
-    namespace layer = snowdesktop::desktop_layer_recovery;
     HWND parent = GetAncestor(hwnd_, GA_PARENT);
+    const HWND presentation = layer::PresentationParent(hwnd_, currentHost);
+    const bool separatePresentation = presentation && presentation != currentHost && presentation == parent;
     const bool parentMissing = parent == nullptr || !IsWindow(parent);
     const bool knownHostMissing = desktopWindows_.host == nullptr || !IsWindow(desktopWindows_.host);
     const bool knownListViewMissing = desktopWindows_.listView != nullptr &&
@@ -1231,20 +1555,99 @@ void DesktopApp::WatchDesktopHost()
     const bool hostChanged = currentHost && IsWindow(currentHost) &&
         currentHost != desktopWindows_.host;
     const bool parentDetached = currentHost && IsWindow(currentHost) &&
-        parent != currentHost;
+        parent != presentation;
     const bool inputMissing = !inputHwnd_ || !IsWindow(inputHwnd_);
     const bool overlayHidden = !desktopPassthroughActive_ && !IsWindowVisible(hwnd_);
     const DWORD currentExplorerPid = layer::WindowProcessId(currentHost);
     const bool explorerChanged = currentExplorerPid && desktopHostExplorerProcessId_ &&
         currentExplorerPid != desktopHostExplorerProcessId_;
 
-    if (parentMissing || knownHostMissing || knownListViewMissing ||
-        hostChanged || parentDetached || inputMissing || overlayHidden || explorerChanged)
+    const bool needsImmediateRecovery = parentMissing || knownHostMissing || knownListViewMissing ||
+        inputMissing || overlayHidden || explorerChanged;
+    // At logon Explorer may create its desktop WorkerW after our first
+    // frame. A healthy direct attachment would otherwise stay in the live
+    // host sync path forever, moving with DefView on every Win+D.
+    if (!needsImmediateRecovery && parent == currentHost && !separatePresentation &&
+        !desktopPassthroughActive_ && !ExplorerRecoveryActive() && !reloading_ &&
+        !compositionPaintInProgress_ && !updatingDisplayTopology_ &&
+        !graphicsDeviceRecovery_.Pending() && IsClassicSystemTaskbar() &&
+        current.defView && layer::IsHostReady(currentHost, current.defView, currentExplorerPid))
     {
-        RecoverDesktopHostAfterExplorerRestart();
-        TryFinishExplorerRecovery();
-        return;
+        const RECT bounds{virtualLeft_, virtualTop_,
+            virtualLeft_ + virtualWidth_, virtualTop_ + virtualHeight_};
+        if (ClassicDesktopOwner(currentHost, bounds))
+        {
+            desktopHostRecoveryInProgress_ = true;
+            AttachWindowToDesktopHost(currentHost);
+            desktopHostRecoveryInProgress_ = false;
+            if (layer::ClassicPresentationHost(hwnd_))
+            {
+                desktopWindows_ = current;
+                cancelHostSettleCheck();
+                ApplyFloatingDockLayerPolicy();
+                return;
+            }
+        }
     }
+    if (separatePresentation && !needsImmediateRecovery)
+    {
+        // DefView can migrate between two Explorer windows while the owned
+        // render host is still valid. Update the shell view only.
+        if (hostChanged && current.defView) desktopWindows_ = current;
+        if (!desktopPassthroughActive_)
+        {
+            const RECT bounds{virtualLeft_, virtualTop_,
+                virtualLeft_ + virtualWidth_, virtualTop_ + virtualHeight_};
+            PositionClassicDesktopHost(presentation, currentHost, bounds, false);
+            if (hostChanged && current.defView)
+                ApplyFloatingDockLayerPolicy();
+        }
+    }
+    else if (needsImmediateRecovery || hostChanged || parentDetached)
+    {
+        const bool canSyncLiveHost = !needsImmediateRecovery && !ExplorerRecoveryActive() &&
+            !desktopPassthroughActive_ && current.defView && current.defView == desktopWindows_.defView &&
+            currentExplorerPid == desktopHostExplorerProcessId_ &&
+            layer::IsVisibleHost(parent, currentExplorerPid);
+        namespace minimize = snowdesktop::dock_minimize;
+        const DWORD showDesktopAction = canSyncLiveHost && parentDetached
+            ? minimize::CurrentShowDesktopAction(controlHwnd_) : 0;
+        // Give a manual move time to settle and let Explorer finish its most
+        // recent Show Desktop action. An already moved child only needs sync.
+        if (canSyncLiveHost && parentDetached && (currentHost != settledHost || showDesktopAction))
+        {
+            if (desktopHostSettleCheck_.host != currentHost)
+            {
+                cancelHostSettleCheck();
+                constexpr UINT kDesktopHostSettleMs = 400;
+                const UINT settleDelay = currentHost == settledHost ? USER_TIMER_MINIMUM : kDesktopHostSettleMs;
+                const DWORD actionRemaining = showDesktopAction ? showDesktopAction - GetTickCount() : 0;
+                const UINT delay = actionRemaining <= minimize::kShowDesktopActionTimeoutMs
+                    ? std::max(settleDelay, static_cast<UINT>(actionRemaining)) : settleDelay;
+                const auto token = uiAnimationScheduler_.ScheduleOnce(delay,
+                    [this, currentHost](snowdesktop::UiScheduleToken) {
+                        desktopHostSettleCheck_ = {};
+                        WatchDesktopHost(currentHost);
+                    });
+                if (token)
+                    desktopHostSettleCheck_ = {currentHost, token};
+            }
+            if (desktopHostSettleCheck_.token || showDesktopAction)
+                return;
+        }
+        if (!canSyncLiveHost)
+        {
+            RecoverDesktopHostAfterExplorerRestart();
+            TryFinishExplorerRecovery();
+            return;
+        }
+        RecoverDesktopHostAfterExplorerRestart(&current);
+        if (desktopWindows_.host != currentHost ||
+            !layer::IsOverlayVisibleOnHost(hwnd_, layer::PresentationParent(hwnd_, currentHost)))
+            return;
+        // Continue with the normal relative Z-order and input checks.
+    }
+    cancelHostSettleCheck();
 
     if (current.listView && IsWindow(current.listView) && IsWindowVisible(current.listView))
     {
@@ -1295,6 +1698,62 @@ void DesktopApp::WatchDesktopHost()
             restored ? DiagnosticLogLevel::Info : DiagnosticLogLevel::Warning);
     }
     TryFinishExplorerRecovery();
+
+    // WM_TIMER on the control window still runs when Explorer owns the pointer.
+    // Input can be lost even when the renderer is above DefView in Win32 Z order.
+    if (inputCheck.view != current.defView) inputCheck = {controlHwnd_};
+    if (recovery.status != layer::Status::Unchanged || interactionActive ||
+        ExplorerRecoveryActive() || graphicsDeviceRecovery_.Pending() ||
+        desktopModifierPassthrough_.IsOpen() || snowdesktop::private_pointer::Active() ||
+        compositionPaintInProgress_ || desktopWidgetCompositionDrawInProgress_ ||
+        compositionCommitPending_ || updatingDisplayTopology_ || displayTopologyWindowSyncPending_ ||
+        renameController_.IsActive() || luaInlineEdit_ || !DesktopInputRecoveryIdle())
+        return;
+
+    const double inputCheckNow = snowdesktop::UiAnimationScheduler::MonotonicMilliseconds();
+    if (inputCheckNow + 0.05 < inputCheck.checkAfterMilliseconds)
+        return;
+
+    POINT point = inputCheck.point;
+    if (inputCheck.phase == InputPhase::Observe && !GetCursorPos(&point)) return;
+    const auto target = layer::ProbeInputTarget(hwnd_, currentHost, current.defView, point);
+    if (inputCheck.phase == InputPhase::Verify || inputCheck.phase == InputPhase::WaitForHealthy)
+    {
+        if (target == layer::InputTarget::Unknown) return;
+        if (target == layer::InputTarget::Overlay)
+        {
+            WriteDiagnosticLogEntry(L"DesktopInputRecovery result=restored; replacement owns pointer hit");
+            inputCheck = {controlHwnd_};
+        }
+        // A quick check can confirm success. Give a still-native hit the
+        // normal host-watch interval to settle before recording failure.
+        else if (inputCheck.phase == InputPhase::Verify &&
+            inputCheckNow >= inputCheck.checkAfterMilliseconds + kDesktopHostWatchIntervalMs)
+        {
+            WriteDiagnosticLogEntry(L"DesktopInputRecovery result=still-native after desktop recreation",
+                DiagnosticLogLevel::Warning);
+            inputCheck.phase = InputPhase::WaitForHealthy;
+        }
+        return;
+    }
+
+    if (target != layer::InputTarget::Explorer) return;
+
+    wchar_t message[256]{};
+    swprintf_s(message, L"DesktopInputRecovery result=recreating render=%p host=%p defView=%p point=%ld,%ld",
+        hwnd_, currentHost, current.defView, point.x, point.y);
+    WriteDiagnosticLogEntry(message, DiagnosticLogLevel::Warning);
+    inputCheck = {controlHwnd_, current.defView, point, 0.0, InputPhase::Recreating};
+    desktopHostRecoveryInProgress_ = true;
+    const BOOL destroyed = DestroyWindow(hwnd_);
+    desktopHostRecoveryInProgress_ = false;
+    if (destroyed)
+        RecoverDesktopHostAfterExplorerRestart();
+    else
+    {
+        inputCheck.phase = InputPhase::WaitForHealthy;
+        WriteDiagnosticLogEntry(L"DesktopInputRecovery result=destroy-failed", DiagnosticLogLevel::Warning);
+    }
 }
 
 /**
@@ -1323,14 +1782,18 @@ void DesktopApp::InvalidateAllWidgetSlots()
 
 void DesktopApp::RequestExit()
 {
-    if (exitRequested_)
+    if (exitRequested_ || layoutExitSaveInProgress_)
         return;
+    // Another instance can send WM_CLOSE and then wait for this process to exit.
+    // Acknowledge receipt before the layout recovery prompt can enter a modal loop.
+    if ((InSendMessageEx(nullptr) & (ISMEX_SEND | ISMEX_REPLIED)) == ISMEX_SEND)
+        ReplyMessage(0);
     if (settingsWindow_ && settingsWindow_->IsVisible() &&
         !settingsWindow_->FlushPendingChanges())
     {
         return;
     }
-    CompleteExitRequest();
+    if (ConfirmLayoutSaveForExit()) CompleteExitRequest();
 }
 
 void DesktopApp::CompleteExitRequest()
@@ -1338,6 +1801,7 @@ void DesktopApp::CompleteExitRequest()
     if (exitRequested_) return;
     SaveFolderPreviewView();
     exitRequested_ = true;
+    nativeDesktopLayoutLifetime_.request_stop();
     explorerRecovery_.reset();
     steamPresenceService_.reset();
     if (steamEntitlementService_) steamEntitlementService_->Stop();
@@ -1356,15 +1820,60 @@ void DesktopApp::CompleteExitRequest()
     quickNavigation_->everythingSearch.Stop();
     StopQuickNavigationAppIndexing();
     StopDemoIconLoader();
+    if (nativeDesktopArrangeInFlight_)
+    {
+        if (shellModelWork_.CancelQueued(kNativeDesktopArrangeWorkKey))
+            nativeDesktopArrangeInFlight_ = false;
+        else
+            shellModelWork_.Drain(std::chrono::milliseconds(4), kNativeDesktopArrangeWorkKey);
+    }
     StopIconLoader();
     RestoreExplorerIconsOnExit();
+    if (!customDesktopVisible_ && !generalSettings_.softwareDesktopEnabled &&
+        !snowdesktop::debug_profile::Enabled())
+    {
+        // Capture before destroying any desktop windows or releasing AppBars.
+        const auto handoffDeadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(1800);
+        std::optional<snowdesktop::windows_desktop_layout::Snapshot> nativeLayout;
+        const auto native = FindDesktopWindows();
+        DWORD explorerProcessId = 0;
+        if (native.listView && IsWindowVisible(native.listView))
+            GetWindowThreadProcessId(native.listView, &explorerProcessId);
+        if (explorerProcessId && !nativeDesktopArrangeInFlight_)
+            nativeLayout = snowdesktop::windows_desktop_layout::CaptureAndSaveCurrentIconLayout(
+                explorerProcessId, std::chrono::milliseconds(900));
+        if (explorerProcessId && !nativeLayout)
+            WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Shell,
+                L"Native desktop icon layout could not be captured and saved at exit", DiagnosticLogLevel::Warning);
+
+        const bool releaseAppBar = nativeLayout && std::ranges::any_of(gridPages_, [this](const GridPage& page) {
+            RECT screen = page.bounds;
+            OffsetRect(&screen, virtualLeft_, virtualTop_);
+            const HMONITOR monitor = MonitorFromRect(&screen, MONITOR_DEFAULTTONULL);
+            return monitor && ((dockAppBars_ && dockAppBars_->ApprovedArea(monitor).has_value()) ||
+                (statusBar_ && statusBar_->RegisteredAppBarWindow(monitor)));
+        });
+        if (releaseAppBar)
+        {
+            dockAppBars_.reset();
+            statusBar_.reset();
+            const HRESULT handoff = snowdesktop::windows_desktop_layout::HandOffIconLayoutOnExit(
+                std::move(*nativeLayout), handoffDeadline);
+            if (FAILED(handoff))
+            {
+                wchar_t message[128]{};
+                swprintf_s(message, L"Native desktop icon layout handoff failed at exit: 0x%08lX",
+                    static_cast<unsigned long>(handoff));
+                WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Shell, message, DiagnosticLogLevel::Warning);
+            }
+        }
+    }
     if (hwnd_ && IsWindow(hwnd_))
     {
         DestroyWindow(hwnd_);
         return;
     }
 
-    SaveLayoutSlots();
     RemoveTrayIcon();
     ResetDesktopWindowResources();
     if (controlHwnd_ && IsWindow(controlHwnd_))
@@ -1375,7 +1884,7 @@ void DesktopApp::CompleteExitRequest()
 
 bool DesktopApp::RequestRestart()
 {
-    if (exitRequested_ || preparedRestart_) return false;
+    if (exitRequested_ || preparedRestart_ || layoutExitSaveInProgress_) return false;
     if (settingsWindow_ && settingsWindow_->IsVisible() &&
         !settingsWindow_->FlushPendingChanges())
     {
@@ -1404,6 +1913,7 @@ bool DesktopApp::RequestRestart()
             _LW("app.run.restart_failed"), MB_OK | MB_ICONERROR);
         return false;
     }
+    if (!ConfirmLayoutSaveForExit()) return false;
 
     WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Runtime, (L"Application restart prepared: pid=" +
         std::to_wstring(GetCurrentProcessId()) + L" child=" +

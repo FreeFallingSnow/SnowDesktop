@@ -69,6 +69,11 @@ void DesktopApp::ForgetLuaWidgetPanelCapture(
     luaWidgetPanelMouseDown_ = false;
 }
 
+const PersonalizationSettings& DesktopApp::GetLuaWidgetPanelAppearance() const
+{
+    return luaWidgetPanelRequest_.barPopupEdge ? barPanelPopupAppearance_ : collectionPopupAppearance_;
+}
+
 void DesktopApp::OpenLuaWidgetPanel(
     const LuaWidgetPanelRequest& request)
 {
@@ -84,6 +89,11 @@ void DesktopApp::OpenLuaWidgetPanel(
         statusBarActivationMonitor_ = nullptr;
         pendingNativeBarPanelOpen_ = {};
     }
+    const auto dismissCollectionPopup = [this, openedFromBar = request.barPopupEdge.has_value()] {
+        if ((!openedFromBar && !popupAnchoredToDock_) || !IsCollectionPopupHostedByFloatingWindow()) return;
+        pendingCollectionPopupOpen_.reset();
+        CloseCollectionPopup(true, false);
+    };
     const auto resolveAnchor = [&]() {
         if (request.hasAnchor)
             return POINT{(request.anchorRect.left + request.anchorRect.right) / 2,
@@ -111,11 +121,15 @@ void DesktopApp::OpenLuaWidgetPanel(
         luaWidgetPanelRequest_.surface == request.surface &&
         luaWidgetPanelRequest_.title == request.title &&
         luaWidgetPanelRequest_.anchorKey == request.anchorKey;
-    const bool samePanel = sameSurface &&
+    const bool sameOptions = luaWidgetPanelRequest_.showHeader == request.showHeader &&
+        luaWidgetPanelRequest_.padding == request.padding &&
+        luaWidgetPanelRequest_.dismissOnOutside == request.dismissOnOutside &&
+        luaWidgetPanelRequest_.dismissOnEscape == request.dismissOnEscape;
+    const bool samePanel = sameSurface && sameOptions &&
         luaWidgetPanelRequest_.desktopOpenerKey == request.desktopOpenerKey;
     if (request.desktopGesture && samePanel)
         return;
-    const bool sameBarOpener = sameWidget && request.barPopupEdge &&
+    const bool sameBarOpener = sameWidget && sameOptions && request.barPopupEdge &&
         request.barPopupEdge == luaWidgetPanelRequest_.barPopupEdge &&
         request.statusBarMonitor == luaWidgetPanelRequest_.statusBarMonitor &&
         request.surface == luaWidgetPanelRequest_.surface &&
@@ -127,6 +141,7 @@ void DesktopApp::OpenLuaWidgetPanel(
             CloseLuaWidgetPanel(request.widgetId, "bar-toggle");
         else
         {
+            dismissCollectionPopup();
             if (request.focusOnOpen != luaWidgetPanelRequest_.focusOnOpen)
             {
                 luaWidgetPanelRequest_.focusOnOpen = request.focusOnOpen;
@@ -148,8 +163,6 @@ void DesktopApp::OpenLuaWidgetPanel(
         }
         return;
     }
-    if (widgetEngine_)
-        widgetEngine_->SetPanelTheme(collectionPopupAppearance_);
     // An action inside the current panel inherits its original opener.
     if (request.panelGesture && sameSurface && !luaWidgetPanelFinalizing_ &&
         luaWidgetPanelAnimation_.IsInteractive())
@@ -203,17 +216,22 @@ void DesktopApp::OpenLuaWidgetPanel(
         return;
     }
     snowdesktop::performance::Scope trace("popup", "lua-panel.open");
-    if (widgetEngine_)
-        widgetEngine_->PrepareWidgetPanelFocus(request.widgetId, request.focusOnOpen);
+    // A bar opener can reach this path without a collection outside press.
+    dismissCollectionPopup();
     AdvanceFloatingPopupContentGeneration();
     luaWidgetPanelRequest_ = request;
+    if (widgetEngine_)
+    {
+        widgetEngine_->SetPanelTheme(GetLuaWidgetPanelAppearance());
+        widgetEngine_->PrepareWidgetPanelFocus(request.widgetId, request.focusOnOpen);
+    }
     luaWidgetPanelAnchorPoint_ = anchor;
     luaWidgetPanelRect_ = GetLuaWidgetPanelRect();
     luaWidgetPanelMouseDown_ = false;
     luaWidgetPanelAnimation_.ResetHidden();
     luaWidgetPanelAnimation_.Configure(!request.barPopupEdge &&
         generalSettings_.popupAnimationEffect == snowdesktop::animation::Fade,
-        snowdesktop::animation::RuntimeDurationScale(), true);
+        snowdesktop::animation::RuntimeDurationScale(snowdesktop::animation::SpeedScene::Popup), true);
     const bool animate = snowdesktop::animation::RuntimePopupEffect() != 0;
     if (animate)
     {
@@ -265,6 +283,14 @@ void DesktopApp::RefreshLuaWidgetPanel(const LuaWidgetPanelRequest& request)
     const RECT previousLayout = GetLuaWidgetPanelLayoutRect();
     const RECT previous = luaWidgetPanelResize_
         ? luaWidgetPanelResize_->Panel(previousLayout) : previousLayout;
+    const bool insetsChanged = luaWidgetPanelRequest_.showHeader != request.showHeader ||
+        luaWidgetPanelRequest_.padding != request.padding;
+    luaWidgetPanelRequest_.showHeader = request.showHeader;
+    luaWidgetPanelRequest_.padding = request.padding;
+    luaWidgetPanelRequest_.dismissOnOutside = request.dismissOnOutside;
+    luaWidgetPanelRequest_.dismissOnEscape = request.dismissOnEscape;
+    if (insetsChanged)
+        ResetLuaWidgetPanelAnimationCache();
     luaWidgetPanelRequest_.width = request.width;
     luaWidgetPanelRequest_.height = request.height;
     if (!SamePanelSize(previousLayout, GetLuaWidgetPanelLayoutRect()))
@@ -286,7 +312,7 @@ void DesktopApp::RefreshLuaWidgetPanel(const LuaWidgetPanelRequest& request)
             }
             auto transition = std::make_shared<Transition>(Geometry{previous, {}}, Geometry{target, {}},
                 snowdesktop::UiAnimationScheduler::MonotonicMilliseconds(),
-                motion::RuntimeDurationScale());
+                motion::RuntimeDurationScale(motion::SpeedScene::Popup));
             luaWidgetPanelResize_ = transition;
             const auto token = uiAnimationScheduler_.StartAnimation(snowdesktop::UiAnimationSurface::Popup,
                 [this, weak = std::weak_ptr<Transition>(transition)](double now) {
@@ -308,7 +334,7 @@ void DesktopApp::RefreshLuaWidgetPanel(const LuaWidgetPanelRequest& request)
                 luaWidgetPanelResize_.reset();
         }
     }
-    UpdateFloatingPopupWindowBounds(false);
+    UpdateFloatingPopupWindowBounds(insetsChanged);
 }
 
 void DesktopApp::FinalizeCloseLuaWidgetPanel(

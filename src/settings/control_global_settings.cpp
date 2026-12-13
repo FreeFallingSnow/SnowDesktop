@@ -1,5 +1,6 @@
 #include <cmath>
 #include <algorithm>
+#include "desktop/desktop_content_directory.h"
 #include "theme/panel_gradient.h"
 #include "theme/edge_light_settings.h"
 #include "diagnostics/diagnostic_log_modules.h"
@@ -7,6 +8,7 @@
 #include "system/status_bar/status_bar_settings.h"
 #include "dock/dock_settings.h"
 #include "general_settings.h"
+#include "platform/auto_start_rules.h"
 #include "navigation/navigation_settings.h"
 #include "theme/personalization.h"
 #include "settings_controller_interface.h"
@@ -84,6 +86,10 @@ void Enrich(Value& schema, const std::string& path)
         Choices(schema, "gradientDirection", {0, 1, 2, 3}); Choices(schema, "backgroundSource", {0, 1, 2}); Choices(schema, "filterMode", {0, 1, 2});
     }
     if (Child(schema, "appearance") && Child(schema, "mode")) Range(schema, "mode", -2, path.find("statusBar") != path.npos ? kStatusBarThemeTransparentGlass : 4);
+    if (path == "general.barPanelAppearanceOverride")
+        schema.object["description"] = String(
+            "Controls the appearance of built-in status bar panels and component panels anchored to the Dock or status bar. "
+            "When disabled, these panels inherit the shared popup theme. Dock collection popups use the shared popup theme.");
     if (path == "general.tooltipAppearanceOverride.theme" || path == "general.barPanelAppearanceOverride.theme")
         Choices(schema, "mode", {-1, 0, 1, 2, 3, 4});
     if (Child(schema, "appearance") && Child(schema, "themeMode") && Child(schema, "contentTheme"))
@@ -99,6 +105,7 @@ void Enrich(Value& schema, const std::string& path)
         Range(schema, "attentionDotSizeScale", .5, 2); Range(schema, "attentionDotOffset", -.25, .25);
         Range(schema, "edgeHoverDelayMs", dock_settings_rules::kMinimumEdgeHoverDelayMs, dock_settings_rules::kMaximumEdgeHoverDelayMs);
         Range(schema, "frequentItemCount", 1, 8); Range(schema, "mergedBarHeight", 32, 96);
+        Range(schema, "mergedCenterWidthScalePercent", kMergedCenterMinimumWidthScalePercent, kMergedCenterMaximumWidthScalePercent);
         Choices(schema, "hoverEffect", {0, 1, 2}); Choices(schema, "launchEffect", {0, 1, 2}); Choices(schema, "windowEffect", {0, 1, 2, 3, 4});
         Choices(schema, "appearancePreset", {0, 1, 6, 7, 9, 10, 11, 13}); Choices(schema, "edgeRevealGesture", {0, 1});
         Choices(schema, "systemTaskbarAlignment", {0, 1}); Choices(schema, "systemTaskbarContentTheme", {-1, 0, 1});
@@ -132,6 +139,8 @@ void Enrich(Value& schema, const std::string& path)
     if (path == "general")
     {
         Choices(schema, "animationMode", {0, 1, 2}); Choices(schema, "popupAnimationEffect", {0, 1, 2});
+        Choices(schema, "contextMenuSubmenuEffect",
+            {animation::submenu_effect::Off, animation::submenu_effect::Slide, animation::submenu_effect::Fade});
         Choices(schema, "widgetHoverExpandEffect", {0, 1});
         Choices(schema, "widgetHoverVisibilityEffect", {0, 1});
         Choices(schema, "animationSpeed", {0, 1, 2, 3, 4, 5}); Choices(schema, "animationFrameLimit", {0, 30, 60, 120});
@@ -139,10 +148,15 @@ void Enrich(Value& schema, const std::string& path)
         Range(schema, "tooltipFontSize", kMinimumTooltipFontSize, kMaximumTooltipFontSize);
         Range(schema, "desktopIdleHideDelaySeconds", 1, desktop_idle_hide::kMaxDelaySeconds);
         ReadOnly(schema, "autoStartEnabled", "Windows-owned projection; use set-auto-start action");
+        Range(schema, "autoStartPriority", kUnavailableAutoStartPriority, 10);
+        ReadOnly(schema, "autoStartPriority", "Windows-owned projection; use set-auto-start-priority action");
         ReadOnly(schema, "agentOperationsEnabled", "Only the SnowDesktop Settings > Agent Operations page can change local agent access");
         if (auto* font = Child(schema, "font")) font->object["restartRequired"] = Boolean(true);
         if (auto* language = Child(schema, "language")) language->object["maxLength"] = Number(84);
     }
+    if (path == "general.animationSpeedOverrides")
+        for (const auto* key : animation::kSpeedOverrideNames)
+            Choices(schema, key, {-1, 0, 1, 2, 3, 4, 5});
     if (path == "general.calendarDisplay")
     {
         ReadOnly(schema, "holidaysEnabled", "Retired preference"); ReadOnly(schema, "region", "Retired preference");
@@ -269,6 +283,7 @@ Value Values(const SettingsValues& values, const Target& target)
 Value Schema(const Target& target)
 {
     SettingsValues defaults; defaults.category = CategorySettings::Defaults();
+    defaults.general.contextMenuSubmenuEffect = animation::DefaultSubmenuEffectForCurrentWindows();
     auto schema = DescribeValue(defaults); Enrich(schema, {});
     return target.kind == "global" ? schema : schema.object.at("properties").object.at(target.kind);
 }
@@ -280,10 +295,15 @@ Value Response(const Target& target, const SettingsSnapshot& snapshot, const cha
         {"values", Values(snapshot.values, target)}, {"status", String(status)},
         {"persistence", String(status == std::string_view("applied") ? "completed" : "unchanged")}});
 }
-void CheckCorrelatedValues(const SettingsValues& values, const Value& changes, const GlobalSettingsContext& context)
+void CheckCorrelatedValues(const SettingsValues& values, const SettingsValues& current,
+    const Value& changes, const GlobalSettingsContext& context)
 {
     if (const auto* general = changes.Find("general"))
     {
+        if (general->Find("dockContentStorageDirectory") &&
+            !desktop_content_directory::CanChangeDirectory(current.general.dockContentStorageDirectory,
+                values.general.dockContentStorageDirectory))
+            throw Error("invalid_params", "Choose an empty or absent SnowDesktopOutSide directory outside the Windows desktop folders", -32602);
         if (general->Find("language") && context.languageAvailable && !context.languageAvailable(values.general.language))
             throw Error("invalid_params", "The requested language is not installed", -32602);
         if (general->Find("font") && context.fontAvailable && !context.fontAvailable(values.general.font))
@@ -410,8 +430,19 @@ Value HandleGlobalSettings(std::string_view method, const Value& params, const T
         result.object.emplace("fields", Schema(target));
         result.object.emplace("actions", Array());
         if (target.kind == "global" || target.kind == "general")
-            result.object.at("actions").array.push_back(Object({{"id", String("set-auto-start")}, {"arguments", Object({{"enabled", Object({{"type", String("boolean")}})}})},
+        {
+            auto& actions = result.object.at("actions").array;
+            actions.push_back(Object({{"id", String("set-auto-start")}, {"arguments", Object({{"enabled", Object({{"type", String("boolean")}})}})},
                 {"effects", String("updates Windows logon task ownership")}}));
+            auto priorities = Array();
+            for (int priority : kAutoStartPriorityChoices)
+                priorities.array.push_back(Number(priority));
+            actions.push_back(Object({
+                {"id", String("set-auto-start-priority")},
+                {"arguments", Object({{"priority", Object({
+                    {"type", String("integer")}, {"enum", std::move(priorities)}})}})},
+                {"effects", String("updates the shared Windows logon task priority for the next launch at sign-in")}}));
+        }
         return result;
     }
     if (method != "settings.update" && method != "settings.reset" && method != "settings.action")
@@ -422,13 +453,34 @@ Value HandleGlobalSettings(std::string_view method, const Value& params, const T
     if (method == "settings.action")
     {
         Fields(params, {"target", "ifRevision", "action", "arguments"});
-        if ((target.kind != "global" && target.kind != "general") || Text(params, "action") != "set-auto-start")
+        const auto action = Text(params, "action");
+        if ((target.kind != "global" && target.kind != "general") ||
+            (action != "set-auto-start" && action != "set-auto-start-priority"))
             throw Error("unsupported_action", "Action is not defined for this settings target");
         const auto* arguments = params.Find("arguments");
-        if (!arguments) throw Error("invalid_params", "set-auto-start requires enabled", -32602);
-        Fields(*arguments, {"enabled"}); const auto* enabled = arguments->Find("enabled");
-        if (!enabled || !enabled->IsBoolean()) throw Error("invalid_params", "enabled must be boolean", -32602);
-        SettingsHostActions::Request request; request.action = SettingsHostActions::Action::SetAutoStartEnabled; request.boolValue = enabled->boolean;
+        if (!arguments) throw Error("invalid_params", action + " requires arguments", -32602);
+        SettingsHostActions::Request request;
+        if (action == "set-auto-start-priority")
+        {
+            Fields(*arguments, {"priority"});
+            const auto* priority = arguments->Find("priority");
+            if (!priority || !priority->IsNumber())
+                throw Error("invalid_params", "priority must be 7, 1, or 0", -32602);
+            const auto& choices = kAutoStartPriorityChoices;
+            const auto selected = std::find(choices.begin(), choices.end(), priority->number);
+            if (selected == choices.end())
+                throw Error("invalid_params", "priority must be 7, 1, or 0", -32602);
+            request.action = SettingsHostActions::Action::SetAutoStartPriority;
+            request.value = std::to_wstring(*selected);
+        }
+        else
+        {
+            Fields(*arguments, {"enabled"});
+            const auto* enabled = arguments->Find("enabled");
+            if (!enabled || !enabled->IsBoolean()) throw Error("invalid_params", "enabled must be boolean", -32602);
+            request.action = SettingsHostActions::Action::SetAutoStartEnabled;
+            request.boolValue = enabled->boolean;
+        }
         const auto outcome = context.controller.InvokeHostAction(request);
         if (!outcome.Succeeded()) throw Error(outcome.status == SettingsActionStatus::Busy ? "busy" : "settings_failed", values_detail::Utf8(outcome.message));
         return Response(target, *context.controller.Snapshot(), "applied");
@@ -466,7 +518,7 @@ Value HandleGlobalSettings(std::string_view method, const Value& params, const T
     }
     if (const auto* general = allChanges.Find("general"); general && general->Find("dockEnabled"))
         candidate.desktop.dockEnabled = candidate.general.dockEnabled;
-    CheckCorrelatedValues(candidate, allChanges, context);
+    CheckCorrelatedValues(candidate, current->values, allChanges, context);
     // All fields have been decoded and checked before the first mutation.
     // Domain stores can still fail independently; the result reports that
     // state rather than promising an atomic multi-file transaction.

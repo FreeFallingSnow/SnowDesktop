@@ -1,5 +1,6 @@
 #pragma once
 #include "app_font.h"
+#include "d2d_color_text.h"
 #include "native_tooltip_preferences.h"
 #include "theme/panel_gradient_renderer.h"
 #include <algorithm>
@@ -140,7 +141,7 @@ inline void DrawNativeTooltipText(ID2D1RenderTarget* context, D2D1_RECT_F bounds
         }
     }
     context->PushAxisAlignedClip(content, D2D1_ANTIALIAS_MODE_ALIASED);
-    context->DrawTextLayout(D2D1::Point2F(content.left, textY), measured.layout.Get(),
+    DrawColorTextLayout(context, D2D1::Point2F(content.left, textY), measured.layout.Get(),
         brush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
     context->PopAxisAlignedClip();
 }

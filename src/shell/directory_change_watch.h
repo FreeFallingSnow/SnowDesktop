@@ -3,8 +3,10 @@
 #include <windows.h>
 
 #include <array>
+#include <cstddef>
 #include <memory>
 #include <string>
+#include <string_view>
 
 namespace snowdesktop::shell
 {
@@ -23,9 +25,10 @@ public:
         if (directory_ != INVALID_HANDLE_VALUE) CloseHandle(directory_);
     }
 
-    static std::unique_ptr<DirectoryChangeWatch> Create(const std::wstring& path)
+    static std::unique_ptr<DirectoryChangeWatch> Create(const std::wstring& path, bool subtree = true)
     {
         auto watch = std::unique_ptr<DirectoryChangeWatch>(new DirectoryChangeWatch);
+        watch->subtree_ = subtree;
         watch->directory_ = CreateFileW(path.c_str(), FILE_LIST_DIRECTORY,
             FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
             OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED, nullptr);
@@ -38,6 +41,21 @@ public:
     }
 
     HANDLE Event() const noexcept { return event_; }
+
+    template<class Visitor>
+    void VisitChanges(DWORD bytes, Visitor visit) const
+    {
+        constexpr auto headerSize = offsetof(FILE_NOTIFY_INFORMATION, FileName);
+        if (bytes > buffer_.size()) return;
+        for (size_t offset = 0; offset + headerSize <= bytes;)
+        {
+            const auto& change = *reinterpret_cast<const FILE_NOTIFY_INFORMATION*>(buffer_.data() + offset);
+            if (change.FileNameLength > bytes - offset - headerSize) break;
+            visit(std::wstring_view(change.FileName, change.FileNameLength / sizeof(wchar_t)));
+            if (change.NextEntryOffset < headerSize || change.NextEntryOffset > bytes - offset) break;
+            offset += change.NextEntryOffset;
+        }
+    }
 
     bool Complete(DWORD& bytes) noexcept
     {
@@ -57,7 +75,7 @@ public:
         overlapped_ = {};
         overlapped_.hEvent = event_;
         pending_ = ReadDirectoryChangesW(directory_, buffer_.data(),
-            static_cast<DWORD>(buffer_.size()), TRUE,
+            static_cast<DWORD>(buffer_.size()), subtree_,
             FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME |
                 FILE_NOTIFY_CHANGE_SIZE | FILE_NOTIFY_CHANGE_LAST_WRITE,
             nullptr, &overlapped_, nullptr) != FALSE;
@@ -83,6 +101,7 @@ private:
     OVERLAPPED overlapped_{};
     alignas(DWORD) std::array<BYTE, 64 * 1024> buffer_{};
     bool pending_ = false;
+    bool subtree_ = true;
 };
 
 } // namespace snowdesktop::shell

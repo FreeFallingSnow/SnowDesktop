@@ -93,6 +93,7 @@ struct SettingsController::State
     bool systemTaskbarAutoHideEdited_ = false;
     bool systemTaskbarAlignmentEdited_ = false;
     std::wstring lastActionMessage_;
+    DesktopContentMigrationStatus desktopContentMigration_;
     SnapshotPtr snapshot_;
     SnapshotChangedCallback snapshotChangedCallback_;
     PendingWorkCallback pendingWorkCallback_;
@@ -141,14 +142,15 @@ SettingsActionResult SettingsController::Initialize()
     return loadResult;
 }
 
-SettingsActionResult SettingsController::Reload(SettingsReloadPolicy policy)
+SettingsActionResult SettingsController::Reload()
 {
     if (state_->externalReplacementPending_)
         return ExternalReplacementPendingResult();
     if (!state_->initialized_)
         return Initialize();
-    if (state_->dirtyDomains_ != SettingsDomain::None &&
-        policy == SettingsReloadPolicy::PreservePendingChanges)
+    if (state_->dirtyDomains_ != SettingsDomain::None ||
+        state_->pendingPreviewDomains_ != SettingsDomain::None ||
+        state_->pendingCommitDomains_ != SettingsDomain::None)
     {
         return SettingsActionResult::Busy(
             L"Settings have pending changes and were not reloaded.");
@@ -159,20 +161,44 @@ SettingsActionResult SettingsController::Reload(SettingsReloadPolicy policy)
     if (!LoadProducedUsableSnapshot(loadResult))
         return loadResult;
 
+    const auto& current = state_->values_;
+    const auto failed = loadResult.failedDomains;
+    if (HasSettingsDomain(failed, SettingsDomain::Personalization))
+        loaded.personalization = current.personalization;
+    if (HasSettingsDomain(failed, SettingsDomain::Dock))
+        loaded.dock = current.dock;
+    else
+    {
+        // Layout restores update these values independently of the Dock file.
+        static_cast<DockLayoutSettings&>(loaded.dock) = static_cast<const DockLayoutSettings&>(current.dock);
+        loaded.dock.monitorVisibility = current.dock.monitorVisibility;
+    }
+    if (HasSettingsDomain(failed, SettingsDomain::Navigation))
+        loaded.navigation = current.navigation;
+    if (HasSettingsDomain(failed, SettingsDomain::General))
+        loaded.general = current.general;
+    if (HasSettingsDomain(failed, SettingsDomain::Category))
+        loaded.category = current.category;
+    // Desktop layout and system startup settings can change outside the store.
+    loaded.desktop = current.desktop;
+    loaded.general.dockEnabled = current.general.dockEnabled;
+    loaded.desktop.dockEnabled = current.general.dockEnabled;
+    loaded.general.autoStartEnabled = current.general.autoStartEnabled;
+    loaded.general.autoStartPriority = current.general.autoStartPriority;
     state_->values_ = std::move(loaded);
     diagnostics::SetLogModules(state_->values_.general.diagnosticLogModules);
     NormalizeDockSettings(state_->values_.dock);
-    state_->dirtyDomains_ = SettingsDomain::None;
-    state_->pendingPreviewDomains_ = SettingsDomain::None;
-    state_->pendingCommitDomains_ = SettingsDomain::None;
     state_->retryRequired_ = false;
     state_->lastActionMessage_.clear();
     ++state_->generation_;
     ++state_->revision_;
     state_->domainRevisions_.fill(state_->revision_);
     state_->systemTaskbarRevision_ = state_->revision_;
-    state_->systemTaskbarAutoHideEdited_ = false;
-    state_->systemTaskbarAlignmentEdited_ = false;
+    if (!HasSettingsDomain(failed, SettingsDomain::Dock))
+    {
+        state_->systemTaskbarAutoHideEdited_ = false;
+        state_->systemTaskbarAlignmentEdited_ = false;
+    }
     PublishSnapshot();
     return loadResult;
 }
@@ -195,8 +221,6 @@ SettingsActionResult SettingsController::Open(SettingsRoute route)
             return result;
     }
 
-    if (route.page == SettingsPage::RuntimeModules && !state_->values_.general.showAdvancedSettings)
-        route = SettingsRoute::ForPage(SettingsPage::About, "about.showAdvancedSettings");
     const bool openingSession = !state_->sessionActive_;
     state_->sessionActive_ = true;
     if (openingSession)
@@ -322,6 +346,14 @@ void SettingsController::UpdateGeneral(
     SettingsUpdateMode mode)
 {
     if (state_->externalReplacementPending_) return;
+    // General edits carry a snapshot, but the logon task owns these values.
+    settings.autoStartEnabled = state_->values_.general.autoStartEnabled;
+    settings.autoStartPriority = state_->values_.general.autoStartPriority;
+    if (state_->desktopContentMigration_.running)
+    {
+        settings.dockContentStorageEnabled = state_->values_.general.dockContentStorageEnabled;
+        settings.dockContentStorageDirectory = state_->values_.general.dockContentStorageDirectory;
+    }
     NormalizeGeneralAnimationSettings(settings);
     NormalizeGameModeSettings(settings.gameMode);
     settings.desktopIdleHideDelaySeconds = desktop_idle_hide::NormalizeDelay(settings.desktopIdleHideDelaySeconds);
@@ -331,8 +363,6 @@ void SettingsController::UpdateGeneral(
     settings.diagnosticLogModules = diagnostics::NormalizeLogModules(settings.diagnosticLogModules);
     diagnostics::SetLogModules(settings.diagnosticLogModules);
     state_->values_.general = std::move(settings);
-    if (!state_->values_.general.showAdvancedSettings && state_->route_.page == SettingsPage::RuntimeModules)
-        state_->route_ = SettingsRoute::ForPage(SettingsPage::About, "about.showAdvancedSettings");
     MarkChanged(SettingsDomain::General, mode);
 }
 
@@ -707,6 +737,18 @@ bool SettingsController::SynchronizeGeneral(GeneralSettings settings)
         });
 }
 
+void SettingsController::SynchronizeAutoStart(bool enabled, int priority)
+{
+    if (state_->externalReplacementPending_) return;
+    auto& general = state_->values_.general;
+    general.autoStartEnabled = enabled;
+    general.autoStartPriority = priority;
+    // Publish on owner changes too, including between two other installations.
+    ++state_->revision_;
+    state_->domainRevisions_[DomainIndex(SettingsDomain::General)] = state_->revision_;
+    PublishSnapshot();
+}
+
 bool SettingsController::SynchronizeCategory(CategorySettings settings)
 {
     NormalizeCategorySettings(settings);
@@ -755,6 +797,14 @@ void SettingsController::MarkChanged(
     SchedulePendingWorkIfNeeded(previouslyPending);
 }
 
+void SettingsController::SetDesktopContentMigrationStatus(DesktopContentMigrationStatus status)
+{
+    if (state_->desktopContentMigration_ == status) return;
+    state_->desktopContentMigration_ = status;
+    ++state_->revision_;
+    PublishSnapshot();
+}
+
 void SettingsController::PublishSnapshot()
 {
     auto snapshot = std::make_shared<SettingsSnapshot>();
@@ -783,6 +833,7 @@ void SettingsController::PublishSnapshot()
     snapshot->retryRequired = state_->retryRequired_;
     snapshot->externalReplacementPending = state_->externalReplacementPending_;
     snapshot->lastActionMessage = state_->lastActionMessage_;
+    snapshot->desktopContentMigration = state_->desktopContentMigration_;
     state_->snapshot_ = std::move(snapshot);
 
     if (state_->snapshotChangedCallback_)

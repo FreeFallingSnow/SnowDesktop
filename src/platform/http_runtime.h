@@ -111,6 +111,7 @@ struct HttpRequestOptions
     bool allowHttpAndLocalTargets = false;
     bool sameOriginRedirectsOnly = false;
     bool retryDirect = false;
+    int maxRedirects = 3;
 };
 
 struct HttpResponse
@@ -121,6 +122,7 @@ struct HttpResponse
     std::string body;
     std::string error;
     bool fromCache = false;
+    std::wstring finalUrl{};
 };
 
 class AsyncHttpService
@@ -128,6 +130,8 @@ class AsyncHttpService
 public:
     AsyncHttpService() = default;
     ~AsyncHttpService();
+
+    static HttpResponse Send(const HttpRequestOptions& options, std::stop_token token);
 
     int Submit(HttpRequestOptions options);
     bool Cancel(const std::wstring& widgetId, int requestId);

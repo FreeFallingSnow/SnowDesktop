@@ -2,6 +2,8 @@ local providers=module.require("modules/providers.lua")
 local client=module.require("modules/client.lua")
 local json=module.require("modules/json.lua")
 local whale=resource.image("whale")
+local canPickImage=widget.hasFeature("settings.fileHandle") and widget.hasFeature("task.filesystem.image")
+local DEFAULT_ACCENT=0x2865C9
 local CENTER_GLYPH = widget.hasFeature("draw.glyph")
 
 local function drawFa(glyph, cx, cy, size, color)
@@ -75,9 +77,11 @@ local function config()
 end
 local function palette()
     local darkText=widget.theme().contentTheme==1
+    local custom=storage.get("customAccent")
+    local accent=(custom==true or custom=="1" or custom=="true") and tonumber(storage.get("accent"))
     return {primary=darkText and 0x202E45 or 0xEDF4FF,secondary=darkText and 0x5B6C83 or 0xB1C1D8,
         card=darkText and 0xF6F9FF or 0x142338,border=darkText and 0x91A8C6 or 0x93AFD5,
-        blue=darkText and 0x2865C9 or 0x92BEFF,green=darkText and 0x197352 or 0x8DDBB5,
+        accent=accent or (darkText and DEFAULT_ACCENT or 0x92BEFF),green=darkText and 0x197352 or 0x8DDBB5,
         orange=darkText and 0xA55319 or 0xFFC18B}
 end
 local CENTER_TEXT = widget.hasFeature("draw.text.inkAlignment") and {y="center"} or nil
@@ -184,7 +188,7 @@ local function hero(x,y,w,h,m,c,colors,row)
         elseif data.kind=="balance" then amount=money(data.remaining,data.currency)
         elseif data.windows[1] then amount=data.currency and money(data.windows[1].remaining,data.currency) or number(data.windows[1].percent).."%" end
     end
-    fitted(x+pad,groupTop+rhythm*1.12,amount,row*(data and 1.44 or 0.94),data and colors.blue or colors.secondary,inner,true,rhythm*1.45)
+    fitted(x+pad,groupTop+rhythm*1.12,amount,row*(data and 1.44 or 0.94),data and colors.accent or colors.secondary,inner,true,rhythm*1.45)
     if data then
         local statusColor=label==c.available and colors.green or colors.orange
         local statusY=groupTop+rhythm*2.91
@@ -233,7 +237,7 @@ local function details(x,y,w,h,m,c,colors,row,stack,embedded)
             fitted(x,cy+rh*0.33,value,row*0.65,colors.primary,w,true,rh*0.42)
             local py=cy+rh*0.86;local ph=row*0.12
             draw.rect(x,py,w,ph,colors.border,ph*0.5,0.3)
-            if item.percent>0 then draw.rect(x,py,w*item.percent/100,ph,colors.blue,ph*0.5,0.94) end
+            if item.percent>0 then draw.rect(x,py,w*item.percent/100,ph,colors.accent,ph*0.5,0.94) end
         end
     end
 end
@@ -284,7 +288,7 @@ local function render(_context,m)
         local imageY=imageTop+(imageHeight-imageSide)*0.55
         region("whale",imageX,imageY,imageSide,imageSide,c.refresh,true)
         local shrink=interaction.isPressed("whale") and 0.95 or 1
-        draw.imageFit(whale,imageX+imageSide*(1-shrink)*0.5,imageY+imageSide*(1-shrink)*0.5,imageSide*shrink,imageSide*shrink,"contain","center",1)
+        draw.imageFit(m.portrait or whale,imageX+imageSide*(1-shrink)*0.5,imageY+imageSide*(1-shrink)*0.5,imageSide*shrink,imageSide*shrink,"contain","center",1)
     else
         local available=bottom-top
         local bodyWidth=w-pad*2;local innerPad=row*0.70
@@ -316,11 +320,11 @@ local function render(_context,m)
     local action=whaleMode and c.show_details or c.back_to_whale
     local actionId=whaleMode and "mode.data" or "mode.whale"
     local buttonWidth=math.min(draw.measureText(action,row*0.41,0,false).width+row*1.05,w-pad*2-row*1.4)
-    draw.rect(ox+pad,footerY,buttonWidth,row*0.94,colors.blue,row*0.28,0.09)
+    draw.rect(ox+pad,footerY,buttonWidth,row*0.94,colors.accent,row*0.28,0.09)
     region(actionId,ox+pad,footerY,buttonWidth,row*0.94,action)
-    fitted(ox+pad+row*0.32,footerY,action,row*0.41,colors.blue,buttonWidth-row*1.05,false,row*0.94)
+    fitted(ox+pad+row*0.32,footerY,action,row*0.41,colors.accent,buttonWidth-row*1.05,false,row*0.94)
     drawFa(whaleMode and "" or "", ox + pad + buttonWidth - row * 0.35,
-        footerY + row * 0.47, row * 0.28, colors.blue)
+        footerY + row * 0.47, row * 0.28, colors.accent)
     local consoleX=ox+w-pad-row
     region("console",consoleX,footerY,row,row*0.94,c.console)
     drawFa("", consoleX + row / 2, footerY + row * 0.47, row * 0.38, colors.secondary)
@@ -343,6 +347,17 @@ local function render(_context,m)
         end
     end
 end
+local function loadPortrait(m)
+    if not canPickImage or m.preview then return end
+    if m.imageTask then task.cancel(m.imageTask) end
+    m.imageTask=nil
+    m.portrait=nil
+    local handle=storage.get("portrait")
+    if handle and widget.hasPermission("filesystem.userSelected.read") then
+        m.imageTask=task.start("filesystem.image",{handle=handle,maxDimension=1024})
+    end
+end
+
 local function setup(context)
     local m={preview=context.preview==true}
     m.client=client.new({config=config,permission=function()return widget.hasPermission("network.internet")end,
@@ -366,7 +381,7 @@ local function setup(context)
         elseif sample=="stale" then m.client.error="network"
         elseif sample=="low" then m.client.data.remaining=2.35
         elseif sample=="depleted" then m.client.data.remaining=0;m.client.data.available=false end
-    else m.client:refresh(false);schedule.every("balance.tick",15000,{whenHidden="pause"}) end
+    else loadPortrait(m);m.client:refresh(false);schedule.every("balance.tick",15000,{whenHidden="pause"}) end
     return m
 end
 local function menu()
@@ -379,10 +394,18 @@ local function menu()
 end
 local function event(_context,m,e)
     if e.kind=="task.complete" then
-        if e.taskId==m.openTask then m.openTask=nil end
-        if not m.preview then m.client:complete(e) end
+        if m.imageTask and e.taskId==m.imageTask then
+            m.imageTask=nil
+            if e.ok and e.value then m.portrait=e.value.image end
+        elseif e.taskId==m.openTask then m.openTask=nil
+        elseif not m.preview then m.client:complete(e) end
     elseif e.kind=="settings.changed" and not e.preview and not m.preview then
-        m.client:settingsChanged(e.keys)
+        local updateClient=not e.keys or #e.keys==0
+        for _,key in ipairs(e.keys or {}) do
+            if key=="portrait" then loadPortrait(m)
+            elseif key~="accent" and key~="customAccent" then updateClient=true end
+        end
+        if updateClient then m.client:settingsChanged(e.keys) end
     elseif (e.kind=="schedule" and e.id=="balance.tick") or (e.kind=="visibility" and e.visible) then
         if not m.preview then m.client:refresh(false) end
     elseif e.kind=="action" then
@@ -414,6 +437,17 @@ local function settings()
         if provider then field.showWhen={key="provider",operator="equals",value=provider} end
         fields[#fields+1]=field
     end
+    if canPickImage then
+        add({key="portrait",type="fileHandle",access="read",extensions={"png","jpg","jpeg","webp","bmp","gif"},
+            label=l10n.tr("lua_widget.api_balance_whale.portrait"),
+            description=l10n.tr("lua_widget.api_balance_whale.portrait_hint"),
+            agentDescription="Select a local image for whale mode. It fits without cropping and remains clickable to refresh. Clearing the selection, denying read access or a decode failure restores the whale. Data mode hides the image."})
+    end
+    add({key="customAccent",type="bool",default=false,label=l10n.tr("lua_widget.api_balance_whale.custom_accent"),
+        agentDescription="Use the selected accent in both modes. Turn off to restore adaptive blue without losing the chosen color."})
+    add({key="accent",type="color",default=DEFAULT_ACCENT,label=l10n.tr("lua_widget.api_balance_whale.accent"),
+        showWhen={key="customAccent",operator="truthy"},
+        agentDescription="RGB color for the main amount, quota bars and mode switch when customAccent is on. Does not tint the image or change status colors."})
     add({key="interval",type="duration",label=c.interval,default=300,min=60,max=86400})
     add({key="lowBalance",type="float",label=c.threshold,default=10,min=0,max=1000000})
     add({key="lowQuota",type="int",label=c.quota_threshold,default=10,min=0,max=100})
@@ -431,4 +465,9 @@ end
 return widget.define({name=copy().name,useCustomStyle=true,followPersonalizationDefault=true,showTitle=false,
     bg=0x172439,border=0xFFFFFF,alpha=0.40,borderAlpha=0.18,gradientEndA=0.30,
     setup=setup,render=render,event=event,menu=menu,settings=settings(),
-    dispose=function(_context,m)m.client:dispose();schedule.cancel("balance.tick");if m.openTask then task.cancel(m.openTask) end end})
+    dispose=function(_context,m)
+        m.client:dispose()
+        schedule.cancel("balance.tick")
+        if m.imageTask then task.cancel(m.imageTask) end
+        if m.openTask then task.cancel(m.openTask) end
+    end})

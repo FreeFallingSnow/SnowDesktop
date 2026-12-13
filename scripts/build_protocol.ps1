@@ -52,7 +52,6 @@ function Open-VisibleTask($Ledger, [string]$Id, [string]$Name, [string]$Adapter,
         if ($found[0].phase -in 'completed','cancelled') { throw 'Task ID is closed; use a new ID for a new task.' }
         return $found[0]
     }
-    if (@($Ledger.tasks).Count -ge 2000) { throw 'Task ledger is full; archive through a reviewed migration. No task was removed.' }
     if ([string]::IsNullOrWhiteSpace($Name)) { $Name=$Id }
     $now=[DateTime]::UtcNow.ToString('o')
     $task=[pscustomobject]@{id=$Id; displayName=$Name; phase='investigating'; revision=[long]0; requirementsRevision=[long]0;
@@ -121,9 +120,8 @@ function Get-CompactBatch($Batch,[string]$Participant) {
         participantCount=$members.Count;participants=@($members|Select-Object -First 32|ForEach-Object {[pscustomobject]@{id=$_.id;state=$_.state;editRevision=(Get-EditRevision $_);independentResult=(Get-Field $_ 'independentResult')}});
         participantsTruncated=($members.Count -gt 32)}
 }
-function Get-CompactCollaborationStatus($State,[string]$Participant,$Current,$Result) {
-    $ledger=Get-Field $State 'taskLedger';$tasks=@(Get-Field $ledger 'tasks' @())
-    $own=@($tasks|Where-Object id -eq $Participant|Select-Object -First 1)
+function Get-CompactCollaborationStatus($State,[string]$Participant,$Current,$Result,$TaskRecord) {
+    $ledger=Get-Field $State 'taskLedger'
     $candidates=@(Get-Field $State 'activeCandidates' @())
     $events=@(Get-TaskEvents $ledger $Participant)
     $recent=@($events|Select-Object -Last 8|ForEach-Object {
@@ -132,8 +130,8 @@ function Get-CompactCollaborationStatus($State,[string]$Participant,$Current,$Re
             agentAcknowledged=(@($_.receipts|Where-Object {$_.task -eq $Participant -and $_.level -eq 'agent'}).Count -gt 0)}
     })
     $task=$null
-    if($own.Count){
-        $entry=$own[0]
+    if($TaskRecord){
+        $entry=$TaskRecord
         $task=[pscustomobject]@{id=$entry.id;displayName=$entry.displayName;phase=$entry.phase;revision=$entry.revision;requirementsRevision=$entry.requirementsRevision;hostParticipation=(Get-Field $entry 'hostParticipation' 'host');
             lastHeartbeatUtc=$entry.lastHeartbeatUtc;lastProgressUtc=$entry.lastProgressUtc;progress=$entry.progress;blocker=$entry.blocker;closedUtc=$entry.closedUtc;
             previousTask=(Get-Field $entry 'previousTask');continuationRoot=(Get-Field $entry 'continuationRoot');generation=(Get-Field $entry 'generation' 1);

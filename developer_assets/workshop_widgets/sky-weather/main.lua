@@ -21,8 +21,6 @@ local previousSky
 local weekdayKeys={"lua_widget.sky_weather.sun_day","lua_widget.sky_weather.mon_day",
     "lua_widget.sky_weather.tue_day","lua_widget.sky_weather.wed_day","lua_widget.sky_weather.thu_day",
     "lua_widget.sky_weather.fri_day","lua_widget.sky_weather.sat_day"}
-local langs={["zh-CN"]="zh",["zh-TW"]="zh",["en-US"]="en",["ja-JP"]="ja",["ko-KR"]="ko",
-    ["de-DE"]="de",["fr-FR"]="fr",["es-ES"]="es",["es-419"]="es",["pt-BR"]="pt"}
 local sourceKeys={satellite="lua_widget.sky_weather.location_satellite",wifi="lua_widget.sky_weather.location_wifi",cellular="lua_widget.sky_weather.location_cellular"}
 local function config()
     local selection=storage.get("citySelection")
@@ -515,7 +513,7 @@ local function setup(context)
     local retryDirect=widget.hasFeature("task.network.retryDirect") and true or nil
     m.citySearch=cities.search({start=function(args)return task.start("network.request",args)end,cancel=task.cancel,
         retryDirect=retryDirect,
-        decode=json.decode,encode=weather.encode,language=function()return langs[l10n.language()] or "en"end})
+        decode=json.decode,encode=weather.encode,language=function()return weather.geocodingLanguage(l10n.language())end})
     m.weather=weather.new({config=config,permission=function() return widget.hasPermission("network.internet") end,
         retryDirect=retryDirect,
         language=l10n.language,now=time.now,monotonic=time.monotonic,decode=json.decode,

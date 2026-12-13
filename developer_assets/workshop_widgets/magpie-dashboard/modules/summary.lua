@@ -72,9 +72,9 @@ local function quotaCell(key, entry, compact, width, solo, colors)
     local hint = entry.hint or entry.label .. " · " .. amount
     local children = {
         text(key .. ".caption", entry.label, solo and 11 or 10, colors.muted,
-            { height = solo and 18 or 15, textAlign = align, tooltip = entry.hint or entry.label }),
+            { height = solo and 18 or 15, textAlign = align }),
         text(key .. ".value", amount, size, entry.tone,
-            { height = size + (solo and 8 or 6), textAlign = align, bold = true, tooltip = hint }),
+            { height = size + (solo and 8 or 6), textAlign = align, bold = true }),
     }
     if solo and entry.progress then
         children[#children + 1] = view.progressBar({ key = key .. ".meter", width = "fill", height = 3,
@@ -95,17 +95,22 @@ local function quotaRow(account, model, index, labels, colors, layout, now)
     local metricsWidth = stacked and width or width - nameWidth - 9
     local columns = compact and 3 or math.max(1, math.min(4, math.floor((metricsWidth + 8) / 76)))
     local heading = layout.name
-    local accessible = heading
+    -- A child tooltip would register a separate region above the card's click target.
+    local hints = { heading }
+    for _, entry in ipairs(entries) do hints[#hints + 1] = entry.hint end
+    local tooltip = table.concat(hints, "\n")
+    if #tooltip > 4096 then tooltip = tooltip:sub(1, utf8.offset(tooltip, 0, 4094) - 1) .. "…" end
     local name = text(key .. ".name", heading .. (width < 195 and "" or " ›"),
         solo and 18 or (width < 195 and 12 or 16),
         colors.text, { width = stacked and "fill" or nameWidth, bold = true,
-            height = solo and 32 or (compact and 22 or 27), tooltip = accessible })
+            height = solo and 32 or (compact and 22 or 27) })
     local spec = { key = key, width = "fill", events = { click = {
             id = "summary.account", value = readings.orderKey(account.id) } },
         padding = { horizontal = inset, vertical = compact and 5 or 10 },
         style = { background = colors.card, opacity = colors.cardOpacity, cornerRadius = 11 },
         hoverStyle = { background = colors.tab, cornerRadius = 11 },
-        accessibility = { role = "button", label = accessible } }
+        tooltip = tooltip,
+        accessibility = { role = "button", label = heading } }
 
     local inlineReading = false
     if (compact or layout.tall or #entries > columns) and not solo then
@@ -116,14 +121,13 @@ local function quotaRow(account, model, index, labels, colors, layout, now)
                     name = row(key .. ".title", {
                         name,
                         text(key .. ".titleReading", entry.compact or entry.value, entry.balance and 16 or 12, entry.tone,
-                            { width = widthForValue, height = 22, bold = true, textAlign = "end",
-                                tooltip = entry.hint or entry.label }),
+                            { width = widthForValue, height = 22, bold = true, textAlign = "end" }),
                     }, 4)
                 else
                     name = view.column({ key = key .. ".title", width = nameWidth, gap = 0, children = {
                         name,
                         text(key .. ".titleReading", entry.value, 12, entry.tone,
-                            { height = 17, bold = true, tooltip = entry.hint }),
+                            { height = 17, bold = true }),
                     } })
                 end
                 inlineReading = true

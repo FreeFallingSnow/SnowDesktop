@@ -1,4 +1,5 @@
 #include "widget_view_renderer.h"
+#include "ui/render/d2d_color_text.h"
 
 #include "widget_button_fill.h"
 #include "widget_draw_context.h"
@@ -534,7 +535,7 @@ static void DrawDeclarativeViewInput(WidgetDrawContext* state, const WidgetViewH
         static_cast<int>(showingPlaceholder ? 0x94A3B8 : foreground),
         opacity);
     if (textBrush)
-        state->ctx->DrawTextLayout(D2D1::Point2F(
+        DrawColorTextLayout(state->ctx, D2D1::Point2F(
             state->widgetRect.left + originX,
             state->widgetRect.top + originY), layout.Get(), textBrush,
             D2D1_DRAW_TEXT_OPTIONS_CLIP);
@@ -626,7 +627,7 @@ static void DrawDeclarativeSelect(WidgetDrawContext* state,
             SetViewTextLayoutAlignment(layout.Get(), node.textAlign);
             layout->SetParagraphAlignment(
                 DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-            state->ctx->DrawTextLayout(D2D1::Point2F(
+            DrawColorTextLayout(state->ctx, D2D1::Point2F(
                 state->widgetRect.left + textLeft,
                 state->widgetRect.top + content.y), layout.Get(), brush,
                 D2D1_DRAW_TEXT_OPTIONS_CLIP);
@@ -701,7 +702,7 @@ static void DrawWidgetMonthCalendar(WidgetDrawContext* state, const WidgetViewHo
         layout->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
         if (ID2D1SolidColorBrush* brush = GetCachedBrush(state,
                 static_cast<int>(color), alpha))
-            state->ctx->DrawTextLayout(D2D1::Point2F(
+            DrawColorTextLayout(state->ctx, D2D1::Point2F(
                 state->widgetRect.left + frame.x,
                 state->widgetRect.top + frame.y), layout.Get(), brush,
                 D2D1_DRAW_TEXT_OPTIONS_CLIP);
@@ -1589,7 +1590,7 @@ static void DrawWidgetViewNode(WidgetDrawContext* state, const WidgetViewHost& h
                     if (ID2D1SolidColorBrush* textBrush = GetCachedBrush(
                             state, static_cast<int>(foreground),
                             optionOpacity))
-                        state->ctx->DrawTextLayout(D2D1::Point2F(
+                        DrawColorTextLayout(state->ctx, D2D1::Point2F(
                             textLeft, optionRect.top), layout.Get(),
                             textBrush);
                 }
@@ -2032,7 +2033,10 @@ static void DrawWidgetViewNode(WidgetDrawContext* state, const WidgetViewHost& h
                         *brush, origin, *node.textGlowRadius);
                 else
                 {
-                    state->ctx->DrawTextLayout(origin, layout.Get(), brush);
+                    if (iconNode)
+                        state->ctx->DrawTextLayout(origin, layout.Get(), brush);
+                    else
+                        DrawColorTextLayout(state->ctx, origin, layout.Get(), brush);
                     if (auto* paint = state->desktopSurfacePaint;
                         paint && paint->revision != 0 && node.localRefresh)
                     {
@@ -2398,7 +2402,7 @@ void DrawWidgetSelectOverlays(WidgetDrawContext* state, const WidgetViewHost& ho
                             layout.Get(), node.textAlign);
                         layout->SetParagraphAlignment(
                             DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-                        state->ctx->DrawTextLayout(D2D1::Point2F(
+                        DrawColorTextLayout(state->ctx, D2D1::Point2F(
                             rect.left + (rightToLeft ? 10.0f : 30.0f),
                             rect.top), layout.Get(),
                             brush, D2D1_DRAW_TEXT_OPTIONS_CLIP);

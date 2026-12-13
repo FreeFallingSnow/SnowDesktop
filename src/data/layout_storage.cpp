@@ -108,6 +108,7 @@ JsonValue EncodeDockLayout(const DockLayoutSettings& settings, int monitorVisibi
         {"mergedIconScale", NumberValue(settings.mergedIconScale)},
         {"lastMonitorUseHomeSize", BooleanValue(settings.lastMonitorUseHomeSize)},
         {"mergedBarHeight", NumberValue(settings.mergedBarHeight)},
+        {"mergedCenterWidthScalePercent", NumberValue(settings.mergedCenterWidthScalePercent)},
     };
     return encoded;
 }
@@ -675,6 +676,8 @@ bool DecodeDockLayout(const JsonValue& root, Document& document,
         !ReadBoolean(*value, "showOnlyWhenSummoned", "dockLayout.showOnlyWhenSummoned", decoded.showOnlyWhenSummoned, error) ||
         !ReadBoolean(*value, "lastMonitorUseHomeSize", "dockLayout.lastMonitorUseHomeSize", decoded.lastMonitorUseHomeSize, error) ||
         !ReadInteger(*value, "mergedBarHeight", "dockLayout.mergedBarHeight", decoded.mergedBarHeight, error) ||
+        !ReadInteger(*value, "mergedCenterWidthScalePercent", "dockLayout.mergedCenterWidthScalePercent",
+            decoded.mergedCenterWidthScalePercent, error) ||
         !ReadBoolean(*value, "reserveScreenSpace", "dockLayout.reserveScreenSpace", decoded.reserveScreenSpace, error))
         return false;
     if (position < 0 || position > 3)
@@ -688,6 +691,9 @@ bool DecodeDockLayout(const JsonValue& root, Document& document,
     decoded.mergedIconScale = mergedIconScale.value_or(ClampMergedDockIconScale(decoded.thicknessScale));
     if (decoded.mergedBarHeight < 32 || decoded.mergedBarHeight > 96)
         return Fail(error, "dockLayout.mergedBarHeight", "must be between 32 and 96");
+    if (decoded.mergedCenterWidthScalePercent < kMergedCenterMinimumWidthScalePercent ||
+        decoded.mergedCenterWidthScalePercent > kMergedCenterMaximumWidthScalePercent)
+        return Fail(error, "dockLayout.mergedCenterWidthScalePercent", "is outside the supported range");
     if (decoded.thicknessScale < kDockMinimumScale || decoded.thicknessScale > kDockMaximumScale)
         return Fail(error, "dockLayout.thicknessScale", "is outside the supported range");
     if (decoded.edgeDistanceScale < kDockMinimumEdgeDistanceScale || decoded.edgeDistanceScale > kDockMaximumEdgeDistanceScale)
@@ -716,6 +722,13 @@ bool DecodeDocument(const JsonValue& root, Document& document,
         return Fail(error, "layout root", "must be an object");
 
     Document decoded;
+    if (const auto* directory = root.Find("desktopContentRoot"); directory && directory->IsString())
+        decoded.desktopContentRoot = directory->string;
+    if (const auto* identities = root.Find("desktopContentFileIdentities"); identities && identities->IsObject())
+        for (const auto& [key, identity] : identities->object)
+            if (identity.IsString() && !key.empty() && identity.string.size() == 64 &&
+                identity.string.find_first_not_of("0123456789abcdef") == std::string::npos)
+                decoded.desktopContentFileIdentities.emplace_back(key, identity.string);
     const JsonValue* overrides = nullptr;
     if (!ReadObjectArray(root, "iconOverrides", overrides, error)) return false;
     if (overrides) for (const auto& object : overrides->array)
@@ -783,6 +796,10 @@ bool DecodeDocument(const JsonValue& root, Document& document,
         !ReadOptionalInteger(root, "widgetContentOptionsSchemaVersion",
             "widgetContentOptionsSchemaVersion",
             decoded.widgetContentOptionsSchemaVersion, error) ||
+        !ReadOptionalInteger(root, "desktopAutoArrangeMode", "desktopAutoArrangeMode",
+            decoded.desktopAutoArrangeMode, error) ||
+        !ReadOptionalRootBoolean(root, "desktopAutoArrangeAscending",
+            decoded.desktopAutoArrangeAscending, error) ||
         !ReadOptionalString(root, "firstPageMonitor", "firstPageMonitor",
             decoded.firstPageMonitor, error) ||
         !ReadOptionalString(root, "lastPageMonitor", "lastPageMonitor",
@@ -994,9 +1011,7 @@ bool ReadAndDecode(const std::filesystem::path& path,
 
 std::filesystem::path BackupPath(const std::filesystem::path& layoutPath)
 {
-    std::filesystem::path backup = layoutPath;
-    backup += L".last-good";
-    return backup;
+    return atomic_file::RecoveryPath(layoutPath);
 }
 
 bool ParseDocument(std::string_view contents, Document& document,
@@ -1130,7 +1145,7 @@ bool BuildClearedDocument(std::string_view contents, std::string& cleared,
     if (!ParseJson(contents, root, error) || !DecodeDocument(root, document, error))
         return false;
     for (const char* key : {"pages", "items", "widgets", "dockEntries", "navTabOrder",
-             "firstPageMonitor", "lastPageMonitor"})
+             "firstPageMonitor", "lastPageMonitor", "desktopContentFileIdentities"})
         root.object.erase(key);
     root.object["dockEnabled"] = BooleanValue(kDefaultDockEnabled);
     root.object["dockLayout"] = EncodeDockLayout(DockLayoutSettings{});
@@ -1153,29 +1168,7 @@ bool SaveClearedDocument(const std::filesystem::path& layoutPath,
         !document.navTabOrder.empty())
         return Fail(error, "cleared layout", "must not contain placement records");
 
-    const auto recovery = BackupPath(layoutPath);
-    std::error_code existsError;
-    const bool hadRecovery = std::filesystem::exists(recovery, existsError);
-    std::string previousRecovery;
-    if (existsError || (hadRecovery &&
-            !atomic_file::ReadAll(recovery, previousRecovery, error)))
-        return false;
-
-    // Publish the fresh fallback first, then atomically replace the primary.
-    // An interrupted commit still has either the old valid primary or the
-    // new valid primary; a completed reset never recovers the old layout.
-    if (!atomic_file::WriteAll(recovery, cleared, {}, error))
-        return false;
-    if (atomic_file::WriteAll(layoutPath, cleared, {}, error))
-        return true;
-
-    std::string rollbackError;
-    const bool restored = hadRecovery
-        ? atomic_file::WriteAll(recovery, previousRecovery, {}, &rollbackError)
-        : (std::filesystem::remove(recovery, existsError), !existsError);
-    if (!restored && error)
-        *error += "; recovery rollback failed: " + rollbackError + existsError.message();
-    return false;
+    return atomic_file::WriteWithRecovery(layoutPath, cleared, error);
 }
 
 bool PrepareInitializationExperiment(const std::filesystem::path& originalLayout,
@@ -1204,7 +1197,7 @@ bool ClearLayoutAndStorage(const std::filesystem::path& layoutPath,
         return false;
     if (!SaveClearedDocument(layoutPath, cleared, error))
         return false;
-    if (atomic_file::WriteAll(storagePath, "{}\n", {}, error))
+    if (atomic_file::WriteWithRecovery(storagePath, "{}\n", error))
         return true;
 
     // A failed atomic storage write leaves its old contents in place. Restore

@@ -39,6 +39,7 @@ enum class RenameTargetKind
     FolderEntry,
     DockFolderEntry,
     SearchResult,
+    LibraryTab,
 };
 
 /** Keeps rename targets mutually exclusive across every application surface. */
@@ -82,6 +83,14 @@ public:
 
     bool IsSearchResult() const { return kind_ == RenameTargetKind::SearchResult; }
     const std::wstring& Path() const { return path_; }
+    void BeginLibraryTab(const std::wstring& address, const std::wstring& path)
+    {
+        Begin(RenameTargetKind::LibraryTab, InvalidIndex, InvalidIndex);
+        libraryAddress_ = address;
+        path_ = path;
+    }
+    bool IsLibraryTab() const { return kind_ == RenameTargetKind::LibraryTab; }
+    const std::wstring& LibraryAddress() const { return libraryAddress_; }
 
     void SetQuickNavigationPresentation(bool value)
     {
@@ -92,6 +101,7 @@ public:
     void Reset()
     {
         path_.clear();
+        libraryAddress_.clear();
         kind_ = RenameTargetKind::None;
         index_ = InvalidIndex;
         ownerIndex_ = InvalidIndex;
@@ -147,6 +157,7 @@ private:
         if (sessionId_ == 0)
             ++sessionId_;
         path_.clear();
+        libraryAddress_.clear();
         kind_ = kind;
         index_ = index;
         ownerIndex_ = ownerIndex;
@@ -159,5 +170,6 @@ private:
     std::size_t index_ = InvalidIndex;
     std::size_t ownerIndex_ = InvalidIndex;
     std::wstring path_;
+    std::wstring libraryAddress_;
     bool quickNavigationPresentation_ = false;
 };

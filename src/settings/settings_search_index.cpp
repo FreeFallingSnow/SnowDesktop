@@ -169,9 +169,6 @@ int MatchField(const std::u32string& field,
 bool PageMayBeIndexed(SettingsPage page,
     const SettingsSearchIndexInput& input) noexcept
 {
-    if (page == SettingsPage::RuntimeModules) return input.advancedSettingsVisible;
-    if (page == SettingsPage::DeveloperTools)
-        return input.developerToolsVisible;
     if (page == SettingsPage::Debug)
         return input.debugVisible;
     return true;

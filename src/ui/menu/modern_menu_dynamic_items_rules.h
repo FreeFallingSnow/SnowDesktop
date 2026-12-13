@@ -10,13 +10,29 @@ inline bool ApplyPrefetchedChildren(std::vector<Item> &current, const std::vecto
                                     bool safe, Before before, After after)
 {
     if (!safe) return false;
+    const auto ordinary = [](const Item& row) {
+        return !row.separator && !row.quickAction && !row.inlineAction && !row.textInput;
+    };
     bool changed = false;
     for (auto &item : current)
     {
+        // A disabled command placeholder reserves an ordinary row. Its
+        // confirmed action may have a different name and icon in that slot.
+        const bool pendingCommand = item.childrenPending && !item.enabled && ordinary(item);
         const auto next = std::find_if(updated.begin(), updated.end(), [&](const auto &candidate) {
-            return item.command && candidate.command == item.command && candidate.label == item.label;
+            return item.command && candidate.command == item.command &&
+                (candidate.label == item.label ||
+                    (pendingCommand && !candidate.childrenPending && ordinary(candidate)));
         });
         if (next == updated.end()) continue;
+        if (pendingCommand && !next->childrenPending && ordinary(*next))
+        {
+            before(item.children);
+            item = *next;
+            after(item.children);
+            changed = true;
+            continue;
+        }
         // Image content does not move the row or change its command target.
         // Correct interim artwork even while its loaded cascade stays open.
         if (next->image && item.image != next->image)
@@ -47,7 +63,8 @@ inline bool SameRootRow(const Item &left, const Item &right)
         return std::tie(i.command, i.label, i.glyph, i.enabled, i.checked, i.separator,
             i.iconFont, i.quickAction, i.quickIcon, i.inlineAction, i.inlineGroup,
             i.compactInlineAction, i.horizontalScrollAction, i.textInput, i.inputText,
-            i.image, i.accessKey, i.measureInlineAction, i.builtinIcon, i.fitInlineActionToContent);
+            i.image, i.accessKey, i.measureInlineAction, i.builtinIcon, i.fitInlineActionToContent,
+            i.inlinePrimary, i.inlineContent);
     };
     return left.children.empty() == right.children.empty() && row(left) == row(right);
 }

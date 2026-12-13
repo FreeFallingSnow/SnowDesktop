@@ -93,6 +93,28 @@ std::vector<std::wstring> Members(const DesktopWidget& widget)
         : std::vector<std::wstring>{widget.id};
 }
 
+bool MoveAdjacentMember(std::vector<DesktopWidget>& widgets, size_t owner,
+    std::wstring_view member, std::wstring_view neighbor, bool down)
+{
+    if (owner >= widgets.size() || widgets[owner].type != DesktopWidgetType::LuaStack)
+        return false;
+    auto& stack = widgets[owner];
+    auto& members = stack.childWidgetIds;
+    const auto from = std::ranges::find(members, member);
+    if (from == members.end() || (down ? from + 1 == members.end() : from == members.begin()))
+        return false;
+    const auto to = down ? from + 1 : from - 1;
+    if (*to != neighbor || *from == *to) return false;
+
+    const auto active = Active(widgets, owner);
+    if (active >= widgets.size()) return false;
+    // An older layout may rely on the first valid member as its active fallback.
+    if (stack.activeCategoryId != widgets[active].id)
+        stack.activeCategoryId = widgets[active].id;
+    std::iter_swap(from, to);
+    return true;
+}
+
 bool MemberDrag::Begin(const std::vector<DesktopWidget>& widgets, size_t owner)
 {
     Reset();

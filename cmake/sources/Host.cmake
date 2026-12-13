@@ -51,6 +51,7 @@ set(SNOWDESKTOP_SOURCES
     src/app/shell/app_desktop_reload.cpp
     src/app/shell/app_window_observation.cpp
     src/app/dock/app_dock_drop.cpp
+    src/app/dock/app_dock_content_migration.cpp
     src/app/dock/app_dock_running_drag.cpp
     src/app/dock/dock_running_drag_state.h
     src/app/dock/dock_input_diagnostics.h
@@ -207,6 +208,7 @@ set(SNOWDESKTOP_SOURCES
     src/app/lifecycle/app_message_dispatch.cpp
     src/shell/shell_context_menu_site.cpp
     src/shell/shell_new_menu.h
+    src/desktop/explorer_icon_visibility.cpp
     src/desktop/windows_desktop_layout.cpp
     src/desktop/window_edge_reveal.cpp
     src/shell/shell_launch_worker.cpp
@@ -401,11 +403,20 @@ set(SNOWDESKTOP_SOURCES
     src/steam/steam_presence.h
     src/system/calendar/calendar_service.cpp
     src/system/calendar/calendar_ics.cpp
+    src/system/calendar/calendar_caldav.cpp
+    src/system/calendar/calendar_feishu.cpp
+    src/system/calendar/calendar_feishu_device.cpp
+    src/system/calendar/calendar_feishu_device.h
+    src/system/calendar/calendar_feishu_extras.cpp
+    src/system/calendar/calendar_protected_storage.cpp
     src/system/calendar/calendar_subscriptions.cpp
     src/system/calendar/calendar_display.cpp
     src/data/full_data_backup.cpp
+    src/data/stored_zip_archive.h
     src/data/portable_data_migration.cpp
     src/platform/single_instance.cpp
+    src/platform/explorer_shell_launch.cpp
+    src/platform/explorer_shell_launch.h
     src/platform/game_mode_guard.cpp
     src/platform/game_mode_guard.h
     src/platform/force_restart_hotkey.cpp
@@ -436,6 +447,8 @@ set(SNOWDESKTOP_SOURCES
     src/desktop/desktop_icon_settings.cpp
     src/common/utf8.cpp
     src/diagnostics/diagnostic_log.cpp
+    src/diagnostics/diagnostic_log_export.cpp
+    src/diagnostics/diagnostic_log_export.h
     src/platform/operation_feedback.cpp
     src/desktop/desktop_display_settings.h
     src/settings/settings_controller.cpp
@@ -493,6 +506,8 @@ set(SNOWDESKTOP_SOURCES
     src/winui/status_bar_page_presenter.h
     src/winui/calendar_page_presenter.cpp
     src/winui/calendar_page_presenter.h
+    src/winui/feishu_calendar_presenter.cpp
+    src/winui/feishu_extras_presenter.cpp
     src/winui/screen_time_page_presenter.cpp
     src/winui/screen_time_page_presenter.h
     src/winui/screen_time_page_actions.h
@@ -730,6 +745,7 @@ set(SNOWDESKTOP_SOURCES
     src/widget/view/widget_text_input_rules.cpp
     src/widget/storage/widget_storage_transaction.cpp
     src/widget/storage/widget_storage_value.cpp
+    src/widget/storage/widget_storage_persistence.cpp
     src/widget/storage/widget_storage_runtime.cpp
     src/widget/storage/widget_storage_runtime.h
     src/widget/storage/widget_storage_lua.cpp
@@ -752,6 +768,7 @@ set(SNOWDESKTOP_SOURCES
     src/diagnostics/performance_capture.cpp
     src/diagnostics/performance_process_resources.cpp
     src/diagnostics/performance_process_resources.h
+    src/diagnostics/startup_diagnostics.h
     src/app/render/app_resource_statistics.h
     src/diagnostics/performance_analysis.cpp
     src/diagnostics/performance_environment.cpp
@@ -762,6 +779,7 @@ set(SNOWDESKTOP_SOURCES
     src/widget/runtime/widget_lua_binding_context.cpp
     src/widget/runtime/widget_lua_binding_context.h
     src/widget/runtime/widget_engine.cpp
+    src/widget/runtime/widget_manifest_read_scope.h
     src/widget/runtime/widget_instance.h
     src/widget/runtime/widget_logical_slot_host.cpp
     src/widget/runtime/widget_calendar_host.cpp

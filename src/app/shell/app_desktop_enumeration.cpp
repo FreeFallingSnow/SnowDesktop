@@ -131,7 +131,8 @@ static bool ReadDesktopSource(
                 IsAlwaysHidden(
                     itemPathStr.empty()
                         ? parsingName
-                        : itemPathStr))
+                        : itemPathStr) ||
+            snowdesktop::shell_item_visibility::FileNameOf(itemPathStr).starts_with(L".SnowDesktopDock-{"))
         {
             ILFree(absolute);
             ILFree(child);
@@ -158,7 +159,7 @@ static bool ReadDesktopSource(
         }
         if (simulated) clsid.clear();
         bool isDesktopIcon = !clsid.empty();
-        if (snowdesktop::debug_profile::Enabled() && !simulated && !isDesktopIcon)
+        if (snowdesktop::debug_profile::Enabled() && !fileSystemSource && !isDesktopIcon)
         { ILFree(absolute); ILFree(child); continue; }
 
         // Standard desktop icons use the Explorer visibility registry. Other
@@ -200,8 +201,9 @@ static bool ReadDesktopSource(
                 registeredNamespaceVisibleByDefault))
         { ILFree(absolute); ILFree(child); continue; }
 
-        // Non-desktop-icon: must be physically on desktop
-        if (!simulated && !isDesktopIcon && !itemPathStr.empty())
+        // Only the aggregate Shell namespace needs this filter. An explicit
+        // desktop source already enumerates the children of its own folder.
+        if (!fileSystemSource && !isDesktopIcon && !itemPathStr.empty())
         {
             bool underUser = itemPathStr.size() > userDesktopLen &&
                 _wcsnicmp(itemPathStr.c_str(), userDesktopPath, userDesktopLen) == 0 &&
@@ -317,6 +319,47 @@ bool snowdesktop::shell_refresh::ReadDesktop(
     return complete;
 }
 
+void snowdesktop::shell_refresh::ReadReferencedFiles(const Request& request, Snapshot& snapshot)
+{
+    if (!request.extraDesktopDirectory.empty())
+    {
+        const DWORD attributes = GetFileAttributesW(request.extraDesktopDirectory.c_str());
+        if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) &&
+            !(attributes & FILE_ATTRIBUTE_REPARSE_POINT))
+            ReadDesktopSource(request.iconVisibility, AreExplorerHiddenItemsVisible(), snapshot.desktopItems,
+                nullptr, false, {}, request.extraDesktopDirectory);
+    }
+
+    std::unordered_map<std::wstring, size_t> known;
+    for (size_t index = 0; index < snapshot.desktopItems.size(); ++index)
+        known.try_emplace(snapshot.desktopItems[index].layoutKey, index);
+    for (const auto& path : request.referencedFiles)
+    {
+        const auto key = ToUpperInvariant(path);
+        if (known.contains(key)) continue;
+        WIN32_FIND_DATAW attributes{};
+        const HANDLE search = FindFirstFileW(path.c_str(), &attributes);
+        if (search == INVALID_HANDLE_VALUE) continue;
+        FindClose(search);
+        const auto actualPath = (std::filesystem::path(path).parent_path() / attributes.cFileName).wstring();
+        PIDLIST_ABSOLUTE pidl = nullptr;
+        if (FAILED(SHParseDisplayName(actualPath.c_str(), nullptr, &pidl, 0, nullptr)) || !pidl) continue;
+        const bool directory = (attributes.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+        DesktopItem item;
+        item.absolutePidl.reset(pidl);
+        item.childPidl.reset(ILCloneFull(pidl));
+        item.parsingName = actualPath;
+        item.layoutKey = key;
+        item.name = snowdesktop::shell_item_display_name::ForPath(actualPath, LocalDesktopDisplayName(actualPath, directory), directory);
+        item.modifiedTime = attributes.ftLastWriteTime;
+        if (!directory)
+            item.fileSize = (static_cast<std::uint64_t>(attributes.nFileSizeHigh) << 32) | attributes.nFileSizeLow;
+        if (request.publishDesktopItem) request.publishDesktopItem(item);
+        known.try_emplace(key, snapshot.desktopItems.size());
+        snapshot.desktopItems.push_back(std::move(item));
+    }
+}
+
 bool snowdesktop::shell_refresh::ReadLocalDesktop(
     const Request& request, Snapshot& snapshot, bool common)
 {
@@ -348,23 +391,23 @@ bool snowdesktop::shell_refresh::ReadLocalDesktop(
     return complete;
 }
 
-void DesktopApp::LoadDesktopItems(snowdesktop::shell_refresh::Snapshot* snapshot,
-    bool reloadLayoutFromDisk)
+bool DesktopApp::LoadDesktopItems(snowdesktop::shell_refresh::Snapshot* snapshot,
+    bool reloadLayoutFromDisk, bool tryRetainItems)
 {
     if (snapshot && !snapshot->desktopComplete && !snapshot->desktopIncremental)
-        return; // Partial/failed reads must never become an authoritative empty model.
+        return false; // Partial/failed reads must never become an authoritative empty model.
     extern inline int SlotFromCell(const std::vector<GridPage>& pages, const GridCell& cell);
     // Menu COM interfaces belong to the UI STA and are never shared with reads.
     if (!desktopFolder_ && FAILED(SHGetDesktopFolder(&desktopFolder_)))
-        return;
+        return false;
     if (!desktopPidl_.get())
     {
         LPITEMIDLIST raw = nullptr;
         if (FAILED(SHGetSpecialFolderLocation(nullptr, CSIDL_DESKTOP, &raw)))
-            return;
+            return false;
         desktopPidl_.reset(raw);
     }
-    if (!snapshot) { RequestShellRefresh(); return; }
+    if (!snapshot) { RequestShellRefresh(); return false; }
     if (snapshot->desktopComplete && !snapshot->desktopIncremental)
     {
         std::unordered_set<std::wstring> observed;
@@ -384,6 +427,32 @@ void DesktopApp::LoadDesktopItems(snowdesktop::shell_refresh::Snapshot* snapshot
                     else if (FindItemIndexByKey(entry.reference) < items_.size()) dock->PrepareEntryRemoval(i);
                 }
         }
+    }
+    const auto queueIcon = [this](const DesktopItem& item) {
+        IconLoadTask task;
+        task.sourceStamp = snowdesktop::shell_icon_request::Stamp(item);
+        task.serial = iconLoadSerial_;
+        task.layoutKey = item.layoutKey;
+        task.absolutePidl.reset(ILCloneFull(item.absolutePidl.get()));
+        task.sysIconIndex = item.sysIconIndex;
+        task.parsingName = item.parsingName;
+        task.isDesktopItem = true;
+        task.phase = item.iconState == IconState::IconReady
+            ? IconLoadPhase::Phase2 : IconLoadPhase::Phase1;
+        EnqueueIconLoad(std::move(task));
+    };
+    bool displayNamesChanged = false;
+    if (tryRetainItems && snowdesktop::shell_refresh::ApplyDesktopContentRefresh(
+            items_, *snapshot, queueIcon, &displayNamesChanged))
+    {
+        desktopItemsReady_ = true;
+        if (displayNamesChanged)
+        {
+            itemTitleRenderer_.InvalidateTitles();
+            InvalidateQuickNavigationWindow(false);
+            InvalidateFloatingPopupWindow(false);
+        }
+        return true;
     }
     auto fresh = std::move(snapshot->desktopItems);
     auto previous = std::exchange(items_, std::move(fresh));
@@ -410,19 +479,7 @@ void DesktopApp::LoadDesktopItems(snowdesktop::shell_refresh::Snapshot* snapshot
         if (!snapshot)
             item.iconState = IconState::Loading;
         if (!item.iconBitmap || item.iconState != IconState::FullQuality)
-        {
-            IconLoadTask task;
-            task.sourceStamp = snowdesktop::shell_icon_request::Stamp(item);
-            task.serial = iconLoadSerial_;
-            task.layoutKey = item.layoutKey;
-            task.absolutePidl.reset(ILCloneFull(item.absolutePidl.get()));
-            task.sysIconIndex = item.sysIconIndex;
-            task.parsingName = item.parsingName;
-            task.isDesktopItem = true;
-            task.phase = item.iconState == IconState::IconReady
-                ? IconLoadPhase::Phase2 : IconLoadPhase::Phase1;
-            EnqueueIconLoad(std::move(task));
-        }
+            queueIcon(item);
     }
     if (snapshot && snapshot->desktopIncremental)
         snowdesktop::shell_refresh::AppendUnobservedItems(items_, previous);
@@ -431,6 +488,7 @@ void DesktopApp::LoadDesktopItems(snowdesktop::shell_refresh::Snapshot* snapshot
             EraseD2DIconCacheForBitmap(oldItem.iconBitmap);
     RefreshDesktopItemIndexCache();
     desktopItemsReady_ = !snapshot || snapshot->desktopComplete;
+    return false;
 }
 
 /**

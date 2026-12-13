@@ -15,10 +15,11 @@ set(MINHOOK32_SOURCES
     "${MINHOOK_ROOT}/src/hook.c"
     "${MINHOOK_ROOT}/src/trampoline.c"
     "${MINHOOK_ROOT}/src/hde/hde32.c")
-add_library(SnowDesktopDockMinimizeHook32 SHARED dock_minimize_hook.cpp
+add_library(SnowDesktopDockMinimizeHook32 SHARED dock_minimize_hook.cpp dock_cloak_reconcile.cpp
     ../taskbar_hook/tray_appbar_position.cpp
     ../taskbar_hook/tray_menu_first_show.cpp
     ${MINHOOK32_SOURCES})
+target_compile_definitions(SnowDesktopDockMinimizeHook32 PRIVATE SNOWDESKTOP_DOCK_CLOAK_OBSERVER)
 target_include_directories(SnowDesktopDockMinimizeHook32 PRIVATE "${MINHOOK_ROOT}/include")
 set_source_files_properties(${MINHOOK32_SOURCES} PROPERTIES
     COMPILE_OPTIONS "/wd4100;/wd4201;/wd4244;/wd4267;/wd4310;/wd4701")

@@ -205,7 +205,7 @@ struct NativeAnimationTest
         Require(SUCCEEDED(app.dcompDevice_->CreateTargetForHwnd(app.hwnd_, FALSE, &app.dcompTarget_)) &&
             SUCCEEDED(app.dcompDevice_->CreateVisual(&app.dcompVisual_)) &&
             SUCCEEDED(app.dcompTarget_->SetRoot(app.dcompVisual_.Get())) &&
-            SUCCEEDED(app.CreateOrResizeCompositionSurface()), "initialize fixture composition tree");
+            SUCCEEDED(app.EnsureDesktopOutputComposition()), "initialize fixture composition tree");
         Require(app.desktopBackdropCompositor_.Initialize(app.hwnd_), "initialize fixture backdrop");
         PrepareModel();
         const RECT screen{app.virtualLeft_, app.virtualTop_, app.virtualLeft_ + app.virtualWidth_,

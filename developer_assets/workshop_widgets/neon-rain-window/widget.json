@@ -10,7 +10,7 @@
   "license": "GPL-3.0-only",
   "name": "Alpine Lake Window",
   "nameKey": "lua_widget.neon_rain_window.name",
-  "version": "1.8.1",
+  "version": "1.8.2",
   "description": "Look out through a wooden frame onto an alpine lake. Tap the water to make a fish jump.",
   "descriptionKey": "lua_widget.neon_rain_window.description",
   "locales": {
@@ -103,6 +103,33 @@
       "lua_widget.neon_rain_window.sync_real_time": "同步現實時間",
       "lua_widget.neon_rain_window.fixed_time_enabled": "固定時間",
       "lua_widget.neon_rain_window.fixed_time": "固定時刻"
+    },
+    "ru-RU": {
+      "lua_widget.neon_rain_window.name": "Окно на альпийское озеро",
+      "lua_widget.neon_rain_window.description": "Посмотрите на альпийское озеро через деревянное окно. Коснитесь воды, чтобы рыбка выпрыгнула.",
+      "lua_widget.neon_rain_window.jump": "Сделайте рыбный прыжок",
+      "lua_widget.neon_rain_window.birds": "Посылайте птиц, летящих через окно",
+      "lua_widget.neon_rain_window.sync_real_time": "Синхронизация с местным временем",
+      "lua_widget.neon_rain_window.fixed_time_enabled": "Используйте фиксированное время",
+      "lua_widget.neon_rain_window.fixed_time": "Время дня"
+    },
+    "pl-PL": {
+      "lua_widget.neon_rain_window.name": "Okno nad alpejskim jeziorem",
+      "lua_widget.neon_rain_window.description": "Spójrz przez drewniane okno na alpejskie jezioro. Dotknij tafli wody, aby ryba wyskoczyła.",
+      "lua_widget.neon_rain_window.jump": "Zrób ryby skok",
+      "lua_widget.neon_rain_window.birds": "Wyślij ptaki latające przez okno",
+      "lua_widget.neon_rain_window.sync_real_time": "Synchronizacja z lokalnym czasem",
+      "lua_widget.neon_rain_window.fixed_time_enabled": "Użyj stałego czasu",
+      "lua_widget.neon_rain_window.fixed_time": "Czas dnia"
+    },
+    "tr-TR": {
+      "lua_widget.neon_rain_window.name": "Alp Gölüne Açılan Pencere",
+      "lua_widget.neon_rain_window.description": "Ahşap bir pencereden Alp gölüne bakın. Balığın sıçraması için suya dokunun.",
+      "lua_widget.neon_rain_window.jump": "Balık Atla",
+      "lua_widget.neon_rain_window.birds": "Pencereden uçan kuşları gönder",
+      "lua_widget.neon_rain_window.sync_real_time": "Yerel saatle senkronize et",
+      "lua_widget.neon_rain_window.fixed_time_enabled": "Sabit bir zaman kullan",
+      "lua_widget.neon_rain_window.fixed_time": "Günün saati"
     }
   },
   "defaultSize": {

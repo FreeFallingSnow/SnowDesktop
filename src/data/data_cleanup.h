@@ -31,4 +31,5 @@ private:
 // backups, projects, widget stores and migration markers are never candidates.
 std::size_t Collect(const std::filesystem::path& data,
     const std::vector<std::filesystem::path>& referencedPaths, std::stop_token stop = {});
+std::size_t CollectRetiredDockTraceFiles(const std::filesystem::path& executableDirectory, std::stop_token stop);
 }

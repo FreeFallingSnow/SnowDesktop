@@ -1,4 +1,5 @@
 #include "data/atomic_file.h"
+#include "desktop/windows_desktop_layout_registry.h"
 #include "common/json_value.h"
 #include <sstream>
 #include "dock_settings.h"
@@ -141,6 +142,8 @@ void SelectDockAppearance(DockSettings& settings, bool followGlobal,
 void NormalizeDockSettings(DockSettings& settings)
 {
     settings.edgeDistanceScale = ClampDockEdgeDistanceScale(settings.edgeDistanceScale);
+    settings.mergedCenterWidthScalePercent = std::clamp(settings.mergedCenterWidthScalePercent,
+        kMergedCenterMinimumWidthScalePercent, kMergedCenterMaximumWidthScalePercent);
     settings.attentionDotSizeScale = snowdesktop::dock_attention_dot::NormalizeSizeScale(settings.attentionDotSizeScale);
     settings.attentionDotOffset = snowdesktop::dock_attention_dot::NormalizeOffset(settings.attentionDotOffset);
     settings.cornerRadius = std::isfinite(settings.cornerRadius)
@@ -1378,32 +1381,57 @@ bool RequestWindowsSystemLightThemeEnabled(bool enabled)
     return GetWindowsShellSettingsController().RequestSystemTheme(enabled);
 }
 
-bool RestartWindowsExplorer(DWORD expectedExplorerProcessId)
+bool RestartWindowsExplorer(DWORD expectedExplorerProcessId, bool clearDesktopLayout)
 {
-    HWND taskbar = snowdesktop::ExplorerTaskbarWindow();
-    DWORD explorerProcessId = 0;
-    if (!taskbar || !GetWindowThreadProcessId(taskbar, &explorerProcessId) ||
-        explorerProcessId == 0)
-        return snowdesktop::LaunchWindowsExplorerIfMissing();
+    const DWORD explorerProcessId = snowdesktop::ShellDesktopProcessId();
+    if (!explorerProcessId)
+        return !clearDesktopLayout && snowdesktop::LaunchWindowsExplorerIfMissing();
     if (explorerProcessId != expectedExplorerProcessId)
-        return true;
+        return !clearDesktopLayout;
 
-    HANDLE explorerProcess = OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE,
+    const HWND taskbar = snowdesktop::ExplorerTaskbarWindow(explorerProcessId);
+    if (!taskbar) return false;
+
+    HANDLE explorerProcess = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE | SYNCHRONIZE,
         FALSE, explorerProcessId);
     if (!explorerProcess)
         return false;
+    if (!snowdesktop::IsWindowsExplorerProcess(explorerProcess) ||
+        snowdesktop::ShellDesktopProcessId() != explorerProcessId)
+    {
+        CloseHandle(explorerProcess);
+        return false;
+    }
 
-    // Ask Explorer to run the same clean shell-exit path used by its hidden
-    // "Exit Explorer" command. This lets in-process taskbar hooks and the XAML
-    // visual tree unwind before a new shell instance is launched. The command
-    // is shell-private, so retain a force-terminate fallback for Windows builds
-    // that no longer handle it.
-    constexpr UINT kExitExplorerMessage = WM_USER + 436;
-    const bool exitRequested = PostMessageW(taskbar,
-        kExitExplorerMessage, 0, 0) != FALSE;
-    DWORD waitResult = exitRequested
-        ? WaitForSingleObject(explorerProcess, 5000)
-        : WAIT_TIMEOUT;
+    DWORD waitResult = WAIT_TIMEOUT;
+    if (clearDesktopLayout)
+    {
+        // The clean exit would write the in-memory icon positions back to this value.
+        // Delete only the position cache and stop the old Explorer immediately.
+        if (WaitForSingleObject(explorerProcess, 0) != WAIT_TIMEOUT)
+        {
+            CloseHandle(explorerProcess);
+            return false;
+        }
+        const LSTATUS cleared = RegDeleteKeyValueW(HKEY_CURRENT_USER,
+            snowdesktop::windows_desktop_layout::kDesktopLayoutRegistryKey,
+            snowdesktop::windows_desktop_layout::kDesktopLayoutRegistryValue);
+        if (cleared != ERROR_SUCCESS && cleared != ERROR_FILE_NOT_FOUND)
+        {
+            CloseHandle(explorerProcess);
+            return false;
+        }
+    }
+    else
+    {
+        // Give in-process taskbar hooks and the XAML visual tree time to unwind.
+        // This private exit message can be unavailable on some Windows builds.
+        constexpr UINT kExitExplorerMessage = WM_USER + 436;
+        DWORD taskbarProcessId = 0;
+        if (GetWindowThreadProcessId(taskbar, &taskbarProcessId) &&
+            taskbarProcessId == explorerProcessId && PostMessageW(taskbar, kExitExplorerMessage, 0, 0))
+            waitResult = WaitForSingleObject(explorerProcess, 5000);
+    }
     if (waitResult != WAIT_OBJECT_0)
     {
         if (!TerminateProcess(explorerProcess, 0))
@@ -1587,6 +1615,10 @@ bool LoadDockSettings(const wchar_t* path, DockSettings& settings)
     ReadBoolField(text, "lastMonitorUseHomeSize", settings.lastMonitorUseHomeSize);
     if (ReadDoubleField(text, "mergedBarHeight", value) && std::isfinite(value))
         settings.mergedBarHeight = static_cast<int>(std::clamp(value, 32., 96.));
+    if (ReadDoubleField(text, "mergedCenterWidthScalePercent", value) && std::isfinite(value))
+        settings.mergedCenterWidthScalePercent = static_cast<int>(std::clamp(std::round(value),
+            static_cast<double>(kMergedCenterMinimumWidthScalePercent),
+            static_cast<double>(kMergedCenterMaximumWidthScalePercent)));
     bool loadedLegacyAutoHide = false;
     if (!readBaseBool("showOnlyWhenSummoned",
             settings.showOnlyWhenSummoned))
@@ -1839,6 +1871,7 @@ bool SaveDockSettings(const wchar_t* path, const DockSettings& settings)
     file << "  \"mergedIconScale\": " << settings.mergedIconScale << ",\n";
     file << "  \"lastMonitorUseHomeSize\": " << (settings.lastMonitorUseHomeSize ? "true" : "false") << ",\n";
     file << "  \"mergedBarHeight\": " << settings.mergedBarHeight << ",\n";
+    file << "  \"mergedCenterWidthScalePercent\": " << settings.mergedCenterWidthScalePercent << ",\n";
     file << "  \"hoverEffect\": " << snowdesktop::animation::NormalizeHoverEffect(settings.hoverEffect) << ",\n";
     file << "  \"hoverScale\": " << snowdesktop::animation::NormalizeHoverScale(settings.hoverScale) << ",\n";
     file << "  \"launchEffect\": " << snowdesktop::animation::NormalizeLaunchEffect(settings.launchEffect) << ",\n";

@@ -19,6 +19,8 @@ size_t Active(const std::vector<DesktopWidget>& widgets, size_t owner, const Mem
 size_t SurfaceOwner(const std::vector<DesktopWidget>& widgets, std::wstring_view instance,
     const MemberDrag* presentation = nullptr);
 std::vector<std::wstring> Members(const DesktopWidget& widget);
+bool MoveAdjacentMember(std::vector<DesktopWidget>& widgets, size_t owner,
+    std::wstring_view member, std::wstring_view neighbor, bool down);
 bool Supports(const DesktopWidget& widget, GridSpan span) noexcept;
 // When dragging a member, source is still its owning stack.
 bool CanCombine(const std::vector<DesktopWidget>& widgets, size_t source, size_t target,

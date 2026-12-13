@@ -1,4 +1,5 @@
 #include "text_input_window.h"
+#include "ui/render/d2d_color_text.h"
 #include "text_input_state.h"
 #include "private_pointer.h"
 #include "ui/render/app_font.h"
@@ -499,14 +500,14 @@ void Render(State& state, ID2D1RenderTarget* target, D2D1_RECT_F frame, float sc
     brush->SetColor(Color(state.colors.foreground));
     // The viewport clips both glyphs and selection. The layout's own clip
     // would discard overflowing glyphs before horizontal scrolling reveals them.
-    target->DrawTextLayout(D2D1::Point2F(x,y), state.layout.Get(), brush.Get());
+    DrawColorTextLayout(target, D2D1::Point2F(x, y), state.layout.Get(), brush.Get());
     if(selected)
     {
         brush->SetColor(Color(state.colors.selectionText));
         for(const auto& box:selectionBoxes)
         {
             target->PushAxisAlignedClip(D2D1::RectF(box.left,box.top,box.left+box.width,box.top+box.height),D2D1_ANTIALIAS_MODE_ALIASED);
-            target->DrawTextLayout(D2D1::Point2F(x,y),state.layout.Get(),brush.Get());
+            DrawColorTextLayout(target, D2D1::Point2F(x, y), state.layout.Get(), brush.Get());
             target->PopAxisAlignedClip();
         }
         brush->SetColor(Color(state.colors.foreground));
@@ -518,7 +519,8 @@ void Render(State& state, ID2D1RenderTarget* target, D2D1_RECT_F frame, float sc
         ComPtr<IDWriteTextLayout> hint;
         state.factory->CreateTextLayout(state.cue.data(),static_cast<UINT32>(state.cue.size()),state.layout.Get(),
             state.layout->GetMaxWidth(),state.layout->GetMaxHeight(),&hint);
-        if(hint)target->DrawTextLayout(D2D1::Point2F(state.leftMargin,y),hint.Get(),brush.Get());
+        if (hint)
+            DrawColorTextLayout(target, D2D1::Point2F(state.leftMargin, y), hint.Get(), brush.Get());
     }
     if (private_pointer::FocusWindow() == state.window && state.caret && state.interactive)
     {

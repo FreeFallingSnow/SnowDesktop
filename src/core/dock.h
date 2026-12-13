@@ -12,6 +12,7 @@
 #include "ui/render/native_tooltip_content.h"
 
 #include <array>
+#include <d2d1.h>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -192,9 +193,12 @@ public:
         std::array<RECT, 3> panels{}; // Main, leading and trailing.
         float panelRadius = 0.f;
         std::vector<RECT> overflowIcons;
+        std::vector<std::array<POINT, 4>> hoverBridges;
         std::vector<RECT> visualOverdraw;
 
         bool ContainsPoint(POINT point) const;
+        bool ContainsHoverBridge(POINT point) const;
+        bool ContainsPaintedInputPoint(POINT point) const;
         bool operator==(const VisualFootprint& other) const;
     };
     VisualFootprint GetVisualFootprint(POINT pointer) const;
@@ -268,6 +272,8 @@ public:
     // the hit boundary until materialization can split the actual batch.
     size_t GetExternalDropInsertIndex(Slot* slot, HitRegion region) const;
     size_t GetInsertIndexAtPoint(POINT pt) const;
+    const FolderEntry* PendingFileAt(POINT point, RECT& hitBounds);
+    size_t PendingFileBoundary(POINT point, bool folders) const;
     std::optional<size_t> GetSeparatorInsertIndex(POINT point) const;
     DockEntrySection GetSectionAtPoint(POINT point) const;
     snowdesktop::dock_running_drag::Target GetRunningDragTarget(POINT pt) const;
@@ -321,7 +327,6 @@ private:
     struct WindowTitleGeometry
     {
         RECT plate{}, icon{}, titles{};
-        float zoom = 1.f;
     };
     WindowTitleGeometry LayoutWindowTitleGroup(RECT base, RECT visual, WindowTitleGroup group) const;
     std::vector<RECT> WindowTitleSegments(const WindowTitleGeometry& geometry, WindowTitleGroup group) const;
@@ -349,7 +354,9 @@ private:
     bool HasMixedFolderDragSource() const;
     snowdesktop::dock_folder_rules::InsertRange GetDragInsertRange(POINT point) const;
     size_t GetInsertIndexAtPoint(POINT point, snowdesktop::dock_folder_rules::InsertRange range) const;
-    void DrawPartitionInsertionPreview(ID2D1DeviceContext* context, size_t insertIndex,
+    std::optional<size_t> InsertionPreviewIndex(Slot* slot, HitRegion region) const;
+    std::vector<D2D1_ROUNDED_RECT> ResolveInsertionPreview(size_t insertIndex) const;
+    D2D1_ROUNDED_RECT ResolvePartitionInsertionPreview(size_t insertIndex,
         snowdesktop::dock_folder_rules::InsertRange range, bool folderSource) const;
     RECT InsertionBodyBounds(const Slot& slot, RECT visual) const;
     int ItemIconSize() const;
@@ -376,7 +383,7 @@ private:
     snowdesktop::dock_magnification::SingleFocusGeometry GetSingleMagnificationGeometry(
         const RECT& baseRect, const MagnificationLayout& layout) const;
     RECT MagnifyElementRect(const RECT& baseRect, const RECT& focusRect,
-        POINT pointer, const MagnificationLayout& layout, bool limitAcrossDivider = true) const;
+        POINT pointer, const MagnificationLayout& layout) const;
     RECT GetVisualPanelBounds(POINT pointer, const MagnificationLayout& layout, const RECT& focus) const;
     RECT GetHoveredTitleBounds(POINT pointer, std::wstring& stackId) const;
     float TitleTooltipScale() const;

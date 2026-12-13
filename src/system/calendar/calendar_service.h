@@ -1,6 +1,7 @@
 #pragma once
 
 #include "calendar_subscription_types.h"
+#include "calendar_feishu_types.h"
 
 #include <chrono>
 #include <filesystem>
@@ -8,13 +9,16 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace snowdesktop::calendar
 {
 
 class CalendarSubscriptions;
+class FeishuCalendar;
 
 struct CalendarNow
 {
@@ -51,17 +55,11 @@ struct CalendarEvent
     // Owning ICS subscription, populated on reads for native calendar UI.
     std::string subscriptionId{};
     std::wstring subscriptionName{};
-};
-
-struct CalendarSeriesRule
-{
-    std::string kind; // dates, weekly, monthly
-    std::vector<std::string> dates;
-    std::string startDate;
-    std::string endDate; // empty means no end
-    int interval = 1;
-    std::vector<int> weekdays; // 1 = Sunday
-    int monthDay = 0; // 0 = last day of month
+    std::string remoteCalendarId{};
+    std::string remoteEventId{};
+    bool remoteWritable = false;
+    bool remoteLinkable = false;
+    std::optional<FeishuBinding> feishuBinding;
 };
 
 struct CalendarSeriesException
@@ -123,6 +121,11 @@ public:
     std::vector<SubscriptionInfo> Subscriptions() const;
     std::optional<SubscriptionDetails> SubscriptionDetailsById(const std::string& id) const;
     SubscriptionResult ApplySubscription(SubscriptionCommand command);
+    std::optional<FeishuSnapshot> FeishuState(std::uint64_t previous = 0) const;
+    FeishuResult ApplyFeishu(FeishuCommand command);
+    void SetFeishuWakeCallback(std::function<void()> wake);
+    bool FeishuWakePending() const;
+    MutationResult LinkFeishuEvent(const std::string& id, int expectedRevision);
     std::optional<CalendarSeries> SeriesById(const std::string& id) const;
     const std::vector<CalendarSeries>& Series() const { return series_; }
     static bool MatchesRule(const CalendarSeriesRule& rule, const std::string& date);
@@ -151,6 +154,20 @@ public:
         const CalendarNow& now, bool startupCatchUp);
 
 private:
+    struct FeishuLocalMutation
+    {
+        FeishuAction action;
+        std::string request, localId;
+        int revision;
+        bool wholeSeries;
+        CalendarEvent event;
+        std::optional<CalendarSeries> series;
+    };
+    FeishuResult StartFeishuLocalMutation(FeishuCommand command);
+    void FinishFeishuLocalMutation();
+    bool FeishuOwns(const std::string& id) const;
+    std::map<std::string, std::set<std::string>> BoundFeishuIds(std::string_view account) const;
+    void SyncFeishuSingleEvents();
     bool Save() const;
     bool LoadSeries();
     bool SaveSeries() const;
@@ -167,10 +184,13 @@ private:
 
     std::filesystem::path path_;
     std::unique_ptr<CalendarSubscriptions> subscriptions_;
+    std::unique_ptr<FeishuCalendar> feishu_;
     Clock clock_;
     std::string selectedDate_;
     std::vector<CalendarEvent> events_;
     std::vector<CalendarSeries> series_;
+    std::optional<FeishuLocalMutation> feishuMutation_;
+    bool applyingFeishuMutation_ = false;
     ChangedCallback changedCallback_;
     NotificationCallback notificationCallback_;
     bool startupCheckPending_ = true;

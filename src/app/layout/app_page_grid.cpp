@@ -16,6 +16,19 @@ namespace
 constexpr std::uint64_t kPageLayoutHashOffset = 1469598103934665603ull;
 constexpr std::uint64_t kPageLayoutHashPrime = 1099511628211ull;
 
+bool ReferencesDesktopPage(const PendingLandingCache& cache,
+    const std::unordered_set<std::wstring>* pageIds = nullptr)
+{
+    if (!cache.active) return false;
+    const auto holdsPage = [&](const std::wstring& pageId) {
+        return !pageId.empty() && (!pageIds || pageIds->contains(pageId));
+    };
+    return (cache.desktopInsertion && holdsPage(cache.desktopInsertion->cell.pageId)) ||
+        std::ranges::any_of(cache.entries, [&](const auto& entry) {
+            return entry.kind == DropLandingKind::DesktopCell && holdsPage(entry.cell.pageId);
+        });
+}
+
 void MixPageLayoutHash(std::uint64_t& hash, std::uint64_t value) noexcept
 {
     for (int shift = 0; shift < 64; shift += 8)
@@ -126,12 +139,9 @@ snowdesktop::PageLayoutSnapshot DesktopApp::CapturePageLayoutSnapshot() const
         }
         else
         {
-            const auto columns = savedPageColumns_.find(entry.id);
-            const auto rows = savedPageRows_.find(entry.id);
-            entry.columns = columns == savedPageColumns_.end()
-                ? 1 : std::max(1, columns->second);
-            entry.rows = rows == savedPageRows_.end()
-                ? 1 : std::max(1, rows->second);
+            const auto dimensions = SavedOrDefaultPageGridDimensions(entry.id);
+            entry.columns = dimensions.columns;
+            entry.rows = dimensions.rows;
         }
 
         if (index < fixedPageCount)
@@ -202,6 +212,13 @@ snowdesktop::PageLayoutSnapshot DesktopApp::CapturePageLayoutSnapshot() const
 snowdesktop::page_management::RemovalPlan DesktopApp::PlanPageRemoval(
     const std::wstring& pageId) const
 {
+    // Analysis and commit both recheck the live queue, including after a
+    // confirmation dialog. Other pages remain editable during a transfer.
+    const std::unordered_set<std::wstring> removing{pageId};
+    if (std::ranges::any_of(pendingLandingCaches_, [&](const auto& cache) {
+            return ReferencesDesktopPage(cache, &removing);
+        })) return {};
+
     std::vector<snowdesktop::page_management::Placement> content;
     for (std::size_t i = 0; i < items_.size(); ++i)
     {
@@ -455,12 +472,9 @@ snowdesktop::PageGridChangeImpact DesktopApp::AnalyzePageGridChange(
     }
     else
     {
-        const auto savedColumns = savedPageColumns_.find(pageId);
-        const auto savedRows = savedPageRows_.find(pageId);
-        impact.previousColumns = savedColumns == savedPageColumns_.end()
-            ? 1 : std::max(1, savedColumns->second);
-        impact.previousRows = savedRows == savedPageRows_.end()
-            ? 1 : std::max(1, savedRows->second);
+        const auto dimensions = SavedOrDefaultPageGridDimensions(pageId);
+        impact.previousColumns = dimensions.columns;
+        impact.previousRows = dimensions.rows;
     }
     impact.valid = true;
 
@@ -1678,18 +1692,25 @@ void DesktopApp::AddNewPage(bool notifyFailure, bool appendDuringDrag)
     }
 
     const bool append = pageId.empty();
+    GridSpan dimensions;
     if (append)
     {
         if (savedPageIds_.size() >= 9999) return;
-        const auto* lastPage = GetPageNavigationGridPage();
-        if (!lastPage) return;
+        const auto* target = GetPageNavigationGridPage();
+        if (!target) return;
+        dimensions = !target->id.empty() && target->columns > 0 && target->rows > 0
+            ? GridSpan{target->columns, target->rows} : ReadNewPageGridDimensions(*target);
         pageId = GeneratePageId();
-        savedPageColumns_[pageId] = lastPage->columns;
-        savedPageRows_[pageId] = lastPage->rows;
+        savedPageColumns_[pageId] = dimensions.columns;
+        savedPageRows_[pageId] = dimensions.rows;
         RememberSavedPageId(pageId);
     }
+    else if (const auto* target = FindGridPage(gridPages_, pageId))
+        dimensions = {target->columns, target->rows};
+    else
+        dimensions = SavedOrDefaultPageGridDimensions(pageId);
 
-    auto guide = MakePageGuide(pageId);
+    auto guide = MakePageGuide(pageId, dimensions);
     ConfigureWidgetGridLimits(guide);
     if (appendDuringDrag) temporaryDragPageGuides_.insert(guide.id);
     std::vector<DesktopWidget> previousWidgets;
@@ -1718,9 +1739,10 @@ void DesktopApp::AddNewPage(bool notifyFailure, bool appendDuringDrag)
     if (hwnd_) InvalidateRect(hwnd_, nullptr, TRUE);
 }
 
-void DesktopApp::QueueDragPageCleanup()
+void DesktopApp::QueueDragPageCleanup(bool pruneEmptyPages)
 {
-    if (temporaryDragPageGuides_.empty() || dragPageCleanupToken_) return;
+    dragPagePrunePending_ |= pruneEmptyPages;
+    if ((!dragPagePrunePending_ && temporaryDragPageGuides_.empty()) || dragPageCleanupToken_) return;
     dragPageCleanupToken_ = uiAnimationScheduler_.ScheduleOnce(0, [this](auto token) {
         if (dragPageCleanupToken_ != token) return;
         dragPageCleanupToken_ = 0;
@@ -1730,8 +1752,9 @@ void DesktopApp::QueueDragPageCleanup()
 
 void DesktopApp::ReconcileDragPages()
 {
-    if (temporaryDragPageGuides_.empty() || exitRequested_ ||
+    if ((!dragPagePrunePending_ && temporaryDragPageGuides_.empty()) || exitRequested_ ||
         dragSession_.HasContext() || widgetAction_ != WidgetAction::None || barWidgetPointer_.dragging) return;
+    if (dragPagePrunePending_ && layoutReload_.Pending()) return;
 
     std::unordered_set<std::wstring> unusedGuides;
     std::unordered_set<std::wstring> emptyPages;
@@ -1744,24 +1767,30 @@ void DesktopApp::ReconcileDragPages()
         emptyPages.insert(widget.gridCell.pageId);
     }
 
-    // Keep pending file destinations valid until their placement is reconciled.
-    if (!emptyPages.empty() && std::ranges::any_of(pendingLandingCaches_, [&](const auto& cache) {
-        return cache.active && std::ranges::any_of(cache.entries, [&](const auto& entry) {
-            return entry.kind == DropLandingKind::DesktopCell && emptyPages.contains(entry.cell.pageId);
-        });
-    })) return;
+    // A remap can renumber pages. Let pending desktop placements resolve their
+    // captured page IDs and insertion boundary before pruning committed pages.
+    if ((dragPagePrunePending_ || !emptyPages.empty()) &&
+        std::ranges::any_of(pendingLandingCaches_, [&](const auto& cache) {
+            return ReferencesDesktopPage(cache, dragPagePrunePending_ ? nullptr : &emptyPages);
+        })) return;
 
+    const bool prune = dragPagePrunePending_;
+    dragPagePrunePending_ = false;
     temporaryDragPageGuides_.clear();
-    if (unusedGuides.empty()) return;
-    const std::wstring popupId = popupWidgetIndex_ < widgets_.size() ? widgets_[popupWidgetIndex_].id : L"";
-    const std::wstring keyboardWidgetId = keyboardNavWidgetIndex_ < widgets_.size()
-        ? widgets_[keyboardNavWidgetIndex_].id : L"";
-    // Rebuild before releasing the widget records that current containers reference.
-    auto nextWidgets = widgets_;
-    std::erase_if(nextWidgets, [&](const auto& widget) { return unusedGuides.contains(widget.id); });
-    widgets_.swap(nextWidgets);
-    if (!popupId.empty()) popupWidgetIndex_ = FindWidgetIndexById(popupId);
-    if (!keyboardWidgetId.empty()) keyboardNavWidgetIndex_ = FindWidgetIndexById(keyboardWidgetId);
+    if (unusedGuides.empty() && !prune) return;
+    std::vector<DesktopWidget> previousWidgets;
+    if (!unusedGuides.empty())
+    {
+        const std::wstring popupId = popupWidgetIndex_ < widgets_.size() ? widgets_[popupWidgetIndex_].id : L"";
+        const std::wstring keyboardWidgetId = keyboardNavWidgetIndex_ < widgets_.size()
+            ? widgets_[keyboardNavWidgetIndex_].id : L"";
+        // Keep the old widget records alive until the runtime tree has rebuilt.
+        previousWidgets = widgets_;
+        std::erase_if(previousWidgets, [&](const auto& widget) { return unusedGuides.contains(widget.id); });
+        widgets_.swap(previousWidgets);
+        if (!popupId.empty()) popupWidgetIndex_ = FindWidgetIndexById(popupId);
+        if (!keyboardWidgetId.empty()) keyboardNavWidgetIndex_ = FindWidgetIndexById(keyboardWidgetId);
+    }
     ApplyPageMapping();
     LayoutItems();
     RequestLayoutSave();
@@ -1769,10 +1798,21 @@ void DesktopApp::ReconcileDragPages()
     if (hwnd_) InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
-DesktopWidget DesktopApp::MakePageGuide(const std::wstring& pageId)
+GridSpan DesktopApp::SavedOrDefaultPageGridDimensions(const std::wstring& pageId) const
 {
-    extern inline const GridPage* FindGridPage(const std::vector<GridPage>& pages, const std::wstring& pageId);
+    const auto columns = savedPageColumns_.find(pageId);
+    const auto rows = savedPageRows_.find(pageId);
+    const int savedColumns = columns != savedPageColumns_.end() ? columns->second : 0;
+    const int savedRows = rows != savedPageRows_.end() ? rows->second : 0;
+    if (savedColumns > 0 && savedRows > 0) return {savedColumns, savedRows};
+    const auto* target = GetPageNavigationGridPage();
+    const auto defaults = target ? target->defaultDimensions : GridSpan{};
+    return {savedColumns > 0 ? savedColumns : defaults.columns,
+        savedRows > 0 ? savedRows : defaults.rows};
+}
 
+DesktopWidget DesktopApp::MakePageGuide(const std::wstring& pageId, GridSpan dimensions)
+{
     DesktopWidget w;
     w.id = MakeNewWidgetId();
     w.type = DesktopWidgetType::Guide;
@@ -1780,9 +1820,8 @@ DesktopWidget DesktopApp::MakePageGuide(const std::wstring& pageId)
     w.showTitle = false;
     w.bottomBarHover = true;
 
-    const auto* page = FindGridPage(gridPages_, pageId);
-    int cols = page ? page->columns : (savedPageColumns_.count(pageId) ? savedPageColumns_[pageId] : 4);
-    int rows = page ? page->rows : (savedPageRows_.count(pageId) ? savedPageRows_[pageId] : 4);
+    const int cols = dimensions.columns;
+    const int rows = dimensions.rows;
     w.gridSpan = {
         std::clamp(4, 1, std::max(1, cols)),
         std::clamp(2, 1, std::max(1, rows)),
@@ -1821,8 +1860,12 @@ DesktopWidget DesktopApp::MakePageGuide(const std::wstring& pageId)
  */
 snowdesktop::page_mapping::State DesktopApp::PageMappingState()
 {
+    // Pending file completions use the page IDs captured at release. Mapping
+    // may still change which pages are visible while those IDs are in use.
+    const bool deferPageCleanup = std::ranges::any_of(pendingLandingCaches_,
+        [](const auto& cache) { return ReferencesDesktopPage(cache); });
     return {savedPageIds_, savedPageColumns_, savedPageRows_, savedPageNames_, layoutRecords_, widgets_, items_,
-        gridPages_, pageOffset_, lastMonitorPageId_, pageMutationRevision_};
+        gridPages_, pageOffset_, lastMonitorPageId_, pageMutationRevision_, deferPageCleanup};
 }
 
 snowdesktop::page_mapping::Services DesktopApp::PageMappingServices()
@@ -1868,7 +1911,9 @@ void DesktopApp::NormalizePageIds()
  */
 void DesktopApp::PruneEmptyOverflowPages()
 {
-    snowdesktop::page_mapping::Prune(PageMappingState(), PageMappingServices());
+    const auto state = PageMappingState();
+    if (state.deferPageCleanup) QueueDragPageCleanup(true);
+    snowdesktop::page_mapping::Prune(state, PageMappingServices());
 }
 
 /**
@@ -1900,7 +1945,9 @@ void DesktopApp::MapPagesToMonitors()
  */
 void DesktopApp::ApplyPageMapping()
 {
-    snowdesktop::page_mapping::Apply(PageMappingState(), PageMappingServices());
+    const auto state = PageMappingState();
+    if (state.deferPageCleanup) QueueDragPageCleanup(true);
+    snowdesktop::page_mapping::Apply(state, PageMappingServices());
     RefreshPageIndicator();
 }
 

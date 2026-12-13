@@ -24,6 +24,7 @@ struct State
     int& offset;
     std::wstring& lastPage;
     std::uint64_t& revision;
+    bool deferPageCleanup = false;
 };
 struct Services
 {
@@ -52,6 +53,7 @@ inline bool Navigable(State state, const std::wstring& id, const Services& servi
 
 inline void Normalize(State state)
 {
+    if (state.deferPageCleanup) return;
     std::erase(state.ids, std::wstring(kDockPageId));
     state.columns.erase(kDockPageId); state.rows.erase(kDockPageId); state.names.erase(kDockPageId);
     if (state.ids.empty() || state.ids.size() > 9999) return;
@@ -85,6 +87,7 @@ inline void Normalize(State state)
 inline void Prune(State state, const Services& services)
 {
     services.refreshOwnership();
+    if (state.deferPageCleanup) return;
     state.offset = page_navigation_rules::PruneEmptyPages(state.ids, state.columns, state.rows, state.pages.size(), services.ready(),
         [&](const auto& id) { return Navigable(state, id, services); }, state.offset);
     std::erase_if(state.names, [&](const auto& entry) { return std::ranges::find(state.ids, entry.first) == state.ids.end(); });
@@ -102,7 +105,8 @@ inline void Pad(State state, const Services& services)
         const auto* reference = index < order.size() && order[index] < state.pages.size() ? &state.pages[order[index]] : services.firstPage();
         if (!reference) return;
         state.ids.push_back(id);
-        state.columns[id] = std::max(1, reference->columns); state.rows[id] = std::max(1, reference->rows);
+        state.columns[id] = reference->defaultDimensions.columns;
+        state.rows[id] = reference->defaultDimensions.rows;
     }
 }
 
@@ -142,11 +146,11 @@ inline void Dimensions(State state, const Services& services)
     for (auto& page : state.pages)
     {
         const auto column = state.columns.find(page.id), row = state.rows.find(page.id);
-        if (column != state.columns.end() && row != state.rows.end() && column->second >= 1 && row->second >= 1)
-        {
-            page.columns = column->second; page.rows = row->second;
-            services.spacing(page);
-        }
+        page.columns = column != state.columns.end() && column->second >= 1
+            ? column->second : page.defaultDimensions.columns;
+        page.rows = row != state.rows.end() && row->second >= 1
+            ? row->second : page.defaultDimensions.rows;
+        services.spacing(page);
     }
 }
 
@@ -162,7 +166,8 @@ inline void Apply(State state, const Services& services)
         state.ids.push_back(id);
         const auto* reference = services.firstPage();
         if (!reference) return;
-        state.columns[id] = std::max(1, reference->columns); state.rows[id] = std::max(1, reference->rows);
+        state.columns[id] = reference->defaultDimensions.columns;
+        state.rows[id] = reference->defaultDimensions.rows;
     }
     Prune(state, services);
     Pad(state, services);

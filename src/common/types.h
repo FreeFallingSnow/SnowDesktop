@@ -11,11 +11,13 @@
 #include "constants.h"
 #include "icons/large_icon_config_types.h"
 #include "layout/category_collection_types.h"
+#include "layout/folder_library_types.h"
 #include "layout/folder_sort_types.h"
 #include "layout/list_detail_types.h"
 #include "widget/runtime/widget_bar_placement.h"
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -97,6 +99,9 @@ struct GridPage
     int gapY = 0;
     int marginX = kGridMarginX;
     int marginY = kGridMarginY;
+    // Native grid capacity belongs to the monitor, even as saved pages rotate through it.
+    RECT systemWorkArea{};
+    GridSpan defaultDimensions{};
 };
 
 /**
@@ -494,6 +499,21 @@ struct MissingDesktopWidgetItem
     bool operator==(const MissingDesktopWidgetItem&) const = default;
 };
 
+struct LibraryFolderContent
+{
+    std::vector<FolderEntry> entries;
+    std::vector<std::wstring> itemKeys;
+    std::wstring categoryId;
+    std::vector<std::wstring> categoryOrder;
+    std::optional<bool> available;
+    int scroll = 0;
+    int tabScroll = 0;
+    int sortMode = -1;
+    bool sortAscending = true;
+    snowdesktop::list_detail_rules::Column sortColumn = snowdesktop::list_detail_rules::Column::None;
+    bool contentSortAscending = true;
+};
+
 /**
  * @brief 桌面组件
  * @details 表示桌面上的一个组件实例，可以是集合、文件分类、文件夹映射或 Lua 脚本组件。
@@ -511,6 +531,12 @@ struct DesktopWidget
     // Presentation of this component's Dock entrance; retained on the desktop.
     std::string dockIconAssetId;
     std::wstring sourceFolderPath;
+    // A library retains its Shell address while its list binds to a physical directory.
+    std::wstring sourceLibraryAddress;
+    const std::wstring& FolderSourceAddress() const
+    {
+        return sourceLibraryAddress.empty() ? sourceFolderPath : sourceLibraryAddress;
+    }
     // Original icon replaced by an explicit folder/shortcut conversion. This
     // is separate from itemKeys, which orders the mapped directory contents.
     std::wstring sourceDesktopItemKey;
@@ -581,6 +607,11 @@ struct DesktopWidget
     std::vector<MissingDesktopWidgetItem> missingItems;
     std::vector<std::wstring> childWidgetIds;
     std::vector<FolderEntry> folderEntries;
+    std::shared_ptr<const snowdesktop::item_location::LibraryLocations> libraryLocations;
+    // Each tab binds an included physical directory to the ordinary mapping view.
+    std::wstring activeLibraryLocation;
+    std::optional<bool> libraryFolderAvailable;
+    std::unordered_map<std::wstring, LibraryFolderContent> inactiveLibraryFolders;
 };
 
 /** Dock 中的引用类型。Dock 只保存布局引用，不复制实际文件。 */

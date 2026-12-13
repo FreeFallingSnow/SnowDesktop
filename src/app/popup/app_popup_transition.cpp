@@ -552,6 +552,21 @@ bool DesktopApp::IsOpenDockFolderPopupDropTarget(
             targetMatchesFolderPath);
 }
 
+void DesktopApp::ApplyDockFolderPopupSnapshots(const snowdesktop::shell_refresh::Snapshot& snapshot)
+{
+    if (!dockFolderPopupOpen_) return;
+    using snowdesktop::shell_refresh::FolderKey;
+    const auto& view = dockFolderPopupWidget_;
+    auto library = snapshot.folders.end();
+    if (view.FolderSourceAddress() != view.sourceFolderPath)
+    {
+        library = snapshot.folders.find(FolderKey(view.FolderSourceAddress()));
+        if (library != snapshot.folders.end()) RefreshDockFolderPopup(&library->second);
+    }
+    const auto folder = snapshot.folders.find(FolderKey(view.sourceFolderPath));
+    if (folder != snapshot.folders.end() && folder != library) RefreshDockFolderPopup(&folder->second);
+}
+
 void DesktopApp::RefreshDockFolderPopup(
     const snowdesktop::shell_refresh::FolderSnapshot* snapshot, bool present)
 {
@@ -566,6 +581,39 @@ void DesktopApp::RefreshDockFolderPopup(
     if (!fileOperationActive)
         shellDockFolderPopupRefreshPending_ = false;
     if (!dockFolderPopupOpen_) return;
+    auto& view = dockFolderPopupWidget_;
+    if (snapshot && (snapshot->libraryLocations || (!snapshot->complete && !view.sourceLibraryAddress.empty())) &&
+        snowdesktop::item_location::IsLibraryAddress(snapshot->path) &&
+        PathsEqualInsensitive(snapshot->path, view.FolderSourceAddress()))
+    {
+        if (!snapshot->complete)
+        {
+            if (!view.libraryLocations && dockFolderPopupLoading_)
+            {
+                dockFolderPopupLoading_ = false;
+                dockFolderPopupAvailable_ = false;
+                RefreshDockFolderPopupGeometry(present);
+            }
+            return;
+        }
+        PreserveDockFolderPopupDragSourceForTransition();
+        const auto previousFolder = view.sourceFolderPath;
+        EnumerateFolderMappingEntries(view, true, snapshot);
+        if (PathsEqualInsensitive(view.sourceFolderPath, view.FolderSourceAddress()))
+        {
+            dockFolderPopupLoading_ = false;
+            dockFolderPopupAvailable_ = true;
+            dockFolderPopupKnownItemCount_ = 0;
+        }
+        if (previousFolder != view.sourceFolderPath)
+        {
+            ClearPopupDragTarget();
+            ClearPopupMouseDownItem();
+        }
+        if (dockFolderPopupContainer_) dockFolderPopupContainer_->InvalidateFilterCache();
+        RefreshDockFolderPopupGeometry(present);
+        return;
+    }
     const bool dockEntryOwnsBinding = !folderPreview_ && dockFolderPopupMappingWidgetId_.empty();
     if (snapshot && folderPreview_ &&
         snowdesktop::shell_refresh::FolderKey(snapshot->path) !=
@@ -590,10 +638,21 @@ void DesktopApp::RefreshDockFolderPopup(
         const auto target = source != dockEntries_.end()
             ? ResolveDockFolderTarget(*source, &targetPending)
             : snowdesktop::item_location::FolderTarget{};
-        if (snowdesktop::dock_folder_popup_read::BindTarget(target.path, targetPending,
+        const bool sameLibrary = !view.sourceLibraryAddress.empty() &&
+            PathsEqualInsensitive(view.sourceLibraryAddress, target.path);
+        const auto& targetFolder = sameLibrary ? view.sourceFolderPath : target.path;
+        if (snowdesktop::dock_folder_popup_read::BindTarget(targetFolder, targetPending,
                 dockFolderPopupWidget_.sourceFolderPath,
                 dockFolderPopupAvailable_, dockFolderPopupLoading_))
         {
+            if (!sameLibrary)
+            {
+                view.sourceLibraryAddress.clear();
+                view.libraryLocations.reset();
+                view.activeLibraryLocation.clear();
+                view.libraryFolderAvailable.reset();
+                view.inactiveLibraryFolders.clear();
+            }
             PreserveDockFolderPopupDragSourceForTransition();
             ClearPopupDragTarget();
             ClearPopupMouseDownItem();
@@ -637,17 +696,21 @@ void DesktopApp::RefreshDockFolderPopup(
         {
             const DesktopWidget& source =
                 widgets_[widgetIndex];
-            dockFolderPopupWidget_.
-                sourceFolderPath =
-                    source.sourceFolderPath;
-            dockFolderPopupWidget_.
-                folderSortMode =
-                    source.folderSortMode;
-            dockFolderPopupWidget_.
-                folderSortAscending =
-                    source.folderSortAscending;
-            dockFolderPopupWidget_.itemKeys =
-                source.itemKeys;
+            if (source.sourceLibraryAddress.empty() || view.sourceLibraryAddress.empty())
+            {
+                view.sourceFolderPath = source.sourceFolderPath;
+                view.sourceLibraryAddress = source.sourceLibraryAddress;
+                view.libraryLocations = source.libraryLocations;
+                view.activeLibraryLocation = source.activeLibraryLocation;
+            }
+            if (PathsEqualInsensitive(view.sourceFolderPath, source.sourceFolderPath))
+            {
+                view.folderSortMode = source.folderSortMode;
+                view.folderSortAscending = source.folderSortAscending;
+                view.itemKeys = source.itemKeys;
+                view.contentSortColumn = source.contentSortColumn;
+                view.contentSortAscending = source.contentSortAscending;
+            }
             dockFolderPopupWidget_.listMode =
                 source.listMode;
             dockFolderPopupWidget_.listColumns = source.listColumns;
@@ -669,10 +732,6 @@ void DesktopApp::RefreshDockFolderPopup(
                 source.detailTypePosition;
             dockFolderPopupWidget_.detailSizePosition =
                 source.detailSizePosition;
-            dockFolderPopupWidget_.contentSortColumn =
-                source.contentSortColumn;
-            dockFolderPopupWidget_.contentSortAscending =
-                source.contentSortAscending;
         }
         else
         {
@@ -702,6 +761,8 @@ void DesktopApp::RefreshDockFolderPopup(
         }
     }
 
+    const bool firstLibraryListing = !folderPreview_ && snapshot && view.libraryLocations &&
+        !view.libraryFolderAvailable.value_or(false) && view.folderEntries.empty();
     const bool accepted = snowdesktop::dock_folder_popup_read::Refresh(
         dockFolderPopupWidget_.sourceFolderPath, snapshot,
         dockFolderPopupAvailable_, dockFolderPopupLoading_,
@@ -724,6 +785,8 @@ void DesktopApp::RefreshDockFolderPopup(
     if (!accepted) return;
     if (previewDirectoryLoaded)
         popupScrollOffset_ = folderPreview_->pages.back().scroll;
+    if (firstLibraryListing && dockFolderPopupAvailable_)
+        popupScrollOffset_ = view.scrollOffset;
     if (folderPreview_ && snapshot && !dockFolderPopupAvailable_)
         ClearDockFolderPopupEntries();
     if (snapshot && snapshot->complete && dockFolderPopupAvailable_)
@@ -782,7 +845,7 @@ void DesktopApp::RefreshDockFolderPopup(
         if (sizeChanged && (!active || !active->Targets(target)))
         {
             const auto transition = std::make_shared<Transition>(*before, target,
-                snowdesktop::UiAnimationScheduler::MonotonicMilliseconds(), snowdesktop::animation::RuntimeDurationScale());
+                snowdesktop::UiAnimationScheduler::MonotonicMilliseconds(), snowdesktop::animation::RuntimeDurationScale(snowdesktop::animation::SpeedScene::Popup));
             dockFolderPopupContainer_->SetPopupResizeTransition(transition);
             const auto token = uiAnimationScheduler_.StartAnimation(snowdesktop::UiAnimationSurface::Popup,
                 [this, weak = std::weak_ptr<Transition>(transition)](double now) {
@@ -880,6 +943,7 @@ CommitDockFolderPopupStateToSource()
 {
     if (!dockFolderPopupOpen_ || folderPreview_)
         return;
+    SaveLibraryFolderOrder(dockFolderPopupWidget_);
 
     if (!dockFolderPopupMappingWidgetId_.empty())
     {
@@ -892,24 +956,25 @@ CommitDockFolderPopupStateToSource()
         {
             DesktopWidget& source =
                 widgets_[sourceIndex];
-            source.folderSortMode =
-                snowdesktop::folder_sort_rules::
-                    NormalizeMode(
-                        dockFolderPopupWidget_.
-                            folderSortMode);
-            source.folderSortAscending =
-                dockFolderPopupWidget_.
-                    folderSortAscending;
-            source.itemKeys =
-                dockFolderPopupWidget_.itemKeys;
+            if (PathsEqualInsensitive(source.sourceFolderPath, dockFolderPopupWidget_.sourceFolderPath))
+            {
+                source.folderSortMode = snowdesktop::folder_sort_rules::NormalizeMode(dockFolderPopupWidget_.folderSortMode);
+                source.folderSortAscending = dockFolderPopupWidget_.folderSortAscending;
+                source.itemKeys = dockFolderPopupWidget_.itemKeys;
+                source.contentSortColumn = dockFolderPopupWidget_.contentSortColumn;
+                source.contentSortAscending = dockFolderPopupWidget_.contentSortAscending;
+            }
             source.listMode =
                 dockFolderPopupWidget_.listMode;
             source.listColumns = dockFolderPopupWidget_.listColumns;
             source.showSearchBox = dockFolderPopupWidget_.showSearchBox;
             source.showFileCategories = dockFolderPopupWidget_.showFileCategories;
             source.dateHeaders = dockFolderPopupWidget_.dateHeaders;
-            source.categoryTabOrder = dockFolderPopupWidget_.categoryTabOrder;
-            source.activeCategoryId = dockFolderPopupWidget_.activeCategoryId;
+            if (DockPopupSharesFolderState(source))
+            {
+                source.categoryTabOrder = dockFolderPopupWidget_.categoryTabOrder;
+                source.activeCategoryId = dockFolderPopupWidget_.activeCategoryId;
+            }
             source.fanPopup = dockFolderPopupWidget_.fanPopup;
             source.showDetails =
                 dockFolderPopupWidget_.showDetails;
@@ -925,10 +990,6 @@ CommitDockFolderPopupStateToSource()
                 dockFolderPopupWidget_.detailTypePosition;
             source.detailSizePosition =
                 dockFolderPopupWidget_.detailSizePosition;
-            source.contentSortColumn =
-                dockFolderPopupWidget_.contentSortColumn;
-            source.contentSortAscending =
-                dockFolderPopupWidget_.contentSortAscending;
             RefreshFolderMappingWidget(
                 sourceIndex);
             SaveLayoutSlots();
@@ -1017,9 +1078,8 @@ void DesktopApp::SortDockFolderPopupContents(
             ? static_cast<size_t>(-1)
             : FindWidgetIndexById(
                 dockFolderPopupMappingWidgetId_);
-    if (sourceIndex < widgets_.size() &&
-        widgets_[sourceIndex].type ==
-            DesktopWidgetType::FolderMapping)
+    if (sourceIndex < widgets_.size() && widgets_[sourceIndex].type == DesktopWidgetType::FolderMapping &&
+        PathsEqualInsensitive(widgets_[sourceIndex].sourceFolderPath, dockFolderPopupWidget_.sourceFolderPath))
     {
         // The mapping widget is the single source of truth, regardless of
         // whether it is hosted on the desktop, in a FileGroup or in Dock.
@@ -1029,7 +1089,6 @@ void DesktopApp::SortDockFolderPopupContents(
     }
     else
     {
-        dockFolderPopupMappingWidgetId_.clear();
         dockFolderPopupWidget_.folderSortMode =
             mode;
         dockFolderPopupWidget_.

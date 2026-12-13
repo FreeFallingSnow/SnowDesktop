@@ -1,5 +1,6 @@
 #pragma once
 #include "core/drop_model.h"
+#include "desktop/desktop_drop_cache.h"
 
 namespace snowdesktop::file_drop_presentation
 {
@@ -83,6 +84,63 @@ struct Gap
     size_t boundary;
     std::shared_ptr<FolderEntry> file;
     size_t position = 0;
+    std::uint64_t ticket = 0;
+    size_t sourceIndex = 0;
+    size_t order = 0;
+};
+
+inline RECT HitHalf(RECT bounds, bool horizontalBar, bool after)
+{
+    if (horizontalBar)
+        (after ? bounds.top : bounds.bottom) = (bounds.top + bounds.bottom) / 2;
+    else
+        (after ? bounds.left : bounds.right) = (bounds.left + bounds.right) / 2;
+    return bounds;
+}
+
+// Capture survives a Shell refresh and container reconstruction. Never keep
+// an Item, slot, widget pointer or vector iterator across a message boundary.
+struct Drag
+{
+    std::uint64_t ticket = 0;
+    size_t sourceIndex = 0;
+    std::shared_ptr<FolderEntry> appearance;
+    std::wstring owner, directory, page, result;
+    bool popup = false;
+    HMONITOR dock = nullptr;
+    bool dockFiles = false;
+    size_t dockIndex = 0;
+    bool dragging = false;
+    POINT down{}, current{};
+    RECT sourceBounds{};
+    bool previewDirty = true;
+    bool concealed = false;
+    // Only reuse the marker inside the same hit region. Button-up always
+    // resolves the current model, including any completed Shell output.
+    RECT hitBounds{};
+    desktop_drop_cache::BestCellEntry freeCell;
+    std::uint64_t sceneRevision = 0;
+    RECT marker{};
+    bool insertion = false;
+    bool after = false;
+    bool horizontalBar = false;
+    float pad = 0.f;
+    HWND capture = nullptr;
+
+    // Keep the logical slot while the floating preview owns its pixels.
+    // The materialized item can replace the placeholder during capture.
+    bool HidesPending(std::uint64_t batch, size_t index) const
+    {
+        return dragging && ticket == batch && sourceIndex == index;
+    }
+    bool HidesOutput(const std::wstring& key) const
+    {
+        return dragging && !result.empty() && _wcsicmp(result.c_str(), key.c_str()) == 0;
+    }
+    bool InMemberView(const DesktopWidget* model) const
+    {
+        return dragging && model && !owner.empty() && model->id == owner && model->sourceFolderPath == directory;
+    }
 };
 
 // Indices in the model remain valid for selection and commit. Only visible
@@ -95,7 +153,9 @@ struct Layout
     {
         std::sort(hidden.begin(), hidden.end());
         hidden.erase(std::unique(hidden.begin(), hidden.end()), hidden.end());
-        std::stable_sort(gaps.begin(), gaps.end(), [](const auto& a, const auto& b) { return a.boundary < b.boundary; });
+        std::stable_sort(gaps.begin(), gaps.end(), [](const auto& a, const auto& b) {
+            return a.boundary != b.boundary ? a.boundary < b.boundary : a.order < b.order;
+        });
         for (size_t i = 0; i < gaps.size(); ++i)
         {
             const auto before = std::lower_bound(hidden.begin(), hidden.end(), gaps[i].boundary) - hidden.begin();

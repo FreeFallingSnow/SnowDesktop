@@ -5,11 +5,16 @@
 #include "common/l10n.h"
 #include "common/utils.h"
 #include "dock/dock_settings.h"
+#include "platform/operation_feedback.h"
+#include "settings/general_settings.h"
+#include "settings/settings_controller.h"
 #include "shell/shell_item_visibility.h"
 #include "system/panel/system_panel.h"
 #include "ui/menu/modern_menu.h"
+#include "ui/menu/menu_fluent_glyphs.h"
 
 #include "desktop/desktop_namespace_registry.h"
+#include <algorithm>
 #include <optional>
 #include <unordered_map>
 
@@ -17,6 +22,44 @@
 
 namespace
 {
+constexpr UINT kTrayArrangeNativeDesktop = 40015;
+constexpr UINT kTrayArrangeNativeDesktopByRows = 40016;
+constexpr UINT kTrayArrangeNativeDesktopByColumns = 40017;
+constexpr UINT kTrayArrangeNativeDesktopStartNewLine = 40018;
+constexpr UINT kTrayClearNativeDesktopLayout = 40019;
+constexpr UINT kTrayArrangeNativeDesktopSplitRows = 40020;
+
+constexpr wchar_t kArrangeStartNewLineGlyph[] = L"\uE132"; // arrow_wrap_20_regular
+
+struct NativeArrangeMode
+{
+    UINT command;
+    const char* labelKey;
+    const wchar_t* glyph;
+    bool byRows;
+    bool splitRows;
+
+    bool IsSelected(const GeneralSettings& settings) const
+    {
+        return byRows == settings.nativeDesktopArrangeByRows &&
+            (!byRows || splitRows == settings.nativeDesktopArrangeSplitRows);
+    }
+};
+
+constexpr NativeArrangeMode kNativeArrangeModes[]{
+    {kTrayArrangeNativeDesktopByRows, L10N_KEY("app.interact.arrange_native_desktop_by_rows"),
+        L"\uEC5B", true, false}, // table_stack_below_20_regular
+    {kTrayArrangeNativeDesktopSplitRows, L10N_KEY("app.interact.arrange_native_desktop_split_rows"),
+        L"\uF7C5", true, true}, // text_column_two_20_regular
+    {kTrayArrangeNativeDesktopByColumns, L10N_KEY("app.interact.arrange_native_desktop_by_columns"),
+        L"\uEC63", false, false}, // table_stack_right_20_regular
+};
+
+const wchar_t* NativeDesktopNewLineLabel(bool byRows)
+{
+    return _LW(byRows ? "app.interact.arrange_native_desktop_new_row"
+                      : "app.interact.arrange_native_desktop_new_column");
+}
 
 thread_local HWND desktopIconRefreshMenu = nullptr;
 
@@ -124,6 +167,11 @@ void DesktopApp::ShowTrayMenu(POINT screenPoint)
         label += status;
         return label;
     };
+    const auto nativeArrangeOptionLabel = [&](const wchar_t* title, bool selected) {
+        return statusLabel(title, _LW(selected ? "app.interact.on" : "app.interact.off"));
+    };
+    const auto canArrangeNativeLayout = [&] { return CanArrangeNativeDesktop() && !ExplorerRecoveryActive(); };
+    const auto canClearNativeLayout = [&] { return canArrangeNativeLayout() && !nativeDesktopArrangeInFlight_; };
 
     std::vector<snowdesktop::DesktopNamespaceRegistration>
         namespaceRegistrations;
@@ -209,6 +257,7 @@ void DesktopApp::ShowTrayMenu(POINT screenPoint)
 
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     const bool nativeActive = !customDesktopVisible_;
+    const bool offerNativeArrange = nativeActive && !generalSettings_.softwareDesktopEnabled;
     {
         const std::wstring modeLabel = statusLabel(
             _LW("app.interact.desktop_mode"),
@@ -216,6 +265,46 @@ void DesktopApp::ShowTrayMenu(POINT screenPoint)
                          : _LW("app.interact.software_desktop"));
         AppendMenuW(menu, MF_STRING, kTrayToggleDesktopMode,
             modeLabel.c_str());
+    }
+    if (offerNativeArrange)
+    {
+        const UINT arrangeAvailability = canArrangeNativeLayout() ? MF_ENABLED : MF_GRAYED;
+        AppendMenuW(menu, MF_STRING | arrangeAvailability,
+            kTrayArrangeNativeDesktop, _LW("app.interact.arrange_native_desktop"));
+        SetMenuItemIcon(menu, kTrayArrangeNativeDesktop,
+            snowdesktop::menu_fluent_glyphs::kSort, MenuIconFont::FluentRegular);
+
+        if (HMENU advanced = CreatePopupMenu())
+        {
+            const bool byRows = generalSettings_.nativeDesktopArrangeByRows;
+            const bool startNewLine = generalSettings_.nativeDesktopArrangeStartNewLine;
+            const UINT clearAvailability = canClearNativeLayout() ? MF_ENABLED : MF_GRAYED;
+            if (std::ranges::all_of(kNativeArrangeModes, [&](const auto& mode) {
+                    return AppendMenuW(advanced, MF_STRING, mode.command,
+                        nativeArrangeOptionLabel(_LW(mode.labelKey), mode.IsSelected(generalSettings_)).c_str());
+                }) &&
+                AppendMenuW(advanced, MF_SEPARATOR, 0, nullptr) &&
+                AppendMenuW(advanced, MF_STRING, kTrayArrangeNativeDesktopStartNewLine,
+                    nativeArrangeOptionLabel(NativeDesktopNewLineLabel(byRows), startNewLine).c_str()) &&
+                AppendMenuW(advanced, MF_SEPARATOR, 0, nullptr) &&
+                AppendMenuW(advanced, MF_STRING | clearAvailability, kTrayClearNativeDesktopLayout,
+                    _LW("app.interact.clear_native_layout")) &&
+                AppendMenuW(menu, MF_POPUP | arrangeAvailability, reinterpret_cast<UINT_PTR>(advanced),
+                    _LW("app.interact.arrange_native_desktop_advanced")))
+            {
+                for (const auto& mode : kNativeArrangeModes)
+                    SetMenuItemIcon(advanced, mode.command, mode.glyph, MenuIconFont::FluentRegular);
+                SetMenuItemIcon(advanced, kTrayArrangeNativeDesktopStartNewLine,
+                    kArrangeStartNewLineGlyph, MenuIconFont::FluentRegular);
+                SetMenuItemIcon(advanced, kTrayClearNativeDesktopLayout, L"\uF2ED");
+                SetMenuItemInlineAction(menu, kTrayArrangeNativeDesktop, kTrayArrangeNativeDesktop,
+                    false, false, true, true);
+                SetMenuItemInlineAction(menu, reinterpret_cast<UINT_PTR>(advanced), kTrayArrangeNativeDesktop,
+                    true, false, true);
+            }
+            else
+                DestroyMenu(advanced);
+        }
     }
 
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
@@ -243,7 +332,52 @@ void DesktopApp::ShowTrayMenu(POINT screenPoint)
     HWND menuOwner = controlHwnd_ ? controlHwnd_ : hwnd_;
     SetForegroundWindow(menuOwner);
     const DesktopIconRefreshMenuScope refreshMenuScope;
-    const auto toggleVisibility = [&](UINT choice, auto& items) {
+    const HWND previousNativeArrangeMenu = nativeDesktopArrangeMenu_;
+    const auto keepOpen = [&](UINT choice, auto& items) {
+        const auto mode = std::ranges::find(kNativeArrangeModes, choice, &NativeArrangeMode::command);
+        if (mode != std::ranges::end(kNativeArrangeModes) ||
+            choice == kTrayArrangeNativeDesktopStartNewLine)
+        {
+            if (!canArrangeNativeLayout()) return true;
+            auto preferences = generalSettings_;
+            if (choice == kTrayArrangeNativeDesktopStartNewLine)
+                preferences.nativeDesktopArrangeStartNewLine = !preferences.nativeDesktopArrangeStartNewLine;
+            else
+            {
+                preferences.nativeDesktopArrangeByRows = mode->byRows;
+                preferences.nativeDesktopArrangeSplitRows = mode->splitRows;
+            }
+            if (preferences.nativeDesktopArrangeByRows == generalSettings_.nativeDesktopArrangeByRows &&
+                preferences.nativeDesktopArrangeSplitRows == generalSettings_.nativeDesktopArrangeSplitRows &&
+                preferences.nativeDesktopArrangeStartNewLine == generalSettings_.nativeDesktopArrangeStartNewLine)
+                return true;
+            if (settingsController_ && !settingsController_->SynchronizeGeneral(preferences))
+            {
+                MessageBeep(MB_ICONWARNING);
+                return true;
+            }
+            if (!SaveGeneralSettings(GetGeneralSettingsPath().c_str(), preferences))
+            {
+                if (settingsController_) (void)settingsController_->SynchronizeGeneral(generalSettings_);
+                MessageBeep(MB_ICONWARNING);
+                return true;
+            }
+            generalSettings_.nativeDesktopArrangeByRows = preferences.nativeDesktopArrangeByRows;
+            generalSettings_.nativeDesktopArrangeSplitRows = preferences.nativeDesktopArrangeSplitRows;
+            generalSettings_.nativeDesktopArrangeStartNewLine = preferences.nativeDesktopArrangeStartNewLine;
+            snowdesktop::modern_menu::VisitItems(items, [&](auto& item) {
+                const auto itemMode = std::ranges::find(kNativeArrangeModes, item.command, &NativeArrangeMode::command);
+                if (itemMode != std::ranges::end(kNativeArrangeModes))
+                    item.label = nativeArrangeOptionLabel(_LW(itemMode->labelKey), itemMode->IsSelected(preferences));
+                else if (item.command == kTrayArrangeNativeDesktopStartNewLine)
+                    item.label = nativeArrangeOptionLabel(
+                        NativeDesktopNewLineLabel(preferences.nativeDesktopArrangeByRows),
+                        preferences.nativeDesktopArrangeStartNewLine);
+            });
+            nativeDesktopArrangeMenu_ = snowdesktop::modern_menu::ActiveRootWindow();
+            ArrangeNativeDesktopFromSoftwareLayout(true);
+            return true;
+        }
         const auto found = visibilityRows.find(choice);
         if (found == visibilityRows.end()) return false;
         auto& row = found->second;
@@ -265,11 +399,12 @@ void DesktopApp::ShowTrayMenu(POINT screenPoint)
     const UINT command = trayRow
         ? ShowModernMenu(menu, screenPoint, menuOwner, [&, row = *trayRow](auto& options) {
             snowdesktop::tray_context_menu::ConfigureTrayRowMenu(options, screenPoint, row);
-            options.onCommand = toggleVisibility;
+            options.onCommand = keepOpen;
         })
         : ShowModernMenu(menu, screenPoint, menuOwner, false, true,
-            hasTraySurface ? &traySurface : nullptr, toggleVisibility);
+            hasTraySurface ? &traySurface : nullptr, keepOpen);
 
+    nativeDesktopArrangeMenu_ = previousNativeArrangeMenu;
     DestroyMenu(menu);
     ClearMenuIcons();
     RestoreDesktopWindowLayer();
@@ -278,6 +413,17 @@ void DesktopApp::ShowTrayMenu(POINT screenPoint)
     {
     case kTrayToggleDesktopMode:
         SetSoftwareDesktopEnabled(!customDesktopVisible_, true);
+        break;
+    case kTrayArrangeNativeDesktop:
+        if (canArrangeNativeLayout()) ArrangeNativeDesktopFromSoftwareLayout();
+        break;
+    case kTrayClearNativeDesktopLayout:
+        if (canClearNativeLayout() &&
+            snowdesktop::operation_feedback::ShowMessageBox(menuOwner, _LW("app.interact.clear_native_layout_confirm"),
+                L"SnowDesktop", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES &&
+            canClearNativeLayout() && !RestartExplorerWithRecovery(true))
+            snowdesktop::operation_feedback::ShowMessageBox(menuOwner,
+                _LW("app.interact.clear_native_layout_failed"), L"SnowDesktop", MB_OK | MB_ICONWARNING);
         break;
     case kTraySettingsCommand:
         ShowSettingsWindow();

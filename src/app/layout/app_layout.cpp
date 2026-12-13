@@ -1,5 +1,6 @@
 #include "app/app.h"
 #include "platform/application_version.h"
+#include "app/lifecycle/startup_diagnostics.h"
 #include "widgets/lua_stack.h"
 #include "diagnostics/debug_profile.h"
 #include "app/navigation/quick_navigation_state.h"
@@ -7,6 +8,7 @@
 #include "common/l10n.h"
 #include "diagnostics/diagnostic_log.h"
 #include "widget/runtime/widget_engine.h"
+#include "widget/runtime/widget_manifest_read_scope.h"
 #include "common/utils.h"
 #include "dock/dock_folder_rules.h"
 #include "shell/shell_item_visibility.h"
@@ -14,13 +16,16 @@
 #include "app/widgets/widget_package_source_capture.h"
 #include "steam/steam_app_identity.h"
 #include "desktop/folder_mapping_visibility_rules.h"
+#include "desktop/desktop_content_directory.h"
 #include "desktop/desktop_membership_recovery.h"
 #include "layout/layout_scroll_save_rules.h"
 #include "layout/list_detail_rules.h"
+#include "layout/desktop_item_sort_rules.h"
 #include "interactive_layout_save.h"
 #include "icons/large_icon_backup.h"
 #include "icons/icon_appearance_codec.h"
 #include "platform/operation_recovery_dialog.h"
+#include <optional>
 #include <set>
 #include "layout/collection_titleless_rules.h"
 #include "ui/render/font_cu_rules.h"
@@ -87,11 +92,14 @@ void DesktopApp::LoadLayoutSlots()
     initializeGridFromWindows_ = false;
     extern inline int SlotFromCell(const std::vector<GridPage>& pages, const GridCell& cell);
     snowdesktop::layout_storage::Document document;
-    const auto loadResult = snowdesktop::layout_storage::LoadDocument(
-        GetLayoutPath(), document);
+    const auto loadResult = snowdesktop::startup_diagnostics::Call(L"Layout.ReadDocument", [&] {
+        return snowdesktop::layout_storage::LoadDocument(GetLayoutPath(), document);
+    });
     if (loadResult.status ==
         snowdesktop::layout_storage::LoadStatus::Missing)
     {
+        desktopAutoArrangeMode_.reset();
+        desktopAutoArrangeAscending_ = true;
         initializeGridFromWindows_ = true;
         return;
     }
@@ -144,10 +152,24 @@ void DesktopApp::LoadLayoutSlots()
     // A clear-layout document intentionally has no page or placement records.
     // Existing layouts (including last-good recovery) remain authoritative.
     initializeGridFromWindows_ = snowdesktop::layout_storage::NeedsGridInitialization(document);
+    desktopAutoArrangeMode_ = document.desktopAutoArrangeMode;
+    if (desktopAutoArrangeMode_ && (*desktopAutoArrangeMode_ < snowdesktop::folder_sort_rules::kName ||
+            *desktopAutoArrangeMode_ > snowdesktop::desktop_item_sort_rules::kFillGapsVertical))
+        desktopAutoArrangeMode_.reset();
+    desktopAutoArrangeAscending_ = document.desktopAutoArrangeAscending.value_or(true);
     desktopItemsReady_ = false;
     layoutRecords_.clear();
     widgets_.clear();
     dockEntries_.clear();
+    desktopContentManagedDirectory_ = Utf8ToWide(document.desktopContentRoot.value_or(""));
+    if (!PathsEqualInsensitive(desktopContentManagedDirectory_,
+            snowdesktop::desktop_content_directory::Directory(generalSettings_.dockContentStorageDirectory)) ||
+        !snowdesktop::desktop_content_directory::ValidDirectory(desktopContentManagedDirectory_))
+        desktopContentManagedDirectory_.clear();
+    nativeDesktopDrops_.clear();
+    desktopContentFileIdentities_.clear();
+    for (const auto& [key, identity] : document.desktopContentFileIdentities)
+        desktopContentFileIdentities_.try_emplace(ToUpperInvariant(Utf8ToWide(key)), identity);
     savedPageIds_.clear();
     savedPageNames_.clear();
     savedPageColumns_.clear();
@@ -401,6 +423,10 @@ void DesktopApp::LoadLayoutSlots()
     }
 
     // Load widgets
+    snowdesktop::startup_diagnostics::Scope restoreWidgets(L"Layout.RestoreWidgets");
+    std::optional<snowdesktop::widget_runtime::WidgetManifestReadScope> widgetManifests;
+    if (desktopStartupPresentationPending_ && initialShellReadPending_ && !document.widgets.empty())
+        widgetManifests.emplace();
     for (const auto& saved : document.widgets)
     {
         const std::string titleUtf8 = saved.title.value_or("");
@@ -626,7 +652,6 @@ void DesktopApp::LoadLayoutSlots()
         for (const auto& id : saved.categoryTabOrder)
             widget.categoryTabOrder.push_back(Utf8ToWide(id));
         snowdesktop::widget_layout_codec::RestoreMembers(saved, widget, Utf8ToWide, ToUpperInvariant);
-        ConfigureWidgetGridLimits(widget);
         {
             std::unordered_set<std::wstring> seen;
             std::vector<std::wstring> unique;
@@ -711,6 +736,8 @@ void DesktopApp::LoadLayoutSlots()
     snowdesktop::lua_stack::Normalize(widgets_);
     snowdesktop::lua_stack::Dissolve(widgets_);
     for (auto& widget : widgets_) ConfigureWidgetGridLimits(widget);
+    widgetManifests.reset();
+    restoreWidgets.Finish();
 
     // Ensure widget-owned items have layout records (they're not in the JSON items array)
     extern inline int SlotFromCell(const std::vector<GridPage>& pages, const GridCell& cell);
@@ -775,7 +802,55 @@ void DesktopApp::LoadLayoutSlots()
         return IsGroupedWidget(
             widgets_[widgetIndex]);
     });
+
+    // A Desktop Files member cannot own the storage directory or the folder
+    // that contains it. Drop stale references before the first file read.
+    namespace contentDirectory = snowdesktop::desktop_content_directory;
+    const std::filesystem::path storage = contentDirectory::Directory(
+        generalSettings_.dockContentStorageDirectory);
+    if (!storage.empty())
+    {
+        // Layouts from before the managed root was recorded can establish
+        // ownership through an existing binding into the configured directory.
+        if (desktopContentManagedDirectory_.empty() && !generalSettings_.dockContentStorageEnabled &&
+            contentDirectory::ValidDirectory(storage.wstring()))
+        {
+            const auto isStored = [&](const std::wstring& key) {
+                return contentDirectory::IsTopLevelFile(storage, key);
+            };
+            const bool hasStoredReference = std::ranges::any_of(dockEntries_, [&](const DockEntry& entry) {
+                return entry.type == DockEntryType::DesktopItem && isStored(entry.reference);
+            }) || std::ranges::any_of(widgets_, [&](const DesktopWidget& widget) {
+                return (widget.type == DesktopWidgetType::Collection || widget.type == DesktopWidgetType::FileCategories) &&
+                    std::ranges::any_of(widget.itemKeys, isStored);
+            });
+            if (hasStoredReference) desktopContentManagedDirectory_ = storage.wstring();
+        }
+        const auto isStorageContainer = [&](const std::wstring& key) {
+            const std::filesystem::path path(key);
+            return path.is_absolute() && snowdesktop::desktop_content_directory::Contains(
+                path.lexically_normal(), storage.lexically_normal());
+        };
+        for (auto& widget : widgets_)
+        {
+            if (widget.type != DesktopWidgetType::FileCategories || !IsDockContentWidget(widget)) continue;
+            std::vector<std::wstring> invalid;
+            for (const auto& key : widget.itemKeys)
+                if (isStorageContainer(key)) invalid.push_back(key);
+            for (const auto& missing : widget.missingItems)
+                if (isStorageContainer(missing.key)) invalid.push_back(missing.key);
+            snowdesktop::desktop_membership_recovery::Forget(widget, invalid);
+        }
+    }
     NormalizeDockRecycleBinPosition();
+
+    std::unordered_set<std::wstring> storedKeys;
+    for (const auto& widget : widgets_)
+    {
+        if (widget.type == DesktopWidgetType::FolderMapping) continue;
+        for (const auto& key : widget.itemKeys)
+            storedKeys.insert(ToUpperInvariant(key));
+    }
 
     // Dock coordinates are not desktop pages. Migrate both current Dock
     // entries and layouts previously polluted by a normalized Dock pseudo-page.
@@ -791,6 +866,8 @@ void DesktopApp::LoadLayoutSlots()
             if (!widget.gridCell.pageId.empty() && widget.gridCell.pageId != kDockPageId)
                 legacyDockPageCandidates.insert(widget.gridCell.pageId);
             widget.gridCell = { kDockPageId, 0, 0 };
+            // The mapping moves to the Dock while its directory entries keep their own placements.
+            if (widget.type == DesktopWidgetType::FolderMapping) continue;
             for (const auto& key : widget.itemKeys)
             {
                 auto record = layoutRecords_.find(ToUpperInvariant(key));
@@ -805,8 +882,10 @@ void DesktopApp::LoadLayoutSlots()
             continue;
         }
 
-        if (entry.keepOnDesktop) continue;
-        auto record = layoutRecords_.find(ToUpperInvariant(entry.reference));
+        if (entry.type != DockEntryType::DesktopItem || entry.keepOnDesktop) continue;
+        const auto key = ToUpperInvariant(entry.reference);
+        storedKeys.insert(key);
+        auto record = layoutRecords_.find(key);
         if (record == layoutRecords_.end()) continue;
         if (!record->second.cell.pageId.empty() &&
             record->second.cell.pageId != kDockPageId)
@@ -816,10 +895,13 @@ void DesktopApp::LoadLayoutSlots()
         record->second.hasGrid = true;
     }
 
-    std::unordered_set<std::wstring> widgetOwnedKeys;
-    for (const auto& widget : widgets_)
-        for (const auto& key : widget.itemKeys)
-            widgetOwnedKeys.insert(ToUpperInvariant(key));
+    // Recover placements previously saved in the Dock page without an owner.
+    for (auto& [key, record] : layoutRecords_)
+    {
+        if (record.cell.pageId != kDockPageId || storedKeys.contains(key)) continue;
+        record.cell = {};
+        record.legacySlot = -1;
+    }
 
     for (const auto& candidate : legacyDockPageCandidates)
     {
@@ -832,7 +914,7 @@ void DesktopApp::LoadLayoutSlots()
         {
             hasDesktopContent = std::any_of(layoutRecords_.begin(), layoutRecords_.end(),
                 [&](const auto& pair) {
-                    return !widgetOwnedKeys.contains(pair.first) &&
+                    return !storedKeys.contains(pair.first) &&
                         pair.second.hasGrid && pair.second.cell.pageId == candidate;
                 });
         }
@@ -899,24 +981,65 @@ void DesktopApp::RequestLayoutSave()
 }
 
 bool DesktopApp::FinishLayoutSave(const snowdesktop::LayoutSaveQueue::Result& result,
-    std::uint64_t revision, bool notifyFailure)
+    std::uint64_t revision, bool notifyFailure, std::wstring* failureDetail)
 {
-    if (revision != layoutSaveRevision_) return result.saved;
+    const bool current = revision == layoutSaveRevision_;
+    if (!current && !failureDetail) return result.saved;
     if (result.saved)
     {
-        layoutSavePending_ = false;
-        layoutSaveFailureNotified_ = false;
+        if (current)
+        {
+            layoutSavePending_ = false;
+            layoutSaveFailureNoticeRevision_.reset();
+        }
         return true;
     }
-    layoutSavePending_ = true;
     const auto detail = L"Layout save failed: " + Utf8ToWide(result.error);
     WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Layout, detail.c_str(), DiagnosticLogLevel::Error);
-    if (notifyFailure && !layoutSaveFailureNotified_)
+    if (failureDetail) *failureDetail = detail;
+    if (!current) return false;
+    layoutSavePending_ = true;
+    if (notifyFailure && !layoutSaveFailureNoticeRevision_)
     {
-        layoutSaveFailureNotified_ = true;
-        snowdesktop::operation_feedback::Report({"app.operation.layoutUnsaved", detail});
+        using namespace snowdesktop::operation_feedback;
+        layoutSaveFailureNoticeRevision_ = revision;
+        Report({
+            .messageKey = "app.operation.layoutUnsaved",
+            .detail = detail,
+            .stillRelevant = [this, revision] {
+                return layoutSavePending_ && layoutSaveFailureNoticeRevision_ == revision;
+            },
+            .presentation = Presentation::Notification,
+            .deduplicate = false,
+        });
     }
     return false;
+}
+
+bool DesktopApp::ConfirmLayoutSaveForExit()
+{
+    if (exitRequested_ || layoutExitSaveInProgress_) return false;
+    layoutExitSaveInProgress_ = true;
+    struct ResetFlag
+    {
+        bool& flag;
+        ~ResetFlag() { flag = false; }
+    } reset{layoutExitSaveInProgress_};
+
+    while (!layoutReload_.Pending() && desktopItemsReady_ && !gridPages_.empty())
+    {
+        std::wstring detail;
+        if (SaveLayoutSlots(false, false, &detail)) return true;
+        // Canceling the upgrade-backup prompt aborts this exit request too.
+        if (detail.empty()) return false;
+
+        using namespace snowdesktop::operation_feedback;
+        const auto choice = ChooseRecovery(ShellDialogOwnerHwnd(),
+            {"app.operation.layoutUnsaved", std::move(detail), 0, true},
+            _LW("app.operation.continueWithoutSaving"));
+        if (choice != RecoveryChoice::Retry) return choice == RecoveryChoice::Continue;
+    }
+    return true;
 }
 
 void DesktopApp::FlushQueuedLayoutSave()
@@ -925,12 +1048,13 @@ void DesktopApp::FlushQueuedLayoutSave()
         FinishLayoutSave(*result, queuedLayoutSaveRevision_, false);
 }
 
-bool DesktopApp::SaveLayoutSlots(bool notifyFailure, bool background)
+bool DesktopApp::SaveLayoutSlots(bool notifyFailure, bool background, std::wstring* failureDetail)
 {
+    // The final save or the decision to proceed without it precedes teardown.
+    if (exitRequested_) return false;
     // Only the explicitly scoped gesture setter may defer its next save.
-    // Session shutdown (notifyFailure=false) and all other transactions keep
-    // their synchronous result, even while a large-icon gesture exists.
-    if (!background && notifyFailure && !exitRequested_ && desktopItemsReady_ &&
+    // Exit and Windows session shutdown (notifyFailure=false) require a synchronous result.
+    if (!background && notifyFailure && desktopItemsReady_ &&
         !gridPages_.empty() && !layoutReload_.Pending() &&
         snowdesktop::InteractiveLayoutSave::Consume(this))
     {
@@ -962,7 +1086,10 @@ bool DesktopApp::SaveLayoutSlots(bool notifyFailure, bool background)
     {
         const auto source = FindWidgetIndexById(dockFolderPopupMappingWidgetId_);
         if (source < widgets_.size())
-            widgets_[source].categoryTabOrder = dockFolderPopupWidget_.categoryTabOrder;
+        {
+            if (DockPopupSharesFolderState(widgets_[source]))
+                widgets_[source].categoryTabOrder = dockFolderPopupWidget_.categoryTabOrder;
+        }
         else
             for (auto& entry : dockEntries_)
             {
@@ -972,15 +1099,6 @@ bool DesktopApp::SaveLayoutSlots(bool notifyFailure, bool background)
     }
 
     layoutSavePending_ = true;
-    const auto failed = [this, notifyFailure](const std::wstring& detail) {
-        WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Layout, detail.c_str(), DiagnosticLogLevel::Error);
-        if (notifyFailure && !layoutSaveFailureNotified_)
-        {
-            layoutSaveFailureNotified_ = true;
-            snowdesktop::operation_feedback::Report({"app.operation.layoutUnsaved", detail});
-        }
-        return false;
-    };
     // Container membership is committed before this persistence boundary.
     // Storage uses ordinary geometry while retaining the desktop appearance.
     // Rendering a temporary drag target never changes this membership.
@@ -1127,8 +1245,11 @@ bool DesktopApp::SaveLayoutSlots(bool notifyFailure, bool background)
 
     file << "{\n  \"layoutSchemaVersion\": 1"
          << ",\n  \"widgetTitleSchemaVersion\": 1"
-         << ",\n  \"widgetContentOptionsSchemaVersion\": 4"
-         << ",\n  \"firstPageMonitor\": \"" << JsonEscapeUtf8(firstPageMonitorId_)
+         << ",\n  \"widgetContentOptionsSchemaVersion\": 4";
+    if (desktopAutoArrangeMode_)
+        file << ",\n  \"desktopAutoArrangeMode\": " << *desktopAutoArrangeMode_
+             << ",\n  \"desktopAutoArrangeAscending\": " << (desktopAutoArrangeAscending_ ? "true" : "false");
+    file << ",\n  \"firstPageMonitor\": \"" << JsonEscapeUtf8(firstPageMonitorId_)
          << "\",\n  \"lastPageMonitor\": \""  << JsonEscapeUtf8(lastPageMonitorId_)
          << "\",\n  \"dockEnabled\": " << (generalSettings_.dockEnabled ? "true" : "false")
          << ",\n  \"dockLayout\": " << snowdesktop::layout_storage::SerializeDockLayout(dockSettings_, dockSettings_.monitorVisibility)
@@ -1271,14 +1392,29 @@ bool DesktopApp::SaveLayoutSlots(bool notifyFailure, bool background)
         snowdesktop::dock_layout_codec::Write(file, entry, JsonEscapeUtf8);
         file << (i + 1 == orderedDockEntries.size() ? "\n" : ",\n");
     }
-    file << "  ],\n  \"navTabOrder\": [";
+    file << "  ],\n";
+    if (!desktopContentManagedDirectory_.empty())
+        file << "  \"desktopContentRoot\": \""
+             << JsonEscapeUtf8(desktopContentManagedDirectory_) << "\",\n";
+    if (!desktopContentFileIdentities_.empty())
+    {
+        file << "  \"desktopContentFileIdentities\": {";
+        bool firstIdentity = true;
+        for (const auto& [key, identity] : desktopContentFileIdentities_)
+        {
+            if (!firstIdentity) file << ", ";
+            firstIdentity = false;
+            file << "\"" << JsonEscapeUtf8(key) << "\": \"" << identity << "\"";
+        }
+        file << "},\n";
+    }
+    file << "  \"navTabOrder\": [";
     for (size_t i = 0; i < quickNavigation_->tabOrder.size(); ++i)
     {
         file << "\"" << JsonEscapeUtf8(quickNavigation_->tabOrder[i]) << "\"";
         if (i + 1 != quickNavigation_->tabOrder.size()) file << ", ";
     }
     file << "]\n}\n";
-    std::string saveError;
     const bool changedDesktop = snowdesktop::debug_profile::Enabled() &&
         snowdesktop::debug_profile::Current().configuration.pendingDesktopChange;
     // Only copied paths and serialized data cross the worker boundary. Model
@@ -1298,14 +1434,10 @@ bool DesktopApp::SaveLayoutSlots(bool notifyFailure, bool background)
             }, controlHwnd_ ? controlHwnd_ : hwnd_, kBackgroundShellReadyMessage))
             return true; // Accepted snapshot; pending clears only on completion.
     }
-    if (!FinishLayoutSave(layoutSaveQueue_.SaveNow(std::move(write)), revision, notifyFailure))
-        return false;
-    if (!snowdesktop::debug_profile::AcknowledgeDesktopChange(saveError))
-    {
-        layoutSavePending_ = true;
-        return failed(Utf8ToWide(saveError));
-    }
-    return true;
+    auto result = layoutSaveQueue_.SaveNow(std::move(write));
+    if (result.saved)
+        result.saved = snowdesktop::debug_profile::AcknowledgeDesktopChange(result.error);
+    return FinishLayoutSave(result, revision, notifyFailure, failureDetail);
 }
 
 /**

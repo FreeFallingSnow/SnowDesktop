@@ -2,6 +2,7 @@
 #include "app/app.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "app/layout/new_item_placement.h"
+#include "desktop/desktop_content_directory.h"
 #include "dock/dock_window_rules.h"
 #include "dock/floating_dock_layer_rules.h"
 #include "dock/dock_window_transition.h"
@@ -12,6 +13,7 @@
 #include "diagnostics/crashlog.h"
 #include "app/dock/persistent_dock_host.h"
 #include "desktop/desktop_hover_rules.h"
+#include "desktop/desktop_layer_recovery.h"
 #include "app/popup/popup_window_pair_z_order.h"
 #include "app/dock/dock_platform_helpers.h"
 #include "app/dock/dock_taskbar_diagnostics.h"
@@ -153,6 +155,17 @@ std::vector<snowdesktop::modern_menu::Item> DesktopApp::BuildShellNewMenuItems(
             MenuIconFont::FluentRegular);
     }
     return BuildModernMenuItems(menu);
+}
+
+std::wstring DesktopApp::NewDesktopFileDirectory(const DesktopWidget* widget) const
+{
+    if (!widget || !generalSettings_.dockContentStorageEnabled || !IsDockContentWidget(*widget))
+        return snowdesktop::desktop_source::Directory();
+
+    // Create directly in the component's physical location so Explorer never
+    // exposes the item on the desktop while the component's edit is active.
+    return snowdesktop::desktop_content_directory::PrepareDirectory(
+        generalSettings_.dockContentStorageDirectory);
 }
 
 void DesktopApp::InvokeNewMenuCommand(IContextMenu* context, UINT command,
@@ -600,7 +613,9 @@ void DesktopApp::ApplyFloatingDockLayerPolicy(
         const auto isDockWindow = [this](HWND window) {
             return IsPersistentDockHostWindow(window) || IsPersistentDockBackdropWindow(window);
         };
-        const HWND desktopRoot = desktopHost ? GetAncestor(desktopHost, GA_ROOT) : nullptr;
+        const HWND presentation = snowdesktop::desktop_layer_recovery::ClassicPresentationHost(hwnd_);
+        const HWND desktopRoot = presentation && IsWindowVisible(presentation)
+            ? presentation : (desktopHost ? GetAncestor(desktopHost, GA_ROOT) : nullptr);
         // The desktop-layer contract permits other non-application windows
         // between the Dock and the lowest application. Requiring an exact
         // predecessor in that case needlessly restacks the backdrop against
@@ -645,7 +660,7 @@ void DesktopApp::ApplyFloatingDockLayerPolicy(
         const HWND ordinaryFullscreen = fullscreenWindow && !pair::IsTopmost(fullscreenWindow)
             ? fullscreenWindow : nullptr;
         bool placed = alreadyRestored || layer::RestoreDesktopLayer(
-            host.hwnd, desktopHost, isApplicationWindow, isDockWindow, placePair,
+            host.hwnd, desktopRoot, isApplicationWindow, isDockWindow, placePair,
             ordinaryFullscreen ? ordinaryFullscreen : GetAncestor(host.desktopLayerForegroundWindow, GA_ROOT));
         // The application scan may race a native reorder. Put the pair behind
         // the actual fullscreen source, even if the desktop scan accepted it.

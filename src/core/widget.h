@@ -32,6 +32,7 @@
 #include <wrl/client.h>
 #include <algorithm>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -51,6 +52,7 @@ namespace snowdesktop::popup_resize_transition { class Transition; }
 class WidgetEngine;
 class LuaScript;
 namespace snowdesktop { struct WidgetFolderSearchState; }
+namespace snowdesktop { struct LibraryLocationDrop; }
 struct GridPage;
 namespace snowdesktop
 {
@@ -76,6 +78,7 @@ enum class WidgetHit {
     OpenFolderBtn,      ///< FolderMapping：打开源文件夹按钮
     SourceTab,          ///< FileGroup：来源组件标签
     CategoryTab,        ///< FileCategories / FolderMapping：分类标签页
+    LibraryLocationTab, ///< FolderMapping：Windows 库位置标签
     SearchBox,          ///< FileCategories / FolderMapping：搜索框
     SearchMoreBtn,      ///< 搜索结果区块的按需展开按钮
     CollectionOpenBtn,  ///< Collection：紧凑模式主体 / "全部" 马赛克按钮
@@ -333,6 +336,8 @@ protected:
     void AddControlRegion(std::vector<WidgetControlRegion>& regions,
         std::wstring key, std::wstring name, RECT bounds, WidgetHit hit,
         std::string role = "button", std::optional<bool> checked = {}, bool selected = false) const;
+    bool DrawAnchoredTooltip(ID2D1DeviceContext* context, const std::wstring& text,
+        RECT anchor, RECT frame, snowdesktop::InlineTooltipBackdrop& backdrop) const;
     mutable std::vector<std::unique_ptr<Item>> dragSourceCache_;
     mutable std::vector<std::unique_ptr<Item>> slotItemCache_;
 
@@ -385,6 +390,8 @@ public:
 
     bool SingleColumn() const override;
     int GetScrollOffset() const override;
+    void SetContentScrollOffset(int offset);
+    virtual DesktopWidget* GetContentScrollModel() const { return data_; }
     int GetMaxScrollOffset() const override = 0;
     int GetTotalContentHeight() const override = 0;
     int GetVisibleContentHeight() const override = 0;
@@ -399,7 +406,7 @@ public:
         bool showLoadingSlots = false;
     };
     void DrawMemberCells(ID2D1DeviceContext* context, RECT viewport, size_t memberCount,
-        const MemberPaint& paint);
+        const MemberPaint& paint, const std::function<void()>& drawBeforeCells = {});
     void DrawFolderSearchResult(ID2D1DeviceContext* context, RECT cell, const Item& item,
         const MemberListPresentation& presentation, bool light, bool hovered) const;
 
@@ -510,6 +517,8 @@ public:
     void ApplyFolderSearchMarquee(const RECT& contentRect);
     void DrawFolderSearch(ID2D1DeviceContext* context);
     std::wstring FolderSearchSourceId(const Item* item) const;
+    std::wstring FolderSearchSourceId(size_t index) const;
+    bool HitTestSearchDrop(POINT point, Slot*& slot, HitRegion& region);
     RECT GetFolderSearchMoreRect(size_t sectionIndex) const;
     size_t FolderSearchMoreAtPoint(POINT point) const;
     bool ExpandFolderSearchAtPoint(POINT point);
@@ -518,7 +527,8 @@ public:
     /** @brief 分类滚动组件共用的搜索框布局。 */
     RECT GetCategorizedSearchBoxRect(bool visible) const;
     /** @brief 分类滚动组件共用的标签区布局。 */
-    RECT GetCategorizedTabsRect(bool visible) const;
+    RECT GetCategorizedTabsRect(bool visible, const RECT* preceding = nullptr,
+        bool useCategoryVisibility = true) const;
     /** @brief 分类滚动组件共用的标签条高度（cu）。 */
     float GetCategorizedTabHeight() const;
     /** @brief 按标签条高度联动的标签字号（cu）。 */
@@ -570,7 +580,7 @@ public:
     bool BeginCategoryTabDrag(POINT point);
     bool UpdateCategoryTabDrag(POINT point, bool* orderChanged = nullptr);
     bool EndCategoryTabDrag(bool commit);
-    bool HasCategoryTabPress() const { return !pressedCategoryTab_.empty(); }
+    bool HasCategoryTabPress() const;
     virtual bool TryScrollTabs(POINT pt, int delta, bool* changed = nullptr) { (void)pt; (void)delta; if (changed) *changed = false; return false; }
     virtual void EnsureCategoryTabVisible(size_t index)
     {
@@ -697,8 +707,6 @@ private:
     RECT GetThumbnailIconRect(RECT rect) const;
     void DrawThumbnail(ID2D1DeviceContext* context, const DesktopItem& item,
         RECT rect, bool selected) const;
-    bool DrawTitlelessTooltip(ID2D1DeviceContext* context,
-        const std::wstring& title, RECT anchor) const;
     mutable snowdesktop::InlineTooltipBackdrop titleTooltipBackdrop_;
 };
 
@@ -872,12 +880,33 @@ public:
     void SetInlinePreviewFrame(const RECT& frame);
     bool IsInlinePreview() const { return inlinePreview_; }
     RECT GetSearchBoxRect() const override;
+    RECT GetLibraryTabsRect() const;
+    std::optional<std::wstring> LibraryLocationAt(POINT point) const;
+    std::wstring LibraryDestination(std::wstring_view location) const;
+    bool HitTestLibraryLocationDrop(POINT point, Slot*& slot, HitRegion& region);
+    bool BindDirectoryDrop(RECT bounds, std::wstring_view member, Slot*& slot, HitRegion& region);
+    HitRegion HitTestDrag(POINT point, Slot*& slot) override;
+    bool SelectLibraryLocation(std::wstring_view location);
+    bool PreviewLibraryLocation(std::wstring_view location);
+    bool RestoreLibraryLocationAfterDrag();
+    void KeepLibraryLocationAfterDrag();
+    static void AcceptLibraryLocationDrop(DesktopApp& app, const snowdesktop::LibraryLocationDrop& drop);
+    bool BeginLibraryTabPress(POINT point);
+    bool HasLibraryTabPress() const { return libraryTabPress_.has_value(); }
+    bool UpdateLibraryTabDrag(POINT point);
+    void EndLibraryTabPress(bool commit);
+    bool HandleLibraryTabKey(WPARAM key, bool shift, bool repeated, const std::wstring& ownerId);
+    bool OpenLibraryTabContextMenu(POINT point, POINT screenPoint, const std::wstring& ownerId);
+    bool FocusLibraryTabs(bool fromFiles = false);
+    bool HasLibraryTabFocus() const { return focusedLibraryLocation_.has_value() || focusedLibraryCategory_.has_value(); }
+    void ClearLibraryTabFocus();
     std::wstring CategoryIdAtPoint(POINT pt) const override;
     bool RevealAllForMemberDrop(const DragSourceList& sources, bool fileBacked) override;
     bool TryScrollTabs(POINT pt, int delta, bool* changed = nullptr) override;
     void EnsureCategoryTabVisible(size_t index) override;
     const std::vector<size_t>& GetVisibleEntryIndices() const;
     const std::vector<std::wstring>& GetVisibleCategoryIds() const;
+    size_t CategoryEntryCount(const std::wstring& categoryId) const;
     void InvalidateFilterCache();
     const CategorySettings& GetCategorySettingsForDisplay() const;
 
@@ -904,11 +933,57 @@ public:
     }
 
 private:
+    struct LibraryTab
+    {
+        std::wstring path;
+        std::wstring label;
+        RECT layout{};
+        RECT visible{};
+    };
+
+    struct LibraryTabs
+    {
+        RECT bounds{};
+        std::vector<LibraryTab> tabs;
+        int totalWidth = 0;
+    };
+
+    struct LibraryTabPress
+    {
+        std::wstring address;
+        std::wstring path;
+        POINT point{};
+        std::vector<std::wstring> order;
+        std::vector<std::wstring> originalOrder;
+        bool dragging = false;
+        bool inside = true;
+    };
+
+    struct LibraryDragPreview
+    {
+        std::wstring address;
+        std::wstring location;
+        int scroll = 0;
+        int searchScroll = 0;
+    };
+
+    std::vector<std::wstring> LibraryMemberOrder() const;
+    LibraryTabs GetLibraryTabs(const std::vector<std::wstring>* order = nullptr) const;
+    void DrawLibraryTabs(ID2D1DeviceContext* context);
+    void EnsureLibraryTabVisible(std::wstring_view location);
+    bool SaveLibraryMemberOrder(std::vector<std::wstring> order);
+    bool ChangeLibraryLocation(std::wstring_view location, bool save);
     void EnsureCategorySnapshot() const;
     std::wstring CachedActiveCategoryId() const;
 
     std::shared_ptr<snowdesktop::popup_resize_transition::Transition> popupResizeTransition_;
     bool inlinePreview_ = false;
+    int libraryTabScroll_ = 0;
+    std::optional<LibraryTabPress> libraryTabPress_;
+    std::optional<LibraryDragPreview> libraryDragPreview_;
+    std::optional<std::wstring> focusedLibraryLocation_;
+    std::optional<std::wstring> focusedLibraryCategory_;
+    snowdesktop::ScrollContentFadeCache libraryTabFadeCache_;
 
     mutable std::vector<std::wstring> categorySnapshotPaths_;
     mutable std::unordered_map<std::wstring, std::vector<size_t>> entryIndicesByCategory_;
@@ -1107,6 +1182,7 @@ public:
     int GetMemberColumnCount() const override;
     Item* GetSlotItem(size_t idx) const override;
     bool SingleColumn() const override;
+    DesktopWidget* GetContentScrollModel() const override;
     bool NeedsShellReloadAfterDrop() const override { return false; }
     int GetMaxScrollOffset() const override;
     int GetTotalContentHeight() const override;
@@ -1131,6 +1207,8 @@ public:
     void EnsureCategoryTabVisible(size_t index) override;
     void InvalidateHostedView();
     ScrollingItemWidget* GetActiveSourceContainer() const;
+    bool WithHostedLibraryView(const std::function<bool(FolderMapping&)>& operation);
+    bool RestoreLibraryLocationsAfterDrag();
     ScrollingItemWidget* GetSourceContainerById(
         const std::wstring& childId) const;
     std::vector<Item*> GetHostedSelectedItemsForSource(

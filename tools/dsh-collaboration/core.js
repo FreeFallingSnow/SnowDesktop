@@ -48,10 +48,23 @@ export function canonicalTarget(file){
 export function stateAt(root){
  const file=path.join(root,'.build/collaboration/state.json');
  if(!fs.existsSync(file))return {schemaVersion:1,repositoryRoot:root,current:null};
- const bytes=fs.readFileSync(file);if(bytes.length>6*1024*1024)throw new Error('Coordinator metadata exceeds byte budget');
- const state=JSON.parse(bytes.toString('utf8').replace(/^\uFEFF/,''));
+ const state=JSON.parse(fs.readFileSync(file,'utf8').replace(/^\uFEFF/,''));
  if(state.schemaVersion!==1||path.resolve(state.repositoryRoot).toLowerCase()!==root.toLowerCase())throw new Error('Coordinator root/version mismatch');
  return state;
+}
+function fullTask(root,task){
+ if(!task.archiveId)return task;
+ if(!/^[a-f0-9]{32}$/.test(task.archiveId))throw new Error('Invalid task archive identity');
+ const directory=path.join(root,'.build/collaboration/task-archives');
+ const file=path.join(directory,task.archiveId+'.json');
+ if(!fs.lstatSync(directory).isDirectory()||!fs.lstatSync(file).isFile())throw new Error('Task archive must remain in this checkout');
+ const bytes=fs.readFileSync(file);
+ if(createHash('sha256').update(bytes).digest('hex').slice(0,32)!==task.archiveId)throw new Error('Task archive content does not match its identity');
+ const archive=JSON.parse(bytes.toString('utf8'));
+ if(archive.schemaVersion!==1||path.resolve(archive.repositoryRoot).toLowerCase()!==root.toLowerCase())throw new Error('Task archive root/version mismatch');
+ const records=archive.tasks.filter(record=>record.id===task.id&&record.revision===task.revision&&closed(record));
+ if(records.length!==1)throw new Error('Archived task record does not match the active index');
+ return records[0];
 }
 export function grantFor(state,id,files){
  const batch=state.current,entry=batch?.participants?.find(x=>x.id===id);
@@ -62,8 +75,22 @@ export function grantFor(state,id,files){
  return {batchId:batch.id,revision:entry.editRevision??0};
 }
 export function powershellPath(){
- const candidates=[process.env.SNOWDESKTOP_ENTRY_POWERSHELL,path.join(process.env.ProgramFiles||'C:/Program Files','PowerShell/7/pwsh.exe'),path.join(process.env.SystemRoot||'C:/Windows','System32/WindowsPowerShell/v1.0/powershell.exe')];
- const found=candidates.find(file=>file&&path.isAbsolute(file)&&/^(pwsh|powershell)\.exe$/i.test(path.basename(file))&&fs.existsSync(file));
+ const programFolders=[process.env.ProgramFiles||'C:/Program Files',process.env.ProgramW6432].filter(Boolean);
+ const searchPath=(process.env.PATH||'').split(path.delimiter).map(folder=>folder.trim().replace(/^"(.*)"$/,'$1')).filter(path.isAbsolute);
+ const storeAlias=process.env.LOCALAPPDATA&&path.join(process.env.LOCALAPPDATA,'Microsoft/WindowsApps/pwsh.exe');
+ const candidates=[process.env.SNOWDESKTOP_ENTRY_POWERSHELL,
+  ...programFolders.map(folder=>path.join(folder,'PowerShell/7/pwsh.exe')),
+  ...searchPath.map(folder=>path.join(folder,'pwsh.exe')),
+  path.join(process.env.SystemRoot||'C:/Windows','System32/WindowsPowerShell/v1.0/powershell.exe')];
+ const found=candidates.find(file=>{
+  if(!file||!path.isAbsolute(file)||!/^(pwsh|powershell)\.exe$/i.test(path.basename(file)))return false;
+  if(fs.existsSync(file))return true;
+  // The Microsoft Store execution alias can be spawned even when stat cannot follow it.
+  if(storeAlias&&path.relative(storeAlias,file)===''){
+   try{return fs.lstatSync(file).isSymbolicLink();}catch{return false;}
+  }
+  return false;
+ });
  if(!found)throw new Error('A supported PowerShell runtime is required');return found;
 }
 export class CollaborationBridge{
@@ -112,7 +139,7 @@ export class CollaborationBridge{
   const previous=state.taskLedger?.tasks?.find(task=>task.id===id);
   if(closed(previous)){
    this.grants.delete(id);
-   if(!title)return {task:previous,status:'closed',editingAuthority:false,next:'Use open with text to register the next task in this session.'};
+   if(!title)return {task:fullTask(this.root,previous),status:'closed',editingAuthority:false,next:'Use open with text to register the next task in this session.'};
    const next=await this.call('task-new',id,['-TaskName',title,...(hostParticipation?['-HostParticipation',hostParticipation]:[])]);
    id=next.task.id;
   }
@@ -178,7 +205,7 @@ export class CollaborationBridge{
   if(action==='close'){
    const task=this.state().taskLedger?.tasks?.find(task=>task.id===id);
    if(!task)throw new Error('Open a task first.');
-   if(closed(task))return {status:'closed',task,editingAuthority:false};
+   if(closed(task))return {status:'closed',task:fullTask(this.root,task),editingAuthority:false};
    const result=await this.call('task-close',id,['-TaskRevision',String(task.revision),'-TaskPhase','completed','-Progress',args.text||'',...(args.deferBatchResult?['-DeferBatchResult']:[])]);
    this.grants.delete(id);return result;
   }

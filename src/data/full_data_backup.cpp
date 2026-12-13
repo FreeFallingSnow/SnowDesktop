@@ -3,6 +3,7 @@
 #include "common/json_value.h"
 #include "atomic_file.h"
 #include "portable_data_migration.h"
+#include "stored_zip_archive.h"
 
 #include <windows.h>
 #include <bcrypt.h>
@@ -1528,6 +1529,13 @@ OperationResult QueueDataDirectory(
     result.backup.totalBytes = copy.bytes;
     return result;
 }
+}
+
+bool WriteStoredZipArchive(const std::filesystem::path& source,
+    const std::filesystem::path& destination, std::string& error)
+{
+    bool cancelled = false;
+    return WriteStoreZip(source, destination, error, {}, cancelled);
 }
 
 FullDataBackupManager::FullDataBackupManager(

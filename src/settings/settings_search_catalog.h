@@ -101,9 +101,11 @@ constexpr StaticSearchDefinition kStaticSearchDefinitions[] = {
     {SettingsPage::DesktopStyle, "desktopStyle.merged", "settings.desktopStyle.merged.title", "settings.desktopStyle.merged.description"},
     {SettingsPage::DesktopStyle, "desktopStyle.side", "settings.desktopStyle.side.title", "settings.desktopStyle.side.description"},
     {SettingsPage::Dock, "dock.mergedBarHeight", "settings.bars.height", "settings.bars.height.description"},
+    {SettingsPage::Dock, "dock.mergedCenterWidthScalePercent", "settings.bars.centerWidth", "settings.bars.centerWidth.description"},
     {SettingsPage::Dock, "dock.mergedIconScale", "settings.bars.iconSize", "settings.bars.mergedSettings"},
     {SettingsPage::Dock, "dock.lastMonitorUseHomeSize", "settings.bars.homeSize", "settings.bars.homeSize.description"},
     {SettingsPage::StatusBar, "statusBar.mergedBarHeight", "settings.bars.height", "settings.bars.height.description"},
+    {SettingsPage::StatusBar, "statusBar.mergedCenterWidthScalePercent", "settings.bars.centerWidth", "settings.bars.centerWidth.description"},
     {SettingsPage::Dock, "dock.reserveScreenSpace", "settings.dock.reserveScreenSpace", "settings.dock.reserveScreenSpace.description"},
     {SettingsPage::Dock, "dock.blurReservedSpace", "settings.dock.blurReservedSpace", "settings.dock.blurReservedSpace.description"},
     {SettingsPage::Taskbar, "taskbar.suppressSystemTaskbar", "settings.dock.suppressTaskbar", "settings.dock.suppressTaskbar.description"},
@@ -113,12 +115,16 @@ constexpr StaticSearchDefinition kStaticSearchDefinitions[] = {
         "settings.animation.nativeWindowSlide", "settings.animation.nativeWindowSlide.description"},
     {SettingsPage::AnimationPerformance, "animation.popup",
         "settings.animation.popup", "settings.animation.popup.description"},
+    {SettingsPage::AnimationPerformance, "animation.submenuEntrance",
+        "settings.animation.submenuEntrance", "settings.animation.submenuEntrance.description"},
     {SettingsPage::AnimationPerformance, "animation.widgetHoverExpand",
         "settings.animation.widgetHoverExpand", "settings.animation.widgetHoverExpand.description"},
     {SettingsPage::AnimationPerformance, "animation.widgetHoverVisibility",
         "settings.animation.widgetHoverVisibility", "settings.animation.widgetHoverVisibility.description"},
     {SettingsPage::AnimationPerformance, "animation.speed",
         "settings.animation.speed", "settings.animation.speed.description"},
+    {SettingsPage::AnimationPerformance, "animation.speedOverrides",
+        "settings.animation.speed.overrides", "settings.animation.speed.description"},
     {SettingsPage::Dock, "animation.hover",
         "settings.animation.hover", "settings.animation.hover.description"},
     {SettingsPage::Dock, "animation.hoverScale",
@@ -187,6 +193,8 @@ constexpr StaticSearchDefinition kStaticSearchDefinitions[] = {
     {SettingsPage::General, "general.autoStart",
         "app.settings.auto_start",
         "settings.general.startup.description"},
+    {SettingsPage::General, "general.autoStartPriority",
+        "app.settings.auto_start_priority", "app.settings.auto_start_priority_description"},
     {SettingsPage::General, "general.windowSupport", "settings.general.windowSupport.title", "settings.general.windowSupport.disabled"},
     {SettingsPage::General, "general.steamRunningStatus", "settings.general.steamRunningStatus", ""},
     {SettingsPage::General, "general.steamRoom", "settings.general.steamRoom", "settings.general.steamRoom.description"},
@@ -198,6 +206,7 @@ constexpr StaticSearchDefinition kStaticSearchDefinitions[] = {
         "settings.general.softwareDesktop.description"},
     {SettingsPage::ContextMenu, "contextMenu.extensions", "settings.contextMenu.extensions", "settings.contextMenu.description"},
     {SettingsPage::ContextMenu, "contextMenu.expandQuickActions", "settings.contextMenu.expandQuickActions", "settings.contextMenu.expandQuickActions.description"},
+    {SettingsPage::ContextMenu, "contextMenu.submenuEntrance", "settings.animation.submenuEntrance", "settings.animation.submenuEntrance.description"},
     {SettingsPage::ContextMenu, "contextMenu.expandAllExtensions", "settings.contextMenu.expandAllExtensions", "settings.contextMenu.expandAllExtensions.description"},
     {SettingsPage::ContextMenu, "contextMenu.hidePageManagement", "settings.contextMenu.showPageManagement", "settings.contextMenu.hidePageManagement.description"},
     {SettingsPage::ContextMenu, "contextMenu.hideMoreManagement", "settings.contextMenu.showMoreManagement", ""},
@@ -209,6 +218,7 @@ constexpr StaticSearchDefinition kStaticSearchDefinitions[] = {
     {SettingsPage::Calendar, "calendar.secondary", "settings.calendar.showSecondary", "settings.calendar.pageDescription"},
     {SettingsPage::Calendar, "calendar.events", "settings.calendar.events", "settings.calendar.pageDescription"},
     {SettingsPage::Calendar, "calendar.subscriptions", "settings.calendar.subscriptions", "settings.calendar.subscriptionLink"},
+    {SettingsPage::Calendar, "calendar.feishu", "settings.calendar.feishuLark", "settings.calendar.feishuDeviceSetup"},
     {SettingsPage::ScreenTime, "screenTime.enabled", "settings.screenTime.enabled", "settings.screenTime.enabledHint"},
     {SettingsPage::ScreenTime, "screenTime.clear", "settings.screenTime.clear", "settings.screenTime.enabledHint"},
     {SettingsPage::ScreenTime, "screenTime.report", "settings.screenTime.page", "settings.screenTime.enabledHint"},
@@ -218,9 +228,10 @@ constexpr StaticSearchDefinition kStaticSearchDefinitions[] = {
     {SettingsPage::Desktop, "desktop.doubleClickHide",
         "settings.general.doubleClickHide",
         "settings.general.doubleClickHide.description"},
-    {SettingsPage::Desktop, "desktop.idleHide", "settings.desktop.idleHide", "settings.desktop.idleHide.description"},
+    {SettingsPage::Desktop, "desktop.idleHide", "settings.desktop.idleHide", ""},
     {SettingsPage::Desktop, "desktop.showDesktopOnWallpaperClick", "settings.desktop.showDesktopOnWallpaperClick", ""},
     {SettingsPage::Desktop, "desktop.idleHide.delay", "settings.desktop.idleHide.delay", "settings.desktop.idleHide"},
+    {SettingsPage::Desktop, "desktop.idleHide.autoRestore", "settings.desktop.idleHide.autoRestore", "settings.desktop.idleHide.autoRestore.description"},
     {SettingsPage::Desktop, "desktop.idleHide.pauseWithWindows", "settings.desktop.idleHide.pauseWithWindows", "settings.desktop.idleHide"},
     {SettingsPage::General, "general.quickNavigation",
         "settings.general.quickNavigation",
@@ -688,7 +699,6 @@ constexpr StaticSearchDefinition kStaticSearchDefinitions[] = {
         "settings.backup.full.description"},
     {SettingsPage::BackupAndData, "backup.clearData",
         "settings.backup.clearData", "settings.backup.clearData.description"},
-    {SettingsPage::About, "about.showAdvancedSettings", "modules.showAdvanced", "modules.showAdvancedDescription"},
     {SettingsPage::AgentOperations, "agentOperations.skill", "settings.agentOperations.skill", "settings.agentOperations.description"},
     {SettingsPage::AgentOperations, "agentOperations.access", "settings.agentOperations.access", "settings.agentOperations.access.description"},
     {SettingsPage::RuntimeModules, "runtimeModules.taskbar", "modules.taskbar.name", "modules.taskbar.purpose"},
@@ -732,23 +742,25 @@ constexpr StaticSearchDefinition kStaticSearchDefinitions[] = {
     {SettingsPage::DeveloperTools, "developer.runtime",
         "app.settings.widgets_runtime_diagnostics",
         "settings.developer.tools.description"},
-    {SettingsPage::Debug, "debug.logs.all", "settings.debug.logs.all", "settings.debug.logs.description"},
-    {SettingsPage::Debug, "debug.logs.runtime", "settings.debug.logs.runtime", "settings.debug.logs.description"},
-    {SettingsPage::Debug, "debug.logs.input", "settings.debug.logs.input", "settings.debug.logs.description"},
-    {SettingsPage::Debug, "debug.logs.dock", "settings.debug.logs.dock", "settings.debug.logs.description"},
-    {SettingsPage::Debug, "debug.logs.taskbar", "settings.debug.logs.taskbar", "settings.debug.logs.description"},
-    {SettingsPage::Debug, "debug.logs.tray", "settings.debug.logs.tray", "settings.debug.logs.description"},
-    {SettingsPage::Debug, "debug.logs.shell", "settings.debug.logs.shell", "settings.debug.logs.description"},
-    {SettingsPage::Debug, "debug.logs.icons", "settings.debug.logs.icons", "settings.debug.logs.description"},
-    {SettingsPage::Debug, "debug.logs.layout", "settings.debug.logs.layout", "settings.debug.logs.description"},
-    {SettingsPage::Debug, "debug.logs.widgets", "settings.debug.logs.widgets", "settings.debug.logs.description"},
-    {SettingsPage::Debug, "debug.logs.rendering", "settings.debug.logs.rendering", "settings.debug.logs.description"},
-    {SettingsPage::Debug, "debug.logs.menus", "settings.debug.logs.menus", "settings.debug.logs.description"},
-    {SettingsPage::Debug, "debug.logs.navigation", "settings.debug.logs.navigation", "settings.debug.logs.description"},
-    {SettingsPage::Debug, "debug.logs.system", "settings.debug.logs.system", "settings.debug.logs.description"},
-    {SettingsPage::Debug, "debug.logs.settings", "settings.debug.logs.settings", "settings.debug.logs.description"},
-    {SettingsPage::Debug, "debug.logs.steam", "settings.debug.logs.steam", "settings.debug.logs.description"},
-    {SettingsPage::Debug, "debug.logs.data", "settings.debug.logs.data", "settings.debug.logs.description"},
+    {SettingsPage::DesktopContentStorage, "desktopContentStorage.enabled", "settings.desktopContentStorage.enabled", "settings.desktopContentStorage.description"},
+    {SettingsPage::DiagnosticLogs, "diagnostic-logs.export", "settings.logs.export.button", "settings.logs.export.description"},
+    {SettingsPage::DiagnosticLogs, "debug.logs.all", "settings.debug.logs.all", "settings.debug.logs.description"},
+    {SettingsPage::DiagnosticLogs, "debug.logs.runtime", "settings.debug.logs.runtime", "settings.debug.logs.description"},
+    {SettingsPage::DiagnosticLogs, "debug.logs.input", "settings.debug.logs.input", "settings.debug.logs.description"},
+    {SettingsPage::DiagnosticLogs, "debug.logs.dock", "settings.debug.logs.dock", "settings.debug.logs.description"},
+    {SettingsPage::DiagnosticLogs, "debug.logs.taskbar", "settings.debug.logs.taskbar", "settings.debug.logs.description"},
+    {SettingsPage::DiagnosticLogs, "debug.logs.tray", "settings.debug.logs.tray", "settings.debug.logs.description"},
+    {SettingsPage::DiagnosticLogs, "debug.logs.shell", "settings.debug.logs.shell", "settings.debug.logs.description"},
+    {SettingsPage::DiagnosticLogs, "debug.logs.icons", "settings.debug.logs.icons", "settings.debug.logs.description"},
+    {SettingsPage::DiagnosticLogs, "debug.logs.layout", "settings.debug.logs.layout", "settings.debug.logs.description"},
+    {SettingsPage::DiagnosticLogs, "debug.logs.widgets", "settings.debug.logs.widgets", "settings.debug.logs.description"},
+    {SettingsPage::DiagnosticLogs, "debug.logs.rendering", "settings.debug.logs.rendering", "settings.debug.logs.description"},
+    {SettingsPage::DiagnosticLogs, "debug.logs.menus", "settings.debug.logs.menus", "settings.debug.logs.description"},
+    {SettingsPage::DiagnosticLogs, "debug.logs.navigation", "settings.debug.logs.navigation", "settings.debug.logs.description"},
+    {SettingsPage::DiagnosticLogs, "debug.logs.system", "settings.debug.logs.system", "settings.debug.logs.description"},
+    {SettingsPage::DiagnosticLogs, "debug.logs.settings", "settings.debug.logs.settings", "settings.debug.logs.description"},
+    {SettingsPage::DiagnosticLogs, "debug.logs.steam", "settings.debug.logs.steam", "settings.debug.logs.description"},
+    {SettingsPage::DiagnosticLogs, "debug.logs.data", "settings.debug.logs.data", "settings.debug.logs.description"},
     {SettingsPage::Debug, "debug.forceRestartHotkey", "settings.debug.forceRestartHotkey",
         "settings.debug.forceRestartHotkey.description"},
     {SettingsPage::Debug, "debug.forceRestartHotkey.hotkey", "app.settings.hotkey",
@@ -812,6 +824,7 @@ inline void PopulateSettingsSearchCatalog(SettingsSearchIndexInput& input,
                 {"backup.layout", "settings.search.alias.backup"},
                 {"widgets.installed", "settings.search.alias.components"},
                 {"general.autoStart", "settings.search.alias.startup"},
+                {"general.autoStartPriority", "settings.search.alias.startup"},
                 {"dock.floatingShortcutMode", "settings.search.legacy.dock.floatingShortcutMode"},
                 {"personalization.luaWidgetRowHeight", "settings.search.legacy.personalization.luaWidgetRowHeight"},
                 {"personalization.backgroundColor", "settings.search.legacy.personalization.backgroundColor"},
@@ -832,7 +845,8 @@ inline void PopulateSettingsSearchCatalog(SettingsSearchIndexInput& input,
             {
                 const std::string_view focus(definition.focusId);
                 if (!mergedBarVisible && (focus == "dock.mergedIconScale" ||
-                    focus == "dock.mergedBarHeight" || focus == "statusBar.mergedBarHeight")) continue;
+                    focus == "dock.mergedBarHeight" || focus == "statusBar.mergedBarHeight" ||
+                    focus == "dock.mergedCenterWidthScalePercent" || focus == "statusBar.mergedCenterWidthScalePercent")) continue;
                 if (std::string_view(definition.focusId) == "statusBar.controlCenterPanel" &&
                     !supportsQuickSettings) continue;
                 if (std::string_view(definition.focusId) == "contextMenu.expandQuickActions" &&
@@ -859,13 +873,7 @@ inline void PopulateSettingsSearchCatalog(SettingsSearchIndexInput& input,
                         if (!words.empty() && words != std::wstring(key.begin(), key.end()))
                             descriptor.keywords.push_back(words);
                     }
-                descriptor.visible =
-                    definition.page != SettingsPage::DeveloperTools &&
-                        definition.page != SettingsPage::Debug
-                    ? true
-                    : (definition.page == SettingsPage::DeveloperTools
-                        ? input.developerToolsVisible
-                        : input.debugVisible);
+                descriptor.visible = definition.page != SettingsPage::Debug || input.debugVisible;
                 if (descriptor.focusId == "general.advancedFeatures" && !advancedFeaturesVisible) descriptor.visible = false;
                 if (descriptor.focusId == "general.steamRunningStatus" && !steamBridgeAvailable) descriptor.visible = false;
                 if (descriptor.focusId == "general.steamRoom" && !steamRoomAvailable) descriptor.visible = false;

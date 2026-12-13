@@ -67,6 +67,28 @@ inline float GetGridPageCuScale(const GridPage& page)
         page.itemPitchWidth, page.itemPitchHeight);
 }
 
+inline RECT DesktopInsertionLine(const GridPage& page, RECT line, bool horizontal, bool after)
+{
+    const LONG halfThickness = std::max(1L, std::lround(1.5f * GetGridPageCuScale(page)));
+    if (horizontal)
+    {
+        const LONG edge = after ? line.right + page.gapX / 2 : line.left - page.gapX / 2;
+        const LONG x = std::clamp(edge, page.workArea.left, page.workArea.right - 1);
+        line.left = x - halfThickness;
+        line.right = x + halfThickness;
+    }
+    else
+    {
+        const LONG edge = after ? line.bottom + page.gapY / 2 : line.top - page.gapY / 2;
+        const LONG y = std::clamp(edge, page.workArea.top, page.workArea.bottom - 1);
+        line.top = y - halfThickness;
+        line.bottom = y + halfThickness;
+    }
+    RECT clipped{};
+    IntersectRect(&clipped, &line, &page.workArea);
+    return clipped;
+}
+
 /**
  * @brief 根据项目边界获取所在页面的标准 cu 缩放比例。
  */

@@ -1,4 +1,5 @@
 #include "component_preview.h"
+#include "diagnostics/performance_trace.h"
 #include "ui/input/private_pointer.h"
 
 #include "ui/menu/menu_icon_render.h"
@@ -94,6 +95,7 @@ constexpr wchar_t kPreviewWindowClass[] =
 constexpr UINT kWallpaperEngineFrameReady = WM_APP + 0x349;
 constexpr DWORD kWallpaperEngineCaptureTimeoutMs = 2500;
 constexpr UINT_PTR kWallpaperEngineCaptureTimer = static_cast<UINT_PTR>(-1);
+constexpr UINT_PTR kEntranceTimer = static_cast<UINT_PTR>(-2);
 std::atomic_flag wallpaperCaptureInFlight;
 std::atomic<UINT_PTR> wallpaperCaptureGeneration{};
 
@@ -640,10 +642,58 @@ using DwmSetWindowAttributeFn = HRESULT(WINAPI*)(
 using DwmExtendFrameIntoClientAreaFn = HRESULT(WINAPI*)(
     HWND, const MARGINS*);
 
+bool PresentLayeredFrame(HWND hwnd, modern_menu::SubmenuViewport viewport, HDC dc, BYTE alpha)
+{
+    performance::Scope trace("menu.preview.present", "layered-window");
+    performance::Value("menu.preview.present", "pixels", {},
+        static_cast<double>(viewport.size.cx) * viewport.size.cy);
+    POINT source{0, viewport.sourceTop};
+    BLENDFUNCTION blend{ AC_SRC_OVER, 0, alpha, AC_SRC_ALPHA };
+    return UpdateLayeredWindow(hwnd, nullptr, &viewport.position, &viewport.size, dc, &source,
+        0, &blend, ULW_ALPHA) != FALSE;
+}
+
 } // namespace
 
-Window::Window(WallpaperBackdropCaptureHandler captureHandler)
-    : wallpaperBackdropCaptureHandler_(std::move(captureHandler))
+struct Window::OpeningFrame
+{
+    explicit OpeningFrame(modern_menu::SubmenuEntrance transition) : motion(transition) {}
+    ~OpeningFrame() { ReleaseBitmap(); }
+    OpeningFrame(const OpeningFrame&) = delete;
+    OpeningFrame& operator=(const OpeningFrame&) = delete;
+
+    void ReplaceBitmap(HDC dc, HBITMAP bitmap, HGDIOBJ previous)
+    {
+        ReleaseBitmap();
+        sourceDc = dc;
+        sourceBitmap = bitmap;
+        originalBitmap = previous;
+    }
+
+    void ReleaseBitmap()
+    {
+        if (sourceDc)
+        {
+            if (originalBitmap) SelectObject(sourceDc, originalBitmap);
+            DeleteDC(sourceDc);
+            DeleteObject(sourceBitmap);
+        }
+    }
+
+    modern_menu::SubmenuEntrance motion;
+    POINT target{};
+    SIZE size{};
+    LONG shownSourceTop = 0;
+    BYTE shownAlpha = 255;
+    HDC sourceDc = nullptr;
+    HBITMAP sourceBitmap = nullptr;
+    HGDIOBJ originalBitmap = nullptr;
+};
+
+Window::Window(WallpaperBackdropCaptureHandler captureHandler,
+    UiAnimationScheduler* animationScheduler)
+    : animationScheduler_(animationScheduler),
+      wallpaperBackdropCaptureHandler_(std::move(captureHandler))
 {
 }
 
@@ -687,17 +737,13 @@ bool Window::EnsureCreated(HWND owner)
 
 bool Window::Show(const Model& model, const modern_menu::HoverInfo& anchor,
     HWND owner, UINT dpi, bool lightTheme, ApplyHandler onApply,
-    modern_menu::Appearance appearance)
+    modern_menu::Appearance appearance, modern_menu::SubmenuEntranceSettings entrance)
 {
-    if (model.Empty())
-    {
-        ScheduleHide();
-        return false;
-    }
+    CancelScheduledShow();
+    if (model.Empty()) return false;
     if (!EnsureCreated(owner))
         return false;
 
-    CancelHoverTransition();
     dpi_ = dpi ? dpi : USER_DEFAULT_SCREEN_DPI;
     const modern_menu::Appearance effectiveAppearance =
         modern_menu::appearance_rules::ResolveForCurrentWindows(
@@ -711,6 +757,7 @@ bool Window::Show(const Model& model, const modern_menu::HoverInfo& anchor,
     panelRadiusDip_ = modern_menu::appearance_rules::CompanionPanelRadiusDip(
         effectiveAppearance);
     onApply_ = std::move(onApply);
+    entranceSettings_ = entrance;
     ApplyWindowAppearance();
     return ShowModel(model, anchor);
 }
@@ -746,26 +793,82 @@ bool Window::ShowModel(Model model, const modern_menu::HoverInfo& anchor)
             }
         }
     }
-    if (!RenderCurrent())
+    return ShowCurrent();
+}
+
+bool Window::ShowCurrent()
+{
+    const bool firstFrame = !IsWindowVisible(hwnd_);
+    if (!RenderCurrent(firstFrame))
     {
         Hide();
         return false;
     }
     ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
+    if (firstFrame && opening_)
+    {
+        opening_->motion.Start();
+        if (animationScheduler_ && animationScheduler_->WaitHandle())
+            entranceFrame_ = animationScheduler_->StartAnimation(UiAnimationSurface::Popup,
+                [this](double) { return AdvanceEntrance(); });
+        if (!entranceFrame_ && !SetTimer(hwnd_, kEntranceTimer, USER_TIMER_MINIMUM, nullptr))
+            FinishEntrance();
+    }
     return true;
+}
+
+bool Window::PresentEntrance(double remaining)
+{
+    auto& frame = *opening_;
+    const LONG top = frame.motion.Top(remaining);
+    const auto viewport = modern_menu::ResolveSubmenuViewport(
+        {frame.target.x, top}, frame.size, frame.target.y - top);
+    const BYTE alpha = frame.motion.Fades()
+        ? modern_menu::SubmenuEntrance::LayeredAlpha(remaining) : BYTE{255};
+    if (viewport.sourceTop == frame.shownSourceTop && alpha == frame.shownAlpha) return true;
+    // Crop from the existing premultiplied frame and resize in the same update.
+    if (!PresentLayeredFrame(hwnd_, viewport, frame.sourceDc, alpha))
+        return false;
+    frame.shownSourceTop = viewport.sourceTop;
+    frame.shownAlpha = alpha;
+    return true;
+}
+
+bool Window::AdvanceEntrance()
+{
+    if (!opening_) return false;
+    const double remaining = opening_->motion.Remaining();
+    if (remaining > 0.0 && PresentEntrance(remaining))
+        return true;
+    entranceFrame_ = 0; // Returning false retires the scheduler callback.
+    FinishEntrance();
+    return false;
+}
+
+void Window::FinishEntrance()
+{
+    const bool settled = PresentEntrance(0.0);
+    CancelEntrance();
+    if (!settled && !RenderCurrent())
+        Hide();
+}
+
+void Window::CancelEntrance()
+{
+    if (!opening_) return;
+    if (entranceFrame_)
+        animationScheduler_->Cancel(std::exchange(entranceFrame_, 0));
+    else
+        KillTimer(hwnd_, kEntranceTimer);
+    opening_.reset();
 }
 
 void Window::ScheduleShow(const Model& model,
     const modern_menu::HoverInfo& anchor)
 {
     if (!IsOpen()) return;
-    if (model.Empty())
-    {
-        ScheduleHide();
-        return;
-    }
-
-    CancelHoverTransition();
+    CancelScheduledShow();
+    if (model.Empty()) return;
     if (ModelIdentity(model) == modelIdentity_)
     {
         anchor_ = anchor;
@@ -775,16 +878,6 @@ void Window::ScheduleShow(const Model& model,
     pendingModel_ = model;
     pendingAnchor_ = anchor;
     StartHoverTimer(modern_menu::kSubmenuOpenDelayMs);
-}
-
-void Window::ScheduleHide()
-{
-    CancelHoverTransition();
-    if (!IsOpen()) return;
-    if (!IsWindowVisible(anchor_.popupWindow))
-        Hide();
-    else
-        StartHoverTimer(modern_menu::kSubmenuCloseDelayMs);
 }
 
 bool Window::IsOpen() const
@@ -800,7 +893,7 @@ void Window::StartHoverTimer(UINT delay)
     hoverTimer_ = SetTimer(hwnd_, nextHoverTimerId_, delay, nullptr);
 }
 
-void Window::CancelHoverTransition()
+void Window::CancelScheduledShow()
 {
     if (hoverTimer_)
         KillTimer(hwnd_, std::exchange(hoverTimer_, 0));
@@ -810,7 +903,8 @@ void Window::CancelHoverTransition()
 
 void Window::Hide()
 {
-    CancelHoverTransition();
+    CancelScheduledShow();
+    CancelEntrance();
     if (hwnd_ && IsWindow(hwnd_))
     {
         // Hiding the window may be followed by a queued mouse-leave notification.
@@ -826,7 +920,8 @@ void Window::Hide()
 
 void Window::Close()
 {
-    CancelHoverTransition();
+    CancelScheduledShow();
+    CancelEntrance();
     CancelWallpaperEngineBackdropCapture();
     if (hwnd_ && IsWindow(hwnd_)) DestroyWindow(hwnd_);
     hwnd_ = nullptr;
@@ -1127,16 +1222,17 @@ void Window::FinishWallpaperEngineBackdropCapture(UINT_PTR generation)
             desktopWallpaperEngineFrame_ =
                 std::move(sharedWallpaper);
             desktopWallpaperBounds_ = desktopBounds;
-            if (RenderCurrent() && waitingForFrame)
-                ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
+            if (waitingForFrame)
+                ShowCurrent();
+            else
+                RenderCurrent();
         }
         return;
     }
     if (!waitingForFrame || !hwnd_ || model_.Empty())
         return;
     LoadDesktopWallpaperBackdrop();
-    if (RenderCurrent())
-        ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
+    ShowCurrent();
 }
 
 void Window::CancelWallpaperEngineBackdropCapture()
@@ -1151,10 +1247,11 @@ void Window::CancelWallpaperEngineBackdropCapture()
     state->cancelled.store(true, std::memory_order_relaxed);
 }
 
-bool Window::RenderCurrent()
+bool Window::RenderCurrent(bool playEntrance)
 {
     if (!hwnd_ || model_.Empty() || currentCard_ >= model_.cards.size())
         return false;
+    performance::Scope trace("menu.preview.render", playEntrance ? "opening" : "update");
     Card& card = model_.cards[currentCard_];
     const bool barPreview = card.applySettings.barPosition != WidgetBarPosition::Desktop;
     const int padding = Scale(16, dpi_);
@@ -1232,7 +1329,7 @@ bool Window::RenderCurrent()
         (resizeHintHeight ? Scale(2, dpi_) + resizeHintHeight : 0) +
         gap + previewInset + previewHeight + previewInset +
         externalControlsHeight + padding;
-    POINT destination = ResolvePosition(anchor_.popupScreenRect, dpi_);
+    const POINT destination = ResolvePosition(anchor_.popupScreenRect, dpi_);
 
     BITMAPINFO info{};
     info.bmiHeader.biSize = sizeof(info.bmiHeader);
@@ -1573,49 +1670,95 @@ bool Window::RenderCurrent()
     const unsigned materialAlpha = blurEnabled_
         ? modern_menu::appearance_rules::BlurPanelAlpha(lightTheme_)
         : 255u;
+    const auto background = palette.background;
+    const std::uint32_t backgroundRgb = (static_cast<std::uint32_t>(GetRValue(background)) << 16) |
+        (static_cast<std::uint32_t>(GetGValue(background)) << 8) | GetBValue(background);
+    const auto materialPixel = detail::ComposeSurfacePixel(backgroundRgb,
+        background, 0.0f, materialAlpha, contentAlpha, 1.0f);
     for (int y = 0; y < height_; ++y)
     {
+        const bool cornerRow = y < radius || y >= height_ - radius;
         for (int x = 0; x < width_; ++x)
         {
-            std::uint32_t& pixel = pixels[
-                static_cast<size_t>(y) * width_ + x];
-            const float coverage = detail::RoundedRectangleCoverage(
-                static_cast<float>(x) + 0.5f,
-                static_cast<float>(y) + 0.5f,
-                0.0f, 0.0f, static_cast<float>(width_),
-                static_cast<float>(height_), static_cast<float>(radius));
-            if (coverage <= 0.0f)
+            const size_t index = static_cast<size_t>(y) * width_ + x;
+            auto& pixel = pixels[index];
+            // Straight edges are on integer boundaries, so only corner
+            // pixels need fractional coverage at their pixel centers.
+            if (cornerRow && (x < radius || x >= width_ - radius))
             {
-                pixel = 0;
-                continue;
+                const float coverage = detail::RoundedRectangleCoverage(
+                    static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f,
+                    0.0f, 0.0f, static_cast<float>(width_),
+                    static_cast<float>(height_), static_cast<float>(radius));
+                pixel = coverage > 0.0f ? detail::ComposeSurfacePixel(pixel, background,
+                    controlCoverage[index], materialAlpha, contentAlpha, coverage) : 0;
             }
-            pixel = detail::ComposeSurfacePixel(pixel, palette.background,
-                controlCoverage[static_cast<size_t>(y) * width_ + x],
-                materialAlpha, contentAlpha, coverage);
+            else if (!blurEnabled_)
+            {
+                pixel |= 0xff000000u;
+            }
+            else if (controlCoverage[index] == 0.0f && (pixel & 0xffffffu) == backgroundRgb)
+            {
+                pixel = materialPixel;
+            }
+            else
+            {
+                pixel = detail::ComposeSurfacePixel(pixel, background,
+                    controlCoverage[index], materialAlpha, contentAlpha, 1.0f);
+            }
         }
     }
 
-    // A GDI window region is binary and would clip away the partial-alpha
-    // edge pixels produced above.  Let the layered window's alpha channel
-    // define the rounded outline instead.
+    // Per-pixel alpha owns the rounded outline.
     if (paintObserverForTesting_) paintObserverForTesting_(pixels, width_, height_);
-    SetWindowRgn(hwnd_, nullptr, FALSE);
 
-    SIZE size{ width_, height_ };
-    POINT source{};
-    BLENDFUNCTION blend{
-        AC_SRC_OVER, 0, 255, AC_SRC_ALPHA,
-    };
-    const BOOL updated = UpdateLayeredWindow(
-        hwnd_, nullptr, &destination,
-        &size, dc, &source, 0,
-        &blend, ULW_ALPHA);
+    std::optional<modern_menu::SubmenuEntrance> motion;
+    if (opening_)
+        motion = opening_->motion;
+    else if (playEntrance && entranceSettings_.effect != animation::submenu_effect::Off)
+        motion.emplace(entranceSettings_, dpi_);
+    double remaining = 0.0;
+    if (motion)
+    {
+        motion->SetTop(destination.y, height_);
+        if (motion->Enabled())
+            remaining = motion->Remaining();
+        if (remaining == 0.0)
+            motion.reset();
+    }
+
+    const bool fades = motion && motion->Fades();
+    const BYTE alpha = fades ? modern_menu::SubmenuEntrance::LayeredAlpha(remaining) : BYTE{255};
+    const POINT position{ destination.x, motion ? motion->Top(remaining) : destination.y };
+    const SIZE size{ width_, height_ };
+    const auto viewport = modern_menu::ResolveSubmenuViewport(position, size, destination.y - position.y);
+    bool updated = PresentLayeredFrame(hwnd_, viewport, dc, alpha);
+    if (!updated && motion)
+    {
+        motion.reset();
+        updated = PresentLayeredFrame(hwnd_, {destination, size, 0}, dc, 255);
+    }
     if (updated)
+    {
         committedPositions_.push_back(destination);
+        if (motion)
+        {
+            if (!opening_) opening_ = std::make_unique<OpeningFrame>(*motion);
+            opening_->motion = *motion;
+            opening_->target = destination;
+            opening_->size = size;
+            opening_->shownSourceTop = viewport.sourceTop;
+            opening_->shownAlpha = alpha;
+            opening_->ReplaceBitmap(dc, bitmap, oldBitmap);
+            return true;
+        }
+        else
+            CancelEntrance();
+    }
     if (oldBitmap) SelectObject(dc, oldBitmap);
     DeleteDC(dc);
     DeleteObject(bitmap);
-    return updated != FALSE;
+    return updated;
 }
 
 void Window::SelectRelative(int delta)
@@ -1667,16 +1810,6 @@ void Window::ApplyCurrent()
     const ApplySettings settings = model_.cards[currentCard_].applySettings;
     if (settings.kind != ApplyKind::None)
         onApply_(settings);
-}
-
-bool Window::PointerInsidePreviewOrAnchor() const
-{
-    if (!IsWindowVisible(anchor_.popupWindow)) return false;
-    POINT point{};
-    if (!private_pointer::CursorPosition(&point)) return false;
-    const HWND hit = private_pointer::WindowAtPoint(point);
-    return hit == hwnd_ ||
-        (hit == anchor_.popupWindow && PtInRect(&anchor_.itemScreenRect, point));
 }
 
 void Window::ApplyWindowAppearance()
@@ -1758,9 +1891,10 @@ POINT Window::ResolvePosition(const RECT& menuBounds, UINT dpi) const
 {
     const int overlap = Scale(modern_menu::kSubmenuOverlapDip, dpi);
     const int panelPadding = Scale(menuPanelPaddingDip_, dpi);
+    const LONG remainingSlideY = anchor_.remainingSlideY;
     const POINT monitorPoint{
         (menuBounds.left + menuBounds.right) / 2,
-        (menuBounds.top + menuBounds.bottom) / 2,
+        (menuBounds.top + menuBounds.bottom) / 2 + remainingSlideY,
     };
     MONITORINFO info{ sizeof(info) };
     if (!GetMonitorInfoW(MonitorFromPoint(monitorPoint,
@@ -1777,7 +1911,7 @@ POINT Window::ResolvePosition(const RECT& menuBounds, UINT dpi) const
             static_cast<int>(info.rcWork.right) - width_));
     const int anchorTop = IsRectEmpty(&anchor_.itemScreenRect)
         ? menuBounds.top : anchor_.itemScreenRect.top - panelPadding;
-    const int top = std::clamp(anchorTop,
+    const int top = std::clamp(anchorTop + static_cast<int>(remainingSlideY),
         static_cast<int>(info.rcWork.top),
         std::max(static_cast<int>(info.rcWork.top),
             static_cast<int>(info.rcWork.bottom) - height_));
@@ -1802,7 +1936,7 @@ LRESULT CALLBACK Window::WindowProc(
     {
     case WM_MOUSEMOVE:
     {
-        self->CancelHoverTransition();
+        self->CancelScheduledShow();
         if (!self->pointerTracking_)
         {
             TRACKMOUSEEVENT tracking{ sizeof(tracking), TME_LEAVE,
@@ -1810,7 +1944,8 @@ LRESULT CALLBACK Window::WindowProc(
             private_pointer::TrackLeave(&tracking);
             self->pointerTracking_ = true;
         }
-        const POINT point{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
+        const LONG sourceTop = self->opening_ ? self->opening_->shownSourceTop : 0;
+        const POINT point{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) + sourceTop };
         const bool componentHovered =
             PtInRect(&self->previewRect_, point) != FALSE;
         if (componentHovered != self->componentHovered_)
@@ -1837,9 +1972,6 @@ LRESULT CALLBACK Window::WindowProc(
             self->componentHovered_ = false;
             self->RenderCurrent();
         }
-        // The next menu row may already have scheduled its replacement.
-        if (!self->hoverTimer_)
-            self->ScheduleHide();
         return 0;
     case WM_CANCELMODE:
         self->pointerTracking_ = false;
@@ -1848,7 +1980,8 @@ LRESULT CALLBACK Window::WindowProc(
         return 0;
     case WM_LBUTTONUP:
     {
-        const POINT point{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
+        const LONG sourceTop = self->opening_ ? self->opening_->shownSourceTop : 0;
+        const POINT point{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) + sourceTop };
         if (PtInRect(&self->closeRect_, point))
             self->Hide();
         else if (PtInRect(&self->previousButton_, point))
@@ -1873,19 +2006,27 @@ LRESULT CALLBACK Window::WindowProc(
         return 0;
     }
     case WM_KEYDOWN:
-        if (wParam == VK_LEFT) self->SelectRelative(-1);
+        if (wParam == VK_ESCAPE)
+        {
+            if (!(lParam & (1LL << 30))) self->Hide();
+        }
+        else if (wParam == VK_LEFT) self->SelectRelative(-1);
         else if (wParam == VK_RIGHT) self->SelectRelative(1);
         else if (wParam == VK_RETURN || wParam == VK_SPACE)
             self->ApplyCurrent();
         return 0;
     case WM_TIMER:
-        if (wParam == kWallpaperEngineCaptureTimer && self->wallpaperEngineCaptureState_)
+        if (wParam == kEntranceTimer)
+        {
+            if (!self->entranceFrame_) self->AdvanceEntrance();
+        }
+        else if (wParam == kWallpaperEngineCaptureTimer && self->wallpaperEngineCaptureState_)
             self->FinishWallpaperEngineBackdropCapture(self->wallpaperEngineCaptureState_->generation);
         else if (wParam == self->hoverTimer_ && self->hoverTimer_)
         {
             Model model = std::move(self->pendingModel_);
             const auto anchor = self->pendingAnchor_;
-            self->CancelHoverTransition();
+            self->CancelScheduledShow();
 
             POINT point{};
             if (!model.Empty() && IsWindowVisible(anchor.popupWindow) &&
@@ -1894,8 +2035,6 @@ LRESULT CALLBACK Window::WindowProc(
                         PtInRect(&anchor.itemScreenRect, point) &&
                         private_pointer::WindowAtPoint(point) == anchor.popupWindow)))
                 self->ShowModel(std::move(model), anchor);
-            else if (!self->PointerInsidePreviewOrAnchor())
-                self->Hide();
         }
         return 0;
     case kWallpaperEngineFrameReady:
@@ -1911,6 +2050,7 @@ LRESULT CALLBACK Window::WindowProc(
         private_pointer::Cursor(LoadCursorW(nullptr, IDC_ARROW));
         return TRUE;
     case WM_NCDESTROY:
+        self->CancelEntrance();
         self->CancelWallpaperEngineBackdropCapture();
         self->hwnd_ = nullptr;
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);

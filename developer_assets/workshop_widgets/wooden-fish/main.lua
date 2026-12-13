@@ -17,7 +17,9 @@ local MAX_COUNT = 999999999
 
 local settings = {
     fields = {
-        { key = "soundEnabled", label = l10n.tr("lua_widget.wooden_fish.sound"), type = "bool", default = false },
+        { key = "soundEnabled", label = l10n.tr("lua_widget.wooden_fish.sound"), type = "bool", default = false,
+            permissionOnEnable = "audio.playback",
+            agentDescription = "Plays a sound when the fish is struck. Enabling it requests audio playback access when needed." },
         {
             key = "customTextEnabled",
             label = l10n.tr("lua_widget.wooden_fish.custom_text"),
@@ -71,6 +73,11 @@ local palettes = {
 local function soundEnabled()
     local value = storage.get("soundEnabled")
     return value == true or value == 1 or value == "1" or value == "true"
+end
+
+local function storeSoundEnabled(enabled)
+    -- Older host settings readers expect a string for boolean fields.
+    storage.set("soundEnabled", enabled and "1" or "0")
 end
 
 local function playSound()
@@ -154,6 +161,10 @@ local function rollToday(model)
 end
 
 local function setup()
+    local storedSound = storage.get("soundEnabled")
+    if type(storedSound) == "boolean" then
+        storeSoundEnabled(storedSound)
+    end
     local currentDate = todayKey()
     local storedDate = storage.get("todayDate")
     local model = {
@@ -372,7 +383,12 @@ local function event(_context, model, value)
     end
 
     if value.kind == "action" and value.id == "wooden-fish.sound" then
-        storage.set("soundEnabled", not soundEnabled())
+        if not soundEnabled() and widget.hasFeature("settings.permissionOnEnable") and
+            not widget.hasPermission("audio.playback") then
+            widget.openSettings()
+            return
+        end
+        storeSoundEnabled(not soundEnabled())
         widget.invalidate()
         return
     end

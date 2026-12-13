@@ -33,6 +33,7 @@ RECT CalculateDockWindowPreviewCloseButtonRect(
     const RECT& cardRect, UINT dpi);
 RECT CalculateDockWindowPreviewPinButtonRect(
     const RECT& cardRect, UINT dpi);
+RECT CalculateDockWindowPreviewRecoveryButtonRect(const RECT& cardRect, UINT dpi);
 bool IsPointInDockWindowPreviewCloseButton(
     POINT point, const RECT& cardRect, UINT dpi);
 bool IsPointInDockPreviewTransitionRegion(
@@ -69,9 +70,11 @@ public:
     void PrepareToolbars(const std::vector<DockWindowPreviewItem>& items);
     void Show(const std::vector<DockWindowPreviewItem>& items,
         RECT anchorScreen, DockPosition dockPosition, bool lightTheme,
-        HWND dockLayerOwner = nullptr, bool touchOpened = false);
-    void UpdateAnchor(RECT anchorScreen, DockPosition dockPosition);
+        HWND dockLayerOwner = nullptr, bool touchOpened = false, HWND hoveredTitleWindow = nullptr);
+    void UpdateAnchor(RECT anchorScreen, DockPosition dockPosition, bool keepPlacement = false);
+    void SetDockTitleHover(HWND window);
     void SetPinBorderAppearance(const PersonalizationSettings& settings) { windowPins_.SetAppearance(settings); }
+    void SetCloakRecoveryCallback(ActivateCallback callback) { cloakRecoveryCallback_ = std::move(callback); }
     void SetPeekAnchorResolver(std::function<HWND(HWND)> resolver) { peekAnchorResolver_ = std::move(resolver); }
     void SetPeekActivateCallback(ActivateCallback callback)
     {
@@ -120,6 +123,7 @@ private:
     bool EnsureWindows(size_t count);
     void StepTouchPage(int direction);
     void Layout(RECT monitorWorkArea, UINT dpi, bool reuseThumbnails = false);
+    void PositionCards(RECT monitorWorkArea, bool layoutChanged);
     void RegisterThumbnails();
     void UnregisterThumbnails();
     void Paint(HWND window);
@@ -155,6 +159,7 @@ private:
     int CardIndexAtPoint(POINT point) const;
     int CloseButtonIndexAtPoint(POINT point) const;
     int PinButtonIndexAtPoint(POINT point) const;
+    int RecoveryButtonIndexAtPoint(POINT point) const;
 
     HINSTANCE instance_ = nullptr;
     HWND hwnd_ = nullptr;
@@ -163,6 +168,7 @@ private:
     ActivateCallback peekActivateCallback_;
     CloseCallback closeCallback_;
     DockWindowPin windowPins_;
+    ActivateCallback cloakRecoveryCallback_;
     snowdesktop::dock_peek::Session windowPeek_;
     snowdesktop::dock_peek::WindowIdentity peekCandidate_;
     HWND peekOwner_ = nullptr;
@@ -196,6 +202,7 @@ private:
     std::vector<HTHUMBNAIL> measuredThumbnails_;
     SIZE panelSize_{};
     RECT anchorScreen_{};
+    RECT placementAnchorScreen_{};
     HMONITOR pointerInteractionMonitor_ = nullptr;
     struct PointerReceipt
     {
@@ -228,9 +235,11 @@ private:
     POINT retainedLeavePoint_{};
     bool retainedLeaveRearmed_ = false;
     bool pointerReconcilePending_ = false;
+    HWND hoveredTitleWindow_ = nullptr;
     int hoveredIndex_ = -1;
     int hoveredCloseIndex_ = -1;
     int hoveredPinIndex_ = -1;
+    int hoveredRecoveryIndex_ = -1;
     UINT dpi_ = 96;
     POINT transitionOriginScreen_{};
     bool hasTransitionOrigin_ = false;

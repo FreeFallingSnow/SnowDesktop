@@ -10,6 +10,7 @@
 #include "common/l10n.h"
 #include "ui/render/app_font.h"
 #include <shellapi.h>
+#include <objbase.h>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -27,6 +28,16 @@ namespace ui = native_ui;
 namespace wr = widget_runtime;
 namespace
 {
+constexpr wchar_t CloudCalendarGlyph[] = L"\uF2E4"; // cloud_20_regular
+constexpr wchar_t LinkedCalendarGlyph[] = L"\uF4E4"; // link_20_regular
+
+std::wstring CloudCalendarLabel(calendar::FeishuRegion region, const std::wstring& name = {})
+{
+    std::wstring label = region == calendar::FeishuRegion::Lark ? L"Lark" : _LW("settings.calendar.feishuBrand");
+    if (!name.empty()) label += L" · " + name;
+    return label;
+}
+
 constexpr float kResourceHeadingDetailSize = 12.f;
 
 float ResourceHeadingDetailWidth(std::wstring_view text)
@@ -807,7 +818,8 @@ void SystemPanelModel::SaveQuickControls()
 void SystemPanelModel::QuickControls(float& y)
 {
     Add("quick.heading",ui::Role::Text,Rect(16,y,scene_.width-60,28),_LW("controlCenter.quickControls")).fontSize=12;
-    auto& manage=Add("quick.manage",ui::Role::Icon,Rect(scene_.width-40,y+2,24,24),L"",L"\uE70F");
+    auto& manage=Add("quick.manage",ui::Role::Icon,Rect(scene_.width-44,y,32,32),L"",L"\uE70F");
+    manage.paintInset={4,2,4,6};
     manage.glyphSize=13;
     manage.tooltip=manage.accessibilityLabel=_LW("controlCenter.manageButtons");Command(manage.id,[this]{Select("quick-manage");});y+=32;
     constexpr int columns=4;const float slot=(scene_.width-16)/columns;int index=0;
@@ -955,13 +967,15 @@ void SystemPanelModel::ManageQuickControls(float& y)
         for(const int delta:{-1,1})
         {
             const auto nodeId=prefix+(delta<0?".up":".down");
-            auto& move=Add(nodeId,ui::Role::Icon,Rect(right-(delta<0?100.f:68.f),y+4,28,32),L"",delta<0?L"\uE70E":L"\uE70D");
+            auto& move=Add(nodeId,ui::Role::Icon,Rect(right-(delta<0?102.f:70.f),y,32,40),L"",delta<0?L"\uE70E":L"\uE70D");
+            move.paintInset={2,4,2,4};
             // A control outside the order has no slot to reorder yet.
             move.enabled=configured&&(delta<0?position>0:position+1<settings_.quickControlOrder.size());
             move.tooltip=move.accessibilityLabel=name+L" · "+_LW(delta<0?"controlCenter.moveUp":"controlCenter.moveDown");
             Command(nodeId,[this,id,delta]{auto& order=settings_.quickControlOrder;const auto at=std::find(order.begin(),order.end(),id);if(at==order.end())return;const auto next=at-order.begin()+delta;if(next<0||next>=static_cast<std::ptrdiff_t>(order.size()))return;std::swap(order[static_cast<std::size_t>(at-order.begin())],order[static_cast<std::size_t>(next)]);SaveQuickControls();});
         }
-        auto& show=Add(prefix+".visible",ui::Role::CheckBox,Rect(right-36,y+4,36,32));
+        auto& show=Add(prefix+".visible",ui::Role::CheckBox,Rect(right-38,y,38,40));
+        show.paintInset={2,4,0,4};
         show.selected=visible;show.tooltip=show.accessibilityLabel=name+L" · "+_LW(visible?"controlCenter.hideButton":"controlCenter.showButton");
         Command(show.id,[this,id]{
             if(QuickControlVisible(id))
@@ -1040,7 +1054,8 @@ void SystemPanelModel::WifiPage(float& y)
     const bool powered=available&&enabled->boolean;
     const bool denied=(snapshot&&snapshot->error=="accessDenied")||j::String(current,"error")=="accessDenied";
     const auto radioGroup="wifi.radio:"+interface_;
-    auto& scan=Add("wifi.scan",ui::Role::Icon,Rect(scene_.width-152,10,36,36),L"",L"\uE72C");scan.enabled=powered;
+    auto& scan=Add("wifi.scan",ui::Role::Icon,Rect(scene_.width-152,10,40,36),L"",L"\uE72C");scan.enabled=powered;
+    scan.paintInset.right=4;
     scan.tooltip=scan.accessibilityLabel=_LW("controlCenter.scan");
     if(!interface_.empty())BindAction("wifi.scan","wifi.scan:"+interface_,interface_,{},radioGroup);
     Command("wifi.scan",[this]{Start("network.wifi.scan",{{"interfaceId",interface_}});});
@@ -1259,7 +1274,7 @@ void SystemPanelModel::Media(float& y)
     for(const auto* command:{"previous","toggle","next"})
     {
         const std::string id=std::string("media.")+command;
-        auto& node=Add(id,ui::Role::Icon,Rect(controlsLeft+index*36,y,32,32),L"",
+        auto& node=Add(id,ui::Role::Icon,Rect(controlsLeft-2+index*36,y-2,36,36),L"",
             index==0?L"\uE892":index==2?L"\uE893":selected->playbackStatus=="playing"?L"\uE769":L"\uE768");
         node.tooltip=_LW((std::string("controlCenter.")+command).c_str());
         node.enabled=index==0?selected->controls.canPrevious:index==2?selected->controls.canNext:selected->controls.canPlayPause;
@@ -1302,6 +1317,7 @@ void SystemPanelModel::Finish(float bodyEnd,bool withMedia,float minimumBodyHeig
 void SystemPanelModel::Refresh(float availableHeight,float availableWidth)
 {
     if(closed_||dismissRequested_)return;available_=std::isfinite(availableHeight)?(std::max)(96.f,availableHeight):800;scene_={};actions_.clear();sliderTargets_.clear();valueControls_.clear();actionBindings_.clear();bodyStart_=16;bodyLeft_=0;scrollViewport_={};
+    if(action_==StatusBarAction::Calendar)RefreshFeishuCalendar();
     if(std::isfinite(availableWidth)&&availableWidth>0)availableWidth_=(std::max)(200.f,availableWidth);
     const auto completions=source_.completions?source_.completions():std::vector<system_control::Completion>{};
     for(const auto& completion:completions)std::erase_if(pendingValues_,[&](const auto& item){return item.second.task==completion.id;});
@@ -1479,17 +1495,38 @@ void SystemPanelModel::Calendar()
     const auto dates=ui::DateTimePicker::MonthDates(monthStart);
     const auto first=**std::find_if(dates.begin(),dates.end(),[](const auto& date){return date.has_value();});
     const auto last=**std::find_if(dates.rbegin(),dates.rend(),[](const auto& date){return date.has_value();});
+    const bool hasFeishu = calendarFeishu_.connected && source_.calendar.feishuCommand;
+    if (hasFeishu)
+    {
+        calendar::FeishuCommand command;
+        command.action = calendar::FeishuAction::LoadMonth;
+        command.date = monthStart;
+        source_.calendar.feishuCommand(std::move(command));
+    }
     std::set<std::string> requestedDates;
     for(const auto& date:dates)if(date)requestedDates.insert(*date);
-    for(int i=0;i<3;++i)if(const auto date=calendar::CalendarService::AddDays(date_,i))requestedDates.insert(*date);
-    std::map<std::string,std::vector<calendar::CalendarEvent>> eventsByDate;
-    if(source_.calendar.eventsInRange&&!requestedDates.empty())
+    std::string agendaFirst, agendaLast;
+    for (int offset = 0; offset < 3; ++offset)
     {
-        // The live callback filters CalendarService's memory snapshot once;
-        // month dots and the selected/nearby agenda observe the same revision.
-        const auto events=source_.calendar.eventsInRange(*requestedDates.begin(),*requestedDates.rbegin());
-        if(closed_)return;
-        for(const auto& event:events)if(requestedDates.contains(event.date))eventsByDate[event.date].push_back(event);
+        const auto date = calendar::CalendarService::AddDays(date_, offset);
+        if (!date) break;
+        requestedDates.insert(*date);
+        if (*date >= first && *date <= last) continue;
+        if (agendaFirst.empty()) agendaFirst = *date;
+        agendaLast = *date;
+    }
+    std::map<std::string,std::vector<calendar::CalendarEvent>> eventsByDate;
+    if (source_.calendar.eventsInRange)
+    {
+        const auto readRange = [&](const std::string& from, const std::string& to) {
+            for (auto& event : source_.calendar.eventsInRange(from, to))
+                if (requestedDates.contains(event.date))
+                    eventsByDate[event.date].push_back(std::move(event));
+        };
+        // A selected day outside the grid must not pull in the intervening months.
+        readRange(first, last);
+        if (!closed_ && !agendaFirst.empty()) readRange(agendaFirst, agendaLast);
+        if (closed_) return;
     }
     else if(source_.calendar.events)
         for(const auto& date:requestedDates)eventsByDate[date]=source_.calendar.events(date);
@@ -1530,14 +1567,20 @@ void SystemPanelModel::Calendar()
                 if(const auto day=calendarDetails_.find(*date);day!=calendarDetails_.end()&&day->second.day==1)
                 {nextSecondaryMonth=*date;break;}
     const bool hasToggle=calendarDetails_.contains(monthStart);
+    const bool toggleInHeading=hasToggle && monthWidth<222.f;
     const auto monthText=calendarDisplaySecondary_&&!calendarDetails_.at(monthStart).monthHeading.empty()?Wide(calendarDetails_.at(monthStart).monthHeading):
         std::to_wstring(month->year)+L" / "+std::to_wstring(month->month);
-    auto& monthLabel=Add("calendar.month",ui::Role::Text,Rect(monthLeft,monthTop,toolbar>36?monthWidth:monthWidth-(hasToggle?224.f:150.f),32),monthText);monthLabel.bold=true;monthLabel.fontSize=16;monthLabel.tooltip=monthText;
+    const float headingSpace=toggleInHeading?80.f:toolbar>36?0.f:hasToggle?224.f:150.f;
+    auto& monthLabel=Add("calendar.month",ui::Role::Text,Rect(monthLeft,monthTop,monthWidth-headingSpace,32),monthText);
+    monthLabel.bold=true;monthLabel.fontSize=16;monthLabel.tooltip.clear();
     if(hasToggle)
     {
         const auto target=calendarDisplaySecondary_?_LW("statusBar.calendarGregorianShort"):
             CalendarButtonLabel(source_.calendar.secondaryCalendarId?source_.calendar.secondaryCalendarId():std::string{},language);
-        auto& toggle=Add("calendar.toggleCalendar",ui::Role::Button,Rect(monthLeft+monthWidth-220,buttonsTop,72,32),target);
+        const auto toggleBounds=toggleInHeading?Rect(monthLeft+monthWidth-76,monthTop,76,36):
+            Rect(monthLeft+monthWidth-222,buttonsTop,76,36);
+        auto& toggle=Add("calendar.toggleCalendar",ui::Role::Button,toggleBounds,target);
+        toggle.paintInset={2,0,2,4};
         toggle.centered=true;toggle.fontSize=12;
         toggle.tooltip=_LW(calendarDisplaySecondary_?"statusBar.calendarShowGregorian":"statusBar.calendarShowSecondary");
         toggle.accessibilityLabel=toggle.tooltip;
@@ -1547,12 +1590,14 @@ void SystemPanelModel::Calendar()
             scroll_=0;
         });
     }
-    auto& todayButton=Add("calendar.today",ui::Role::Button,Rect(monthLeft+monthWidth-144,buttonsTop,68,32),_LW("app.widget.date_picker.today"));todayButton.centered=true;todayButton.fontSize=12;
+    auto& todayButton=Add("calendar.today",ui::Role::Button,Rect(monthLeft+monthWidth-146,buttonsTop,74,36),_LW("app.widget.date_picker.today"));todayButton.centered=true;todayButton.fontSize=12;
+    todayButton.paintInset={2,0,4,4};
     Command("calendar.today",[this,today]{date_=today;month_=calendarDisplaySecondary_?today:date_.substr(0,7)+"-01";if(!CalendarEditing())scroll_=0;calendarNotice_.clear();});
     for(int i=0;i<2;++i)
     {
         const auto id=i?"calendar.next":"calendar.previous";
-        auto& n=Add(id,ui::Role::Icon,Rect(monthLeft+monthWidth-70+i*36.f,buttonsTop,32,32),L"",i?L"\uE76C":L"\uE76B");
+        auto& n=Add(id,ui::Role::Icon,Rect(monthLeft+monthWidth-72+i*36.f,buttonsTop,36,36),L"",i?L"\uE76C":L"\uE76B");
+        n.paintInset={2,0,2,4};
         n.tooltip=_LW(i?"app.widget.date_picker.next":"app.widget.date_picker.previous");
         n.enabled=calendarDisplaySecondary_?
             (i?nextSecondaryMonth.has_value():calendar::CalendarService::AddDays(monthStart,-1).has_value()):
@@ -1584,7 +1629,8 @@ void SystemPanelModel::Calendar()
         const auto& date=dates[i];if(!date)continue;
         const auto d=calendar::CalendarService::GetDateInfo(*date);if(!d)continue;
         const auto displayed=calendarDisplaySecondary_&&calendarDetails_.contains(*date)?calendarDetails_.at(*date).day:d->day;
-        auto& n=Add("date:"+*date,ui::Role::ListItem,Rect(monthLeft+(i%7)*cell,gridTop+28+(i/7)*34.f,cell-4,30),std::to_wstring(displayed));
+        auto& n=Add("date:"+*date,ui::Role::ListItem,ui::DateTimePicker::DayBounds(monthLeft,gridTop+26,cell,34.f,i),std::to_wstring(displayed));
+        n.paintInset={2,2,2,2};
         n.centered=true;n.outlined=*date==date_;n.selected=n.accent=*date==today;n.fontSize=13;
         if(calendarDisplaySecondary_)
         {
@@ -1638,21 +1684,68 @@ void SystemPanelModel::Calendar()
     float y=agendaTop;
     const auto selectedText=calendarDisplaySecondary_&&calendarDetails_.contains(date_)?
         Wide(calendarDetails_.at(date_).fullDate):Wide(date_);
-    auto& selectedHeading=Add("calendar.selected",ui::Role::Text,Rect(agendaLeft,y,agendaWidth-80,calendarDisplaySecondary_?48.f:32.f),selectedText);
-    selectedHeading.bold=true;selectedHeading.wrap=calendarDisplaySecondary_;selectedHeading.tooltip=selectedText;
-    Add("calendar.add",ui::Role::Icon,Rect(scene_.width-84,y,32,32),L"",L"\uE710").tooltip=_LW("settings.calendar.add");
+    auto sources = source_.calendar.subscriptions && source_.calendar.refreshSubscription ?
+        source_.calendar.subscriptions() : std::vector<calendar::SubscriptionInfo>{};
+    const bool showRefresh = !sources.empty() || hasFeishu;
+    constexpr float actionSize = 36.f;
+    const float headingHeight = calendarDisplaySecondary_ ? 48.f : actionSize;
+    const bool separateToolbar = showRefresh && agendaWidth < 212.f;
+    const float actionY = separateToolbar ? y + headingHeight : y;
+    const auto actionBounds = [&](int columnFromRight) {
+        const float left = scene_.width - 14.f - static_cast<float>(columnFromRight) * actionSize;
+        return Rect(left, actionY, actionSize, actionSize);
+    };
+    const float reservedWidth = separateToolbar ? 0.f : showRefresh ? 116.f : 80.f;
+    auto& selectedHeading=Add("calendar.selected",ui::Role::Text,
+        Rect(agendaLeft,y,agendaWidth-reservedWidth,headingHeight),selectedText);
+    selectedHeading.bold=true;selectedHeading.wrap=calendarDisplaySecondary_;selectedHeading.tooltip.clear();
+    if (showRefresh)
+    {
+        const bool pending = (hasFeishu && calendarFeishu_.busy) || std::ranges::any_of(sources, [](const auto& source) {
+            return source.status == calendar::SubscriptionStatus::Pending;
+        });
+        auto& refresh = Add("calendar.refresh", ui::Role::Icon, actionBounds(3), L"", L"\uE72C");
+        refresh.enabled = !pending;
+        refresh.accessibilityLabel = refresh.tooltip = _LW(pending ?
+            "settings.calendar.subscriptionPending" : "settings.calendar.refresh");
+        if (hasFeishu && !pending && !calendarFeishu_.failedCalendars.empty())
+        {
+            refresh.tooltip += L'\n';
+            refresh.tooltip += _LW("settings.calendar.feishuRefreshFailedCalendars");
+            for (const auto& calendar : calendarFeishu_.failedCalendars)
+            {
+                refresh.tooltip += L'\n';
+                refresh.tooltip += Wide(calendar.name);
+            }
+        }
+        Command(refresh.id, [this, sources = std::move(sources), hasFeishu, monthStart] {
+            for (const auto& source : sources) source_.calendar.refreshSubscription(source.id);
+            if (hasFeishu)
+            {
+                calendar::FeishuCommand command;
+                command.date = monthStart;
+                source_.calendar.feishuCommand(std::move(command));
+            }
+        });
+    }
+    Add("calendar.add",ui::Role::Icon,actionBounds(2),L"",L"\uE710").tooltip=_LW("settings.calendar.add");
     Command("calendar.add",[this]{calendar::CalendarEvent event;event.date=date_;event.startMinutes=9*60;event.endMinutes=10*60;EditCalendar(std::move(event));});
-    Add("calendar.manage",ui::Role::Icon,Rect(scene_.width-48,y,32,32),L"",L"\uE713").tooltip=_LW("statusBar.manageCalendar");
-    Command("calendar.manage",[this]{const auto manage=source_.calendar.manage;if(manage)manage();});y+=calendarDisplaySecondary_?56.f:36.f;
+    Add("calendar.manage",ui::Role::Icon,actionBounds(1),L"",L"\uE713").tooltip=_LW("statusBar.manageCalendar");
+    Command("calendar.manage",[this]{const auto manage=source_.calendar.manage;if(manage)manage();});
+    y=actionY+(calendarDisplaySecondary_?56.f:actionSize);
     if(calendarDisplaySecondary_)
     {
         auto& n=Add("calendar.selectedSecondary",ui::Role::Text,Rect(agendaLeft,y-16,agendaWidth,36),Wide(date_));
-        n.fontSize=12;n.secondary=true;y+=26;
+        n.fontSize=12;n.secondary=true;n.tooltip.clear();y+=26;
     }
     else if(const auto selected=calendarAnnotations_.find(date_);selected!=calendarAnnotations_.end())
     {
         const auto text=Wide(selected->second);
-        if(!text.empty()){auto& n=Add("calendar.selectedSecondary",ui::Role::Text,Rect(agendaLeft,y-16,agendaWidth,36),text);n.fontSize=12;n.secondary=n.wrap=true;y+=26;}
+        if(!text.empty())
+        {
+            auto& n=Add("calendar.selectedSecondary",ui::Role::Text,Rect(agendaLeft,y,agendaWidth,36),text);
+            n.fontSize=12;n.secondary=n.wrap=true;n.tooltip.clear();y+=36;
+        }
     }
     if(!calendarNotice_.empty())
     {
@@ -1685,7 +1778,7 @@ void SystemPanelModel::Calendar()
         if(events.empty()&&hasEvents){Add("calendar.empty",ui::Role::Text,Rect(agendaLeft,y,agendaWidth,30),_LW("statusBar.calendarEmpty")).fontSize=12;y+=32;}
         for(const auto& e:events)
         {
-            const bool subscribed = e.id.starts_with(calendar::SubscriptionEventIdPrefix);
+            const bool subscribed = e.id.starts_with(calendar::SubscriptionEventIdPrefix) && !e.remoteWritable;
             auto& n=Add((subscribed ? "subscription-event:" : "event:")+agendaDate+":"+e.id,
                 subscribed ? ui::Role::ReadOnlyListItem : ui::Role::ListItem,
                 Rect(agendaLeft,y,agendaWidth,eventRowHeight),Wide(e.title));
@@ -1695,11 +1788,28 @@ void SystemPanelModel::Calendar()
                 timing+=L" – "+ui::DateTimePicker::TimeText(e.endMinutes);
             n.tooltip=n.text+L"\n"+Wide(e.date)+L" · "+timing;
             n.accessibilityLabel=n.text+L" · "+Wide(e.date)+L" · "+timing;
-            if(!e.subscriptionName.empty())
+            std::wstring label;
+            if (e.feishuBinding)
             {
-                const auto source=_LFW("statusBar.calendarSubscriptionSource",e.subscriptionName);
-                n.tooltip+=L"\n"+source;
-                n.accessibilityLabel+=L" · "+source;
+                const auto& binding = *e.feishuBinding;
+                label = CloudCalendarLabel(binding.region, Wide(binding.calendarName));
+                n.trailingGlyph = LinkedCalendarGlyph;
+            }
+            else if (!e.remoteEventId.empty())
+            {
+                label = CloudCalendarLabel(calendarFeishu_.region, e.subscriptionName);
+                n.trailingGlyph = CloudCalendarGlyph;
+            }
+            else if (!e.subscriptionId.empty() || subscribed)
+            {
+                label = e.subscriptionName.empty() ? _LW("settings.calendar.subscriptions") : e.subscriptionName;
+                n.trailingGlyph = CloudCalendarGlyph;
+            }
+            if (!label.empty())
+            {
+                const auto source = _LFW("statusBar.calendarSubscriptionSource", label);
+                n.tooltip += L"\n" + source;
+                n.accessibilityLabel += L" · " + source;
             }
             constexpr std::string_view whitespace=" \t\r\n\v\f";
             const std::string_view notes=e.notes;
@@ -1804,8 +1914,28 @@ void SystemPanelModel::EditCalendar(calendar::CalendarEvent event)
     calendarReturnScroll_=scroll_;scroll_=0;++navigation_;page_="calendar-edit";calendarNotice_.clear();
     calendarConfirmDelete_=false;calendarDeleteOrigin_=CalendarDeleteOrigin::Editor;
     calendarPicker_.reset();calendarPickerDates_.clear();calendarPickerField_.clear();calendarFocus_="calendar.edit.title";
+    calendarDestination_.clear();calendarRemoteRequest_.clear();
+    calendarConverting_=calendarRemotePending_=calendarReminderEdited_=false;
+    calendarFeishuOriginal_.reset();
+    if(!event.remoteEventId.empty())
+    {
+        const auto original=std::ranges::find_if(calendarFeishu_.events,[&](const auto& row){
+            return row.calendarId==event.remoteCalendarId&&row.id==event.remoteEventId;
+        });
+        if(original!=calendarFeishu_.events.end())calendarFeishuOriginal_=*original;
+    }
     calendarEditor_=std::make_shared<SystemCalendarEditorState>();
     calendarEditor_->original=event;calendarEditor_->draft=std::move(event);
+    if(calendarFeishuOriginal_)
+    {
+        auto& draft=calendarEditor_->draft;
+        draft.date=calendarFeishuOriginal_->startDate;
+        draft.startMinutes=calendarFeishuOriginal_->startMinutes;
+        draft.endMinutes=calendarFeishuOriginal_->endMinutes;
+        const int reminder = calendarFeishuOriginal_->reminderMinutes;
+        draft.reminderMinutes = std::ranges::find(SystemCalendarReminderMinutes, reminder) !=
+            SystemCalendarReminderMinutes.end() ? reminder : -1;
+    }
     calendarEditor_->actions=source_.calendar.mutations;
     calendarSeriesOriginal_.reset();calendarScopeSeries_=calendarDiscardConfirmed_=false;
     calendarMode_="single";
@@ -1849,9 +1979,17 @@ bool SystemPanelModel::CalendarEditing() const
 std::vector<SystemPanelModel::CalendarChoiceOption> SystemPanelModel::CalendarChoices(std::string_view field) const
 {
     std::vector<CalendarChoiceOption> choices;
-    if(!CalendarEditing()||calendarConfirmDelete_||calendarPicker_)return choices;
+    if(!CalendarEditing()||calendarConfirmDelete_||calendarPicker_||calendarRemotePending_)return choices;
     const auto add=[&](std::wstring label,bool selected){choices.push_back({std::move(label),selected});};
-    if(field=="calendar.edit.mode"&&(calendarEditor_->original.id.empty()||calendarScopeSeries_))
+    if(field=="calendar.edit.destination"&&(calendarEditor_->original.id.empty()||calendarConverting_))
+    {
+        const auto writable=WritableFeishuCalendars();
+        if(writable.empty())return choices;
+        if(!calendarConverting_)add(_LW("settings.calendar.events"),calendarDestination_.empty());
+        for(const auto& target:writable)
+            add(CloudCalendarLabel(calendarFeishu_.region, Wide(target.name)),target.id==calendarDestination_);
+    }
+    else if(field=="calendar.edit.mode"&&(calendarEditor_->original.id.empty()||calendarScopeSeries_))
     {
         for(const auto* mode:{"single","dates","weekly","monthly"})
         {
@@ -1887,7 +2025,20 @@ bool SystemPanelModel::SelectCalendarChoice(std::string_view field,std::size_t i
 {
     const auto choices=CalendarChoices(field);
     if(index>=choices.size())return false;
-    if(field=="calendar.edit.mode")
+    if(field=="calendar.edit.destination")
+    {
+        if(index==0&&!calendarConverting_)calendarDestination_.clear();
+        else
+        {
+            const auto writable=WritableFeishuCalendars();
+            const auto target=calendarConverting_?index:index-1;
+            if(target>=writable.size())return false;
+            calendarDestination_=writable[target].id;
+        }
+        calendarRemoteRequest_.clear();
+        calendarEditor_->error.clear();
+    }
+    else if(field=="calendar.edit.mode")
     {
         const std::string modes[]={"single","dates","weekly","monthly"};
         const auto& mode=modes[index+(calendarScopeSeries_?1:0)];
@@ -1907,7 +2058,11 @@ bool SystemPanelModel::SelectCalendarChoice(std::string_view field,std::size_t i
         else if(calendarRule_.endDate.empty())calendarRule_.endDate=
             calendar::CalendarService::AddDays(calendarRule_.startDate,30).value_or(date_);
     }
-    else if(field=="calendar.edit.reminder")calendarEditor_->draft.reminderMinutes=SystemCalendarReminderMinutes[index];
+    else if(field=="calendar.edit.reminder")
+    {
+        calendarEditor_->draft.reminderMinutes = SystemCalendarReminderMinutes[index];
+        calendarReminderEdited_ = true;
+    }
     else if(field=="calendar.edit.scope")SwitchCalendarScope(index==1);
     calendarDiscardConfirmed_=false;
     Refresh(available_);return true;
@@ -1960,7 +2115,7 @@ void SystemPanelModel::LeaveCalendarEditor(bool followSavedDate)
 }
 bool SystemPanelModel::CalendarBack()
 {
-    if(!CalendarEditing())return false;
+    if(!CalendarEditing()||calendarRemotePending_)return false;
     if(calendarPicker_){calendarPicker_.reset();calendarPickerDates_.clear();calendarFocus_=calendarPickerField_;calendarPickerField_.clear();scroll_=calendarEditorScroll_;}
     else if(calendarConfirmDelete_)
     {
@@ -1974,6 +2129,109 @@ bool SystemPanelModel::CalendarEventIsSeries(std::string_view nodeId) const
 {
     const auto found=calendarEvents_.find(std::string(nodeId));
     return found!=calendarEvents_.end()&&!found->second.seriesId.empty();
+}
+std::vector<calendar::FeishuCalendarInfo> SystemPanelModel::WritableFeishuCalendars() const
+{
+    std::vector<calendar::FeishuCalendarInfo> writable;
+    if(!calendarFeishu_.connected)return writable;
+    for(const auto& entry:calendarFeishu_.calendars)
+        if(entry.writable&&std::ranges::find(calendarFeishu_.selected,entry.id)!=calendarFeishu_.selected.end())
+            writable.push_back(entry);
+    return writable;
+}
+bool SystemPanelModel::CanConvertCalendarEvent(std::string_view nodeId) const
+{
+    const auto found=calendarEvents_.find(std::string(nodeId));
+    return found!=calendarEvents_.end()&&found->second.seriesId.empty()&&
+        !found->second.feishuBinding&&found->second.remoteEventId.empty()&&!WritableFeishuCalendars().empty();
+}
+bool SystemPanelModel::CanLinkCalendarEvent(std::string_view nodeId) const
+{
+    const auto found = calendarEvents_.find(std::string(nodeId));
+    return source_.calendar.feishuCommand && found != calendarEvents_.end() && found->second.remoteLinkable;
+}
+bool SystemPanelModel::LinkCalendarEvent(std::string_view nodeId)
+{
+    if (closed_ || CalendarEditing() || !CanLinkCalendarEvent(nodeId)) return false;
+    const auto event = calendarEvents_.at(std::string(nodeId));
+    calendar::FeishuCommand command;
+    command.action = calendar::FeishuAction::LinkLocal;
+    command.localId = event.id;
+    command.localRevision = event.revision;
+    const bool linked = source_.calendar.feishuCommand(std::move(command)) == calendar::FeishuResult::Ready;
+    calendarNotice_ = linked ? "" : "settings.calendar.failed";
+    Refresh(available_);
+    return linked;
+}
+bool SystemPanelModel::ConvertCalendarEvent(std::string_view nodeId)
+{
+    if(!CanConvertCalendarEvent(nodeId)||!CalendarEventCommand(nodeId,false))return false;
+    calendarConverting_=true;calendarDestination_=WritableFeishuCalendars().front().id;
+    Refresh(available_);return true;
+}
+void SystemPanelModel::RefreshFeishuCalendar()
+{
+    using namespace calendar;
+    if(!source_.calendar.feishuState)return;
+    if(auto snapshot=source_.calendar.feishuState(calendarFeishu_.revision))calendarFeishu_=std::move(*snapshot);
+    if(calendarRemotePending_&&calendarFeishu_.completedRequest==calendarRemoteRequest_)
+    {
+        calendarRemotePending_=false;
+        if(CalendarEditing())
+        {
+            if(calendarFeishu_.completedResult==FeishuResult::Ready)LeaveCalendarEditor(!calendarConfirmDelete_);
+            else calendarEditor_->error=calendarFeishu_.completedResult==FeishuResult::LocalRetained?
+                "feishu_local_retained":calendarFeishu_.completedResult==FeishuResult::Partial?
+                    "feishu_partial":calendarFeishu_.completedResult==FeishuResult::Conflict?
+                    "conflict":calendarFeishu_.completedResult==FeishuResult::Unauthorized?
+                    "feishu_failed":"unavailable";
+        }
+    }
+}
+void SystemPanelModel::SubmitFeishuEvent(const calendar::CalendarEvent& candidate, bool remove,
+    std::optional<calendar::CalendarSeriesRule> rule)
+{
+    using namespace calendar;
+    auto& editor=*calendarEditor_;
+    if(!source_.calendar.feishuCommand||calendarRemotePending_)return;
+    if(calendarRemoteRequest_.empty())
+    {
+        GUID value{};
+        wchar_t buffer[39]{};
+        if(FAILED(CoCreateGuid(&value))||StringFromGUID2(value,buffer,static_cast<int>(std::size(buffer)))!=39)
+        {editor.error="feishu_failed";return;}
+        for(const wchar_t* digit=buffer+1;digit!=buffer+37;++digit)
+            calendarRemoteRequest_+=static_cast<char>(*digit);
+    }
+    FeishuCommand command;
+    command.action=remove?FeishuAction::Remove:
+        (calendarFeishuOriginal_||editor.original.feishuBinding)?FeishuAction::Update:FeishuAction::Create;
+    command.requestId=calendarRemoteRequest_;
+    command.event=calendarFeishuOriginal_.value_or(FeishuEvent{});
+    command.bindLocal = !calendarFeishuOriginal_;
+    command.wholeSeries = calendarScopeSeries_ && calendarSeriesOriginal_.has_value();
+    command.rule = std::move(rule);
+    if(!calendarFeishuOriginal_)command.event.calendarId=calendarDestination_;
+    command.event.title=candidate.title;command.event.notes=candidate.notes;
+    command.event.startDate=candidate.date;
+    if(!calendarFeishuOriginal_||calendarFeishuOriginal_->startDate==calendarFeishuOriginal_->endDate)
+        command.event.endDate=candidate.date;
+    command.event.startMinutes=candidate.startMinutes;command.event.endMinutes=candidate.endMinutes;
+    command.event.allDay=candidate.allDay;
+    if (!remove && (!calendarFeishuOriginal_ || calendarReminderEdited_))
+        command.reminderMinutes = candidate.reminderMinutes;
+    if (command.bindLocal)
+    {
+        command.localId = command.wholeSeries ? calendarSeriesOriginal_->id : editor.original.id;
+        command.localRevision = command.wholeSeries ? calendarSeriesOriginal_->revision : editor.original.revision;
+    }
+    const auto result=source_.calendar.feishuCommand(std::move(command));
+    if(result==FeishuResult::Ready)
+    {
+        editor.draft=candidate;editor.error.clear();calendarRemotePending_=true;
+    }
+    else editor.error=result==FeishuResult::Busy?"feishu_busy":result==FeishuResult::InvalidInput?
+        "invalid_rule":result==FeishuResult::Unauthorized?"feishu_failed":"unavailable";
 }
 bool SystemPanelModel::CalendarCanRefreshSubscription(std::string_view nodeId) const
 {
@@ -2021,7 +2279,7 @@ bool SystemPanelModel::CalendarEventCommand(std::string_view nodeId,bool remove,
 }
 void SystemPanelModel::SaveCalendar()
 {
-    if(!CalendarEditing()||calendarConfirmDelete_||calendarPicker_)return;
+    if(!CalendarEditing()||calendarConfirmDelete_||calendarPicker_||calendarRemotePending_)return;
     const auto editor=calendarEditor_;
     const auto utf8=[](const std::wstring& value)->std::optional<std::string>{
         if(value.empty())return std::string{};
@@ -2037,12 +2295,19 @@ void SystemPanelModel::SaveCalendar()
     const auto title=utf8(calendarText_.at("calendar.edit.title")),date=utf8(calendarText_.at("calendar.edit.date")),notes=utf8(calendarText_.at("calendar.edit.notes"));
     const auto start=ParseCalendarEditorTime(calendarText_.at("calendar.edit.start")),end=ParseCalendarEditorTime(calendarText_.at("calendar.edit.end"));
     if(!title||!date||!notes||!calendar::CalendarService::GetDateInfo(*date)||
-        (!candidate.allDay&&(!start||!end||*end<*start)))
+        (!candidate.allDay&&(!start||!end||(*end<*start&&
+            (!calendarFeishuOriginal_||calendarFeishuOriginal_->endDate<=*date)))))
     {editor->error="invalid_time";return;}
     candidate.title=*title;candidate.date=*date;candidate.notes=*notes;
     candidate.startMinutes=candidate.allDay?0:*start;candidate.endMinutes=candidate.allDay?1439:*end;
+    const bool remote = !calendarDestination_.empty() || calendarFeishuOriginal_ ||
+        calendarConverting_ || editor->original.feishuBinding;
     bool saved=false;
-    if(calendarMode_=="single")saved=editor->Save(std::move(candidate));
+    if(calendarMode_=="single")
+    {
+        if(remote){SubmitFeishuEvent(candidate,false);return;}
+        saved=editor->Save(std::move(candidate));
+    }
     else
     {
         auto series=calendarSeriesOriginal_.value_or(calendar::CalendarSeries{});
@@ -2076,6 +2341,7 @@ void SystemPanelModel::SaveCalendar()
             if(discards&&!calendarDiscardConfirmed_)
             {calendarDiscardConfirmed_=true;editor->error="discard_exceptions";return;}
         }
+        if(remote){SubmitFeishuEvent(candidate,false,std::move(series.rule));return;}
         if(!source_.calendar.mutations.saveSeries){editor->error="unavailable";return;}
         editor->error.clear();const auto result=source_.calendar.mutations.saveSeries(std::move(series));
         if(result.ok){editor->draft=candidate;editor->draft.id=result.id;editor->draft.revision=result.revision;saved=true;}
@@ -2086,7 +2352,9 @@ void SystemPanelModel::SaveCalendar()
 }
 void SystemPanelModel::RemoveCalendar()
 {
-    if(!CalendarEditing()||!calendarConfirmDelete_)return;
+    if(!CalendarEditing()||!calendarConfirmDelete_||calendarRemotePending_)return;
+    if(calendarFeishuOriginal_||calendarEditor_->original.feishuBinding)
+    {SubmitFeishuEvent(calendarEditor_->draft,true);return;}
     const auto editor=calendarEditor_;
     bool removed=false;
     if(calendarScopeSeries_&&calendarSeriesOriginal_)
@@ -2108,6 +2376,8 @@ float SystemPanelModel::CalendarEditor(float viewportWidth)
     const auto editor=calendarEditor_;if(!editor)return 0;
     if(calendarPicker_)return CalendarPicker(viewportWidth);
     scene_.width=viewportWidth;
+    auto deleteLabel = std::wstring(_LW("app.settings.delete"));
+    if (calendarRemotePending_) deleteLabel += L"…";
     if(calendarConfirmDelete_&&calendarDeleteOrigin_==CalendarDeleteOrigin::ContextMenu)
     {
         const float width=scene_.width-32;
@@ -2115,24 +2385,32 @@ float SystemPanelModel::CalendarEditor(float viewportWidth)
         auto& title=Add("calendar.delete.target",ui::Role::Text,Rect(16,64,width,48),Wide(editor->original.title));title.wrap=true;title.bold=true;
         Add("calendar.delete.date",ui::Role::Text,Rect(16,116,width,28),Wide(calendarScopeSeries_&&calendarSeriesOriginal_?
             calendarSeriesOriginal_->rule.startDate:editor->original.date)).secondary=true;
-        auto& question=Add("calendar.edit.confirmation",ui::Role::Text,Rect(16,152,width,52),_LW(calendarScopeSeries_?
-            "settings.calendar.deleteSeries":"settings.calendar.confirmDelete"));question.wrap=true;
+        auto& question=Add("calendar.edit.confirmation",ui::Role::Text,Rect(16,152,width,52),_LW(editor->original.feishuBinding?
+            "settings.calendar.feishuDeleteBound":calendarScopeSeries_?"settings.calendar.deleteSeries":"settings.calendar.confirmDelete"));question.wrap=true;
         float y=212;
         if(!editor->error.empty())
         {
-            const auto key=editor->error=="conflict"||editor->error=="not_found"?"settings.calendar.conflict":"settings.calendar.failed";
+            const auto& error=editor->error;
+            const auto key=error=="conflict"||error=="not_found"?"settings.calendar.conflict":
+                error=="feishu_busy"?"settings.calendar.feishuBusy":
+                error=="feishu_partial"?"settings.calendar.feishuPartial":
+                error=="feishu_local_retained"?"settings.calendar.feishuLocalRetained":
+                error=="feishu_failed"?"settings.calendar.feishuPermissionError":"settings.calendar.failed";
             auto& message=Add("calendar.edit.error",ui::Role::Text,Rect(16,y,width,48),_LW(key));message.wrap=true;y+=56;
         }
         const float button=(width-12)/2;
-        Add("calendar.edit.cancelDelete",ui::Role::Button,Rect(16,y,button,36),_LW("settings.dialog.cancel")).centered=true;
+        auto& cancel=Add("calendar.edit.cancelDelete",ui::Role::Button,Rect(16,y,button,36),_LW("settings.dialog.cancel"));
+        cancel.centered=true;cancel.enabled=!calendarRemotePending_;
         Command("calendar.edit.cancelDelete",[this]{CalendarBack();});
-        auto& confirm=Add("calendar.edit.confirmDelete",ui::Role::Button,Rect(28+button,y,button,36),_LW("app.settings.delete"));confirm.centered=confirm.accent=true;
+        auto& confirm=Add("calendar.edit.confirmDelete",ui::Role::Button,Rect(28+button,y,button,36),deleteLabel);
+        confirm.centered=confirm.accent=true;confirm.enabled=!calendarRemotePending_;
         Command("calendar.edit.confirmDelete",[this]{RemoveCalendar();});return y+36;
     }
     Add("calendar.edit.back",ui::Role::Icon,Rect(16,10,36,36),L"",L"\uE76B").tooltip=_LW("settings.shell.back");
     Command("calendar.edit.back",[this]{CalendarBack();});
     auto& heading=Add("calendar.edit.heading",ui::Role::Text,Rect(56,10,scene_.width-72,36),
-        _LW(editor->original.id.empty()?"settings.calendar.add":"settings.calendar.edit"));heading.bold=true;heading.fontSize=17;
+        _LW(calendarConverting_?"settings.calendar.feishuConvert":
+            editor->original.id.empty()?"settings.calendar.add":"settings.calendar.edit"));heading.bold=true;heading.fontSize=17;
     const bool wide=scene_.width>=560;const float width=scene_.width-32;
     const float leftWidth=wide?(width-16)*.56f:width,right=wide?32+leftWidth:16,rightWidth=wide?width-leftWidth-16:width;
     const auto field=[&](const char* suffix,float x,float y,float w,float h,bool enabled=true){
@@ -2151,12 +2429,12 @@ float SystemPanelModel::CalendarEditor(float viewportWidth)
             if(dates.size()>2)value+=L" +"+std::to_wstring(dates.size()-2);
         }
         auto& node=Add(id,ui::Role::Button,Rect(x,y+24,w,h),std::move(value));node.accessibilityLabel=node.tooltip=label;
-        node.enabled=enabled&&!calendarConfirmDelete_;
+        node.enabled=enabled&&!calendarConfirmDelete_&&!calendarRemotePending_;
         if(picker){node.tooltip=node.accessibilityLabel=std::wstring(label)+L" · "+node.text;Command(id,[this,id]{OpenCalendarPicker(id);});}
     };
     const auto option=[&](const std::string& id,const std::wstring& label,float x,float y,float w,bool selected=false)->ui::Node&{
         auto& node=Add(id,ui::Role::Button,Rect(x,y,w,36),label);node.centered=true;node.selected=node.accent=selected;
-        node.enabled=!calendarConfirmDelete_;node.accessibilityLabel=node.tooltip=label;
+        node.enabled=!calendarConfirmDelete_&&!calendarRemotePending_;node.accessibilityLabel=node.tooltip=label;
         return node;
     };
     const auto choiceField=[&](const std::string& id,const std::wstring& label,const std::wstring& value,
@@ -2164,13 +2442,23 @@ float SystemPanelModel::CalendarEditor(float viewportWidth)
         auto& caption=Add(id+".label",ui::Role::Text,Rect(x,y,w,20),label);
         caption.fontSize=13;caption.secondary=true;
         auto& node=Add(id,ui::Role::Button,Rect(x,y+24,w,36),value);
-        node.enabled=!calendarConfirmDelete_;node.accessibilityLabel=node.tooltip=label+L" · "+value;
+        node.enabled=!calendarConfirmDelete_&&!calendarRemotePending_;node.accessibilityLabel=node.tooltip=label+L" · "+value;
         Add(id+".chevron",ui::Role::Text,Rect(x+w-30,y+24,24,36),L"",L"\uE70D").secondary=true;
     };
     field("title",16,64,leftWidth,36);
     const float dateY=wide?64.f:136.f;
     field("date",right,dateY,rightWidth,36);
     float allDayY=dateY+72;
+    const auto destinations=CalendarChoices("calendar.edit.destination");
+    if(!destinations.empty()||calendarRemotePending_&&!calendarDestination_.empty())
+    {
+        const auto selected=std::ranges::find(destinations,true,&CalendarChoiceOption::selected);
+        const auto target = std::ranges::find(calendarFeishu_.calendars, calendarDestination_, &calendar::FeishuCalendarInfo::id);
+        choiceField("calendar.edit.destination",_LW("settings.calendar.feishuDestination"),
+            selected==destinations.end()?CloudCalendarLabel(calendarFeishu_.region,
+                target==calendarFeishu_.calendars.end()?L"":Wide(target->name)):selected->label,right,allDayY,rightWidth);
+        allDayY+=72;
+    }
     if(editor->original.id.empty()||calendarScopeSeries_)
     {
         const auto modeKey="settings.calendar.mode."+calendarMode_;
@@ -2231,20 +2519,26 @@ float SystemPanelModel::CalendarEditor(float viewportWidth)
         allDayY=ruleBottom+12;
     }
     auto& allDay=Add("calendar.edit.allDay",ui::Role::Toggle,Rect(right,allDayY,rightWidth,36),_LW("settings.calendar.allDay"));
-    allDay.switchStyle=true;allDay.selected=editor->draft.allDay;allDay.enabled=!calendarConfirmDelete_;
+    allDay.switchStyle=true;allDay.selected=editor->draft.allDay;allDay.enabled=!calendarConfirmDelete_&&!calendarRemotePending_;
     Command(allDay.id,[this]{calendarEditor_->draft.allDay=!calendarEditor_->draft.allDay;});
     const float timeY=allDayY+48,timeWidth=(rightWidth-12)/2;
     field("start",right,timeY,timeWidth,36,!editor->draft.allDay);
     field("end",right+timeWidth+12,timeY,timeWidth,36,!editor->draft.allDay);
     const float reminderY=timeY+72;
+    const float rightEnd=reminderY+72;
     const auto reminderKey="settings.calendar.reminder."+std::to_string(editor->draft.reminderMinutes);
     choiceField("calendar.edit.reminder",_LW("settings.calendar.reminder"),
         _LW(reminderKey.c_str()),right,reminderY,rightWidth);
-    const float rightEnd=reminderY+72;
     const float notesY=wide?136.f:rightEnd;
     const float notesHeight=MeasureSystemCalendarNotesHeight(calendarText_.at("calendar.edit.notes"),leftWidth);
     field("notes",16,notesY,leftWidth,notesHeight);
     float footer=(std::max)(rightEnd,notesY+24+notesHeight)+16;
+    if(calendarConverting_)
+    {
+        auto& hint=Add("calendar.edit.convertHint",ui::Role::Text,Rect(16,footer,width,48),
+            _LW("settings.calendar.feishuConvertHint"));
+        hint.wrap=true;hint.secondary=true;footer+=54;
+    }
     if(calendarSeriesOriginal_)
     {
         choiceField("calendar.edit.scope",_LW("settings.calendar.scope"),
@@ -2255,23 +2549,30 @@ float SystemPanelModel::CalendarEditor(float viewportWidth)
     if(!editor->error.empty())
     {
         const auto& error=editor->error;
-        const char* key=error=="discard_exceptions"?"settings.calendar.confirmExceptions":
+        const char* key=error=="feishu_local_retained"?"settings.calendar.feishuLocalRetained":
+            error=="feishu_busy"?"settings.calendar.feishuBusy":
+            error=="feishu_partial"?"settings.calendar.feishuPartial":
+            error=="feishu_failed"?"settings.calendar.feishuPermissionError":
+            error=="discard_exceptions"?"settings.calendar.confirmExceptions":
             error=="conflict"||error=="not_found"?"settings.calendar.conflict":
-            error=="title_required"||error=="text_too_long"||error=="invalid_date"||error=="invalid_time"||error=="invalid_reminder"?"settings.calendar.invalid":"settings.calendar.failed";
+            error=="title_required"||error=="text_too_long"||error=="invalid_date"||error=="invalid_time"||error=="invalid_rule"||error=="invalid_reminder"?"settings.calendar.invalid":"settings.calendar.failed";
         auto& message=Add("calendar.edit.error",ui::Role::Text,Rect(16,footer,width,48),_LW(key));message.wrap=true;message.fontSize=13;footer+=56;
     }
     if(calendarConfirmDelete_)
     {
-        auto& question=Add("calendar.edit.confirmation",ui::Role::Text,Rect(16,footer,width,36),_LW(calendarScopeSeries_?"settings.calendar.deleteSeries":"settings.calendar.confirmDelete"));question.wrap=true;footer+=44;
+        auto& question=Add("calendar.edit.confirmation",ui::Role::Text,Rect(16,footer,width,36),_LW(editor->original.feishuBinding?
+            "settings.calendar.feishuDeleteBound":calendarScopeSeries_?"settings.calendar.deleteSeries":"settings.calendar.confirmDelete"));question.wrap=true;footer+=44;
         const float buttonWidth=(width-12)/2;
-        Add("calendar.edit.cancelDelete",ui::Role::Button,Rect(16,footer,buttonWidth,36),_LW("settings.dialog.cancel")).centered=true;
+        auto& cancel=Add("calendar.edit.cancelDelete",ui::Role::Button,Rect(16,footer,buttonWidth,36),_LW("settings.dialog.cancel"));
+        cancel.centered=true;cancel.enabled=!calendarRemotePending_;
         Command("calendar.edit.cancelDelete",[this]{CalendarBack();});
-        Add("calendar.edit.confirmDelete",ui::Role::Button,Rect(28+buttonWidth,footer,buttonWidth,36),_LW("app.settings.delete")).centered=true;
+        auto& confirm=Add("calendar.edit.confirmDelete",ui::Role::Button,Rect(28+buttonWidth,footer,buttonWidth,36),deleteLabel);
+        confirm.centered=confirm.accent=true;confirm.enabled=!calendarRemotePending_;
         Command("calendar.edit.confirmDelete",[this]{RemoveCalendar();});
     }
     else
     {
-        const bool existing=!editor->original.id.empty(),separateSave=existing&&!wide;
+        const bool existing=!editor->original.id.empty()&&!calendarConverting_,separateSave=existing&&!wide;
         const float buttonWidth=(width-(existing&&!separateSave?24.f:12.f))/(existing&&!separateSave?3.f:2.f);
         float x=16;
         if(existing)
@@ -2280,9 +2581,12 @@ float SystemPanelModel::CalendarEditor(float viewportWidth)
             Command("calendar.edit.delete",[this]{calendarConfirmDelete_=true;calendarDeleteOrigin_=CalendarDeleteOrigin::Editor;calendarEditor_->error.clear();});x+=buttonWidth+12;
         }
         Add("calendar.edit.cancel",ui::Role::Button,Rect(x,footer,buttonWidth,36),_LW("settings.dialog.cancel")).centered=true;
-        Command("calendar.edit.cancel",[this]{LeaveCalendarEditor(false);});x+=buttonWidth+12;
+        Command("calendar.edit.cancel",[this]{if(!calendarRemotePending_)LeaveCalendarEditor(false);});x+=buttonWidth+12;
         if(separateSave){x=16;footer+=44;}
-        auto& save=Add("calendar.edit.save",ui::Role::Button,Rect(x,footer,separateSave?width:buttonWidth,36),_LW("settings.calendar.save"));save.centered=save.accent=true;
+        auto& save=Add("calendar.edit.save",ui::Role::Button,Rect(x,footer,separateSave?width:buttonWidth,36),
+            _LW(calendarRemotePending_?"settings.calendar.feishuBusy":
+                calendarConverting_||!calendarDestination_.empty()?"settings.calendar.feishuConvert":"settings.calendar.save"));
+        save.centered=save.accent=true;save.enabled=!calendarRemotePending_;
         Command(save.id,[this]{SaveCalendar();});
     }
     return footer+36;

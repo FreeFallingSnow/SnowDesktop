@@ -1,4 +1,5 @@
 #include "widget_surface_interaction.h"
+#include "widget/api/widget_api_registry.h"
 
 #include "widget/runtime/widget_engine.h"
 #include "widget/runtime/widget_lua_binding_context.h"
@@ -811,28 +812,40 @@ int lua_WidgetTheme(lua_State* L)
     return 1;
 }
 
+static void ApplyWidgetPanelOverrides(LuaWidgetPanelRequest& request,
+    const snowdesktop::widget_api::WidgetPanelOverrides& options)
+{
+    if (options.title) request.title = Utf8ToWide(*options.title);
+    request.showHeader = options.showHeader.value_or(request.surface != "popover" || !request.title.empty());
+    request.width = options.width.value_or(request.width);
+    request.height = options.height.value_or(request.height);
+    request.dismissOnOutside = options.dismissOnOutside.value_or(request.dismissOnOutside);
+    request.dismissOnEscape = options.dismissOnEscape.value_or(request.dismissOnEscape);
+    request.padding = options.padding;
+}
+
+static bool ReadWidgetPanelRequest(lua_State* L, LuaWidgetPanelRequest& request, std::string& error)
+{
+    if (!lua_istable(L, 1)) return true;
+    snowdesktop::widget_api::WidgetPanelOverrides overrides;
+    if (!snowdesktop::widget_api::ReadWidgetPanelOverrides(L, 1, overrides, error))
+        return false;
+    ApplyWidgetPanelOverrides(request, overrides);
+    return true;
+}
+
 int lua_WidgetOpenPanel(lua_State* L)
 {
-    std::string title;
-    int width = 520;
-    int height = 620;
-    if (lua_istable(L, 1))
-    {
-        title = LuaReadStorageField(L, 1, "title");
-        lua_getfield(L, 1, "width");
-        if (lua_isnumber(L, -1))
-            width = static_cast<int>(lua_tointeger(L, -1));
-        lua_pop(L, 1);
-        lua_getfield(L, 1, "height");
-        if (lua_isnumber(L, -1))
-            height = static_cast<int>(lua_tointeger(L, -1));
-        lua_pop(L, 1);
-    }
+    LuaWidgetPanelRequest request;
+    std::string error;
+    if (!ReadWidgetPanelRequest(L, request, error))
+        return luaL_error(L, "widget.openPanel: %s", error.c_str());
     auto* s = GetD2D(L);
     if (s && s->engine)
-        s->engine->RuntimeOpenWidgetPanel(
-            BoundWidgetId(L), Utf8ToWide(title),
-            width, height);
+    {
+        request.widgetId = BoundWidgetId(L);
+        s->engine->RuntimeOpenWidgetPanel(std::move(request));
+    }
     return 0;
 }
 
@@ -1205,76 +1218,39 @@ int lua_ViewScrollToIndex(lua_State* state)
 
 int lua_WidgetOpenDialog(lua_State* L)
 {
-    std::string title;
-    int width = 520;
-    int height = 420;
-    bool dismissOnOutside = false;
-    bool dismissOnEscape = true;
-    if (lua_istable(L, 1))
-    {
-        title = LuaReadStorageField(L, 1, "title");
-        lua_getfield(L, 1, "width");
-        if (lua_isnumber(L, -1))
-            width = static_cast<int>(lua_tointeger(L, -1));
-        lua_pop(L, 1);
-        lua_getfield(L, 1, "height");
-        if (lua_isnumber(L, -1))
-            height = static_cast<int>(lua_tointeger(L, -1));
-        lua_pop(L, 1);
-        lua_getfield(L, 1, "dismissOnOutside");
-        if (!lua_isnil(L, -1))
-            dismissOnOutside = lua_toboolean(L, -1) != 0;
-        lua_pop(L, 1);
-        lua_getfield(L, 1, "dismissOnEscape");
-        if (!lua_isnil(L, -1))
-            dismissOnEscape = lua_toboolean(L, -1) != 0;
-        lua_pop(L, 1);
-    }
+    LuaWidgetPanelRequest request;
+    request.surface = "dialog";
+    request.height = 420;
+    request.dismissOnOutside = false;
+    std::string error;
+    if (!ReadWidgetPanelRequest(L, request, error))
+        return luaL_error(L, "widget.openDialog: %s", error.c_str());
     auto* s = GetD2D(L);
     if (s && s->engine)
-        s->engine->RuntimeOpenWidgetDialog(
-            BoundWidgetId(L), Utf8ToWide(title),
-            width, height, dismissOnOutside,
-            dismissOnEscape);
+    {
+        request.widgetId = BoundWidgetId(L);
+        s->engine->RuntimeOpenWidgetDialog(std::move(request));
+    }
     return 0;
 }
 
 int lua_WidgetOpenPopover(lua_State* L)
 {
     luaL_checktype(L, 1, LUA_TTABLE);
-    const std::string title =
-        LuaReadStorageField(L, 1, "title");
-    const std::string anchorKey =
-        LuaReadStorageField(L, 1, "anchorKey");
-    std::string placement =
-        LuaReadStorageField(L, 1, "placement");
-    if (placement.empty()) placement = "auto";
-    int width = 360;
-    int height = 280;
-    bool dismissOnOutside = true;
-    bool dismissOnEscape = true;
-    lua_getfield(L, 1, "width");
-    if (lua_isnumber(L, -1))
-        width = static_cast<int>(lua_tointeger(L, -1));
-    lua_pop(L, 1);
-    lua_getfield(L, 1, "height");
-    if (lua_isnumber(L, -1))
-        height = static_cast<int>(lua_tointeger(L, -1));
-    lua_pop(L, 1);
-    lua_getfield(L, 1, "dismissOnOutside");
-    if (!lua_isnil(L, -1))
-        dismissOnOutside = lua_toboolean(L, -1) != 0;
-    lua_pop(L, 1);
-    lua_getfield(L, 1, "dismissOnEscape");
-    if (!lua_isnil(L, -1))
-        dismissOnEscape = lua_toboolean(L, -1) != 0;
-    lua_pop(L, 1);
+    LuaWidgetPanelRequest request;
+    request.surface = "popover";
+    request.width = 360;
+    request.height = 280;
+    std::string error;
+    if (!ReadWidgetPanelRequest(L, request, error))
+        return luaL_error(L, "widget.openPopover: %s", error.c_str());
+    request.anchorKey = LuaReadStorageField(L, 1, "anchorKey");
+    const auto placement = LuaReadStorageField(L, 1, "placement");
+    if (!placement.empty()) request.placement = placement;
+    request.widgetId = BoundWidgetId(L);
     auto* s = GetD2D(L);
     const bool opened = s && s->engine &&
-        s->engine->RuntimeOpenWidgetPopover(
-            BoundWidgetId(L), Utf8ToWide(title),
-            anchorKey, std::move(placement), width, height,
-            dismissOnOutside, dismissOnEscape);
+        s->engine->RuntimeOpenWidgetPopover(std::move(request));
     lua_pushboolean(L, opened ? 1 : 0);
     return 1;
 }
@@ -1501,7 +1477,7 @@ bool WidgetEngine::OpenStatusBarWidgetPanel(const std::wstring& widgetId,
     request.barOpenerKey = request.anchorKey;
     request.anchorRect = anchor.bounds;
     request.hasAnchor = true;
-    request.showHeader = !request.title.empty();
+    ApplyWidgetPanelOverrides(request, presentation->panelOptions);
     request.width = presentation->panelWidth;
     request.height = presentation->panelHeight;
     request.statusBarPanel = true;
@@ -1636,25 +1612,19 @@ bool WidgetEngine::InvokeWidgetBarAction(const std::wstring& widgetId, HMONITOR 
         });
 }
 
-void WidgetEngine::RuntimeOpenWidgetPanel(
-    const std::wstring& widgetId, std::wstring title,
-    int width, int height)
+void WidgetEngine::RuntimeOpenWidgetPanel(LuaWidgetPanelRequest request)
 {
     if (snowdesktop::widget_runtime::IsDryLoad() || !openWidgetPanelCallback_)
         return;
-    LuaWidgetPanelRequest request;
-    request.widgetId = widgetId;
     const std::string_view sourceSurface = CurrentWidgetSurface(d2dState_);
     const bool trustedGesture = trustedGestureState_.Active();
     request.desktopGesture = trustedGesture && sourceSurface == "desktop";
     request.panelGesture = trustedGesture && sourceSurface == "panel";
     if (request.desktopGesture && d2dState_)
         request.desktopOpenerKey = d2dState_->desktopPopupOpenerKey;
-    request.title = std::move(title);
-    request.surface = "panel";
-    request.width = std::clamp(width, 320, 900);
-    request.height = std::clamp(height, 280, 900);
-    const int index = FindWidget(widgetId);
+    request.width = std::clamp(request.width, 320, 900);
+    request.height = std::clamp(request.height, 280, 900);
+    const int index = FindWidget(request.widgetId);
     const auto* bar = d2dState_ ? d2dState_->barSurface : nullptr;
     if (bar && bar->popupAnchor)
     {
@@ -1687,54 +1657,41 @@ void WidgetEngine::RuntimeOpenWidgetPanel(
     openWidgetPanelCallback_(request);
 }
 
-void WidgetEngine::RuntimeOpenWidgetDialog(
-    const std::wstring& widgetId, std::wstring title,
-    int width, int height, bool dismissOnOutside,
-    bool dismissOnEscape)
+void WidgetEngine::RuntimeOpenWidgetDialog(LuaWidgetPanelRequest request)
 {
     if (snowdesktop::widget_runtime::IsDryLoad() ||
         !openWidgetPanelCallback_)
         return;
-    LuaWidgetPanelRequest request;
-    request.widgetId = widgetId;
     request.desktopGesture = trustedGestureState_.Active() &&
         CurrentWidgetSurface(d2dState_) == "desktop";
     if (request.desktopGesture && d2dState_)
         request.desktopOpenerKey = d2dState_->desktopPopupOpenerKey;
-    request.title = std::move(title);
-    request.surface = "dialog";
-    request.width = std::clamp(width, 320, 900);
-    request.height = std::clamp(height, 280, 900);
-    request.dismissOnOutside = dismissOnOutside;
-    request.dismissOnEscape = dismissOnEscape;
+    request.width = std::clamp(request.width, 320, 900);
+    request.height = std::clamp(request.height, 280, 900);
     request.modal = true;
     openWidgetPanelCallback_(request);
 }
 
-bool WidgetEngine::RuntimeOpenWidgetPopover(
-    const std::wstring& widgetId, std::wstring title,
-    std::string anchorKey, std::string placement,
-    int width, int height, bool dismissOnOutside,
-    bool dismissOnEscape)
+bool WidgetEngine::RuntimeOpenWidgetPopover(LuaWidgetPanelRequest request)
 {
     if (snowdesktop::widget_runtime::IsDryLoad() ||
         !openWidgetPanelCallback_ ||
-        !trustedGestureState_.Active() || anchorKey.empty() ||
+        !trustedGestureState_.Active() || request.anchorKey.empty() ||
         CurrentWidgetSurface(d2dState_) != "desktop")
         return false;
     static constexpr std::array<std::string_view, 9> placements = {
         "auto", "top", "bottom", "left", "right",
         "topStart", "topEnd", "bottomStart", "bottomEnd"
     };
-    if (std::find(placements.begin(), placements.end(), placement) ==
+    if (std::find(placements.begin(), placements.end(), request.placement) ==
         placements.end())
         return false;
-    const int index = FindWidget(widgetId);
+    const int index = FindWidget(request.widgetId);
     if (index < 0 || !widgets_[index].valid ||
         widgets_[index].preview)
         return false;
     const auto* anchor =
-        widgets_[index].interactionRegions.Find(anchorKey);
+        widgets_[index].interactionRegions.Find(request.anchorKey);
     if (!anchor || !anchor->enabled)
         return false;
     float left = anchor->shape.x;
@@ -1761,14 +1718,8 @@ bool WidgetEngine::RuntimeOpenWidgetPopover(
     if (right <= left || bottom <= top)
         return false;
     const RECT ownerBounds = widgets_[index].lastBounds;
-    LuaWidgetPanelRequest request;
-    request.widgetId = widgetId;
     request.desktopGesture = trustedGestureState_.Active() &&
         CurrentWidgetSurface(d2dState_) == "desktop";
-    request.title = std::move(title);
-    request.surface = "popover";
-    request.anchorKey = anchorKey;
-    request.placement = std::move(placement);
     request.anchorRect = {
         ownerBounds.left + static_cast<LONG>(std::floor(left)),
         ownerBounds.top + static_cast<LONG>(std::floor(top)),
@@ -1776,11 +1727,8 @@ bool WidgetEngine::RuntimeOpenWidgetPopover(
         ownerBounds.top + static_cast<LONG>(std::ceil(bottom))
     };
     request.hasAnchor = true;
-    request.showHeader = !request.title.empty();
-    request.width = std::clamp(width, 200, 720);
-    request.height = std::clamp(height, 120, 720);
-    request.dismissOnOutside = dismissOnOutside;
-    request.dismissOnEscape = dismissOnEscape;
+    request.width = std::clamp(request.width, 200, 720);
+    request.height = std::clamp(request.height, 120, 720);
     openWidgetPanelCallback_(request);
     return true;
 }

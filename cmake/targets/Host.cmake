@@ -1,5 +1,11 @@
 add_subdirectory(third_party/libical EXCLUDE_FROM_ALL)
 
+add_library(SnowDesktopQrCode STATIC third_party/qrcodegen/qrcodegen.cpp)
+target_compile_features(SnowDesktopQrCode PRIVATE cxx_std_20)
+set_property(SOURCE src/winui/feishu_calendar_presenter.cpp APPEND PROPERTY
+    INCLUDE_DIRECTORIES "${CMAKE_SOURCE_DIR}/third_party/qrcodegen")
+set_property(TARGET SnowDesktopQrCode PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+
 list(APPEND SNOWDESKTOP_SOURCES
     src/widget/runtime/widget_shared_work.cpp
     src/widget/runtime/widget_shared_work_host.cpp
@@ -72,7 +78,7 @@ function(snowdesktop_configure_host target)
     endif()
 
     target_link_libraries(${target} PRIVATE
-        SnowDesktopApplicationVersion webpdecoder SnowDesktopPuff SnowDesktopWindowSupport SnowDesktopLibIcal
+        SnowDesktopApplicationVersion webpdecoder SnowDesktopPuff SnowDesktopWindowSupport SnowDesktopLibIcal SnowDesktopQrCode
         ${SNOWDESKTOP_SYSTEM_CONTROL_LIBRARIES}
         SnowDesktopLua SnowDesktopEverything SnowDesktopPinyinData
         SnowDesktopSearchVisibility
@@ -103,6 +109,8 @@ function(snowdesktop_configure_host target)
             "${CMAKE_SOURCE_DIR}/third_party/libical/LICENSE.txt" "$<TARGET_FILE_DIR:SnowDesktop>/licenses/libical-NOTICE.txt"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${CMAKE_SOURCE_DIR}/third_party/libical/LICENSES/MPL-2.0.txt" "$<TARGET_FILE_DIR:SnowDesktop>/licenses/libical-LICENSE.txt"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_SOURCE_DIR}/third_party/qrcodegen/LICENSE.txt" "$<TARGET_FILE_DIR:SnowDesktop>/licenses/qrcodegen-LICENSE.txt"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${CMAKE_SOURCE_DIR}/third_party/puff/puff.h" "$<TARGET_FILE_DIR:SnowDesktop>/licenses/puff-LICENSE.txt"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different

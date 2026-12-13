@@ -13,7 +13,7 @@
 #include "panel_appearance_editor.h"
 #include "theme_library_controls.h"
 #include "system/status_bar/status_bar_appearance.h"
-#include "merged_bar_height_editor.h"
+#include "merged_bar_settings_editor.h"
 
 namespace snowdesktop::winui
 {
@@ -25,7 +25,7 @@ struct StatusBarPagePresenter::Impl
     std::function<std::wstring(std::string_view)> localize;
     DockPageActions actions;
     std::function<void(SettingsRoute)> navigate;
-    std::unique_ptr<MergedBarHeightEditor> mergedHeight;
+    std::unique_ptr<MergedBarSettingsEditor> mergedSettings;
     std::unique_ptr<BarMonitorOverridesEditor<StatusBarMonitorOverride, StatusBarMonitorLayout>> monitorOverrides;
     std::unique_ptr<BarMonitorThemeEditor> monitorThemes;
     BarSettingsAvailability availability;
@@ -304,9 +304,10 @@ struct StatusBarPagePresenter::Impl
                 field.layoutMember, std::move(choices));
         }
         basic.Children().Append(monitorOverrides->Content());
-        mergedHeight = std::make_unique<MergedBarHeightEditor>(localize);
+        mergedSettings = std::make_unique<MergedBarSettingsEditor>(localize);
         muxc::StackPanel mergedContent;
-        mergedContent.Children().Append(mergedHeight->Content());
+        mergedContent.Children().Append(mergedSettings->HeightContent());
+        mergedContent.Children().Append(mergedSettings->WidthContent());
         mergedTitle.FontWeight(winrt::Windows::UI::Text::FontWeights::Normal());
         mergedTitle.TextWrapping(mux::TextWrapping::Wrap);
         mergedSection.Header(mergedTitle);
@@ -726,7 +727,7 @@ struct StatusBarPagePresenter::Impl
         calendarLinkRow.SetText(L("settings.calendar.page"), L("settings.related.calendar"));
         calendarLink.Content(winrt::box_value(L("start.openSettings")));
         dockAppearanceLink.Content(winrt::box_value(L("start.openSettings")));
-        mergedHeight->RefreshLocalizedText();
+        mergedSettings->RefreshLocalizedText();
         defaultThemeTitle.Text(L(centralizedAppearance ? "settings.nav.statusBar" : "statusBar.defaultAppearance"));
         rulesTitle.Text(L("settings.taskbar.scenarioOverrides"));
         mux::Automation::AutomationProperties::SetName(rulesSection, rulesTitle.Text());
@@ -746,7 +747,7 @@ struct StatusBarPagePresenter::Impl
     void Close()
     {
         if (closed) return;
-        mergedHeight->Flush(); mergedHeight->Close();
+        mergedSettings->Flush(); mergedSettings->Close();
         Flush(); closed = true;
         monitorThemes.reset();
         monitors.Close();
@@ -766,7 +767,7 @@ StatusBarPagePresenter::StatusBarPagePresenter(std::function<std::wstring(std::s
 StatusBarPagePresenter::~StatusBarPagePresenter() { Close(); }
 void StatusBarPagePresenter::SetActions(DockPageActions actions)
 {
-    impl_->mergedHeight->SetActions(actions); impl_->actions = std::move(actions);
+    impl_->mergedSettings->SetActions(actions); impl_->actions = std::move(actions);
     const auto flush = [state = impl_.get()] {
         if (!state->active || state->closed || !state->hasSnapshot) return false;
         state->Flush();
@@ -829,7 +830,7 @@ void StatusBarPagePresenter::ApplySnapshot(const SettingsSnapshot& snapshot)
     impl_->availability = ResolveBarSettingsAvailability(snapshot.values.general.dockEnabled, snapshot.values.dock,
         snapshot.values.general.statusBar, monitorCount);
     impl_->monitorCount = monitorCount;
-    impl_->mergedHeight->Update(snapshot);
+    impl_->mergedSettings->Update(snapshot);
     impl_->mergedSection.Visibility(impl_->availability.anyMerged
         ? mux::Visibility::Visible : mux::Visibility::Collapsed);
     impl_->dockRevision = snapshot.domainRevisions.dock;
@@ -867,7 +868,7 @@ void StatusBarPagePresenter::Activate(std::string_view focusId)
     for (const auto& mode : impl_->readoutModes)
         if (mode.field.label == focusId) impl_->infoSection.IsExpanded(true);
 }
-void StatusBarPagePresenter::Deactivate() { impl_->mergedHeight->Flush(); impl_->Flush(); impl_->active = false; }
+void StatusBarPagePresenter::Deactivate() { impl_->mergedSettings->Flush(); impl_->Flush(); impl_->active = false; }
 void StatusBarPagePresenter::Close() { impl_->Close(); }
 mux::FrameworkElement StatusBarPagePresenter::FocusTarget(
     std::string_view focusId, SettingsFocusPrerequisite* prerequisite) const
@@ -902,7 +903,8 @@ mux::FrameworkElement StatusBarPagePresenter::FocusTarget(
         return enablingTarget(&StatusBarSettings::inputMethod);
     if (focusId == "statusBar.foregroundAppNamePosition" && !impl_->value.foregroundAppName)
         return enablingTarget(&StatusBarSettings::foregroundAppName);
-    if (result && focusId == "statusBar.mergedBarHeight" && !impl_->availability.anyMerged && prerequisite)
+    if (result && (focusId == "statusBar.mergedBarHeight" || focusId == "statusBar.mergedCenterWidthScalePercent") &&
+        !impl_->availability.anyMerged && prerequisite)
     {
         // A merged bar depends on both bars' current layout, not just an
         // on/off choice. Keep the existing position target and explain that
@@ -918,7 +920,9 @@ void StatusBarPagePresenter::RegisterFocusTargets(const std::function<void(std::
     target("statusBar.scale", impl_->scaleRow.root);
     target("statusBar.edgeRevealGesture", impl_->edgeRevealGestureRow.root);
     target("statusBar.mergedBarHeight", impl_->availability.anyMerged
-        ? impl_->mergedHeight->FocusTarget().as<mux::FrameworkElement>() : impl_->edgeRow.root);
+        ? impl_->mergedSettings->HeightFocusTarget().as<mux::FrameworkElement>() : impl_->edgeRow.root);
+    target("statusBar.mergedCenterWidthScalePercent", impl_->availability.anyMerged
+        ? impl_->mergedSettings->WidthFocusTarget().as<mux::FrameworkElement>() : impl_->edgeRow.root);
     target("statusBar.clockPanel", impl_->clockPanelRow.root);
     target("statusBar.inputMethodPanel", impl_->inputPanelRow.root);
     target("statusBar.timeNotificationPosition", impl_->timeNotificationPositionRow.root);

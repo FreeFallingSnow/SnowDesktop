@@ -2,11 +2,13 @@
 #include <algorithm>
 #include "settings/settings_snapshot.h"
 #include "calendar_page_presenter.h"
+#include "feishu_calendar_presenter.h"
 #include "settings_presenter_controls.h"
 #include "common/l10n.h"
 #include "system/calendar/system_calendar_editor_state.h"
 #include <cmath>
 #include <cstdio>
+#include <objbase.h>
 #include <winrt/Windows.Globalization.h>
 #include <winrt/Microsoft.UI.Xaml.Media.Animation.h>
 
@@ -20,20 +22,21 @@ struct CalendarPagePresenter::Impl : std::enable_shared_from_this<Impl>
 {
     LocalizeCallback localize;
     CalendarPageActions actions;
+    std::unique_ptr<FeishuCalendarPresenter> feishu;
     muxc::StackPanel root, preferences, editor;
     muxc::Border editorCard{nullptr}, schedulesCard{nullptr}, subscriptionsCard{nullptr};
     muxc::ToggleSwitch calendarToggle;
     muxc::CheckBox allDay;
-    muxc::ComboBox calendarChoice;
+    muxc::ComboBox calendarChoice, destination;
     SettingRow calendarEnabledRow, calendarRow;
-    SettingRow titleRow, modeRow, scopeRow, dateRow, multipleDatesRow;
+    SettingRow titleRow, destinationRow, modeRow, scopeRow, dateRow, multipleDatesRow;
     SettingRow intervalRow, weekdaysRow, monthDayRow, endTypeRow, untilRow;
     SettingRow occurrenceRow, allDayRow, startRow, endRow, reminderRow, notesRow, actionsRow;
     muxc::TextBlock preferencesTitle, listHeading, schedulesEmpty, subscriptionsEmpty;
     muxc::InfoBar scheduleFeedback;
     muxc::ListView list;
     muxc::StackPanel subscriptionsSection;
-    muxc::TextBlock subscriptionsHeading;
+    muxc::TextBlock subscriptionsHeading, connectedAppsHeading;
     muxc::InfoBar subscriptionsFeedback;
     muxc::ListView subscriptionList;
     muxc::HyperlinkButton addSubscription;
@@ -71,9 +74,13 @@ struct CalendarPagePresenter::Impl : std::enable_shared_from_this<Impl>
     bool editingSeriesMode = false;
     std::string confirmedRule;
     std::wstring savedDraft;
+    calendar::FeishuSnapshot cloud;
+    std::vector<calendar::FeishuCalendarInfo> destinationItems;
+    std::string destinationId, cloudRequest;
+    bool updatingDestination = false;
     int editingListIndex = -1;
     calendar::DisplayPreferences prefs;
-    mux::DispatcherTimer timer;
+    mux::DispatcherTimer timer, cloudTimer;
     std::vector<std::function<void()>> revoke;
     std::uint64_t generation = 0;
     bool active = false, closed = false, updating = false, hasSnapshot = false;
@@ -151,6 +158,21 @@ struct CalendarPagePresenter::Impl : std::enable_shared_from_this<Impl>
         root.Children().RemoveAtEnd();
         schedulesSection.Children().Append(editorCard);
         BuildSubscriptions(style);
+        feishu = std::make_unique<FeishuCalendarPresenter>(style, localize,
+            [this](std::uint64_t previous) -> std::optional<calendar::FeishuSnapshot> {
+                if (!active || closed || !hasSnapshot || !actions.feishuState) return std::nullopt;
+                auto snapshot = actions.feishuState(generation, previous);
+                if (snapshot) ApplyCloudSnapshot(*snapshot);
+                return snapshot;
+            },
+            [this](calendar::FeishuCommand command) {
+                if (!active || closed || !hasSnapshot || !actions.feishuCommand)
+                    return calendar::FeishuResult::Unavailable;
+                const auto result = actions.feishuCommand(generation, std::move(command));
+                if (result == calendar::FeishuResult::Ready) SetCloudPolling(true);
+                return result;
+            });
+        root.Children().Append(presenter_controls::SettingsSection(connectedAppsHeading, feishu->Content()));
         editorCard.Padding({0, 0, 0, 0});
         editor.Spacing(0);
         title.MaxLength(512); notes.MaxLength(8192);
@@ -210,6 +232,7 @@ struct CalendarPagePresenter::Impl : std::enable_shared_from_this<Impl>
             editor.Children().Append(row.root);
         };
         addRow(titleRow, title, L"CalendarTitle");
+        addRow(destinationRow, destination, L"CalendarDestination");
         addRow(scopeRow, scope, L"CalendarScope");
         muxc::Grid occurrenceControls;
         occurrenceControls.ColumnSpacing(8);
@@ -319,12 +342,22 @@ struct CalendarPagePresenter::Impl : std::enable_shared_from_this<Impl>
         Click(cancel, [this] { editorCard.Visibility(mux::Visibility::Collapsed); editing = {}; editingSeries = {}; list.SelectedIndex(-1); });
         Click(save, [this] { Save(); });
         Click(remove, [this] { ConfirmDelete(); });
+        const auto destinationToken = destination.SelectionChanged([this](const auto&, const auto&) {
+            if (updatingDestination || destination.SelectedIndex() < 0) return;
+            const auto index = destination.SelectedIndex();
+            destinationId = index == 0 ? std::string{} : destinationItems[static_cast<std::size_t>(index - 1)].id;
+            UpdateCloudButtons();
+        });
+        revoke.push_back([control = destination, destinationToken] { control.SelectionChanged(destinationToken); });
         timer.Interval(std::chrono::seconds(3));
         auto tick = timer.Tick([this](const auto&, const auto&) {
             Refresh(false);
             RefreshSubscriptions();
         });
         revoke.push_back([c = timer, tick] { c.Tick(tick); });
+        cloudTimer.Interval(std::chrono::seconds(3));
+        auto cloudTick = cloudTimer.Tick([this](const auto&, const auto&) { feishu->Refresh(); });
+        revoke.push_back([c = cloudTimer, cloudTick] { c.Tick(cloudTick); });
         Localize();
     }
     static void ConfigureEmptyMessage(const muxc::TextBlock& message)
@@ -482,6 +515,8 @@ struct CalendarPagePresenter::Impl : std::enable_shared_from_this<Impl>
         switch (result)
         {
         case calendar::SubscriptionResult::InvalidLink: return L("settings.calendar.subscriptionInvalidLink");
+        case calendar::SubscriptionResult::InvalidCalDavUrl: return L("settings.calendar.caldavUrlError");
+        case calendar::SubscriptionResult::InvalidCredentials: return L("settings.calendar.caldavCredentialsError");
         case calendar::SubscriptionResult::InvalidManagementLink: return L("settings.calendar.subscriptionInvalidManagementLink");
         case calendar::SubscriptionResult::InvalidName: return L("settings.calendar.subscriptionInvalidName");
         case calendar::SubscriptionResult::Duplicate: return L("settings.calendar.subscriptionDuplicate");
@@ -550,13 +585,43 @@ struct CalendarPagePresenter::Impl : std::enable_shared_from_this<Impl>
                 muxc::PasswordBox url;
                 url.Header(winrt::box_value(L("settings.calendar.subscriptionLink")));
                 url.MaxLength(4096);
+                muxc::ComboBox protocol;
+                protocol.Header(winrt::box_value(L("settings.calendar.subscriptionProtocol")));
+                protocol.Items().Append(winrt::box_value(L"iCalendar (ICS)"));
+                protocol.Items().Append(winrt::box_value(L"CalDAV"));
+                const bool calDav = target && target->protocol == calendar::SubscriptionProtocol::CalDav;
+                protocol.SelectedIndex(calDav ? 1 : 0);
+                protocol.IsEnabled(adding);
+                muxc::TextBox server, username;
+                server.Header(winrt::box_value(L("settings.calendar.caldavServer")));
+                server.MaxLength(4096);
+                username.Header(winrt::box_value(L("settings.calendar.caldavUsername")));
+                username.MaxLength(1024);
+                muxc::PasswordBox password;
+                password.Header(winrt::box_value(L("settings.calendar.caldavPassword")));
+                password.MaxLength(1024);
+                if (!adding) password.PlaceholderText(L("settings.calendar.caldavKeepPassword"));
+                const auto updateFields = [protocol, url, server, username, password] {
+                    const auto useDav = protocol.SelectedIndex() == 1;
+                    url.Visibility(useDav ? mux::Visibility::Collapsed : mux::Visibility::Visible);
+                    const auto visible = useDav ? mux::Visibility::Visible : mux::Visibility::Collapsed;
+                    server.Visibility(visible);
+                    username.Visibility(visible);
+                    password.Visibility(visible);
+                };
+                updateFields();
+                const auto protocolChanged = protocol.SelectionChanged([updateFields](const auto&, const auto&) {
+                    updateFields();
+                });
                 muxc::TextBox managementUrl;
                 managementUrl.Header(winrt::box_value(L("settings.calendar.subscriptionManagementLink")));
                 managementUrl.MaxLength(4096);
                 if (details)
                 {
                     name.Text(details->name);
-                    url.Password(details->url);
+                    if (calDav) server.Text(details->url);
+                    else url.Password(details->url);
+                    username.Text(details->username);
                     managementUrl.Text(details->managementUrl);
                 }
                 muxc::InfoBar error;
@@ -564,19 +629,33 @@ struct CalendarPagePresenter::Impl : std::enable_shared_from_this<Impl>
                 error.IsClosable(false);
                 presenter_controls::BindInfoBarVisibility(error);
                 form.Children().Append(name);
+                form.Children().Append(protocol);
                 form.Children().Append(url);
+                form.Children().Append(server);
+                form.Children().Append(username);
+                form.Children().Append(password);
                 form.Children().Append(managementUrl);
                 form.Children().Append(error);
-                editorDialog.Content(form);
+                muxc::ScrollViewer scroll;
+                scroll.MaxHeight(440);
+                scroll.Content(form);
+                editorDialog.Content(scroll);
+                editorDialog.Closed([protocol, protocolChanged](const auto&, const auto&) {
+                    protocol.SelectionChanged(protocolChanged);
+                });
                 editorDialog.PrimaryButtonClick([this, session, action, id = target ? target->id : std::string{},
-                    name, url, managementUrl, error](const auto&, const auto& args) {
+                    name, url, protocol, server, username, password, managementUrl, error](const auto&, const auto& args) {
                     if (closed || !active || generation != session || !actions.subscription) return;
                     auto result = calendar::SubscriptionResult::Unavailable;
                     try
                     {
-                        result = actions.subscription(session,
-                            {action, id, std::wstring{name.Text()}, std::wstring{url.Password()},
-                                std::wstring{managementUrl.Text()}});
+                        const bool useDav = protocol.SelectedIndex() == 1;
+                        result = actions.subscription(session, {action, id, std::wstring{name.Text()},
+                            useDav ? std::wstring{server.Text()} : std::wstring{url.Password()},
+                            std::wstring{managementUrl.Text()},
+                            useDav ? calendar::SubscriptionProtocol::CalDav : calendar::SubscriptionProtocol::Ics,
+                            useDav ? std::wstring{username.Text()} : std::wstring{},
+                            useDav ? std::wstring{password.Password()} : std::wstring{}});
                     }
                     catch (...) { }
                     if (result == calendar::SubscriptionResult::Applied) return;
@@ -634,9 +713,11 @@ struct CalendarPagePresenter::Impl : std::enable_shared_from_this<Impl>
         listHeading.Text(L("settings.calendar.events"));
         schedulesEmpty.Text(L("settings.calendar.empty"));
         subscriptionsHeading.Text(L("settings.calendar.subscriptions"));
+        connectedAppsHeading.Text(L("settings.calendar.connectOtherApps"));
         subscriptionsEmpty.Text(L("settings.calendar.subscriptionEmpty"));
         addSubscription.Content(winrt::box_value(L("settings.calendar.subscriptionAdd")));
         RenderSubscriptions();
+        if (feishu) feishu->Localize();
         titleRow.SetText(L("settings.calendar.title"));
         dateRow.SetText(L("settings.calendar.date"));
         multipleDatesRow.SetText(L("settings.calendar.chooseDates"));
@@ -695,6 +776,7 @@ struct CalendarPagePresenter::Impl : std::enable_shared_from_this<Impl>
             reminder.Items().Append(winrt::box_value(label));
         reminder.SelectedIndex(reminderSelection >= 0 ? reminderSelection : 0);
         notesRow.SetText(L("settings.calendar.notes"));
+        destinationRow.SetText(L("settings.calendar.feishuDestination"));
         allDayRow.SetText(L("settings.calendar.allDay"));
         add.Content(winrt::box_value(L("settings.calendar.add")));
         refresh.Content(winrt::box_value(L("settings.calendar.refresh")));
@@ -706,6 +788,7 @@ struct CalendarPagePresenter::Impl : std::enable_shared_from_this<Impl>
         for (auto& option : calendars) calendarChoice.Items().Append(winrt::box_value(option.label));
         Select(); updating = false;
         UpdateModeVisibility();
+        UpdateDestinations();
     }
     std::wstring RuleSummary(const calendar::CalendarSeriesRule& rule) const
     {
@@ -794,6 +877,141 @@ struct CalendarPagePresenter::Impl : std::enable_shared_from_this<Impl>
         scheduleFeedback.IsOpen(!message.empty());
     }
 
+    std::wstring CloudLabel(calendar::FeishuRegion region, const std::string& name) const
+    {
+        return (region == calendar::FeishuRegion::Lark ? L"Lark" : L("settings.calendar.feishuBrand")) +
+            L" · " + winrt::to_hstring(name).c_str();
+    }
+
+    void UpdateCloudButtons()
+    {
+        const bool pending = !cloudRequest.empty();
+        const auto selectionValid = destinationId.empty() || destination.SelectedIndex() > 0;
+        save.Content(winrt::box_value(L(pending ? "settings.calendar.feishuBusy" :
+            destinationId.empty() ? "settings.calendar.save" : "settings.calendar.feishuConvert")));
+        save.IsEnabled(!pending && selectionValid);
+        remove.IsEnabled(!pending && (!editing.id.empty() || !editingSeries.id.empty()));
+        destination.IsEnabled(!pending && !editing.feishuBinding);
+        list.IsEnabled(!pending);
+        add.IsEnabled(!pending);
+        cancel.IsEnabled(!pending);
+    }
+
+    void UpdateDestinations()
+    {
+        updatingDestination = true;
+        destination.Items().Clear();
+        if (const auto& binding = editing.feishuBinding)
+        {
+            destination.Items().Append(winrt::box_value(CloudLabel(binding->region, binding->calendarName)));
+            destination.SelectedIndex(0);
+        }
+        else
+        {
+            destination.Items().Append(winrt::box_value(L("settings.calendar.events")));
+            for (const auto& item : destinationItems)
+                destination.Items().Append(winrt::box_value(CloudLabel(cloud.region, item.name)));
+            const auto found = std::ranges::find(destinationItems, destinationId, &calendar::FeishuCalendarInfo::id);
+            destination.SelectedIndex(destinationId.empty() ? 0 : found == destinationItems.end() ? -1 :
+                static_cast<int>(found - destinationItems.begin()) + 1);
+        }
+        const bool eligible = editing.feishuBinding || (editingSeries.id.empty() || editingSeriesMode &&
+            editingSeries.exceptions.empty()) && (!destinationItems.empty() || !destinationId.empty());
+        destinationRow.root.Visibility(eligible ? mux::Visibility::Visible : mux::Visibility::Collapsed);
+        updatingDestination = false;
+        UpdateCloudButtons();
+    }
+
+    void CompleteSave()
+    {
+        editing = {}; editingSeries = {}; destinationId.clear();
+        editorCard.Visibility(mux::Visibility::Collapsed);
+        Refresh(true);
+    }
+
+    void SetCloudPolling(bool pending)
+    {
+        const auto pollingInterval = pending ? std::chrono::milliseconds(300) : std::chrono::milliseconds(3000);
+        if (cloudTimer.Interval() == pollingInterval) return;
+        const bool running = cloudTimer.IsEnabled();
+        if (running) cloudTimer.Stop();
+        cloudTimer.Interval(pollingInterval);
+        if (running) cloudTimer.Start();
+    }
+
+    void ApplyCloudSnapshot(const calendar::FeishuSnapshot& snapshot)
+    {
+        SetCloudPolling(snapshot.busy);
+        try
+        {
+            const bool reselect = snapshot.calendars != cloud.calendars ||
+                snapshot.selected != cloud.selected || snapshot.region != cloud.region ||
+                snapshot.connected != cloud.connected;
+            if (reselect)
+            {
+                cloud.calendars = snapshot.calendars;
+                cloud.selected = snapshot.selected;
+                cloud.region = snapshot.region;
+                cloud.connected = snapshot.connected;
+                destinationItems.clear();
+                if (cloud.connected)
+                    for (const auto& item : cloud.calendars)
+                        if (item.writable && std::ranges::find(cloud.selected, item.id) != cloud.selected.end())
+                            destinationItems.push_back(item);
+                UpdateDestinations();
+            }
+            if (cloudRequest.empty() || snapshot.completedRequest != cloudRequest) return;
+            cloudRequest.clear();
+            if (snapshot.completedResult == calendar::FeishuResult::Ready) CompleteSave();
+            else SetError(L(snapshot.completedResult == calendar::FeishuResult::Conflict ?
+                "settings.calendar.conflict" : snapshot.completedResult == calendar::FeishuResult::LocalRetained ?
+                "settings.calendar.feishuLocalRetained" : snapshot.completedResult == calendar::FeishuResult::Partial ?
+                    "settings.calendar.feishuPartial" : snapshot.completedResult == calendar::FeishuResult::Unauthorized ?
+                        "settings.calendar.feishuPermissionError" : "settings.calendar.failed"));
+            UpdateCloudButtons();
+        }
+        catch (...) { SetError(L("settings.calendar.feishuPermissionError")); }
+    }
+
+    void SubmitCloud(const calendar::CalendarEvent& event, const calendar::CalendarSeries* item, bool deleting)
+    {
+        if (!actions.feishuCommand || !cloudRequest.empty()) return;
+        GUID uuid{};
+        wchar_t value[39]{};
+        if (FAILED(CoCreateGuid(&uuid)) || StringFromGUID2(uuid, value, static_cast<int>(std::size(value))) != 39)
+        { SetError(L("settings.calendar.failed")); return; }
+        calendar::FeishuCommand command;
+        command.requestId = winrt::to_string(winrt::hstring(value + 1, 36));
+        command.bindLocal = true;
+        command.wholeSeries = item && !item->id.empty();
+        command.localId = item ? item->id : event.id;
+        command.localRevision = item ? item->revision : event.revision;
+        command.action = deleting ? calendar::FeishuAction::Remove :
+            event.feishuBinding ? calendar::FeishuAction::Update : calendar::FeishuAction::Create;
+        command.event.calendarId = destinationId;
+        command.event.startDate = event.date;
+        command.event.title = event.title;
+        command.event.notes = event.notes;
+        command.event.allDay = event.allDay;
+        command.event.startMinutes = event.startMinutes;
+        command.event.endMinutes = event.endMinutes;
+        command.reminderMinutes = event.reminderMinutes;
+        if (item && !deleting) command.rule = item->rule;
+        const auto request = command.requestId;
+        const auto result = actions.feishuCommand(generation, std::move(command));
+        if (result != calendar::FeishuResult::Ready)
+        {
+            SetError(L(result == calendar::FeishuResult::Busy ? "settings.calendar.feishuBusy" :
+                result == calendar::FeishuResult::InvalidInput ? "settings.calendar.invalid" :
+                result == calendar::FeishuResult::Unauthorized ? "settings.calendar.feishuPermissionError" :
+                    "settings.calendar.failed"));
+            return;
+        }
+        cloudRequest = request;
+        SetCloudPolling(true);
+        UpdateCloudButtons();
+    }
+
     void UpdateModeVisibility()
     {
         if (updating) return;
@@ -873,6 +1091,7 @@ struct CalendarPagePresenter::Impl : std::enable_shared_from_this<Impl>
             result.append(text);
         };
         append(title.Text()); append(notes.Text());
+        append(winrt::to_hstring(destinationId));
         append(std::to_wstring(mode.SelectedIndex()));
         append(std::to_wstring(monthDay.SelectedIndex()));
         append(std::to_wstring(endType.SelectedIndex()));
@@ -900,6 +1119,7 @@ struct CalendarPagePresenter::Impl : std::enable_shared_from_this<Impl>
     {
         updating = true;
         editing = event;
+        destinationId.clear();
         editingSeries = {};
         if (!event.seriesId.empty())
             for (const auto& item : series)
@@ -929,7 +1149,7 @@ struct CalendarPagePresenter::Impl : std::enable_shared_from_this<Impl>
         UpdateTimeVisibility();
         notes.Text(winrt::to_hstring(event.notes)); for (size_t i = 0; i < reminderValues.size(); ++i) if (reminderValues[i] == event.reminderMinutes) reminder.SelectedIndex(static_cast<int>(i));
         remove.IsEnabled(!event.id.empty()); SetError(L""); editorCard.Visibility(mux::Visibility::Visible);
-        updating = false; UpdateModeVisibility();
+        updating = false; UpdateModeVisibility(); UpdateDestinations();
         editingListIndex = list.SelectedIndex();
         savedDraft = DraftKey();
     }
@@ -939,6 +1159,7 @@ struct CalendarPagePresenter::Impl : std::enable_shared_from_this<Impl>
         const auto preferredOccurrence = item.id == editingSeries.id && occurrenceDate.Date()
             ? DateString(occurrenceDate.Date().Value()) : std::string{};
         editingSeries = item;
+        destinationId.clear();
         editingSeriesMode = true;
         editing = item.event;
         confirmedRule.clear();
@@ -972,7 +1193,7 @@ struct CalendarPagePresenter::Impl : std::enable_shared_from_this<Impl>
         endType.SelectedIndex(item.rule.endDate.empty() ? 0 : 1);
         SetDate(until, item.rule.endDate);
         remove.IsEnabled(true); SetError(L""); editorCard.Visibility(mux::Visibility::Visible);
-        updating = false; UpdateTimeVisibility(); UpdateModeVisibility();
+        updating = false; UpdateTimeVisibility(); UpdateModeVisibility(); UpdateDestinations();
         editingListIndex = list.SelectedIndex();
         savedDraft = DraftKey();
     }
@@ -989,7 +1210,7 @@ struct CalendarPagePresenter::Impl : std::enable_shared_from_this<Impl>
     }
     void Save()
     {
-        if (!actions.mutate) return;
+        if (!actions.mutate || !cloudRequest.empty()) return;
         auto event = editing;
         event.title = winrt::to_string(title.Text());
         event.notes = winrt::to_string(notes.Text()); event.allDay = allDay.IsChecked() && allDay.IsChecked().Value();
@@ -1072,19 +1293,25 @@ struct CalendarPagePresenter::Impl : std::enable_shared_from_this<Impl>
                     return;
                 }
             }
+            if (event.feishuBinding || !destinationId.empty())
+            {
+                SubmitCloud(event, seriesMode ? &candidate : nullptr, false);
+                return;
+            }
             const auto result = seriesMode && actions.mutateSeries
                 ? actions.mutateSeries(generation, candidate, false)
                 : seriesMode ? calendar::MutationResult{false, {}, 0, "unavailable"}
                     : actions.mutate(generation, event, false);
             if (!result.ok) { SetError(L(result.error == "conflict" ? "settings.calendar.conflict" : "settings.calendar.failed")); return; }
-            editing = {}; editingSeries = {}; editorCard.Visibility(mux::Visibility::Collapsed); Refresh(true);
+            CompleteSave();
         }
         catch (...) { SetError(L("settings.calendar.failed")); }
     }
     winrt::fire_and_forget ConfirmDelete()
     {
         const auto lifetime = shared_from_this();
-        if ((editing.id.empty() && editingSeries.id.empty()) || dialog || !actions.mutate) co_return;
+        if ((editing.id.empty() && editingSeries.id.empty()) || dialog || !actions.mutate ||
+            !cloudRequest.empty()) co_return;
         const auto target = editing;
         const auto targetSeries = editingSeries;
         const bool removeSeries = editingSeriesMode;
@@ -1094,7 +1321,8 @@ struct CalendarPagePresenter::Impl : std::enable_shared_from_this<Impl>
             muxc::ContentDialog confirmation;
             dialog = confirmation;
             confirmation.XamlRoot(root.XamlRoot());
-            confirmation.Title(winrt::box_value(L(removeSeries ? "settings.calendar.deleteSeries" :
+            confirmation.Title(winrt::box_value(L(target.feishuBinding ? "settings.calendar.feishuDeleteBound" :
+                removeSeries ? "settings.calendar.deleteSeries" :
                 target.seriesId.empty() ? "settings.calendar.confirmDelete" : "settings.calendar.deleteOccurrence")));
             confirmation.Content(winrt::box_value(winrt::to_hstring(
                 (removeSeries ? targetSeries.rule.startDate : target.date) + "  " + target.title)));
@@ -1103,16 +1331,21 @@ struct CalendarPagePresenter::Impl : std::enable_shared_from_this<Impl>
             const auto answer = co_await confirmation.ShowAsync();
             if (dialog == confirmation) dialog = nullptr;
             if (closed || !active || generation != session || answer != muxc::ContentDialogResult::Primary || !actions.mutate) co_return;
+            if (target.feishuBinding)
+            {
+                SubmitCloud(target, removeSeries ? &targetSeries : nullptr, true);
+                co_return;
+            }
             const auto result = removeSeries && actions.mutateSeries
                 ? actions.mutateSeries(session, targetSeries, true)
                 : actions.mutate(session, target, true);
             if (!result.ok) { SetError(L(result.error == "conflict" ? "settings.calendar.conflict" : "settings.calendar.failed")); co_return; }
-            editing = {}; editingSeries = {}; editorCard.Visibility(mux::Visibility::Collapsed); Refresh(true);
+            CompleteSave();
         }
         catch (...) { dialog = nullptr; if (!closed) SetError(L("settings.calendar.failed")); }
     }
     void Deactivate()
-    { active = false; timer.Stop(); if (dialog) dialog.Hide(); }
+    { active = false; timer.Stop(); cloudTimer.Stop(); if (dialog) dialog.Hide(); }
     void Close()
     {
         if (closed) return;
@@ -1142,7 +1375,9 @@ void CalendarPagePresenter::Activate()
     impl_->active = true;
     impl_->Refresh(true);
     impl_->RefreshSubscriptions();
+    impl_->feishu->Refresh();
     impl_->timer.Start();
+    impl_->cloudTimer.Start();
 }
 void CalendarPagePresenter::Deactivate() { impl_->Deactivate(); }
 void CalendarPagePresenter::Close() { if (impl_) impl_->Close(); }
@@ -1152,5 +1387,6 @@ void CalendarPagePresenter::RegisterFocusTargets(const FocusRegistrar& registrar
     if (impl_->rows.empty()) registrar("calendar.events", impl_->add);
     else registrar("calendar.events", impl_->list);
     registrar("calendar.subscriptions", impl_->addSubscription);
+    registrar("calendar.feishu", impl_->feishu->FocusTarget());
 }
 }

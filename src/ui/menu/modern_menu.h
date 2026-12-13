@@ -2,6 +2,7 @@
 
 #include "menu_quick_icon.h"
 #include "menu_builtin_icon.h"
+#include "settings/animation_preferences.h"
 
 #include <windows.h>
 
@@ -9,6 +10,8 @@
 #include <optional>
 #include <string>
 #include <vector>
+
+namespace snowdesktop { class UiAnimationScheduler; }
 
 namespace snowdesktop::modern_menu
 {
@@ -53,6 +56,14 @@ enum class IconFont
     FontAwesomeSolid,
 };
 
+enum class InlineContent
+{
+    Default,
+    Heading,  // Read-only label in the regular menu style.
+    IconOnly, // Keep the label for hover text and the control snapshot.
+    Spacer,   // Reserve an icon slot without drawing or exposing a control.
+};
+
 struct Item
 {
     UINT command = 0;
@@ -89,6 +100,9 @@ struct Item
     bool fitInlineActionToContent = false;
     // Internal transient loading subtree, replaced only by prefetched results.
     bool childrenPending = false;
+    /** The main command in an inline row keeps the regular label and checkmark layout. */
+    bool inlinePrimary = false;
+    InlineContent inlineContent = InlineContent::Default;
     friend bool operator==(const Item&, const Item&) = default;
 };
 
@@ -101,6 +115,8 @@ struct HoverInfo
     int depth = 0;
     bool keyboard = false;
     std::wstring clippedTitle;
+    /// Screen-space distance to the settled menu position during a slide.
+    LONG remainingSlideY = 0;
 };
 
 /**
@@ -110,6 +126,7 @@ struct HoverInfo
 struct EventPump
 {
     HANDLE scheduledWorkHandle = nullptr;
+    UiAnimationScheduler* animationScheduler = nullptr;
     std::function<void()> dispatchScheduledWork;
     std::function<void()> flushPresentation;
     /** Receives sparse Z-order diagnostics when the observed state changes. */
@@ -161,6 +178,8 @@ struct Options
     /** Host-internal companion (for example a component preview), kept above
      * every visible cascade without changing focus or native ownership. */
     std::function<HWND()> zOrderCompanion;
+    /** Host-internal companion dismissal. Return true to consume Escape. */
+    std::function<bool()> dismissCompanionOnEscape;
     POINT anchor{};
     UINT dpi = USER_DEFAULT_SCREEN_DPI;
     bool lightTheme = true;
@@ -172,6 +191,8 @@ struct Options
     RECT anchorRect{};
     bool centerOnAnchorRect = false;
     bool requirePrimaryPress = false;
+    int submenuEntranceEffect = animation::submenu_effect::Off;
+    double submenuEntranceDurationScale = 1.0;
     /** Optional width and line limits for ordinary rows of the root menu. */
     std::optional<WrappedLabels> wrappedRootLabels;
     /** 返回 true 时应用命令并保持根菜单打开。 */

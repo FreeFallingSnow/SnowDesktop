@@ -186,6 +186,11 @@ void DesktopApp::OnMouseWheel(WPARAM wp, LPARAM lp, std::optional<bool> touchFan
     const auto routeStorageEdge = [&](const DesktopWidget* storage, int offset, int maximum, int delta) {
         return routeStorageWheel(storage, delta > 0 ? offset > 0 : offset < maximum, delta);
     };
+    using GridTitleSurface = snowdesktop::ItemTitleRenderer::GridTitleSurface;
+    const int titleWheelDelta = GET_WHEEL_DELTA_WPARAM(wp);
+    const bool canScrollTitle = !snowdesktop::touch_input::panHorizontal.value_or(false) &&
+        !dragSession_.HasContext() && !dragDropController_.IsTransportActive() &&
+        !mouseDown_ && widgetAction_ == WidgetAction::None;
     auto* popupWidget = GetOpenPopupWidget();
     const auto popupStorage = [&]() -> const DesktopWidget* {
         if (popupAnchoredToDock_) return nullptr;
@@ -220,6 +225,17 @@ void DesktopApp::OnMouseWheel(WPARAM wp, LPARAM lp, std::optional<bool> touchFan
         const auto presented = GetPresentedCollectionPopupGeometry();
         if (PtInRect(&presented.panel, pt))
         {
+            RECT titleDamage{};
+            if (canScrollTitle && itemTitleRenderer_.TryScrollGridTitle(
+                    popupWidget->id, GridTitleSurface::Popup, pt, titleWheelDelta, titleDamage))
+            {
+                if (folderPreview_ && folderPreview_->inlineBounds && dcompDevice_ && dcompVisual_ &&
+                    !desktopBackdropFullCollectionPending_)
+                    (void)QueueDesktopWidgetComposition(folderPreview_->hostWidgetId, titleDamage);
+                else
+                    InvalidateCollectionPopupControls(true);
+                return;
+            }
             int delta = GET_WHEEL_DELTA_WPARAM(wp);
             const auto* storage = popupStorage();
             if (auto* group = GetGroupPopupView())
@@ -240,7 +256,7 @@ void DesktopApp::OnMouseWheel(WPARAM wp, LPARAM lp, std::optional<bool> touchFan
                 const int maximum = group->GetMaxScrollOffset();
                 if (routeStorageEdge(storage, offset, maximum, delta)) return;
                 const int next = std::clamp(offset - delta / 2, 0, maximum);
-                if (!group->SetFolderSearchScrollOffset(next)) group->GetWidgetData()->scrollOffset = next;
+                group->SetContentScrollOffset(next);
                 if (auto* files = dynamic_cast<FileGroup*>(group)) files->InvalidateHostedView();
                 else group->InvalidateSlots();
                 (void)refreshDragAfterScroll();
@@ -252,6 +268,11 @@ void DesktopApp::OnMouseWheel(WPARAM wp, LPARAM lp, std::optional<bool> touchFan
             if (auto* view = GetCategorizedPopupView())
             {
                 CategorizedPopupScope scope(view, GetCategorizedPopupFrame(popup));
+                if (bool tabsChanged = false; view->TryScrollTabs(pt, delta, &tabsChanged))
+                {
+                    if (tabsChanged) InvalidateWidgetControls(*view, true);
+                    return;
+                }
                 const int offset = view->GetScrollOffset();
                 const int maximum = view->GetMaxScrollOffset();
                 const bool searchAtStackEdge = view->UsesFolderSearch() && storage &&
@@ -260,11 +281,6 @@ void DesktopApp::OnMouseWheel(WPARAM wp, LPARAM lp, std::optional<bool> touchFan
                     view->SetFolderSearchScrollOffset(offset - delta / 2);
                 if (searchAtStackEdge || appliedSearchScroll)
                     searchScroll.emplace(offset, maximum);
-                else if (bool tabsChanged = false; view->TryScrollTabs(pt, delta, &tabsChanged))
-                {
-                    if (tabsChanged) InvalidateWidgetControls(*view, true);
-                    return;
-                }
             }
             if (searchScroll)
             {
@@ -405,6 +421,17 @@ void DesktopApp::OnMouseWheel(WPARAM wp, LPARAM lp, std::optional<bool> touchFan
             (void)routeStorageEdge(data, 0, 0, delta);
             return;
         }
+        RECT titleDamage{};
+        if (canScrollTitle && itemTitleRenderer_.TryScrollGridTitle(
+                data->id, GridTitleSurface::Widget, pt, titleWheelDelta, titleDamage))
+        {
+            if (dcompDevice_ && dcompVisual_ && !desktopBackdropFullCollectionPending_ &&
+                !data->showOnHoverOnly)
+                (void)QueueDesktopWidgetComposition(data->id, titleDamage);
+            else if (hwnd_)
+                InvalidateRect(hwnd_, &titleDamage, FALSE);
+            return;
+        }
 
         // File category tabs use horizontal wheel scrolling.
         if (data->type == DesktopWidgetType::FileCategories ||
@@ -437,7 +464,8 @@ void DesktopApp::OnMouseWheel(WPARAM wp, LPARAM lp, std::optional<bool> touchFan
         const int nextScroll = std::clamp(offset - delta / 2, 0, maxScroll);
         if (nextScroll == offset) return;
         auto* search = dynamic_cast<ScrollingItemWidget*>(wc);
-        if (!search || !search->SetFolderSearchScrollOffset(nextScroll)) data->scrollOffset = nextScroll;
+        if (search) search->SetContentScrollOffset(nextScroll);
+        else data->scrollOffset = nextScroll;
         if (auto* group =
                 dynamic_cast<FileGroup*>(wc))
             group->InvalidateHostedView();

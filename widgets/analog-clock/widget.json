@@ -123,6 +123,39 @@
     "lua_widget.analog_clock.theme_host": "Usar a aparência do widget",
     "lua_widget.analog_clock.show_second_hand": "Mostrar ponteiro dos segundos",
     "lua_widget.analog_clock.show_numbers": "Mostrar números"
+    },
+    "ru-RU": {
+      "lua_widget.analog_clock.name": "Аналоговые часы",
+      "lua_widget.analog_clock.description": "Аналоговые часы, которые подстраиваются под размер компонента.",
+      "lua_widget.analog_clock.preset_transparent": "Прозрачное лицо",
+      "lua_widget.analog_clock.face_theme": "Часы на тему",
+      "lua_widget.analog_clock.theme_light": "Свет",
+      "lua_widget.analog_clock.theme_dark": "Тёмная",
+      "lua_widget.analog_clock.theme_host": "Используйте виджет",
+      "lua_widget.analog_clock.show_second_hand": "Показать вторую руку",
+      "lua_widget.analog_clock.show_numbers": "Показать цифры"
+    },
+    "pl-PL": {
+      "lua_widget.analog_clock.name": "Zegar analogowy",
+      "lua_widget.analog_clock.description": "Zegar analogowy dopasowujący się do rozmiaru komponentu.",
+      "lua_widget.analog_clock.preset_transparent": "Transparentna twarz",
+      "lua_widget.analog_clock.face_theme": "Zegarek twarzy temat",
+      "lua_widget.analog_clock.theme_light": "Światło",
+      "lua_widget.analog_clock.theme_dark": "ciemne",
+      "lua_widget.analog_clock.theme_host": "Użyj widgetu",
+      "lua_widget.analog_clock.show_second_hand": "Wyświetlanie drugiej ręki",
+      "lua_widget.analog_clock.show_numbers": "Pokaż liczby"
+    },
+    "tr-TR": {
+      "lua_widget.analog_clock.name": "Analog Saat",
+      "lua_widget.analog_clock.description": "Bileşenin boyutuna uyum sağlayan analog saat.",
+      "lua_widget.analog_clock.preset_transparent": "Şeffaf Yüz",
+      "lua_widget.analog_clock.face_theme": "Saat Yüz Teması",
+      "lua_widget.analog_clock.theme_light": "Işık",
+      "lua_widget.analog_clock.theme_dark": "Koyu",
+      "lua_widget.analog_clock.theme_host": "Widget Görünümünü Kullan",
+      "lua_widget.analog_clock.show_second_hand": "İkinci El Göster",
+      "lua_widget.analog_clock.show_numbers": "Numaraları Göster"
     }
   },
   "preview": "preview.png",

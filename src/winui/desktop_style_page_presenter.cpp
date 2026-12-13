@@ -685,7 +685,8 @@ struct DesktopStylePagePresenter::Impl
         return status;
     }
     muxc::Grid PreviewStatusBar(const StatusBarSettings& settings, bool merged,
-        const mux::UIElement& dockContent = nullptr, int mergedHeightDip = 48, bool dockQuickSearch = true)
+        const mux::UIElement& dockContent = nullptr, int mergedHeightDip = 48, bool dockQuickSearch = true,
+        int mergedCenterWidthScalePercent = kMergedCenterDefaultWidthScalePercent)
     {
         // Demonstrate the controls using the real item builder. Performance
         // metrics clutter the miniature; suppress them only in this local copy.
@@ -764,11 +765,13 @@ struct DesktopStylePagePresenter::Impl
         }
         muxc::Grid content;
         content.Padding({10, 0, 10, 0});
+        const double centerShare = std::min(.8, (1.5 / 3.5) * mergedCenterWidthScalePercent / 100);
         for (int index = 0; index < 3; ++index)
         {
             muxc::ColumnDefinition column;
+            const double weight = index == 1 ? centerShare : (1 - centerShare) / 2;
             column.Width(index == 1 && !merged ? mux::GridLengthHelper::Auto() :
-                mux::GridLengthHelper::FromValueAndType(index == 1 ? 1.5 : 1.0, mux::GridUnitType::Star));
+                mux::GridLengthHelper::FromValueAndType(weight, mux::GridUnitType::Star));
             content.ColumnDefinitions().Append(column);
         }
         auto leading = FitPreviewContent(left, mux::HorizontalAlignment::Left);
@@ -813,7 +816,7 @@ struct DesktopStylePagePresenter::Impl
                 else { bar.Width(apps.DesiredSize().Width + 20); bar.HorizontalAlignment(mux::HorizontalAlignment::Center); }
             }
             bar.Child(merged ? PreviewStatusBar(values.statusBar, true, apps, settings.mergedBarHeight,
-                settings.showQuickSearchButton).as<mux::UIElement>() :
+                settings.showQuickSearchButton, settings.mergedCenterWidthScalePercent).as<mux::UIElement>() :
                 FitPreviewContent(apps, mux::HorizontalAlignment::Center).as<mux::UIElement>());
         }
         else bar.Child(PreviewStatusBar(values.statusBar, false));

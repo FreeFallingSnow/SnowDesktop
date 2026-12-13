@@ -14,6 +14,7 @@
 #include "navigation/everything_search.h"
 #include "app/dock/persistent_dock_host.h"
 #include "quick_navigation_helpers.h"
+#include "navigation/quick_navigation_query.h"
 #include "navigation/quick_navigation_rules.h"
 #include "platform/shell_overlay_window.h"
 
@@ -54,7 +55,8 @@ void DesktopApp::ConfigureQuickNavigationAnimation()
         dockEffect, motion::RuntimePopupEffect());
     if (rules::IsDeformationEffect(effect) && quickNavigation_->deformationFailed)
         effect = rules::Effect::Scale;
-    quickNavigation_->animation.Configure(effect, motion::RuntimeDurationScale(),
+    const auto speedScene = dockSource ? motion::SpeedScene::WindowTransition : motion::SpeedScene::Popup;
+    quickNavigation_->animation.Configure(effect, motion::RuntimeDurationScale(speedScene),
         dockSource && dockEffect != motion::NoEffect, !dockSource);
 }
 
@@ -182,6 +184,9 @@ void DesktopApp::SetQuickNavigationTopmost(
  */
 void DesktopApp::UpdateQuickNavigationBackdrop()
 {
+    if (quickNavigation_->externalItemDragActive)
+        return;
+
     // A settings change can rebuild the glass while the opening or closing curve is playing.
     if (quickNavigation_->animationCompositorDriven)
     {
@@ -379,7 +384,7 @@ void DesktopApp::RefreshQuickNavigationSearchText()
     ResetQuickNavigationKeyboardTarget();
     quickNavigation_->initialJumpOpen = false;
     std::wstring previousQuery = GetQuickNavigationEffectiveSearchText();
-    quickNavigation_->searchText.clear();
+    const auto previousText = std::exchange(quickNavigation_->searchText, {});
     quickNavigation_->effectiveSearchText = snowdesktop::text_input::DisplayText(quickNavigation_->searchEdit);
     if (!quickNavigation_->searchEdit || !IsWindow(quickNavigation_->searchEdit))
     {
@@ -402,6 +407,13 @@ void DesktopApp::RefreshQuickNavigationSearchText()
     GetWindowTextW(quickNavigation_->searchEdit, buffer.data(), len + 1);
     buffer.resize(static_cast<size_t>(len));
     quickNavigation_->searchText = std::move(buffer);
+    const auto& text = quickNavigation_->searchText;
+    const bool shortening = previousText.size() > text.size() && previousText.starts_with(text);
+    if (quickNavigation_->open && !quickNavigation_->preview && !IsLuaLogicalSlotPickerOpen() &&
+        !shortening && !snowdesktop::quick_navigation_query::Trim(text).empty() &&
+        (quickNavigation_->searchType != QuickNavigationSearchType::All ||
+            !snowdesktop::quick_navigation_query::ResolvePrefix(navigationSettings_, text)))
+        quickNavigation_->lastSearchText = text;
     if (GetQuickNavigationEffectiveSearchText() != previousQuery)
     {
         quickNavigation_->everythingResultLimit = kQuickNavigationEverythingResultBatchSize;
@@ -738,7 +750,8 @@ void DesktopApp::ApplyQuickNavigationEverythingSearchResult(
  */
 void DesktopApp::PositionQuickNavigationWindow(bool present)
 {
-    if (!quickNavigation_->hwnd || !IsWindow(quickNavigation_->hwnd))
+    if (quickNavigation_->externalItemDragActive ||
+        !quickNavigation_->hwnd || !IsWindow(quickNavigation_->hwnd))
         return;
 
     const RECT previousHost = quickNavigation_->hostRect;
@@ -770,7 +783,7 @@ void DesktopApp::PositionQuickNavigationWindow(bool present)
         resize.StartResultFollow(
             {quickNavigation_->rect.left, quickNavigation_->rect.top, quickNavigation_->rect.right, quickNavigation_->rect.bottom},
             {nextRect.left, nextRect.top, nextRect.right, nextRect.bottom}, now,
-            snowdesktop::animation::RuntimeAnimationsEnabled(), snowdesktop::animation::RuntimeDurationScale());
+            snowdesktop::animation::RuntimeAnimationsEnabled(), quickNavigation_->animation.DurationScale());
     }
     if (resize.IsAnimating())
     {
@@ -1149,7 +1162,7 @@ void DesktopApp::OpenQuickNavigation(
                 foreground == quickNavigation_->searchEdit || IsChild(target, foreground));
             const bool retained = searchForeground || (dock && dock->ContainsInteractivePoint(point)) ||
                 (statusBar_ && statusBar_->ContainsPoint(screen)) || HasActiveContextMenuSession() ||
-                quickNavigation_->externalDialogActive ||
+                quickNavigation_->externalDialogActive || quickNavigation_->externalItemDragActive ||
                 dragSession_.IsActive() || dragDropController_.IsTransportActive() ||
                 snowdesktop::text_input::HasEditingMenu(quickNavigation_->searchEdit) ||
                 (renameController_.IsQuickNavigationPresentation() &&
@@ -1449,6 +1462,9 @@ void DesktopApp::CloseQuickNavigation(bool restoreDesktopFocus, bool returnKeybo
 {
     snowdesktop::performance::Scope trace("navigation", "close.request");
     quickNavigation_->externalDialogActive = false;
+    if (!quickNavigation_->externalItemDragActive)
+        ClearOperationHint(OperationHint::QuickNavigationDrag);
+    quickNavigation_->itemPress.reset();
     if (quickNavigation_->hwnd) RemovePropW(quickNavigation_->hwnd, kQuickNavigationOutsidePress);
     const HWND captured = snowdesktop::private_pointer::Capture();
     if (captured && (captured == quickNavigation_->hwnd || captured == quickNavigation_->searchEdit ||
@@ -1456,6 +1472,12 @@ void DesktopApp::CloseQuickNavigation(bool restoreDesktopFocus, bool returnKeybo
         ReleaseCapturePreservingPointerState();
     CancelQuickNavigationTabHover();
     if (!quickNavigation_->open) return;
+    const auto& text = quickNavigation_->searchText;
+    if (!quickNavigation_->preview && !IsLuaLogicalSlotPickerOpen() &&
+        !snowdesktop::quick_navigation_query::Trim(text).empty() &&
+        (quickNavigation_->searchType != QuickNavigationSearchType::All ||
+            !snowdesktop::quick_navigation_query::ResolvePrefix(navigationSettings_, text)))
+        quickNavigation_->lastSearchText = text;
     auto restore = std::exchange(quickNavigation_->keyboardFocusReturn, {});
     if (!quickNavigation_->postCloseAction)
         quickNavigation_->slotPickerRequest = {};
@@ -1541,7 +1563,7 @@ void DesktopApp::CloseQuickNavigation(bool restoreDesktopFocus, bool returnKeybo
     if (returnKeyboardFocus && restore && !quickNavigation_->postCloseAction)
         restore();
 
-    if (!quickNavigation_->hwnd ||
+    if (quickNavigation_->externalItemDragActive || !quickNavigation_->hwnd ||
         !IsWindow(quickNavigation_->hwnd))
     {
         FinalizeCloseQuickNavigation();
@@ -1610,6 +1632,9 @@ void DesktopApp::CloseQuickNavigationThenLaunch(std::function<void()> launch)
 
 void DesktopApp::ApplyQuickNavigationAnimationFrame()
 {
+    if (quickNavigation_->externalItemDragActive)
+        return;
+
     const auto srgbKey = reinterpret_cast<std::uintptr_t>(quickNavigation_->hwnd);
     namespace rules = snowdesktop::quick_navigation_animation_rules;
     const auto effect = quickNavigation_->animation.GetEffect();

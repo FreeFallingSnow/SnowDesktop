@@ -1,6 +1,7 @@
 #pragma once
 
 #include "drag_drop/pending_drop_completion.h"
+#include "drag_drop/file_drop_positions.h"
 #include "layout/folder_sort_rules.h"
 #include "layout/grid_occupancy.h"
 #include <functional>
@@ -79,6 +80,16 @@ inline bool ApplyFolder(PendingLandingCache& cache, DesktopWidget& targetWidget,
         }
 
         if (!placement.createdPaths.empty()) selectOutputs(placement.createdPaths);
+        // A sort performed during the copy takes priority over an older
+        // manual insertion. The refreshed values now include actual metadata.
+        if (targetWidget.folderSortMode != folder_sort_rules::kManual)
+        {
+            folder_sort_rules::StableSort(targetWidget.folderEntries, targetWidget.folderSortMode,
+                targetWidget.folderSortAscending);
+            folder_sort_rules::RewriteOrderKeys(targetWidget.folderEntries, targetWidget.itemKeys);
+            changed = true;
+            continue;
+        }
         std::vector<FolderEntry> inserted =
             snowdesktop::pending_drop_rules::ExtractMatching(
                 targetWidget.folderEntries,
@@ -123,6 +134,8 @@ inline bool ApplyFolder(PendingLandingCache& cache, DesktopWidget& targetWidget,
                 targetWidget.folderEntries,
                 placement.insertIndex,
                 std::move(inserted));
+            file_drop_positions::Restore(targetWidget.folderEntries, cache, placement.existingPaths,
+                [](const FolderEntry& entry) -> const auto& { return entry.fullPath; });
             snowdesktop::folder_sort_rules::RewriteOrderKeys(
                 targetWidget.folderEntries,
                 targetWidget.itemKeys);

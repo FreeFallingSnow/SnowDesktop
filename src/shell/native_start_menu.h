@@ -19,6 +19,8 @@ public:
     NativeStartMenu& operator=(const NativeStartMenu&) = delete;
     bool Open(HMONITOR monitor);
     void Cancel(bool dismiss = false, CancelReason reason = CancelReason::Requested) noexcept;
+    // UI only. Toggles the intent of an active session and reopens after confirmed dismissal.
+    bool TogglePending(std::function<void()> reopen);
     // UI only. Replaces a pending action; runs it after confirmed dismissal
     // and UI cleanup. False means no session needs to be dismissed.
     bool DismissThen(std::function<void()> action);

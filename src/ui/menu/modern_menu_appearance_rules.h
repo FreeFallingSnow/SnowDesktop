@@ -1,6 +1,7 @@
 #pragma once
 
 #include "modern_menu.h"
+#include "theme/acrylic_opacity.h"
 
 #include <algorithm>
 
@@ -33,7 +34,8 @@ inline constexpr int CompanionPanelRadiusDip(Appearance appearance)
 
 inline constexpr unsigned BlurPanelAlpha(bool lightTheme)
 {
-    return lightTheme ? 52u : 58u;
+    return lightTheme ? acrylic_opacity::kLightMenuPanelAlpha
+                      : acrylic_opacity::kDarkMenuPanelAlpha;
 }
 
 inline constexpr unsigned BlurTintAlpha(bool lightTheme)

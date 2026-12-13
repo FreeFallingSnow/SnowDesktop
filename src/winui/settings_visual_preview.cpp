@@ -945,7 +945,7 @@ constexpr SettingsPage pages[] = {
     SettingsPage::AnimationPerformance, SettingsPage::ContextMenu, SettingsPage::ThemeManager,
     SettingsPage::Widgets, SettingsPage::Calendar, SettingsPage::ScreenTime, SettingsPage::GameMode,
     SettingsPage::BackupAndData, SettingsPage::About,
-    SettingsPage::DeveloperTools, SettingsPage::Debug, SettingsPage::WidgetSettings, SettingsPage::LargeIcon,
+    SettingsPage::DeveloperTools, SettingsPage::Debug, SettingsPage::DiagnosticLogs, SettingsPage::WidgetSettings, SettingsPage::LargeIcon,
     // Revisit editors after the centralized theme page to verify reattachment.
     SettingsPage::Dock, SettingsPage::StatusBar, SettingsPage::Taskbar, SettingsPage::QuickNavigation};
 
@@ -985,7 +985,7 @@ void Export(const std::filesystem::path& output, std::string_view selected, bool
     auto shell = winrt::make_self<winrt::SnowDesktop::implementation::SettingsShell>();
     shell->RequestedTheme(dark ? x::ElementTheme::Dark : x::ElementTheme::Light);
     shell->SetLocalizer([](std::string_view key) { return std::wstring(_LW(std::string(key).c_str())); });
-    shell->SetConditionalPagesVisible(true, true);
+    shell->SetDebugPageVisible(true);
     shell->SetWidgetSettingsService(&widgets);
     // The default preview shows a satisfied advanced-feature card. The
     // general-notices render switches this fixture through every dormant
@@ -1018,7 +1018,7 @@ void Export(const std::filesystem::path& output, std::string_view selected, bool
             return steam_room::Status{steam_room::Phase::Waiting, steam_room::Failure::None, false, true, true};
         };
     general.onboarding.settingsIndex = [] {
-        SettingsSearchIndexInput index; index.developerToolsVisible = index.debugVisible = true;
+        SettingsSearchIndexInput index; index.debugVisible = true;
         PopulateSettingsSearchCatalog(index, [](std::string_view key) { return std::wstring(_LW(std::string(key).c_str())); }, true, true);
         return index.staticSettings;
     };
@@ -1099,7 +1099,6 @@ void Export(const std::filesystem::path& output, std::string_view selected, bool
     shell->SetGeneralPageActions(std::move(general));
     WidgetsPageActions widgetActions;
     widgetActions.invoke = [](std::uint64_t, WidgetsPageRequest) {};
-    widgetActions.setDeveloperToolsEnabled = [](std::uint64_t, bool) { return true; };
     shell->SetWidgetsPageActions(std::move(widgetActions));
     PersonalizationPageActions appearance;
     const bool english = locale == "en-US";
@@ -1486,7 +1485,6 @@ void Export(const std::filesystem::path& output, std::string_view selected, bool
         rendered = true;
         SettingsSnapshot snapshot; snapshot.revision = ++revision; snapshot.generation = 1;
         snapshot.initialized = snapshot.sessionActive = true;
-        snapshot.values.general.showAdvancedSettings = expanded || page == SettingsPage::RuntimeModules;
         snapshot.values.general.steamRoomVisible = focusId == "general.steamRoom";
         snapshot.values.general.runtimeModules.allowed.fill(!disabled);
         *modulePreviewPolicy = snapshot.values.general.runtimeModules;
@@ -1508,7 +1506,6 @@ void Export(const std::filesystem::path& output, std::string_view selected, bool
             snapshot.values.general.statusBar.position = snapshot.values.dock.position;
             snapshot.values.dock.edgeAttached = true;
         }
-        snapshot.values.general.widgetDeveloperToolsEnabled = true;
         snapshot.values.dock.fullscreenExceptions = {
             {L"C:\\Preview\\Presentation.exe", DockFullscreenPolicy::Allow},
             {L"C:\\Preview\\Game.exe", DockFullscreenPolicy::FullProtection}};

@@ -9,7 +9,7 @@ namespace snowdesktop
 struct SystemCalendarActions;
 struct SystemPanelInputMethodActions;
 enum class SystemPanelShortcut;
-enum class CalendarMenuKind { Local, Series, Subscription, ManagedSubscription };
+enum class CalendarMenuKind { Local, Series, Subscription, ManagedSubscription, Convertible, BindableCloud };
 class SystemPanel
 {
 public:
@@ -39,6 +39,7 @@ public:
     std::optional<RECT> TrayRowAtPoint(POINT screen) const;
     bool RetainsExternalTouch(HWND target, POINT screen) const;
     void UpdateSettings(const StatusBarSettings&);
+    void RequestCalendarRefresh();
     void SetAppearance(const PersonalizationSettings&);
     bool PreTranslateMessage(MSG*);
     bool DropTrayIcon(std::string_view,POINT);

@@ -32,6 +32,9 @@ inline WidgetSettingSourceField ConvertSetting(
     schema.label = source.label;
     schema.description = source.description;
     schema.agentDescription = source.agentDescription;
+    schema.permissionOnEnable = source.permissionOnEnable;
+    schema.permissionByValue = source.permissionByValue;
+    schema.permissionValueFrom = source.permissionValueFrom;
     schema.group = source.group;
     schema.validationMessage = source.validationMessage;
     schema.rawType = source.type.empty() ? "text" : source.type;
@@ -129,15 +132,16 @@ struct EncodedOrdinaryWrite
     bool typedMarker = false;
 };
 
-// A range-to-duration adoption keeps an existing numeric typed value readable.
-// The next ordinary write removes its old marker through the standard writer.
-inline bool DecodePreviousDurationStorage(const WidgetSettingFieldSchema& schema,
+// Lua can write typed booleans directly. A duration can also retain a typed
+// number from an earlier range declaration. An ordinary write removes the marker.
+inline bool DecodeTypedStorageForLegacySetting(const WidgetSettingFieldSchema& schema,
     std::string_view encoded, InteractionValue& value, std::string& error)
 {
-    InteractionValue previous;
-    return schema.Kind() == WidgetSettingKind::Duration &&
-        DecodeTypedStorageValue(encoded, previous, error) &&
-        NormalizeWidgetSettingValue(schema, previous, value, error);
+    const auto kind = schema.Kind();
+    InteractionValue decoded;
+    return (kind == WidgetSettingKind::Boolean || kind == WidgetSettingKind::Duration) &&
+        DecodeTypedStorageValue(encoded, decoded, error) &&
+        NormalizeWidgetSettingValue(schema, decoded, value, error);
 }
 
 inline bool EncodeOrdinaryWrite(
@@ -285,6 +289,11 @@ public:
         const WidgetSettingsBackendDescriptor& widget,
         const WidgetSettingMutationGuard& guard,
         const std::vector<WidgetSettingOrdinaryWrite>& writes) override;
+    std::optional<WidgetSettingPermissionReview> ReviewEnablePermission(
+        const WidgetSettingsBackendDescriptor& descriptor, std::string_view permission) override;
+    WidgetSettingsBackendResult GrantEnablePermission(
+        const WidgetSettingsBackendDescriptor& descriptor, std::string_view permission,
+        std::string_view reviewedIdentity, bool nativeAcknowledged) override;
     WidgetSettingsBackendResult ApplyHostAppearanceTransaction(
         const WidgetSettingsBackendDescriptor& widget,
         const WidgetSettingMutationGuard& guard,

@@ -78,6 +78,8 @@ local settings = {
             label = l10n.tr("workshop.aurora_player.visualizer"),
             description = l10n.tr(
                 "workshop.aurora_player.visualizer_description"),
+            permissionOnEnable = "audio.output.analyze",
+            agentDescription = "Shows the audio spectrum when enabled. Enabling it requests audio output analysis access when needed.",
             type = "bool",
             default = true,
         },

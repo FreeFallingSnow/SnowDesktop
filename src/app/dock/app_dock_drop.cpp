@@ -1,7 +1,11 @@
+#include "desktop/desktop_content_directory.h"
 #include "app/app.h"
+#include "common/l10n.h"
 #include "common/utils.h"
 #include "widgets/collection_group_rules.h"
 #include "desktop/desktop_source.h"
+#include "desktop/windows_desktop_layout.h"
+#include "shell/shell_item_visibility.h"
 #include "dock/dock_drop_model.h"
 #include "dock/dock_desktop_return.h"
 #include "layout/grid_occupancy.h"
@@ -77,7 +81,14 @@ void DockContainer::FinishFreeOrderForDrag(DesktopApp& app, bool dropped)
 
 HitRegion DockContainer::ResolveFreeOrderPreviewTarget(POINT point, Slot*& slot, HitRegion region)
 {
-    if (region != HitRegion::Handoff || app_->dragSession_.DockOrderPreview() == DragSession::DockFreeOrderPreview::None)
+    if (region != HitRegion::Handoff) return region;
+    const auto* entry = slot ? dynamic_cast<const DockEntryItem*>(slot->GetItem()) : nullptr;
+    const bool collectionTarget = entry && IsLogicalDockEntryType(entry->GetEntryType());
+    const bool applicationShortcut = app_->dragDropController_.IsExternalDragActive() &&
+        app_->dragDropController_.ExternalSummary().applicationShortcut;
+    if (applicationShortcut && collectionTarget) return region;
+    if (!applicationShortcut &&
+        app_->dragSession_.DockOrderPreview() == DragSession::DockFreeOrderPreview::None)
         return region;
     app_->ResetDockHandoffDwell();
     return RedirectDragToNearestInsertion(point, slot);
@@ -109,11 +120,21 @@ snowdesktop::dock_drop_model::Services DesktopApp::DockDropServices()
 }
 
 
+void DesktopApp::ShowDockActionResult(HMONITOR monitor, const wchar_t* text)
+{
+    MONITORINFO info{sizeof(MONITORINFO)};
+    if (!GetMonitorInfoW(monitor, &info)) return;
+    const auto& work = info.rcWork;
+    ShowOperationHint(OperationHint::ActionResult, text,
+        {work.left + (work.right - work.left) / 2, work.top + (work.bottom - work.top) / 2});
+}
+
 DropReceipt DesktopApp::CommitDockDrop(const std::vector<Item*>& sourceItems,
     Container* origin, DockContainer* targetDock, size_t insertIndex, int mods, DWORD allowed,
     std::optional<DockEntrySection> section, std::optional<std::uint64_t> selectionRevision)
 {
     if (!targetDock || sourceItems.empty()) return {};
+    const HMONITOR monitor = targetDock->GetMonitor();
     auto services = DockDropServices();
     if (dockSettings_.freeItemOrder) services.dropSection = section.value_or(targetDock->GetSectionAtPoint(lastMousePoint_));
     if ((mods & (MK_CONTROL | MK_ALT)) != 0)
@@ -127,8 +148,10 @@ DropReceipt DesktopApp::CommitDockDrop(const std::vector<Item*>& sourceItems,
         }
         if (files.size() != sourceItems.size())
         {
-            if (!files.empty()) return CommitDockDrop(files, origin, targetDock, insertIndex, mods, allowed, section, selectionRevision);
-            return {};
+            const auto receipt = files.empty() ? DropReceipt{} :
+                CommitDockDrop(files, origin, targetDock, insertIndex, mods, allowed, section, selectionRevision);
+            ShowDockActionResult(monitor, _LW("app.overlay.dock_widget_mapping_unavailable"));
+            return receipt;
         }
     }
 
@@ -241,27 +264,61 @@ DropReceipt DesktopApp::CommitDockDrop(const std::vector<Item*>& sourceItems,
     if (additions.empty() || !(allowed & DropEffectFromAction(action))) return {};
 
     services.capacity = [targetDock](size_t count) { return targetDock->HasCapacity(count); };
+    if (!PinDockEntries(additions, insertIndex, services, selectionRevision, monitor)) return {};
+    return {action};
+}
+
+bool DesktopApp::PinDockEntries(const std::vector<DockEntry>& additions, size_t insertIndex,
+    const snowdesktop::dock_drop_model::Services& services,
+    std::optional<std::uint64_t> selectionRevision, HMONITOR monitor)
+{
+    const bool alreadyInDock = std::ranges::all_of(additions, [&](const auto& addition) {
+        if (addition.type != DockEntryType::DesktopItem) return false;
+        const auto key = services.normalize(addition.reference);
+        return std::ranges::any_of(dockEntries_, [&](const auto& pin) {
+            return pin.type == DockEntryType::DesktopItem && pin.keepOnDesktop == addition.keepOnDesktop &&
+                services.normalize(pin.reference) == key;
+        });
+    });
     if (!snowdesktop::dock_drop_model::Pin({dockEntries_, widgets_}, additions, insertIndex, services))
     {
         MessageBeep(MB_ICONWARNING);
-        return {};
+        return false;
     }
     SelectDockDropResults(additions, selectionRevision);
     RefreshCollectedKeysCache();
     InvalidateDockContainers();
     InvalidateDragStaticScene();
-    return {action};
+    if (alreadyInDock && monitor) ShowDockActionResult(monitor, _LW("app.overlay.items_already_in_dock"));
+    return true;
+}
+
+bool DesktopApp::PinMovedDesktopFiles(const std::vector<std::wstring>& paths, size_t insertIndex,
+    std::optional<DockEntrySection> section, std::optional<std::uint64_t> selectionRevision,
+    HMONITOR monitor)
+{
+    auto services = DockDropServices();
+    services.dropSection = section;
+    std::vector<DockEntry> additions;
+    for (const auto& path : paths)
+    {
+        if (path.empty() || snowdesktop::shell_item_visibility::IsAlwaysHidden(path)) continue;
+        additions.push_back({DockEntryType::DesktopItem, ToUpperInvariant(path), false});
+    }
+    return !additions.empty() && PinDockEntries(additions, insertIndex, services, selectionRevision, monitor);
 }
 
 bool DesktopApp::AddMaterializedItemsToDock(
     const std::vector<std::wstring>& createdPaths,
     size_t insertIndex, bool keepOnDesktop, std::optional<DockEntrySection> section,
-    std::optional<std::uint64_t> selectionRevision)
+    std::optional<std::uint64_t> selectionRevision, HMONITOR duplicateHintMonitor)
 {
+    using snowdesktop::dock_drop_model::MaterializedPinResult;
     auto services = DockDropServices();
     services.dropSection = section;
-    if (!snowdesktop::dock_drop_model::AddMaterialized({dockEntries_, widgets_}, createdPaths,
-            insertIndex, keepOnDesktop, services)) return false;
+    const auto result = snowdesktop::dock_drop_model::AddMaterialized({dockEntries_, widgets_}, createdPaths,
+        insertIndex, keepOnDesktop, services);
+    if (result == MaterializedPinResult::Rejected) return false;
     if (selectionRevision)
     {
         std::vector<DockEntry> destinations;
@@ -272,6 +329,8 @@ bool DesktopApp::AddMaterializedItemsToDock(
     RefreshCollectedKeysCache();
     InvalidateDockContainers();
     InvalidateDragStaticScene();
+    if (result == MaterializedPinResult::AlreadyMapped && duplicateHintMonitor)
+        ShowDockActionResult(duplicateHintMonitor, _LW("app.overlay.items_already_in_dock"));
     return true;
 }
 
@@ -288,12 +347,139 @@ void DesktopApp::SelectDockDropResults(const std::vector<DockEntry>& destination
 
 bool DesktopApp::CanPinExistingDesktopPaths(const std::vector<std::wstring>& paths) const
 {
-    std::vector<std::filesystem::path> roots;
-    if (snowdesktop::debug_profile::Enabled())
-        roots.emplace_back(snowdesktop::desktop_source::Directory());
-    else
-        roots = snowdesktop::desktop_source::SystemDesktops();
-    return snowdesktop::dock_drop_rules::CanReferenceDesktopPaths(paths, roots);
+    return snowdesktop::dock_drop_rules::CanReferenceDesktopPaths(paths,
+        snowdesktop::desktop_content_directory::DesktopRoots());
+}
+
+bool DesktopApp::AreDesktopContentPaths(const std::vector<std::wstring>& paths) const
+{
+    namespace content = snowdesktop::desktop_content_directory;
+    const auto roots = content::DesktopRoots(ActiveDesktopContentDirectory());
+    return !paths.empty() && std::ranges::all_of(paths, [&](const auto& path) {
+        return content::IsDesktopFile(roots, path);
+    });
+}
+
+bool DesktopApp::IsDockContentWidget(const DesktopWidget& widget) const
+{
+    return std::ranges::any_of(dockEntries_, [&](const auto& entry) {
+        if (!IsLogicalDockEntryType(entry.type)) return false;
+        if (entry.reference == widget.id) return true;
+        if (!IsGroupDockEntryType(entry.type)) return false;
+        const auto index = FindWidgetIndexById(entry.reference);
+        return index < widgets_.size() && std::ranges::find(widgets_[index].childWidgetIds, widget.id) !=
+            widgets_[index].childWidgetIds.end();
+    });
+}
+
+bool DesktopApp::IsDockDragSource(const DragSourceList& sources) const
+{
+    const auto widget = FindWidgetIndexById(sources.originWidgetId);
+    return dynamic_cast<DockContainer*>(sources.origin) ||
+        (sources.origin && (sources.origin == dockFolderPopupContainer_.get() ||
+            sources.origin == dockFolderPopupDragSourceContainer_.get())) ||
+        (widget < widgets_.size() && IsDockContentWidget(widgets_[widget]));
+}
+
+bool DesktopApp::IsDockFileDrag(const DragSourceList& sources) const
+{
+    if (sources.entries.empty() || sources.hasWidgets || sources.hasCollectionGroupEntries ||
+        sources.hasFileGroupEntries || sources.HasDesktopWidgetIcons()) return false;
+    return IsDockDragSource(sources) && std::ranges::all_of(sources.entries, [](const auto& source) {
+        return !source.protectedDesktopIcon && !source.filePath.empty() &&
+            std::filesystem::path(source.filePath).is_absolute();
+    });
+}
+
+bool DesktopApp::IsNativeDockDropAt(POINT point, const DragSourceList& sources) const
+{
+    if (!generalSettings_.dockContentStorageEnabled || customDesktopVisible_ || desktopPassthroughActive_ ||
+        explorerDesktopRecreatePending_ || !hwnd_ || !IsDockDragSource(sources)) return false;
+    if (GetDockContainerAtPoint(point) || IsPointOccludedByOpenPopup(point) || !ClientToScreen(hwnd_, &point)) return false;
+    return IsBaseDesktopHoverSurfaceWindow(ResolveWindowBelowDragPreviewAt(point));
+}
+
+std::wstring DesktopApp::NativeDockDropHint(POINT point, DWORD modifiers) const
+{
+    if (auto removal = GetDockDragOutRemovalHint(point); !removal.empty()) return removal;
+    const auto& sources = dragSession_.SourceList();
+    if (!IsDockFileDrag(sources)) return {};
+    if (ChooseDropEffect(modifiers, DROPEFFECT_MOVE | DROPEFFECT_COPY | DROPEFFECT_LINK) == DROPEFFECT_MOVE &&
+        IsAutoCollectFileCategorySource(sources)) return {};
+    return _LW("settings.desktopContentStorage.dropOnDesktop");
+}
+
+void DesktopApp::PlaceNativeDropIcons(std::vector<std::wstring> paths, POINT screenPoint)
+{
+    if (paths.empty() || exitRequested_) return;
+    const HWND receiver = controlHwnd_ ? controlHwnd_ : hwnd_;
+    shellModelWork_.Submit(L"native-desktop-drop:" + std::to_wstring(++nativeDesktopDropSerial_),
+        [paths = std::move(paths), screenPoint, stop = nativeDesktopLayoutLifetime_.get_token()] {
+            return snowdesktop::windows_desktop_layout::PlaceDroppedIcons(paths, screenPoint, stop);
+        }, [](HRESULT) {}, receiver, kBackgroundShellReadyMessage);
+}
+
+void DesktopApp::CompleteDockFileMove(const DragSourceList& sources, const std::vector<std::wstring>& paths)
+{
+    std::vector<std::wstring> keys;
+    for (const auto& source : sources.entries)
+    {
+        if (std::ranges::none_of(paths, [&](const auto& path) { return PathsEqualInsensitive(path, source.filePath); })) continue;
+        if (!source.desktopKey.empty()) keys.push_back(source.desktopKey);
+        if (source.fromDock && !source.dockReference.empty())
+            std::erase_if(dockEntries_, [&](const auto& entry) {
+                return entry.type == DockEntryType::DesktopItem && PathsEqualInsensitive(entry.reference, source.dockReference);
+            });
+    }
+    if (!keys.empty()) RemoveDesktopKeysFromWidgets(keys);
+    RefreshCollectedKeysCache();
+    RequestLayoutSave();
+    RequestShellRefresh();
+}
+
+bool DesktopApp::CommitNativeDockFileDrop(const DragSourceList& sources, DropAction action, POINT screenPoint)
+{
+    const auto desktop = snowdesktop::desktop_source::Directory();
+    if (desktop.empty()) return false;
+    auto paths = sources.FilePaths();
+    if (action == DropAction::Move)
+    {
+        // The same desktop item survives this drop. Release its ownership first.
+        // Only the Explorer drop point needs to wait for the physical result.
+        if (AreDesktopContentPaths(paths) && std::ranges::all_of(sources.entries,
+            [](const auto& entry) { return !entry.desktopKey.empty(); }))
+        {
+            CompleteDockFileMove(sources, paths);
+            if (CanPinExistingDesktopPaths(paths)) PlaceNativeDropIcons(std::move(paths), screenPoint);
+            else nativeDesktopDrops_.push_back({std::move(paths), screenPoint});
+            nextDesktopContentCheck_ = 0;
+            LayoutItems();
+            ContinueDockContentMigration();
+            return true;
+        }
+        std::erase_if(paths, [this](const auto& path) { return CanPinExistingDesktopPaths({path}); });
+    }
+    if (IsSelfContainedFolderDrop(paths, desktop)) return false;
+    auto result = std::make_shared<snowdesktop::ShellFileOperationResult>();
+    return MaterializeFilesToDesktop(sources, action, true, nullptr,
+        [this, sources, action, screenPoint, result](bool) {
+            if (result->outputs.empty()) return;
+            std::vector<std::wstring> destinations;
+            destinations.reserve(result->outputs.size());
+            for (const auto& output : result->outputs)
+                if (!output.destination.empty()) destinations.push_back(output.destination);
+            PlaceNativeDropIcons(std::move(destinations), screenPoint);
+            if (action == DropAction::Move)
+            {
+                std::vector<std::wstring> moved;
+                moved.reserve(result->outputs.size());
+                for (const auto& output : result->outputs)
+                    moved.push_back(output.source);
+                CompleteDockFileMove(sources, moved);
+                FollowDesktopFileMoves(*result);
+            }
+            else RequestShellRefresh();
+        }, false, result);
 }
 
 bool DesktopApp::FindDockReturnCell(
@@ -385,6 +571,8 @@ snowdesktop::dock_desktop_return::Services DesktopApp::DockDesktopReturnServices
     services.grouped = [this](const auto& widget) { return IsGroupedWidget(widget); };
     services.owned = [this](const auto& item) { return IsItemInAnyWidget(item); };
     services.itemIndex = [this](const auto& key) { return FindItemIndexByKey(key); };
+    services.autoArrange = desktopAutoArrangeMode_.has_value();
+    services.pending = &pendingLandingCaches_;
     return services;
 }
 
@@ -400,9 +588,16 @@ std::vector<snowdesktop::dock_desktop_return::Landing> DesktopApp::PlanDockDeskt
 
 bool DesktopApp::MoveDockItemsToDesktop(
     const std::vector<Item*>& sourceItems, GridCell targetCell,
-    std::optional<std::uint64_t> selectionRevision)
+    std::optional<std::uint64_t> selectionRevision, const DesktopInsertionTarget* insertion)
 {
     const auto landings = PlanDockDesktopReturn(sourceItems, std::move(targetCell));
+    const bool prune = desktopAutoArrangeMode_ && std::ranges::any_of(landings, [this](const auto& landing) {
+        if (!landing.accepted || landing.type != DockEntryType::DesktopItem) return false;
+        const auto index = FindItemIndexByKey(landing.reference);
+        if (index >= items_.size()) return false;
+        const auto& page = items_[index].gridCell.pageId;
+        return !page.empty() && page != kDockPageId && page != landing.cell.pageId;
+    });
     // Delete-key/menu returns may animate. A drag already supplies its own
     // visual handoff and must release the source slot immediately.
     for (const auto& landing : landings)
@@ -411,6 +606,14 @@ bool DesktopApp::MoveDockItemsToDesktop(
                 if (auto* dock = dynamic_cast<DockContainer*>(container.get()))
                     dock->PrepareEntryRemoval(landing.entryIndex);
     if (!snowdesktop::dock_desktop_return::Apply(dockEntries_, widgets_, items_, landings, DockDesktopReturnServices())) return false;
+    if (insertion)
+    {
+        RefreshCollectedKeysCache();
+        std::vector<std::wstring> keys;
+        for (const auto& landing : landings)
+            if (landing.accepted && landing.type == DockEntryType::DesktopItem) keys.push_back(landing.reference);
+        ApplyDesktopIconArrival(*insertion, keys);
+    }
     if (BeginDropResultSelection(selectionRevision))
     {
         for (const auto& landing : landings)
@@ -430,6 +633,7 @@ bool DesktopApp::MoveDockItemsToDesktop(
     }
     NormalizeDockRecycleBinPosition();
     LayoutItems();
+    if (prune) QueueDragPageCleanup(true);
     return true;
 }
 

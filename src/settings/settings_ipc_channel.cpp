@@ -16,8 +16,8 @@ namespace
 constexpr UINT DispatchMessageId = WM_APP + 0x681;
 constexpr UINT_PTR AsyncTimerId = 1;
 constexpr std::uint32_t Magic = 0x53444950; // SDIP
-// GameModeSettings includes the resource reclamation option.
-constexpr std::uint32_t Version = 76;
+// GeneralSettings includes the shared Windows logon task priority.
+constexpr std::uint32_t Version = 79;
 constexpr std::size_t HeaderSize = 24;
 constexpr std::size_t MaximumQueuedBytes = MaximumFrameBytes * 2;
 constexpr std::size_t MaximumQueuedItems = 1024;
@@ -525,6 +525,15 @@ void Channel::RequestAsync(std::string_view name, Bytes arguments,
         throw;
     }
 }
+bool Channel::DispatchIncoming(DWORD timeoutMs)
+{
+    if (GetCurrentThreadId() != impl_->ownerThread || !impl_->connected) return false;
+    const HANDLE handles[] = {impl_->ready, impl_->peerProcess};
+    if (WaitForMultipleObjects(2, handles, FALSE, timeoutMs) != WAIT_OBJECT_0) return false;
+    impl_->Dispatch();
+    return impl_->connected;
+}
+
 Bytes Channel::Request(std::string_view name, Bytes arguments, DWORD timeoutMs)
 {
     if (GetCurrentThreadId() != impl_->ownerThread || impl_->pending.size() >= 32)

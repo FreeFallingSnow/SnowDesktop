@@ -1,4 +1,5 @@
 #include "native_ui_scene.h"
+#include "d2d_color_text.h"
 #include "app_font.h"
 #include "common/utils.h"
 #include <d2d1_1helper.h>
@@ -90,7 +91,8 @@ bool Scene::SameContent(const Scene& other)const
     {
         const auto& a=nodes[i];const auto& b=other.nodes[i];
         if(a.id!=b.id||a.hoverGroup!=b.hoverGroup||a.role!=b.role||!SameRect(a.bounds,b.bounds)||!SameRect(a.clip,b.clip)||
-            a.text!=b.text||a.detail!=b.detail||a.glyph!=b.glyph||a.detailGlyph!=b.detailGlyph||
+            !SameRect(a.paintInset,b.paintInset)||
+            a.text!=b.text||a.detail!=b.detail||a.glyph!=b.glyph||a.detailGlyph!=b.detailGlyph||a.trailingGlyph!=b.trailingGlyph||
             a.tooltip!=b.tooltip||a.accessibilityLabel!=b.accessibilityLabel||
             a.fontSize!=b.fontSize||a.value!=b.value||a.glyphSize!=b.glyphSize||a.fluentGlyph!=b.fluentGlyph||a.enabled!=b.enabled||a.selected!=b.selected||
             a.accent!=b.accent||a.centered!=b.centered||a.trailing!=b.trailing||a.bold!=b.bold||a.outlined!=b.outlined||
@@ -298,7 +300,13 @@ HRESULT Draw(ID2D1DeviceContext* dc, IDWriteFactory* factory, const Scene& scene
         ComPtr<IDWriteInlineObject> ellipsis; factory->CreateEllipsisTrimmingSign(format.Get(), &ellipsis);
         DWRITE_TRIMMING trimming{DWRITE_TRIMMING_GRANULARITY_CHARACTER, 0, 0}; format->SetTrimming(&trimming, ellipsis.Get());
         }
-        color(ink); dc->DrawTextW(value.data(), static_cast<UINT32>(value.size()), format.Get(), r, brush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        color(ink);
+        if (glyph)
+            dc->DrawTextW(value.data(), static_cast<UINT32>(value.size()), format.Get(),
+                r, brush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        else
+            DrawColorText(dc, value.data(), static_cast<UINT32>(value.size()), format.Get(),
+                r, brush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
     };
     const auto* hoverNode=scene.Find(hovered);
     const auto* pressedNode=scene.Find(pressed);
@@ -326,7 +334,8 @@ HRESULT Draw(ID2D1DeviceContext* dc, IDWriteFactory* factory, const Scene& scene
         }
         const auto& n = scene.nodes[nodeIndex];
         if (HasClip(n.clip)) dc->PushAxisAlignedClip(n.clip, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-        const auto r = n.bounds;
+        const auto r = D2D1::RectF(n.bounds.left + n.paintInset.left, n.bounds.top + n.paintInset.top,
+            n.bounds.right - n.paintInset.right, n.bounds.bottom - n.paintInset.bottom);
         const bool groupedCard=n.role==Role::Card&&!n.hoverGroup.empty();
         const bool hot = groupedCard ? hoverNode&&hoverNode->hoverGroup==n.hoverGroup :
             n.id==hovered&&n.CanOpenContextMenu();
@@ -488,6 +497,13 @@ HRESULT Draw(ID2D1DeviceContext* dc, IDWriteFactory* factory, const Scene& scene
                 if (!iconOnly) label.left += 44;
             }
             else if (n.role != Role::Text && !n.centered) label.left += 12;
+            if (!n.trailingGlyph.empty())
+            {
+                const auto iconBounds = D2D1::RectF(r.right - 33, r.top, r.right - 9, r.bottom);
+                text(n.trailingGlyph, iconBounds, 14.f, n.accent ? p.accentText : p.secondary,
+                    false, true, true, false, false, true);
+                label.right = iconBounds.left;
+            }
             if (!iconOnly)
             {
                 label.right -= n.role == Role::Text || n.centered ? 0 : 12;

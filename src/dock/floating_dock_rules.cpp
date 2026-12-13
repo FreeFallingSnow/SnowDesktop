@@ -641,23 +641,26 @@ RECT DesktopRectToWindowRect(
 
 HRGN CreateHostWindowRegion(
     std::span<const RECT> panels, std::span<const RECT> overflowIcons,
+    std::span<const std::array<POINT, 4>> hoverBridges,
     std::span<const RECT> visualOverdraw, const RECT& popupRect, const RECT& sourceRect,
     int radius, float dockBorderWidth)
 {
     HRGN windowRegion = CreateRectRgn(0, 0, 0, 0);
     if (!windowRegion) return nullptr;
+    const auto appendRegion = [&](HRGN region) {
+        if (!region) return false;
+        const bool combined = CombineRgn(windowRegion, windowRegion, region, RGN_OR) != ERROR;
+        DeleteObject(region);
+        return combined;
+    };
     const auto append = [&](const RECT& bounds, int cornerRadius, float borderWidth) {
         if (IsRectEmpty(&bounds)) return true;
         const RECT local = DesktopRectToWindowRect(
             ExpandForBorderOverdraw(bounds, borderWidth), sourceRect);
         const int diameter = 2 * (cornerRadius + ResolveBorderOverdraw(borderWidth));
-        HRGN region = cornerRadius > 0
+        return appendRegion(cornerRadius > 0
             ? CreateRoundRectRgn(local.left, local.top, local.right + 1, local.bottom + 1, diameter, diameter)
-            : CreateRectRgnIndirect(&local);
-        if (!region) return false;
-        const bool combined = CombineRgn(windowRegion, windowRegion, region, RGN_OR) != ERROR;
-        DeleteObject(region);
-        return combined;
+            : CreateRectRgnIndirect(&local));
     };
     const auto appendAll = [&](std::span<const RECT> bounds, int cornerRadius, float borderWidth) {
         return std::ranges::all_of(bounds, [&](const RECT& rect) {
@@ -666,6 +669,14 @@ HRGN CreateHostWindowRegion(
     };
     if (appendAll(panels, radius, dockBorderWidth) &&
         appendAll(overflowIcons, 0, 1.0f) &&
+        std::ranges::all_of(hoverBridges, [&](auto bridge) {
+            for (auto& point : bridge)
+            {
+                point.x -= sourceRect.left;
+                point.y -= sourceRect.top;
+            }
+            return appendRegion(CreatePolygonRgn(bridge.data(), static_cast<int>(bridge.size()), WINDING));
+        }) &&
         appendAll(visualOverdraw, 0, 1.0f) &&
         append(popupRect, radius, 1.0f))
         return windowRegion;

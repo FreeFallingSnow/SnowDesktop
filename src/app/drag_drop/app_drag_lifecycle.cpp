@@ -238,12 +238,15 @@ bool DesktopApp::CollectPointerInteractionBounds(RECT& result)
             const auto& preview = GetCachedDesktopDropPreview(true,
                 dragSession_.SourceList(), desktop, slot, region,
                 DropActionToMods(dragSession_.Action()), dragSession_.CurrentPoint());
+            if (preview.desktopInsertion) add(preview.desktopInsertion->line, 3);
             // An empty preview can trigger the distinct blocked-large-icon
             // renderer in DesktopGrid. Keep its proven full path.
-            if (preview.Empty()) return false;
+            if (preview.Empty()) return preview.hideDesktopPlacement &&
+                CanAutoArrangeDesktopArrival(dragSession_.SourceList(), preview.action);
             for (const auto& landing : preview.landings)
             {
-                if (landing.kind != DropLandingKind::DesktopCell) continue;
+                if (landing.kind != DropLandingKind::DesktopCell ||
+                    (preview.hideDesktopPlacement && !landing.showManualDesktopPlacement)) continue;
                 const GridSpan span{std::max(1, landing.span.columns), std::max(1, landing.span.rows)};
                 const RECT cell = GetGridRect(gridPages_, landing.cell, span);
                 if (IsRectEmpty(&cell)) return false;
@@ -431,8 +434,11 @@ void DesktopApp::PresentPointerInteractionFrame(
         widgetDragFeedback.dockInsertIndex = widgetDockInsertIndex_;
         widgetDragFeedback.groupTargetIndex = widgetCollectionGroupTargetIndex_;
         widgetDragFeedback.groupInsertIndex = widgetCollectionGroupInsertIndex_;
-        widgetDragFeedback.pairTargetIndex = widgetPairTargetIndex_;
-        widgetDragFeedback.pairActive = widgetPairAction_ != snowdesktop::widget_pair_drop::Action::None;
+        widgetDragFeedback.pairActive = (widgetAction_ == WidgetAction::Move || itemDragActive) &&
+            widgetPairAction_ != snowdesktop::widget_pair_drop::Action::None &&
+            widgetPairTargetIndex_ < widgets_.size();
+        if (widgetDragFeedback.pairActive)
+            widgetDragFeedback.pairTargetIndex = widgetPairTargetIndex_;
     }
     widgetDragFeedback.navigationSide = navHoverSide_;
     const bool widgetDragFeedbackChanged =
@@ -948,6 +954,8 @@ void DesktopApp::EndDragSession(bool publishDragResult)
     const bool hadDrag = dragSession_.HasContext();
     ResetPointerInteractionDamage();
     externalFileDropPaths_.clear();
+    searchDropHandoffPaths_.clear();
+    searchDropDirectoryIds_.clear();
     externalOwnedContent_ = false;
     externalWidgetTextAvailable_ = false;
     ClearWidgetTextDropPreview();
@@ -962,6 +970,17 @@ void DesktopApp::EndDragSession(bool publishDragResult)
     CancelCollectionPopupDwell();
     CancelCollectionGroupTabDwell();
     CancelFolderPreviewDragDwell();
+    if (dockFolderPopupContainer_) dockFolderPopupContainer_->RestoreLibraryLocationAfterDrag();
+    for (const auto& container : containers_)
+    {
+        if (auto* mapping = dynamic_cast<FolderMapping*>(container.get()))
+            mapping->RestoreLibraryLocationAfterDrag();
+        else if (auto* group = dynamic_cast<FileGroup*>(container.get()); group && group->RestoreLibraryLocationsAfterDrag())
+            InvalidateWidgetControls(*group);
+    }
+    for (const auto& source : dragSession_.SourceList().entries)
+        if (source.retainedItem)
+            if (HBITMAP bitmap = source.retainedItem->GetIconBitmap()) EraseD2DIconCacheForBitmap(bitmap);
     DockContainer::FinishFreeOrderForDrag(*this, false);
     dragSession_.End();
     SetDesktopStackStorageDrag(false);
@@ -1014,6 +1033,8 @@ void DesktopApp::ClearDockPressedState()
     dockPressedTargetWindow_ = nullptr;
     dockPressedTitleWindow_ = nullptr;
     dockPressedContainer_ = nullptr;
+    dockPressedVisualBounds_ = {};
+    dockPressedRunningIconSize_ = 0;
     dockPressedClosedCollectionPopup_ = false;
 }
 

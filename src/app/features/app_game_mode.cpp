@@ -154,11 +154,13 @@ void DesktopApp::HandleDesktopGameModeMaskClick(POINT point)
 
 void DesktopApp::EnterExtremeGameMode()
 {
-    if (!gameMode_.active || exitRequested_ || preparedRestart_ || !controlHwnd_)
+    if (!gameMode_.active || exitRequested_ || preparedRestart_ || layoutExitSaveInProgress_ || !controlHwnd_)
         return;
     if (settingsWindow_ && settingsWindow_->IsVisible() && !settingsWindow_->FlushPendingChanges())
         return;
     if (!gameMode_.active || exitRequested_ || preparedRestart_)
+        return;
+    if (!ConfirmLayoutSaveForExit() || !gameMode_.active || !controlHwnd_)
         return;
 
     const bool wasRegistered = gameMode_.hotkeyRegistered;

@@ -1,4 +1,5 @@
 #include "http_runtime.h"
+#include "http_request_session.h"
 
 #include <winsock2.h>
 #include <ws2tcpip.h>
@@ -897,6 +898,11 @@ std::vector<HttpResponse> AsyncHttpService::Drain()
     return result;
 }
 
+HttpResponse AsyncHttpService::Send(const HttpRequestOptions& options, std::stop_token token)
+{
+    return Execute(0, options, token);
+}
+
 HttpResponse AsyncHttpService::Execute(int id, const HttpRequestOptions& options,
     std::stop_token token)
 {
@@ -915,27 +921,34 @@ HttpResponse AsyncHttpService::Execute(int id, const HttpRequestOptions& options
     return response;
 }
 
-HttpResponse AsyncHttpService::ExecuteAttempt(int id, const HttpRequestOptions& options,
-    std::stop_token token, bool direct, bool& transportFailure)
+namespace
+{
+HINTERNET OpenBufferedHttpSession(int timeoutMs, bool direct)
+{
+    HINTERNET session = WinHttpOpen(L"SnowDesktop/1.0",
+        direct ? WINHTTP_ACCESS_TYPE_NO_PROXY : WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+        WINHTTP_NO_PROXY_NAME,
+        WINHTTP_NO_PROXY_BYPASS, 0);
+    if (!session) return nullptr;
+    WinHttpSetTimeouts(session, timeoutMs, timeoutMs, timeoutMs, timeoutMs);
+    DWORD redirectPolicy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
+    WinHttpSetOption(session, WINHTTP_OPTION_REDIRECT_POLICY,
+        &redirectPolicy, sizeof(redirectPolicy));
+    return session;
+}
+
+HttpResponse ExecuteBufferedHttpAttempt(int id, const HttpRequestOptions& options,
+    std::stop_token token, HINTERNET session, bool& transportFailure)
 {
     transportFailure = false;
     HttpResponse response;
     response.id = id;
     response.widgetId = options.widgetId;
-
-    HINTERNET session = WinHttpOpen(L"SnowDesktop/1.0",
-        direct ? WINHTTP_ACCESS_TYPE_NO_PROXY : WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
-        WINHTTP_NO_PROXY_NAME,
-        WINHTTP_NO_PROXY_BYPASS, 0);
     if (!session) { response.error = "WinHttpOpen failed"; return response; }
-    WinHttpSetTimeouts(session, options.timeoutMs, options.timeoutMs,
-        options.timeoutMs, options.timeoutMs);
-    DWORD redirectPolicy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
-    WinHttpSetOption(session, WINHTTP_OPTION_REDIRECT_POLICY,
-        &redirectPolicy, sizeof(redirectPolicy));
 
     std::wstring currentUrl = options.url;
-    for (int redirectCount = 0; redirectCount <= 3 && !token.stop_requested(); ++redirectCount)
+    const int maxRedirects = std::clamp(options.maxRedirects, 0, 3);
+    for (int redirectCount = 0; redirectCount <= maxRedirects && !token.stop_requested(); ++redirectCount)
     {
         if (options.sameOriginRedirectsOnly &&
             !snowdesktop::http_security::HaveSameOrigin(
@@ -1046,10 +1059,11 @@ HttpResponse AsyncHttpService::ExecuteAttempt(int id, const HttpRequestOptions& 
         WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
             WINHTTP_HEADER_NAME_BY_INDEX, &status, &statusSize, WINHTTP_NO_HEADER_INDEX);
         response.status = static_cast<int>(status);
+        response.finalUrl = currentUrl;
 
         if (status >= 300 && status < 400)
         {
-            if (redirectCount == 3)
+            if (redirectCount == maxRedirects)
             {
                 response.error = "Too many redirects";
                 WinHttpCloseHandle(request);
@@ -1127,6 +1141,32 @@ HttpResponse AsyncHttpService::ExecuteAttempt(int id, const HttpRequestOptions& 
 
     if (token.stop_requested() && response.error.empty())
         response.error = "Cancelled";
-    WinHttpCloseHandle(session);
     return response;
+}
+}
+
+HttpResponse AsyncHttpService::ExecuteAttempt(int id, const HttpRequestOptions& options,
+    std::stop_token token, bool direct, bool& transportFailure)
+{
+    const std::unique_ptr<void, decltype(&WinHttpCloseHandle)> session(
+        OpenBufferedHttpSession(options.timeoutMs, direct), WinHttpCloseHandle);
+    return ExecuteBufferedHttpAttempt(id, options, token, session.get(), transportFailure);
+}
+
+HttpRequestSession::HttpRequestSession(int timeoutMs)
+    : handle_(OpenBufferedHttpSession(timeoutMs, false)), timeoutMs_(timeoutMs)
+{
+}
+
+HttpRequestSession::~HttpRequestSession()
+{
+    if (handle_) WinHttpCloseHandle(handle_);
+}
+
+HttpResponse HttpRequestSession::Send(const HttpRequestOptions& options, std::stop_token token) const
+{
+    if (!handle_ || options.timeoutMs != timeoutMs_ || options.retryDirect)
+        return AsyncHttpService::Send(options, token);
+    bool transportFailure = false;
+    return ExecuteBufferedHttpAttempt(0, options, token, handle_, transportFailure);
 }

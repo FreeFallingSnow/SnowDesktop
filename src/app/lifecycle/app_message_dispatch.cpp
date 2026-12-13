@@ -1,4 +1,5 @@
 #include "ui/input/private_pointer.h"
+#include "ui/menu/keyboard_context_menu.h"
 #include "ui/input/touch_input.h"
 #include "ui/input/touch_simulator.h"
 #include "app/app.h"
@@ -6,6 +7,7 @@
 #include "widget/view/widget_surface_renderer.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "dock/dock_window_rules.h"
+#include "dock/dock_settings.h"
 #include "dock/dock_window_preview.h"
 #include "dock/dock_window_transition.h"
 #include "dock/dock_external_minimize.h"
@@ -109,6 +111,20 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         msg != WM_TIMER || wp != kWidgetRefreshTimerId);
     if (HandleDockTouch(hwnd, msg, wp, lp) || HandleDesktopTouchEdge(hwnd, msg, wp, lp) ||
         HandleTouchScroll(hwnd, msg, wp, lp)) return 0;
+    if (fileDropDrag_.ticket && hwnd == fileDropDrag_.capture)
+    {
+        if (msg == WM_MOUSEMOVE || msg == WM_LBUTTONUP)
+        {
+            RouteFileDropPointer(msg, {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)});
+            return 0;
+        }
+        if (msg == WM_CANCELMODE || msg == WM_CAPTURECHANGED || msg == WM_DESTROY ||
+            (msg == WM_KEYDOWN && wp == VK_ESCAPE))
+        {
+            RouteFileDropPointer(WM_CANCELMODE, {});
+            if (msg == WM_KEYDOWN) return 0;
+        }
+    }
     std::optional<snowdesktop::touch_input::RoutedTouch> promotedContact;
     if ((msg == WM_LBUTTONDOWN || msg == WM_LBUTTONUP) &&
         !snowdesktop::touch_input::routingTouch && !snowdesktop::private_pointer::Active() &&
@@ -158,21 +174,36 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         if (floatingPopupHwnd_) InvalidateRect(floatingPopupHwnd_, nullptr, FALSE);
         return 0;
     }
-    if (msg >= 0xC000 && msg == snowdesktop::taskbar_hook::show_desktop::PrepareMessage())
+    if (msg >= 0xC000 && (msg == snowdesktop::taskbar_hook::show_desktop::PrepareMessage() ||
+        msg == snowdesktop::taskbar_hook::show_desktop::PrepareMinimizeAllMessage()))
     {
         namespace show = snowdesktop::taskbar_hook::show_desktop;
         namespace minimize = snowdesktop::dock_minimize;
+        const bool minimizeAll = msg == show::PrepareMinimizeAllMessage();
+        const auto enabledProperty = minimizeAll ? minimize::kMinimizeAllEnabledProperty : minimize::kShowDesktopSlideEnabledProperty;
         const HWND taskbar = reinterpret_cast<HWND>(wp);
         if (!taskbar || taskbar != FindWindowW(L"Shell_TrayWnd", nullptr) ||
-            !GetPropW(taskbar, show::kHookProperty) || GetPropW(taskbar, show::kReceiverProperty) != hwnd ||
-            !GetPropW(hwnd, minimize::kShowDesktopSlideEnabledProperty) || !windowEdgeReveal_ || !dockExternalMinimize_ ||
+            !(minimizeAll ? GetPropW(taskbar, show::kMinimizeAllReceiverProperty) == hwnd :
+                GetPropW(taskbar, show::kHookProperty) && GetPropW(taskbar, show::kReceiverProperty) == hwnd) ||
+            !GetPropW(hwnd, enabledProperty) || !windowEdgeReveal_ || !dockExternalMinimize_ ||
             exitRequested_ || reloading_ || graphicsDeviceRecovery_.Pending() || dragSession_.HasContext())
             return 0;
         const DWORD deadline = static_cast<DWORD>(lp);
         if (!minimize::RequestIsCurrent(deadline, GetTickCount())) return 0;
-        minimize::ArmShowDesktopAction(hwnd);
-        const DWORD action = minimize::CurrentShowDesktopAction(hwnd);
-        const bool slideToEdge = generalSettings_.nativeWindowSlideAnimationEnabled;
+        minimize::ArmGroupAction(hwnd, minimizeAll);
+        // On an empty classic desktop Explorer still raises WorkerW, but no
+        // application will send MINIMIZESTART to protect the Dock.
+        if (!minimizeAll && IsClassicSystemTaskbar() && generalSettings_.dockEnabled &&
+            floatingDockHostActive_)
+        {
+            dockSystemMinimizeStartedTick_.store(GetTickCount64());
+            UpdateSystemShowDesktopLayerGuard(true);
+        }
+        const DWORD action = minimizeAll ? minimize::CurrentMinimizeAllAction(hwnd) : minimize::CurrentShowDesktopAction(hwnd);
+        const bool slideToEdge = !minimizeAll && generalSettings_.nativeWindowSlideAnimationEnabled;
+        if (minimizeAll)
+            WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Dock,
+                L"Minimize All: preparing Win+M with Dock window effects", DiagnosticLogLevel::Debug);
         using Reveal = snowdesktop::WindowEdgeReveal;
         namespace zOrder = snowdesktop::popup_window_pair_z_order;
         HWND dockBoundary = nullptr;
@@ -625,7 +656,8 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         if (HandleUsageGuidePointerMove(pt)) return 0;
         // Check for movement over empty wallpaper before filtering hidden
         // content or passive hover on the paired render surfaces.
-        if (desktopIconsHidden_ && desktopIdleHide_.AutoHidden())
+        if (generalSettings_.desktopIdleHideAutoRestore &&
+            desktopIconsHidden_ && desktopIdleHide_.AutoHidden())
             UpdateDesktopIdleHide();
         const bool nativeDragActive =
             snowdesktop::drag_input_rules::IsNativeDragActive(
@@ -885,6 +917,8 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         OnRightButtonDown(nullptr, {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)});
         return 0;
     case WM_CONTEXTMENU:
+        if (lp == -1)
+            return HandleInputMessage(hwnd, msg, wp, lp);
         if (!snowdesktop::touch_input::CanHover() && lp != -1 && !HasActiveContextMenuSession())
         {
             POINT point = snowdesktop::touch_input::ScreenPoint(lp);
@@ -971,7 +1005,7 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 
         if (quickNavigation_->open)
         {
-            if (HandleQuickNavigationClick(pt))
+            if (BeginQuickNavigationItemPress(pt) || HandleQuickNavigationClick(pt))
                 return 0;
         }
 
@@ -1213,6 +1247,18 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 dockFolderPopupWidget_);
             if (PtInRect(&popup, pt))
             {
+                if (auto* search = dockFolderPopupContainer_.get(); snowdesktop::IsLibraryFolderSearch(search))
+                {
+                    GetHostedFolderMappingPopupView(popup);
+                    if (auto* item = snowdesktop::HitFolderSearchItem(*search, pt))
+                    {
+                        const auto path = item->GetPath();
+                        if (!TryFolderPreviewDoubleClick(pt, wp, path) &&
+                            LaunchPathWithShortcutPolicy(hwnd_, path))
+                            CloseCollectionPopup();
+                    }
+                    return 0;
+                }
                 RECT content =
                     GetCollectionPopupContentRect(popup);
                 for (size_t i = 0;
@@ -1427,6 +1473,9 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         return HandleInputMessage(hwnd, msg, wp, lp);
     case WM_SYSKEYDOWN:
     {
+        if (!(lp & (1LL << 29)) && snowdesktop::modern_menu::IsKeyboardContextKey(wp,
+            (snowdesktop::private_pointer::KeyState(VK_SHIFT) & 0x8000) != 0))
+            return HandleInputMessage(hwnd, msg, wp, lp);
         if ((wp == VK_MENU || wp == VK_CONTROL || wp == VK_SHIFT) &&
             dragSession_.IsActive() && !dragDropController_.IsTransportActive())
         {

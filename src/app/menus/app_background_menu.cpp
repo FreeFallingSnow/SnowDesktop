@@ -1,4 +1,5 @@
 #include "ui/input/private_pointer.h"
+#include "ui/menu/keyboard_context_menu.h"
 #include "app/app.h"
 #include "layout/page_management_rules.h"
 #include "layout/desktop_item_sort_rules.h"
@@ -22,10 +23,12 @@
 #include "widget/packages/widget_size_rules.h"
 #include "widget/preview/widget_preview_scene.h"
 #include "widget/preview/widget_preset_preview.h"
+#include "app/widgets/native_widget_creation.h"
 #include "app/widgets/widget_grid_size.h"
 #include "widget/settings/widget_engine_settings_backend.h"
 #include "ui/menu/menu_fluent_glyphs.h"
 #include "ui/menu/modern_menu.h"
+#include "ui/menu/submenu_entrance.h"
 #include "sort_menu.h"
 #include "background_menu_order.h"
 #include "ui/render/font_weight_rules.h"
@@ -33,7 +36,13 @@
 #include "navigation/search_match.h"
 #include "widget/preview/widget_preview_stage.h"
 #include "widget/runtime/widget_menu_catalogue.h"
+#include "widget/packages/widget_package_image_cache.h"
+#include "shell/shell_extension_catalogue.h"
 #include "shell/shell_file_history.h"
+#include "steam/steam_app_identity.h"
+
+#include <shellapi.h>
+#include <shlwapi.h>
 
 #include <cmath>
 #include <cstring>
@@ -48,6 +57,30 @@ namespace
 {
 
 using snowdesktop::menu_icon::BuiltinIcon;
+using snowdesktop::component_preview::ApplyKind;
+
+struct NativeWidgetMenuEntry
+{
+    UINT command;
+    UINT previewCommand;
+    ApplyKind kind;
+    const char* labelKey;
+    const wchar_t* glyph;
+    BuiltinIcon icon;
+};
+
+constexpr NativeWidgetMenuEntry kNativeWidgetMenuEntries[] = {
+    {kContextAddCollectionWidget, kContextPreviewCollectionWidget, ApplyKind::Collection,
+        "app.menu.collection", snowdesktop::menu_fluent_glyphs::kCollection, BuiltinIcon::Collection},
+    {kContextAddFileCategoryWidget, kContextPreviewFileCategoryWidget, ApplyKind::FileCategories,
+        "app.menu.file_categories", snowdesktop::menu_fluent_glyphs::kDesktopFiles, BuiltinIcon::DesktopFiles},
+    {kContextAddFolderMappingWidget, kContextPreviewFolderMappingWidget, ApplyKind::FolderMapping,
+        "app.menu.folder_mapping", snowdesktop::menu_fluent_glyphs::kFolderMapping, BuiltinIcon::FolderMapping},
+    {kContextAddCollectionGroupWidget, kContextPreviewCollectionGroupWidget, ApplyKind::CollectionGroup,
+        "app.menu.collection_group", snowdesktop::menu_fluent_glyphs::kCollectionGroup, BuiltinIcon::CollectionGroup},
+    {kContextAddFileGroupWidget, kContextPreviewFileGroupWidget, ApplyKind::FileGroup,
+        "app.menu.file_group", snowdesktop::menu_fluent_glyphs::kFileGroup, BuiltinIcon::FileGroup},
+};
 
 constexpr int kFontSizePresets[] = {10, 12, 14, 16, 18, 20, 22, 24};
 constexpr int kFontWeightPercentPresets[] = {25, 50, 75, 100, 125, 150, 175};
@@ -55,6 +88,39 @@ constexpr int kFontWeightPercentPresets[] = {25, 50, 75, 100, 125, 150, 175};
 constexpr UINT kFillGapsDefaultCommand = 41834;
 constexpr UINT kFillGapsHorizontalCommand = 41835;
 constexpr UINT kFillGapsVerticalCommand = 41836;
+constexpr UINT kDesktopAutoArrangeCommand = 41837;
+constexpr UINT kContextPageSettings = 41558;
+constexpr UINT kContextOfficialWorkshopFilters = 41559;
+constexpr UINT kContextOfficialWorkshopWidgets = 41560;
+constexpr UINT kContextRecommendedWorkshopWidgets = 41561;
+
+std::wstring WindowsDesktopSettingsValue(const wchar_t* registration, const wchar_t* name)
+{
+    wchar_t source[512]{};
+    DWORD bytes = sizeof(source);
+    if (RegGetValueW(HKEY_CLASSES_ROOT, registration, name, RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ,
+            nullptr, source, &bytes) != ERROR_SUCCESS) return {};
+    return source;
+}
+
+bool TryOpenFilteredWorkshop(HWND owner, UINT command)
+{
+    std::wstring_view encodedTag;
+    switch (command)
+    {
+    case kContextOfficialWorkshopWidgets:
+        encodedTag = L"Official%20Widget";
+        break;
+    case kContextRecommendedWorkshopWidgets:
+        encodedTag = L"Officially%20Recommended%20Widget";
+        break;
+    default:
+        return false;
+    }
+    const auto url = snowdesktop::SnowDesktopSteamWorkshopBrowseClientUrl(encodedTag);
+    ShellExecuteW(owner, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    return true;
+}
 
 template<size_t N>
 std::optional<int> FontPresetForCommand(UINT command, UINT first,
@@ -251,21 +317,39 @@ std::vector<snowdesktop::modern_menu::Item> BuildAddWidgetMenuItems(
     const std::vector<LuaWidgetMenuEntry>& allLuaWidgets,
     const std::vector<LuaWidgetMenuEntry>& luaWidgets, size_t page,
     const std::wstring& search, LuaWidgetMenuFilter filter,
-    bool workshopAvailable, std::wstring_view barFilter = {})
+    bool workshopAvailable, std::wstring_view barFilter = {}, bool includeNativeWidgets = true)
 {
     using snowdesktop::modern_menu::Item;
 
     std::vector<Item> items;
     const bool desktop = barFilter.empty();
+    UINT inlineGroup = 1;
     auto appendWorkshopAction = [&]() {
         if (!workshopAvailable) return;
         items.push_back({ 0, L"", L"", false, false, true });
-        items.push_back({ kContextOpenSteamWorkshop,
+        Item workshop{ kContextOpenSteamWorkshop,
             _LW("app.settings.widgets_open_steam_workshop"),
-            snowdesktop::menu_fluent_glyphs::kWorkshop, true });
-        items.back().builtinIcon = BuiltinIcon::Workshop;
+            snowdesktop::menu_fluent_glyphs::kWorkshop, true };
+        workshop.builtinIcon = BuiltinIcon::Workshop;
+        workshop.inlineAction = true;
+        workshop.inlinePrimary = true;
+        workshop.inlineGroup = inlineGroup;
+        items.push_back(std::move(workshop));
+
+        Item filters{ kContextOfficialWorkshopFilters,
+            _LW("app.menu.workshop_official_filters") };
+        filters.inlineAction = true;
+        filters.inlineGroup = inlineGroup;
+        filters.compactInlineAction = true;
+        filters.measureInlineAction = true;
+        filters.children = {
+            { kContextOfficialWorkshopWidgets, _LW("app.menu.workshop_view_official_widgets"),
+                snowdesktop::menu_fluent_glyphs::kCompactGrid },
+            { kContextRecommendedWorkshopWidgets, _LW("app.menu.workshop_view_recommended_widgets"),
+                L"\uF70F" }, // star_20_regular
+        };
+        items.push_back(std::move(filters));
     };
-    UINT inlineGroup = 1;
     auto appendPair = [&](UINT command, UINT previewCommand,
                           const wchar_t* label, const wchar_t* glyph,
                           BuiltinIcon builtinIcon) {
@@ -286,19 +370,9 @@ std::vector<snowdesktop::modern_menu::Item> BuildAddWidgetMenuItems(
         preview.compactInlineAction = true;
         items.push_back(std::move(preview));
     };
-    if (desktop)
-    {
-        appendPair(kContextAddCollectionWidget, kContextPreviewCollectionWidget,
-            _LW("app.menu.collection"), snowdesktop::menu_fluent_glyphs::kCollection, BuiltinIcon::Collection);
-        appendPair(kContextAddFileCategoryWidget, kContextPreviewFileCategoryWidget,
-            _LW("app.menu.file_categories"), snowdesktop::menu_fluent_glyphs::kDesktopFiles, BuiltinIcon::DesktopFiles);
-        appendPair(kContextAddFolderMappingWidget, kContextPreviewFolderMappingWidget,
-            _LW("app.menu.folder_mapping"), snowdesktop::menu_fluent_glyphs::kFolderMapping, BuiltinIcon::FolderMapping);
-        appendPair(kContextAddCollectionGroupWidget, kContextPreviewCollectionGroupWidget,
-            _LW("app.menu.collection_group"), snowdesktop::menu_fluent_glyphs::kCollectionGroup, BuiltinIcon::CollectionGroup);
-        appendPair(kContextAddFileGroupWidget, kContextPreviewFileGroupWidget,
-            _LW("app.menu.file_group"), snowdesktop::menu_fluent_glyphs::kFileGroup, BuiltinIcon::FileGroup);
-    }
+    if (includeNativeWidgets)
+        for (const auto& entry : kNativeWidgetMenuEntries)
+            appendPair(entry.command, entry.previewCommand, _LW(entry.labelKey), entry.glyph, entry.icon);
 
     if (desktop && allLuaWidgets.empty())
     {
@@ -306,7 +380,7 @@ std::vector<snowdesktop::modern_menu::Item> BuildAddWidgetMenuItems(
         return items;
     }
 
-    if (desktop) items.push_back({ 0, L"", L"", false, false, true });
+    if (includeNativeWidgets) items.push_back({ 0, L"", L"", false, false, true });
 
     Item searchItem;
     searchItem.enabled = !allLuaWidgets.empty();
@@ -434,21 +508,8 @@ std::vector<snowdesktop::modern_menu::Item> BuildAddWidgetMenuItems(
 
 UINT AddCommandForPreviewCommand(UINT command)
 {
-    switch (command)
-    {
-    case kContextPreviewCollectionWidget:
-        return kContextAddCollectionWidget;
-    case kContextPreviewFileCategoryWidget:
-        return kContextAddFileCategoryWidget;
-    case kContextPreviewFolderMappingWidget:
-        return kContextAddFolderMappingWidget;
-    case kContextPreviewCollectionGroupWidget:
-        return kContextAddCollectionGroupWidget;
-    case kContextPreviewFileGroupWidget:
-        return kContextAddFileGroupWidget;
-    default:
-        break;
-    }
+    const auto native = std::ranges::find(kNativeWidgetMenuEntries, command, &NativeWidgetMenuEntry::previewCommand);
+    if (native != std::end(kNativeWidgetMenuEntries)) return native->command;
     if (command >= kContextPreviewLuaWidgetFirst &&
         command < kContextPreviewLuaWidgetFirst +
             static_cast<UINT>(kLuaWidgetMenuPageSize))
@@ -469,8 +530,11 @@ public:
     using Appearance = snowdesktop::modern_menu::Appearance;
 
     WidgetMenuPreview(HWND owner, UINT dpi, bool lightTheme, Appearance appearance,
+        int submenuEffect, snowdesktop::UiAnimationScheduler& animationScheduler,
         BuildModel buildModel, ApplyHandler apply)
-        : owner_(owner), dpi_(dpi), lightTheme_(lightTheme), appearance_(appearance),
+        : window({}, &animationScheduler),
+          owner_(owner), dpi_(dpi), lightTheme_(lightTheme), appearance_(appearance),
+          entrance_(snowdesktop::modern_menu::ResolveSubmenuEntranceSettings(submenuEffect)),
           buildModel_(std::move(buildModel)), apply_(std::move(apply))
     {
     }
@@ -483,7 +547,16 @@ public:
         if (const Model* model = FindModel(hover.command, widgets, page))
             window.ScheduleShow(*model, hover);
         else
-            window.ScheduleHide();
+            window.CancelScheduledShow();
+    }
+
+    void ConfigureEscape(snowdesktop::modern_menu::Options& options)
+    {
+        options.dismissCompanionOnEscape = [this] {
+            if (!window.IsOpen()) return false;
+            window.Hide();
+            return true;
+        };
     }
 
     bool Activate(UINT command, const std::vector<LuaWidgetMenuEntry>& widgets,
@@ -491,7 +564,7 @@ public:
     {
         if (!AddCommandForPreviewCommand(command)) return false;
         if (const Model* model = FindModel(command, widgets, page))
-            window.Show(*model, hover_, owner_, dpi_, lightTheme_, apply_, appearance_);
+            window.Show(*model, hover_, owner_, dpi_, lightTheme_, apply_, appearance_, entrance_);
         return true;
     }
 
@@ -535,6 +608,7 @@ private:
     UINT dpi_;
     bool lightTheme_;
     Appearance appearance_;
+    snowdesktop::modern_menu::SubmenuEntranceSettings entrance_;
     BuildModel buildModel_;
     ApplyHandler apply_;
     HoverInfo hover_;
@@ -547,17 +621,15 @@ bool IsAddWidgetMenuCommand(UINT command)
 {
     if (AddCommandForPreviewCommand(command) != 0)
         return true;
+    if (std::ranges::find(kNativeWidgetMenuEntries, command, &NativeWidgetMenuEntry::command) !=
+        std::end(kNativeWidgetMenuEntries))
+        return true;
     if (command >= kContextAddLuaWidgetFirst &&
         command < kContextAddLuaWidgetFirst +
             static_cast<UINT>(kLuaWidgetMenuPageSize))
         return true;
     switch (command)
     {
-    case kContextAddCollectionWidget:
-    case kContextAddCollectionGroupWidget:
-    case kContextAddFileGroupWidget:
-    case kContextAddFileCategoryWidget:
-    case kContextAddFolderMappingWidget:
     case kContextAddLuaWidgetSearch:
     case kContextAddLuaWidgetFilterAll:
     case kContextAddLuaWidgetFilterBuiltin:
@@ -1114,7 +1186,14 @@ DesktopApp::RenderWidgetMenuPreview(
             StatusBarContentLayout layout;
             if (merged)
             {
-                const int dockExtent = fitDockIcons(width / 3).second;
+                layout.mergedCenterWidthScalePercent = dockLayout.mergedCenterWidthScalePercent;
+                int dockWidth = width / 3;
+                if (layout.mergedCenterWidthScalePercent != kMergedCenterDefaultWidthScalePercent)
+                {
+                    const RECT center = MergedStatusBarCenter(width, height, statusScale, layout.mergedCenterWidthScalePercent);
+                    dockWidth = center.right - center.left;
+                }
+                const int dockExtent = fitDockIcons(dockWidth).second;
                 const int start = width / 2 - dockExtent / 2;
                 layout.dockContent = RECT{start, 0, start + dockExtent, height};
             }
@@ -2030,7 +2109,9 @@ UINT DesktopApp::ShowBarWidgetContextMenu(HMENU menu, POINT screenPoint, HWND ow
     AddWidgetSurface surface, HMONITOR monitor, bool placeOutsideDock,
     std::function<bool(UINT, std::vector<snowdesktop::modern_menu::Item>&)> keepOpen,
     std::function<void()>& applyWidget, snowdesktop::modern_menu::ExitReason* exitReason,
-    const std::function<void(snowdesktop::modern_menu::Options&)>& configure)
+    const std::function<void(snowdesktop::modern_menu::Options&)>& configure,
+    const snowdesktop::shell_extensions::Request* shellRequest,
+    const std::function<void(UINT, std::vector<snowdesktop::modern_menu::Item>&)>& prepareSubmenu)
 {
     using namespace snowdesktop;
     using component_preview::ApplySettings;
@@ -2040,12 +2121,14 @@ UINT DesktopApp::ShowBarWidgetContextMenu(HMENU menu, POINT screenPoint, HWND ow
     LuaWidgetMenuFilter filter = LuaWidgetMenuFilter::All;
     size_t page = 0;
     bool cataloguePublished = false;
+    bool allowDock = false;
     const auto barFilter = surface == AddWidgetSurface::MergedBar
         ? std::wstring(_LW("app.menu.widget_merged_bar_filter"))
         : _LFW("app.menu.widget_bar_filter", _LW(surface == AddWidgetSurface::Dock
             ? "app.settings.dock_bar" : "settings.nav.statusBar"));
     const auto buildItems = [&] {
-        return BuildAddWidgetMenuItems(allLuaWidgets, luaWidgets, page, search, filter, false, barFilter);
+        return BuildAddWidgetMenuItems(allLuaWidgets, luaWidgets, page, search, filter,
+            false, barFilter, allowDock);
     };
     POINT widgetPoint = screenPoint;
     MONITORINFO info{sizeof(info)};
@@ -2057,7 +2140,16 @@ UINT DesktopApp::ShowBarWidgetContextMenu(HMENU menu, POINT screenPoint, HWND ow
     std::optional<ApplySettings> selected;
     WidgetMenuPreview preview(hwnd_, menuIconDpi_, menuLightTheme_,
         static_cast<modern_menu::Appearance>(menuAppearanceStyle_),
+        generalSettings_.contextMenuSubmenuEffect, uiAnimationScheduler_,
         [&](UINT command, const std::wstring& packageId) {
+            if (packageId.empty() && allowDock)
+            {
+                lastContextMenuScreenPoint_ = widgetPoint;
+                auto model = BuildAddWidgetMenuPreview(command);
+                model.applyLabel = _LW("app.menu.add_widget");
+                model.resizeHint.clear();
+                return model;
+            }
             const auto target = barPositions.find(packageId);
             if (target == barPositions.end()) return component_preview::Model{};
             lastContextMenuScreenPoint_ = widgetPoint;
@@ -2074,6 +2166,8 @@ UINT DesktopApp::ShowBarWidgetContextMenu(HMENU menu, POINT screenPoint, HWND ow
         },
         [&](const ApplySettings& settings) {
             selected = settings;
+            if (settings.kind != ApplyKind::LuaScript)
+                selected->barPosition = WidgetBarPosition::DockLeading;
             modern_menu::DismissActive();
         });
     const auto isAvailable = [&](bool dock) {
@@ -2081,9 +2175,14 @@ UINT DesktopApp::ShowBarWidgetContextMenu(HMENU menu, POINT screenPoint, HWND ow
         return std::ranges::find(monitors, monitor) != monitors.end();
     };
     const auto prepare = [&](UINT command, std::vector<modern_menu::Item>& children) {
-        if (command != kContextBarAddWidgetMenu || cataloguePublished) return;
+        if (command != kContextBarAddWidgetMenu)
+        {
+            if (prepareSubmenu) prepareSubmenu(command, children);
+            return;
+        }
+        if (cataloguePublished) return;
         performance::Scope trace("widget.menu", "catalogue.read");
-        const bool allowDock = surface != AddWidgetSurface::StatusBar && isAvailable(true);
+        allowDock = surface != AddWidgetSurface::StatusBar && isAvailable(true);
         const bool allowStatus = surface != AddWidgetSurface::Dock && isAvailable(false);
         if (widgetEngine_ && (allowDock || allowStatus))
             for (const auto& row : widgetEngine_->BarMenuEntries())
@@ -2100,7 +2199,7 @@ UINT DesktopApp::ShowBarWidgetContextMenu(HMENU menu, POINT screenPoint, HWND ow
         luaWidgets = allLuaWidgets;
         children = buildItems();
         cataloguePublished = true;
-        if (!luaWidgets.empty()) preview.window.PrefetchDesktopWallpaperBackdrop(hwnd_, widgetPoint);
+        if (allowDock || !luaWidgets.empty()) preview.window.PrefetchDesktopWallpaperBackdrop(hwnd_, widgetPoint);
     };
     const auto refresh = [&](std::vector<modern_menu::Item>& items) {
         preview.Reset();
@@ -2130,9 +2229,21 @@ UINT DesktopApp::ShowBarWidgetContextMenu(HMENU menu, POINT screenPoint, HWND ow
             page = 0;
             luaWidgets = FilterLuaWidgetMenuEntries(allLuaWidgets, search, filter);
             refresh(items);
-        }, nullptr, [&] { return preview.window.Handle(); }, false, 0, 0,
-        prepare, false, exitReason, configure);
+        }, shellRequest, [&] { return preview.window.Handle(); }, false, 0, 0,
+        prepare, false, exitReason, [&](auto& options) {
+            if (configure) configure(options);
+            preview.ConfigureEscape(options);
+        });
     preview.window.Close();
+    if (!selected && allowDock)
+    {
+        const auto native = std::ranges::find(kNativeWidgetMenuEntries, command, &NativeWidgetMenuEntry::command);
+        if (native != std::end(kNativeWidgetMenuEntries))
+        {
+            selected = NativeWidgetCreationDefaults(native->kind);
+            selected->barPosition = WidgetBarPosition::DockLeading;
+        }
+    }
     if (!selected && command >= kContextAddLuaWidgetFirst &&
         command < kContextAddLuaWidgetFirst + static_cast<UINT>(kLuaWidgetMenuPageSize))
     {
@@ -2174,6 +2285,7 @@ void DesktopApp::ShowAddWidgetMenu(POINT screenPoint)
     std::optional<snowdesktop::component_preview::ApplySettings> previewApply;
     WidgetMenuPreview preview(hwnd_, menuIconDpi_, menuLightTheme_,
         static_cast<snowdesktop::modern_menu::Appearance>(menuAppearanceStyle_),
+        generalSettings_.contextMenuSubmenuEffect, uiAnimationScheduler_,
         [&](UINT command, const std::wstring& packageId) {
             return BuildAddWidgetMenuPreview(command, packageId);
         },
@@ -2187,6 +2299,7 @@ void DesktopApp::ShowAddWidgetMenu(POINT screenPoint)
     snowdesktop::modern_menu::Options options;
     options.owner = hwnd_;
     options.zOrderCompanion = [&]() { return preview.window.Handle(); };
+    preview.ConfigureEscape(options);
     options.anchor = screenPoint;
     options.dpi = menuIconDpi_;
     options.lightTheme = menuLightTheme_;
@@ -2263,6 +2376,9 @@ void DesktopApp::ShowAddWidgetMenu(POINT screenPoint)
         return;
     }
 
+    if (TryOpenFilteredWorkshop(hwnd_, command))
+        return;
+
     switch (command)
     {
     case kContextAddCollectionWidget:
@@ -2293,7 +2409,8 @@ void DesktopApp::ShowAddWidgetMenu(POINT screenPoint)
  */
 void DesktopApp::ShowBackgroundContextMenu(POINT screenPoint)
 {
-    if (snowdesktop::private_pointer::KeyState(VK_SHIFT) & 0x8000)
+    if (!snowdesktop::modern_menu::KeyboardContextMenu::Pending() &&
+        (snowdesktop::private_pointer::KeyState(VK_SHIFT) & 0x8000))
     {
         ShowDesktopBackgroundContextMenu(screenPoint);
         return;
@@ -2322,6 +2439,22 @@ void DesktopApp::ShowBackgroundContextMenu(POINT screenPoint)
         AppendMenuW(sortMenu, MF_STRING, kFillGapsDefaultCommand, _LW("app.menu.sort_fill_gaps"));
         AppendMenuW(sortMenu, MF_STRING, kFillGapsHorizontalCommand, _LW("app.menu.sort_fill_horizontal"));
         AppendMenuW(sortMenu, MF_STRING, kFillGapsVerticalCommand, _LW("app.menu.sort_fill_vertical"));
+        AppendMenuW(sortMenu, MF_SEPARATOR, 0, nullptr);
+        std::wstring autoArrangeLabel = _LW("app.menu.auto_arrange");
+        autoArrangeLabel += L'\t';
+        autoArrangeLabel += _LW(desktopAutoArrangeMode_ ? "app.interact.on" : "app.interact.off");
+        AppendMenuW(sortMenu, MF_STRING, kDesktopAutoArrangeCommand, autoArrangeLabel.c_str());
+        if (desktopAutoArrangeMode_)
+        {
+            for (const auto& row : snowdesktop::sort_menu::kRows)
+                if (row.mode == *desktopAutoArrangeMode_)
+                    CheckMenuItem(sortMenu, desktopAutoArrangeAscending_ ? row.ascendingCommand : row.descendingCommand,
+                        MF_BYCOMMAND | MF_CHECKED);
+            if (*desktopAutoArrangeMode_ == snowdesktop::desktop_item_sort_rules::kFillGapsHorizontal)
+                CheckMenuItem(sortMenu, kFillGapsHorizontalCommand, MF_BYCOMMAND | MF_CHECKED);
+            else if (*desktopAutoArrangeMode_ == snowdesktop::desktop_item_sort_rules::kFillGapsVertical)
+                CheckMenuItem(sortMenu, kFillGapsVerticalCommand, MF_BYCOMMAND | MF_CHECKED);
+        }
         AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(sortMenu), _LW("app.menu.sort_by"));
     }
 
@@ -2330,14 +2463,13 @@ void DesktopApp::ShowBackgroundContextMenu(POINT screenPoint)
     const GridPage* gridPage = GridPageFromPoint(clientPoint);
     const NewItemTarget newItemTarget{NewItemTarget::Surface::Desktop, CellFromPoint(clientPoint), {}};
 
-    HMENU gridAdjustmentMenu = nullptr, spacingMenu = nullptr, fontSizeMenu = nullptr, listFontSizeMenu = nullptr, fontWeightMenu = nullptr;
-    HMENU displaySettingsMenu = CreatePopupMenu();
-    if (displaySettingsMenu)
-    {
-        const std::wstring gridLabel = _LFW("app.menu.grid_adjust",
-            std::to_wstring(gridPage ? gridPage->columns : 0),
-            std::to_wstring(gridPage ? gridPage->rows : 0));
-        gridAdjustmentMenu = CreatePopupMenu();
+    const auto gridAdjustmentLabel = [](const GridPage* page) {
+        return _LFW("app.menu.grid_adjust", std::to_wstring(page ? page->columns : 0),
+            std::to_wstring(page ? page->rows : 0));
+    };
+    const auto appendGridAdjustment = [&](HMENU parent) -> HMENU {
+        HMENU adjustment = CreatePopupMenu();
+        if (!adjustment) return nullptr;
         const auto appendGridItems = [&](auto&& self, HMENU target, const auto& items) -> void {
             for (const auto& item : items)
             {
@@ -2346,16 +2478,31 @@ void DesktopApp::ShowBackgroundContextMenu(POINT screenPoint)
                 UINT flags = MF_STRING | (item.enabled ? 0 : MF_GRAYED) | (item.checked ? MF_CHECKED : 0);
                 if (!item.children.empty())
                 {
-                    HMENU child = CreatePopupMenu(); self(self, child, item.children);
+                    HMENU child = CreatePopupMenu();
+                    if (!child) continue;
+                    self(self, child, item.children);
                     id = reinterpret_cast<UINT_PTR>(child); flags |= MF_POPUP;
                 }
                 AppendMenuW(target, flags, id, item.label.c_str());
                 if (!item.glyph.empty()) SetMenuItemIcon(target, id, item.glyph.c_str(), MenuIconFont::FluentRegular);
             }
         };
-        appendGridItems(appendGridItems, gridAdjustmentMenu, BuildGridAdjustmentMenuItems());
-        AppendMenuW(displaySettingsMenu, MF_POPUP, reinterpret_cast<UINT_PTR>(gridAdjustmentMenu), gridLabel.c_str());
-        SetMenuItemIcon(displaySettingsMenu, reinterpret_cast<UINT_PTR>(gridAdjustmentMenu), L"\uF00A");
+        appendGridItems(appendGridItems, adjustment, BuildGridAdjustmentMenuItems());
+        const auto id = reinterpret_cast<UINT_PTR>(adjustment);
+        if (!AppendMenuW(parent, MF_POPUP, id, gridAdjustmentLabel(gridPage).c_str()))
+        {
+            DestroyMenu(adjustment);
+            return nullptr;
+        }
+        SetMenuItemIcon(parent, id, L"\uF00A");
+        return adjustment;
+    };
+    HMENU gridAdjustmentMenu = nullptr, pageGridAdjustmentMenu = nullptr;
+    HMENU spacingMenu = nullptr, fontSizeMenu = nullptr, listFontSizeMenu = nullptr, fontWeightMenu = nullptr;
+    HMENU displaySettingsMenu = CreatePopupMenu();
+    if (displaySettingsMenu)
+    {
+        gridAdjustmentMenu = appendGridAdjustment(displaySettingsMenu);
 
         spacingMenu = CreatePopupMenu();
         if (spacingMenu)
@@ -2535,22 +2682,12 @@ void DesktopApp::ShowBackgroundContextMenu(POINT screenPoint)
     HMENU jumpMenu = nullptr;
     if (showPageNavigation)
     {
-        // 当前右键点击的显示器显示的页索引
-        int clickedPageIdx = 0;
-        {
-            auto it = std::ranges::find(savedPageIds_, clickedPageId);
-            if (it != savedPageIds_.end())
-                clickedPageIdx = static_cast<int>(it - savedPageIds_.begin());
-        }
-
-        if (pageOffset_ > 0)
-            AppendMenuW(menu, MF_STRING, kContextPagePrev, _LW("app.menu.prev_page"));
-        if (pageOffset_ < maxOff)
-            AppendMenuW(menu, MF_STRING, kContextPageNext, _LW("app.menu.next_page"));
-
         jumpMenu = CreatePopupMenu();
         if (jumpMenu)
         {
+            const auto clickedPageIt = std::ranges::find(savedPageIds_, clickedPageId);
+            const int clickedPageIdx = clickedPageIt == savedPageIds_.end()
+                ? 0 : static_cast<int>(clickedPageIt - savedPageIds_.begin());
             // 计算当前所有显示器上显示的页面索引
             std::vector<size_t> monitorOrder = BuildMonitorRenderOrder();
             std::unordered_set<int> pagesOnMonitors;
@@ -2576,10 +2713,38 @@ void DesktopApp::ShowBackgroundContextMenu(POINT screenPoint)
                 AppendMenuW(jumpMenu, flags,
                     kContextPageJumpFirst + static_cast<UINT>(i), label.c_str());
             }
-            AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(jumpMenu), _LW("app.menu.goto_page"));
         }
 
-        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        const bool hasPreviousPage = pageOffset_ > 0;
+        const bool hasNextPage = pageOffset_ < maxOff;
+        if (hasPreviousPage || hasNextPage || jumpMenu)
+        {
+            using snowdesktop::background_menu_order::kPageNavigationHeading;
+            AppendMenuW(menu, MF_STRING | MF_GRAYED, kPageNavigationHeading,
+                _LW("app.menu.page_navigation"));
+            SetMenuItemIcon(menu, kPageNavigationHeading, L"\uF18D", MenuIconFont::FluentRegular);
+            SetMenuItemInlineAction(menu, kPageNavigationHeading, kPageNavigationHeading,
+                false, false, false, true);
+
+            const auto appendArrow = [this, menu](UINT command, bool available,
+                const wchar_t* label, const wchar_t* glyph) {
+                AppendMenuW(menu, MF_STRING | (available ? MF_ENABLED : MF_GRAYED),
+                    command, available ? label : L"");
+                if (available)
+                    SetMenuItemIcon(menu, command, glyph, MenuIconFont::FluentRegular);
+                SetMenuItemInlineAction(menu, command, kPageNavigationHeading);
+            };
+            appendArrow(kContextPagePrev, hasPreviousPage, _LW("app.menu.prev_page"), L"\uF15B");
+            appendArrow(kContextPageNext, hasNextPage, _LW("app.menu.next_page"), L"\uF181");
+
+            if (jumpMenu)
+            {
+                const auto jumpId = reinterpret_cast<UINT_PTR>(jumpMenu);
+                AppendMenuW(menu, MF_POPUP, jumpId, _LW("app.menu.goto_page"));
+                SetMenuItemInlineAction(menu, jumpId, kPageNavigationHeading);
+            }
+            AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        }
     }
 
     const auto pageSnapshot = CapturePageLayoutSnapshot();
@@ -2613,6 +2778,10 @@ void DesktopApp::ShowBackgroundContextMenu(POINT screenPoint)
         AppendMenuW(pageMenu, MF_STRING | (pageSnapshot.editable &&
             savedPageIds_.size() > std::max<std::size_t>(1, gridPages_.size()) ? 0 : MF_GRAYED),
             kContextPageDelete, _LW("app.menu.delete_page"));
+        AppendMenuW(pageMenu, MF_SEPARATOR, 0, nullptr);
+        pageGridAdjustmentMenu = appendGridAdjustment(pageMenu);
+        AppendMenuW(pageMenu, MF_STRING, kContextPageSettings, _LW("settings.nav.pages"));
+        SetMenuItemIcon(pageMenu, kContextPageSettings, L"\uF013");
         AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(pageMenu), _LW("app.menu.pages"));
         // Table Multiple 24 Regular, the outline used by Settings pages.svg.
         SetMenuItemIcon(menu, reinterpret_cast<UINT_PTR>(pageMenu),
@@ -2622,6 +2791,41 @@ void DesktopApp::ShowBackgroundContextMenu(POINT screenPoint)
         SetMenuItemIcon(pageMenu, kContextPageDelete, L"\uF2ED");
     }
     if (showPageManagement)
+        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+
+    using snowdesktop::modern_menu::Appearance;
+    const bool win11Icons = !snowdesktop::modern_menu::appearance_rules::IsWin10Style(
+        static_cast<Appearance>(menuAppearanceStyle_));
+    const auto appendWindowsSettings = [&](UINT command, const wchar_t* registration, const wchar_t* glyph,
+        BuiltinIcon icon, const wchar_t* title, wchar_t accessKey) {
+        std::wstring label(title);
+        label += L" (&";
+        label += accessKey;
+        label += L')';
+        if (!AppendMenuW(menu, MF_STRING, command, label.c_str())) return;
+        if (!win11Icons)
+        {
+            snowdesktop::shell_extensions::Entry artwork;
+            snowdesktop::shell_extensions::LoadMenuCommandIcon(artwork, WindowsDesktopSettingsValue(registration, L"Icon"));
+            if (!artwork.pixels.empty())
+            {
+                const auto width = static_cast<std::uint32_t>(artwork.width);
+                SetMenuItemImage(menu, command, {std::move(artwork.pixels), width,
+                    static_cast<std::uint32_t>(artwork.height), width * 4});
+                return;
+            }
+        }
+        SetMenuItemIcon(menu, command, glyph, MenuIconFont::FluentRegular,
+            win11Icons ? icon : BuiltinIcon::None);
+    };
+    const int beforeWindowsSettings = GetMenuItemCount(menu);
+    appendWindowsSettings(kContextWindowsDisplaySettings, L"DesktopBackground\\shell\\Display",
+        snowdesktop::menu_fluent_glyphs::kWindowsDisplaySettings, BuiltinIcon::WindowsDisplaySettings,
+        _LW("app.menu.display_settings"), L'D');
+    appendWindowsSettings(kContextWindowsPersonalization, L"DesktopBackground\\shell\\Personalize",
+        snowdesktop::menu_fluent_glyphs::kWindowsPersonalization, BuiltinIcon::WindowsPersonalization,
+        _LW("settings.nav.personalization"), L'R');
+    if (GetMenuItemCount(menu) > beforeWindowsSettings)
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, kContextSettingsCommand, _LW("app.menu.settings"));
 
@@ -2648,6 +2852,8 @@ void DesktopApp::ShowBackgroundContextMenu(POINT screenPoint)
         SetMenuItemInlineAction(sortMenu, kFillGapsDefaultCommand, kFillGapsDefaultCommand, false, false, true);
         SetMenuItemInlineAction(sortMenu, kFillGapsHorizontalCommand, kFillGapsDefaultCommand, true, false, true);
         SetMenuItemInlineAction(sortMenu, kFillGapsVerticalCommand, kFillGapsDefaultCommand, true, false, true);
+        SetMenuItemIcon(sortMenu, kDesktopAutoArrangeCommand,
+            snowdesktop::menu_fluent_glyphs::kSort, MenuIconFont::FluentRegular);
     }
     if (widgetMenu)
     {
@@ -2694,18 +2900,12 @@ void DesktopApp::ShowBackgroundContextMenu(POINT screenPoint)
     }
     SetMenuItemIcon(menu, kContextSettingsCommand, L"",
         MenuIconFont::BuiltinFluentFromLegacy, BuiltinIcon::Settings);
-    if (pageOffset_ > 0)
-        SetMenuItemIcon(menu, kContextPagePrev, L"");
-    if (pageOffset_ < maxOff)
-        SetMenuItemIcon(menu, kContextPageNext, L"");
-    if (jumpMenu)
-        SetMenuItemIcon(menu, reinterpret_cast<UINT_PTR>(jumpMenu), L"");
-
     RestoreInteractionInputFocus();
     bool wallpaperPrefetchStarted = false;
     std::optional<snowdesktop::component_preview::ApplySettings> previewApply;
     WidgetMenuPreview preview(hwnd_, menuIconDpi_, menuLightTheme_,
         static_cast<snowdesktop::modern_menu::Appearance>(menuAppearanceStyle_),
+        generalSettings_.contextMenuSubmenuEffect, uiAnimationScheduler_,
         [&](UINT command, const std::wstring& packageId) {
             return BuildAddWidgetMenuPreview(command, packageId);
         },
@@ -2846,11 +3046,14 @@ void DesktopApp::ShowBackgroundContextMenu(POINT screenPoint)
         const int spacing = static_cast<int>(std::round(iconSpacingScale_ * 100.f));
         POINT point = lastContextMenuScreenPoint_; ScreenToClient(hwnd_, &point);
         const auto* currentPage = GridPageFromPoint(point);
+        const auto gridItems = BuildGridAdjustmentMenuItems();
         snowdesktop::modern_menu::VisitItems(rootItems, [&](auto& item) {
-            if (item.command == static_cast<UINT>(reinterpret_cast<UINT_PTR>(gridAdjustmentMenu)))
+            if (item.command != 0 &&
+                (item.command == static_cast<UINT>(reinterpret_cast<UINT_PTR>(gridAdjustmentMenu)) ||
+                 item.command == static_cast<UINT>(reinterpret_cast<UINT_PTR>(pageGridAdjustmentMenu))))
             {
-                item.label = _LFW("app.menu.grid_adjust", std::to_wstring(currentPage ? currentPage->columns : 0), std::to_wstring(currentPage ? currentPage->rows : 0));
-                snowdesktop::modern_menu::UpdateItemStates(item.children, BuildGridAdjustmentMenuItems());
+                item.label = gridAdjustmentLabel(currentPage);
+                snowdesktop::modern_menu::UpdateItemStates(item.children, gridItems);
             }
             if (item.command == static_cast<UINT>(reinterpret_cast<UINT_PTR>(spacingMenu))) item.label = _LFW("app.menu.layout_spacing_pct", std::to_wstring(spacing));
             if (item.command == static_cast<UINT>(reinterpret_cast<UINT_PTR>(fontSizeMenu))) item.label = _LFW("app.menu.title_font_size_cu", FontMenuValue(itemFontSizeCu_, L""));
@@ -2872,7 +3075,8 @@ void DesktopApp::ShowBackgroundContextMenu(POINT screenPoint)
     if (!extensionDirectory.empty()) shellRequest.paths.push_back(extensionDirectory);
     shellRequest.background = true;
     shellRequest.context = snowdesktop::shell_extensions::Context::Desktop;
-    shellRequest.extended = (snowdesktop::private_pointer::KeyState(VK_SHIFT) & 0x8000) != 0;
+    shellRequest.extended = !snowdesktop::modern_menu::KeyboardContextMenu::Pending() &&
+        (snowdesktop::private_pointer::KeyState(VK_SHIFT) & 0x8000) != 0;
     auto prepareWidgetSubmenu = [&](UINT submenuCommand,
         std::vector<snowdesktop::modern_menu::Item>& children) {
         if (submenuCommand == kContextNewMenu)
@@ -2902,7 +3106,8 @@ void DesktopApp::ShowBackgroundContextMenu(POINT screenPoint)
                 ? window : actionTooltip.Window();
         }, false,
         kContextPageRename, kContextPageRenameCancel,
-        prepareWidgetSubmenu);
+        prepareWidgetSubmenu, false, nullptr,
+        [&](auto& options) { preview.ConfigureEscape(options); });
     actionTooltip.Close();
     preview.window.Close();
 
@@ -2928,6 +3133,11 @@ void DesktopApp::ShowBackgroundContextMenu(POINT screenPoint)
         RestoreInteractionInputFocus();
         return;
     }
+    if (TryOpenFilteredWorkshop(hwnd_, command))
+    {
+        RestoreDesktopWindowLayer();
+        return;
+    }
     bool needsDesktopFocus = true;
     if (shellNewMenu && shellNewMenu->Contains(command))
     {
@@ -2948,6 +3158,10 @@ void DesktopApp::ShowBackgroundContextMenu(POINT screenPoint)
     else if (command == kFillGapsDefaultCommand || command == kFillGapsVerticalCommand)
     {
         SortIcons(snowdesktop::desktop_item_sort_rules::kFillGapsVertical, true);
+    }
+    else if (command == kDesktopAutoArrangeCommand)
+    {
+        ToggleDesktopAutoArrange();
     }
     else if (command >= kContextAddLuaWidgetFirst &&
         command < kContextAddLuaWidgetFirst +
@@ -3008,6 +3222,13 @@ void DesktopApp::ShowBackgroundContextMenu(POINT screenPoint)
         case kContextSettingsCommand:
             needsDesktopFocus = false;
             ShowSettingsWindow(); break;
+        case kContextWindowsDisplaySettings:
+        case kContextWindowsPersonalization:
+            needsDesktopFocus = false;
+            ShellExecuteW(ShellDialogOwnerHwnd(), L"open",
+                command == kContextWindowsDisplaySettings ? L"ms-settings:display" : L"ms-settings:personalization",
+                nullptr, nullptr, SW_SHOWNORMAL);
+            break;
         case kContextDisplayAppearanceMore:
             needsDesktopFocus = false;
             ShowSettingsWindow(snowdesktop::SettingsRoute::ForPage(
@@ -3016,6 +3237,11 @@ void DesktopApp::ShowBackgroundContextMenu(POINT screenPoint)
         case kContextPagePrev: NavigatePageOffset(-1); break;
         case kContextPageNext: NavigatePageOffset(1); break;
         case kContextPageAdd: AddNewPage(); break;
+        case kContextPageSettings:
+            needsDesktopFocus = false;
+            ShowSettingsWindow(snowdesktop::SettingsRoute::ForPage(
+                snowdesktop::SettingsPage::DesktopPages));
+            break;
         case kContextPageRename:
         {
             const auto result = RenamePage(pageSnapshot.revision, clickedPageId, pageNameDraft);

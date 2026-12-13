@@ -47,9 +47,11 @@ struct ApplicationSource
 };
 // Read Shell selection metadata without rendering a delayed file payload.
 std::optional<ApplicationSource> ReadApplicationSource(IDataObject* source);
-// Some Start menu sources advertise an AppID in CF_HDROP. Resolve only a
-// single bare ID that matches an installed AppsFolder item.
+// Some Start menu sources advertise an AppID in CF_HDROP. Accept only a
+// single parsing ID that matches an installed AppsFolder item.
 std::optional<ApplicationSource> ResolveApplicationSource(const Paths& paths);
+// Find a saved link for this application, preferring an exact launch match.
+std::wstring FindMatchingApplicationShortcut(const ApplicationSource& application, const Paths& paths);
 
 enum class ClipboardFileSource { None, FilePaths, ShellObjects };
 // Menu admission only: never render files/descriptors or start source IO.

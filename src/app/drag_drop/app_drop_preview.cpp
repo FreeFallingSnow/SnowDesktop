@@ -347,7 +347,7 @@ DragSourceList DesktopApp::BuildDragSourceList(
             return item && item->IsSearchResult(); }))
     {
         list.hasSearchResults = true;
-        list.searchViewId = origin && dynamic_cast<WidgetContainer*>(origin)
+        list.retainedViewId = origin && dynamic_cast<WidgetContainer*>(origin)
             ? dynamic_cast<WidgetContainer*>(origin)->GetWidgetData()->id : L"";
         list.hasDesktopIcons = false;
         list.hasExternalFiles = false;
@@ -367,6 +367,18 @@ DragSourceList DesktopApp::BuildDragSourceList(
         });
         list.BindRuntimeOrigin(list.origin);
     }
+    else if (originData && originData->libraryLocations && list.hasFolderEntries)
+    {
+        list.librarySourceFolder = originData->sourceFolderPath;
+        if (auto* view = dynamic_cast<WidgetContainer*>(origin); view && view->GetWidgetData())
+            list.retainedViewId = view->GetWidgetData()->id;
+        for (auto& entry : list.entries)
+        {
+            entry.retainedItem = snowdesktop::CaptureSearchDragItem(*entry.item,
+                const_cast<DesktopApp*>(this), false);
+            entry.item = entry.retainedItem.get();
+        }
+    }
     return list;
 }
 
@@ -383,6 +395,10 @@ bool DesktopApp::IsDropFileBacked(const DragSourceList& sourceList,
     if (sourceList.Empty()) return false;
     if (targetKind == DropTargetKind::FolderMapping) return true;
     if (action == DropAction::Copy || action == DropAction::Link) return true;
+    // A change of ownership within the desktop does not require a Shell drop.
+    // Maintenance resolves the physical location once the new layout is saved.
+    if (targetKind == DropTargetKind::Desktop && IsDockFileDrag(sourceList) &&
+        !AreDesktopContentPaths(sourceList.FilePaths())) return true;
     return sourceList.hasExternalFiles || sourceList.hasFolderEntries;
 }
 
@@ -597,7 +613,61 @@ DropPreviewList DesktopApp::BuildDropPreviewList(const DragSourceList& sourceLis
 
         GridCell targetCell = ResolveDesktopRequestCell(
             sourceList, dropPoint);
-        bool internalMove = !IsDropFileBacked(sourceList, preview.targetKind, preview.action);
+        const bool internalMove = !IsDropFileBacked(sourceList, preview.targetKind, preview.action);
+        if ((internalMove || sourceList.hasFolderEntries) && IsAutoArrangeDesktopMove(sourceList, preview.action))
+        {
+            preview.hideDesktopPlacement = true;
+            if (IsDesktopIconInsertionMode())
+            {
+                PlanDesktopIconInsertion(sourceList, dropPoint, preview);
+                return preview;
+            }
+            // Sorting will choose the final coordinates. Reserve one cell per
+            // icon on this page, without translating the selection rectangle.
+            const auto* page = FindGridPage(gridPages_, targetCell.pageId);
+            if (!page) return preview;
+            std::unordered_set<size_t> moving;
+            bool changesPage = false;
+            for (const auto& entry : sourceList.entries)
+            {
+                const auto index = FindItemIndexByKey(snowdesktop::desktop_drop_dispatch::MoveKey(entry));
+                if (index >= items_.size() || !moving.insert(index).second) return preview;
+                changesPage |= items_[index].gridCell.pageId != page->id;
+            }
+            if (!changesPage) return preview;
+
+            namespace occupancy = snowdesktop::grid_occupancy;
+            occupancy::Slots used;
+            for (const auto& cache : pendingLandingCaches_)
+                if (cache.active && cache.visualId && !cache.dockMonitor)
+                    for (const auto& entry : cache.entries)
+                        if (entry.kind == DropLandingKind::DesktopCell && entry.cell.pageId == page->id)
+                            occupancy::Mark(used, entry.cell, entry.span);
+            for (const auto& widget : widgets_)
+                if (widget.gridCell.pageId == page->id && !IsGroupedWidget(widget))
+                    occupancy::MarkWidget(used, widget);
+            for (size_t i = 0; i < items_.size(); ++i)
+            {
+                const auto& item = items_[i];
+                if (item.gridCell.pageId == page->id && !item.name.empty() && !moving.contains(i) && !IsItemInAnyWidget(item))
+                    occupancy::Mark(used, item.gridCell, item.gridSpan);
+            }
+            std::vector<DropLanding> landings;
+            landings.reserve(sourceList.entries.size());
+            int nextSlot = 0;
+            for (const auto& entry : sourceList.entries)
+            {
+                const auto cell = occupancy::NextFree(*page, false, {1, 1}, used, nextSlot);
+                if (!cell) return preview;
+                auto& landing = landings.emplace_back();
+                landing.kind = DropLandingKind::DesktopCell;
+                landing.sourceIndex = entry.sourceIndex;
+                landing.cell = *cell;
+            }
+            preview.anchorCell = landings.front().cell;
+            preview.landings = std::move(landings);
+            return preview;
+        }
         if (internalMove && sourceList.SourceSurfaceKind() == snowdesktop::slot_contract::SlotSurfaceKind::Dock &&
             snowdesktop::desktop_drop_dispatch::OrdinaryFiles(sourceList))
         {
@@ -626,6 +696,7 @@ DropPreviewList DesktopApp::BuildDropPreviewList(const DragSourceList& sourceLis
                 landing.cell = result.cell; landing.span = result.span;
                 preview.landings.push_back(std::move(landing));
             }
+            SetDesktopArrivalPreview(sourceList, dropPoint, preview);
             return preview;
         }
         if (internalMove)
@@ -633,6 +704,7 @@ DropPreviewList DesktopApp::BuildDropPreviewList(const DragSourceList& sourceLis
         preview.anchorCell = targetCell;
         preview.fileBacked = !internalMove;
         preview.landings = BuildDesktopLandings(sourceList, targetCell, internalMove);
+        SetDesktopArrivalPreview(sourceList, dropPoint, preview);
         return preview;
     }
 
@@ -704,22 +776,29 @@ DropPreviewList DesktopApp::BuildDropPreviewList(const DragSourceList& sourceLis
         const bool sourceFromDock = std::any_of(sourceList.entries.begin(), sourceList.entries.end(),
             [](const DragSourceEntry& entry) { return entry.fromDock; });
         if (preview.targetKind == DropTargetKind::FolderMapping && sourceFromDock &&
-            preview.action == DropAction::Move)
+            preview.action == DropAction::Move &&
+            std::ranges::any_of(sourceList.entries, [&](const auto& entry) {
+                return entry.fromDock && CanPinExistingDesktopPaths({entry.filePath});
+            }))
         {
             // Dock entries are layout references. A logical move out of Dock
             // must not physically remove the backing desktop file/shortcut.
             preview.action = DropAction::Copy;
             preview.consumeDockSource = true;
         }
-        if (preview.targetWidget &&
-            preview.targetWidget->dateHeaders &&
-            !sourceList.hasSearchResults && sourceList.origin == preview.targetContainer &&
-            preview.action == DropAction::Move)
+        const bool reorder = !sourceList.hasSearchResults && sourceList.origin == preview.targetContainer &&
+            preview.action == DropAction::Move && (sourceList.librarySourceFolder.empty() ||
+                PathsEqualInsensitive(sourceList.librarySourceFolder, preview.targetWidget->sourceFolderPath));
+        if (preview.targetWidget->dateHeaders && reorder)
             return preview;
-        preview.fileBacked = !(
-            !sourceList.hasSearchResults && sourceList.origin == preview.targetContainer &&
-            preview.action == DropAction::Move) &&
-            IsDropFileBacked(sourceList, preview.targetKind, preview.action);
+        preview.fileBacked = !reorder && IsDropFileBacked(sourceList, preview.targetKind, preview.action);
+        if (preview.fileBacked && generalSettings_.dockContentStorageEnabled && preview.targetKind == DropTargetKind::KeyedWidget &&
+            preview.targetWidget && IsDockContentWidget(*preview.targetWidget) &&
+            (!sourceList.hasOriginWidget || sourceList.originWidgetId != preview.targetWidget->id))
+        {
+            const auto paths = sourceList.FilePaths();
+            preview.storeInDockDirectory = paths.size() == sourceList.entries.size() && AreDesktopContentPaths(paths);
+        }
         for (const auto* entry : snowdesktop::desktop_icon_drop_order::WidgetInsertionSources(
                 sourceList, savedPageIds_))
         {
@@ -748,7 +827,8 @@ DropPreviewList DesktopApp::BuildDropPreviewList(const DragSourceList& sourceLis
  * @param count 外部文件数量。
  * @return 拖拽预览列表。
  */
-DropPreviewList DesktopApp::BuildExternalDesktopPreviewList(GridCell targetCell, size_t count) const
+DropPreviewList DesktopApp::BuildExternalDesktopPreviewList(GridCell targetCell, size_t count,
+    std::optional<POINT> point) const
 {
     DragSourceList list;
     list.hasExternalFiles = true;
@@ -767,6 +847,7 @@ DropPreviewList DesktopApp::BuildExternalDesktopPreviewList(GridCell targetCell,
     preview.fileBacked = true;
     preview.anchorCell = targetCell;
     preview.landings = BuildDesktopLandings(list, targetCell, false);
+    if (point) SetDesktopArrivalPreview(list, *point, preview);
     return preview;
 }
 

@@ -18,6 +18,7 @@
 #include "settings/animation_settings.h"
 #include "app/popup/categorized_popup_scope.h"
 #include "app/layout/interactive_layout_save.h"
+#include "widgets/widget_folder_search.h"
 
 // Primary-button press handling and drag-source initialization.
 
@@ -82,7 +83,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
     ClearPopupDragTarget();
     pendingWidgetButtonAction_ = WidgetHit::None;
     pendingWidgetButtonClosedPopup_ = false;
-    folderReadWork_.Cancel(snowdesktop::folder_preview::kResolveWorkKey);
+    folderPreviewTargetReads_.CancelPreview();
     if (HandleUsageGuidePointerDown(pt)) return;
     {
         snowdesktop::InteractiveLayoutSave save(this);
@@ -303,7 +304,11 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
         IsWindow(floatingPopupHwnd_))
         interactionCaptureHwnd =
             floatingPopupHwnd_;
+    if (message == WM_LBUTTONDOWN && !pendingLandingCaches_.empty() && !dragSession_.HasContext() &&
+        RouteFileDropPointer(WM_LBUTTONDOWN, pt)) return;
     dockPressedContainer_ = pointDock;
+    dockPressedVisualBounds_ = {};
+    dockPressedRunningIconSize_ = 0;
     // Dock is an app switcher: do not move focus away from the current app before
     // deciding whether this click should minimize or restore it. The decision
     // itself is captured from the indicator state during hit testing below.
@@ -346,6 +351,11 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
     pendingCtrlToggleWidgetItem_ = nullptr;
     marqueeRect_ = MakeRect(pt.x, pt.y, pt.x, pt.y);
 
+    if (dockFolderPopupContainer_) dockFolderPopupContainer_->ClearLibraryTabFocus();
+    for (const auto& container : containers_)
+        if (auto* mapping = dynamic_cast<FolderMapping*>(container.get()))
+            mapping->ClearLibraryTabFocus();
+
     const auto blurSearch = [this](ScrollingItemWidget& view) {
         const bool focused = view.IsSearchFocused();
         view.SetSearchFocused(false);
@@ -370,6 +380,14 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
                 UpdateHostInputImePosition();
                 if (folderPreview_) RefreshDockFolderPopupGeometry();
                 if (!inlineFolderPreview) InvalidateWidgetControls(*view);
+                return;
+            }
+            if (auto* mapping = dynamic_cast<FolderMapping*>(view); mapping && mapping->BeginLibraryTabPress(pt))
+            {
+                mapping->SetSearchFocused(false);
+                mouseDownHit_ = nullptr;
+                snowdesktop::private_pointer::SetPointerCapture(interactionCaptureHwnd);
+                InvalidateWidgetControls(*mapping);
                 return;
             }
             if (view->BeginCategoryTabDrag(pt))
@@ -423,7 +441,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
 
     const bool quickNavigationWasOpen =
         quickNavigation_->open;
-    if (HandleQuickNavigationClick(pt))
+    if (BeginQuickNavigationItemPress(pt) || HandleQuickNavigationClick(pt))
     {
         mouseDown_ = false;
         return;
@@ -568,6 +586,37 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
                             NextDetailsSortAscending(&dockFolderPopupWidget_, column));
                     }
                 }
+                return;
+            }
+            if (auto* search = dockFolderPopupContainer_.get(); snowdesktop::IsLibraryFolderSearch(search))
+            {
+                GetHostedFolderMappingPopupView(popup);
+                if (auto* hit = snowdesktop::HitFolderSearchItem(*search, pt))
+                {
+                    auto pressed = ScrollingItemWidget::CopyMemberForPress(*hit);
+                    if (!pressed) return;
+                    const auto key = GetItemSelectionKey(hit);
+                    const auto scope = GetPopupSelectionScope();
+                    if (shift) ExtendPointerSelection(scope, GetPopupSelectionTargets(), key, ctrl);
+                    else
+                    {
+                        const bool wasSelected = pressed->IsSelected();
+                        if (!ctrl && !wasSelected) ClearSelection();
+                        if (!ctrl && wasSelected && !alt) pendingPlainSelectionScope_ = scope;
+                        pressed->SetSelected(true);
+                        selectionController_.RememberAnchor(scope, key);
+                        if (ctrl && wasSelected) pendingCtrlToggleWidgetItem_ = pressed.get();
+                    }
+                    popupMouseDownItem_ = std::move(pressed);
+                    mouseDownHit_ = popupMouseDownItem_.get();
+                    snowdesktop::private_pointer::SetPointerCapture(interactionCaptureHwnd);
+                }
+                else
+                {
+                    mouseDown_ = false;
+                    if (!search->ExpandFolderSearchAtPoint(pt) && !ctrl) ClearSelection();
+                }
+                InvalidateWidgetControls(*search);
                 return;
             }
             bool clickedPopupItem = false;
@@ -906,6 +955,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
                     }
                 }
                 mouseDownHit_ = dockItem;
+                dockPressedVisualBounds_ = dock->GetElementVisualRect(dockItem->GetBounds(), pt);
                 snowdesktop::private_pointer::SetPointerCapture(interactionCaptureHwnd);
                 // The Dock HWND presents its press. Desktop pixels only change if
                 // the press also removed a selection or keyboard focus elsewhere.
@@ -946,6 +996,11 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
                         : windowRules::ResolveDockClickAction(true, minimized, foreground));
                 }
                 mouseDownHit_ = runningItem;
+                const RECT base = runningItem->GetBounds();
+                const RECT visual = dock->GetElementVisualRect(base, pt);
+                dockPressedVisualBounds_ = dock->WindowTitleIconRect(base, visual,
+                    dock->RunningTitleGroup(runningItem->GetRunningIndex()));
+                dockPressedRunningIconSize_ = dock->GetElementIconSize(base, visual);
                 snowdesktop::private_pointer::SetPointerCapture(interactionCaptureHwnd);
                 InvalidateRect(hwnd_, nullptr, FALSE);
                 return;
@@ -972,6 +1027,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
                         state == DockWindowVisualState::Foreground));
                 }
                 mouseDownHit_ = frequentItem;
+                dockPressedVisualBounds_ = dock->GetElementVisualRect(frequentItem->GetBounds(), pt);
                 snowdesktop::private_pointer::SetPointerCapture(interactionCaptureHwnd);
                 InvalidateRect(hwnd_, nullptr, FALSE);
                 return;
@@ -1442,6 +1498,29 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
                     SyncKeyboardNavFromSelection();
                 }
                 SaveLayoutSlots();
+                InvalidateWidgetControls(*wc);
+            }
+            return;
+        }
+        else if (wh == WidgetHit::LibraryLocationTab)
+        {
+            const auto begin = [&](FolderMapping& mapping) {
+                if (!mapping.BeginLibraryTabPress(pt)) return false;
+                mapping.SetSearchFocused(false);
+                return true;
+            };
+            auto* mapping = dynamic_cast<FolderMapping*>(wc);
+            auto* group = dynamic_cast<FileGroup*>(wc);
+            if ((mapping && begin(*mapping)) || (group && group->WithHostedLibraryView(begin)))
+            {
+                if (group)
+                {
+                    group->SetSearchFocused(false);
+                    group->InvalidateHostedView();
+                }
+                mouseDownWidgetIndex_ = wi;
+                mouseDownHit_ = nullptr;
+                snowdesktop::private_pointer::SetPointerCapture(interactionCaptureHwnd);
                 InvalidateWidgetControls(*wc);
             }
             return;

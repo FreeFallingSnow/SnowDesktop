@@ -10,12 +10,10 @@
 namespace snowdesktop::winui
 {
 
-/** Runtime gates for settings pages that must not be discoverable by default. */
+/** Visibility of the Debug page. */
 struct SettingsShellPageVisibility
 {
-    bool developerTools = false;
     bool debug = false;
-    bool advancedSettings = false;
 
     [[nodiscard]] bool Allows(SettingsPage page) const noexcept;
 

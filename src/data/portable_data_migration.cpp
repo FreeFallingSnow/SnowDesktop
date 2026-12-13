@@ -1,12 +1,17 @@
 #include "portable_data_migration.h"
+#include "drag_drop/drop_staging.h"
+#include "platform/process_lifetime.h"
 
 #include <windows.h>
 
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <chrono>
 #include <fstream>
+#include <string_view>
 #include <system_error>
+#include <thread>
 
 namespace snowdesktop::migration
 {
@@ -144,22 +149,13 @@ bool FinalizeMarker(const std::filesystem::path& marker,
     return false;
 }
 
-bool ReadPendingToken(const std::filesystem::path& marker,
-    std::wstring& token, std::string& error)
+bool ParsePendingToken(std::string_view text, std::wstring& token, std::string& error)
 {
-    std::ifstream input(marker, std::ios::binary);
-    if (!input)
-    {
-        error = "cannot read pending migration marker";
-        return false;
-    }
-    std::string text((std::istreambuf_iterator<char>(input)),
-        std::istreambuf_iterator<char>());
     while (!text.empty() &&
         (text.back() == '\r' || text.back() == '\n' ||
             std::isspace(static_cast<unsigned char>(text.back()))))
     {
-        text.pop_back();
+        text.remove_suffix(1);
     }
     token.assign(text.begin(), text.end());
     if (!IsSafeToken(token))
@@ -169,6 +165,161 @@ bool ReadPendingToken(const std::filesystem::path& marker,
     }
     return true;
 }
+
+bool ReadPendingToken(const std::filesystem::path& marker,
+    std::wstring& token, std::string& error)
+{
+    std::ifstream input(marker, std::ios::binary);
+    if (!input)
+    {
+        error = "cannot read pending migration marker";
+        return false;
+    }
+    const std::string text((std::istreambuf_iterator<char>(input)),
+        std::istreambuf_iterator<char>());
+    return ParsePendingToken(text, token, error);
+}
+
+std::wstring_view BackupTokenOwner(std::wstring_view token)
+{
+    // TimestampToken: YYYYMMDD-HHMMSS-mmm-pid-tick-sequence.
+    constexpr std::array<std::size_t, 6> lengths{8, 6, 3, 10, 20, 20};
+    std::wstring_view owner;
+    for (std::size_t part = 0; part < lengths.size(); ++part)
+    {
+        const auto separator = token.find(L'-');
+        if ((separator == token.npos) != (part == lengths.size() - 1)) return {};
+        const auto field = token.substr(0, separator);
+        if (field.empty() || field.size() > lengths[part] ||
+            (part < 3 && field.size() != lengths[part]) ||
+            field.find_first_not_of(L"0123456789") != field.npos) return {};
+        if (part == 3) owner = field;
+        if (separator != token.npos) token.remove_prefix(separator + 1);
+    }
+    return owner;
+}
+
+bool RegularDirectory(const std::filesystem::path& path)
+{
+    const DWORD attributes = GetFileAttributesW(path.c_str());
+    return attributes != INVALID_FILE_ATTRIBUTES &&
+        (attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) == FILE_ATTRIBUTE_DIRECTORY;
+}
+
+class PendingMarkerLock
+{
+public:
+    PendingMarkerLock(const std::filesystem::path& root, bool wait)
+    {
+        const auto path = root / L".pending.lock";
+        using namespace std::chrono;
+        const auto deadline = steady_clock::now() + seconds(2);
+        do
+        {
+            handle_ = CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE | DELETE, 0, nullptr,
+                OPEN_ALWAYS, FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
+            if (handle_ != INVALID_HANDLE_VALUE)
+            {
+                BY_HANDLE_FILE_INFORMATION info{};
+                if (!GetFileInformationByHandle(handle_, &info) ||
+                    (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)))
+                {
+                    CloseHandle(handle_);
+                    handle_ = INVALID_HANDLE_VALUE;
+                }
+                return;
+            }
+            const DWORD failure = GetLastError();
+            if (!wait || (failure != ERROR_SHARING_VIOLATION && failure != ERROR_ACCESS_DENIED)) return;
+            std::this_thread::sleep_for(milliseconds(10));
+        } while (steady_clock::now() < deadline);
+    }
+    ~PendingMarkerLock() { if (handle_ != INVALID_HANDLE_VALUE) CloseHandle(handle_); }
+    PendingMarkerLock(const PendingMarkerLock&) = delete;
+    PendingMarkerLock& operator=(const PendingMarkerLock&) = delete;
+    explicit operator bool() const { return handle_ != INVALID_HANDLE_VALUE; }
+private:
+    HANDLE handle_ = INVALID_HANDLE_VALUE;
+};
+
+bool PendingToken(const std::filesystem::path& directory, std::wstring& token)
+{
+    const PendingMarkerLock lock(directory, false);
+    if (!lock) return false;
+    const auto marker = directory / kPendingMarker;
+    // MoveFileExW cannot replace an open target even with delete sharing.
+    // Keep this read under the same short transaction as Queue and ApplyPending.
+    const HANDLE file = CreateFileW(marker.c_str(), GENERIC_READ,
+        FILE_SHARE_READ, nullptr,
+        OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (file == INVALID_HANDLE_VALUE)
+    {
+        const DWORD error = GetLastError();
+        return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND;
+    }
+    BY_HANDLE_FILE_INFORMATION attributes{};
+    std::array<char, 129> text{};
+    DWORD read = 0;
+    const bool readable = GetFileInformationByHandle(file, &attributes) &&
+        !(attributes.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) &&
+        !attributes.nFileSizeHigh && attributes.nFileSizeLow < text.size() &&
+        ReadFile(file, text.data(), static_cast<DWORD>(text.size()), &read, nullptr) &&
+        read == attributes.nFileSizeLow;
+    CloseHandle(file);
+    std::string error;
+    return readable && ParsePendingToken(std::string_view(text.data(), read), token, error);
+}
+}
+
+std::size_t CollectAbandonedScratch(const std::filesystem::path& stateRoot, std::stop_token stop)
+{
+    if (stateRoot.empty() || stop.stop_requested()) return 0;
+    using namespace std::chrono;
+    enum class Kind { Backup, Migration, ImportExport };
+    struct ScratchRoot { std::filesystem::path directory; std::wstring_view prefix; Kind kind; };
+    std::error_code error;
+    auto root = ExtendedLengthPath(stateRoot, error);
+    if (error || !RegularDirectory(root)) return 0;
+    const auto temp = root / L"TempState";
+    const auto now = std::filesystem::file_time_type::clock::now();
+    std::size_t removed = 0;
+    for (const auto& [directory, prefix, kind] : std::array{
+            ScratchRoot{root / L"FullBackups", L".staging-", Kind::Backup},
+            ScratchRoot{MigrationRoot(root), L"staging-", Kind::Migration},
+            ScratchRoot{temp / L"BackupImport", L"", Kind::ImportExport},
+            ScratchRoot{temp / L"BackupExport", L"", Kind::ImportExport}})
+    {
+        if ((kind != Kind::Backup && !RegularDirectory(temp)) || !RegularDirectory(directory)) continue;
+        error.clear();
+        for (std::filesystem::directory_iterator entry(directory, error), end;
+            !error && entry != end; entry.increment(error))
+        {
+            if (stop.stop_requested()) return removed;
+            const auto path = entry->path();
+            const auto filename = path.filename().native();
+            const std::wstring_view name(filename);
+            const bool completed = kind == Kind::Migration && name.starts_with(L"completed-") &&
+                name.ends_with(L".txt");
+            if (!completed && !name.starts_with(prefix)) continue;
+            const auto token = completed ? name.substr(10, name.size() - 14) : name.substr(prefix.size());
+            const auto owner = BackupTokenOwner(token);
+            if (owner.empty()) continue;
+            const DWORD attributes = GetFileAttributesW(path.c_str());
+            if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_REPARSE_POINT) ||
+                ((attributes & FILE_ATTRIBUTE_DIRECTORY) != 0) == completed) continue;
+            std::error_code stampError;
+            const auto stamp = entry->last_write_time(stampError);
+            if (stampError || now - stamp < (completed ? days(30) : days(1)) ||
+                !process_lifetime::Exited(owner)) continue;
+            if (kind == Kind::Migration && !completed)
+            {
+                std::wstring pending;
+                if (!PendingToken(directory, pending) || token == pending) continue;
+            }
+            if (drop_staging::RemoveTree(path)) ++removed;
+        }
+    }
+    return removed;
 }
 
 CopyResult CopyDataTree(const std::filesystem::path& source,
@@ -402,6 +553,12 @@ bool Queue(const std::filesystem::path& stateRoot,
         error = "cannot create migration state directory: " + ec.message();
         return false;
     }
+    const PendingMarkerLock lock(root, true);
+    if (!lock)
+    {
+        error = "portable migration state is busy or unavailable";
+        return false;
+    }
     const auto temporary = root / L"pending.tmp";
     {
         std::ofstream output(temporary,
@@ -451,6 +608,16 @@ ApplyResult ApplyPending(const std::filesystem::path& stateRoot)
     if (!std::filesystem::is_regular_file(marker, ec))
         return result;
 
+    const PendingMarkerLock lock(root, true);
+    if (!lock)
+    {
+        result.ok = false;
+        result.pending = true;
+        result.error = "portable migration state is busy or unavailable";
+        return result;
+    }
+    if (!std::filesystem::is_regular_file(marker, ec))
+        return result;
     result.pending = true;
     std::wstring token;
     if (!ReadPendingToken(marker, token, result.error))

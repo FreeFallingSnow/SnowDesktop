@@ -1,9 +1,18 @@
 #include "tray_service.h"
+#include <algorithm>
 #include <sstream>
 #include <iomanip>
 
 namespace snowdesktop::tray
 {
+void Icon::SetPixels(std::span<const std::uint32_t> pixels)
+{
+    if (pixels.empty())
+        pixels_.reset();
+    else if (!std::ranges::equal(Pixels(), pixels))
+        pixels_ = std::make_shared<const std::vector<std::uint32_t>>(pixels.begin(), pixels.end());
+}
+
 std::string Key(const Identity& identity)
 {
     std::ostringstream key;
@@ -104,12 +113,13 @@ bool Apply(std::vector<Icon>& icons, const Event& event)
         // Keep a valid transparent bitmap so every tray presenter retains the
         // slot and callback target without drawing a fallback glyph.
         found->width = found->height = 1;
-        found->pixels.assign(1, 0);
+        constexpr std::uint32_t transparent[]{0};
+        found->SetPixels(transparent);
     }
     else if (image)
     {
         found->width = event.width; found->height = event.height;
-        found->pixels.assign(event.pixels.begin(), event.pixels.begin() + event.width * event.height);
+        found->SetPixels(std::span(event.pixels).first(event.width * event.height));
     }
     return true;
 }

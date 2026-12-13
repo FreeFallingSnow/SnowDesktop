@@ -11,6 +11,10 @@
 
 namespace snowdesktop::window_support
 {
+enum class WindowAction { Pin, Unpin, Minimize, Restore, Close, ConfigureSupport, RevokeSupport };
+void NotifyWindowActionFailure(WindowAction action, DWORD error,
+    protocol::WindowIdentity target = {});
+
 class ShowDesktopCompletion final
 {
 public:
@@ -58,6 +62,9 @@ public:
     void SetAuthorizationRequestHandler(std::function<void()> handler);
     void SetStatusChangedHandler(std::function<void()> handler);
     bool RequestPinAuthorization(HWND target);
+    // Called on the host UI thread after an explicit request. The next action
+    // for the same window and state replaces the previous observation.
+    void ObserveWindowAction(WindowAction action, HWND target, DWORD timeoutMs = 5000);
     bool Submit(protocol::Request request, Completion completion = {});
     std::shared_ptr<ShowDesktopCompletion> PrepareShowDesktop(
         protocol::ShowDesktopPreparation preparation, bool alignOnly = false);

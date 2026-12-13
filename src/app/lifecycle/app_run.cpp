@@ -15,6 +15,7 @@
 #include "icons/icon_library.h"
 #include "ui/render/app_font.h"
 #include "diagnostics/diagnostic_log.h"
+#include "widget/packages/widget_package_host.h"
 #include "widget/runtime/widget_engine.h"
 #include "platform/single_instance.h"
 #include "settings/settings_snapshot.h"
@@ -514,16 +515,19 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
         WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Runtime, message.c_str());
     };
 
+    namespace startup = snowdesktop::startup_diagnostics;
     MigrateLegacyDataPaths();
     const std::wstring startupIdentity = L"Run start version=" + Utf8ToWide(snowdesktop::ApplicationVersion()) +
         L" pid=" + std::to_wstring(GetCurrentProcessId()) +
         L" logModules=" + std::to_wstring(snowdesktop::diagnostics::enabledLogModules.load(std::memory_order_relaxed));
     WriteDiagnosticLogEntry(startupIdentity.c_str());
+    logStartupStage(L"data paths ready");
+    startup::Scope loadStartupLayout(L"LoadStartupLayout", true);
 
     {
         std::wstring langDir = GetExecutableDirectoryPath();
         langDir += L"\\lang";
-        Locale::Instance().Init(langDir.c_str());
+        startup::Call(L"InitializeLocale", [&] { Locale::Instance().Init(langDir.c_str()); });
     }
 
     const auto& deployment = snowdesktop::deployment::GetRuntimeDeploymentContext();
@@ -553,7 +557,7 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
         ~OleUninitializeOnExit() noexcept { OleUninitialize(); }
     };
     const OleUninitializeOnExit oleUninitializeOnExit;
-    InitializeSettingsController();
+    startup::Call(L"InitializeSettingsController", [&] { InitializeSettingsController(); });
 
     if (!uiAnimationScheduler_.Initialize())
     {
@@ -566,14 +570,14 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
     initialShellReadPending_ = true;
 
     // Resolve the persisted desktop mode before touching Explorer's icon layer.
-    LoadGeneralSettingsAndApply();
+    startup::Call(L"LoadGeneralSettingsAndApply", [&] { LoadGeneralSettingsAndApply(); });
 
     // Discover Explorer now, but retain its icons until our first complete
     // composition frame has been prepared. Bootstrap can take several seconds.
     // The overlay belongs above DefView in its existing parent. Requesting a
     // separate wallpaper WorkerW is unnecessary and can disturb Wallpaper
     // Engine's host before tray re-registration (issue #29).
-    desktopWindows_ = FindDesktopWindows();
+    desktopWindows_ = startup::Call(L"FindDesktopWindows", [] { return FindDesktopWindows(); });
     if (desktopWindows_.host && IsWindow(desktopWindows_.host))
         GetWindowThreadProcessId(desktopWindows_.host,
             &desktopHostExplorerProcessId_);
@@ -606,9 +610,10 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
     virtualWidth_ = GetSystemMetrics(SM_CXVIRTUALSCREEN);
     virtualHeight_ = GetSystemMetrics(SM_CYVIRTUALSCREEN);
     BeginIconLoadGeneration();
-    LoadDockSettingsAndApply();
-    LoadDockUsageStats();
-    LoadLayoutSlots();
+    startup::Call(L"LoadDockSettingsAndApply", [&] { LoadDockSettingsAndApply(); });
+    startup::Call(L"LoadDockUsageStats", [&] { LoadDockUsageStats(); });
+    startup::Call(L"LoadLayoutSlots", [&] { LoadLayoutSlots(); });
+    loadStartupLayout.Finish();
     logStartupStage(L"layout loaded");
     if (settingsController_)
     {
@@ -763,6 +768,8 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
         });
     if (dockWindowPreview_)
         dockWindowPreview_->SetPinBorderAppearance(CurrentPersonalization());
+    if (dockWindowPreview_)
+        dockWindowPreview_->SetCloakRecoveryCallback([this](HWND window) { RecoverDockWindowFromPreview(window); });
     if (!CreateDesktopInputWindow(parent))
     {
         WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Runtime, L"CreateInputWindow FAILED", DiagnosticLogLevel::Error);
@@ -894,7 +901,7 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
     if (const HRESULT result = dcompDevice_->CreateVisual(&dcompVisual_); FAILED(result))
         { WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Runtime, L"CreateVisual FAILED", DiagnosticLogLevel::Error); return static_cast<int>(result); }
     dcompTarget_->SetRoot(dcompVisual_.Get());
-    if (const HRESULT result = CreateOrResizeCompositionSurface(); FAILED(result))
+    if (const HRESULT result = EnsureDesktopOutputComposition(); FAILED(result))
         { WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Runtime, L"CreateCompositionSurface FAILED", DiagnosticLogLevel::Error); return static_cast<int>(result); }
     WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Runtime, L"Composition target ready");
 
@@ -937,9 +944,9 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
     // already contains more items than the visible grids can create virtual
     // overflow pages during the initial load.
     {
-        snowdesktop::startup_diagnostics::Scope startup(L"InitialDesktopLoad", true);
-        snowdesktop::startup_diagnostics::Call(L"StartInitialShellRead", [&] { StartInitialShellRead(); });
-        snowdesktop::startup_diagnostics::Call(L"PollInitialShellRead", [&] {
+        startup::Scope initialDesktopLoad(L"InitialDesktopLoad", true);
+        startup::Call(L"StartInitialShellRead", [&] { StartInitialShellRead(); });
+        startup::Call(L"PollInitialShellRead", [&] {
             PollInitialShellRead();
         });
         if (!desktopItemsReady_)
@@ -950,7 +957,7 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
             WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Runtime,
                 L"Startup Shell read pending; saved widgets shown, desktop items deferred");
         }
-        snowdesktop::startup_diagnostics::Call(L"StartIconLoader", [&] { StartIconLoader(); });
+        startup::Call(L"StartIconLoader", [&] { StartIconLoader(); });
     }
     logStartupStage(desktopItemsReady_
         ? L"desktop items ready" : L"desktop items deferred");
@@ -1064,9 +1071,10 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
         return snowdesktop::window_support::WindowSupport().Status();
     };
     settingsHostOptions.configureWindowSupport = [](bool enabled, HWND owner) {
-        snowdesktop::window_support::WindowSupport().Configure(enabled, owner, [](DWORD error) {
+        using namespace snowdesktop::window_support;
+        WindowSupport().Configure(enabled, owner, [enabled](DWORD error) {
             if (error && error != ERROR_CANCELLED)
-                snowdesktop::operation_feedback::Report({"settings.general.windowSupport.operationFailed", {}, error});
+                NotifyWindowActionFailure(enabled ? WindowAction::ConfigureSupport : WindowAction::RevokeSupport, error);
         });
     };
     settingsHostOptions.advancedFeatureStatus = [this]() {
@@ -1132,16 +1140,22 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
         // platform state. Never lend a worker the application or controller.
         if (settingsExternalRefresh->Request(std::move(complete)))
         {
+            const auto mutationRevision = settingsAutoStartMutationRevision_;
             const bool submitted = shellModelWork_.Submit(L"settings-auto-start",
                 [] { return QueryAutoStartState(); },
-                [this, settingsExternalRefresh](snowdesktop::AutoStartQueryResult state) {
+                [this, settingsExternalRefresh, mutationRevision](snowdesktop::AutoStartQueryResult state) {
+                    if (mutationRevision != settingsAutoStartMutationRevision_)
+                    {
+                        settingsExternalRefresh->Complete();
+                        return;
+                    }
                     settingsAutoStartState_ = std::move(state);
                     if (settingsController_ && settingsAutoStartState_.stateKnown)
                     {
-                        GeneralSettings general = generalSettings_;
-                        general.autoStartEnabled = settingsAutoStartState_.enabled;
-                        if (settingsController_->SynchronizeGeneral(general))
-                            generalSettings_.autoStartEnabled = general.autoStartEnabled;
+                        generalSettings_.autoStartEnabled = settingsAutoStartState_.enabled;
+                        generalSettings_.autoStartPriority = settingsAutoStartState_.priority;
+                        settingsController_->SynchronizeAutoStart(
+                            generalSettings_.autoStartEnabled, generalSettings_.autoStartPriority);
                     }
                     settingsExternalRefresh->Complete();
                 }, controlHwnd_ ? controlHwnd_ : hwnd_, kBackgroundShellReadyMessage);
@@ -1170,18 +1184,7 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
         (void)settingsController_->SynchronizeDesktop(std::move(desktop));
         SyncSystemTaskbarSettingsFromWindows();
     };
-    settingsHostOptions.developerToolsVisible = [this]() {
-        if (settingsController_)
-        {
-            const auto snapshot = settingsController_->Snapshot();
-            if (snapshot && snapshot->sessionActive)
-            {
-                return snapshot->values.general.
-                    widgetDeveloperToolsEnabled;
-            }
-        }
-        return generalSettings_.widgetDeveloperToolsEnabled;
-    };
+    settingsHostOptions.diagnosticLogPath = snowdesktop::data_paths::GetDiagnosticLogPath;
     settingsHostOptions.debugVisible = [this]() {
         return snowdesktop::debug_profile::Enabled() || !initializationExperimentDirectory_.empty();
     };
@@ -1239,18 +1242,7 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
         }
         return instances;
     };
-    settingsHostOptions.widgetsPage.developerOverridesVisible = [this]() {
-        if (settingsController_)
-        {
-            const auto snapshot = settingsController_->Snapshot();
-            if (snapshot && snapshot->sessionActive)
-            {
-                return snapshot->values.general.
-                    widgetDeveloperToolsEnabled;
-            }
-        }
-        return generalSettings_.widgetDeveloperToolsEnabled;
-    };
+    settingsHostOptions.widgetsPage.developerOverridesVisible = [] { return true; };
     settingsHostOptions.widgetsPage.openDevelopmentFolder = [this]() {
         const auto paths = WidgetEngine::GetWidgetPackagePaths();
         if (!snowdesktop::ShellLaunchWorker::ExecuteInteractive(
@@ -1265,18 +1257,6 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
     };
     settingsHostOptions.widgetsPage.developmentProjectCreated = [this](
         const std::filesystem::path& projectRoot) {
-        if (settingsController_)
-        {
-            const auto snapshot = settingsController_->Snapshot();
-            if (snapshot && snapshot->sessionActive)
-            {
-                GeneralSettings general = snapshot->values.general;
-                general.widgetDeveloperToolsEnabled = true;
-                settingsController_->UpdateGeneral(
-                    std::move(general),
-                    snowdesktop::SettingsUpdateMode::PreviewAndCommit);
-            }
-        }
         if (!projectRoot.empty())
         {
             (void)snowdesktop::ShellLaunchWorker::ExecuteInteractive(
@@ -1756,6 +1736,9 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
                     (void)PostMessageW(widgetAudioWakeWindow,
                         kWidgetTaskWakeMessage, 0, 0);
             });
+        widgetEngine_->SetCalendarEventsChangedCallback([this] {
+            if (systemPanel_) systemPanel_->RequestCalendarRefresh();
+        });
         ConfigureSteamWidgetMultiplayer(executableDirectory / L"SnowDesktopSteamBridge.exe");
         const auto steamWidgetLobby = pendingSteamWidgetLobby_ ? pendingSteamWidgetLobby_ :
             snowdesktop::single_instance::ParseSteamWidgetLobby(GetCommandLineW());
@@ -1915,13 +1898,15 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
     logStartupStage(L"services ready");
     if (customDesktopVisible_)
     {
+        startup::Scope prepareFirstFrame(L"PrepareDesktopFirstFrame", true);
         // Consume only already-completed icon work, without pumping unrelated
         // commands or waiting for slow Shell providers. Bound the batch even if
         // phase-two results arrive while phase-one completions are applied.
-        PollInitialShellRead();
-        iconWork_.Drain();
-        FinishWidgetGroupTransitions();
-        if (!OnPaint() || !FlushPendingCompositionCommit())
+        startup::Call(L"PollInitialShellRead", [&] { PollInitialShellRead(); });
+        startup::Call(L"DrainReadyIcons", [&] { iconWork_.Drain(); });
+        startup::Call(L"FinishWidgetGroupTransitions", [&] { FinishWidgetGroupTransitions(); });
+        if (!startup::Call(L"PaintDesktop", [&] { return OnPaint(); }) ||
+            !startup::Call(L"FlushDesktopComposition", [&] { return FlushPendingCompositionCommit(); }))
         {
             WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Runtime,
                 L"Startup first frame FAILED; native desktop retained",
@@ -1935,14 +1920,19 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
     // thread cannot hide native icons or attach an input queue to Explorer.
     if (!startupAnimation.BeginDesktopHandoff())
         return ERROR_CANCELLED;
+    startup::Scope prepareHandoff(L"PrepareDesktopHandoff", true);
     // Resolve the current host again after slow Shell/widget initialization.
     // Attach only once the full initial model and its first frame are ready.
-    desktopWindows_ = FindDesktopWindows();
-    parent = desktopWindows_.host ? desktopWindows_.host : GetDesktopWindow();
-    AttachWindowToDesktopHost(parent);
+    startup::Call(L"AttachDesktopHost", [&] {
+        desktopWindows_ = FindDesktopWindows();
+        parent = desktopWindows_.host ? desktopWindows_.host : GetDesktopWindow();
+        AttachWindowToDesktopHost(parent);
+    });
     if (customDesktopVisible_)
     {
-        if (desktopBackdropCompositor_.Initialize(hwnd_, false))
+        if (startup::Call(L"InitializeDesktopBackdrop", [&] {
+                return desktopBackdropCompositor_.Initialize(hwnd_, false);
+            }))
         {
             nativeGlassPanelReadyLogged_ = false;
             WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Runtime,
@@ -1959,7 +1949,8 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
         // all visible panels while both desktop windows are still hidden;
         // WM_PAINT after ShowWindow may cover only part of the virtual screen.
         // A successful submission does not certify the eventual DWM pixels.
-        if (!OnPaint() || !FlushPendingCompositionCommit())
+        if (!startup::Call(L"PaintDesktopWithBackdrop", [&] { return OnPaint(); }) ||
+            !startup::Call(L"FlushDesktopComposition", [&] { return FlushPendingCompositionCommit(); }))
         {
             LogDesktopWidgetBackdropState(L"prepare-failed");
             WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Runtime,
@@ -1991,8 +1982,15 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
             !HasActiveContextMenuSession())
             (void)WarmFloatingPopupResources();
     });
+    prepareHandoff.Finish();
     logStartupStage(L"desktop handoff complete");
     snowdesktop::steam_runtime::startup::Ready();
+    const auto maintainData = [this](snowdesktop::UiScheduleToken) {
+        snowdesktop::widget_runtime::QueueWidgetPackageQuarantineCleanup();
+        ScheduleDataCleanup();
+    };
+    uiAnimationScheduler_.ScheduleOnce(30'000u, maintainData);
+    uiAnimationScheduler_.ScheduleInterval(60u * 60 * 1000, maintainData);
     snowdesktop::InputDiagnostics inputDiagnostics(controlHwnd_);
     ShowUsageGuideWelcome();
     TryShowPendingSettingsWindow();
@@ -2134,6 +2132,8 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
             const bool systemPanelMessageHandled = !settingsMessageHandled && systemPanel_ && systemPanel_->PreTranslateMessage(&msg);
             if (!settingsMessageHandled && !systemPanelMessageHandled)
             {
+                if (generalSettings_.desktopIdleHideEnabled)
+                    ObserveDesktopIdleHideInput(msg);
                 bool gridPreviewHandled = false;
                 if ((msg.hwnd == inputHwnd_ || msg.hwnd == hwnd_) &&
                     (msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN ||
@@ -2246,7 +2246,6 @@ snowdesktop::SettingsSearchIndexInput DesktopApp::BuildSettingsSearchInput()
 {
         snowdesktop::SettingsSearchIndexInput input;
         input.languageTag = Locale::Instance().GetEffectiveLanguage();
-        input.developerToolsVisible = generalSettings_.widgetDeveloperToolsEnabled;
         input.debugVisible = snowdesktop::debug_profile::Enabled() || !initializationExperimentDirectory_.empty();
         snowdesktop::PopulateSettingsSearchCatalog(input, [](std::string_view key) {return std::wstring(_LW(std::string(key).c_str()));},
             steamEntitlementService_ && ToGeneralAdvancedFeatureStatus(steamEntitlementService_->Current(),

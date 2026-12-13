@@ -4,6 +4,7 @@
 #include "common/types.h"
 #include "common/utils.h"
 #include "desktop/desktop_layer_recovery.h"
+#include "desktop/windows_desktop_layout.h"
 #include "dock/dock_settings.h"
 #include "platform/explorer_shell_launch.h"
 #include "platform/shell_overlay_window.h"
@@ -38,6 +39,7 @@ struct ExplorerRecoveryPresentation
     std::atomic<Phase> phase{Phase::Waiting};
     std::atomic<ULONGLONG> retryAfter{0};
     HWND exitTarget = nullptr;
+    bool clearDesktopLayout = false;
     ExplorerRecoveryText text;
 
     ~ExplorerRecoveryPresentation() { if (stop) CloseHandle(stop); }
@@ -632,7 +634,7 @@ bool MayStartExplorer(const RecoveryPresentation& presentation)
 {
     return !IsShellOperationPending(presentation.phase.load()) &&
         GetTickCount64() >= presentation.retryAfter.load() &&
-        !ExplorerTaskbarWindow() && !GetShellWindow();
+        CanLaunchWindowsExplorer();
 }
 
 void RunRecoveryShellOperation(std::shared_ptr<RecoveryPresentation> presentation, DWORD restartProcessId)
@@ -641,8 +643,18 @@ void RunRecoveryShellOperation(std::shared_ptr<RecoveryPresentation> presentatio
     try
     {
         std::thread([presentation, restartProcessId, failure] {
-            const bool succeeded = restartProcessId ?
-                RestartWindowsExplorer(restartProcessId) : LaunchWindowsExplorerIfMissing();
+            bool succeeded = false;
+            try
+            {
+                if (restartProcessId)
+                {
+                    if (!presentation->clearDesktopLayout || windows_desktop_layout::ClearSavedIconLayout())
+                        succeeded = RestartWindowsExplorer(restartProcessId, presentation->clearDesktopLayout);
+                }
+                else
+                    succeeded = LaunchWindowsExplorerIfMissing();
+            }
+            catch (...) {}
             if (succeeded) presentation->retryAfter = GetTickCount64() + 2500;
             presentation->phase = succeeded ? RecoveryPhase::Waiting : failure;
         }).detach();
@@ -824,7 +836,7 @@ bool RunRecoveryOverlay(HINSTANCE instance, const std::shared_ptr<RecoveryPresen
             phase == RecoveryPhase::Starting ? labels.starting :
             phase == RecoveryPhase::StartFailed ? labels.startFailed :
             phase == RecoveryPhase::RestartFailed ? labels.restartFailed : labels.waiting;
-        const HWND host = ExplorerTaskbarWindow() || GetShellWindow() ? FindDesktopWindows().host : nullptr;
+        const HWND host = GetShellWindow() ? FindDesktopWindows().host : nullptr;
         const HWND desktopRoot = host ? GetAncestor(host, GA_ROOT) : nullptr;
         if (!shown || lastDesktop != desktopRoot)
         {
@@ -944,7 +956,8 @@ void StartupAnimation::Finish() noexcept
 
 ExplorerRecoveryOverlay::~ExplorerRecoveryOverlay() { Finish(); }
 
-bool ExplorerRecoveryOverlay::Start(HINSTANCE instance, HWND exitTarget, ExplorerRecoveryText text, DWORD restartProcessId)
+bool ExplorerRecoveryOverlay::Start(HINSTANCE instance, HWND exitTarget, ExplorerRecoveryText text,
+    DWORD restartProcessId, bool clearDesktopLayout)
 {
     if (presentation_) return true;
     try
@@ -953,6 +966,7 @@ bool ExplorerRecoveryOverlay::Start(HINSTANCE instance, HWND exitTarget, Explore
         if (!presentation->stop) return false;
         presentation->exitTarget = exitTarget;
         presentation->text = std::move(text);
+        presentation->clearDesktopLayout = clearDesktopLayout;
         if (restartProcessId) presentation->phase = RecoveryPhase::Restarting;
         std::thread([instance, presentation] {
             const HRESULT apartment = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
@@ -988,5 +1002,11 @@ void ExplorerRecoveryOverlay::Finish() noexcept
 bool ExplorerRecoveryOverlay::ShellOperationPending() const noexcept
 {
     return presentation_ && IsShellOperationPending(presentation_->phase.load());
+}
+
+bool ExplorerRecoveryOverlay::LayoutResetFailed() const noexcept
+{
+    return presentation_ && presentation_->clearDesktopLayout &&
+        presentation_->phase.load() == RecoveryPhase::RestartFailed;
 }
 }

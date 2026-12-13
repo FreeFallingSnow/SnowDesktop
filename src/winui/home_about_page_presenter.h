@@ -19,12 +19,9 @@ namespace snowdesktop::winui
 {
 
 /**
- * Cached native WinUI presentation for the Home, About and Debug routes.
+ * Cached native WinUI presentation for the About, Debug and Detailed Logs routes.
  *
- * The presenter performs no file, network or shell work. ProgressRing and
- * InfoBar state is driven exclusively by SettingsSnapshot/status publications
- * from the shell host, so closing the settings window cannot leave a private
- * task publishing into stale controls.
+ * The presenter performs no file, network or shell work. The shell host owns the save dialog and file export, and returns the result to the presenter.
  */
 class HomeAboutPagePresenter final
 {
@@ -48,6 +45,8 @@ public:
         AboutContent() const noexcept;
     [[nodiscard]] winrt::Microsoft::UI::Xaml::UIElement
         DebugContent() const noexcept;
+    [[nodiscard]] winrt::Microsoft::UI::Xaml::UIElement
+        DiagnosticLogsContent() const noexcept;
 
     void ApplySnapshot(const SettingsSnapshot& snapshot);
     /** Returns false for a stale generation or non-newer status patch. */

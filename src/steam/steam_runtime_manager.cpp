@@ -200,23 +200,23 @@ PayloadFileState CheckPayloadFile(const std::filesystem::path& path,
     return PayloadFileState::Invalid;
 }
 
-class ExclusiveFile final
+class FileHandle final
 {
 public:
-    ExclusiveFile() = default;
-    explicit ExclusiveFile(HANDLE value) noexcept : value_(value) {}
-    ~ExclusiveFile() noexcept
+    FileHandle() = default;
+    explicit FileHandle(HANDLE value) noexcept : value_(value) {}
+    ~FileHandle() noexcept
     {
         if (value_ != INVALID_HANDLE_VALUE)
             CloseHandle(value_);
     }
-    ExclusiveFile(const ExclusiveFile&) = delete;
-    ExclusiveFile& operator=(const ExclusiveFile&) = delete;
-    ExclusiveFile(ExclusiveFile&& other) noexcept : value_(other.value_)
+    FileHandle(const FileHandle&) = delete;
+    FileHandle& operator=(const FileHandle&) = delete;
+    FileHandle(FileHandle&& other) noexcept : value_(other.value_)
     {
         other.value_ = INVALID_HANDLE_VALUE;
     }
-    ExclusiveFile& operator=(ExclusiveFile&& other) noexcept
+    FileHandle& operator=(FileHandle&& other) noexcept
     {
         if (this == &other)
             return *this;
@@ -230,6 +230,7 @@ public:
     {
         return value_ != INVALID_HANDLE_VALUE;
     }
+    [[nodiscard]] HANDLE get() const noexcept { return value_; }
 
 private:
     HANDLE value_ = INVALID_HANDLE_VALUE;
@@ -363,30 +364,39 @@ std::optional<std::string> Sha256(const std::filesystem::path& path,
         return std::nullopt;
     }
 
-    std::ifstream stream(path, std::ios::binary);
-    if (!stream)
+    // Request large sequential reads directly so cold runtime verification
+    // can use filesystem read-ahead without the C runtime's stream buffer.
+    const FileHandle file(CreateFileW(path.c_str(), GENERIC_READ,
+        FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
+        FILE_FLAG_SEQUENTIAL_SCAN, nullptr));
+    if (!file.valid())
     {
         cleanup();
         error = "cannot hash file: " + path.string();
         return std::nullopt;
     }
     // Keep the hashing buffer off the launcher's default 1 MiB thread stack.
-    std::vector<char> buffer(1024 * 1024);
-    while (stream)
+    constexpr DWORD readSize = 1024 * 1024;
+    std::vector<UCHAR> buffer(readSize);
+    for (;;)
     {
-        stream.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
-        const std::streamsize count = stream.gcount();
-        if (count > 0 && BCryptHashData(hash,
-                reinterpret_cast<PUCHAR>(buffer.data()),
-                static_cast<ULONG>(count), 0) < 0)
+        DWORD count = 0;
+        if (!::ReadFile(file.get(), buffer.data(), readSize, &count, nullptr))
+        {
+            cleanup();
+            error = "cannot read file for SHA-256: " + path.string();
+            return std::nullopt;
+        }
+        if (count == 0)
+            break;
+        if (BCryptHashData(hash, buffer.data(), count, 0) < 0)
         {
             cleanup();
             error = "cannot update SHA-256 for: " + path.string();
             return std::nullopt;
         }
     }
-    if (!stream.eof() || BCryptFinishHash(
-            hash, digest.data(), hashSize, 0) < 0)
+    if (BCryptFinishHash(hash, digest.data(), hashSize, 0) < 0)
     {
         cleanup();
         error = "cannot finish SHA-256 for: " + path.string();
@@ -659,7 +669,8 @@ std::optional<DistributionManifest> ReadManifest(
 }
 
 bool ValidateFile(const std::filesystem::path& path,
-    const DistributionFile& expected, PayloadCheck& check, std::string& error)
+    const DistributionFile& expected, PayloadCheck& check, std::string& error,
+    bool verifyHash = true)
 {
     const auto state = CheckPayloadFile(path, expected.relativePath, check, error);
     if (state != PayloadFileState::Present)
@@ -680,6 +691,9 @@ bool ValidateFile(const std::filesystem::path& path,
             expected.relativePath.string();
         return false;
     }
+    if (!verifyHash)
+        return true;
+
     const auto hash = Sha256(path, error);
     if (!hash)
         return CheckPayloadFile(path, expected.relativePath, check, error) ==
@@ -1081,18 +1095,16 @@ std::optional<DistributionManifest> ValidatePublishedRuntime(
         return std::nullopt;
     }
 
-    if (verifyPayloadHashes)
+    check.missingOptionalFiles.clear();
+    for (const DistributionFile& file : manifest->files)
     {
-        check.missingOptionalFiles.clear();
-        for (const DistributionFile& file : manifest->files)
-        {
-            if (!ValidateFile(runtime / file.relativePath, file, check, error))
-                return std::nullopt;
-        }
+        if (!ValidateFile(runtime / file.relativePath, file, check, error,
+                verifyPayloadHashes))
+            return std::nullopt;
     }
 
-    // The completion marker is the final publication fence. Read it only
-    // after the manifest, sidecar, exact tree, and every payload hash pass.
+    // The completion marker records a verified publication. Reuse it after
+    // matching the manifest and the installed file metadata.
     std::string markerError;
     const std::string marker = ReadFile(
         runtime / kCompleteFilename, 256, markerError);
@@ -1513,7 +1525,7 @@ bool CleanupAbandonedStagingDirectories(
     return error.empty();
 }
 
-ExclusiveFile AcquireUpdateLock(const std::filesystem::path& lockPath,
+FileHandle AcquireUpdateLock(const std::filesystem::path& lockPath,
     std::string& error)
 {
     const auto deadline = std::chrono::steady_clock::now() +
@@ -1544,7 +1556,7 @@ ExclusiveFile AcquireUpdateLock(const std::filesystem::path& lockPath,
             }
             else
             {
-                return ExclusiveFile(value);
+                return FileHandle(value);
             }
             CloseHandle(value);
             return {};
@@ -1617,7 +1629,7 @@ bool WriteLaunchHistory(const std::filesystem::path& stateRoot,
 std::optional<ApplyResult> ReadNamedRuntime(
     const std::filesystem::path& runtimeRoot, const std::string& directoryId,
     std::string& validationError, std::string_view excludedManifest = {},
-    PayloadCheck* check = nullptr)
+    PayloadCheck* check = nullptr, bool verifyPayloadHashes = true)
 {
     const std::filesystem::path runtime = runtimeRoot /
         Utf8ToWide(directoryId);
@@ -1634,7 +1646,7 @@ std::optional<ApplyResult> ReadNamedRuntime(
         }
     }
     auto manifest = ValidatePublishedRuntime(
-        runtime, nullptr, validationError, true, check);
+        runtime, nullptr, validationError, verifyPayloadHashes, check);
     if (!manifest)
         return std::nullopt;
     if (!DirectoryIdMatchesManifest(directoryId, *manifest))
@@ -1711,57 +1723,16 @@ ApplyResult FailureOrFallback(const std::filesystem::path& stateRoot,
     return result;
 }
 
-ApplyResult ApplyDistributionWithPolicy(const std::filesystem::path& installRoot,
-    bool retryFailedLaunch, bool allowMissingOptional)
+ApplyResult ApplyDistributionLocked(const std::filesystem::path& installRoot,
+    const std::filesystem::path& stateRoot, const std::filesystem::path& runtimeRoot,
+    bool repair, PayloadCheck& check, std::string_view expectedDigest = {})
 {
-    const std::filesystem::path stateRoot = installRoot / kStateDirectory;
-    const std::filesystem::path runtimeRoot = stateRoot / kRuntimeDirectory;
-    PayloadCheck check;
-    check.allowMissingOptional = allowMissingOptional;
     const auto fail = [&](std::string error, std::string_view excludedManifest = {}) {
         return FailureOrFallback(stateRoot, runtimeRoot, check,
             std::move(error), excludedManifest);
     };
-    std::string rootError;
-    if (!ValidatePlainDirectoryNoReparse(
-            installRoot, "Steam install root", rootError) ||
-        !EnsurePlainDirectoryNoReparse(
-            stateRoot, "Steam runtime state directory", rootError) ||
-        !EnsurePlainDirectoryNoReparse(
-            runtimeRoot, "Steam runtime directory", rootError))
-    {
-        ApplyResult result;
-        result.error = std::move(rootError);
-        return result;
-    }
-    // User data is deliberately outside every versioned runtime, but remains
-    // inside Steam's install directory as required by this distribution.
-    if (!EnsurePlainDirectoryNoReparse(
-            installRoot / L"data", "Steam data directory", rootError))
-    {
-        ApplyResult result;
-        result.error = std::move(rootError);
-        return result;
-    }
-
     std::error_code fileError;
-
-    std::string lockError;
-    ExclusiveFile lock = AcquireUpdateLock(
-        stateRoot / kUpdateLockFilename, lockError);
-    if (!lock.valid())
-    {
-        check.allowMissingOptional = false;
-        return fail("cannot acquire the Steam runtime update lock: " + lockError);
-    }
-
     std::string error;
-    // Retired/staging residue is maintenance work, never a prerequisite for
-    // validating or publishing an independent runtime. Keep unsafe entries
-    // untouched and report the warning even when activation succeeds.
-    std::string cleanupWarning;
-    CleanupAbandonedStagingDirectories(runtimeRoot, cleanupWarning);
-
     const std::filesystem::path manifestPath =
         installRoot / snowdesktop::steam_runtime::kDistributionManifestFilename;
     if (CheckPayloadFile(manifestPath, manifestPath.filename(), check,
@@ -1772,14 +1743,45 @@ ApplyResult ApplyDistributionWithPolicy(const std::filesystem::path& installRoot
     const auto manifest = ReadManifest(manifestPath, error);
     if (!manifest)
         return fail(error);
+    if (!expectedDigest.empty() && manifest->digest != expectedDigest)
+    {
+        ApplyResult result;
+        result.error = "the Steam distribution changed before startup repair";
+        return result;
+    }
+
+    // Keep unsafe staging entries untouched and report cleanup warnings
+    // even when a valid runtime can be activated.
+    std::string cleanupWarning;
+    CleanupAbandonedStagingDirectories(runtimeRoot, cleanupWarning);
 
     std::string failureRecordError;
-    if (!retryFailedLaunch && ValidatePlainFileNoReparse(
+    if (!repair && ValidatePlainFileNoReparse(
             stateRoot / kFailedManifestFilename, "failed launch record", failureRecordError) &&
         ReadFile(stateRoot / kFailedManifestFilename, 256, failureRecordError) == manifest->digest + "\n")
     {
-        auto fallback = fail(
-            "the distribution previously failed before data access; using the preserved runtime", manifest->digest);
+        const std::string fallbackReason =
+            "the distribution previously failed before data access; using the preserved runtime";
+        // A completed rollback selects the last-launched runtime. Resume it
+        // as a normal startup once its publication and file metadata agree.
+        if (!check.allowMissingOptional)
+        {
+            std::string reuseError;
+            const auto current = ReadSelection(stateRoot / kCurrentRuntimeFilename, reuseError);
+            reuseError.clear();
+            const auto history = ReadLaunchHistory(stateRoot, reuseError);
+            if (current && history && *current == history->runtime)
+            {
+                auto reused = ReadNamedRuntime(runtimeRoot, *current, reuseError,
+                    manifest->digest, &check, false);
+                if (reused)
+                {
+                    reused->error = fallbackReason;
+                    return *reused;
+                }
+            }
+        }
+        auto fallback = fail(fallbackReason, manifest->digest);
         if (fallback.ok && fallback.missingOptionalFiles.empty())
         {
             // A crash after persisting rejection but before restoring the
@@ -1839,6 +1841,18 @@ ApplyResult ApplyDistributionWithPolicy(const std::filesystem::path& installRoot
         }
         return result;
     };
+
+    if (!repair && !check.allowMissingOptional)
+    {
+        std::string validationError;
+        const auto current = ReadSelection(stateRoot / kCurrentRuntimeFilename, validationError);
+        if (current && DirectoryIdMatchesManifest(*current, *manifest))
+        {
+            const auto runtime = runtimeRoot / Utf8ToWide(*current);
+            if (ValidatePublishedRuntime(runtime, &*manifest, validationError, false, &check))
+                return activate({runtime, *current, true});
+        }
+    }
 
     RuntimeDestination destination{
         runtimeRoot / Utf8ToWide(manifest->buildId), manifest->buildId, false};
@@ -1965,7 +1979,7 @@ ApplyResult ApplyDistributionWithPolicy(const std::filesystem::path& installRoot
                   std::to_string(flushed.attempts) + "); path: " + destinationText;
             if (!flushed.WarningOnly()) { error = detail; staged = false; break; }
             // The immutable payload was copied and hash-verified. Its source
-            // remains available for repair and every reuse checks its hashes.
+            // remains available for repair.
             // A scanning reader must not prevent first launch. Metadata still
             // uses durable atomic writes; never apply this policy to user data.
             if (!cleanupWarning.empty()) cleanupWarning += "; ";
@@ -1989,7 +2003,7 @@ ApplyResult ApplyDistributionWithPolicy(const std::filesystem::path& installRoot
     {
         std::string validationError;
         if (!ValidatePublishedRuntime(staging, &*manifest, validationError,
-                allowMissingOptional, &check))
+                check.allowMissingOptional, &check))
         {
             error = "staged Steam runtime validation failed: " +
                 validationError;
@@ -2027,12 +2041,34 @@ ApplyResult ApplyDistributionWithPolicy(const std::filesystem::path& installRoot
 
     std::string publishedError;
     if (!ValidatePublishedRuntime(
-            destination.path, &*manifest, publishedError, allowMissingOptional, &check))
+            destination.path, &*manifest, publishedError, check.allowMissingOptional, &check))
     {
         return fail(
             "published Steam runtime validation failed: " + publishedError);
     }
     return activate(destination);
+}
+
+ApplyResult ApplyDistributionWithPolicy(const std::filesystem::path& installRoot,
+    bool retryFailedLaunch, bool allowMissingOptional)
+{
+    const auto stateRoot = installRoot / kStateDirectory;
+    const auto runtimeRoot = stateRoot / kRuntimeDirectory;
+    ApplyResult result;
+    if (!ValidatePlainDirectoryNoReparse(installRoot, "Steam install root", result.error) ||
+        !EnsurePlainDirectoryNoReparse(stateRoot, "Steam runtime state directory", result.error) ||
+        !EnsurePlainDirectoryNoReparse(runtimeRoot, "Steam runtime directory", result.error) ||
+        !EnsurePlainDirectoryNoReparse(installRoot / L"data", "Steam data directory", result.error))
+        return result;
+
+    PayloadCheck check;
+    auto lock = AcquireUpdateLock(stateRoot / kUpdateLockFilename, result.error);
+    if (!lock.valid())
+        return FailureOrFallback(stateRoot, runtimeRoot, check,
+            "cannot acquire the Steam runtime update lock: " + result.error);
+
+    check.allowMissingOptional = allowMissingOptional;
+    return ApplyDistributionLocked(installRoot, stateRoot, runtimeRoot, retryFailedLaunch, check);
 }
 }
 
@@ -2256,10 +2292,32 @@ ApplyResult RecoverAfterLaunchFailure(const std::filesystem::path& installRoot,
     }
     const auto history = ReadLaunchHistory(stateRoot, failure.error);
     if (!history || history->runtime != failedId || history->token != attempt.token ||
-        !IsSafeIdentifier(attempt.previousRuntime) || attempt.previousRuntime == failedId)
+        !IsSafeIdentifier(attempt.previousRuntime))
     {
         failure.error = "no unchanged pre-data startup attempt permits recovery";
         return failure;
+    }
+    if (attempt.previousRuntime == failedId)
+    {
+        if (failed.usedFallback || !failed.missingOptionalFiles.empty())
+        {
+            failure.error = "no preserved runtime is available after launch failure";
+            return failure;
+        }
+        PayloadCheck check;
+        auto repaired = ApplyDistributionLocked(
+            installRoot, stateRoot, runtimeRoot, true, check, failed.manifestDigest);
+        if (!repaired.ok)
+            return repaired;
+        if (repaired.executable == failedExecutable)
+        {
+            failure.error = "the Steam runtime passed full verification after the startup failure";
+            return failure;
+        }
+        if (!repaired.error.empty())
+            repaired.error += "; ";
+        repaired.error += "repaired the Steam runtime after a pre-data startup failure";
+        return repaired;
     }
     auto recovered = ReadNamedRuntime(runtimeRoot, attempt.previousRuntime, failure.error);
     if (!recovered)
@@ -2318,7 +2376,7 @@ PruneResult PruneInactiveRuntimes(
     }
 
     std::string lockError;
-    ExclusiveFile lock = AcquireUpdateLock(
+    FileHandle lock = AcquireUpdateLock(
         stateRoot / kUpdateLockFilename, lockError);
     if (!lock.valid())
     {

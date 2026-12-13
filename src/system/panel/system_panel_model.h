@@ -33,6 +33,9 @@ struct SystemCalendarActions
     std::function<std::string()> secondaryCalendarId;
     std::function<bool(const std::string&)> refreshSubscription{};
     std::function<std::wstring(const std::string&)> subscriptionManagementUrl{};
+    std::function<std::optional<calendar::FeishuSnapshot>(std::uint64_t)> feishuState{};
+    std::function<calendar::FeishuResult(calendar::FeishuCommand)> feishuCommand{};
+    std::function<std::vector<calendar::SubscriptionInfo>()> subscriptions{};
 };
 // Native EDIT children share the calendar panel's layout, draft and lifetime.
 // Bounds and clip are in panel-local DIPs, after scrolling.
@@ -131,6 +134,10 @@ public:
     bool CalendarBack();
     bool CalendarEventCommand(std::string_view nodeId, bool remove, bool wholeSeries=false);
     bool CalendarEventIsSeries(std::string_view nodeId) const;
+    bool CanConvertCalendarEvent(std::string_view nodeId) const;
+    bool CanLinkCalendarEvent(std::string_view nodeId) const;
+    bool LinkCalendarEvent(std::string_view nodeId);
+    bool ConvertCalendarEvent(std::string_view nodeId);
     bool CalendarCanRefreshSubscription(std::string_view nodeId) const;
     std::wstring CalendarSubscriptionManagementUrl(std::string_view nodeId) const;
     bool RefreshCalendarSubscription(std::string_view nodeId);
@@ -157,6 +164,10 @@ private:
     std::map<std::string,std::string,std::less<>> calendarSubscriptionTargets_;
     std::string calendarNotice_;
     std::shared_ptr<SystemCalendarEditorState> calendarEditor_;
+    calendar::FeishuSnapshot calendarFeishu_{};
+    std::optional<calendar::FeishuEvent> calendarFeishuOriginal_;
+    std::string calendarDestination_, calendarRemoteRequest_;
+    bool calendarConverting_ = false, calendarRemotePending_ = false, calendarReminderEdited_ = false;
     std::optional<calendar::CalendarSeries> calendarSeriesOriginal_;
     calendar::CalendarSeriesRule calendarRule_;
     std::string calendarMode_="single";
@@ -254,6 +265,10 @@ private:
     void SaveCalendar();
     void RemoveCalendar();
     void LeaveCalendarEditor(bool followSavedDate);
+    std::vector<calendar::FeishuCalendarInfo> WritableFeishuCalendars() const;
+    void RefreshFeishuCalendar();
+    void SubmitFeishuEvent(const calendar::CalendarEvent& candidate, bool remove,
+        std::optional<calendar::CalendarSeriesRule> rule = {});
     void Resources();
     void Tray();
     void InputMethod();

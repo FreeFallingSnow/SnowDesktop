@@ -1,3 +1,5 @@
+#include "desktop/desktop_content_directory.h"
+#include "drag_drop/default_file_drop_action.h"
 #include "pch.h"
 #include "theme/surface_theme.h"
 #include "../../steam_bridge/src/steam_connection_feedback.h"
@@ -17,6 +19,7 @@
 #include <cmath>
 #include <cstring>
 #include <ctime>
+#include <filesystem>
 #include <utility>
 
 namespace snowdesktop::winui
@@ -174,6 +177,28 @@ struct GeneralPagePresenter::Impl
     muxc::StackPanel pageNavigationRoot{nullptr};
     muxc::StackPanel dockShortcutRoot{nullptr};
 
+    muxc::StackPanel desktopContentStorageRoot{nullptr};
+    muxc::ToggleSwitch dockStorageToggle{nullptr};
+    muxc::Button dockStorageBrowse{nullptr};
+    muxc::Button dockStorageOpen{nullptr};
+    muxc::Button dockStorageReset{nullptr};
+    muxc::StackPanel dockStorageMigrationPanel{nullptr};
+    muxc::InfoBar dockStorageMigrationNotice{nullptr};
+    muxc::ProgressBar dockStorageProgress{nullptr};
+    SettingRow dockStorageToggleRow;
+    SettingRow dockStorageDirectoryRow;
+    winrt::event_token dockStorageToggleToken{};
+    winrt::event_token dockStorageBrowseToken{};
+    winrt::event_token dockStorageOpenToken{};
+    std::wstring dockStorageDirectory;
+    bool dockStorageCrossVolume = false;
+    std::shared_ptr<const std::wstring> dockStorageConfirmation;
+    bool dockStorageEnabled = false;
+    bool dockStorageHasCustomDirectory = false;
+    DesktopContentMigrationStatus dockStorageMigration;
+
+    muxc::InfoBar nativeDesktopNotice{nullptr};
+    muxc::Button enableSoftwareDesktopButton{nullptr};
     SettingsCard startupCard;
     SettingsCard windowSupportCard;
     SettingRow windowSupportRow;
@@ -206,6 +231,10 @@ struct GeneralPagePresenter::Impl
     SettingsCard desktopPassthroughCard;
 
     muxc::ToggleSwitch autoStartToggle{nullptr};
+    muxc::ComboBox autoStartPriorityCombo{nullptr};
+    SettingRow autoStartPriorityRow;
+    winrt::event_token autoStartPriorityToken{};
+    int autoStartPriority = kUnavailableAutoStartPriority;
     muxc::ToggleSwitch steamPresenceToggle{nullptr};
     SettingRow steamPresenceRow;
     winrt::event_token steamPresenceToken{};
@@ -237,6 +266,7 @@ struct GeneralPagePresenter::Impl
     muxc::ToggleSwitch doubleClickHideToggle{nullptr};
     muxc::ToggleSwitch showDesktopOnWallpaperClickToggle{nullptr};
     muxc::ToggleSwitch idleHideToggle{nullptr};
+    muxc::ToggleSwitch idleHideAutoRestoreToggle{nullptr};
     muxc::ToggleSwitch idleHidePauseToggle{nullptr};
     muxc::NumberBox idleHideDelay{nullptr};
     muxc::ComboBox languageCombo{nullptr};
@@ -265,7 +295,7 @@ struct GeneralPagePresenter::Impl
     HotkeySettingRow softwareDesktopHotkeyRow;
     SettingRow doubleClickHideRow;
     SettingRow showDesktopOnWallpaperClickRow;
-    SettingRow idleHideRow, idleHideDelayRow, idleHidePauseRow;
+    SettingRow idleHideRow, idleHideDelayRow, idleHideAutoRestoreRow, idleHidePauseRow;
     SettingRow languageRow;
     SettingRow quickNavigationToggleRow;
     HotkeySettingRow quickNavigationHotkeyRow;
@@ -299,11 +329,12 @@ struct GeneralPagePresenter::Impl
     winrt::event_token registerAdvancedFeaturesToken{};
     winrt::event_token retryAdvancedFeaturesToken{};
     winrt::event_token themeToken{};
+    winrt::event_token enableSoftwareDesktopToken{};
     winrt::event_token softwareDesktopToken{};
     winrt::event_token softwareDesktopHotkeyToken{};
     winrt::event_token doubleClickHideToken{};
     winrt::event_token showDesktopOnWallpaperClickToken{};
-    winrt::event_token idleHideToken{}, idleHideDelayToken{}, idleHidePauseToken{};
+    winrt::event_token idleHideToken{}, idleHideDelayToken{}, idleHideAutoRestoreToken{}, idleHidePauseToken{};
     winrt::event_token languageSelectionToken{};
     winrt::event_token quickNavigationToken{};
     winrt::event_token pageNavigationToken{};
@@ -328,6 +359,54 @@ struct GeneralPagePresenter::Impl
         dockShortcutRoot = muxc::StackPanel{};
         dockShortcutRoot.Spacing(0.0);
 
+        desktopContentStorageRoot = muxc::StackPanel{};
+        desktopContentStorageRoot.Spacing(presenter_controls::kSettingsHeadingGap);
+        muxc::Border storageGroup;
+        muxc::StackPanel storageRows;
+        presenter_controls::InitializeSettingsGroup(storageGroup, nullptr, storageRows, cardStyle);
+        dockStorageToggle = muxc::ToggleSwitch{};
+        dockStorageBrowse = muxc::Button{};
+        dockStorageOpen = muxc::Button{};
+        muxc::StackPanel directoryActions;
+        directoryActions.Orientation(muxc::Orientation::Horizontal);
+        directoryActions.HorizontalAlignment(mux::HorizontalAlignment::Right);
+        directoryActions.Spacing(8.0);
+        directoryActions.Children().Append(dockStorageBrowse);
+        directoryActions.Children().Append(dockStorageOpen);
+        dockStorageToggleRow.Initialize(dockStorageToggle);
+        dockStorageDirectoryRow.Initialize(directoryActions, 0.0);
+        for (auto* row : {&dockStorageToggleRow, &dockStorageDirectoryRow})
+        {
+            row->SetControlAlignment(mux::HorizontalAlignment::Right);
+            storageRows.Children().Append(row->root);
+        }
+        dockStorageMigrationPanel = muxc::StackPanel{};
+        dockStorageMigrationPanel.Spacing(8.0);
+        dockStorageMigrationNotice = muxc::InfoBar{};
+        dockStorageMigrationNotice.IsClosable(false);
+        dockStorageProgress = muxc::ProgressBar{};
+        dockStorageMigrationPanel.Children().Append(dockStorageMigrationNotice);
+        dockStorageMigrationPanel.Children().Append(dockStorageProgress);
+        dockStorageMigrationPanel.Visibility(mux::Visibility::Collapsed);
+        desktopContentStorageRoot.Children().Append(dockStorageMigrationPanel);
+        desktopContentStorageRoot.Children().Append(storageGroup);
+        presenter_controls::UpdateSettingsSubrows(storageRows, 0.0);
+        dockStorageReset = presenter_controls::AddRestoreDefaultAction(dockStorageDirectoryRow,
+            L("app.settings.restore_default"), [this] {
+                CommitGeneral([](GeneralSettings& settings) { settings.dockContentStorageDirectory.clear(); });
+            });
+
+        nativeDesktopNotice = muxc::InfoBar{};
+        nativeDesktopNotice.Severity(muxc::InfoBarSeverity::Informational);
+        nativeDesktopNotice.IsClosable(false);
+        nativeDesktopNotice.IsOpen(false);
+        presenter_controls::BindInfoBarVisibility(nativeDesktopNotice);
+        enableSoftwareDesktopButton = muxc::Button{};
+        enableSoftwareDesktopButton.UseSystemFocusVisuals(true);
+        enableSoftwareDesktopButton.HorizontalAlignment(mux::HorizontalAlignment::Right);
+        nativeDesktopNotice.ActionButton(enableSoftwareDesktopButton);
+        root.Children().Append(nativeDesktopNotice);
+
         onboarding = std::make_unique<StartPagePresenter>(localize, cardStyle, navigationCardStyle);
         root.Children().Append(onboarding->Content());
         InitializeCard(startupCard, cardStyle, root);
@@ -348,6 +427,12 @@ struct GeneralPagePresenter::Impl
         autoStartRow.Initialize(autoStartToggle);
         autoStartRow.SetControlAlignment(mux::HorizontalAlignment::Right);
         startupCard.content.Children().Append(autoStartRow.root);
+        autoStartPriorityCombo = muxc::ComboBox{};
+        autoStartPriorityCombo.MinWidth(140.0);
+        autoStartPriorityCombo.IsEnabled(false);
+        autoStartPriorityRow.Initialize(autoStartPriorityCombo);
+        autoStartPriorityRow.SetControlAlignment(mux::HorizontalAlignment::Right);
+        startupCard.content.Children().Append(autoStartPriorityRow.root);
         steamPresenceToggle = muxc::ToggleSwitch{};
         steamPresenceRow.Initialize(steamPresenceToggle);
         steamPresenceRow.SetControlAlignment(mux::HorizontalAlignment::Right);
@@ -674,6 +759,10 @@ struct GeneralPagePresenter::Impl
         idleHideDelayRow.Initialize(idleHideDelay);
         idleHideDelayRow.SetControlAlignment(mux::HorizontalAlignment::Right);
         desktopItemsVisibilityCard.content.Children().Append(idleHideDelayRow.root);
+        idleHideAutoRestoreToggle = muxc::ToggleSwitch{};
+        idleHideAutoRestoreRow.Initialize(idleHideAutoRestoreToggle);
+        idleHideAutoRestoreRow.SetControlAlignment(mux::HorizontalAlignment::Right);
+        desktopItemsVisibilityCard.content.Children().Append(idleHideAutoRestoreRow.root);
         idleHidePauseToggle = muxc::ToggleSwitch{};
         idleHidePauseRow.Initialize(idleHidePauseToggle);
         idleHidePauseRow.SetControlAlignment(mux::HorizontalAlignment::Right);
@@ -813,6 +902,7 @@ struct GeneralPagePresenter::Impl
             presenter_controls::StyleSettingsSubrow(row, false, 16.0);
         // Match the native disclosure's 68 DIP header, including the card border.
         autoStartRow.root.MinHeight(66.0);
+        autoStartPriorityRow.root.MinHeight(autoStartRow.root.MinHeight());
         languageRow.root.MinHeight(66.0);
         startupOwnershipNotice.Margin({16, 0, 16, 8});
     }
@@ -826,6 +916,13 @@ struct GeneralPagePresenter::Impl
             actions.commitGeneral(generation,
                 GeneralPageActions::GeneralEdit(std::move(edit)));
         }
+    }
+
+    void CommitSoftwareDesktopEnabled(bool enabled)
+    {
+        CommitGeneral([enabled](GeneralSettings& settings) {
+            settings.softwareDesktopEnabled = enabled;
+        });
     }
 
     template <typename Edit>
@@ -852,6 +949,54 @@ struct GeneralPagePresenter::Impl
 
     void HookEvents()
     {
+        dockStorageToggleToken = dockStorageToggle.Toggled([this](auto&&, auto&&) {
+            if (closed || !active || !hasSnapshot || updatingControls || dockStorageConfirmation ||
+                dockStorageMigration.running) return;
+            if (!dockStorageToggle.IsOn())
+            {
+                CommitGeneral([](GeneralSettings& settings) { settings.dockContentStorageEnabled = false; });
+                return;
+            }
+            updatingControls = true;
+            dockStorageToggle.IsOn(false);
+            updatingControls = false;
+            if (!actions.confirmDockContentStorage) return;
+
+            dockStorageConfirmation = std::make_shared<const std::wstring>(dockStorageDirectory);
+            RefreshDockStorageMigration();
+            actions.confirmDockContentStorage(generation, *dockStorageConfirmation,
+                [this, pending = std::weak_ptr{dockStorageConfirmation}](bool confirmed) {
+                    const auto directory = pending.lock();
+                    if (!directory) return;
+                    dockStorageConfirmation.reset();
+                    RefreshDockStorageMigration();
+                    if (confirmed && *directory == dockStorageDirectory && !dockStorageMigration.running)
+                        CommitGeneral([](GeneralSettings& settings) { settings.dockContentStorageEnabled = true; });
+            });
+        });
+        dockStorageBrowseToken = dockStorageBrowse.Click([this](auto&&, auto&&) {
+            if (closed || !active || dockStorageConfirmation || !actions.selectDockContentStorageDirectory) return;
+            const auto selected = actions.selectDockContentStorageDirectory();
+            if (!selected || closed || !active || dockStorageConfirmation) return;
+            const auto path = (std::filesystem::path(*selected) / desktop_content_directory::kDirectoryName).wstring();
+            if (_wcsicmp(path.c_str(), dockStorageDirectory.c_str()) == 0)
+            {
+                RefreshDockStorageDirectoryText();
+                return;
+            }
+            if (!desktop_content_directory::CanUseNewDirectory(path))
+            {
+                dockStorageDirectoryRow.SetText(L("settings.desktopContentStorage.directory"),
+                    L("settings.desktopContentStorage.chooseEmptyLocation"));
+                return;
+            }
+            CommitGeneral([path](GeneralSettings& settings) { settings.dockContentStorageDirectory = path; });
+        });
+        dockStorageOpenToken = dockStorageOpen.Click([this](auto&&, auto&&) {
+            if (closed || !active || dockStorageConfirmation || dockStorageDirectory.empty() ||
+                !actions.openDockContentStorageDirectory) return;
+            actions.openDockContentStorageDirectory(dockStorageDirectory);
+        });
         themeToken = root.ActualThemeChanged([this](const auto&, const auto&) {
             if (!closed)
             {
@@ -869,6 +1014,19 @@ struct GeneralPagePresenter::Impl
                 }
                 const bool enabled = autoStartToggle.IsOn();
                 actions.setAutoStart(generation, enabled);
+            });
+        autoStartPriorityToken = autoStartPriorityCombo.SelectionChanged(
+            [this](const auto&, const auto&) {
+                if (closed || updatingControls || !active || !hasSnapshot ||
+                    !autoStartPriorityCombo.IsEnabled() || !actions.setAutoStartPriority)
+                    return;
+                const int index = autoStartPriorityCombo.SelectedIndex();
+                if (index < 0 || static_cast<std::size_t>(index) >= kAutoStartPriorityChoices.size()) return;
+                const int requested = kAutoStartPriorityChoices[static_cast<std::size_t>(index)];
+                if (requested == autoStartPriority || actions.setAutoStartPriority(generation, requested)) return;
+                const bool wasUpdating = std::exchange(updatingControls, true);
+                SelectAutoStartPriority();
+                updatingControls = wasUpdating;
             });
         steamPresenceToken = steamPresenceToggle.Toggled([this](const auto&, const auto&) {
             const bool enabled = steamPresenceToggle.IsOn();
@@ -888,12 +1046,13 @@ struct GeneralPagePresenter::Impl
             };
         registerAdvancedFeaturesToken = registerAdvancedFeaturesButton.Click(registerClick);
         retryAdvancedFeaturesToken = retryAdvancedFeaturesButton.Click(registerClick);
+        enableSoftwareDesktopToken = enableSoftwareDesktopButton.Click(
+            [this](const auto&, const auto&) {
+                CommitSoftwareDesktopEnabled(true);
+            });
         softwareDesktopToken = softwareDesktopToggle.Toggled(
             [this](const auto&, const auto&) {
-                const bool enabled = softwareDesktopToggle.IsOn();
-                CommitGeneral([enabled](GeneralSettings& settings) {
-                    settings.softwareDesktopEnabled = enabled;
-                });
+                CommitSoftwareDesktopEnabled(softwareDesktopToggle.IsOn());
             });
         doubleClickHideToken = doubleClickHideToggle.Toggled(
             [this](const auto&, const auto&) {
@@ -923,6 +1082,12 @@ struct GeneralPagePresenter::Impl
                     static_cast<double>(snowdesktop::desktop_idle_hide::kMaxDelaySeconds)))));
             CommitGeneral([seconds](GeneralSettings& settings) {
                 settings.desktopIdleHideDelaySeconds = seconds;
+            });
+        });
+        idleHideAutoRestoreToken = idleHideAutoRestoreToggle.Toggled([this](const auto&, const auto&) {
+            const bool enabled = idleHideAutoRestoreToggle.IsOn();
+            CommitGeneral([enabled](GeneralSettings& settings) {
+                settings.desktopIdleHideAutoRestore = enabled;
             });
         });
         idleHidePauseToken = idleHidePauseToggle.Toggled([this](const auto&, const auto&) {
@@ -1104,9 +1269,44 @@ struct GeneralPagePresenter::Impl
             });
     }
 
+    void SelectAutoStartPriority()
+    {
+        const auto& choices = kAutoStartPriorityChoices;
+        const auto selected = std::find(choices.begin(), choices.end(), autoStartPriority);
+        autoStartPriorityCombo.SelectedIndex(selected == choices.end()
+            ? -1 : static_cast<int>(selected - choices.begin()));
+        autoStartPriorityCombo.PlaceholderText(autoStartPriority == kUnavailableAutoStartPriority
+            ? L"\u2014" : L("app.settings.auto_start_priority_custom"));
+    }
+
     void PatchGeneral(const GeneralSettings& settings)
     {
+        const auto directory = desktop_content_directory::Directory(settings.dockContentStorageDirectory);
+        if (directory != dockStorageDirectory)
+        {
+            dockStorageDirectory = directory;
+            const auto desktopVolume = default_file_drop_action::Volume(desktop_source::Directory(), false);
+            std::optional<ULONGLONG> storageVolume;
+            auto path = std::filesystem::path(directory);
+            while (!path.empty() && !storageVolume)
+            {
+                storageVolume = default_file_drop_action::Volume(path.wstring(), false);
+                const auto parent = path.parent_path();
+                if (parent == path) break;
+                path = parent;
+            }
+            dockStorageCrossVolume = desktopVolume && storageVolume && *desktopVolume != *storageVolume;
+        }
+        dockStorageEnabled = settings.dockContentStorageEnabled;
+        dockStorageToggle.IsOn(dockStorageEnabled);
+        dockStorageHasCustomDirectory = !settings.dockContentStorageDirectory.empty();
+        dockStorageOpen.IsEnabled(!dockStorageDirectory.empty() && static_cast<bool>(actions.openDockContentStorageDirectory));
+        dockStorageReset.IsEnabled(!settings.dockContentStorageDirectory.empty());
+        RefreshDockStorageDirectoryText();
+
         autoStartToggle.IsOn(settings.autoStartEnabled);
+        autoStartPriority = settings.autoStartPriority;
+        SelectAutoStartPriority();
         steamPresenceToggle.IsOn(settings.steamShowRunningStatus);
         if (steamRoomVisible != settings.steamRoomVisible)
         {
@@ -1114,6 +1314,7 @@ struct GeneralPagePresenter::Impl
             ApplySteamRoom(steamRoomState);
         }
         softwareDesktopToggle.IsOn(settings.softwareDesktopEnabled);
+        nativeDesktopNotice.IsOpen(!settings.softwareDesktopEnabled);
         softwareDesktopHotkeyToggle.IsOn(settings.softwareDesktopHotkeyEnabled);
         softwareDesktopHotkey.SetValue(Chord(settings.softwareDesktopHotkeyModifiers,
             settings.softwareDesktopHotkeyVirtualKey), generation);
@@ -1123,6 +1324,7 @@ struct GeneralPagePresenter::Impl
         const double idleSeconds = snowdesktop::desktop_idle_hide::NormalizeDelay(settings.desktopIdleHideDelaySeconds);
         if (number_box_update_rules::ShouldWriteValue(idleHideDelay.Value(), idleSeconds))
             idleHideDelay.Value(idleSeconds);
+        idleHideAutoRestoreToggle.IsOn(settings.desktopIdleHideAutoRestore);
         idleHidePauseToggle.IsOn(settings.desktopIdleHidePauseWithWindows);
         pageNavigationToggle.IsOn(
             settings.pageNavigationKeyboardEnabled);
@@ -1174,8 +1376,11 @@ struct GeneralPagePresenter::Impl
 
     void UpdateDependentEnabledStates()
     {
+        autoStartPriorityCombo.IsEnabled(active && hasSnapshot && autoStartPriority != kUnavailableAutoStartPriority);
         idleHideDelay.IsEnabled(idleHideToggle.IsOn());
         idleHideDelayRow.SetEnabled(idleHideToggle.IsOn());
+        idleHideAutoRestoreToggle.IsEnabled(idleHideToggle.IsOn());
+        idleHideAutoRestoreRow.SetEnabled(idleHideToggle.IsOn());
         idleHidePauseToggle.IsEnabled(idleHideToggle.IsOn());
         idleHidePauseRow.SetEnabled(idleHideToggle.IsOn());
         UpdateConditionalHintVisibility();
@@ -1317,12 +1522,59 @@ struct GeneralPagePresenter::Impl
         setIcon(steamRoomFeatureIcon, L"ms-appx:///Assets/Settings/Icons/steam-multiplayer.svg", L"\xE716");
     }
 
+    void RefreshDockStorageDirectoryText()
+    {
+        auto description = dockStorageDirectory;
+        if (dockStorageCrossVolume) description += L"\n" + L("settings.desktopContentStorage.crossVolume");
+        dockStorageDirectoryRow.SetText(L("settings.desktopContentStorage.directory"), std::move(description));
+    }
+
+    void RefreshDockStorageMigration()
+    {
+        const auto& status = dockStorageMigration;
+        const bool editing = !status.running && !dockStorageConfirmation;
+        const bool canChangeDirectory = editing && !dockStorageEnabled && !status.locationLocked;
+        dockStorageToggle.IsEnabled(editing);
+        dockStorageBrowse.IsEnabled(canChangeDirectory);
+        dockStorageReset.IsEnabled(canChangeDirectory && dockStorageHasCustomDirectory);
+        const bool visible = status.running;
+        dockStorageMigrationPanel.Visibility(visible ? mux::Visibility::Visible : mux::Visibility::Collapsed);
+        if (!visible)
+        {
+            dockStorageMigrationNotice.IsOpen(false);
+            return;
+        }
+        const char* key =
+            status.storing ? "settings.desktopContentStorage.migratingIn" : "settings.desktopContentStorage.migratingOut";
+        auto message = L(key);
+        if (status.total > 0)
+            message += L" · " + std::to_wstring(status.completed) + L"/" + std::to_wstring(status.total);
+        dockStorageMigrationNotice.Severity(muxc::InfoBarSeverity::Informational);
+        dockStorageMigrationNotice.Message(message);
+        dockStorageMigrationNotice.IsOpen(true);
+        dockStorageProgress.IsIndeterminate(status.total == 0);
+        muxa::AutomationProperties::SetName(dockStorageProgress, message);
+        dockStorageProgress.Maximum(std::max(1, status.total));
+        dockStorageProgress.Value(status.completed);
+    }
+
     void RefreshLocalizedText()
     {
+        dockStorageToggleRow.SetText(L("settings.desktopContentStorage.enabled"), L("settings.desktopContentStorage.description"));
+        RefreshDockStorageMigration();
+        RefreshDockStorageDirectoryText();
+        presenter_controls::ConfigureRestoreDefaultButton(dockStorageReset, L("app.settings.restore_default"));
+        dockStorageBrowse.Content(winrt::box_value(L("settings.desktopContentStorage.chooseDirectory")));
+        dockStorageOpen.Content(winrt::box_value(L("app.settings.open")));
+        muxa::AutomationProperties::SetName(dockStorageToggle, dockStorageToggleRow.label.Text());
+        muxa::AutomationProperties::SetName(dockStorageBrowse, L("settings.desktopContentStorage.chooseDirectory"));
+        muxa::AutomationProperties::SetName(dockStorageOpen, L("app.interact.open_folder"));
         if (closed) return;
         const bool wasUpdating = updatingControls;
         updatingControls = true;
 
+        nativeDesktopNotice.Message(L("settings.general.nativeDesktopNotice"));
+        enableSoftwareDesktopButton.Content(winrt::box_value(L("settings.general.enableSoftwareDesktop")));
         onboarding->RefreshLocalizedText();
         quickOptions->RefreshText();
         SetCardText(startupCard, "settings.general.startup");
@@ -1343,6 +1595,14 @@ struct GeneralPagePresenter::Impl
             "settings.desktop.passthrough");
 
         autoStartRow.SetText(L("app.settings.auto_start"));
+        autoStartPriorityRow.SetText(L("app.settings.auto_start_priority"),
+            L("app.settings.auto_start_priority_description"));
+        autoStartPriorityCombo.Items().Clear();
+        for (const char* key : {"app.settings.auto_start_priority_low", "app.settings.auto_start_priority_high",
+                 "app.settings.auto_start_priority_realtime"})
+            autoStartPriorityCombo.Items().Append(winrt::box_value(L(key)));
+        SelectAutoStartPriority();
+        muxa::AutomationProperties::SetName(autoStartPriorityCombo, autoStartPriorityRow.label.Text());
         steamPresenceRow.SetText(L("settings.general.steamRunningStatus"));
         muxa::AutomationProperties::SetName(steamPresenceToggle, L("settings.general.steamRunningStatus"));
         advancedFeatureRow.SetText(L("settings.general.advancedFeatures"));
@@ -1380,11 +1640,14 @@ struct GeneralPagePresenter::Impl
         doubleClickHideRow.SetText(L("app.settings.double_click_hide"));
         showDesktopOnWallpaperClickRow.SetText(L("settings.desktop.showDesktopOnWallpaperClick"));
         muxa::AutomationProperties::SetName(showDesktopOnWallpaperClickToggle, showDesktopOnWallpaperClickRow.label.Text());
-        idleHideRow.SetText(L("settings.desktop.idleHide"), L("settings.desktop.idleHide.description"));
+        idleHideRow.SetText(L("settings.desktop.idleHide"));
         idleHideDelayRow.SetText(L("settings.desktop.idleHide.delay"));
+        idleHideAutoRestoreRow.SetText(L("settings.desktop.idleHide.autoRestore"),
+            L("settings.desktop.idleHide.autoRestore.description"));
         idleHidePauseRow.SetText(L("settings.desktop.idleHide.pauseWithWindows"));
         muxa::AutomationProperties::SetName(idleHideToggle, idleHideRow.label.Text());
         muxa::AutomationProperties::SetName(idleHideDelay, idleHideDelayRow.label.Text());
+        muxa::AutomationProperties::SetName(idleHideAutoRestoreToggle, idleHideAutoRestoreRow.label.Text());
         muxa::AutomationProperties::SetName(idleHidePauseToggle, idleHidePauseRow.label.Text());
         languageRow.SetText(L("app.settings.language"));
         quickNavigationToggleRow.SetText(
@@ -1794,6 +2057,7 @@ struct GeneralPagePresenter::Impl
             !hasSnapshot || snapshot.generation != generation;
         const bool generalChanged = newGeneration ||
             snapshot.domainRevisions.general != generalRevision;
+        if (generation != snapshot.generation) dockStorageConfirmation.reset();
         generation = snapshot.generation;
         const bool wasUpdating = updatingControls;
         updatingControls = true;
@@ -1803,6 +2067,8 @@ struct GeneralPagePresenter::Impl
             PatchGeneral(snapshot.values.general);
             generalRevision = snapshot.domainRevisions.general;
         }
+        dockStorageMigration = snapshot.desktopContentMigration;
+        RefreshDockStorageMigration();
         if (newGeneration ||
             snapshot.domainRevisions.navigation != navigationRevision)
         {
@@ -1855,6 +2121,7 @@ struct GeneralPagePresenter::Impl
             onboarding->Close();
             root.ActualThemeChanged(themeToken);
             autoStartToggle.Toggled(autoStartToken);
+            autoStartPriorityCombo.SelectionChanged(autoStartPriorityToken);
             steamPresenceToggle.Toggled(steamPresenceToken);
             steamRoomToggle.Click(steamRoomToggleToken);
             steamRoomPrimary.Click(steamRoomPrimaryToken);
@@ -1866,12 +2133,17 @@ struct GeneralPagePresenter::Impl
             retryAdvancedFeaturesButton.Click(retryAdvancedFeaturesToken);
             advancedFeatureInfoFlyout.Hide();
             advancedFeatureUpdateFlyout.Hide();
+            enableSoftwareDesktopButton.Click(enableSoftwareDesktopToken);
             softwareDesktopToggle.Toggled(softwareDesktopToken);
+            dockStorageToggle.Toggled(dockStorageToggleToken);
+            dockStorageBrowse.Click(dockStorageBrowseToken);
+            dockStorageOpen.Click(dockStorageOpenToken);
             softwareDesktopHotkeyToggle.Toggled(softwareDesktopHotkeyToken);
             doubleClickHideToggle.Toggled(doubleClickHideToken);
             showDesktopOnWallpaperClickToggle.Toggled(showDesktopOnWallpaperClickToken);
             idleHideToggle.Toggled(idleHideToken);
             idleHideDelay.ValueChanged(idleHideDelayToken);
+            idleHideAutoRestoreToggle.Toggled(idleHideAutoRestoreToken);
             idleHidePauseToggle.Toggled(idleHidePauseToken);
             languageCombo.SelectionChanged(languageSelectionToken);
             quickNavigationToggle.Toggled(quickNavigationToken);
@@ -1938,6 +2210,11 @@ muxc::StackPanel GeneralPagePresenter::DockShortcutContent() const noexcept
     return impl_ ? impl_->dockShortcutRoot : nullptr;
 }
 
+muxc::StackPanel GeneralPagePresenter::DesktopContentStorageContent() const noexcept
+{
+    return impl_->desktopContentStorageRoot;
+}
+
 void GeneralPagePresenter::ApplySnapshot(const SettingsSnapshot& snapshot)
 {
     if (impl_) impl_->ApplySnapshot(snapshot);
@@ -1973,8 +2250,10 @@ void GeneralPagePresenter::RegisterFocusTargets(
             registrar(std::string(id), element);
     };
 
+    registerAliases(impl_->dockStorageToggle, {"desktopContentStorage.enabled"});
     registerAliases(impl_->autoStartToggle,
         {"general.startup", "general.autoStart"});
+    registerAliases(impl_->autoStartPriorityCombo, {"general.autoStartPriority"});
     registerAliases(impl_->steamPresenceToggle, {"general.steamRunningStatus"});
     registerAliases(impl_->steamRoomRow.root, {"general.steamRoom"});
     registerAliases(impl_->steamRoomToggle, {"general.steamRoom.toggle"});
@@ -2020,6 +2299,7 @@ void GeneralPagePresenter::RegisterFocusTargets(
     registerAliases(impl_->showDesktopOnWallpaperClickToggle, {"desktop.showDesktopOnWallpaperClick"});
     registerAliases(impl_->idleHideToggle, {"desktop.idleHide"});
     registerAliases(impl_->idleHideDelay, {"desktop.idleHide.delay"});
+    registerAliases(impl_->idleHideAutoRestoreToggle, {"desktop.idleHide.autoRestore"});
     registerAliases(impl_->idleHidePauseToggle, {"desktop.idleHide.pauseWithWindows"});
 }
 
@@ -2028,7 +2308,8 @@ mux::FrameworkElement GeneralPagePresenter::FocusTarget(std::string_view focusId
 {
     if (prerequisite) *prerequisite = {};
     if (!impl_ || impl_->closed) return nullptr;
-    if ((focusId == "desktop.idleHide.delay" || focusId == "desktop.idleHide.pauseWithWindows") &&
+    if ((focusId == "desktop.idleHide.delay" || focusId == "desktop.idleHide.autoRestore" ||
+         focusId == "desktop.idleHide.pauseWithWindows") &&
         !impl_->idleHideToggle.IsOn())
     {
         if (prerequisite)
@@ -2122,11 +2403,13 @@ void GeneralPagePresenter::Deactivate() noexcept
 {
     if (!impl_ || impl_->closed) return;
     impl_->active = false;
+    impl_->dockStorageConfirmation.reset();
     impl_->SetSteamRoomListening(false);
     impl_->onboarding->Activate(false);
     impl_->CancelCaptures();
     try
     {
+        impl_->RefreshDockStorageMigration();
         impl_->advancedFeatureInfoFlyout.Hide();
         impl_->advancedFeatureUpdateFlyout.Hide();
     }

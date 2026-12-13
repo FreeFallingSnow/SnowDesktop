@@ -20,7 +20,7 @@ enum class Command : std::uint32_t
 {
     Hello, Poll, TogglePin, PinAppearance, PeekTarget, CloseWindow, MinimizeWindow,
     RestoreWindow, ConfigureTargets, StartMinimize, StartRestore, CancelAnimation,
-    CompleteAnimation, ClearPins, Disconnect, PrepareShowDesktop, AlignShowDesktop,
+    CompleteAnimation, ClearPins, Disconnect, PrepareShowDesktop, AlignShowDesktop, RecoverCloakedWindow,
 };
 constexpr bool IsShowDesktopCommand(Command command) noexcept
 {

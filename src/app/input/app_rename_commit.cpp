@@ -81,6 +81,7 @@ void DesktopApp::ApplyPendingRenames()
     bool popupChanged = false;
     bool usageChanged = false;
     bool categoryChanged = false;
+    bool favoritesChanged = false;
     ULONGLONG shellMs = 0;
     for (const auto& result : pending)
     {
@@ -97,6 +98,7 @@ void DesktopApp::ApplyPendingRenames()
         const auto changes = snowdesktop::rename_model_update::Apply(
             *result, ToUpperInvariant(result->path), items_, widgets_, dockEntries_,
             dockFolderPopupOpen_ ? &dockFolderPopupWidget_ : nullptr);
+        favoritesChanged |= UpdateDesktopContentAddress(ToUpperInvariant(result->sourcePath), result->path);
         if (changes.needsReload || changes.folderRootsChanged) RequestShellRefresh();
         changed = changed || !result->path.empty();
         desktopViewsChanged = desktopViewsChanged || (!result->path.empty() &&
@@ -183,6 +185,8 @@ void DesktopApp::ApplyPendingRenames()
         }
         if (usageChanged)
             SaveDockUsageStats();
+        if (favoritesChanged)
+            NotifyQuickNavigationFavoritesChanged();
         InvalidateDragStaticScene();
         InvalidateRect(hwnd_, nullptr, FALSE);
         InvalidateFloatingPopupWindow(false);
@@ -272,6 +276,13 @@ void DesktopApp::CommitRename(bool cancel)
     InvalidateRect(hwnd_, nullptr, FALSE);
     InvalidateCollectionPopupContent();
     InvalidateFloatingPopupWindow(false);
+
+    if (renameController_.IsLibraryTab())
+    {
+        if (!cancel) SetLibraryTabName(renameController_.LibraryAddress(), renameController_.Path(), std::move(newName));
+        renameController_.Reset();
+        return;
+    }
 
     if (renameController_.IsFolderEntry())
     {

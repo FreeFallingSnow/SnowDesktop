@@ -122,7 +122,7 @@ std::filesystem::path WidgetPackageManager::CreateStagingPath(
     const char* purpose) const
 {
     return paths_.staging /
-        (Utf8ToWide(std::string(purpose) + "-" + Timestamp() + "-" +
+        (Utf8ToWide(std::string(purpose) + "-pid" + std::to_string(GetCurrentProcessId()) + "-" + Timestamp() + "-" +
             GenerateUuid()));
 }
 

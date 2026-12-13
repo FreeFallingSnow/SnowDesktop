@@ -24,6 +24,7 @@ struct Callbacks
     // Report the actual committed verb when ending the existing source lease.
     std::function<DWORD()> committedEffect;
     Completion completed;
+    bool deferKnownFileMove = false;
 };
 
 class MarshaledSource
@@ -78,7 +79,11 @@ inline DWORD Transfer(IDataObject* source, DWORD effect, bool asynchronous,
     };
     if (!asynchronous && value->pendingUrls.empty())
     {
-        const bool committed = callbacks.commit(*value, finished, true);
+        const bool ownedMove = callbacks.deferKnownFileMove && effect == DROPEFFECT_MOVE &&
+            !knownPaths.empty() && value->paths == knownPaths && !value->owned && !value->copyOnly;
+        // The target owns this move and returns NONE to Explorer. Once the
+        // paths are captured, the source IDataObject need not stay alive.
+        const bool committed = callbacks.commit(*value, finished, !ownedMove);
         if (!committed) finished(false);
         const DWORD selected = callbacks.committedEffect ? callbacks.committedEffect() : effect;
         return committed ? (selected == DROPEFFECT_MOVE ? DROPEFFECT_NONE : selected) : DROPEFFECT_NONE;

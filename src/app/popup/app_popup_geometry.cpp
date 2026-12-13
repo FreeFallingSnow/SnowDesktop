@@ -18,6 +18,7 @@
 #include "categorized_popup_scope.h"
 #include "diagnostics/performance_trace.h"
 #include "widgets/single_cell_widget_rules.h"
+#include "widgets/widget_folder_search.h"
 
 // Collection-popup model lookup, selection adapter, geometry and animation-cache preparation.
 
@@ -40,7 +41,8 @@ bool DesktopApp::UsesCategorizedPopupControls(const DesktopWidget& widget) const
 
 ScrollingItemWidget* DesktopApp::GetCategorizedPopupView() const
 {
-    if (folderPreview_ && folderPreview_->searchOpen && dockFolderPopupOpen_)
+    if (dockFolderPopupOpen_ && (dockFolderPopupWidget_.libraryLocations ||
+        (folderPreview_ && folderPreview_->searchOpen)))
         return dockFolderPopupContainer_.get();
     if (auto* group = GetGroupPopupView())
     {
@@ -70,21 +72,15 @@ ScrollingItemWidget* DesktopApp::GetGroupPopupView() const
 FolderMapping* DesktopApp::GetHostedFolderMappingPopupView(const RECT& popup) const
 {
     if (folderPreview_ && dockFolderPopupContainer_ &&
-        (folderPreview_->inlineBounds || dockFolderPopupWidget_.dateHeaders))
+        (folderPreview_->inlineBounds || dockFolderPopupWidget_.dateHeaders ||
+            dockFolderPopupWidget_.libraryLocations))
     {
         auto* view = dockFolderPopupContainer_.get();
-        const LONG top = GetFolderPreviewNavigationRow(popup).ContentTop();
+        const RECT frame = GetCategorizedPopupFrame(popup);
         if (folderPreview_->inlineBounds)
-        {
-            const RECT frame{popup.left, top, popup.right, std::max(top, folderPreview_->inlineContentBottom)};
             view->SetInlinePreviewFrame(frame);
-        }
         else
-        {
-            RECT frame = GetCategorizedPopupFrame(popup);
-            frame.top = std::min<LONG>(frame.bottom, top + GetOpenCollectionPopupLayoutMetrics().controlGap);
             view->SetPopupFrame(&frame);
-        }
         if (view->GetWidgetData()->scrollOffset != popupScrollOffset_)
         {
             view->GetWidgetData()->scrollOffset = popupScrollOffset_;
@@ -94,7 +90,7 @@ FolderMapping* DesktopApp::GetHostedFolderMappingPopupView(const RECT& popup) co
     }
     const auto* widget = GetOpenPopupWidget();
     if (!widget || widget->type != DesktopWidgetType::FolderMapping ||
-        !widget->dateHeaders || UsesCollectionPopupFan(*widget)) return nullptr;
+        (!widget->dateHeaders && !widget->libraryLocations) || UsesCollectionPopupFan(*widget)) return nullptr;
     auto* view = dynamic_cast<FolderMapping*>(GetCategorizedPopupView());
     if (!view) return nullptr;
     const RECT frame = GetCategorizedPopupFrame(popup);
@@ -136,17 +132,26 @@ RECT DesktopApp::GetCollectionPopupControlsRect(const RECT& popup) const
 
 RECT DesktopApp::GetCategorizedPopupFrame(const RECT& popup) const
 {
+    if (folderPreview_ && folderPreview_->inlineBounds)
+    {
+        const LONG top = GetFolderPreviewNavigationRow(popup).ContentTop();
+        return {popup.left, top, popup.right, std::max(top, folderPreview_->inlineContentBottom)};
+    }
     namespace layout = snowdesktop::collection_popup_layout;
     const auto metrics = GetOpenCollectionPopupLayoutMetrics();
     RECT frame = layout::ResolveBodyRect(popup, metrics);
     // Native storage views still apply their own inner outline inset.
     InflateRect(&frame, layout::ScaleDimension(layout::kHostedBodyInsetCu, metrics.scale), 0);
+    if (folderPreview_ && (dockFolderPopupWidget_.dateHeaders || dockFolderPopupWidget_.libraryLocations))
+        frame.top = std::min<LONG>(frame.bottom, GetFolderPreviewNavigationRow(popup).ContentTop() + metrics.controlGap);
     return frame;
 }
 
 std::vector<Item*> DesktopApp::GetDockFolderPopupSelectedItems()
 {
     dockFolderPopupDragItems_.clear();
+    if (snowdesktop::IsLibraryFolderSearch(dockFolderPopupContainer_.get()))
+        return dockFolderPopupContainer_->FolderSearchSelectedItems();
     std::vector<Item*> selected;
     if (!dockFolderPopupOpen_ || !dockFolderPopupContainer_)
         return selected;
@@ -212,6 +217,10 @@ size_t DesktopApp::GetPopupItemCount(
 {
     if (widget.type == DesktopWidgetType::FolderMapping)
     {
+        // Library search rows belong to the hosted list, outside the active member's grid.
+        if (&widget == &dockFolderPopupWidget_ &&
+            snowdesktop::IsLibraryFolderSearch(dockFolderPopupContainer_.get()))
+            return 0;
         if (&widget == GetOpenPopupWidget())
             if (auto* view = dynamic_cast<FolderMapping*>(GetCategorizedPopupView()))
                 return view->GetVisibleEntryIndices().size();
@@ -251,6 +260,8 @@ RECT DesktopApp::GetCollectionPopupFanWorkArea(const DesktopWidget& widget) cons
 bool DesktopApp::UsesCollectionPopupFan(const DesktopWidget& widget) const
 {
     if ((folderPreview_ && &widget == &dockFolderPopupWidget_) ||
+        (widget.type == DesktopWidgetType::FolderMapping &&
+            snowdesktop::item_location::IsLibraryAddress(widget.FolderSourceAddress())) ||
         IsGroupWidgetType(widget.type)) return false;
     namespace layout = snowdesktop::collection_popup_layout;
     if (!popupAnchoredToDock_ || !layout::SupportsFanOnDock(popupDockPosition_) ||
@@ -509,16 +520,22 @@ RECT DesktopApp::GetCollectionPopupRect(const DesktopWidget& widget) const
     // Keep the outer frame based on All. Filtering changes only the content
     // and scroll range, so choosing a small/empty category cannot move the
     // Dock popup or shrink its search and tab controls.
-    size_t allItemCount = widget.type == DesktopWidgetType::FolderMapping
-        ? widget.folderEntries.size() : widget.itemKeys.size();
+    const auto sourceItemCount = [](const DesktopWidget& source) {
+        if (source.type != DesktopWidgetType::FolderMapping) return source.itemKeys.size();
+        size_t count = source.folderEntries.size();
+        // Library locations share the same largest-source budget as group tabs.
+        if (source.libraryLocations)
+            for (const auto& member : source.inactiveLibraryFolders)
+                count = std::max(count, member.second.entries.size());
+        return count;
+    };
+    size_t allItemCount = sourceItemCount(widget);
     if (IsGroupWidgetType(widget.type))
         for (const auto& id : widget.childWidgetIds)
         {
             const size_t child = FindWidgetIndexById(id);
             if (child < widgets_.size())
-                allItemCount = std::max(allItemCount,
-                    widgets_[child].type == DesktopWidgetType::FolderMapping
-                        ? widgets_[child].folderEntries.size() : widgets_[child].itemKeys.size());
+                allItemCount = std::max(allItemCount, sourceItemCount(widgets_[child]));
         }
     if (&widget == GetOpenPopupWidget())
         if (auto* categories = dynamic_cast<FileCategories*>(GetCategorizedPopupView()))

@@ -175,7 +175,7 @@ static int CollectionScrollMaxOffset(Collection* widget)
     int visibleHeight = std::max<int>(1, content.bottom - content.top);
     return std::max(0, CollectionScrollContentHeight(widget,
         CollectionItemCount(widget)) -
-        visibleHeight + widget->Cu(kMinCellHeight / 2.0f));
+        visibleHeight);
 }
 
 /**
@@ -400,27 +400,6 @@ void Collection::DrawThumbnail(ID2D1DeviceContext* context,
         IsPopupHosted() ? app_->iconShadows_.PopupStrength() : app_->iconShadows_.WidgetStrength(), drawIcon);
 }
 
-bool Collection::DrawTitlelessTooltip(ID2D1DeviceContext* context,
-    const std::wstring& title, RECT anchor) const
-{
-    if (!app_ || !context || title.empty() || IsRectEmptyRect(anchor) || !app_->dwriteFactory_) return false;
-    const RECT frame = GetFrameRect();
-    const auto* page = app_->GridPageFromPoint({anchor.left, anchor.top});
-    const float scale = page ? static_cast<float>(page->dpiX) / 96.f : 1.f;
-    ComPtr<IDWriteTextFormat> format;
-    if (FAILED(snowdesktop::CreateNativeTooltipTextFormat(app_->dwriteFactory_.Get(), &format, scale, false))) return false;
-    snowdesktop::NativeTooltipTextLayout measured;
-    snowdesktop::NativeTooltipLayoutOptions options;
-    options.scale = scale; options.centered = true;
-    if (FAILED(snowdesktop::MeasureNativeTooltip(app_->dwriteFactory_.Get(), format.Get(), {}, title,
-        std::max(1.f, std::min(280.f * scale, static_cast<float>(frame.right - frame.left) - 8.f * scale)),
-        std::max(1.f, std::min(96.f * scale, static_cast<float>(frame.bottom - frame.top) - 8.f * scale)), measured, options))) return false;
-    const RECT bounds = snowdesktop::collection_titleless_rules::ResolveTooltipBounds(anchor, frame,
-        static_cast<int>(std::ceil(measured.width)), static_cast<int>(std::ceil(measured.height)),
-        static_cast<int>(2.f * scale), static_cast<int>(4.f * scale));
-    return app_->DrawInlineTooltip(context, bounds, measured, scale, titleTooltipBackdrop_);
-}
-
 /**
  * @brief 绘制集合控件的全部内容
  *
@@ -461,10 +440,6 @@ void Collection::DrawContent(ID2D1DeviceContext* context, RECT body)
     {
         RECT content = GetContentViewportRect();
         DrawDetailsHeader(context, content);
-        const snowdesktop::ScrollContentClip contentClip(
-            context, scrollContentFadeCache_, content,
-            GetScrollOffset(), GetTotalContentHeight(), static_cast<float>(Cu(16.0f)));
-
         DrawMemberCells(context, content, data_->itemKeys.size(),
             {data_->listMode, privacyActive, lt, data_, !preview && app_->initialShellReadPending_});
         return;
@@ -480,6 +455,8 @@ void Collection::DrawContent(ID2D1DeviceContext* context, RECT body)
     auto& slots = GetSlots();
     const snowdesktop::file_drop_presentation::Layout emptyLayout;
     const auto& pending = fixedLargeFolder ? PendingFileLayout() : emptyLayout;
+    const auto& drag = app_->fileDropDrag_;
+    const bool draggingMember = !preview && drag.InMemberView(data_);
     const size_t modelCount = data_->itemKeys.size();
     const size_t displayItemCount = pending.Count(modelCount);
     const auto presentation = GetCollectionPresentation(
@@ -500,8 +477,8 @@ void Collection::DrawContent(ID2D1DeviceContext* context, RECT body)
                 context, bounds, true, 1.0f, lt, data_);
         if (canShowTitlelessTooltip &&
             !hoveredTooltipTitle.empty())
-            tooltipPaint.Keep(DrawTitlelessTooltip(context,
-                hoveredTooltipTitle, hoveredTooltipAnchor));
+            tooltipPaint.Keep(DrawAnchoredTooltip(context, hoveredTooltipTitle,
+                hoveredTooltipAnchor, GetFrameRect(), titleTooltipBackdrop_));
     };
 
     for (const auto& slot : slots)
@@ -525,6 +502,7 @@ void Collection::DrawContent(ID2D1DeviceContext* context, RECT body)
             continue;
         }
         const DesktopItem& di = *item;
+        if (draggingMember && drag.HidesOutput(di.layoutKey)) continue;
 
         if (compact)
         {
@@ -605,12 +583,14 @@ void Collection::DrawContent(ID2D1DeviceContext* context, RECT body)
             const auto [first, last] = pending.ModelRange({inlineCapacity, mosaicEnd}, modelCount);
             for (size_t index = first; index < last; ++index)
             {
+                if (draggingMember && drag.HidesOutput(data_->itemKeys[index])) continue;
                 const auto position = pending.Member(index);
                 if (position && *position >= inlineCapacity && *position < mosaicEnd)
                     icons[*position - inlineCapacity] = resolveItem(data_->itemKeys[index]);
             }
             for (const auto& gap : pending.gaps)
-                if (gap.position >= inlineCapacity && gap.position < mosaicEnd)
+                if (!drag.HidesPending(gap.ticket, gap.sourceIndex) &&
+                    gap.position >= inlineCapacity && gap.position < mosaicEnd)
                     gaps[gap.position - inlineCapacity] = &gap;
             const bool hasRemainingIcon =
                 (!preview && app_->initialShellReadPending_ && inlineCapacity < displayItemCount) ||

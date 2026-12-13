@@ -1,4 +1,6 @@
 #include "app/app.h"
+#include "lua_stack_switch_menu.h"
+#include "app/menus/background_menu_order.h"
 #include "widgets/collection_renderer_binding.h"
 #include "widgets/lua_logical_slot.h"
 #include "widgets/lua_stack.h"
@@ -17,6 +19,147 @@
 
 #include <algorithm>
 #include <limits>
+#include <unordered_map>
+
+namespace snowdesktop
+{
+namespace
+{
+using background_menu_order::kLuaStackSwitchFirst;
+constexpr UINT kStackSwitchLast = 65534;
+constexpr UINT kStackMoveFirst = 0x20000;
+constexpr size_t kStackMenuRowSize = 3;
+}
+
+void LuaStackSwitchMenu::Append(HMENU menu, const std::vector<DesktopWidget>& widgets, size_t owner,
+    const DesktopWidget* active)
+{
+    memberIds_.clear();
+    if (owner >= widgets.size() || widgets[owner].type != DesktopWidgetType::LuaStack) return;
+    std::vector<std::wstring> titles;
+    std::unordered_map<std::wstring, size_t> titleCounts;
+    for (const auto& id : widgets[owner].childWidgetIds)
+    {
+        if (memberIds_.size() > kStackSwitchLast - kLuaStackSwitchFirst) break;
+        const auto member = std::ranges::find(widgets, id, &DesktopWidget::id);
+        if (member == widgets.end()) continue;
+        auto title = member->title.empty()
+            ? (SupportsStorageRenderer(member->type)
+                ? std::wstring(_LW(collection_renderer::StorageTypeTitleKey(member->type)))
+                : WidgetEngine::GetWidgetDisplayName(member->packageId))
+            : member->title;
+        std::ranges::replace(title, L'\t', L' ');
+        ++titleCounts[title];
+        titles.push_back(std::move(title));
+        memberIds_.push_back(id);
+    }
+
+    const HMENU submenu = memberIds_.size() > 1 ? CreatePopupMenu() : nullptr;
+    bool complete = submenu != nullptr;
+    for (size_t i = 0; complete && i < titles.size(); ++i)
+    {
+        auto& title = titles[i];
+        if (title.empty() || titleCounts.at(title) > 1)
+            title += L" (" + std::to_wstring(i + 1) + L")";
+        for (size_t pos = title.find(L'&'); pos != std::wstring::npos; pos = title.find(L'&', pos + 2))
+            title.insert(pos, 1, L'&');
+        const bool checked = active && active->id == memberIds_[i];
+        complete = AppendMenuW(submenu, MF_STRING | (checked ? MF_CHECKED : 0),
+            kLuaStackSwitchFirst + static_cast<UINT>(i), title.c_str()) != FALSE;
+    }
+    std::wstring label = _LW("app.lua_stack.switch_to");
+    MENUITEMINFOW entry{sizeof(entry)};
+    entry.fMask = MIIM_ID | MIIM_STRING | MIIM_SUBMENU;
+    entry.wID = kSubmenuCommand;
+    entry.dwTypeData = label.data();
+    entry.hSubMenu = submenu;
+    if (complete && InsertMenuItemW(menu, GetMenuItemCount(menu), TRUE, &entry)) return;
+    if (submenu) DestroyMenu(submenu);
+    memberIds_.clear();
+}
+
+void LuaStackSwitchMenu::Prepare(UINT command, std::vector<modern_menu::Item>& children) const
+{
+    if (command != kSubmenuCommand || children.empty() || children.front().inlinePrimary ||
+        children.size() != memberIds_.size()) return;
+
+    std::vector<modern_menu::Item> rows;
+    rows.reserve(children.size() * kStackMenuRowSize);
+    for (size_t i = 0; i < children.size(); ++i)
+    {
+        auto& member = children[i];
+        member.inlineAction = true;
+        member.inlinePrimary = true;
+        member.inlineGroup = member.command;
+        const UINT group = member.command;
+        rows.push_back(std::move(member));
+
+        modern_menu::Item up;
+        up.command = kStackMoveFirst + static_cast<UINT>(i * 2);
+        up.label = _LW("controlCenter.moveUp");
+        up.enabled = i > 0;
+        up.inlineAction = true;
+        up.inlineGroup = group;
+        up.compactInlineAction = true;
+        up.measureInlineAction = true;
+        up.fitInlineActionToContent = true;
+        auto down = up;
+        ++down.command;
+        down.label = _LW("controlCenter.moveDown");
+        down.enabled = i + 1 < children.size();
+        rows.push_back(std::move(up));
+        rows.push_back(std::move(down));
+    }
+    children = std::move(rows);
+}
+
+const std::wstring* LuaStackSwitchMenu::MemberForCommand(UINT command) const
+{
+    return command >= kLuaStackSwitchFirst && command - kLuaStackSwitchFirst < memberIds_.size()
+        ? &memberIds_[command - kLuaStackSwitchFirst] : nullptr;
+}
+
+LuaStackSwitchMenu::MoveResult LuaStackSwitchMenu::Move(UINT command,
+    std::vector<modern_menu::Item>& items, std::vector<DesktopWidget>& widgets, size_t owner) const
+{
+    if (command < kStackMoveFirst || command - kStackMoveFirst >= memberIds_.size() * 2)
+        return MoveResult::Unhandled;
+    const auto submenu = std::ranges::find(items, kSubmenuCommand, &modern_menu::Item::command);
+    if (submenu == items.end()) return MoveResult::Stale;
+
+    auto& rows = submenu->children;
+    const auto action = std::ranges::find(rows, command, &modern_menu::Item::command);
+    if (action == rows.end() || !action->enabled) return MoveResult::Stale;
+    const size_t from = static_cast<size_t>(action - rows.begin()) / kStackMenuRowSize;
+    const bool down = (command - kStackMoveFirst) % 2 != 0;
+    const size_t count = rows.size() / kStackMenuRowSize;
+    if (down ? from + 1 >= count : from == 0) return MoveResult::Stale;
+    if (owner >= widgets.size()) return MoveResult::Stale;
+    const auto& order = widgets[owner].childWidgetIds;
+    if (order.size() != count) return MoveResult::Stale;
+    for (size_t i = 0; i < count; ++i)
+    {
+        const auto* id = MemberForCommand(rows[i * kStackMenuRowSize].command);
+        if (!id || *id != order[i]) return MoveResult::Stale;
+    }
+    const size_t to = down ? from + 1 : from - 1;
+    const size_t fromItem = from * kStackMenuRowSize;
+    const size_t toItem = to * kStackMenuRowSize;
+    if (!lua_stack::MoveAdjacentMember(widgets, owner, order[from], order[to], down))
+        return MoveResult::Stale;
+
+    // Keep the submenu's backing vector and the row commands alive.
+    std::swap_ranges(rows.begin() + fromItem, rows.begin() + fromItem + kStackMenuRowSize,
+        rows.begin() + toItem);
+    for (size_t i = 0; i < count; ++i)
+    {
+        auto* row = &rows[i * kStackMenuRowSize];
+        row[1].enabled = i > 0;
+        row[2].enabled = i + 1 < count;
+    }
+    return MoveResult::Moved;
+}
+}
 
 const DesktopWidget* DesktopApp::ResolveLuaWidgetContent(const DesktopWidget* widget) const
 {

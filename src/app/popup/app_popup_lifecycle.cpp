@@ -313,6 +313,10 @@ void DesktopApp::OpenDockFolderPopupAt(
                 widgets_[widgetIndex].id;
             dockFolderPopupWidget_.title =
                 widgets_[widgetIndex].title;
+            dockFolderPopupWidget_.sourceFolderPath = widgets_[widgetIndex].sourceFolderPath;
+            dockFolderPopupWidget_.sourceLibraryAddress = widgets_[widgetIndex].sourceLibraryAddress;
+            dockFolderPopupWidget_.libraryLocations = widgets_[widgetIndex].libraryLocations;
+            dockFolderPopupWidget_.activeLibraryLocation = widgets_[widgetIndex].activeLibraryLocation;
             dockFolderPopupWidget_.
                 folderSortMode =
                     widgets_[widgetIndex].
@@ -351,6 +355,35 @@ void DesktopApp::OpenDockFolderPopupAt(
                 widgets_[widgetIndex].contentSortColumn;
             dockFolderPopupWidget_.contentSortAscending =
                 widgets_[widgetIndex].contentSortAscending;
+            if (auto& view = dockFolderPopupWidget_; view.libraryLocations)
+            {
+                const auto previous = view.sourceFolderPath;
+                const auto selected = SavedLibraryLocation(view);
+                if (std::ranges::find(view.libraryLocations->members, selected,
+                        &snowdesktop::item_location::LibraryMember::path) != view.libraryLocations->members.end())
+                    view.sourceFolderPath = view.activeLibraryLocation = selected;
+                const bool restoredOtherMember = view.sourceFolderPath != previous;
+                LibraryFolderContent saved;
+                if (!restoredOtherMember)
+                {
+                    saved.categoryId = view.activeCategoryId;
+                    saved.categoryOrder = view.categoryTabOrder;
+                }
+                InitializeLibraryFolderContent(view, view.sourceFolderPath, saved, false);
+                if (restoredOtherMember)
+                {
+                    view.itemKeys = std::move(saved.itemKeys);
+                    view.folderSortMode = saved.sortMode;
+                    view.folderSortAscending = saved.sortAscending;
+                    view.contentSortColumn = saved.sortColumn;
+                    view.contentSortAscending = saved.contentSortAscending;
+                }
+                view.scrollOffset = saved.scroll;
+                popupScrollOffset_ = saved.scroll;
+                view.tabScrollOffset = saved.tabScroll;
+                view.activeCategoryId = std::move(saved.categoryId);
+                view.categoryTabOrder = std::move(saved.categoryOrder);
+            }
         }
     }
     else
@@ -460,7 +493,7 @@ void DesktopApp::StartCollectionPopupAnimation(
         const bool fan = widget && UsesCollectionPopupFan(*widget);
         popupAnimation_.Configure(
             fromFan || snowdesktop::animation::RuntimePopupEffect() == snowdesktop::animation::Fade,
-            snowdesktop::animation::RuntimeDurationScale() *
+            snowdesktop::animation::RuntimeDurationScale(snowdesktop::animation::SpeedScene::Popup) *
                 (fromFan ? 0.7 : (fan ? 2.4 : 1.0)),
             !fan);
     }
@@ -581,6 +614,7 @@ void DesktopApp::InvalidateCollectionPopupAnimation(
 void DesktopApp::FinalizeCloseCollectionPopup()
 {
     collectionPopupKeyboardReturn_ = {};
+    itemTitleRenderer_.ClearPopupGridTitleScroll();
     PublishCollectionPopupIconBackdrops({});
     const size_t sourceIndex = dockFolderPopupOpen_
         ? FindWidgetIndexById(dockFolderPopupMappingWidgetId_) : popupWidgetIndex_;
@@ -600,6 +634,13 @@ void DesktopApp::FinalizeCloseCollectionPopup()
         searchView->EndSearchPointerSelection();
         searchView->SetSearchFocused(false);
         searchView->SetPopupFrame(nullptr);
+    }
+    if (dockFolderPopupOpen_ && !folderPreview_)
+    {
+        if (dockFolderPopupContainer_)
+            dockFolderPopupContainer_->RestoreLibraryLocationAfterDrag();
+        if (dockFolderPopupAvailable_ && !dockFolderPopupLoading_)
+            BindLibraryContentFolder(dockFolderPopupWidget_, dockFolderPopupWidget_.sourceFolderPath, true);
     }
     // A date-grouped folder can have projected its live view even when a
     // later menu action hides every categorized control before closing.
@@ -752,7 +793,7 @@ void DesktopApp::BeginCollectionPopupClose(bool clearSelection)
     if (!IsCollectionPopupHostedByFloatingWindow()) return;
     collectionPopupKeyboardReturn_ = {};
     CancelRenameClick();
-    folderReadWork_.Cancel(snowdesktop::folder_preview::kResolveWorkKey);
+    folderPreviewTargetReads_.CancelPreview();
     if (popupAnimation_.IsClosing())
         return;
 
@@ -814,7 +855,7 @@ void DesktopApp::BeginCollectionPopupClose(bool clearSelection)
         const bool fadingIn = popupAnimation_.IsAnimating() &&
             popupAnimation_.GetVisual().opacity < 1.0f;
         popupAnimation_.Configure(fadingIn || effect == snowdesktop::animation::Fade,
-            snowdesktop::animation::RuntimeDurationScale(), true);
+            snowdesktop::animation::RuntimeDurationScale(snowdesktop::animation::SpeedScene::Popup), true);
     }
     popupAnimation_.Close(now);
     if (popupAnimation_.IsHidden())

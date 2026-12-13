@@ -1,8 +1,10 @@
 #include "ui/input/private_pointer.h"
 #include "ui/input/touch_input.h"
 #include "ui/render/app_font.h"
+#include "ui/render/ui_animation_scheduler.h"
 #include "app/render/desktop_backdrop_compositor.h"
 #include "modern_menu.h"
+#include "submenu_entrance.h"
 #include "modern_menu_input.h"
 #include "menu_control_snapshot.h"
 #include "ui/input/text_input_state.h"
@@ -14,6 +16,9 @@
 #include "menu_icon_render.h"
 #include "diagnostics/performance_trace.h"
 #include "modern_menu_appearance_rules.h"
+#include "modern_menu_access_keys.h"
+#include "keyboard_context_menu.h"
+#include "modern_menu_key_tip_overlay.h"
 #include "modern_menu_scroll_hint.h"
 #include "modern_menu_dynamic_items_rules.h"
 #include "modern_menu_root_placement.h"
@@ -44,9 +49,10 @@ namespace
 
 constexpr wchar_t kMenuWindowClass[] =
     L"SnowDesktop.ModernMenuPopup";
-constexpr UINT_PTR kSubmenuOpenTimer = 1;
-constexpr UINT_PTR kSubmenuCloseTimer = 2;
+constexpr UINT_PTR kSubmenuHoverTimer = 1;
+constexpr int kHoverResumeDistanceDip = 4;
 constexpr UINT_PTR kTextCaretTimer = 3;
+constexpr UINT_PTR kSubmenuEntranceTimer = 4;
 constexpr UINT kTextCaretBlinkMs = 530;
 constexpr UINT kCancelMessage = WM_APP + 0x311;
 constexpr UINT kCheckForegroundMessage = WM_APP + 0x312;
@@ -108,6 +114,12 @@ bool IsSelectable(const Item& item)
     return !item.separator && !item.textInput && item.enabled;
 }
 
+bool IsInlineIconSlot(const Item& item)
+{
+    return item.inlineContent == InlineContent::IconOnly ||
+        item.inlineContent == InlineContent::Spacer;
+}
+
 Appearance ResolveEffectiveAppearance(const Options& options)
 {
     return appearance_rules::ResolveForCurrentWindows(
@@ -156,9 +168,12 @@ using DwmExtendFrameIntoClientAreaFn = HRESULT(WINAPI*)(
 class MenuController;
 thread_local MenuController* gControlController = nullptr;
 
+enum class SubmenuHover { None, Open, Close };
+
 struct Popup
 {
     DesktopBackdropCompositor content;
+    MenuKeyTipOverlay keyTipOverlay;
     MenuController* controller = nullptr;
     std::vector<Item>* items = nullptr;
     HWND hwnd = nullptr;
@@ -167,6 +182,8 @@ struct Popup
     int hoveredItem = -1;
     int keyboardItem = -1;
     bool hoverNeedsReport = false;
+    SubmenuHover submenuHover = SubmenuHover::None;
+    ULONGLONG submenuHoverDue = 0;
     int scrollOffset = 0;
     snowdesktop::touch_input::Contact touchContact;
     DWORD touchDownTime = 0;
@@ -187,6 +204,11 @@ struct Popup
     int windowWidth = 0;
     int windowHeight = 0;
     POINT panelScreenOrigin{};
+    SIZE presentedSize{};
+    LONG viewportSourceTop = 0;
+    std::optional<SubmenuEntrance> entrance;
+    UiScheduleToken entranceFrame = 0;
+    BYTE entranceAlpha = 1;
     RECT workArea{};
     menu_icon::Metrics rowMetrics;
     std::vector<RECT> itemRects;
@@ -194,6 +216,12 @@ struct Popup
     RECT quickSeparatorRect{};
     int quickActionRight = 0;
     std::wstring initialInputText;
+
+    POINT ScenePoint(POINT point) const noexcept
+    {
+        point.y += viewportSourceTop;
+        return point;
+    }
 };
 
 class MenuController
@@ -344,6 +372,11 @@ public:
             snowdesktop::private_pointer::SetInputFocus(rootWindow);
             StartOutsideClickObserver();
             RestoreOwnedPopupZOrder();
+            if (KeyboardContextMenu::Consume())
+            {
+                SetKeyTipScope(popups_.front().get());
+                if (FindFocusedTextInput(*popups_.front())) Render(*popups_.front());
+            }
             TraceOwnedPopupZOrder(
                 L"session-start", nullptr, true);
         }
@@ -376,9 +409,14 @@ public:
                                       pointerSafe;
                 if (!pendingItems)
                     pendingItems = options_.pollItems(rootItems_, canApply || (options_.pollPrefetchedSubmenus && pointerSafe));
+                else if (options_.pollPrefetchedSubmenus && pointerSafe)
+                {
+                    // Merge independent replies into the pending layout while
+                    // the pointer holds it in place. Stable rows below can
+                    // still resolve through ApplyPrefetchedChildren.
+                    if (auto next = options_.pollItems(*pendingItems, true)) pendingItems = std::move(next);
+                }
                 else
-                    // A layout-changing candidate may wait for pointer leave;
-                    // continue deadline/recovery observation in the meantime.
                     options_.pollItems(rootItems_, false);
                 if (pendingItems && options_.pollPrefetchedSubmenus && pointerSafe)
                 {
@@ -398,7 +436,7 @@ public:
                         },
                         [&](auto &) {
                             if (parentDepth >= 0 && static_cast<size_t>(parentDepth) < popups_.size())
-                                OpenSubmenu(*popups_[parentDepth], parentItem, keyboard);
+                                OpenSubmenu(*popups_[parentDepth], parentItem, keyboard, false);
                         });
                     if (prefetched)
                         for (const auto &popup : popups_) Render(*popup);
@@ -505,6 +543,8 @@ public:
                     TraceInput(L"outside-queued-press", message.hwnd, message.message);
                     Cancel();
                 }
+                if (pointerPress && keyTipDepth_ >= 0)
+                    SetKeyTipScope(nullptr);
                 if (!HandleAccessKeyMessage(message))
                 {
                     TranslateMessage(&message);
@@ -606,7 +646,9 @@ public:
         // A menu can also be shown without taking foreground. Retain touches
         // over its visible panes until Windows dispatches their messages.
         return std::ranges::any_of(popups_, [point](const auto& popup) {
-            const RECT panel{popup->panelScreenOrigin.x, popup->panelScreenOrigin.y,
+            const LONG visibleTop = popup->entrance
+                ? popup->entrance->Top(0.0) : popup->panelScreenOrigin.y;
+            const RECT panel{popup->panelScreenOrigin.x, visibleTop,
                 popup->panelScreenOrigin.x + popup->panelWidth,
                 popup->panelScreenOrigin.y + popup->panelHeight};
             return IsWindowVisible(popup->hwnd) && PtInRect(&panel, point);
@@ -627,6 +669,7 @@ public:
             const POINT screen = touch::ScreenPoint(lParam);
             POINT point = screen;
             ScreenToClient(hwnd, &point);
+            point = popup.ScenePoint(point);
             auto& contact = popup.touchContact;
             if (message == WM_POINTERDOWN && touched && IS_POINTER_PRIMARY_WPARAM(wParam))
             {
@@ -641,8 +684,7 @@ public:
                     PtInRect(&popup.horizontalScrollRect, point);
                 popup.scrollHover = 0;
                 SetHoveredItem(popup, -1, false, false);
-                KillTimer(hwnd, kSubmenuOpenTimer);
-                KillTimer(hwnd, kSubmenuCloseTimer);
+                CancelSubmenuHover(popup);
                 return 0;
             }
             if (contact.Owns(wParam))
@@ -677,6 +719,7 @@ public:
                         contact.Reset();
                         if (tap && ScreenToClient(hwnd, &start))
                         {
+                            start = popup.ScenePoint(start);
                             gMenuTouchTap = MenuTouchTap{contactStart, screen,
                                 popup.touchDownTime, static_cast<DWORD>(GetMessageTime()), slop};
                             if (const int direction = ScrollHintDirection(popup, point))
@@ -708,27 +751,31 @@ public:
         case WM_MOUSEMOVE:
         {
             if (touched || (!touch::CanHover() && !snowdesktop::private_pointer::Active())) return 0;
-            TRACKMOUSEEVENT tracking{ sizeof(tracking), TME_LEAVE, hwnd, 0 };
-            snowdesktop::private_pointer::TrackLeave(&tracking);
-            const POINT point{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
+            const POINT clientPoint{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
             if (rowDragSource_ && rowDragWindow_ == hwnd)
             {
                 if (!(wParam & MK_LBUTTON)) { EndRowPress(); return 0; }
-                if (std::abs(point.x - rowPressPoint_.x) >= GetSystemMetrics(SM_CXDRAG) ||
-                    std::abs(point.y - rowPressPoint_.y) >= GetSystemMetrics(SM_CYDRAG))
+                if (std::abs(clientPoint.x - rowPressPoint_.x) >= GetSystemMetrics(SM_CXDRAG) ||
+                    std::abs(clientPoint.y - rowPressPoint_.y) >= GetSystemMetrics(SM_CYDRAG))
                     rowDragMoved_ = true;
                 RECT bounds{};
                 GetClientRect(hwnd, &bounds);
-                if (rowDragMoved_ && !PtInRect(&bounds, point))
+                if (rowDragMoved_ && !PtInRect(&bounds, clientPoint))
                 {
                     CompleteRowDrag(0);
                     return 0;
                 }
             }
+            const bool resumingHover = hoverWaitingForMotion_;
+            POINT hoverPoint = clientPoint;
+            if (resumingHover && !ResumePointerHover(hwnd, hoverPoint)) return 0;
+            TRACKMOUSEEVENT tracking{ sizeof(tracking), TME_LEAVE, hwnd, 0 };
+            snowdesktop::private_pointer::TrackLeave(&tracking);
+            const POINT point = popup.ScenePoint(hoverPoint);
             const int hover = ScrollHintDirection(popup, point);
             const bool changed = popup.scrollHover != hover;
             popup.scrollHover = hover;
-            SetHoveredItem(popup, HitTest(popup, point), false);
+            SetHoveredItem(popup, HitTest(popup, point), false, true, resumingHover);
             if (changed) Render(popup);
             return 0;
         }
@@ -745,7 +792,7 @@ public:
             Cancel();
             return 0;
         case WM_MOUSELEAVE:
-            if (!touch::CanHover() && !snowdesktop::private_pointer::Active()) return 0;
+            if (hoverWaitingForMotion_ || (!touch::CanHover() && !snowdesktop::private_pointer::Active())) return 0;
             if (popup.scrollHover) { popup.scrollHover = 0; Render(popup); }
             if (popup.depth == ActiveDepth() && popup.hoveredItem >= 0)
             {
@@ -766,7 +813,7 @@ public:
             if (snowdesktop::private_pointer::Active() && !PtInRect(&client, point))
             { Cancel(); return 0; }
             pointerPressed_ = true;
-            const int index = HitTest(popup, point);
+            const int index = HitTest(popup, popup.ScenePoint(point));
             if (options_.canDragRow && options_.rowDropCommand && index >= 0)
             {
                 const UINT command = (*popup.items)[index].command;
@@ -783,8 +830,9 @@ public:
         }
         case WM_LBUTTONUP:
         {
-            const POINT point{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
-            if (IsMouseReplayFromMenuTouch(hwnd, point)) return 0;
+            const POINT clientPoint{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
+            if (IsMouseReplayFromMenuTouch(hwnd, clientPoint)) return 0;
+            const POINT point = popup.ScenePoint(clientPoint);
             if (!std::exchange(pointerPressed_, false) &&
                 (options_.requirePrimaryPress || touch::IsPromotedTouch())) return 0;
             if (rowDragSource_)
@@ -812,12 +860,12 @@ public:
         case WM_RBUTTONDOWN:
             if (!options_.secondaryCommand) break;
             secondaryPressedItem_ = HitTest(popup,
-                {GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)});
+                popup.ScenePoint({GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)}));
             return 0;
         case WM_RBUTTONUP:
         {
             if (!options_.secondaryCommand) break;
-            const int index = HitTest(popup, {GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)});
+            const int index = HitTest(popup, popup.ScenePoint({GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)}));
             if (index == std::exchange(secondaryPressedItem_, -1))
                 ActivateSecondaryItem(popup, index);
             return 0;
@@ -827,6 +875,7 @@ public:
             const int delta = GET_WHEEL_DELTA_WPARAM(wParam);
             POINT point{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
             ScreenToClient(hwnd, &point);
+            point = popup.ScenePoint(point);
             RECT horizontalTrack = popup.horizontalScrollRect;
             OffsetRect(&horizontalTrack, 0, -popup.scrollOffset);
             if (PtInRect(&horizontalTrack, point) &&
@@ -843,42 +892,60 @@ public:
             return 0;
         }
         case WM_KEYDOWN:
+            if (wParam == VK_ESCAPE && HandleMenuEscape(hwnd, lParam)) return 0;
+            if (keyTipDepth_ >= 0) return 0;
             textDuplicateImeResult_.clear();
             if(textInputComposing_)return DefWindowProcW(hwnd,message,wParam,lParam);
             if (!HandleTextInputKey(wParam))
                 HandleKey(wParam);
             return 0;
         case WM_CHAR:
+            if (keyTipDepth_ >= 0) return 0;
             if (!HandleTextInputCharacter(static_cast<wchar_t>(wParam)) &&
                 !SelectByAccessKey(static_cast<wchar_t>(wParam)))
                 SelectByCharacter(static_cast<wchar_t>(wParam));
             return 0;
         case WM_SYSCHAR:
+            if (keyTipDepth_ >= 0) return 0;
             SelectByAccessKey(static_cast<wchar_t>(wParam));
             return 0;
         case WM_TIMER:
-            if (wParam == kTextCaretTimer)
+            if (wParam == kSubmenuEntranceTimer)
+            {
+                if (!popup.entranceFrame) AdvanceSubmenuEntrance(popup);
+            }
+            else if (wParam == kTextCaretTimer)
             {
                 textCaretVisible_ = !textCaretVisible_;
                 if (Popup* active = ActivePopup())
                     Render(*active);
             }
-            else if (wParam == kSubmenuOpenTimer)
+            else if (wParam == kSubmenuHoverTimer)
             {
-                KillTimer(hwnd, kSubmenuOpenTimer);
-                if ((touch::CanHover() || snowdesktop::private_pointer::Active()) && popup.hoveredItem >= 0)
-                    OpenSubmenu(popup, popup.hoveredItem, false);
-            }
-            else if (wParam == kSubmenuCloseTimer)
-            {
-                KillTimer(hwnd, kSubmenuCloseTimer);
-                if (!touch::CanHover() && !snowdesktop::private_pointer::Active()) return 0;
-                CloseFromDepth(popup.depth + 1);
-                if (popup.hwnd && IsWindow(popup.hwnd))
-                    Render(popup);
+                const auto action = popup.submenuHover;
+                // KillTimer leaves previously queued messages in the queue.
+                if (action == SubmenuHover::None) return 0;
+                const ULONGLONG now = GetTickCount64();
+                if (now < popup.submenuHoverDue)
+                {
+                    SetTimer(hwnd, kSubmenuHoverTimer, static_cast<UINT>(popup.submenuHoverDue - now), nullptr);
+                    return 0;
+                }
+                CancelSubmenuHover(popup);
+                if (hoverWaitingForMotion_ || (!touch::CanHover() && !snowdesktop::private_pointer::Active())) return 0;
+                if (action == SubmenuHover::Open)
+                {
+                    if (popup.hoveredItem >= 0) OpenSubmenu(popup, popup.hoveredItem, false);
+                }
+                else
+                {
+                    CloseFromDepth(popup.depth + 1);
+                    if (popup.hwnd && IsWindow(popup.hwnd)) Render(popup);
+                }
             }
             return 0;
         case WM_IME_STARTCOMPOSITION:
+            if (keyTipDepth_ >= 0) return 0;
             textInputComposing_=true;
             textDuplicateImeResult_.clear();
             textInputComposition_.clear();
@@ -887,8 +954,12 @@ public:
             UpdateTextInputImePosition(hwnd);
             return 0;
         case WM_IME_COMPOSITION:
+            if (keyTipDepth_ >= 0) return 0;
             HandleTextInputImeComposition(hwnd, lParam);
             return 0;
+        case WM_IME_CHAR:
+            if (keyTipDepth_ >= 0) return 0;
+            break;
         case WM_IME_ENDCOMPOSITION:
             textInputComposing_=false;
             textInputComposition_.clear();
@@ -945,7 +1016,7 @@ public:
             POINT point{};
             snowdesktop::private_pointer::CursorPosition(&point);
             ScreenToClient(hwnd, &point);
-            const int index = HitTest(popup, point);
+            const int index = HitTest(popup, popup.ScenePoint(point));
             const bool overTextInput = index >= 0 &&
                 static_cast<size_t>(index) < popup.items->size() &&
                 (*popup.items)[index].textInput;
@@ -1030,34 +1101,42 @@ public:
             }
 
             const Item& item = (*popup.items)[i];
+            if (item.inlineContent == InlineContent::Spacer)
+                continue;
             const int savedRowDc = SaveDC(memoryDc);
             IntersectClipRect(memoryDc, clipped.left, clipped.top,
                 clipped.right, clipped.bottom);
+            std::wstring visibleLabel;
             const menu_icon::ItemView view{
-                item.label.c_str(), item.glyph.c_str(),
+                item.inlineContent == InlineContent::IconOnly ? L"" : DisplayLabel(item, visibleLabel),
+                item.glyph.c_str(),
                 item.separator, !item.children.empty(), item.checked,
                 item.quickIcon, item.image, item.builtinIcon,
             };
             UINT state = 0;
-            if (!item.enabled)
-                state |= ODS_DISABLED | ODS_GRAYED;
-            if (static_cast<int>(i) == popup.hoveredItem ||
-                static_cast<int>(i) == popup.keyboardItem)
-                state |= ODS_SELECTED;
+            if (item.inlineContent != InlineContent::Heading)
+            {
+                if (!item.enabled)
+                    state |= ODS_DISABLED | ODS_GRAYED;
+                if (static_cast<int>(i) == popup.hoveredItem ||
+                    static_cast<int>(i) == popup.keyboardItem)
+                    state |= ODS_SELECTED;
+            }
             HFONT iconFont = item.iconFont == IconFont::FontAwesomeSolid
                 ? fontAwesomeIconFont_ : fluentIconFont_;
             if (item.textInput)
             {
                 const bool focused = IsTextInputFocused(popup, item);
+                const bool acceptingText = focused && keyTipDepth_ < 0;
                 const menu_icon::TextInputView inputView{
                     item.inputText.c_str(),
                     focused ? textInputCursor_ : item.inputText.size(),
                     focused ? textInputSelectionAnchor_ :
                         item.inputText.size(),
-                    focused ? textInputComposition_.c_str() : L"",
-                    focused ? textInputCompositionCursor_ : 0,
+                    acceptingText ? textInputComposition_.c_str() : L"",
+                    acceptingText ? textInputCompositionCursor_ : 0,
                     focused,
-                    focused && textCaretVisible_,
+                    acceptingText && textCaretVisible_,
                 };
                 menu_icon::DrawTextInput(memoryDc, textFont_, iconFont,
                     view, inputView, row, palette_, metrics_);
@@ -1089,13 +1168,19 @@ public:
                     }
                 }
             }
-            else if (item.inlineAction)
+            else if (item.inlineAction && !item.inlinePrimary)
             {
-                const auto style = !IsTextInputEditor(popup)
-                    ? menu_icon::InlineActionStyle::Plain
-                    : (item.command == options_.textInputSubmitCommand
-                        ? menu_icon::InlineActionStyle::Primary
-                        : menu_icon::InlineActionStyle::Secondary);
+                using menu_icon::InlineActionStyle;
+                auto style = InlineActionStyle::Plain;
+                if (IsTextInputEditor(popup))
+                    style = item.command == options_.textInputSubmitCommand
+                        ? InlineActionStyle::Primary : InlineActionStyle::Secondary;
+                else if (item.inlineContent == InlineContent::IconOnly)
+                {
+                    style = InlineActionStyle::IconOnly;
+                    if (submenuArrowFont_)
+                        iconFont = submenuArrowFont_;
+                }
                 menu_icon::DrawInlineAction(memoryDc, textFont_, iconFont,
                     view, row, state, palette_, metrics_, style);
             }
@@ -1134,22 +1219,23 @@ public:
         GdiFlush();
         ApplyAlphaMask(popup, pixels, panel);
 
-        POINT destination{
-            popup.panelScreenOrigin.x - shadowSize_,
-            popup.panelScreenOrigin.y - shadowSize_,
-        };
         SIZE size{ popup.windowWidth, popup.windowHeight };
         const bool wasVisible = IsWindowVisible(popup.hwnd) != FALSE;
-        const BOOL placed = SetWindowPos(popup.hwnd, nullptr, destination.x, destination.y,
-            size.cx, size.cy, SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOZORDER);
+        const bool placed = PositionPopupViewport(popup, popup.panelScreenOrigin.y);
+        const float initialOpacity = !wasVisible && SubmenuIsFading(popup) && !blurEnabled_ ? 0.f : -1.f;
         const bool presented = placed && popup.content.PresentPremultipliedPixels(
-            popup.hwnd, size, pixels);
+            popup.hwnd, size, pixels, initialOpacity) && AlignPopupScene(popup);
         if (presented && !wasVisible)
             ShowWindow(popup.hwnd, SW_SHOWNOACTIVATE);
 
         SelectObject(memoryDc, oldBitmap);
         DeleteDC(memoryDc);
         DeleteObject(bitmap);
+        if (popup.depth == keyTipDepth_)
+        {
+            if (presented) RefreshKeyTipOverlay(popup);
+            else popup.keyTipOverlay.Hide();
+        }
         return presented;
     }
 
@@ -1183,19 +1269,25 @@ public:
             pane.nativeControlKey = paneKey;
             pane.name = L"Menu"; pane.bounds = {popup.panelScreenOrigin.x, popup.panelScreenOrigin.y,
                 popup.panelScreenOrigin.x + popup.panelWidth, popup.panelScreenOrigin.y + popup.panelHeight};
-            pane.clip = pane.bounds; result.push_back(std::move(pane));
+            RECT windowBounds{};
+            GetWindowRect(popup.hwnd, &windowBounds);
+            RECT visiblePanel{};
+            IntersectRect(&visiblePanel, &pane.bounds, &windowBounds);
+            pane.clip = visiblePanel;
+            result.push_back(std::move(pane));
             const LONG originX = popup.panelScreenOrigin.x - shadowSize_;
             const LONG originY = popup.panelScreenOrigin.y - shadowSize_ - popup.scrollOffset;
-            const RECT viewport{popup.panelScreenOrigin.x, popup.panelScreenOrigin.y + panelPadding_ + popup.scrollTopBand,
+            RECT viewport{popup.panelScreenOrigin.x, popup.panelScreenOrigin.y + panelPadding_ + popup.scrollTopBand,
                 popup.panelScreenOrigin.x + popup.panelWidth,
                 popup.panelScreenOrigin.y + popup.panelHeight - panelPadding_ - popup.scrollBottomBand};
+            IntersectRect(&viewport, &viewport, &visiblePanel);
             std::vector<std::string> ids(popup.items->size());
             std::vector<std::string> keys(popup.items->size());
             std::unordered_map<std::string, unsigned> occurrences;
             for (std::size_t index = 0; index < popup.items->size() && index < popup.itemRects.size(); ++index)
             {
                 const auto& item = (*popup.items)[index];
-                if (item.separator) continue;
+                if (item.separator || item.inlineContent == InlineContent::Spacer) continue;
                 const auto separator = item.label.find(L'\t');
                 const auto label = item.label.substr(0, separator);
                 std::uint64_t labelHash = 14695981039346656037ULL;
@@ -1355,7 +1447,7 @@ private:
     }
 
     bool OpenPopup(std::vector<Item>& items, int depth,
-        int parentItem, POINT anchor, const Popup* parent)
+        int parentItem, POINT anchor, const Popup* parent, bool animate = false)
     {
         CloseFromDepth(depth);
 
@@ -1369,7 +1461,7 @@ private:
         // Keep layout, placement and subsequent refreshes on the same work area.
         popup->workArea = parent ? parent->workArea : ResolveRootWorkArea();
         CalculateLayout(*popup);
-        PlacePopup(*popup, anchor, parent);
+        PlacePopup(*popup, anchor, parent, animate);
 
         // The composed opaque menu supplies its own transparent shadow margin.
         // A redirected HWND bitmap can show through there as a black frame.
@@ -1383,22 +1475,31 @@ private:
                     IsWindow(options_.zOrderOwner)
                 ? options_.zOrderOwner
                 : options_.owner);
+        const auto viewport = PopupViewport(*popup, popup->panelScreenOrigin.y);
         popup->hwnd = CreateWindowExW(extendedStyle,
             kMenuWindowClass, L"", WS_POPUP,
-            popup->panelScreenOrigin.x - shadowSize_,
-            popup->panelScreenOrigin.y - shadowSize_,
-            popup->windowWidth, popup->windowHeight,
+            viewport.position.x, viewport.position.y, viewport.size.cx, viewport.size.cy,
             owner, nullptr, GetModuleHandleW(nullptr), popup.get());
         if (!popup->hwnd)
             return false;
 
-        if (blurEnabled_ &&
-            !SetLayeredWindowAttributes(popup->hwnd, 0, 255, LWA_ALPHA))
+        if (blurEnabled_)
         {
-            DestroyWindow(popup->hwnd);
-            return false;
+            // DWM's acrylic belongs to the layered HWND. Fade that window
+            // as a whole so the glass and the scene appear together.
+            // Alpha zero also makes a layered HWND transparent to hit testing.
+            const BYTE opacity = SubmenuIsFading(*popup) ? BYTE{1} : BYTE{255};
+            if (!SetLayeredWindowAttributes(popup->hwnd, 0, opacity, LWA_ALPHA))
+            {
+                if (opacity == 255 ||
+                    !SetLayeredWindowAttributes(popup->hwnd, 0, 255, LWA_ALPHA))
+                {
+                    DestroyWindow(popup->hwnd);
+                    return false;
+                }
+                popup->entrance.reset();
+            }
         }
-        ApplyBlurClipRegion(*popup);
         ApplyWindowAppearance(popup->hwnd);
 
         Popup* rawPopup = popup.get();
@@ -1413,8 +1514,124 @@ private:
                 break;
             }
         }
-        if (Render(*rawPopup)) return true;
+        RequirePointerMovementForHover();
+        if (Render(*rawPopup))
+        {
+            if (rawPopup->entrance)
+                StartSubmenuEntrance(*rawPopup);
+            return true;
+        }
         CloseFromDepth(depth);
+        return false;
+    }
+
+    bool SubmenuIsFading(const Popup& popup) const
+    {
+        return popup.entrance && popup.entrance->Fades();
+    }
+
+    SubmenuViewport PopupViewport(const Popup& popup, LONG top) const noexcept
+    {
+        const LONG offset = popup.entrance && !popup.entrance->Fades()
+            ? popup.entrance->Top(0.0) - top : 0;
+        const LONG inset = offset > 0 ? offset + shadowSize_ : 0;
+        return ResolveSubmenuViewport({popup.panelScreenOrigin.x - shadowSize_, top - shadowSize_},
+            {popup.windowWidth, popup.windowHeight}, inset);
+    }
+
+    bool PositionPopupViewport(Popup& popup, LONG top)
+    {
+        const auto viewport = PopupViewport(popup, top);
+        if (!SetWindowPos(popup.hwnd, nullptr, viewport.position.x, viewport.position.y,
+                viewport.size.cx, viewport.size.cy,
+                SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOZORDER))
+            return false;
+        const bool changed = popup.viewportSourceTop != viewport.sourceTop ||
+            popup.presentedSize.cx != viewport.size.cx || popup.presentedSize.cy != viewport.size.cy;
+        popup.panelScreenOrigin.y = top;
+        popup.viewportSourceTop = viewport.sourceTop;
+        popup.presentedSize = viewport.size;
+        if (changed) ApplyPopupMaterialRegion(popup);
+        return true;
+    }
+
+    bool AlignPopupScene(Popup& popup)
+    {
+        popup.content.SetSrgbRootPose(1.0f, 0.0f, -static_cast<float>(popup.viewportSourceTop));
+        return popup.content.CommitSrgbContent();
+    }
+
+    void StartSubmenuEntrance(Popup& popup)
+    {
+        popup.entrance->Start();
+        if (auto* scheduler = options_.eventPump.animationScheduler;
+            scheduler && options_.eventPump.scheduledWorkHandle)
+        {
+            popup.entranceFrame = scheduler->StartAnimation(UiAnimationSurface::Popup,
+                [this, &popup](double) { return AdvanceSubmenuEntrance(popup); });
+        }
+        if (!popup.entranceFrame && !SetTimer(popup.hwnd, kSubmenuEntranceTimer,
+                USER_TIMER_MINIMUM, nullptr))
+            FinishSubmenuEntrance(popup);
+    }
+
+    void StopSubmenuEntranceFrames(Popup& popup)
+    {
+        if (popup.entranceFrame)
+            options_.eventPump.animationScheduler->Cancel(std::exchange(popup.entranceFrame, 0));
+        else if (popup.entrance)
+            KillTimer(popup.hwnd, kSubmenuEntranceTimer);
+    }
+
+    bool ApplySubmenuEntrance(Popup& popup, double remaining)
+    {
+        if (SubmenuIsFading(popup))
+        {
+            const BYTE alpha = SubmenuEntrance::LayeredAlpha(remaining);
+            if (blurEnabled_ && alpha == popup.entranceAlpha)
+                return true;
+            performance::Scope trace("menu.entrance.present", "fade");
+            if (blurEnabled_)
+            {
+                if (!SetLayeredWindowAttributes(popup.hwnd, 0, alpha, LWA_ALPHA))
+                    return false;
+                popup.entranceAlpha = alpha;
+                return true;
+            }
+            popup.content.SetSrgbContentOpacity(reinterpret_cast<std::uintptr_t>(popup.hwnd),
+                static_cast<float>(1.0 - remaining));
+            return popup.content.CommitSrgbContent();
+        }
+        const LONG top = popup.entrance->Top(remaining);
+        if (popup.panelScreenOrigin.y == top)
+            return true;
+        performance::Scope trace("menu.entrance.present", "slide");
+        if (!PositionPopupViewport(popup, top))
+            return false;
+        performance::Value("menu.entrance.present", "viewport_pixels", {},
+            static_cast<double>(popup.presentedSize.cx) * popup.presentedSize.cy);
+        return AlignPopupScene(popup);
+    }
+
+    void FinishSubmenuEntrance(Popup& popup)
+    {
+        if (!popup.entrance)
+            return;
+        StopSubmenuEntranceFrames(popup);
+        ApplySubmenuEntrance(popup, 0.0);
+        popup.entrance.reset();
+        if (popup.depth == keyTipDepth_) RefreshKeyTipOverlay(popup);
+    }
+
+    bool AdvanceSubmenuEntrance(Popup& popup)
+    {
+        if (!popup.entrance)
+            return false;
+        const double remaining = popup.entrance->Remaining();
+        if (remaining > 0.0 && ApplySubmenuEntrance(popup, remaining))
+            return true;
+        popup.entranceFrame = 0; // Returning false retires the scheduler callback.
+        FinishSubmenuEntrance(popup);
         return false;
     }
 
@@ -1447,8 +1664,8 @@ private:
         const bool compactTextRoot = popup.depth == 0 && options_.compactTextRoot;
         if ((popup.depth > 0 || compactTextRoot) && std::ranges::none_of(*popup.items,
                 [](const Item& item) {
-                    return !item.separator && !item.textInput && !item.inlineAction &&
-                        (item.checked || item.image || !item.glyph.empty());
+                    return !item.separator && !item.textInput && (item.inlinePrimary ||
+                        (!item.inlineAction && (item.checked || item.image || !item.glyph.empty())));
                 }))
             popup.rowMetrics.iconColumnWidth = 0;
         HDC screenDc = GetDC(nullptr);
@@ -1501,7 +1718,11 @@ private:
             {
                 width = std::max(width,
                     metrics_.minimumWidth + metrics_.rowHeight);
-                if (item.horizontalScrollAction && screenDc)
+                if (item.inlineContent == InlineContent::IconOnly)
+                    inlineWidths[i] = std::min(metrics_.rowHeight, Scale(26, options_.dpi));
+                else if (IsInlineIconSlot(item))
+                    inlineWidths[i] = metrics_.rowHeight;
+                else if (item.horizontalScrollAction && screenDc)
                 {
                     HGDIOBJ oldFont = SelectObject(screenDc, textFont_);
                     SIZE labelSize{};
@@ -1512,6 +1733,17 @@ private:
                         metrics_.rowHeight,
                         static_cast<int>(labelSize.cx) +
                             metrics_.outerInset * 4);
+                }
+                else if (item.inlinePrimary)
+                {
+                    auto metrics = popup.rowMetrics;
+                    metrics.minimumWidth = metrics.rowHeight;
+                    const menu_icon::ItemView view{item.label.c_str(), item.glyph.c_str(),
+                        false, !item.children.empty(), item.checked, item.quickIcon,
+                        item.image, item.builtinIcon};
+                    inlineWidths[i] = std::min(static_cast<int>(
+                        menu_icon::MeasureItem(screenDc, textFont_, view, metrics).cx),
+                        Scale(280, options_.dpi));
                 }
                 else if (item.measureInlineAction && screenDc)
                 {
@@ -1532,8 +1764,9 @@ private:
                 }
                 continue;
             }
+            std::wstring visibleLabel;
             const menu_icon::ItemView view{
-                item.label.c_str(), item.glyph.c_str(),
+                DisplayLabel(item, visibleLabel), item.glyph.c_str(),
                 item.separator, !item.children.empty(), item.checked,
                 MenuQuickIcon::FontGlyph, item.image, item.builtinIcon,
             };
@@ -1543,16 +1776,22 @@ private:
         }
         for (size_t position = 0; position < regularIndices.size(); ++position)
         {
-            const auto &item = (*popup.items)[regularIndices[position]];
-            if (!item.measureInlineAction || !item.inlineAction)
+            const int index = regularIndices[position];
+            const auto& item = (*popup.items)[index];
+            if (!item.inlineAction ||
+                (!item.measureInlineAction && !item.inlinePrimary && !IsInlineIconSlot(item)))
                 continue;
-            int groupWidth = inlineWidths[regularIndices[position]];
+            int groupWidth = inlineWidths[index];
             while (position + 1 < regularIndices.size())
             {
-                const auto &next = (*popup.items)[regularIndices[position + 1]];
-                if (!next.inlineAction || !next.measureInlineAction || next.inlineGroup != item.inlineGroup)
+                const int nextIndex = regularIndices[position + 1];
+                const auto& next = (*popup.items)[nextIndex];
+                if (!next.inlineAction ||
+                    (!next.measureInlineAction && !next.inlinePrimary && !IsInlineIconSlot(next)) ||
+                    next.inlineGroup != item.inlineGroup)
                     break;
-                groupWidth += inlineWidths[regularIndices[++position]];
+                groupWidth += inlineWidths[nextIndex];
+                ++position;
             }
             width = std::max(width, groupWidth);
         }
@@ -1565,8 +1804,8 @@ private:
                 HGDIOBJ oldFont = SelectObject(screenDc, quickTextFont_);
                 for (size_t column = 0; column < quickIndices.size(); ++column)
                 {
-                    std::wstring_view label =
-                        (*popup.items)[quickIndices[column]].label;
+                    std::wstring visibleLabel;
+                    std::wstring_view label = DisplayLabel((*popup.items)[quickIndices[column]], visibleLabel);
                     const size_t tab = label.find(L'\t');
                     label = label.substr(0, tab);
                     SIZE labelSize{};
@@ -1674,8 +1913,14 @@ private:
                 }
                 const int narrowWidth = metrics_.rowHeight;
                 const int compactWidth = metrics_.rowHeight * 2;
-                const auto compactActionWidth = [&](int actionIndex) {
+                const auto fixedActionWidth = [&](int actionIndex) {
                     const auto& action = (*popup.items)[actionIndex];
+                    if (IsInlineIconSlot(action))
+                        return inlineWidths[actionIndex];
+                    if (action.label.empty())
+                        return narrowWidth;
+                    if (!action.compactInlineAction)
+                        return 0;
                     return action.measureInlineAction && inlineWidths[actionIndex] > 0
                         ? inlineWidths[actionIndex] : compactWidth;
                 };
@@ -1683,12 +1928,9 @@ private:
                 int fixedWidth = 0;
                 for (size_t i = position; i <= runEnd; ++i)
                 {
-                    const Item& action =
-                        (*popup.items)[regularIndices[i]];
-                    if (action.label.empty())
-                        fixedWidth += narrowWidth;
-                    else if (action.compactInlineAction)
-                        fixedWidth += compactActionWidth(regularIndices[i]);
+                    const int actionWidth = fixedActionWidth(regularIndices[i]);
+                    if (actionWidth > 0)
+                        fixedWidth += actionWidth;
                     else
                         ++flexibleCount;
                 }
@@ -1700,17 +1942,11 @@ private:
                 for (size_t i = position; i <= runEnd; ++i)
                 {
                     const int actionIndex = regularIndices[i];
-                    const Item& action = (*popup.items)[actionIndex];
-                    const bool flexible = !action.label.empty() &&
-                        !action.compactInlineAction;
-                    const int requestedWidth =
-                        action.label.empty() ? narrowWidth
-                                             : (action.compactInlineAction
-                                                    ? compactActionWidth(actionIndex)
-                                                    : flexibleWidth);
+                    const int fixedAction = fixedActionWidth(actionIndex);
+                    const int requestedWidth = fixedAction > 0 ? fixedAction : flexibleWidth;
                     const int actionWidth = i == runEnd
                         ? shadowSize_ + width - editorInset - left
-                        : (flexible ? flexibleWidth : requestedWidth);
+                        : requestedWidth;
                     popup.itemRects[actionIndex] = {
                         left, contentTop, left + actionWidth,
                         contentTop + metrics_.rowHeight,
@@ -1724,8 +1960,9 @@ private:
             }
             const int horizontalPadding = item.textInput || editorInset > 0
                 ? panelPadding_ : 0;
+            std::wstring visibleLabel;
             const menu_icon::ItemView view{
-                item.label.c_str(), item.glyph.c_str(),
+                DisplayLabel(item, visibleLabel), item.glyph.c_str(),
                 item.separator, !item.children.empty(), item.checked,
                 MenuQuickIcon::FontGlyph, item.image, item.builtinIcon,
             };
@@ -1808,7 +2045,7 @@ private:
         return monitorInfo.rcWork;
     }
 
-    void PlacePopup(Popup& popup, POINT anchor, const Popup* parent)
+    void PlacePopup(Popup& popup, POINT anchor, const Popup* parent, bool animate = false)
     {
         int left = anchor.x;
         int top = anchor.y;
@@ -1860,17 +2097,26 @@ private:
             }
         }
 
-        left = std::clamp(left,
-            static_cast<int>(popup.workArea.left),
-            std::max(static_cast<int>(popup.workArea.left),
-                static_cast<int>(popup.workArea.right) -
-                    popup.panelWidth));
+        const int minLeft = popup.workArea.left;
+        const int maxLeft = std::max(minLeft,
+            static_cast<int>(popup.workArea.right) - popup.panelWidth);
+        left = std::clamp(left, minLeft, maxLeft);
         top = std::clamp(top,
             static_cast<int>(popup.workArea.top),
             std::max(static_cast<int>(popup.workArea.top),
                 static_cast<int>(popup.workArea.bottom) -
                     popup.panelHeight));
         popup.panelScreenOrigin = { left, top };
+        if (!parent || !animate || options_.submenuEntranceEffect == animation::submenu_effect::Off)
+            return;
+        SubmenuEntrance entrance(
+            {options_.submenuEntranceEffect, options_.submenuEntranceDurationScale}, options_.dpi);
+        entrance.SetTop(top, popup.panelHeight);
+        if (entrance.Enabled())
+        {
+            popup.panelScreenOrigin.y = entrance.Top(1.0);
+            popup.entrance = entrance;
+        }
     }
 
     // Only actionable directions occupy space. The terminal offset uses one
@@ -1904,7 +2150,7 @@ private:
     }
     int ScrollHintDirection(const Popup &popup, POINT point) const
     {
-        if (!popup.scrollBand) return 0;
+        if (!popup.scrollBand || point.y < popup.viewportSourceTop) return 0;
         const auto top = ScrollHintRect(popup, true), bottom = ScrollHintRect(popup, false);
         if (popup.scrollOffset > 0 && PtInRect(&top, point)) return -1;
         if (popup.scrollOffset < MaxScroll(popup) && PtInRect(&bottom, point)) return 1;
@@ -1915,7 +2161,8 @@ private:
     {
         const RECT viewport{
             shadowSize_,
-            shadowSize_ + panelPadding_ + popup.scrollTopBand,
+            std::max(popup.viewportSourceTop, static_cast<LONG>(
+                shadowSize_ + panelPadding_ + popup.scrollTopBand)),
             shadowSize_ + popup.panelWidth,
             shadowSize_ + popup.panelHeight - panelPadding_ - popup.scrollBottomBand,
         };
@@ -1925,21 +2172,84 @@ private:
         contentPoint.y += popup.scrollOffset;
         for (size_t i = 0; i < popup.itemRects.size(); ++i)
         {
+            const Item& item = (*popup.items)[i];
+            if (item.inlineContent == InlineContent::Spacer)
+                continue;
             POINT itemPoint = contentPoint;
-            if ((*popup.items)[i].horizontalScrollAction)
+            if (item.horizontalScrollAction)
             {
                 if (!PtInRect(&popup.horizontalScrollRect, contentPoint))
                     continue;
                 itemPoint.x += popup.horizontalScrollOffset;
             }
-            if (PtInRect(&popup.itemRects[i], itemPoint))
+            if (!PtInRect(&popup.itemRects[i], itemPoint))
+                continue;
+            if (item.inlineContent != InlineContent::Heading)
                 return static_cast<int>(i);
+
+            // The caption and trailing arrow open the same submenu.
+            for (size_t j = i + 1; j < popup.items->size(); ++j)
+            {
+                const Item& action = (*popup.items)[j];
+                if (!action.inlineAction || action.inlineGroup != item.inlineGroup)
+                    break;
+                if (IsSelectable(action) && !action.children.empty())
+                    return static_cast<int>(j);
+            }
+            return -1;
         }
         return -1;
     }
 
-    void SetHoveredItem(Popup& popup, int index, bool keyboard, bool updateChildren = true)
+    void CancelSubmenuHover(Popup& popup)
     {
+        if (std::exchange(popup.submenuHover, SubmenuHover::None) != SubmenuHover::None)
+            KillTimer(popup.hwnd, kSubmenuHoverTimer);
+    }
+
+    void ScheduleSubmenuHover(Popup& popup, SubmenuHover action)
+    {
+        if (hoverWaitingForMotion_) return;
+        const UINT delay = action == SubmenuHover::Open ? kSubmenuOpenDelayMs : kSubmenuCloseDelayMs;
+        const ULONGLONG due = GetTickCount64() + delay;
+        if (SetTimer(popup.hwnd, kSubmenuHoverTimer, delay, nullptr))
+        {
+            popup.submenuHover = action;
+            popup.submenuHoverDue = due;
+        }
+    }
+
+    void RequirePointerMovementForHover()
+    {
+        hoverWaitingForMotion_ = true;
+        hoverOrigin_.reset();
+        POINT pointer{};
+        if (snowdesktop::private_pointer::CursorPosition(&pointer)) hoverOrigin_ = pointer;
+        for (const auto& popup : popups_) CancelSubmenuHover(*popup);
+    }
+
+    bool ResumePointerHover(HWND hwnd, POINT& point)
+    {
+        POINT pointer{};
+        if (!snowdesktop::private_pointer::CursorPosition(&pointer)) return false;
+        if (!hoverOrigin_)
+        {
+            hoverOrigin_ = pointer;
+            return false;
+        }
+        const int distance = Scale(kHoverResumeDistanceDip, options_.dpi);
+        if (std::abs(pointer.x - hoverOrigin_->x) < distance &&
+            std::abs(pointer.y - hoverOrigin_->y) < distance) return false;
+        if (snowdesktop::private_pointer::WindowAtPoint(pointer) != hwnd || !ScreenToClient(hwnd, &pointer))
+            return false;
+        point = pointer;
+        hoverWaitingForMotion_ = false;
+        return true;
+    }
+
+    void SetHoveredItem(Popup& popup, int index, bool keyboard, bool updateChildren = true, bool refresh = false)
+    {
+        if (!keyboard && index >= 0 && hoverWaitingForMotion_) return;
         if (index >= 0 &&
             static_cast<size_t>(index) < popup.items->size() &&
             (*popup.items)[index].separator)
@@ -1948,19 +2258,16 @@ private:
         if (popup.depth > 0 &&
             popup.depth - 1 < static_cast<int>(popups_.size()))
         {
-            const HWND parentWindow = popups_[popup.depth - 1]->hwnd;
-            KillTimer(parentWindow, kSubmenuOpenTimer);
-            KillTimer(parentWindow, kSubmenuCloseTimer);
+            CancelSubmenuHover(*popups_[popup.depth - 1]);
         }
-        if (popup.hoveredItem == index && !keyboard)
+        if (popup.hoveredItem == index && !keyboard && !refresh)
         {
             if (std::exchange(popup.hoverNeedsReport, false))
                 ReportHoveredItem(popup, index, false);
             return;
         }
 
-        KillTimer(popup.hwnd, kSubmenuOpenTimer);
-        KillTimer(popup.hwnd, kSubmenuCloseTimer);
+        CancelSubmenuHover(popup);
         popup.hoveredItem = keyboard ? -1 : index;
         popup.keyboardItem = keyboard ? index : -1;
         popup.hoverNeedsReport = false;
@@ -1973,16 +2280,14 @@ private:
             if (keyboard)
                 OpenSubmenu(popup, index, true);
             else
-                SetTimer(popup.hwnd, kSubmenuOpenTimer,
-                    kSubmenuOpenDelayMs, nullptr);
+                ScheduleSubmenuHover(popup, SubmenuHover::Open);
         }
         else if (updateChildren && HasOpenChild(popup))
         {
             if (keyboard)
-                CloseFromDepth(popup.depth + 1);
+                ReturnFromSubmenu(popup.depth + 1);
             else
-                SetTimer(popup.hwnd, kSubmenuCloseTimer,
-                    kSubmenuCloseDelayMs, nullptr);
+                ScheduleSubmenuHover(popup, SubmenuHover::Close);
         }
         Render(popup);
     }
@@ -2005,6 +2310,8 @@ private:
         info.depth = popup.depth;
         info.keyboard = keyboard;
         info.popupWindow = popup.hwnd;
+        if (popup.entrance && !popup.entrance->Fades())
+            info.remainingSlideY = popup.entrance->Top(0.0) - popup.panelScreenOrigin.y;
         info.popupScreenRect = {
             popup.panelScreenOrigin.x,
             popup.panelScreenOrigin.y,
@@ -2020,14 +2327,23 @@ private:
                 info.command = hovered.command;
                 info.itemScreenRect = ItemScreenRect(popup, index);
             }
-            if (!keyboard && !hovered.separator && !hovered.textInput && !hovered.label.empty())
+            if (!keyboard && hovered.inlineContent == InlineContent::IconOnly)
+            {
+                if (hovered.children.empty())
+                {
+                    info.clippedTitle = hovered.label;
+                    info.itemScreenRect = ItemScreenRect(popup, index);
+                }
+            }
+            else if (!keyboard && !hovered.separator && !hovered.textInput && !hovered.label.empty())
             {
                 const bool quick = UsesQuickActionStrip(popup, hovered);
                 const auto tab = hovered.label.find(L'\t');
                 const bool inlineStatus = hovered.inlineAction && !IsTextInputEditor(popup) &&
                     tab != std::wstring::npos;
+                const bool inlineButton = hovered.inlineAction && !hovered.inlinePrimary;
                 const auto layout = quick ? menu_icon::LabelLayout::QuickAction
-                    : hovered.inlineAction && !inlineStatus ? menu_icon::LabelLayout::InlineAction
+                    : inlineButton && !inlineStatus ? menu_icon::LabelLayout::InlineAction
                     : menu_icon::LabelLayout::Row;
                 const menu_icon::ItemView view{hovered.label.c_str(), hovered.glyph.c_str(),
                     false, !hovered.inlineAction && !hovered.children.empty(), hovered.checked,
@@ -2036,7 +2352,7 @@ private:
                 if (const HDC dc = GetDC(popup.hwnd))
                 {
                     const bool overflow = menu_icon::LabelOverflows(dc, quick ? quickTextFont_ : textFont_,
-                        view, bounds, palette_, quick || hovered.inlineAction ? metrics_ : popup.rowMetrics, layout);
+                        view, bounds, palette_, quick || inlineButton ? metrics_ : popup.rowMetrics, layout);
                     ReleaseDC(popup.hwnd, dc);
                     if (overflow)
                     {
@@ -2077,7 +2393,7 @@ private:
         if (options_.onCommand &&
             options_.onCommand(command, rootItems_))
         {
-            if (!done_) RefreshAfterCommand(popup, command);
+            if (!done_) RefreshAfterCommand(popup, command, keyboard);
             return;
         }
 
@@ -2101,9 +2417,9 @@ private:
         done_ = true;
     }
 
-    void OpenSubmenu(Popup& popup, int index, bool keyboard)
+    void OpenSubmenu(Popup& popup, int index, bool keyboard, bool animate = true)
     {
-        KillTimer(popup.hwnd, kSubmenuCloseTimer);
+        CancelSubmenuHover(popup);
         if (index < 0 || static_cast<size_t>(index) >= popup.items->size())
             return;
         Item& item = (*popup.items)[index];
@@ -2113,7 +2429,12 @@ private:
             popups_[popup.depth + 1]->parentItem == index)
         {
             if (keyboard)
+            {
+                RequirePointerMovementForHover();
                 activeDepth_ = popup.depth + 1;
+                if (keyTipDepth_ == popup.depth)
+                    SetKeyTipScope(popups_[activeDepth_].get());
+            }
             return;
         }
 
@@ -2126,6 +2447,7 @@ private:
                 return;
         }
 
+        FinishSubmenuEntrance(popup);
         RECT row = popup.itemRects[index];
         if (item.horizontalScrollAction)
             OffsetRect(&row, -popup.horizontalScrollOffset, 0);
@@ -2133,12 +2455,16 @@ private:
             popup.panelScreenOrigin.x - shadowSize_,
             popup.panelScreenOrigin.y - shadowSize_ - popup.scrollOffset);
         POINT anchor{ row.right, row.top - panelPadding_ };
-        if (OpenPopup(item.children, popup.depth + 1,
-                index, anchor, &popup) && keyboard)
+        if (!OpenPopup(item.children, popup.depth + 1, index, anchor, &popup, animate))
+            return;
+        if (keyboard)
         {
             activeDepth_ = popup.depth + 1;
+            // Focus the first row without opening another level.
             SelectNext(*popups_.back(), 1, true);
         }
+        if (keyTipDepth_ == popup.depth + 1 || keyTipDepth_ == popup.depth)
+            SetKeyTipScope(popups_[popup.depth + 1].get());
     }
 
     bool HasOpenChild(const Popup& popup) const
@@ -2174,6 +2500,32 @@ private:
         return belongsTo(options_.owner) || belongsTo(options_.zOrderOwner);
     }
 
+    bool HandleMenuEscape(HWND inputWindow, LPARAM keyFlags)
+    {
+        // One physical press should never dismiss more than one level.
+        if (keyFlags & (1LL << 30)) return true;
+        if (options_.dismissCompanionOnEscape && options_.dismissCompanionOnEscape())
+            return true;
+        if (popups_.size() > 1)
+        {
+            // A mouse-opened child can be visible without owning keyboard focus.
+            Popup& child = *popups_.back();
+            if (child.depth == ActiveDepth()) CancelTextInputComposition(inputWindow);
+            if (IsTextInputEditor(child))
+                CancelTextInputEditor(child);
+            else
+            {
+                ReturnFromSubmenu(child.depth);
+                if (Popup* parent = ActivePopup()) Render(*parent);
+            }
+            return true;
+        }
+        if (keyTipDepth_ < 0) return false;
+        SetKeyTipScope(nullptr);
+        if (Popup* popup = ActivePopup(); popup && FindFocusedTextInput(*popup)) Render(*popup);
+        return true;
+    }
+
     void HandleKey(WPARAM key)
     {
         Popup* popup = ActivePopup();
@@ -2195,9 +2547,7 @@ private:
         case VK_LEFT:
             if (popup->depth > 0)
             {
-                const int closingDepth = popup->depth;
-                CloseFromDepth(closingDepth);
-                activeDepth_ = std::max(0, closingDepth - 1);
+                ReturnFromSubmenu(popup->depth);
                 if (Popup* parent = ActivePopup())
                     Render(*parent);
             }
@@ -2224,12 +2574,6 @@ private:
             {
                 CancelTextInputEditor(*popup);
             }
-            else if (popup->depth > 0)
-            {
-                const int closingDepth = popup->depth;
-                CloseFromDepth(closingDepth);
-                activeDepth_ = std::max(0, closingDepth - 1);
-            }
             else
             {
                 cancelledByEscape_ = true;
@@ -2247,7 +2591,167 @@ private:
             ? popup.keyboardItem : popup.hoveredItem;
     }
 
-    void SelectNext(Popup& popup, int direction, bool fromBoundary)
+    const wchar_t* DisplayLabel(const Item& item, std::wstring& storage) const
+    {
+        if (!appearance_rules::IsWin10Style(effectiveAppearance_))
+        {
+            if (const auto suffix = InlineAccessKeySuffix(item.label, item.accessKey))
+            {
+                storage = item.label;
+                storage.erase(suffix->first, suffix->second);
+                return storage.c_str();
+            }
+        }
+        return item.label.c_str();
+    }
+
+    Popup* AccessKeyPopup()
+    {
+        auto* popup = ActivePopup();
+        // Mouse hover can open the child without moving the keyboard focus.
+        while (popup && HasOpenChild(*popup))
+        {
+            auto* child = popups_[popup->depth + 1].get();
+            if (child->parentItem != CurrentItem(*popup)) break;
+            popup = child;
+        }
+        return popup;
+    }
+
+    void SetKeyTipScope(Popup* popup)
+    {
+        const int oldDepth = keyTipDepth_;
+        keyTipDepth_ = popup ? popup->depth : -1;
+        keyTipPrefix_.clear();
+        keyTips_.clear();
+        submenuKeyTips_.clear();
+        if (oldDepth >= 0 && oldDepth != keyTipDepth_ && static_cast<size_t>(oldDepth) < popups_.size())
+            popups_[oldDepth]->keyTipOverlay.Hide();
+        if (popup) RefreshKeyTipOverlay(*popup);
+    }
+
+    void AddKeyTips(const Popup& popup)
+    {
+        std::vector<KeyTipCandidate> candidates;
+        for (const int index : popup.navigationOrder)
+        {
+            const auto& item = (*popup.items)[index];
+            if ((HasKeyTipCommand(item) || !item.children.empty()) && (IsSelectable(item) || item.childrenPending) &&
+                item.inlineContent != InlineContent::Spacer && item.inlineContent != InlineContent::Heading &&
+                !FindKeyTip(item))
+                candidates.push_back({static_cast<size_t>(index), item.label, item.accessKey});
+        }
+        if (candidates.empty()) return;
+        // A late provider may add rows. Keep visible sequences fixed until
+        // the scope changes so an already typed prefix keeps its meaning.
+        std::wstring reserved;
+        for (const auto& pair : keyTips_) reserved += pair.second.front();
+        for (const auto& pair : submenuKeyTips_) reserved += pair.second.front();
+        for (auto& tip : BuildKeyTips(candidates, reserved))
+        {
+            const auto& item = (*popup.items)[tip.rowIndex];
+            if (HasKeyTipCommand(item))
+                keyTips_.try_emplace(item.command, std::move(tip.keys));
+            else
+                submenuKeyTips_.try_emplace(item.label, std::move(tip.keys));
+        }
+    }
+
+    static bool HasKeyTipCommand(const Item& item)
+    {
+        return item.command && item.command != static_cast<UINT>(-1);
+    }
+
+    const std::wstring* FindKeyTip(const Item& item) const
+    {
+        if (HasKeyTipCommand(item))
+        {
+            const auto tip = keyTips_.find(item.command);
+            return tip == keyTips_.end() ? nullptr : &tip->second;
+        }
+        const auto tip = submenuKeyTips_.find(item.label);
+        return tip == submenuKeyTips_.end() ? nullptr : &tip->second;
+    }
+
+    const std::wstring* VisibleKeyTip(const Popup& popup, const Item& item) const
+    {
+        if (popup.depth != keyTipDepth_ || !IsSelectable(item)) return nullptr;
+        const auto* tip = FindKeyTip(item);
+        return tip && tip->starts_with(keyTipPrefix_) ? tip : nullptr;
+    }
+
+    void RefreshKeyTipOverlay(Popup& popup)
+    {
+        if (popup.depth != keyTipDepth_ || popup.entrance || !IsWindowVisible(popup.hwnd))
+        {
+            popup.keyTipOverlay.Hide();
+            return;
+        }
+
+        AddKeyTips(popup);
+        const auto menuBounds = [](const Popup& source) -> RECT {
+            return {source.panelScreenOrigin.x, source.panelScreenOrigin.y,
+                source.panelScreenOrigin.x + source.panelWidth, source.panelScreenOrigin.y + source.panelHeight};
+        };
+        const auto panel = menuBounds(popup);
+        const RECT viewport{panel.left, panel.top + panelPadding_ + popup.scrollTopBand,
+            panel.right, panel.bottom - panelPadding_ - popup.scrollBottomBand};
+        auto horizontalViewport = popup.horizontalScrollRect;
+        OffsetRect(&horizontalViewport, panel.left - shadowSize_, panel.top - shadowSize_ - popup.scrollOffset);
+        std::vector<KeyTipAnchor> anchors;
+        for (const int index : popup.navigationOrder)
+        {
+            const auto& item = (*popup.items)[index];
+            const auto* keys = FindKeyTip(item);
+            if (!keys || !IsSelectable(item)) continue;
+            const RECT row = ItemScreenRect(popup, index);
+            const POINT center{row.left + (row.right - row.left) / 2, row.top + (row.bottom - row.top) / 2};
+            if (!PtInRect(&viewport, center) || (item.horizontalScrollAction && !PtInRect(&horizontalViewport, center)))
+                continue;
+            anchors.push_back({row, *keys, UsesQuickActionStrip(popup, item)});
+        }
+
+        std::vector<RECT> otherPanels;
+        for (const auto& other : popups_)
+            if (other.get() != &popup && IsWindowVisible(other->hwnd))
+                otherPanels.push_back(menuBounds(*other));
+        auto badges = PlaceKeyTipBadges(anchors, panel, popup.workArea, otherPanels, options_.dpi);
+        // Reserve every badge's position before narrowing a multi-key prefix.
+        std::erase_if(badges, [&](const KeyTipBadge& badge) { return !badge.keys.starts_with(keyTipPrefix_); });
+        popup.keyTipOverlay.Show(popup.hwnd, std::move(badges), quickTextFont_ ? quickTextFont_ : textFont_,
+            options_.dpi, lightTheme_);
+    }
+
+    void SelectKeyTip(wchar_t character)
+    {
+        if (keyTipDepth_ >= static_cast<int>(popups_.size()))
+            SetKeyTipScope(AccessKeyPopup());
+        if (keyTipDepth_ < 0) return;
+        Popup& popup = *popups_[keyTipDepth_];
+        keyTipPrefix_ += character;
+        bool hasPrefix = false;
+        for (const int index : popup.navigationOrder)
+        {
+            const auto& item = (*popup.items)[index];
+            const auto* keys = VisibleKeyTip(popup, item);
+            if (!keys) continue;
+            hasPrefix = true;
+            if (*keys != keyTipPrefix_) continue;
+            const bool submenu = !item.children.empty();
+            if (submenu)
+                keyTipPrefix_.clear();
+            else
+                SetKeyTipScope(nullptr);
+            EnsureVisible(popup, index);
+            SetHoveredItem(popup, index, true, false);
+            ActivateItem(popup, index, true);
+            return;
+        }
+        if (!hasPrefix) keyTipPrefix_.clear();
+        RefreshKeyTipOverlay(popup);
+    }
+
+    void SelectNext(Popup& popup, int direction, bool initialSelection)
     {
         const int count = static_cast<int>(popup.navigationOrder.size());
         if (count == 0)
@@ -2256,7 +2760,7 @@ private:
         const auto found = std::find(
             popup.navigationOrder.begin(),
             popup.navigationOrder.end(), current);
-        int position = fromBoundary || found == popup.navigationOrder.end()
+        int position = initialSelection || found == popup.navigationOrder.end()
             ? (direction > 0 ? -1 : count)
             : static_cast<int>(std::distance(
                 popup.navigationOrder.begin(), found));
@@ -2267,7 +2771,7 @@ private:
             if (IsSelectable((*popup.items)[index]))
             {
                 EnsureVisible(popup, index);
-                SetHoveredItem(popup, index, true);
+                SetHoveredItem(popup, index, true, !initialSelection);
                 return;
             }
         }
@@ -2291,34 +2795,80 @@ private:
 
     bool HandleAccessKeyMessage(const MSG& message)
     {
-        if ((message.message != WM_KEYDOWN && message.message != WM_SYSKEYDOWN) ||
-            !IsPopupWindow(message.hwnd) || (snowdesktop::private_pointer::KeyState(VK_CONTROL) & 0x8000))
-            return false;
+        if (!IsPopupWindow(message.hwnd)) return false;
+        const bool pressed = message.message == WM_KEYDOWN || message.message == WM_SYSKEYDOWN;
+        const bool released = message.message == WM_KEYUP || message.message == WM_SYSKEYUP;
+        if (!pressed && !released) return false;
+        const bool control = (snowdesktop::private_pointer::KeyState(VK_CONTROL) & 0x8000) != 0;
         Popup* popup = ActivePopup();
-        if (!popup || (FindFocusedTextInput(*popup) && message.message != WM_SYSKEYDOWN))
-            return false;
+        if (!popup) return false;
+        const bool textInput = FindFocusedTextInput(*popup) != nullptr;
         // An active IME replaces the original key with VK_PROCESSKEY. Windows
         // only exposes that original key before TranslateMessage is called.
         const auto key = message.wParam == VK_PROCESSKEY
             ? ImmGetVirtualKey(message.hwnd) : static_cast<UINT>(message.wParam);
-        if ((key >= 'A' && key <= 'Z') ||
-            (key >= '0' && key <= '9' && !(snowdesktop::private_pointer::KeyState(VK_SHIFT) & 0x8000)))
-            return SelectByAccessKey(static_cast<wchar_t>(key));
-        return false;
+        if (key == VK_ESCAPE && pressed && !(message.lParam & (1LL << 29)) &&
+            HandleMenuEscape(message.hwnd, message.lParam))
+            return true;
+        if (key == VK_MENU || key == VK_LMENU || key == VK_RMENU)
+        {
+            if (control) return keyTipDepth_ >= 0;
+            if (pressed && !(message.lParam & (1LL << 30)))
+            {
+                const bool visible = keyTipDepth_ >= 0 && keyTipDepth_ < static_cast<int>(popups_.size());
+                SetKeyTipScope(visible ? nullptr : AccessKeyPopup());
+                if (keyTipDepth_ >= 0) CancelTextInputComposition(message.hwnd);
+                if (textInput) Render(*popup);
+            }
+            return true;
+        }
+        if (!pressed) return false;
+        const bool letter = key >= 'A' && key <= 'Z';
+        const bool digit = key >= '0' && key <= '9' &&
+            !(snowdesktop::private_pointer::KeyState(VK_SHIFT) & 0x8000);
+        if (keyTipDepth_ >= 0)
+        {
+            if (key == VK_F4 && message.message == WM_SYSKEYDOWN) return false;
+            if (!textInput && !control &&
+                (key == VK_RETURN || key == VK_TAB || (key >= VK_LEFT && key <= VK_DOWN)))
+            {
+                SetKeyTipScope(nullptr);
+                return false;
+            }
+            if (!control && !(message.lParam & (1LL << 30)))
+            {
+                if (letter || digit) SelectKeyTip(static_cast<wchar_t>(key));
+                else if (key >= VK_NUMPAD0 && key <= VK_NUMPAD9)
+                    SelectKeyTip(static_cast<wchar_t>(L'0' + (key - VK_NUMPAD0)));
+            }
+            return true;
+        }
+        if (control || (textInput && message.message != WM_SYSKEYDOWN)) return false;
+        return (letter || digit) && SelectByAccessKey(static_cast<wchar_t>(key));
     }
 
     bool SelectByAccessKey(wchar_t character)
     {
-        Popup* popup = ActivePopup();
-        if (!popup || character < L' ')
+        Popup* active = ActivePopup();
+        if (!active || character < L' ')
             return false;
+        Popup* popup = AccessKeyPopup();
         const auto target = std::towlower(character);
-        std::vector<int> matches;
-        for (const int index : popup->navigationOrder)
+        const auto findMatches = [target](const Popup& candidate) {
+            std::vector<int> matches;
+            for (const int index : candidate.navigationOrder)
+            {
+                const auto& item = (*candidate.items)[index];
+                if (IsSelectable(item) && item.accessKey && std::towlower(item.accessKey) == target)
+                    matches.push_back(index);
+            }
+            return matches;
+        };
+        auto matches = findMatches(*popup);
+        if (matches.empty() && popup != active)
         {
-            const auto& item = (*popup->items)[index];
-            if (IsSelectable(item) && item.accessKey && std::towlower(item.accessKey) == target)
-                matches.push_back(index);
+            popup = active;
+            matches = findMatches(*popup);
         }
         if (matches.empty())
             return false;
@@ -2606,6 +3156,20 @@ private:
         return result;
     }
 
+    void CancelTextInputComposition(HWND inputWindow)
+    {
+        if (!textInputComposing_) return;
+        if (const auto context = ImmGetContext(inputWindow))
+        {
+            ImmNotifyIME(context, NI_COMPOSITIONSTR, CPS_CANCEL, 0);
+            ImmReleaseContext(inputWindow, context);
+        }
+        textInputComposing_ = false;
+        textInputComposition_.clear();
+        textInputCompositionCursor_ = 0;
+        textHighSurrogate_ = 0;
+    }
+
     void CancelTextInputEditor(Popup& popup)
     {
         // Discard this editor session's draft before returning to its parent.
@@ -2622,9 +3186,7 @@ private:
             Cancel();
             return;
         }
-        const int depth = popup.depth;
-        CloseFromDepth(depth);
-        activeDepth_ = depth - 1;
+        ReturnFromSubmenu(popup.depth);
         if (Popup* parent = ActivePopup()) Render(*parent);
     }
 
@@ -2962,15 +3524,7 @@ private:
             SetScrollViewport(popup);
         }
         if (popup.hwnd && IsWindow(popup.hwnd))
-        {
-            SetWindowPos(popup.hwnd, nullptr,
-                popup.panelScreenOrigin.x - shadowSize_,
-                popup.panelScreenOrigin.y - shadowSize_,
-                popup.windowWidth, popup.windowHeight,
-                SWP_NOACTIVATE | SWP_NOZORDER);
-            ApplyBlurClipRegion(popup);
             Render(popup);
-        }
     }
 
     int FirstDetachedPopupDepth() const
@@ -2995,7 +3549,7 @@ private:
         return -1;
     }
 
-    void RefreshAfterCommand(Popup& commandPopup, UINT command)
+    void RefreshAfterCommand(Popup& commandPopup, UINT command, bool keyboard)
     {
         const int detachedDepth = FirstDetachedPopupDepth();
         if (detachedDepth > 0)
@@ -3010,12 +3564,25 @@ private:
             return;
         }
 
-        const bool sameAction = std::ranges::any_of(*commandPopup.items,
-            [command](const Item& item) { return item.command == command; });
-        if (!sameAction)
+        const auto& commandItems = *commandPopup.items;
+        const auto action = std::ranges::find(commandItems, command, &Item::command);
+        if (action == commandItems.end())
         {
             RefreshPopup(commandPopup);
             return;
+        }
+        int movedKeyboardItem = -1;
+        if (keyboard && static_cast<int>(action - commandItems.begin()) != commandPopup.keyboardItem)
+        {
+            auto focus = action;
+            if (!IsSelectable(*focus) && action->inlineAction && action->inlineGroup)
+            {
+                focus = std::ranges::find_if(commandItems, [&](const Item& item) {
+                    return item.inlinePrimary && item.inlineGroup == action->inlineGroup;
+                });
+            }
+            if (focus != commandItems.end() && IsSelectable(*focus))
+                movedKeyboardItem = static_cast<int>(focus - commandItems.begin());
         }
         // Value changes retain every popup HWND, pointer/keyboard selection and
         // scroll position. Parent captions may contain the updated value too.
@@ -3030,10 +3597,11 @@ private:
             };
             if (!validSelection(popup.hoveredItem)) popup.hoveredItem = -1;
             if (!validSelection(popup.keyboardItem)) popup.keyboardItem = -1;
-            SetWindowPos(popup.hwnd, nullptr,
-                popup.panelScreenOrigin.x - shadowSize_, popup.panelScreenOrigin.y - shadowSize_,
-                popup.windowWidth, popup.windowHeight, SWP_NOACTIVATE | SWP_NOZORDER);
-            ApplyBlurClipRegion(popup);
+            if (&popup == &commandPopup && movedKeyboardItem >= 0)
+            {
+                popup.keyboardItem = movedKeyboardItem;
+                EnsureVisible(popup, movedKeyboardItem);
+            }
             Render(popup);
         }
     }
@@ -3114,12 +3682,17 @@ private:
     void ReportHoverAfterScroll(Popup& popup)
     {
         if (!options_.onHover) return;
+        if (hoverWaitingForMotion_)
+        {
+            ReportHoveredItem(popup, -1, false);
+            return;
+        }
         POINT point{};
         const bool overPopup =
             snowdesktop::private_pointer::CursorPosition(&point) &&
             snowdesktop::private_pointer::WindowAtPoint(point) == popup.hwnd;
         if (overPopup) ScreenToClient(popup.hwnd, &point);
-        const int index = overPopup ? HitTest(popup, point) : -1;
+        const int index = overPopup ? HitTest(popup, popup.ScenePoint(point)) : -1;
         if (index >= 0 && !(*popup.items)[index].separator)
             SetHoveredItem(popup, index, false);
         else
@@ -3370,6 +3943,13 @@ private:
         return popups_[ActiveDepth()].get();
     }
 
+    void ReturnFromSubmenu(int depth)
+    {
+        RequirePointerMovementForHover();
+        activeDepth_ = depth - 1;
+        CloseFromDepth(depth);
+    }
+
     void CloseFromDepth(int depth)
     {
         const bool removedPopup = static_cast<int>(popups_.size()) > depth;
@@ -3377,6 +3957,8 @@ private:
         while (static_cast<int>(popups_.size()) > depth)
         {
             Popup* popup = popups_.back().get();
+            StopSubmenuEntranceFrames(*popup);
+            popup->keyTipOverlay.Close();
             if (popup->hwnd && IsWindow(popup->hwnd))
                 DestroyWindow(popup->hwnd);
             popups_.pop_back();
@@ -3393,6 +3975,8 @@ private:
             textInputCompositionCursor_ = 0;
         }
         closing_ = false;
+        if (removedPopup && keyTipDepth_ >= depth)
+            SetKeyTipScope(done_ ? nullptr : active);
         if (removedPopup && options_.onHover)
             options_.onHover({});
     }
@@ -3558,24 +4142,25 @@ private:
         }
     }
 
-    void ApplyBlurClipRegion(Popup& popup)
+    void ApplyPopupMaterialRegion(const Popup& popup)
     {
-        if (!blurEnabled_ || !popup.hwnd)
-            return;
-
-        // DWM applies Acrylic to the whole HWND, including the transparent
-        // margin reserved for our analytic shadow.  Restrict composition to
-        // the actual rounded panel so that margin does not become a large,
-        // square tinted backdrop around the menu.
+        if (!blurEnabled_) return;
+        // Keep the rounded material outline in the full scene's coordinates.
         const int diameter = panelRadius_ * 2;
-        HRGN panelRegion = CreateRoundRectRgn(
-            shadowSize_, shadowSize_,
-            shadowSize_ + popup.panelWidth + 1,
-            shadowSize_ + popup.panelHeight + 1,
-            diameter, diameter);
-        if (!panelRegion)
-            return;
-        if (!SetWindowRgn(popup.hwnd, panelRegion, TRUE))
+        const LONG panelTop = shadowSize_ - popup.viewportSourceTop;
+        const HRGN panelRegion = CreateRoundRectRgn(shadowSize_, panelTop,
+            shadowSize_ + popup.panelWidth + 1, panelTop + popup.panelHeight + 1, diameter, diameter);
+        if (!panelRegion) return;
+        if (popup.viewportSourceTop > 0)
+        {
+            const HRGN bounds = CreateRectRgn(0, 0, popup.presentedSize.cx, popup.presentedSize.cy);
+            if (bounds)
+            {
+                CombineRgn(panelRegion, panelRegion, bounds, RGN_AND);
+                DeleteObject(bounds);
+            }
+        }
+        if (!SetWindowRgn(popup.hwnd, panelRegion, IsWindowVisible(popup.hwnd)))
             DeleteObject(panelRegion);
     }
 
@@ -3677,8 +4262,14 @@ private:
     HFONT quickFluentIconFont_ = nullptr;
     HFONT quickFontAwesomeIconFont_ = nullptr;
     std::vector<std::unique_ptr<Popup>> popups_;
+    std::optional<POINT> hoverOrigin_;
+    bool hoverWaitingForMotion_ = false;
     DWORD openedAt_ = 0;
     int activeDepth_ = 0;
+    int keyTipDepth_ = -1;
+    std::unordered_map<UINT, std::wstring> keyTips_;
+    std::unordered_map<std::wstring, std::wstring> submenuKeyTips_;
+    std::wstring keyTipPrefix_;
     UINT textInputCommand_ = 0;
     size_t textInputCursor_ = 0;
     text_input::History textInputHistory_;

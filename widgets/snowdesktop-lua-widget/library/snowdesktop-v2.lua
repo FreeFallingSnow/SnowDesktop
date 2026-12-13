@@ -105,6 +105,9 @@
 ---@field dependsOn? string Shorthand for enabledWhen={key=dependsOn,operator='truthy'}.
 ---@field showWhen? SnowSettingCondition Hide the field while the condition is false without clearing its value.
 ---@field enabledWhen? SnowSettingCondition Disable the field while the condition is false without clearing its value.
+---@field permissionOnEnable? string Optional permission requested when the user enables this bool field. Feature settings.permissionOnEnable.
+---@field permissionByValue? table<string, string> Maps select option values to declared optional permissions. For a bool, resolves the mapping through permissionValueFrom when enabled. Feature settings.permissionByValue.
+---@field permissionValueFrom? string Select field key used to look up this bool field's permissionByValue mapping.
 ---@field type 'text'|'password'|'bool'|'int'|'float'|'select'|'color'|'url'|'date'|'time'|'duration'|'range'|'multiSelect'|'fileHandle'|'folderHandle'|'appReference'|'desktopItemReference'|'fileReference'|'folderReference'|'appSearch'
 ---@field unit? 'seconds'|'minutes'|'hours' duration storage unit; defaults to seconds. Numeric values and min/max/step use this unit. UI shows whole hour/minute/second parts at the declared precision, up to 99:59:59. Requires settings.duration.
 ---@field default? string|number|boolean|string[] multiSelect defaults are stable option arrays; range defaults are exposed to Lua as numbers. Ignored for password, filesystem-handle, and entity reference fields.
@@ -677,8 +680,9 @@
 ---@field size? fun(context: SnowWidgetContext, model: any): number Desired width of the custom status bar foreground in logical pixels. Glyph-only entries use the native button width.
 ---@field render? fun(context: SnowWidgetContext, model: any) Draws foreground content on the host's status bar material within the assigned slot.
 ---@field panel? fun(context: SnowWidgetContext, model: any): SnowViewNode? Draws the panel opened from the status bar entry. Omission requires widget.statusBar.optionalPanel.
----@field panelWidth? integer 200–720. Defaults to 360.
----@field panelHeight? integer 120–720. Defaults to 200.
+---@field panelWidth? integer 200–720 logical pixels. Defaults to 360. The host scales this by the opener display's DPI.
+---@field panelHeight? integer 120–720. Defaults to 200. Uses the same units as panelWidth.
+---@field panelOptions? SnowWidgetPanelOptions Declare and probe widget.panel.options. Width and height override panelWidth and panelHeight, with the same limits.
 
 ---@class SnowWidgetDock
 ---@field size? fun(context: SnowWidgetContext, model: any): number Desired length in logical pixels along the Dock. The measurement context is square, with both dimensions equal to the bar thickness.
@@ -926,10 +930,22 @@
 
 ---@class SnowFontResource
 
+---@class SnowWidgetPanelPadding
+---@field horizontal? integer Default for the left and right edges, 0–900 pixels.
+---@field vertical? integer Default for the top and bottom edges, 0–900 pixels.
+---@field left? integer 0–900 pixels.
+---@field top? integer 0–900 pixels, measured below any host title bar.
+---@field right? integer 0–900 pixels.
+---@field bottom? integer 0–900 pixels.
+
 ---@class SnowWidgetPanelOptions
 ---@field title? string
----@field width? integer
----@field height? integer
+---@field width? integer Logical pixels for bar-anchored panels. Physical pixels for other panels.
+---@field height? integer Uses the same units as width.
+---@field showHeader? boolean Declare and probe widget.panel.options. False uses a component-drawn header.
+---@field padding? integer|SnowWidgetPanelPadding Declare and probe widget.panel.options. Uses the same units as width. A single integer sets all four edges.
+---@field dismissOnOutside? boolean Defaults to true for nonmodal panels. Probe widget.panel.options for openPanel and statusBar.panelOptions.
+---@field dismissOnEscape? boolean Defaults to true. Probe widget.panel.options for openPanel and statusBar.panelOptions.
 
 ---@class SnowWidgetDialogOptions: SnowWidgetPanelOptions
 ---@field dismissOnOutside? boolean Defaults to false so an accidental desktop click cannot discard the dialog.
@@ -937,7 +953,7 @@
 
 ---@alias SnowWidgetPopoverPlacement 'auto'|'top'|'bottom'|'left'|'right'|'topStart'|'topEnd'|'bottomStart'|'bottomEnd'
 
----@class SnowWidgetPopoverOptions
+---@class SnowWidgetPopoverOptions: SnowWidgetPanelOptions
 ---@field anchorKey string Stable key of an enabled declarative or immediate interaction element on the desktop surface.
 ---@field title? string When omitted, the host uses compact chrome without a title bar.
 ---@field placement? SnowWidgetPopoverPlacement Defaults to auto and flips to available work-area space.
@@ -1807,6 +1823,10 @@ function animation.cancelFrame(id) end
 ---@field reason string Bounded host change reason.
 
 ---@class SnowCalendarEventDataValue
+---@field calendarId? string Selected Feishu calendar that owns the event.
+---@field boundCalendarId? string Feishu or Lark calendar linked to this local event.
+---@field writable? boolean Whether the Feishu event can be edited by this account.
+---@field canLinkLocal? boolean Whether this cloud event can be linked to a local entry.
 ---@field id string
 ---@field revision integer
 ---@field title string
@@ -2230,12 +2250,23 @@ function data.subscribe(topic, options) end
 ---@field notes string Valid UTF-8 containing at most 8192 bytes.
 ---@field reminderMinutes -1|0|5|15|30|60|1440
 
+---@class SnowCalendarCreateArguments: SnowCalendarEventArguments
+---@field calendarId? string Selected writable Feishu or Lark calendar.
+---@field bindLocal? boolean Keep the local event linked to the cloud event. Requires calendar.feishu.binding.
+---@field sourceId? string Existing local event to upload. Requires bindLocal and sourceRevision.
+---@field sourceRevision? integer Revision of the existing local event.
+
 ---@class SnowCalendarUpdateArguments: SnowCalendarEventArguments
 ---@field id string Host-issued event ID.
 ---@field expectedRevision integer Positive revision from calendar.events.
+---@field setReminder? boolean Update the reminder on an event that exists only in the cloud.
 
 ---@class SnowCalendarRemoveArguments
 ---@field id string Host-issued event ID.
+
+---@class SnowCalendarLinkLocalArguments
+---@field id string Host-issued Feishu or Lark event ID from calendar.events.
+---@field expectedRevision integer Positive revision from calendar.events.
 
 ---@class SnowCalendarSeriesRule
 ---@field kind 'dates'|'weekly'|'monthly'
@@ -2254,6 +2285,12 @@ function data.subscribe(topic, options) end
 ---@field interval integer
 ---@field weekdays integer[]
 ---@field monthDay integer
+
+---@class SnowCalendarSeriesCreateArguments: SnowCalendarSeriesArguments
+---@field calendarId? string Selected writable Feishu or Lark calendar.
+---@field bindLocal? boolean Keep the local series linked to the cloud events. Requires calendar.feishu.binding.
+---@field sourceId? string Existing local series without occurrence exceptions. Requires bindLocal and sourceRevision.
+---@field sourceRevision? integer Revision of the existing local series.
 
 ---@class SnowCalendarSeriesUpdateArguments: SnowCalendarSeriesArguments
 ---@field id string Host-issued series ID.
@@ -2464,10 +2501,11 @@ task = {}
 ---@overload fun(name: 'notification.dismiss', arguments: SnowNotificationReferenceArguments): taskId: integer?, error: string?
 ---@overload fun(name: 'notification.schedule', arguments: SnowNotificationScheduleArguments): taskId: integer?, error: string?
 ---@overload fun(name: 'notification.cancel', arguments: SnowNotificationReferenceArguments): taskId: integer?, error: string?
----@overload fun(name: 'calendar.create', arguments: SnowCalendarEventArguments): taskId: integer?, error: string?
+---@overload fun(name: 'calendar.create', arguments: SnowCalendarCreateArguments): taskId: integer?, error: string?
 ---@overload fun(name: 'calendar.update', arguments: SnowCalendarUpdateArguments): taskId: integer?, error: string?
 ---@overload fun(name: 'calendar.remove', arguments: SnowCalendarRemoveArguments): taskId: integer?, error: string?
----@overload fun(name: 'calendar.series.create', arguments: SnowCalendarSeriesArguments): taskId: integer?, error: string?
+---@overload fun(name: 'calendar.linkLocal', arguments: SnowCalendarLinkLocalArguments): taskId: integer?, error: string?
+---@overload fun(name: 'calendar.series.create', arguments: SnowCalendarSeriesCreateArguments): taskId: integer?, error: string?
 ---@overload fun(name: 'calendar.series.update', arguments: SnowCalendarSeriesUpdateArguments): taskId: integer?, error: string?
 ---@overload fun(name: 'calendar.series.remove', arguments: SnowCalendarSeriesRemoveArguments): taskId: integer?, error: string?
 --- On hosts with multiplayer.room, legacy room tasks open General settings and return hostManaged.
@@ -2598,6 +2636,10 @@ function calendar.selectDate(date) end
 ---@param id string
 ---@return SnowCalendarSeriesValue?
 function calendar.seriesById(id) end
+
+---Returns the Feishu or Lark calendars selected in SnowDesktop. Requires calendar.read.
+---@return {id:string,name:string,writable:boolean,provider?:'feishu'|'lark'}[]
+function calendar.feishuCalendars() end
 
 ---@class snow.l10n
 l10n = {}

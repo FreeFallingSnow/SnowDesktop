@@ -16,6 +16,8 @@
 
 namespace snowdesktop::shell_extensions
 {
+enum class FileMenuScope { All, Builtin, OpenWith, BuiltinArchive };
+
 struct Request
 {
     std::vector<std::wstring> paths;
@@ -42,6 +44,9 @@ struct Request
     // Settings command inspection retains roots, never a complete popup/click
     // snapshot. Installed-extension management uses catalogueOnly on Inspect.
     bool rootMetadataOnly = false;
+    // Private live file-menu query. The selection and executable tokens never
+    // enter the extension service's persisted display snapshots.
+    FileMenuScope fileMenuScope = FileMenuScope::All;
     friend bool operator==(const Request &, const Request &) = default;
 };
 struct Entry
@@ -119,7 +124,8 @@ private:
 };
 
 // One fresh COM/menu selection in a supervised child. Explicitly opted-in,
-// healthy ordinary workers have a bounded pool; Start uses a separate pool.
+// healthy ordinary workers have a bounded pool. The built-in scopes and Start
+// reuse their own workers independently of extension discovery.
 // Tokens expire when this object closes; they are never cached.
 class Session
 {
@@ -150,6 +156,8 @@ class Session
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };
+void ExtractArchiveFromMenu(std::wstring path, HWND owner, std::function<void(bool)> completed);
+std::vector<Entry> BuildBuiltinFilePlaceholders(const Request& request);
 // Internal host/settings cache boundary, not a component API. Registry change
 // notifications invalidate the warm worker and settings catalogue generation.
 std::uint64_t MenuCacheGeneration();
@@ -185,7 +193,8 @@ template <> struct Fields<shell_extensions::Request>
     template <class T> static auto Tie(T &v)
     {
         return std::tie(v.paths, v.background, v.catalogueOnly, v.extended, v.context, v.sourceClsid, v.sourceKey,
-                        v.startPinOnly, v.originalShortcutOnly, v.omitNvidiaCompatibility, v.visibleMenuProviders, v.rootMetadataOnly);
+                        v.startPinOnly, v.originalShortcutOnly, v.omitNvidiaCompatibility, v.visibleMenuProviders, v.rootMetadataOnly,
+                        v.fileMenuScope);
     }
 };
 template <> struct Fields<shell_extensions::Entry>

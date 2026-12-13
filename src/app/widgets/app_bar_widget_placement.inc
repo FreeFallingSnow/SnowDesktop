@@ -7,7 +7,7 @@
 #include "system/status_bar/status_bar.h"
 #include "system/status_bar/status_bar_monitor_visibility.h"
 #include "system/status_bar/status_bar_widgets.h"
-#include "app/menus/background_menu_order.h"
+#include "lua_stack_switch_menu.h"
 #include "ui/menu/menu_fluent_glyphs.h"
 #include "ui/menu/modern_menu.h"
 #include "ui/input/private_pointer.h"
@@ -16,16 +16,20 @@
 #include "widgets/lua_stack.h"
 #include "layout/grid_occupancy.h"
 
-bool DesktopApp::IsBarWidgetPlacementDrag() const
+bool DesktopApp::IsBarWidgetPlacementDrag(bool& dockEligibilityConfirmed) const
 {
+    dockEligibilityConfirmed = false;
     if (barWidgetPointer_.dragging) return true;
     if (widgetAction_ != WidgetAction::Move || mouseDownWidgetIndex_ >= widgets_.size() || !widgetEngine_)
         return false;
     const auto& widget = widgets_[mouseDownWidgetIndex_];
     if (widget.HasCollectionRenderer() || widget.collectionRenderer) return false;
-    return widget.type == DesktopWidgetType::LuaStack
-        ? CanDockLuaWidget(widget)
-        : widgetEngine_->GetBarPresentation(widget.id).has_value();
+    if (widget.type == DesktopWidgetType::LuaStack)
+    {
+        dockEligibilityConfirmed = CanDockLuaWidget(widget);
+        return dockEligibilityConfirmed;
+    }
+    return widgetEngine_->GetBarPresentation(widget.id).has_value();
 }
 
 bool DesktopApp::CanDockLuaWidget(const DesktopWidget& widget) const
@@ -459,12 +463,12 @@ void DesktopApp::SetBarWidgetDropTarget(std::optional<snowdesktop::BarWidgetDrop
 
 std::optional<snowdesktop::BarWidgetDropTarget> DesktopApp::FindBarWidgetDropTarget(
     const std::wstring& id, POINT desktopPoint, const snowdesktop::lua_stack::MemberDrag* memberDrag,
-    snowdesktop::BarWidgetDropCapabilities* guides, bool occluded) const
+    snowdesktop::BarWidgetDropCapabilities* guides, bool occluded, bool dockEligibilityConfirmed) const
 {
     const auto index = FindWidgetIndexById(id);
     if (!widgetEngine_ || index >= widgets_.size()) return {};
     const auto& widget = widgets_[index];
-    const bool allowDock = CanDockLuaWidget(widget);
+    const bool allowDock = dockEligibilityConfirmed || CanDockLuaWidget(widget);
     const auto data = widgetEngine_->GetBarPresentation(id);
     const snowdesktop::BarWidgetDropCapabilities allowed{
         data && !data->statusContent && !data->statusGlyph.empty(), allowDock, data && data->statusContent};
@@ -513,13 +517,16 @@ std::optional<snowdesktop::BarWidgetDropTarget> DesktopApp::FindBarWidgetDropTar
 }
 
 bool DesktopApp::PreviewDesktopBarWidgetDrop(std::wstring id, POINT point,
-    const snowdesktop::lua_stack::MemberDrag* memberDrag)
+    const snowdesktop::lua_stack::MemberDrag* memberDrag, bool dockEligibilityConfirmed)
 {
     barWidgetDesktopPreview_ = true;
+    const bool wasRevealed = barWidgetRevealHidden_;
     TrackBarWidgetReveal();
     if (widgetAction_ != WidgetAction::Move || FindWidgetIndexById(id) >= widgets_.size()) return true;
     snowdesktop::BarWidgetDropCapabilities guides;
-    auto target = FindBarWidgetDropTarget(id, point, memberDrag, &guides, IsPointOccludedByOpenPopup(point));
+    // A reveal transition refreshes the bars before the drop target is resolved.
+    auto target = FindBarWidgetDropTarget(id, point, memberDrag, &guides, IsPointOccludedByOpenPopup(point),
+        dockEligibilityConfirmed && (wasRevealed == barWidgetRevealHidden_));
     SetBarWidgetDropTarget(std::move(target), guides);
     if (!barWidgetDrop_) return false;
     widgetDockTarget_ = false;
@@ -968,9 +975,7 @@ void DesktopApp::ShowBarWidgetMenu(const std::wstring& id, HWND owner, POINT scr
     if (!menu) return;
     PrepareMenuIconsForPoint(screen);
     constexpr UINT firstRole = 43000, moveOut = 43003, splitCurrent = 43004;
-    using snowdesktop::background_menu_order::kLuaStackSwitchFirst;
-    constexpr UINT stackSwitchLast = 65534;
-    std::vector<std::wstring> stackChoices;
+    snowdesktop::LuaStackSwitchMenu stackSwitch;
 
     if (settingsWindow_)
         AppendWidgetContextMenuQuickAction(menu, kContextWidgetEdit,
@@ -983,43 +988,9 @@ void DesktopApp::ShowBarWidgetMenu(const std::wstring& id, HWND owner, POINT scr
         AppendWidgetContextMenuQuickAction(menu, splitCurrent, detach, L"\uF582");
         AppendWidgetContextMenuQuickAction(menu, moveOut, move, L"\uF582");
         if (!ResolveBarWidgetDesktopSpan(widgets_[index])) EnableMenuItem(menu, moveOut, MF_BYCOMMAND | MF_GRAYED);
-        if (HMENU switchMenu = CreatePopupMenu())
-        {
-            std::vector<std::wstring> titles;
-            std::unordered_map<std::wstring, std::size_t> titleCounts;
-            for (const auto& memberId : widgets_[index].childWidgetIds)
-            {
-                if (stackChoices.size() > stackSwitchLast - kLuaStackSwitchFirst) break;
-                const auto memberIndex = FindWidgetIndexById(memberId);
-                if (memberIndex >= widgets_.size()) continue;
-                const auto& member = widgets_[memberIndex];
-                auto title = member.title.empty() ? WidgetEngine::GetWidgetDisplayName(member.packageId) : member.title;
-                std::ranges::replace(title, L'\t', L' ');
-                ++titleCounts[title];
-                titles.push_back(std::move(title));
-                stackChoices.push_back(memberId);
-            }
-            bool complete = stackChoices.size() > 1;
-            for (std::size_t i = 0; complete && i < stackChoices.size(); ++i)
-            {
-                auto title = titles[i];
-                if (title.empty() || titleCounts.at(title) > 1)
-                    title += L" (" + std::to_wstring(i + 1) + L")";
-                for (auto pos = title.find(L'&'); pos != std::wstring::npos; pos = title.find(L'&', pos + 2))
-                    title.insert(pos, 1, L'&');
-                const UINT flags = MF_STRING | (stackChoices[i] == contentId ? MF_CHECKED : 0);
-                complete = AppendMenuW(switchMenu, flags, kLuaStackSwitchFirst + static_cast<UINT>(i),
-                    title.c_str()) != FALSE;
-            }
-            const auto switchCommand = reinterpret_cast<UINT_PTR>(switchMenu);
-            if (complete && AppendMenuW(menu, MF_POPUP, switchCommand, _LW("app.lua_stack.switch_to")))
-                SetMenuItemIcon(menu, switchCommand, snowdesktop::menu_fluent_glyphs::kPages, MenuIconFont::FluentRegular);
-            else
-            {
-                DestroyMenu(switchMenu);
-                stackChoices.clear();
-            }
-        }
+        stackSwitch.Append(menu, widgets_, index, active);
+        SetMenuItemIcon(menu, snowdesktop::LuaStackSwitchMenu::kSubmenuCommand,
+            snowdesktop::menu_fluent_glyphs::kPages, MenuIconFont::FluentRegular);
     }
     else AppendWidgetContextMenuQuickAction(menu, moveOut, _LW("app.lua_stack.release"), L"\uF582");
     if (GetMenuItemCount(menu) > 0) AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
@@ -1060,6 +1031,14 @@ void DesktopApp::ShowBarWidgetMenu(const std::wstring& id, HWND owner, POINT scr
         return command >= firstRole && command - firstRole < std::size(kBarMonitorRoleLabels);
     };
     const auto applyMenuCommand = [&](UINT command, std::vector<snowdesktop::modern_menu::Item>& items) {
+        using MoveResult = snowdesktop::LuaStackSwitchMenu::MoveResult;
+        const auto move = stackSwitch.Move(command, items, widgets_, currentIndex());
+        if (move != MoveResult::Unhandled)
+        {
+            if (move == MoveResult::Moved) RequestLayoutSave();
+            else snowdesktop::modern_menu::DismissActive();
+            return true;
+        }
         if (isScopeCommand(command))
         {
             const auto current = currentIndex();
@@ -1099,40 +1078,52 @@ void DesktopApp::ShowBarWidgetMenu(const std::wstring& id, HWND owner, POINT scr
         snowdesktop::modern_menu::DismissActive();
         return true;
     };
-    const auto trackWidgetMenu = [&](const StatusBarMenuCommandHandler& keepBarCommand) {
-        const UINT selected = ShowModernMenu(menu, screen, owner, false, false, nullptr,
-            [&](UINT choice, auto& items) {
-                return (keepBarCommand && keepBarCommand(choice, items)) || applyMenuCommand(choice, items);
-            }, {}, {}, nullptr, {}, false, 0, 0, {}, false, nullptr, [this, owner](auto& options) {
-                // A scope toggle can hide the source surface during its own menu session.
-                if (!controlHwnd_) return;
-                options.zOrderOwner = controlHwnd_;
-                options.topmost = options.topmost || (GetWindowLongPtrW(owner, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
-            });
-        ClearMenuIcons();
-        DestroyMenu(std::exchange(menu, nullptr));
-        return selected;
-    };
     const bool fused = statusBar_ && owner == statusBar_->InteractionWindow(monitor) &&
         statusBar_->MergedStripBounds(monitor).has_value();
+    const auto trackWidgetMenu = [&](const StatusBarMenuCommandHandler& keepBarCommand) {
+        const auto keepOpen = [&](UINT choice, auto& items) {
+            return (keepBarCommand && keepBarCommand(choice, items)) || applyMenuCommand(choice, items);
+        };
+        const auto prepare = [&](UINT submenu, auto& children) { stackSwitch.Prepare(submenu, children); };
+        const auto configure = [&](auto& options) {
+            if (fused && !IsRectEmpty(&bounds))
+            {
+                // A horizontally clipped widget still has its own top and bottom edges.
+                options.anchorRect = {screen.x, bounds.top, screen.x, bounds.bottom};
+                using snowdesktop::modern_menu::RootPlacement;
+                options.rootPlacement = anchor.edge == DockPosition::Top
+                    ? RootPlacement::BelowAnchorRect : RootPlacement::AboveAnchorRect;
+            }
+            // A scope toggle can hide the source surface during its own menu session.
+            if (!controlHwnd_) return;
+            options.zOrderOwner = controlHwnd_;
+            options.topmost = options.topmost || (GetWindowLongPtrW(owner, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
+        };
+        std::function<void()> applyDockMenu;
+        const UINT selected = dock || fused
+            ? ShowDockItemContextMenu(menu, screen, owner, applyDockMenu, keepOpen, nullptr, prepare, configure)
+            : ShowModernMenu(menu, screen, owner, false, false, nullptr,
+                keepOpen, {}, {}, nullptr, {}, false, 0, 0, prepare, false, nullptr, configure);
+        ClearMenuIcons();
+        DestroyMenu(std::exchange(menu, nullptr));
+        if (applyDockMenu)
+        {
+            applyDockMenu();
+            return 0u;
+        }
+        return selected;
+    };
     UINT command = 0;
-    if (!dock || fused)
+    if (!dock && !fused)
     {
         ShowStatusBarContextMenu(snowdesktop::StatusBarAction::Menu, owner, bounds, monitor,
             [this] { return !exitRequested_; }, {},
-            [&](HMENU child, const StatusBarMenuCommandHandler& keepBarCommand, bool merged) {
-                if (child)
-                {
-                    const auto childId = reinterpret_cast<UINT_PTR>(child);
-                    if (AppendMenuW(menu, MF_POPUP, childId,
-                        _LW(merged ? "settings.bars.mergedBar" : "settings.nav.statusBar")))
-                        SetMenuItemIcon(menu, childId, L"\uF587", MenuIconFont::FluentRegular);
-                    else DestroyMenu(child);
-                }
+            [&](HMENU child, const StatusBarMenuCommandHandler& keepBarCommand) {
+                AppendBarSettingsSubmenu(menu, child, AddWidgetSurface::StatusBar);
                 const UINT selected = trackWidgetMenu(keepBarCommand);
                 const bool componentCommand = selected == kContextWidgetEdit || selected == kContextWidgetDelete ||
                     selected == moveOut || selected == splitCurrent || isScopeCommand(selected) ||
-                    (selected >= kLuaStackSwitchFirst && selected - kLuaStackSwitchFirst < stackChoices.size()) ||
+                    stackSwitch.MemberForCommand(selected) ||
                     (selected >= kContextLuaWidgetMenuFirst && selected - kContextLuaWidgetMenuFirst < authorActions.size());
                 if (!componentCommand) return selected;
                 command = selected;
@@ -1141,19 +1132,13 @@ void DesktopApp::ShowBarWidgetMenu(const std::wstring& id, HWND owner, POINT scr
         if (menu) command = trackWidgetMenu({});
     }
     else
-    {
-        AppendDockSettingsSubmenu(menu, monitor);
-        command = trackWidgetMenu([&](UINT choice, auto& items) {
-            return KeepDockContextMenuCommand(choice, items, monitor);
-        });
-        if (ExecuteDockSettingsSubmenuCommand(command, IsWindow(owner) ? owner : controlHwnd_, monitor)) return;
-    }
+        command = trackWidgetMenu({});
     const auto current = currentIndex();
     if (current >= widgets_.size()) return;
     if (command == moveOut)
         RemoveBarWidgetPlacement(id, {}, POINT{screen.x - virtualLeft_, screen.y - virtualTop_});
-    else if (command >= kLuaStackSwitchFirst && command - kLuaStackSwitchFirst < stackChoices.size())
-        SelectLuaStackMember(id, stackChoices[command - kLuaStackSwitchFirst]);
+    else if (const auto* member = stackSwitch.MemberForCommand(command))
+        SelectLuaStackMember(id, *member);
     else if (sameContent())
     {
         if (command == kContextWidgetEdit) ShowWidgetEditorHost(current);

@@ -28,6 +28,13 @@ inline std::string ManagementRegistrationVisibilityId(const std::string& id)
     if (StateCommandLower(id) == "clsid:{470c0ebd-5d73-4d58-9ced-e91e22e23282}") return "state:start-pin";
     return StateVisibilityId(id);
 }
+inline bool IsBuiltinMenuRegistration(const Registration& registration)
+{
+    if (registration.contexts == ContextBit(Context::Desktop))
+        return IsBuiltinDesktopSettingId(registration.id) || IsBuiltinDesktopSettingVerb(registration.display.key);
+    return IsBuiltinFileCommandId(registration.id) || IsBuiltinFileVerb(registration.display.key) ||
+        std::any_of(registration.verbs.begin(), registration.verbs.end(), IsBuiltinFileVerb);
+}
 inline int ManagementGroup(const ManagementRow &row, Category category)
 {
     const unsigned mask = category == Category::Objects ? 3 : 12;
@@ -56,7 +63,7 @@ inline std::vector<ManagementRow> ManagementRows(const Catalogue &catalogue, Cat
     const unsigned mask = category == Category::Objects ? 3 : 12;
     for (const auto &entry : catalogue.rows)
     {
-        if (!entry.systemEnabled || (!registeredSources && !entry.linked) ||
+        if (!entry.systemEnabled || IsBuiltinMenuRegistration(entry) || (!registeredSources && !entry.linked) ||
             (registeredSources && entry.kind == RegistrationKind::Observed) || !(entry.contexts & mask)) continue;
         const auto *pair = StatePairForVerb(entry.display.key);
         if (!pair) pair = StatePairForId(ManagementRegistrationVisibilityId(entry.id));
@@ -131,7 +138,8 @@ inline std::vector<ManagementRow> ExtensionManagementRows(const Catalogue& regis
     const unsigned mask = category == Category::Objects ? 3 : 12;
     for (const auto& source : registrations.rows)
     {
-        if (!source.systemEnabled || !(source.contexts & mask) || source.kind == RegistrationKind::Observed) continue;
+        if (!source.systemEnabled || IsBuiltinMenuRegistration(source) ||
+            !(source.contexts & mask) || source.kind == RegistrationKind::Observed) continue;
         const bool application = !source.application.id.empty() && UsableShellDisplayName(source.application.name);
         if (!application && (source.kind == RegistrationKind::Verb || !UsableShellDisplayName(source.display.label))) continue;
         const auto memberId = ManagementRegistrationVisibilityId(source.id);

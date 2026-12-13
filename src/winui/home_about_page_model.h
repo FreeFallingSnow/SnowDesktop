@@ -39,7 +39,7 @@ enum class HomeAboutLink : std::uint8_t
     MiSans, HarmonyOsSans,
     IntelDptf, Html2Md, Libical, WindowsAppSdk, WindowsMl, WebView2, CppWinRt,
     Libwebp, Puff, MinHook, FontAwesome, FluentSystemIcons, WinUiAcrylicNoise,
-    Perfetto, GraphicsEffect, AttractionEffect, DeskMakeover, LiteMonitor, SteamworksSdk,
+    Perfetto, GraphicsEffect, AttractionEffect, DeskMakeover, LiteMonitor, SteamworksSdk, QrCodeGenerator,
 };
 
 [[nodiscard]] constexpr std::wstring_view HomeAboutLinkUri(
@@ -84,6 +84,8 @@ enum class HomeAboutLink : std::uint8_t
         return L"https://github.com/tim-gromeyer/html2md/tree/b07e348ccea18fd9231b30ebd575047363d37301";
     case HomeAboutLink::Libical:
         return L"https://github.com/libical/libical/tree/v4.0.5";
+    case HomeAboutLink::QrCodeGenerator:
+        return L"https://github.com/nayuki/QR-Code-generator/tree/v1.8.0";
     case HomeAboutLink::WindowsAppSdk:
         return L"https://github.com/microsoft/WindowsAppSDK";
     case HomeAboutLink::WindowsMl:

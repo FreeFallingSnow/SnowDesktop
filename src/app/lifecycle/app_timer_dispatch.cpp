@@ -588,7 +588,7 @@ void DesktopApp::OnTimer(WPARAM timerId)
             if (shellDockFolderPopupRefreshPending_)
                 RefreshDockFolderPopup();
         }
-        if (shellReloadPending_)
+        if (shellReloadPending_ && shellFileOperationInFlight_ == 0)
             RefreshShellItemsAsync();
     }
     else if (timerId == kRecycleBinPollTimerId)
@@ -617,6 +617,8 @@ void DesktopApp::OnTimer(WPARAM timerId)
     }
     else if (timerId == kDesktopHostWatchTimerId)
     {
+        if (GetTickCount64() >= nextDesktopContentCheck_)
+            ContinueDockContentMigration();
         // Sample before maintenance can request more windows/hooks. The timer
         // already exists, so recovery remains reachable when USER creation fails.
         static snowdesktop::user_object_recovery::Monitor resourceRecovery;
@@ -696,10 +698,6 @@ void DesktopApp::OnTimer(WPARAM timerId)
         {
             snowdesktop::performance::Scope trace("shared.maintenance", "screen_time.observe");
             ObserveScreenTime();
-        }
-        {
-            snowdesktop::performance::Scope trace("shared.maintenance", "desktop.idle_hide");
-            UpdateDesktopIdleHide();
         }
         // This periodic sample may restore hover after a missed mouse message,
         // but its reconcile mode still enforces the foreground-settle delay in
@@ -856,6 +854,13 @@ void DesktopApp::OnTimer(WPARAM timerId)
             (windowStateRefreshDue || windowObservationTick_ == 0 ||
                 now - windowObservationTick_ >= 1000))
             RefreshWindowObservations();
+        // Sample the idle deadline with the window-visibility protections up
+        // to date, on this 100 ms timer instead of the one-second maintenance tick.
+        if (generalSettings_.desktopIdleHideEnabled)
+        {
+            snowdesktop::performance::Scope trace("shared.maintenance", "desktop.idle_hide");
+            UpdateDesktopIdleHide();
+        }
         const bool foregroundSettling = foregroundTick != 0 &&
             now - foregroundTick <= 400 &&
             now - systemTaskbarBackdropRefreshTick_ >= 100;
@@ -1050,23 +1055,9 @@ void DesktopApp::OnTimer(WPARAM timerId)
         }
     }
     else if (timerId == kHiddenHintTimerId)
-    {
-        const DWORD elapsed = GetTickCount() - hiddenHintStartTick_;
-        if (elapsed >= kHiddenHintVisibleMs)
-        {
-            ClearHiddenHint();
-            InvalidateRect(hwnd_, nullptr, FALSE);
-        }
-    }
+        ClearHiddenHint();
     else if (timerId == kWidgetAddedHintTimerId)
-    {
-        const DWORD elapsed = GetTickCount() - widgetAddedHintStartTick_;
-        if (elapsed >= kWidgetAddedHintVisibleMs)
-        {
-            ClearWidgetAddedHint();
-            InvalidateRect(hwnd_, nullptr, FALSE);
-        }
-    }
+        ClearWidgetAddedHint();
 }
 
 /**

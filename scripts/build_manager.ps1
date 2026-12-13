@@ -77,6 +77,7 @@ $utf8 = New-Object Text.UTF8Encoding($false)
 if(Test-CandidateSourceRoot $repositoryRoot){throw 'Candidate source is executor-owned; register tasks and edit the originating checkout.'}
 . (Join-Path $PSScriptRoot 'build_inputs.ps1')
 . (Join-Path $PSScriptRoot 'build_protocol.ps1')
+. (Join-Path $PSScriptRoot 'build_task_archive.ps1')
 . (Join-Path $PSScriptRoot 'build_ownership.ps1')
 . (Join-Path $PSScriptRoot 'build_batch_split.ps1')
 . (Join-Path $PSScriptRoot 'build_preflight.ps1')
@@ -90,8 +91,8 @@ $observedRevision = $null
 function Write-AtomicJson($Value, [string]$Path) {
     $temporary = $Path + '.' + [Guid]::NewGuid().ToString('N') + '.tmp'
     try {
-        $bytes = $utf8.GetBytes((ConvertTo-Json -InputObject $Value -Depth 20))
-        if($Path -eq $statePath -and $bytes.Length -gt 6MB){throw 'Collaboration metadata reached its byte budget; preserve state and archive through a reviewed migration. No event or task was discarded.'}
+        # Keep the shared state compact across PowerShell versions.
+        $bytes = $utf8.GetBytes((ConvertTo-Json -InputObject $Value -Depth 20 -Compress:($Path -eq $statePath)))
         $stream = [IO.File]::Open($temporary, 'CreateNew', 'Write', 'None')
         try { $stream.Write($bytes, 0, $bytes.Length); $stream.Flush($true) }
         finally { $stream.Dispose() }
@@ -388,13 +389,15 @@ try {
         $state=Read-State;$current=if($Batch){Find-BoundBatch $state $Batch}else{$state.current};$result=if($Batch){Read-Result $Batch}else{$null}
         if($Compact -or ($CliSummary -and -not $FullResult -and ($Participant -or $Batch))){
             if($Batch -and -not $current -and -not $result){throw 'Unknown batch.'}
-            Get-CompactCollaborationStatus $state $Participant $current $result|ConvertTo-Json -Depth 12;exit 0
+            $entry=Get-Field (Get-Field $state 'taskLedger') 'tasks' @()|Where-Object id -eq $Participant|Select-Object -First 1
+            $task=Get-FullTaskRecord $entry $repositoryRoot
+            Get-CompactCollaborationStatus $state $Participant $current $result $task|ConvertTo-Json -Depth 12;exit 0
         }
         if($result){$result|ConvertTo-Json -Depth 20;exit 0}
         if($Batch -and (-not $current -or $current.id -ne $Batch)){throw 'Unknown batch.'}
         $diagnostic=if($current){[pscustomobject]@{batch=$current;ownerState=(Owner-State $current.owner);persistedResult=(Read-Result $current.id);
             registrationAgesSeconds=@($current.participants|ForEach-Object {[pscustomobject]@{participant=$_.id;state=$_.state;ageSeconds=[int](Get-TimestampAge $_.registeredUtc)}})}}else{$null}
-        [pscustomobject]@{schemaVersion=1;stateRoot=$stateRoot;current=$diagnostic;activeCandidates=@(Get-Field $state 'activeCandidates' @());tasks=(Get-Field (Get-Field $state 'taskLedger') 'tasks' @());execution=(Read-EntryJson (Join-Path $stateRoot 'execution.json'));observation='Atomic read-only snapshot; execution record may be historical.'}|ConvertTo-Json -Depth 20
+        [pscustomobject]@{schemaVersion=1;stateRoot=$stateRoot;current=$diagnostic;activeCandidates=@(Get-Field $state 'activeCandidates' @());tasks=@(Get-FullTaskHistory $state);execution=(Read-EntryJson (Join-Path $stateRoot 'execution.json'));observation='Atomic read-only snapshot; execution record may be historical.'}|ConvertTo-Json -Depth 20
         exit 0
     }
     if($Command -in 'evidence-list','acceptance-list'){
@@ -496,7 +499,7 @@ try {
                 [pscustomobject]@{paths=$requested;changes=@($changes|Select-Object -First 64);changeCount=@($changes).Count;
                     owners=@($owners|Select-Object -First 64);ownerCount=$owners.Count}|ConvertTo-Json -Depth 8
             }else{
-                [pscustomobject]@{tasks=@(Get-Field $ledger 'tasks' @());sequence=(Get-Field $ledger 'sequence' 0);sourceChanges=(Get-SourceChangeAudit $state)}|ConvertTo-Json -Depth 20
+                [pscustomobject]@{tasks=@(Get-FullTaskHistory $state);sequence=(Get-Field $ledger 'sequence' 0);sourceChanges=(Get-SourceChangeAudit $state)}|ConvertTo-Json -Depth 20
             }
         }
         else {
@@ -636,6 +639,20 @@ try {
                     $events=@(Get-TaskEvents $ledger $Participant $AfterSequence | Select-Object -First 100)
                     if($events.Count -or ($WaitSeconds -gt 0 -and $clock.Elapsed.TotalSeconds -ge $WaitSeconds)){[pscustomobject]@{events=$events;sequence=$ledger.sequence;timedOut=($events.Count -eq 0);delivery='No automatic agent acknowledgement or host wake.'}|ConvertTo-Json -Depth 20;exit 0}
                 } else {
+                    if($Command -in 'task-new','task-close' -or ($Command -eq 'task-open' -and -not $existingTask)){
+                        try{Archive-ClosedTaskLedger $state $statePath}
+                        catch{
+                            $failure=$_.Exception.Message
+                            $archiveStatus=Get-Field $ledger 'archiveStatus'
+                            if(-not $archiveStatus){
+                                $archiveStatus=[pscustomobject]@{status='failed';stateBytes=$null;eligibleCount=$null;archivedCount=0;error=''}
+                                Set-Field $ledger 'archiveStatus' $archiveStatus
+                            }
+                            $archiveStatus.status='failed'
+                            $archiveStatus.error=$failure.Substring(0,[Math]::Min(500,$failure.Length))
+                            [Console]::Error.WriteLine('Task archive deferred; existing records retained: '+$archiveStatus.error)
+                        }
+                    }
                     Write-AtomicJson $state $statePath
                     $response=[pscustomobject]@{task=$task;editingAuthority=$false;next=@('task-stage','begin then claim before writing');observation='Task presence does not join the edit barrier.'}
                     if((Get-Field $task 'hostParticipation' 'host') -eq 'independent'){

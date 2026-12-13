@@ -95,6 +95,9 @@ struct WidgetSettingFieldSchema
     std::string label;
     std::string description;
     std::string agentDescription;
+    std::string permissionOnEnable;
+    std::unordered_map<std::string, std::string> permissionByValue;
+    std::string permissionValueFrom;
     std::string group;
     std::string validationMessage;
     std::string rawType;
@@ -124,6 +127,22 @@ struct WidgetSettingFieldSchema
 
     bool operator==(const WidgetSettingFieldSchema&) const = default;
 };
+
+inline std::string_view WidgetSettingPermissionForValue(const WidgetSettingFieldSchema& schema,
+    const InteractionValue& value, const InteractionValue* linkedValue = nullptr)
+{
+    if (value.type == InteractionValue::Type::Boolean && value.boolean)
+    {
+        if (schema.permissionValueFrom.empty()) return schema.permissionOnEnable;
+    }
+    else if (value.type != InteractionValue::Type::String || !schema.permissionValueFrom.empty())
+        return {};
+
+    const auto* selector = schema.permissionValueFrom.empty() ? &value : linkedValue;
+    if (!selector || selector->type != InteractionValue::Type::String) return {};
+    const auto permission = schema.permissionByValue.find(selector->string);
+    return permission == schema.permissionByValue.end() ? std::string_view{} : std::string_view(permission->second);
+}
 
 struct WidgetSettingGroupSchema
 {
@@ -230,6 +249,7 @@ struct WidgetSettingFieldState
     InteractionValue currentValue;
     InteractionValue defaultValue;
     bool hasStoredValue = false;
+    bool currentPermissionGranted = true;
     bool visible = true;
     bool enabled = true;
     bool valid = true;

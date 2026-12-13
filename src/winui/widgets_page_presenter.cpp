@@ -369,7 +369,7 @@ struct WidgetsPagePresenter::Impl
     muxc::Grid managementActions{nullptr};
     muxc::Button installFileButton{nullptr};
     muxc::Button workshopButton{nullptr};
-    muxcp::ToggleButton selfDevelopButton{nullptr};
+    muxc::Button selfDevelopButton{nullptr};
     muxc::Grid taskPanel{nullptr};
     muxc::StackPanel searchStatusPanel{nullptr};
     muxc::ProgressRing searchStatusRing{nullptr};
@@ -380,6 +380,7 @@ struct WidgetsPagePresenter::Impl
     muxc::StackPanel installedRows{nullptr};
     muxc::StackPanel developerOverrideRows{nullptr};
     presenter_controls::SettingRow agentSkillActionsRow;
+    muxc::ComboBox agentSkillEditionSelector{nullptr};
     muxc::StackPanel agentSkillActions{nullptr};
     muxc::Button agentSkillApplyButton{nullptr};
     muxc::Button agentSkillRefreshButton{nullptr};
@@ -438,6 +439,7 @@ struct WidgetsPagePresenter::Impl
     std::wstring developerActionStatus;
     std::wstring agentSkillStatusError;
     int agentSkillTargetMask = 0;
+    bool agentSkillBasicEdition = false;
     bool workshopAvailable = false;
     bool developerPublisherAvailable = false;
     bool developerOverridesVisible = false;
@@ -474,6 +476,7 @@ struct WidgetsPagePresenter::Impl
     winrt::event_token developerRefreshToken{};
     winrt::event_token agentSkillApplyToken{};
     winrt::event_token agentSkillRefreshToken{};
+    winrt::event_token agentSkillEditionToken{};
     winrt::event_token openDevelopmentFolderToken{};
     winrt::event_token publishWorkspaceToken{};
     winrt::event_token copyAllErrorsToken{};
@@ -709,7 +712,7 @@ struct WidgetsPagePresenter::Impl
 
         installFileButton = muxc::Button{};
         workshopButton = muxc::Button{};
-        selfDevelopButton = muxcp::ToggleButton{};
+        selfDevelopButton = muxc::Button{};
         int commandColumn = 0;
         for (const muxc::Control& button : {
                  installFileButton.as<muxc::Control>(),
@@ -888,14 +891,18 @@ struct WidgetsPagePresenter::Impl
         agentSkillActions.Spacing(8.0);
         agentSkillActions.HorizontalAlignment(
             mux::HorizontalAlignment::Right);
+        agentSkillEditionSelector = muxc::ComboBox{};
+        agentSkillEditionSelector.UseSystemFocusVisuals(true);
+        agentSkillEditionSelector.VerticalAlignment(mux::VerticalAlignment::Center);
         agentSkillApplyButton = muxc::Button{};
         agentSkillApplyButton.UseSystemFocusVisuals(true);
         ApplyAccentButtonStyle(agentSkillApplyButton);
         agentSkillRefreshButton = muxc::Button{};
         agentSkillRefreshButton.UseSystemFocusVisuals(true);
+        agentSkillActions.Children().Append(agentSkillEditionSelector);
         agentSkillActions.Children().Append(agentSkillApplyButton);
         agentSkillActions.Children().Append(agentSkillRefreshButton);
-        agentSkillActionsRow.Initialize(agentSkillActions);
+        agentSkillActionsRow.Initialize(agentSkillActions, 0.0);
         agentSkillActionsRow.SetControlAlignment(
             mux::HorizontalAlignment::Right);
         developerOverridesCard.content.Children().Append(
@@ -1152,24 +1159,8 @@ struct WidgetsPagePresenter::Impl
         selfDevelopToken = selfDevelopButton.Click(
             [this](const winrt::Windows::Foundation::IInspectable&,
                 const mux::RoutedEventArgs&) {
-                if (closed || !active ||
-                    !actions.setDeveloperToolsEnabled)
-                {
-                    return;
-                }
-                const bool enable = !developerOverridesVisible;
-                const bool applied =
-                    actions.setDeveloperToolsEnabled(generation, enable);
-                if (applied && enable && actions.navigate)
-                {
-                    SettingsRoute route;
-                    route.page = SettingsPage::DeveloperTools;
-                    actions.navigate(generation, std::move(route));
-                }
-                else if (!applied)
-                {
-                    selfDevelopButton.IsChecked(developerOverridesVisible);
-                }
+                if (!closed && active && actions.navigate)
+                    actions.navigate(generation, SettingsRoute::ForPage(SettingsPage::DeveloperTools));
             });
 
         cancelTaskToken = cancelTaskButton.Click(
@@ -1189,6 +1180,18 @@ struct WidgetsPagePresenter::Impl
                 Emit(std::move(request));
             });
 
+        agentSkillEditionToken = agentSkillEditionSelector.SelectionChanged(
+            [this](const auto&, const auto&) {
+                const int selected = agentSkillEditionSelector.SelectedIndex();
+                const bool basic = selected == 1;
+                if (updatingControls || closed || !active || selected < 0 ||
+                    basic == agentSkillBasicEdition)
+                    return;
+                WidgetsPageRequest request;
+                request.command = WidgetsPageCommand::SetAgentSkillEdition;
+                request.enabled = basic;
+                Emit(std::move(request));
+            });
         agentSkillApplyToken = agentSkillApplyButton.Click(
             [this](const winrt::Windows::Foundation::IInspectable&,
                 const mux::RoutedEventArgs&) {
@@ -1746,13 +1749,14 @@ struct WidgetsPagePresenter::Impl
         case WidgetAgentSkillTargetKind::Codex:
             return L"Codex";
         case WidgetAgentSkillTargetKind::ClaudeCode:
-            return L"Claude Code";
-        case WidgetAgentSkillTargetKind::Cursor:
-            return L"Cursor";
+            return L("app.settings.widgets_skill_claude_separate",
+                L"Claude Code (install separately)");
+        case WidgetAgentSkillTargetKind::GrokBuild:
+            return L"Grok Build";
         case WidgetAgentSkillTargetKind::GitHubCopilot:
             return L"GitHub Copilot";
-        case WidgetAgentSkillTargetKind::GeminiCli:
-            return L"Gemini CLI";
+        case WidgetAgentSkillTargetKind::Antigravity:
+            return L"Antigravity";
         default:
             return L"Agent Skills";
         }
@@ -2042,6 +2046,12 @@ struct WidgetsPagePresenter::Impl
         rows.Children().Append(disclosure);
     }
 
+    std::wstring AgentSkillEditionLabel(bool basic) const
+    {
+        return basic ? L("app.settings.widgets_skill_edition_basic", L"Basic guidance only")
+                     : L("app.settings.widgets_skill_edition_full", L"Full");
+    }
+
     void RenderAgentSkillRows(bool control)
     {
         auto& skills = control ? controlAgentSkills : agentSkills;
@@ -2059,7 +2069,7 @@ struct WidgetsPagePresenter::Impl
         int pendingTargets = 0;
         int updateTargets = 0;
         std::wstring targetsToRemove;
-        bool skillScopeChanged = false;
+        bool selectionChanges = false;
         bool selectedTargetUnavailable = false;
         unsigned int latestRevision = 0;
         for (const auto& skill : skills)
@@ -2079,9 +2089,11 @@ struct WidgetsPagePresenter::Impl
                     WidgetAgentSkillInstallState::UpdateAvailable)
             {
                 ++updateTargets;
+                selectionChanges |= !control && skill.installedRevision != 0 &&
+                    skill.installedBasicEdition != agentSkillBasicEdition;
             }
             if (skill.selected != skill.installed)
-                skillScopeChanged = true;
+                selectionChanges = true;
             if (!skill.selected && skill.installed)
             {
                 if (!targetsToRemove.empty()) targetsToRemove += L", ";
@@ -2096,7 +2108,7 @@ struct WidgetsPagePresenter::Impl
         const bool selectionApplied = !skills.empty() &&
             pendingTargets == 0 && !selectedTargetUnavailable;
         const bool updateOnly = updateTargets > 0 &&
-            !skillScopeChanged && !selectedTargetUnavailable;
+            !selectionChanges && !selectedTargetUnavailable;
         const std::wstring applyLabel = pendingTargets > 0
             ? updateOnly
                 ? L("app.settings.widgets_update", L"Update")
@@ -2111,11 +2123,13 @@ struct WidgetsPagePresenter::Impl
         applyButton.IsEnabled(pendingTargets != 0 && !selectedTargetUnavailable &&
             static_cast<bool>(actions.invoke));
         refreshButton.IsEnabled(static_cast<bool>(actions.invoke));
+        if (!control)
+            agentSkillEditionSelector.IsEnabled(refreshButton.IsEnabled());
         const std::wstring latestVersion = latestRevision == 0
             ? L"—" : std::to_wstring(latestRevision);
         actionsRow.SetText(L(
             "app.settings.widgets_skill_all_agents",
-            L"All compatible assistants"), !targetsToRemove.empty()
+            L"Installation targets"), !targetsToRemove.empty()
                 ? L("app.settings.widgets_uninstall", L"Uninstall") + L" · " + targetsToRemove
                 : FormatValues(L(
                 "app.settings.widgets_skill_latest_version",
@@ -2138,9 +2152,20 @@ struct WidgetsPagePresenter::Impl
                 version = FormatValues(L(
                     "app.settings.widgets_skill_installed_version",
                     L"Installed version %s"), {std::to_wstring(skill.installedRevision)});
+                if (!control)
+                {
+                    version = JoinMetadata(
+                        {AgentSkillEditionLabel(skill.installedBasicEdition), version});
+                }
             }
+            const bool switchingEdition = !control && skill.selected &&
+                skill.installedRevision != 0 &&
+                skill.installedBasicEdition != agentSkillBasicEdition &&
+                skill.state == WidgetAgentSkillInstallState::UpdateAvailable;
             const std::wstring stateAndPath = JoinMetadata(
-                {AgentSkillStateLabel(skill.state), version,
+                {switchingEdition
+                     ? L("app.settings.widgets_skill_edition_change", L"Edition change pending")
+                     : AgentSkillStateLabel(skill.state), version,
                  skill.targetPath});
             SetAutomation(selected, label, stateAndPath);
             HookClick(selected,
@@ -2230,16 +2255,14 @@ struct WidgetsPagePresenter::Impl
             controls.Children().Append(copy);
             HookClick(copy,
                 [this, text = std::move(text)](
-                    const winrt::Windows::Foundation::IInspectable&,
+                    const winrt::Windows::Foundation::IInspectable& sender,
                     const mux::RoutedEventArgs&) {
-                    if (CopyText(text))
-                    {
-                        developerFeedbackBar.Severity(
-                            muxc::InfoBarSeverity::Success);
-                        developerFeedbackBar.Message(L(
-                            "app.settings.widgets_cli_copied", L"Copied."));
-                        developerFeedbackBar.IsOpen(true);
-                    }
+                    const auto button = sender.as<muxc::Button>();
+                    const auto label = CopyText(text)
+                        ? L("app.settings.widgets_cli_copied", L"Copied.")
+                        : L("quickNav.copyFailed", L"Copy failed; try again");
+                    button.Content(winrt::box_value(label));
+                    SetAutomation(button, label);
                 },
                 developerRevokers);
             presenter_controls::SettingRow row;
@@ -3356,12 +3379,11 @@ struct WidgetsPagePresenter::Impl
                 : mux::Visibility::Collapsed);
         workshopButton.IsEnabled(workshopAvailable &&
             static_cast<bool>(actions.invoke));
-        selfDevelopButton.Visibility(actions.setDeveloperToolsEnabled
+        selfDevelopButton.Visibility(actions.navigate
                 ? mux::Visibility::Visible
                 : mux::Visibility::Collapsed);
         selfDevelopButton.IsEnabled(
-            static_cast<bool>(actions.setDeveloperToolsEnabled));
-        selfDevelopButton.IsChecked(developerOverridesVisible);
+            static_cast<bool>(actions.navigate));
         UpdateManagementToolbarLayout();
     }
 
@@ -3393,19 +3415,23 @@ struct WidgetsPagePresenter::Impl
 
     void RenderFeedback()
     {
-        const bool visible = feedback.severity !=
-            WidgetsPageFeedbackSeverity::None;
         std::wstring title = feedback.title;
         if (!feedback.titleKey.empty())
             title = L(feedback.titleKey, title);
+        const bool hasFeedback = feedback.severity !=
+            WidgetsPageFeedbackSeverity::None &&
+            (!title.empty() || !feedback.message.empty());
+        const bool feedbackChanged = feedback != renderedFeedback;
         for (const muxc::InfoBar& bar : {
                  feedbackBar, developerFeedbackBar, debugFeedbackBar})
         {
+            const bool showBar = hasFeedback &&
+                (!feedback.managementOnly || bar == feedbackBar);
             bar.Severity(ToInfoBarSeverity(feedback.severity));
             bar.Title(title);
             bar.Message(feedback.message);
-            if (feedback != renderedFeedback)
-                bar.IsOpen(visible && (!feedback.managementOnly || bar == feedbackBar));
+            if (!showBar || feedbackChanged)
+                bar.IsOpen(showBar);
             SetAutomation(bar, title, feedback.message);
         }
         renderedFeedback = feedback;
@@ -3467,6 +3493,7 @@ struct WidgetsPagePresenter::Impl
             installedPresentationChanged ||
             agentSkills != snapshot.agentSkills ||
             agentSkillTargetMask != snapshot.agentSkillTargetMask ||
+            agentSkillBasicEdition != snapshot.agentSkillBasicEdition ||
             agentSkillStatusError != snapshot.agentSkillStatusError ||
             developerActionStatus != snapshot.developerActionStatus ||
             developmentWorkspace != snapshot.developmentWorkspace ||
@@ -3491,6 +3518,9 @@ struct WidgetsPagePresenter::Impl
         packages = snapshot.installed;
         agentSkills = snapshot.agentSkills;
         agentSkillTargetMask = snapshot.agentSkillTargetMask;
+        agentSkillBasicEdition = snapshot.agentSkillBasicEdition;
+        if (agentSkillEditionSelector.Items().Size() != 0)
+            agentSkillEditionSelector.SelectedIndex(agentSkillBasicEdition ? 1 : 0);
         agentSkillStatusError = snapshot.agentSkillStatusError;
         developerActionStatus = snapshot.developerActionStatus;
         developmentWorkspace = snapshot.developmentWorkspace;
@@ -3629,6 +3659,12 @@ struct WidgetsPagePresenter::Impl
             "settings.progress.cancel", L"Cancel")));
         developerRefreshButton.Content(winrt::box_value(L(
             "app.menu.refresh", L"Refresh")));
+        const auto editionLabel = L("app.settings.widgets_skill_edition", L"Skill edition");
+        SetAutomation(agentSkillEditionSelector, editionLabel);
+        agentSkillEditionSelector.Items().Clear();
+        agentSkillEditionSelector.Items().Append(winrt::box_value(AgentSkillEditionLabel(false)));
+        agentSkillEditionSelector.Items().Append(winrt::box_value(AgentSkillEditionLabel(true)));
+        agentSkillEditionSelector.SelectedIndex(agentSkillBasicEdition ? 1 : 0);
         agentSkillApplyButton.Content(winrt::box_value(L(
             "app.settings.widgets_skill_sync_all", L"Apply Selection")));
         agentSkillRefreshButton.Content(winrt::box_value(L(
@@ -3890,6 +3926,7 @@ struct WidgetsPagePresenter::Impl
             controlSkillRefreshButton.Click(controlSkillRefreshToken);
             agentSkillApplyButton.Click(agentSkillApplyToken);
             agentSkillRefreshButton.Click(agentSkillRefreshToken);
+            agentSkillEditionSelector.SelectionChanged(agentSkillEditionToken);
             openDevelopmentFolderButton.Click(openDevelopmentFolderToken);
             publishWorkspaceButton.Click(publishWorkspaceToken);
             copyAllErrorsButton.Click(copyAllErrorsToken);

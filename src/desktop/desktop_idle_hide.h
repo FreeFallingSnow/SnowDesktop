@@ -2,26 +2,24 @@
 
 #include "desktop_idle_hide_preferences.h"
 #include <cstdint>
+#include <optional>
 
 namespace snowdesktop::desktop_idle_hide
 {
-
-
 enum class Action { None, Hide, Show };
 
 struct Sample
 {
     std::uint64_t now = 0;
-    std::uint64_t inputIdleMs = 0;
     int pointerX = 0;
     int pointerY = 0;
     bool pointerValid = false;
     bool pointerOnDesktop = false;
     bool enabled = false;
+    bool autoRestore = true;
     bool suspended = false;
     bool interactionBusy = false;
     bool desktopHidden = false;
-    bool inputKnown = false;
     int delaySeconds = kDefaultDelaySeconds;
 };
 
@@ -31,57 +29,69 @@ class State
 public:
     bool AutoHidden() const noexcept { return autoHidden_; }
 
+    bool IsLastPointerPosition(int x, int y) const noexcept
+    {
+        return pointerKnown_ && pointerX_ == x && pointerY_ == y;
+    }
+
+    void ObserveActivity(std::uint64_t at) noexcept
+    {
+        if (idleFloor_ && *idleFloor_ < at)
+            idleFloor_ = at;
+    }
+
     void Reset(std::uint64_t now) noexcept
     {
         autoHidden_ = false;
-        initialized_ = true;
         idleFloor_ = now;
     }
 
     Action Update(const Sample& sample) noexcept
     {
+        const auto previousSampleAt = lastSampleAt_;
+        lastSampleAt_ = sample.now;
         const bool moved = sample.pointerValid && pointerKnown_ &&
-            (sample.pointerX != pointerX_ || sample.pointerY != pointerY_);
+            !IsLastPointerPosition(sample.pointerX, sample.pointerY);
         pointerKnown_ = sample.pointerValid;
         if (pointerKnown_)
         {
             pointerX_ = sample.pointerX;
             pointerY_ = sample.pointerY;
         }
-        if (!initialized_)
-            Reset(sample.now);
         if (!sample.desktopHidden)
             autoHidden_ = false;
-        if (!sample.enabled || sample.suspended)
+        if (!sample.enabled)
         {
-            const bool restore = autoHidden_ && sample.desktopHidden;
-            Reset(sample.now);
+            const bool restore = autoHidden_;
+            autoHidden_ = false;
+            idleFloor_.reset();
             return restore ? Action::Show : Action::None;
         }
-        if (moved || sample.interactionBusy)
-            idleFloor_ = sample.now;
-        if (sample.interactionBusy)
-            return Action::None;
-        if (sample.desktopHidden)
+        if (sample.suspended || sample.interactionBusy)
         {
-            if (autoHidden_ && moved && sample.pointerOnDesktop)
+            idleFloor_.reset();
+            if (sample.suspended && sample.autoRestore && autoHidden_)
             {
                 autoHidden_ = false;
                 return Action::Show;
             }
             return Action::None;
         }
-        if (!sample.pointerValid || !sample.inputKnown)
+        if (sample.desktopHidden)
         {
-            idleFloor_ = sample.now;
+            if (sample.autoRestore && autoHidden_ && moved && sample.pointerOnDesktop)
+            {
+                Reset(sample.now);
+                return Action::Show;
+            }
             return Action::None;
         }
-        // A Windows input timestamp can regress. Keep the newest activity
-        // observed so far, including cursor movement and desktop interactions.
-        if (sample.inputIdleMs < sample.now - idleFloor_)
-            idleFloor_ = sample.now - sample.inputIdleMs;
+        // Fall back to live desktop movement when the host did not receive
+        // input (for example, over an Explorer-owned wallpaper surface).
+        if (!idleFloor_ || (moved && sample.pointerOnDesktop && *idleFloor_ <= previousSampleAt))
+            idleFloor_ = sample.now;
         const auto delay = static_cast<std::uint64_t>(NormalizeDelay(sample.delaySeconds)) * 1000;
-        if (sample.now - idleFloor_ >= delay)
+        if (sample.now - *idleFloor_ >= delay)
         {
             autoHidden_ = true;
             return Action::Hide;
@@ -91,10 +101,10 @@ public:
 
 private:
     bool autoHidden_ = false;
-    bool initialized_ = false;
     bool pointerKnown_ = false;
     int pointerX_ = 0;
     int pointerY_ = 0;
-    std::uint64_t idleFloor_ = 0;
+    std::uint64_t lastSampleAt_ = 0;
+    std::optional<std::uint64_t> idleFloor_;
 };
 }

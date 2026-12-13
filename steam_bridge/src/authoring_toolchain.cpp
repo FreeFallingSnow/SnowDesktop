@@ -29,6 +29,12 @@ const wchar_t* SkillDirectoryName(AgentSkillPackage package)
         ? L"snowdesktop-control" : L"snowdesktop-lua-widget";
 }
 
+std::filesystem::path SkillEditionSource(
+    const std::filesystem::path& bundledSkill, bool basicEdition)
+{
+    return basicEdition ? bundledSkill / L"editions" / L"basic" : bundledSkill;
+}
+
 std::filesystem::path EnvironmentPath(const wchar_t* name)
 {
     const DWORD required = GetEnvironmentVariableW(name, nullptr, 0);
@@ -145,12 +151,21 @@ bool SkillTreeIsSafe(const std::filesystem::path& path,
     return true;
 }
 
-std::optional<unsigned int> ReadSkillRevision(
+struct SkillManifest
+{
+    unsigned int revision;
+    bool basicEdition;
+};
+
+bool RemoveManagedSkill(const std::filesystem::path& target,
+    AgentSkillPackage package, std::string& error);
+
+std::optional<SkillManifest> ReadSkillManifest(
     const std::filesystem::path& directory, std::string& error,
     AgentSkillPackage package)
 {
     const auto manifest = directory / L"skill.json";
-    if (!std::filesystem::is_regular_file(manifest)) return std::nullopt;
+    if (!IsRegularNonReparseFile(manifest)) return std::nullopt;
     std::ifstream input(manifest, std::ios::binary);
     const std::string text((std::istreambuf_iterator<char>(input)), {});
     JsonValue root;
@@ -171,18 +186,32 @@ std::optional<unsigned int> ReadSkillRevision(
         error = "skill.json contains an unsupported identity or revision";
         return std::nullopt;
     }
-    return static_cast<unsigned int>(*revision);
+    return SkillManifest{static_cast<unsigned int>(*revision),
+        package == AgentSkillPackage::LuaWidget &&
+            JsonString(root, "edition") == "basic"};
 }
 
 bool CopySkillTree(const std::filesystem::path& source,
-    const std::filesystem::path& destination, std::string& error)
+    const std::filesystem::path& destination, std::string& error,
+    bool skipEditions = false)
 {
+    if (ContainsExistingReparsePoint(source))
+    {
+        error = "the bundled Skill contains a link or reparse point";
+        return false;
+    }
     std::error_code filesystemError;
     for (std::filesystem::recursive_directory_iterator iterator(source,
              std::filesystem::directory_options::skip_permission_denied,
              filesystemError), end;
          !filesystemError && iterator != end; iterator.increment(filesystemError))
     {
+        if (skipEditions && iterator.depth() == 0 &&
+            iterator->path().filename() == L"editions")
+        {
+            iterator.disable_recursion_pending();
+            continue;
+        }
         const auto relative = std::filesystem::relative(
             iterator->path(), source, filesystemError);
         if (filesystemError || relative.empty()) break;
@@ -234,11 +263,12 @@ std::vector<AgentSkillTarget> DefaultAgentSkillTargets()
         { AgentSkillTargetKind::Codex, "codex", codexHome / L"skills" },
         { AgentSkillTargetKind::ClaudeCode, "claude-code",
             claudeHome / L"skills" },
-        { AgentSkillTargetKind::Cursor, "cursor",
+        { AgentSkillTargetKind::GrokBuild, "cursor",
             profile / L".cursor" / L"skills" },
         { AgentSkillTargetKind::GitHubCopilot, "github-copilot",
             profile / L".copilot" / L"skills" },
-        { AgentSkillTargetKind::GeminiCli, "gemini-cli",
+        { AgentSkillTargetKind::Antigravity, "gemini-cli",
+            profile / L".gemini" / L"config" / L"skills",
             profile / L".gemini" / L"skills" },
     };
 
@@ -259,7 +289,8 @@ std::vector<AgentSkillTarget> DefaultAgentSkillTargets()
 SkillInstallStatus InspectAgentSkill(
     const std::filesystem::path& bundledSkill,
     const std::filesystem::path& bundledCli,
-    AgentSkillTarget target, std::string& error, AgentSkillPackage package)
+    AgentSkillTarget target, std::string& error, AgentSkillPackage package,
+    std::optional<bool> basicEdition)
 {
     SkillInstallStatus status;
     status.package = package;
@@ -282,23 +313,62 @@ SkillInstallStatus InspectAgentSkill(
         error = "the bundled SnowDesktop Skill or CLI is unavailable";
         return status;
     }
-    const auto bundledRevision = ReadSkillRevision(bundledSkill, error, package);
-    if (!bundledRevision)
+    const bool safeRoot = !ContainsExistingReparsePoint(status.agent.skillsRoot);
+    const auto destination = safeRoot ? InspectSkillDestination(status.target)
+                                      : SkillDestination::Unsafe;
+    std::string installedError;
+    const auto installedManifest = destination == SkillDestination::Directory
+        ? ReadSkillManifest(status.target, installedError, package) : std::nullopt;
+    std::optional<SkillManifest> legacyManifest;
+    if (!status.agent.legacySkillsRoot.empty() &&
+        !ContainsExistingReparsePoint(status.agent.legacySkillsRoot))
     {
-        if (error.empty()) error = "the bundled Skill manifest is missing";
+        const auto legacyPath = status.agent.legacySkillsRoot / SkillDirectoryName(package);
+        if (InspectSkillDestination(legacyPath) == SkillDestination::Directory)
+        {
+            installedError.clear();
+            legacyManifest = ReadSkillManifest(legacyPath, installedError, package);
+            if (legacyManifest) status.legacyTarget = legacyPath;
+        }
+    }
+    const auto& effectiveManifest = installedManifest ? installedManifest : legacyManifest;
+    if (effectiveManifest)
+    {
+        status.installedRevision = effectiveManifest->revision;
+        status.installedBasicEdition = effectiveManifest->basicEdition;
+    }
+    status.basicEdition = package == AgentSkillPackage::LuaWidget &&
+        basicEdition.value_or(status.installedBasicEdition);
+    const auto editionSource = SkillEditionSource(bundledSkill, status.basicEdition);
+    if (ContainsExistingReparsePoint(editionSource) ||
+        !IsRegularNonReparseFile(editionSource / L"SKILL.md"))
+    {
+        error = "the bundled Skill edition is unavailable";
         return status;
     }
-    status.bundledRevision = *bundledRevision;
+    const auto bundledManifest = ReadSkillManifest(editionSource, error, package);
+    if (!bundledManifest || bundledManifest->basicEdition != status.basicEdition)
+    {
+        if (error.empty()) error = "the bundled Skill edition manifest is missing or invalid";
+        return status;
+    }
+    status.bundledRevision = bundledManifest->revision;
 
-    if (ContainsExistingReparsePoint(status.agent.skillsRoot))
+    if (!safeRoot)
     {
         error = "the Agent Skill root is unavailable or unsafe";
         return status;
     }
-    const auto destination = InspectSkillDestination(status.target);
+    if (legacyManifest && (destination == SkillDestination::DirectorySymlink ||
+        (destination == SkillDestination::Directory && !installedManifest)))
+    {
+        error = "the Antigravity destination already contains an unmanaged Skill";
+        return status;
+    }
     if (destination == SkillDestination::Missing)
     {
-        status.state = SkillInstallState::NotInstalled;
+        status.state = legacyManifest ? SkillInstallState::UpdateAvailable
+                                      : SkillInstallState::NotInstalled;
         return status;
     }
     if (destination == SkillDestination::DirectorySymlink)
@@ -311,14 +381,11 @@ SkillInstallStatus InspectAgentSkill(
         error = "the Agent Skill destination is unsafe or is not a directory";
         return status;
     }
-    std::string installedError;
-    const auto installedRevision =
-        ReadSkillRevision(status.target, installedError, package);
-    if (installedRevision) status.installedRevision = *installedRevision;
-    status.state = installedRevision &&
-        *installedRevision >= *bundledRevision
+    status.state = installedManifest &&
+        installedManifest->basicEdition == status.basicEdition &&
+        installedManifest->revision >= status.bundledRevision
         ? SkillInstallState::Current : SkillInstallState::UpdateAvailable;
-    if (package == AgentSkillPackage::Control && status.state == SkillInstallState::Current)
+    if (status.state == SkillInstallState::Current)
     {
         const auto bindingPath = status.target / L"connection.json";
         std::ifstream input(bindingPath, std::ios::binary);
@@ -328,8 +395,16 @@ SkillInstallStatus InspectAgentSkill(
         const auto expected = (bundledSkill.parent_path().parent_path() / L"SnowDesktop.exe").u8string();
         if (!IsRegularNonReparseFile(bindingPath) || !input || !ParseJson(text, binding, detail) ||
             JsonString(binding, "executablePath") != std::string(expected.begin(), expected.end()) ||
-            !IsRegularNonReparseFile(status.target / L"scripts" / L"snowdesktop-control.ps1"))
+            (package == AgentSkillPackage::Control &&
+                !IsRegularNonReparseFile(status.target / L"scripts" / L"snowdesktop-control.ps1")))
             status.state = SkillInstallState::UpdateAvailable;
+    }
+    if (legacyManifest && status.state == SkillInstallState::Current)
+    {
+        status.currentAtTarget = IsRegularNonReparseFile(status.target / L"SKILL.md") &&
+            (package == AgentSkillPackage::Control ||
+                IsRegularNonReparseFile(status.target / L"bin" / L"snowwidget.exe"));
+        status.state = SkillInstallState::UpdateAvailable;
     }
     return status;
 }
@@ -361,6 +436,21 @@ bool InstallOrUpdateAgentSkill(const SkillInstallStatus& status,
         error = "the Agent Skill destination is unsafe or is not a directory";
         return false;
     }
+    if (!status.legacyTarget.empty() && destination != SkillDestination::Missing)
+    {
+        const auto currentManifest = destination == SkillDestination::Directory
+            ? ReadSkillManifest(status.target, error, status.package) : std::nullopt;
+        if (!currentManifest)
+        {
+            error = "the Antigravity destination already contains an unmanaged Skill";
+            return false;
+        }
+        if (status.currentAtTarget && currentManifest->basicEdition == status.basicEdition &&
+            currentManifest->revision >= status.bundledRevision)
+        {
+            return RemoveManagedSkill(status.legacyTarget, status.package, error);
+        }
+    }
 
     const std::wstring suffix = std::to_wstring(GetCurrentProcessId()) + L"-" +
         std::to_wstring(GetTickCount64());
@@ -374,10 +464,23 @@ bool InstallOrUpdateAgentSkill(const SkillInstallStatus& status,
         error = "cannot reserve the temporary Skill installation directory";
         return false;
     }
-    if (!CopySkillTree(status.source, staging, error))
+    const auto editionSource = SkillEditionSource(status.source, status.basicEdition);
+    if (!CopySkillTree(editionSource, staging, error,
+            status.package == AgentSkillPackage::LuaWidget && !status.basicEdition))
     {
         std::filesystem::remove_all(staging, filesystemError);
         return false;
+    }
+    if (status.basicEdition)
+    {
+        for (const auto* directory : {L"assets", L"library", L"scripts"})
+        {
+            if (!CopySkillTree(status.source / directory, staging / directory, error))
+            {
+                std::filesystem::remove_all(staging, filesystemError);
+                return false;
+            }
+        }
     }
     if (status.package == AgentSkillPackage::LuaWidget)
     {
@@ -395,22 +498,19 @@ bool InstallOrUpdateAgentSkill(const SkillInstallStatus& status,
             return false;
         }
     }
-    else
+    const auto host = status.source.parent_path().parent_path() / L"SnowDesktop.exe";
+    auto binding = JsonValue::Object();
+    const auto utf8 = host.u8string();
+    binding.object.emplace("executablePath", JsonValue::String(
+        std::string(utf8.begin(), utf8.end())));
+    std::ofstream output(staging / L"connection.json", std::ios::binary);
+    output << WriteJson(binding);
+    output.close();
+    if (!output)
     {
-        const auto host = status.source.parent_path().parent_path() / L"SnowDesktop.exe";
-        auto binding = JsonValue::Object();
-        const auto utf8 = host.u8string();
-        binding.object.emplace("executablePath", JsonValue::String(
-            std::string(utf8.begin(), utf8.end())));
-        std::ofstream output(staging / L"connection.json", std::ios::binary);
-        output << WriteJson(binding);
-        output.close();
-        if (!output)
-        {
-            std::filesystem::remove_all(staging, filesystemError);
-            error = "cannot bind the control Skill to this SnowDesktop installation";
-            return false;
-        }
+        std::filesystem::remove_all(staging, filesystemError);
+        error = "cannot bind the Agent Skill to this SnowDesktop installation";
+        return false;
     }
 
     if (ContainsExistingReparsePoint(skillsRoot))
@@ -450,6 +550,12 @@ bool InstallOrUpdateAgentSkill(const SkillInstallStatus& status,
     }
     else if (hadExisting)
         std::filesystem::remove_all(backup, filesystemError);
+    if (!status.legacyTarget.empty() &&
+        !RemoveManagedSkill(status.legacyTarget, status.package, error))
+    {
+        error = "the Antigravity Skill was installed, but the previous Gemini CLI copy could not be removed: " + error;
+        return false;
+    }
     return true;
 }
 
@@ -466,9 +572,18 @@ bool UninstallAgentSkill(const SkillInstallStatus& status,
         error = "the Agent Skill uninstall target is invalid";
         return false;
     }
+    return RemoveManagedSkill(status.target, status.package, error) &&
+        (status.legacyTarget.empty() ||
+            RemoveManagedSkill(status.legacyTarget, status.package, error));
+}
 
+namespace
+{
+bool RemoveManagedSkill(const std::filesystem::path& target,
+    AgentSkillPackage package, std::string& error)
+{
     std::error_code filesystemError;
-    if (!std::filesystem::exists(status.target, filesystemError))
+    if (!std::filesystem::exists(target, filesystemError))
     {
         if (filesystemError)
         {
@@ -477,9 +592,9 @@ bool UninstallAgentSkill(const SkillInstallStatus& status,
         }
         return true;
     }
-    if (!SkillTreeIsSafe(status.target, error)) return false;
+    if (!SkillTreeIsSafe(target, error)) return false;
     std::string manifestError;
-    if (!ReadSkillRevision(status.target, manifestError, status.package))
+    if (!ReadSkillManifest(target, manifestError, package))
     {
         error = "the Agent Skill destination is not managed by SnowDesktop";
         return false;
@@ -487,14 +602,14 @@ bool UninstallAgentSkill(const SkillInstallStatus& status,
 
     const std::wstring suffix = std::to_wstring(GetCurrentProcessId()) + L"-" +
         std::to_wstring(GetTickCount64());
-    const auto removing = status.target.parent_path() /
-        (L"." + std::wstring(SkillDirectoryName(status.package)) + L".remove-" + suffix);
+    const auto removing = target.parent_path() /
+        (L"." + std::wstring(SkillDirectoryName(package)) + L".remove-" + suffix);
     if (std::filesystem::exists(removing, filesystemError) || filesystemError)
     {
         error = "a conflicting Skill uninstall transaction already exists";
         return false;
     }
-    std::filesystem::rename(status.target, removing, filesystemError);
+    std::filesystem::rename(target, removing, filesystemError);
     if (filesystemError)
     {
         error = "cannot stage the Agent Skill for removal";
@@ -505,10 +620,11 @@ bool UninstallAgentSkill(const SkillInstallStatus& status,
     {
         std::error_code rollbackError;
         if (std::filesystem::exists(removing, rollbackError))
-            std::filesystem::rename(removing, status.target, rollbackError);
+            std::filesystem::rename(removing, target, rollbackError);
         error = "cannot remove the Agent Skill";
         return false;
     }
     return true;
+}
 }
 }

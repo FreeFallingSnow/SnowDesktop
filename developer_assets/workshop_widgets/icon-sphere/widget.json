@@ -16,7 +16,7 @@
   "license": "GPL-3.0-only",
   "name": "Icon Sphere",
   "nameKey": "lua_widget.icon_sphere.name",
-  "version": "1.1.32",
+  "version": "1.1.33",
   "description": "Drag to rotate, scroll through the bound component’s items, and double-click an icon to open it.",
   "descriptionKey": "lua_widget.icon_sphere.description",
   "preview": "workshop-preview.png",
@@ -140,6 +140,42 @@
       "lua_widget.icon_sphere.native_icon_appearance": "Usar o estilo de ícones da área de trabalho",
       "lua_widget.icon_sphere.icon_size": "Tamanho dos ícones",
       "lua_widget.icon_sphere.transparent": "Transparente"
+    },
+    "ru-RU": {
+      "lua_widget.icon_sphere.name": "Сфера значков",
+      "lua_widget.icon_sphere.description": "Перетаскивайте, чтобы вращать сферу, прокручивайте элементы связанного компонента и открывайте их двойным щелчком.",
+      "lua_widget.icon_sphere.drop": "Скачать пункт здесь",
+      "lua_widget.icon_sphere.open": "Открытый связанный компонент",
+      "lua_widget.icon_sphere.switch_group": "Группа коммутаторов",
+      "lua_widget.icon_sphere.on": "Вкл.",
+      "lua_widget.icon_sphere.off": "Выкл.",
+      "lua_widget.icon_sphere.native_icon_appearance": "Следите за дизайном настольных иконок",
+      "lua_widget.icon_sphere.icon_size": "Иконы размеры",
+      "lua_widget.icon_sphere.transparent": "Прозрачный"
+    },
+    "pl-PL": {
+      "lua_widget.icon_sphere.name": "Kula ikon",
+      "lua_widget.icon_sphere.description": "Przeciągaj, aby obracać kulę, przewijaj elementy powiązanego komponentu i otwieraj je dwuklikiem.",
+      "lua_widget.icon_sphere.drop": "Wyciągnij tutaj jeden element",
+      "lua_widget.icon_sphere.open": "Otwarte elementy powiązane",
+      "lua_widget.icon_sphere.switch_group": "Grupa przełączania",
+      "lua_widget.icon_sphere.on": "Wł.",
+      "lua_widget.icon_sphere.off": "Wył.",
+      "lua_widget.icon_sphere.native_icon_appearance": "Podążaj za stylizacją ikon pulpitu",
+      "lua_widget.icon_sphere.icon_size": "Ikon wielkości",
+      "lua_widget.icon_sphere.transparent": "przejrzysty"
+    },
+    "tr-TR": {
+      "lua_widget.icon_sphere.name": "Simge Küresi",
+      "lua_widget.icon_sphere.description": "Küreyi döndürmek için sürükleyin, bağlı bileşenin öğelerini kaydırın ve bir simgeyi çift tıklayarak açın.",
+      "lua_widget.icon_sphere.drop": "Bir ögeyi buraya bırak",
+      "lua_widget.icon_sphere.open": "Açık bağlı bileşen",
+      "lua_widget.icon_sphere.switch_group": "Grup değiştir",
+      "lua_widget.icon_sphere.on": "Açık",
+      "lua_widget.icon_sphere.off": "Kapalı",
+      "lua_widget.icon_sphere.native_icon_appearance": "Masaüstü simge stilini takip et",
+      "lua_widget.icon_sphere.icon_size": "Simge boyutu",
+      "lua_widget.icon_sphere.transparent": "Şeffaf"
     }
   },
   "defaultSize": {

@@ -1,3 +1,4 @@
+#include "desktop/desktop_content_directory.h"
 #include "app/app.h"
 #include "app/layout/interactive_layout_save.h"
 #include "common/l10n.h"
@@ -24,7 +25,10 @@
 #include "drag_drop/desktop_file_materialization.h"
 #include "drag_drop/file_drop_execution.h"
 #include "drag_drop/drop_pipeline.h"
+#include "drag_drop/desktop_drop_dispatch.h"
 #include "drag_drop/internal_desktop_drop.h"
+#include "drag_drop/file_drop_positions.h"
+#include <tuple>
 
 // Internal and file-backed drop-plan execution.
 
@@ -276,22 +280,15 @@ bool DesktopApp::ExecuteDropPipeline(const DragSourceList& sourceList,
         enabled.collectProgramsEnabled = true;
         if (!SaveCategorySettings(GetCategorySettingsPath().c_str(), enabled)) return false;
         categorySettings_ = enabled;
-        // Preserve an unrelated category editor draft while enabling collection.
-        if (settingsController_)
+        // Merge the saved flag into any active category draft.
+        if (settingsController_ && !settingsController_->SynchronizeCategory(enabled))
         {
-            const auto reloaded = settingsController_->Reload(snowdesktop::SettingsReloadPolicy::PreservePendingChanges);
-            if (!reloaded.Succeeded() && reloaded.status != snowdesktop::SettingsActionStatus::Busy)
+            if (const auto snapshot = settingsController_->Snapshot(); snapshot && !snapshot->values.category.collectProgramsEnabled)
             {
-                const std::wstring message = L"Program collection setting saved, but settings reload failed: " + reloaded.message;
-                WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Layout, message.c_str(), DiagnosticLogLevel::Warning);
+                auto draft = snapshot->values.category;
+                draft.collectProgramsEnabled = true;
+                settingsController_->UpdateCategory(std::move(draft), snowdesktop::SettingsUpdateMode::Draft);
             }
-            if (!reloaded.Succeeded())
-                if (const auto snapshot = settingsController_->Snapshot(); snapshot && !snapshot->values.category.collectProgramsEnabled)
-                {
-                    auto draft = snapshot->values.category;
-                    draft.collectProgramsEnabled = true;
-                    settingsController_->UpdateCategory(std::move(draft), snowdesktop::SettingsUpdateMode::Draft);
-                }
         }
         for (auto& container : containers_)
         {
@@ -312,9 +309,25 @@ bool DesktopApp::ExecuteDropPipeline(const DragSourceList& sourceList,
     services.internal = [this](const DragSourceList& sources, const DropPreviewList& preview) {
         const auto widgetId = sources.dropSelectionRevision && preview.targetWidget
             ? preview.targetWidget->id : std::wstring{};
-        if (!ExecuteInternalDropPlan(sources, preview)) return false;
-        if (sources.dropSelectionRevision) SelectInternalDropResults(sources, preview, widgetId);
-        return true;
+        // Only a verified same-file move from a mapping can arrive here as
+        // an internal folder entry. Preserve the original file payload for
+        // every other destination, Copy, Link and overwrite operation.
+        const auto commit = [&](const DragSourceList& local) {
+            if (!ExecuteInternalDropPlan(local, preview)) return false;
+            if (local.dropSelectionRevision) SelectInternalDropResults(local, preview, widgetId);
+            return true;
+        };
+        if (preview.targetKind != DropTargetKind::Desktop || !sources.hasFolderEntries) return commit(sources);
+        if (!IsAutoArrangeDesktopMove(sources, preview.action) || !CanPinExistingDesktopPaths(sources.FilePaths()))
+            return false;
+        auto local = sources;
+        for (auto& entry : local.entries)
+        {
+            const auto index = FindItemIndexByKey(snowdesktop::desktop_drop_dispatch::MoveKey(entry));
+            if (index >= items_.size()) return false;
+            entry.desktopKey = items_[index].layoutKey;
+        }
+        return commit(local);
     };
     services.collectionTitle = _LW("widget.collection");
     services.filesTitle = _LW("widget.desktop_files");
@@ -389,6 +402,9 @@ bool DesktopApp::ExecuteInternalDropPlan(const DragSourceList& sourceList,
 
     if (preview.targetKind == DropTargetKind::Desktop)
     {
+        if (preview.desktopInsertion && !preview.desktopInsertion->placements.empty())
+            return CommitDesktopIconInsertion(*preview.desktopInsertion);
+
         if (sourceList.hasCollectionGroupEntries ||
             sourceList.hasFileGroupEntries)
         {
@@ -410,11 +426,35 @@ bool DesktopApp::ExecuteInternalDropPlan(const DragSourceList& sourceList,
         services.findWidget = [this](const auto& id) { return FindWidgetIndexById(id); };
         services.findItem = [this](const auto& key) { return FindItemIndexByKey(key); };
         services.slot = [this](const auto& cell) { return SlotFromCell(gridPages_, cell); };
-        services.prepareLayout = [this] {
+        services.prepareLayout = [this, &preview, &sourceList] {
             // Releasing existing items changes widget membership without a
             // Shell file event, so auto-collection must run at this boundary.
             ApplyAutoCollectFileCategoryWidgets();
             RefreshCollectedKeysCache();
+            // Resolve the captured boundary before mapping can reclaim an
+            // empty source page and renumber the destination.
+            if (preview.desktopInsertion)
+            {
+                std::vector<const DragSourceEntry*> arrivals;
+                for (const auto& landing : preview.landings)
+                {
+                    if (landing.showManualDesktopPlacement) continue;
+                    const auto source = std::ranges::find(sourceList.entries, landing.sourceIndex, &DragSourceEntry::sourceIndex);
+                    if (source != sourceList.entries.end()) arrivals.push_back(&*source);
+                }
+                // The free-placement commit already changed gridCell. Mixed
+                // selections must retain the ordinary icons' pre-drag order.
+                if (sourceList.origin == GetDesktopGrid())
+                    std::ranges::stable_sort(arrivals, {}, [&](const auto* source) {
+                        const auto& cell = source->originalCell;
+                        const auto page = std::ranges::find(savedPageIds_, cell.pageId) - savedPageIds_.begin();
+                        return preview.desktopInsertion->target.horizontal
+                            ? std::tuple{page, cell.row, cell.column} : std::tuple{page, cell.column, cell.row};
+                    });
+                std::vector<std::wstring> keys;
+                for (const auto* source : arrivals) keys.push_back(source->desktopKey);
+                ApplyDesktopIconArrival(preview.desktopInsertion->target, keys);
+            }
         };
         services.mapPages = [this] { ApplyPageMapping(); };
         services.committed = [this] {
@@ -462,6 +502,15 @@ bool DesktopApp::ExecuteInternalDropPlan(const DragSourceList& sourceList,
                     preview.targetWidget->id) !=
                     groupData->childWidgetIds.end())
                 targetWidget = collectionGroupProxy;
+        }
+        std::unique_ptr<Widget> closedWidgetView;
+        if (!targetWidget && !preview.targetContainer &&
+            (preview.targetWidget->type == DesktopWidgetType::Collection ||
+                preview.targetWidget->type == DesktopWidgetType::FileCategories))
+        {
+            // A closed Dock collection can accept an existing desktop item through its model.
+            closedWidgetView = CreateWidget(preview.targetWidget, this);
+            targetWidget = dynamic_cast<WidgetContainer*>(closedWidgetView.get());
         }
         if (!targetWidget) return false;
 
@@ -781,28 +830,69 @@ bool DesktopApp::MaterializeFilesToDesktop(const DragSourceList& sourceList,
     std::unordered_map<size_t, std::wstring>* createdPathsBySource,
     FileOperationCompletion completion,
     bool executeSynchronously,
-    std::shared_ptr<snowdesktop::ShellFileOperationResult> result)
+    std::shared_ptr<snowdesktop::ShellFileOperationResult> result,
+    const std::wstring& destinationOverride)
 {
-    wchar_t desktopPath[MAX_PATH]{};
-    if (!snowdesktop::desktop_source::CopyDirectory(desktopPath)) return false;
+    const auto destination = destinationOverride.empty() ? snowdesktop::desktop_source::Directory() : destinationOverride;
+    if (destination.empty()) return false;
     snowdesktop::desktop_file_materialization::Services services;
     services.isStaging = snowdesktop::drop_staging::Contains;
     services.pathsEqual = PathsEqualInsensitive;
     services.normalize = ToUpperInvariant;
-    if (duplicateDesktopCopyNames)
+    if (duplicateDesktopCopyNames && action == DropAction::Copy)
+    {
+        const auto roots = snowdesktop::desktop_content_directory::DesktopRoots(
+            ActiveDesktopContentDirectory());
+        std::vector<std::wstring> directories;
+        directories.reserve(roots.size());
+        for (const auto& root : roots)
+            if (!root.empty()) directories.push_back(root.wstring());
         services.duplicateCopySuffixes = std::make_shared<const snowdesktop::ShellDuplicateCopySuffixes>(
             snowdesktop::ShellDuplicateCopySuffixes{
                 _LW("app.grid.copy_suffix"),
                 _LW("app.grid.copy_suffix_num"),
-                _LW("app.grid.copy_suffix_1000")});
+                _LW("app.grid.copy_suffix_1000"),
+                std::move(directories)});
+    }
     services.shortcutName = _LW("widget.shortcut");
     services.dispatch = [this](auto request, auto done, bool sync) {
         return DispatchMaterializedFileOperation(std::move(request), std::move(done), sync);
     };
-    return snowdesktop::desktop_file_materialization::Materialize(sourceList, action,
-        TrimTrailingPathSeparators(desktopPath),
-        pendingDesktopMaterializedPaths_, services, createdPathsBySource,
-        std::move(completion), executeSynchronously, std::move(result));
+    const auto directory = TrimTrailingPathSeparators(destination);
+    if (action == DropAction::Move && result && !createdPathsBySource)
+    {
+        auto sources = sourceList;
+        std::vector<snowdesktop::ShellFileOperationOutput> alreadyThere;
+        const auto roots = snowdesktop::desktop_content_directory::DesktopRoots(ActiveDesktopContentDirectory());
+        std::erase_if(sources.entries, [&](const auto& entry) {
+            // A mixed batch may also contain files that already belong to this
+            // desktop. Their actual path stays valid until placement is committed.
+            if (!PathsEqualInsensitive(std::filesystem::path(entry.filePath).parent_path().wstring(), directory) &&
+                !snowdesktop::desktop_content_directory::IsDesktopFile(roots, entry.filePath)) return false;
+            if (GetFileAttributesW(entry.filePath.c_str()) != INVALID_FILE_ATTRIBUTES)
+                alreadyThere.push_back({entry.filePath, entry.filePath});
+            return true;
+        });
+        if (sources.entries.empty())
+        {
+            result->outputs = std::move(alreadyThere);
+            if (completion) completion(!result->outputs.empty());
+            return !result->outputs.empty();
+        }
+        if (!alreadyThere.empty())
+        {
+            auto finished = [result, alreadyThere = std::move(alreadyThere), completion = std::move(completion)](bool succeeded) {
+                result->outputs.insert(result->outputs.end(), alreadyThere.begin(), alreadyThere.end());
+                if (completion) completion(succeeded);
+            };
+            return snowdesktop::desktop_file_materialization::Materialize(sources, action, directory,
+                pendingDesktopMaterializedPaths_, services, nullptr, std::move(finished), executeSynchronously, std::move(result));
+        }
+        return snowdesktop::desktop_file_materialization::Materialize(sources, action, directory,
+            pendingDesktopMaterializedPaths_, services, nullptr, std::move(completion), executeSynchronously, std::move(result));
+    }
+    return snowdesktop::desktop_file_materialization::Materialize(sourceList, action, directory,
+        pendingDesktopMaterializedPaths_, services, createdPathsBySource, std::move(completion), executeSynchronously, std::move(result));
 }
 
 /**
@@ -881,6 +971,7 @@ void DesktopApp::StorePendingLandingCache(const DragSourceList& sourceList,
     if (createdPathsBySource) cache.dropSelectionRevision = sourceList.dropSelectionRevision;
     cache.visualId = ++nextFileDropVisual_;
     CaptureFileDropAppearance(cache, sourceList);
+    ContinueFileDropRead(preview.readPlacement.get(), cache);
     fileDropLayouts_.clear();
     snowdesktop::pending_drop::Publish(pendingLandingCaches_, std::move(cache));
 }
@@ -932,8 +1023,19 @@ bool DesktopApp::ExecuteFileBackedDropPlan(const DragSourceList& sourceList,
     bool executeSynchronously,
     std::shared_ptr<snowdesktop::ShellFileOperationResult> result)
 {
+    std::wstring storageDirectory;
+    if (preview.storeInDockDirectory)
+    {
+        if (!generalSettings_.dockContentStorageEnabled) return false;
+        storageDirectory = snowdesktop::desktop_content_directory::PrepareDirectory(generalSettings_.dockContentStorageDirectory);
+        if (storageDirectory.empty() || IsSelfContainedFolderDrop(sourceList.FilePaths(), storageDirectory))
+        {
+            ShowBalloonNotification(L"SnowDesktop", _LW("settings.desktopContentStorage.invalidDirectory"));
+            return false;
+        }
+    }
     snowdesktop::file_drop_execution::Services services;
-    services.beginPlacement = [this, revision = sourceList.dropSelectionRevision, dockTarget = preview.pinMaterializedItemsToDock,
+    services.beginPlacement = [this, read = preview.readPlacement, revision = sourceList.dropSelectionRevision, dockTarget = preview.pinMaterializedItemsToDock,
         desktopTarget = preview.targetKind == DropTargetKind::Desktop,
         monitor = preview.dockMonitor, index = preview.dockInsertIndex, section = preview.dockSection](PendingLandingCache cache,
             const DragSourceList& sources, DropAction action) {
@@ -947,7 +1049,7 @@ bool DesktopApp::ExecuteFileBackedDropPlan(const DragSourceList& sourceList,
         }
         else if (desktopTarget && action == DropAction::Copy)
             CaptureDesktopLargeIconCopies(cache, sources);
-        return BeginFileDropVisual(std::move(cache), true, &sources, action);
+        return BeginFileDropVisual(std::move(cache), true, &sources, action, read.get());
     };
     services.takePlacement = [this](std::uint64_t id) { return TakeFileDropVisual(id); };
     services.snapshotDesktopKeys = [this] { return SnapshotDesktopKeys(); };
@@ -956,19 +1058,54 @@ bool DesktopApp::ExecuteFileBackedDropPlan(const DragSourceList& sourceList,
     };
     services.fileName = FileNameFromPath;
     services.pathsEqual = PathsEqualInsensitive;
-    services.desktop = [this](const auto& sources, DropAction action, bool duplicate,
+    services.desktop = [this, directory = std::move(storageDirectory)](const auto& sources, DropAction action, bool duplicate,
         auto done, bool sync, auto outputs) {
-        return MaterializeFilesToDesktop(sources, action, duplicate, nullptr, std::move(done), sync, std::move(outputs));
+        return MaterializeFilesToDesktop(sources, action, duplicate, nullptr, std::move(done), sync, std::move(outputs), directory);
     };
     services.folder = [this](const auto& sources, const auto& path, DropAction action,
         auto done, bool sync, auto outputs) {
         return MaterializeFilesToFolder(sources, path, action, std::move(done), sync, std::move(outputs));
     };
-    services.pin = [this, section = preview.dockSection, revision = sourceList.dropSelectionRevision](const auto& paths, size_t index) {
+    services.pin = [this, section = preview.dockSection, revision = sourceList.dropSelectionRevision,
+        moving = preview.storeInDockDirectory && preview.action == DropAction::Move](const auto& paths, size_t index) {
+        if (moving) return PinMovedDesktopFiles(paths, index, section, revision);
         return AddMaterializedItemsToDock(paths, index, false, section, revision);
     };
+    services.pinned = [this](const PendingLandingCache& placement, const snowdesktop::ShellFileOperationResult& result) {
+        if (fileDropDrag_.ticket != placement.visualId &&
+            std::ranges::none_of(placement.files, [](const auto& file) { return file.position.has_value(); })) return;
+        auto bound = placement;
+        for (auto& file : bound.files)
+        {
+            const auto output = std::ranges::find_if(result.outputs, [&](const auto& value) {
+                return PathsEqualInsensitive(value.source, file.sourcePath);
+            });
+            if (output == result.outputs.end() || output->destination.empty()) continue;
+            file.destination = output->destination;
+            if (fileDropDrag_.ticket == placement.visualId && fileDropDrag_.sourceIndex == file.sourceIndex)
+                fileDropDrag_.result = file.destination;
+        }
+        if (snowdesktop::file_drop_positions::Restore(dockEntries_, bound, placement.existingDesktopKeys,
+                [](const DockEntry& entry) -> const auto& { return entry.reference; }))
+        {
+            NormalizeDockRecycleBinPosition();
+            LayoutItems();
+        }
+    };
     services.savePins = [this] { RequestLayoutSave(); };
-    services.forgetMovedKeys = [this](const auto& keys) { RemoveDesktopKeysFromWidgets(keys); };
+    services.forgetMovedKeys = [this, target = preview.targetKind](const auto& keys) {
+        if (keys.empty()) return;
+        RemoveDesktopKeysFromWidgets(keys);
+        std::erase_if(dockEntries_, [&](const auto& entry) {
+            if (entry.type != DockEntryType::DesktopItem) return false;
+            if (target == DropTargetKind::FolderMapping)
+            {
+                if (!IsStoredDesktopContentPath(entry.reference)) return false;
+            }
+            else if (entry.keepOnDesktop) return false;
+            return std::ranges::any_of(keys, [&](const auto& key) { return PathsEqualInsensitive(entry.reference, key); });
+        });
+    };
     const auto previewDirectory = preview.targetWidget && preview.targetWidget->id == kDockFolderPopupWidgetId &&
         (folderPreview_ || preview.targetWidget != &dockFolderPopupWidget_)
         ? preview.targetWidget->sourceFolderPath : std::wstring{};

@@ -1,10 +1,14 @@
 #include "app/app.h"
 #include "diagnostics/diagnostic_log.h"
 #include "data/data_paths.h"
+#include "data/portable_data_migration.h"
+#include "icons/icon_workshop.h"
 #include "icons/large_icon_assets.h"
 #include "icons/large_icon_steam.h"
 #include "shell/shortcut_category_target.h"
+#include "shell/shell_extension_menu_cache.h"
 #include "desktop/desktop_source.h"
+#include <chrono>
 
 void DesktopApp::SynchronizeLargeIconAssets()
 {
@@ -65,9 +69,21 @@ void DesktopApp::ScheduleDataCleanup()
     for (const auto& entry : dockEntries_)
         if (!entry.reference.empty()) paths.emplace_back(entry.reference);
     const std::filesystem::path data(GetDataDirectoryPath());
-    dataCleanupWorker_.Submit([data, paths = std::move(paths)](std::stop_token stop) {
+    const std::filesystem::path state(GetDataStateRootPath());
+    const std::filesystem::path executable(GetExecutableDirectoryPath());
+    dataCleanupWorker_.Submit([data, state, executable, paths = std::move(paths)](std::stop_token stop) {
         const auto icons = snowdesktop::website_icon::CollectUnused(data / L"website-icons", paths, stop);
-        const auto transient = snowdesktop::data_cleanup::Collect(data, paths, stop);
+        auto transient = snowdesktop::data_cleanup::Collect(data, paths, stop);
+        using Clock = std::chrono::steady_clock;
+        static thread_local auto nextMaintenance = Clock::time_point::min();
+        if (!stop.stop_requested() && Clock::now() >= nextMaintenance)
+        {
+            transient += snowdesktop::migration::CollectAbandonedScratch(state, stop);
+            transient += snowdesktop::icon_workshop::CollectExpiredPreparations(data, stop);
+            transient += snowdesktop::shell_extensions::CollectInactiveMenuCaches(stop);
+            transient += snowdesktop::data_cleanup::CollectRetiredDockTraceFiles(executable, stop);
+            if (!stop.stop_requested()) nextMaintenance = Clock::now() + std::chrono::hours(1);
+        }
         if ((icons || transient) && !stop.stop_requested())
             WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Data, (L"Data cleanup: website-icons=" + std::to_wstring(icons) +
                 L" transient=" + std::to_wstring(transient)).c_str());

@@ -29,6 +29,7 @@ struct State
     // Preserve the Windows enabled bit even when old task metadata is invalid.
     bool enabledKnown = false;
     bool enabled = false;
+    int priority = kUnavailableAutoStartPriority;
     std::wstring error;
 };
 
@@ -45,6 +46,8 @@ public:
         std::int32_t* failureCode = nullptr) const noexcept;
     [[nodiscard]] bool SetEnabled(bool enabled,
         std::wstring* error = nullptr) const noexcept;
+    [[nodiscard]] bool SetPriority(int priority, std::wstring* error = nullptr,
+        std::int32_t* failureCode = nullptr) const noexcept;
     [[nodiscard]] bool Delete(std::wstring* error = nullptr) const noexcept;
 
 private:
@@ -117,6 +120,9 @@ private:
 
 /** Change only the Enabled bit of an existing SnowDesktop-owned task. */
 [[nodiscard]] bool SetEnabled(bool enabled, std::wstring* error = nullptr) noexcept;
+
+/** Update the enabled shared Windows logon task. */
+[[nodiscard]] bool SetPriority(int priority, std::wstring* error = nullptr) noexcept;
 
 /** Delete the SnowDesktop-owned task, used only to roll back migration. */
 [[nodiscard]] bool Delete(std::wstring* error = nullptr) noexcept;

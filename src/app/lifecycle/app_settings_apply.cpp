@@ -6,6 +6,7 @@
 #include "dock/dock_fullscreen_policy.h"
 #include "shell/shell_extension_service.h"
 #include "app/app.h"
+#include "desktop/desktop_layer_recovery.h"
 #include "app/features/app_control_runtime.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "platform/usage_guide.h"
@@ -17,6 +18,7 @@
 #include "ui/render/native_tooltip_preferences.h"
 #include "diagnostics/diagnostic_log.h"
 #include "widget/runtime/widget_engine.h"
+#include "widget/storage/widget_storage_persistence.h"
 #include "widgets/collection_renderer_drop_target.h"
 #include "settings/settings_snapshot.h"
 #include "settings/settings_store.h"
@@ -24,6 +26,7 @@
 #include "common/utils.h"
 #include "data/data_paths.h"
 #include "diagnostics/crashlog.h"
+#include "desktop/desktop_content_directory.h"
 #include "desktop/desktop_source.h"
 #include "theme/taskbar_appearance.h"
 #include "settings/settings_window.h"
@@ -479,27 +482,60 @@ ReconciledAutoStart ReconcileAutoStart() noexcept
         result.task.status == UnifiedAutoStartTaskState::Disabled;
     return result;
 }
+snowdesktop::AutoStartQueryResult ProjectAutoStartState(
+    const snowdesktop::auto_start::State& task, bool known)
+{
+    snowdesktop::AutoStartQueryResult result;
+    result.packaged = snowdesktop::deployment::IsPackaged();
+    result.stateKnown = known;
+    result.taskStatus = task.status;
+    result.taskOwner = task.target.owner;
+    result.taskOwnedByCurrentDeployment = result.stateKnown &&
+        snowdesktop::auto_start::IsCurrentDeploymentTarget(
+            task.target);
+    result.enabled = result.taskOwnedByCurrentDeployment &&
+        result.taskStatus ==
+            snowdesktop::UnifiedAutoStartTaskState::Enabled;
+    if (known && task.status == snowdesktop::UnifiedAutoStartTaskState::Enabled && !task.migrationPending)
+        result.priority = task.priority;
+    result.ownerCommand = task.target.executable;
+    return result;
+}
+
+bool IsKnownAutoStartRegistration(const snowdesktop::auto_start::State& task) noexcept
+{
+    return task.status == snowdesktop::UnifiedAutoStartTaskState::Enabled ||
+        task.status == snowdesktop::UnifiedAutoStartTaskState::Disabled;
+}
+
+snowdesktop::AutoStartApplyResult ApplyAutoStartPriority(std::wstring_view value)
+{
+    const auto& choices = snowdesktop::kAutoStartPriorityChoices;
+    const auto selected = std::find_if(choices.begin(), choices.end(), [value](int priority) {
+        return std::to_wstring(priority) == value;
+    });
+    std::wstring error;
+    const bool applied = selected != choices.end() && snowdesktop::auto_start::SetPriority(*selected, &error);
+    const auto task = snowdesktop::auto_start::Query();
+    snowdesktop::AutoStartApplyResult result;
+    result.state = ProjectAutoStartState(task, IsKnownAutoStartRegistration(task));
+    if (applied && result.state.priority == *selected)
+        result.status = snowdesktop::AutoStartApplyStatus::Applied;
+    else
+    {
+        result.message = _LW("app.settings.auto_start_priority_failed");
+        if (!error.empty()) result.message += L"\n" + error;
+    }
+    return result;
+}
 } // namespace
 
 // Settings application, desktop passthrough and retained-surface visibility.
 
-snowdesktop::AutoStartQueryResult DesktopApp::QueryAutoStartState()
-    noexcept
+snowdesktop::AutoStartQueryResult DesktopApp::QueryAutoStartState() noexcept
 {
-    snowdesktop::AutoStartQueryResult result;
-    result.packaged = snowdesktop::deployment::IsPackaged();
     const ReconciledAutoStart reconciled = ReconcileAutoStart();
-    result.stateKnown = reconciled.known;
-    result.taskStatus = reconciled.task.status;
-    result.taskOwner = reconciled.task.target.owner;
-    result.taskOwnedByCurrentDeployment = result.stateKnown &&
-        snowdesktop::auto_start::IsCurrentDeploymentTarget(
-            reconciled.task.target);
-    result.enabled = result.taskOwnedByCurrentDeployment &&
-        result.taskStatus ==
-            snowdesktop::UnifiedAutoStartTaskState::Enabled;
-    result.ownerCommand = reconciled.task.target.executable;
-    return result;
+    return ProjectAutoStartState(reconciled.task, reconciled.known);
 }
 
 snowdesktop::AutoStartApplyResult DesktopApp::ApplyAutoStartEnabled(
@@ -516,17 +552,7 @@ snowdesktop::AutoStartApplyResult DesktopApp::ApplyAutoStartEnabled(
     const bool applied = snowdesktop::auto_start::Apply(
         snowdesktop::auto_start::CurrentDeploymentTarget(), enabled, &error);
     const auto task = snowdesktop::auto_start::Query();
-    result.state.packaged = snowdesktop::deployment::IsPackaged();
-    result.state.stateKnown = task.status == snowdesktop::UnifiedAutoStartTaskState::Enabled ||
-        task.status == snowdesktop::UnifiedAutoStartTaskState::Disabled;
-    result.state.taskStatus = task.status;
-    result.state.taskOwner = task.target.owner;
-    result.state.taskOwnedByCurrentDeployment = result.state.stateKnown &&
-        snowdesktop::auto_start::IsCurrentDeploymentTarget(task.target);
-    result.state.enabled = result.state.taskOwnedByCurrentDeployment &&
-        task.status == snowdesktop::UnifiedAutoStartTaskState::Enabled;
-    result.state.ownerCommand = task.target.executable;
-    settingsAutoStartState_ = result.state;
+    result.state = ProjectAutoStartState(task, IsKnownAutoStartRegistration(task));
     if (applied && result.state.stateKnown && result.state.enabled == enabled &&
         result.state.taskOwnedByCurrentDeployment)
     {
@@ -699,21 +725,6 @@ snowdesktop::SettingsActionResult DesktopApp::CommitLayoutRestore(
             _LW("settings.backup.restoreLayout.commitFailed"));
     }
 
-    std::optional<std::string> previousStorage;
-    const bool storageExisted = !payload.clearLayout && payload.storageDocument &&
-        GetFileAttributesW(storagePath.c_str()) != INVALID_FILE_ATTRIBUTES;
-    if (storageExisted)
-    {
-        std::string contents;
-        if (!snowdesktop::atomic_file::ReadAll(
-                storagePath, contents, &validationError))
-        {
-            return SettingsActionResult::Failure(
-                _LW("settings.backup.restoreLayout.commitFailed"));
-        }
-        previousStorage = std::move(contents);
-    }
-
     if (payload.clearLayout && widgetEngine_)
     {
         // Emptying the layout model alone does not stop loaded Lua instances.
@@ -745,26 +756,16 @@ snowdesktop::SettingsActionResult DesktopApp::CommitLayoutRestore(
     }
 
     if (!payload.clearLayout && payload.storageDocument &&
-        !snowdesktop::atomic_file::WriteAll(
-            storagePath, *payload.storageDocument, {}, &commitError))
+        !snowdesktop::widget_runtime::storage_persistence::ReplaceStorageDocument(
+            storagePath, *payload.storageDocument, &commitError))
     {
         std::string rollbackError;
         const bool layoutRolledBack =
             snowdesktop::layout_storage::SaveDocument(
                 layoutPath, previousLayout, &rollbackError);
-        bool storageRolledBack = true;
-        if (previousStorage)
-        {
-            storageRolledBack = snowdesktop::atomic_file::WriteAll(
-                storagePath, *previousStorage, {}, &rollbackError);
-        }
-        else if (!storageExisted)
-        {
-            std::error_code removeError;
-            std::filesystem::remove(storagePath, removeError);
-            storageRolledBack = !removeError;
-        }
-        if (!layoutRolledBack || !storageRolledBack)
+        const auto message = L"Widget storage restore failed: " + Utf8ToWide(commitError);
+        WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Settings, message.c_str(), DiagnosticLogLevel::Error);
+        if (!layoutRolledBack)
         {
             WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Settings, L"Layout restore rollback failed",
                 DiagnosticLogLevel::Error);
@@ -1015,8 +1016,9 @@ snowdesktop::SettingsActionResult DesktopApp::SetTemporaryGridInitialization(boo
         // Only remove this experiment's known files, never the original tree.
         std::error_code cleanupError;
         const auto layout = previousDirectory / L"SnowDesktop.layout.json";
+        const auto storage = previousDirectory / L"SnowDesktop.storage.json";
         for (const auto& file : {layout, snowdesktop::layout_storage::BackupPath(layout),
-                 previousDirectory / L"SnowDesktop.storage.json"})
+                 storage, snowdesktop::atomic_file::RecoveryPath(storage)})
             std::filesystem::remove(file, cleanupError);
         std::filesystem::remove(previousDirectory, cleanupError);
     }
@@ -1057,6 +1059,7 @@ public:
             app_.generalSettings_.widgetHoverExpandEffect = general.widgetHoverExpandEffect;
             app_.generalSettings_.widgetHoverVisibilityEffect = general.widgetHoverVisibilityEffect;
             app_.generalSettings_.animationSpeed = general.animationSpeed;
+            app_.generalSettings_.animationSpeedOverrides = general.animationSpeedOverrides;
             app_.generalSettings_.animationFrameLimit = general.animationFrameLimit;
             app_.generalSettings_.animationEnergySaver = general.animationEnergySaver;
             app_.generalSettings_.animationOnBattery = general.animationOnBattery;
@@ -1197,7 +1200,39 @@ public:
             }
             return snowdesktop::SettingsActionResult::Success(domains);
         }
-        if (domains == SettingsDomain::General &&
+        const bool unchangedDockContentStorage =
+            app_.generalSettings_.dockContentStorageEnabled == snapshot.values.general.dockContentStorageEnabled &&
+            app_.generalSettings_.dockContentStorageDirectory == snapshot.values.general.dockContentStorageDirectory;
+        if (HasSettingsDomain(domains, SettingsDomain::General) && !unchangedDockContentStorage &&
+            app_.dockContentMigrationInFlight_)
+            return snowdesktop::SettingsActionResult::Failure(_LW("settings.desktopContentStorage.migrationBusy"));
+        if (HasSettingsDomain(domains, SettingsDomain::General) &&
+            app_.generalSettings_.dockContentStorageDirectory != snapshot.values.general.dockContentStorageDirectory &&
+            (app_.generalSettings_.dockContentStorageEnabled || !app_.desktopContentManagedDirectory_.empty()))
+            return snowdesktop::SettingsActionResult::Failure(_LW("settings.desktopContentStorage.locationLocked"));
+        if (HasSettingsDomain(domains, SettingsDomain::General) &&
+            !snowdesktop::desktop_content_directory::CanChangeDirectory(app_.generalSettings_.dockContentStorageDirectory,
+                snapshot.values.general.dockContentStorageDirectory))
+            return snowdesktop::SettingsActionResult::Failure(
+                _LW("settings.desktopContentStorage.chooseEmptyLocation"), SettingsDomain::General);
+        if (HasSettingsDomain(domains, SettingsDomain::General) && app_.generalSettings_.dockContentStorageEnabled &&
+            !snapshot.values.general.dockContentStorageEnabled && app_.desktopContentManagedDirectory_.empty())
+        {
+            // Settings can close storage before the first maintenance pass.
+            // Keep its authorized path across that transition and a restart.
+            auto directory = app_.ActiveDesktopContentDirectory();
+            if (!directory.empty() && snowdesktop::desktop_content_directory::ValidDirectory(directory))
+            {
+                app_.desktopContentManagedDirectory_ = std::move(directory);
+                if (!app_.SaveLayoutSlots(false))
+                {
+                    app_.desktopContentManagedDirectory_.clear();
+                    return snowdesktop::SettingsActionResult::Failure(
+                        _LW("app.operation.layoutUnsaved"), SettingsDomain::General);
+                }
+            }
+        }
+        if (domains == SettingsDomain::General && unchangedDockContentStorage &&
             snowdesktop::settings_update_rules::IsGeneralLoggingOnlyCommit(
                 app_.generalSettings_, snapshot.values.general))
         {
@@ -1208,7 +1243,7 @@ public:
             WriteDiagnosticLogEntry(message.c_str());
             return snowdesktop::SettingsActionResult::Success(domains);
         }
-        if (domains == SettingsDomain::General &&
+        if (domains == SettingsDomain::General && unchangedDockContentStorage &&
             snowdesktop::settings_update_rules::IsGeneralShortcutOnlyCommit(
                 app_.generalSettings_, snapshot.values.general))
         {
@@ -1287,8 +1322,11 @@ public:
             }
         }
 
+        const bool dockContentStorageChanged = generalCommitted && !unchangedDockContentStorage;
         const bool dockEnabledChanged = generalCommitted &&
             app_.generalSettings_.dockEnabled != snapshot.values.general.dockEnabled;
+        const bool keepIdleHidden = app_.desktopIconsHidden_ && app_.desktopIdleHide_.AutoHidden() &&
+            app_.generalSettings_.softwareDesktopEnabled == snapshot.values.general.softwareDesktopEnabled;
         const auto& oldBar = app_.generalSettings_.statusBar;
         const auto& newBar = snapshot.values.general.statusBar;
         const bool statusBarVisibilityChanged = generalCommitted &&
@@ -1385,6 +1423,13 @@ public:
         }
         if (generalCommitted)
         {
+            if (dockContentStorageChanged)
+            {
+                app_.nextDesktopContentCheck_ = 0;
+                app_.SyncFolderChangeNotifications();
+                app_.ContinueDockContentMigration();
+                app_.RequestShellRefresh();
+            }
             app_.UpdateSteamPresence();
             app_.ApplyRuntimeModulePolicy();
             app_.SyncStatusBarWhenDesktopReady();
@@ -1393,8 +1438,11 @@ public:
             app_.ApplyAnimationPreferences();
             if (app_.widgetEngine_)
                 app_.widgetEngine_->SetCalendarDisplayPreferences(app_.generalSettings_.calendarDisplay);
-            app_.SetSoftwareDesktopEnabled(
-                app_.generalSettings_.softwareDesktopEnabled, false);
+            // Reapplying desktop presentation reveals its items. Keep an
+            // automatic hide in place while applying the idle preferences.
+            if (!keepIdleHidden)
+                app_.SetSoftwareDesktopEnabled(
+                    app_.generalSettings_.softwareDesktopEnabled, false);
             app_.UpdateDesktopIdleHide();
             snowdesktop::EmergencyRestartHotkey().Apply(app_.generalSettings_.forceRestartHotkeyEnabled,
                 app_.generalSettings_.forceRestartHotkeyModifiers, app_.generalSettings_.forceRestartHotkeyVirtualKey);
@@ -1559,7 +1607,7 @@ public:
                 app_.dockUnpinnedRunningApps_, app_.dockRunningWindows_,
                 [this](HWND window, const std::wstring& cachedName, const std::wstring& cachedPath)
                     -> std::optional<DockFullscreenApplication> {
-                    if (!IsWindow(window) || app_.IsDockWindowClosePending(window)) return std::nullopt;
+                    if (!IsWindow(window)) return std::nullopt;
                     const auto path = cachedPath.empty() ? QueryDockWindowExecutablePath(window) : cachedPath;
                     std::wstring name = cachedName;
                     if (name.empty())
@@ -1695,9 +1743,12 @@ public:
             break;
         }
         case Action::SetAutoStartEnabled:
+        case Action::SetAutoStartPriority:
         {
-            const snowdesktop::AutoStartApplyResult result =
-                app_.ApplyAutoStartEnabled(request.boolValue);
+            ++app_.settingsAutoStartMutationRevision_;
+            const snowdesktop::AutoStartApplyResult result = request.action == Action::SetAutoStartEnabled
+                ? app_.ApplyAutoStartEnabled(request.boolValue) : ApplyAutoStartPriority(request.value);
+            app_.settingsAutoStartState_ = result.state;
 
             // The unified per-user logon task is authoritative. Publish the
             // actual state even when Windows rejected the requested value so
@@ -1705,10 +1756,11 @@ public:
             // General JSON domain never becomes dirty for a runtime setting.
             app_.generalSettings_.autoStartEnabled =
                 result.state.stateKnown && result.state.enabled;
+            app_.generalSettings_.autoStartPriority = result.state.priority;
             if (app_.settingsController_)
             {
-                (void)app_.settingsController_->SynchronizeGeneral(
-                    app_.generalSettings_);
+                app_.settingsController_->SynchronizeAutoStart(
+                    app_.generalSettings_.autoStartEnabled, app_.generalSettings_.autoStartPriority);
             }
             if (!result.Succeeded())
             {
@@ -2286,7 +2338,7 @@ void DesktopApp::EndDesktopPassthrough(
         !hwnd_ || !IsWindow(hwnd_))
         return;
 
-    ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
+    snowdesktop::desktop_layer_recovery::ShowOverlay(hwnd_, SW_SHOWNOACTIVATE);
     if (inputHwnd_ && IsWindow(inputHwnd_))
         ShowWindow(inputHwnd_, SW_SHOWNA);
     desktopBackdropCompositor_.SetVisible(true);
@@ -2350,8 +2402,10 @@ void DesktopApp::ToggleDesktopPassthrough()
     // pair through the shared visibility rule, including idle desktop Docks.
     if (widgetEngine_)
         widgetEngine_->SetAllWidgetDesktopVisible(false);
+    ResetPageNotify();
+    ClearOperationHint(operationHintKind_);
     desktopBackdropCompositor_.SetVisible(false);
-    ShowWindow(hwnd_, SW_HIDE);
+    snowdesktop::desktop_layer_recovery::ShowOverlay(hwnd_, SW_HIDE);
     if (inputHwnd_ && IsWindow(inputHwnd_))
         ShowWindow(inputHwnd_, SW_HIDE);
 }
@@ -2407,11 +2461,9 @@ void DesktopApp::ApplyDesktopPassthroughHotkey()
 
 void DesktopApp::LoadGeneralSettingsAndApply()
 {
-    // autoStartEnabled is a runtime projection of Windows state and is not
-    // serialized. Preserve the authoritative value populated by
-    // InitializeSettingsController instead of replacing it with the default
-    // from a freshly constructed GeneralSettings instance.
+    // Keep the latest Windows task projection across settings file reloads.
     const bool autoStartEnabled = generalSettings_.autoStartEnabled;
+    const int autoStartPriority = generalSettings_.autoStartPriority;
     const bool dockEnabled = generalSettings_.dockEnabled;
     const bool demoModeEnabled = generalSettings_.demoModeEnabled;
     GeneralSettings settings;
@@ -2429,6 +2481,7 @@ void DesktopApp::LoadGeneralSettingsAndApply()
     if (widgetEngine_) widgetEngine_->SetCalendarDisplayPreferences(generalSettings_.calendarDisplay);
     ApplyAnimationPreferences();
     generalSettings_.autoStartEnabled = autoStartEnabled;
+    generalSettings_.autoStartPriority = autoStartPriority;
     if (std::strcmp(generalSettings_.language, "system") != 0 &&
         !Locale::Instance().HasLanguage(generalSettings_.language))
     {
@@ -2490,9 +2543,10 @@ void DesktopApp::ApplyCollectionPopupAppearance()
         InvalidateFloatingDockWindow(false);
         if (hwnd_) InvalidateRect(hwnd_, nullptr, FALSE);
     }
+    barPanelPopupAppearance_ = snowdesktop::ResolvePopupRuleTheme(
+        generalSettings_.barPanelAppearanceOverride, collectionPopupAppearance_);
     if (systemPanel_)
-        systemPanel_->SetAppearance(snowdesktop::ResolvePopupRuleTheme(
-            generalSettings_.barPanelAppearanceOverride, collectionPopupAppearance_));
+        systemPanel_->SetAppearance(barPanelPopupAppearance_);
     collectionPopupLightTheme_ =
         collectionPopupAppearance_.contentTheme == 1;
     collectionPopupGlassTheme_ =
@@ -2502,7 +2556,7 @@ void DesktopApp::ApplyCollectionPopupAppearance()
         4.0f, 48.0f);
 
     if (widgetEngine_)
-        widgetEngine_->SetPanelTheme(collectionPopupAppearance_);
+        widgetEngine_->SetPanelTheme(GetLuaWidgetPanelAppearance());
     ResetLuaWidgetPanelAnimationCache();
     if (luaWidgetPanelAnimation_.IsAnimating())
         EnsureUiAnimationFrame();
@@ -2884,39 +2938,36 @@ bool DesktopApp::IsPointOnRetainedElement(POINT pt) const
 
 void DesktopApp::ShowHiddenHint()
 {
-    if (!generalSettings_.doubleClickHideDesktop) return;
-    showHiddenHint_ = true;
-    hiddenHintStartTick_ = GetTickCount();
-    if (hwnd_ && IsWindow(hwnd_))
+    if (generalSettings_.doubleClickHideDesktop && hwnd_ && IsWindow(hwnd_))
     {
-        SetTimer(hwnd_, kHiddenHintTimerId, 100, nullptr);
-        InvalidateRect(hwnd_, nullptr, FALSE);
+        POINT cursor{};
+        (void)snowdesktop::private_pointer::CursorPosition(&cursor);
+        if (SetTimer(hwnd_, kHiddenHintTimerId, kHiddenHintVisibleMs, nullptr))
+            ShowOperationHint(OperationHint::DesktopHidden, _LW("app.overlay.hide_hint"), cursor);
     }
 }
 
 void DesktopApp::ClearHiddenHint()
 {
-    showHiddenHint_ = false;
-    hiddenHintStartTick_ = 0;
+    ClearOperationHint(OperationHint::DesktopHidden);
     if (hwnd_ && IsWindow(hwnd_))
         KillTimer(hwnd_, kHiddenHintTimerId);
 }
 
 void DesktopApp::ShowWidgetAddedHint()
 {
-    showWidgetAddedHint_ = true;
-    widgetAddedHintStartTick_ = GetTickCount();
-    if (hwnd_ && IsWindow(hwnd_))
+    if (!IsUsageGuideVisible() && hwnd_ && IsWindow(hwnd_))
     {
-        SetTimer(hwnd_, kWidgetAddedHintTimerId, 100, nullptr);
-        InvalidateRect(hwnd_, nullptr, FALSE);
+        POINT cursor{};
+        (void)snowdesktop::private_pointer::CursorPosition(&cursor);
+        if (SetTimer(hwnd_, kWidgetAddedHintTimerId, kWidgetAddedHintVisibleMs, nullptr))
+            ShowOperationHint(OperationHint::WidgetAdded, _LW("app.overlay.widget_move_hint"), cursor);
     }
 }
 
 void DesktopApp::ClearWidgetAddedHint()
 {
-    showWidgetAddedHint_ = false;
-    widgetAddedHintStartTick_ = 0;
+    ClearOperationHint(OperationHint::WidgetAdded);
     if (hwnd_ && IsWindow(hwnd_))
         KillTimer(hwnd_, kWidgetAddedHintTimerId);
 }

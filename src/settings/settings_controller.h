@@ -25,9 +25,7 @@ public:
     SettingsController& operator=(const SettingsController&) = delete;
 
     [[nodiscard]] SettingsActionResult Initialize();
-    [[nodiscard]] SettingsActionResult Reload(
-        SettingsReloadPolicy policy =
-            SettingsReloadPolicy::PreservePendingChanges);
+    [[nodiscard]] SettingsActionResult Reload() override;
 
     [[nodiscard]] SettingsActionResult Open(SettingsRoute route);
     [[nodiscard]] SettingsActionResult CloseSession();
@@ -89,6 +87,8 @@ public:
         bool alignmentCentered);
     [[nodiscard]] bool SynchronizeNavigation(NavigationSettings settings);
     [[nodiscard]] bool SynchronizeGeneral(GeneralSettings settings);
+    void SetDesktopContentMigrationStatus(DesktopContentMigrationStatus status);
+    void SynchronizeAutoStart(bool enabled, int priority);
     [[nodiscard]] bool SynchronizeCategory(CategorySettings settings);
     [[nodiscard]] bool SynchronizeDesktop(
         DesktopDisplaySettings settings);

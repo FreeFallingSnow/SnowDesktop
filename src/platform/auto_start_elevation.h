@@ -9,5 +9,6 @@ namespace snowdesktop::auto_start
 // the task's runtime elevation level. Only explicit settings actions call it.
 [[nodiscard]] bool ConfigureElevated(const Target& target, bool enabled,
     std::wstring* error) noexcept;
+[[nodiscard]] bool SetPriorityElevated(int priority, std::wstring* error) noexcept;
 [[nodiscard]] std::optional<int> TryRunElevationCommand() noexcept;
 }

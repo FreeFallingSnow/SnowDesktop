@@ -18,7 +18,9 @@ param(
     [ValidateNotNullOrEmpty()]
     [string] $Description = 'A SnowDesktop Lua widget.',
 
-    [string] $Id = ([guid]::NewGuid().ToString('D'))
+    [string] $Id = ([guid]::NewGuid().ToString('D')),
+
+    [string] $HostExecutable
 )
 
 Set-StrictMode -Version Latest
@@ -31,6 +33,24 @@ $manifestPath = Join-Path $destinationFull 'widget.json'
 $entryPath = Join-Path $destinationFull 'main.lua'
 $ownsDestination = $false
 
+function Get-TargetHostLocales {
+    $tool = Join-Path $skillRoot 'bin\snowwidget.exe'
+    if (-not (Test-Path -LiteralPath $tool -PathType Leaf)) { return }
+    $arguments = @('locales')
+    if ($HostExecutable) { $arguments += @('--host', $HostExecutable) }
+
+    try {
+        $response = & $tool @arguments 2>$null
+        if ($LASTEXITCODE -ne 0) { return }
+        $catalog = $response | ConvertFrom-Json
+        if ($catalog.ok) { $catalog.locales }
+    }
+    catch {
+        # Scaffolding also works with an older tool or without SnowDesktop installed.
+        return
+    }
+}
+
 try {
     if (-not (Test-Path -LiteralPath $template -PathType Container)) {
         throw "Bundled widget template is missing: $template"
@@ -38,6 +58,7 @@ try {
     if (Test-Path -LiteralPath $destinationFull) {
         throw "Destination already exists: $destinationFull"
     }
+    $hostLocales = @(Get-TargetHostLocales)
     $ownsDestination = $true
 
     [guid] $parsedId = [guid]::Empty
@@ -85,6 +106,7 @@ try {
         id = $manifest.id
         slug = $manifest.slug
         keyPrefix = $keyPrefix
+        hostLocales = $hostLocales
     } | ConvertTo-Json -Compress
 }
 catch {

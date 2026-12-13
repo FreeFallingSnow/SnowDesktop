@@ -4,6 +4,7 @@ param(
     [ValidateSet(
         "menu",
         "status",
+        "signing-status",
         "package",
         "package-steam",
         "steam-preview",
@@ -382,6 +383,8 @@ function Invoke-Package {
         [switch]$ReloadShellBeforeBuild
     )
 
+    Import-Module (Join-Path $scriptDirectory 'package_signing.psm1')
+    $null = Get-SnowDesktopPayloadSigner
     $context = Get-ReleaseContext
     New-Item -ItemType Directory `
         -Path $context.VersionDirectory -Force | Out-Null
@@ -833,6 +836,17 @@ function Invoke-CommandAction {
             }
             else {
                 [void](Show-Dashboard)
+            }
+        }
+        "signing-status" {
+            Import-Module (Join-Path $scriptDirectory 'package_signing.psm1')
+            $status = Get-SnowDesktopSigningStatus
+            if ($Json) {
+                $status | ConvertTo-Json -Depth 4
+            }
+            else {
+                $status | Format-List SignTool, MakeAppx, MakePri, ManifestTool, TimestampServer, Enabled, CertificateState
+                $status.Certificates | Format-Table -AutoSize
             }
         }
         "package" {

@@ -17,6 +17,8 @@
 #include "navigation/quick_navigation_attraction_renderer.h"
 #include "ui/render/smooth_corner_geometry.h"
 
+#include <algorithm>
+
 // Quick-navigation DirectWrite and DirectComposition rendering resources.
 
 bool snowdesktop::quick_navigation::State::PublishPrecomposedFrame(
@@ -896,6 +898,85 @@ void DesktopApp::DrawQuickNavigationSurface(ID2D1DeviceContext* context, QuickNa
         if (windowClipPushed) ctx->PopLayer();
         return;
     }
+    const auto& itemPress = quickNavigation_->itemPress;
+    const auto drawItem = [&](const QuickNavigationEntry& entry, RECT itemRectApp,
+        bool selected, bool hovered, bool floating) {
+        if (!floating && (itemRectApp.bottom <= contentApp.top || itemRectApp.top >= contentApp.bottom))
+            return;
+
+        if (!floating)
+        {
+            const float radius = static_cast<float>(QuickNavScale(navigationSettings_.layout.itemRadius));
+            DrawD2DRoundedRectangle(ctx.Get(), itemRectApp, radius,
+                ToD2DColor(selected ? t.selectedFill : hovered ? t.itemHoverFill : t.resultFill),
+                ToD2DColor(selected ? t.selectedBorder : hovered ? t.itemHoverStroke : t.resultBorder));
+            DrawD2DRoundedRectangle(ctx.Get(), GetQuickNavItemIconRect(itemRectApp), radius,
+                ToD2DColor(t.iconPlateFill), ToD2DColor(t.iconPlateBorder));
+        }
+        // 图标本体复用桌面绘制，标题由快捷导航自绘，避免桌面标题布局和字重互相影响。
+        if (entry.kind == QuickNavigationEntry::Kind::DesktopItem)
+        {
+            const DesktopWidget* demoCollection =
+                entry.demoCollectionIndex < widgets_.size()
+                ? &widgets_[entry.demoCollectionIndex] : nullptr;
+            const size_t itemIndex = floating && itemPress && !itemPress->favorite
+                ? FindItemIndexByKey(itemPress->item.identity) : entry.itemIndex;
+            if (itemIndex >= items_.size()) return;
+            DesktopIcon icon(&items_[itemIndex], nullptr, this);
+            icon.Draw(ctx.Get(), itemRectApp, 0,
+                quickNavigation_->lightTheme, false, true, demoCollection);
+            if (!floating && !IsRenamingItem(&items_[itemIndex]))
+                DrawQuickNavItemText(ctx.Get(), itemRectApp, entry.name,
+                    selected, quickNavigation_->lightTheme);
+        }
+        else if (entry.kind == QuickNavigationEntry::Kind::FolderEntry &&
+            entry.widgetIndex < widgets_.size() &&
+            entry.folderEntryIndex < widgets_[entry.widgetIndex].folderEntries.size())
+        {
+            FolderEntry& folderEntry =
+                widgets_[entry.widgetIndex].folderEntries[entry.folderEntryIndex];
+            FolderEntryIcon icon(&folderEntry, nullptr, this);
+            icon.Draw(ctx.Get(), itemRectApp, 0, quickNavigation_->lightTheme, false, true);
+            if (!floating && !IsRenamingItem(&folderEntry))
+                DrawQuickNavItemText(ctx.Get(), itemRectApp, folderEntry.name,
+                    selected, quickNavigation_->lightTheme);
+        }
+        else if (entry.kind == QuickNavigationEntry::Kind::PathFavorite)
+        {
+            const int iconIndex = GetQuickNavigationEverythingIconIndex(
+                entry.path, entry.isDirectory);
+            const RECT iconRect = GetQuickNavItemIconRect(itemRectApp);
+            if (iconIndex >= 0)
+                DrawQuickNavSysIcon(ctx.Get(), iconIndex, iconRect);
+            else
+                DrawQuickNavSysIcon(
+                    ctx.Get(),
+                    GetQuickNavigationEverythingIconIndex(
+                        entry.isDirectory ? L"folder" : L"file",
+                        entry.isDirectory),
+                    iconRect);
+            if (!floating)
+                DrawQuickNavItemText(ctx.Get(), itemRectApp, entry.name, selected, quickNavigation_->lightTheme);
+        }
+        else if (entry.kind == QuickNavigationEntry::Kind::ApplicationFavorite)
+        {
+            const auto* appEntry =
+                FindQuickNavigationAppEntryByParsingName(entry.path);
+            if (!appEntry && entry.itemIndex < quickNavigation_->appEntries.size())
+            {
+                const auto& candidate = quickNavigation_->appEntries[entry.itemIndex];
+                if (candidate.name == entry.name && candidate.parsingName == entry.path)
+                    appEntry = &candidate;
+            }
+            if (appEntry)
+                DrawQuickNavAppIcon(
+                    ctx.Get(), *appEntry,
+                    GetQuickNavItemIconRect(itemRectApp));
+            if (!floating)
+                DrawQuickNavItemText(ctx.Get(), itemRectApp, entry.name, selected, quickNavigation_->lightTheme);
+        }
+    };
+
     {
     const snowdesktop::ScrollContentClip contentClip(ctx.Get(), quickNavigation_->scrollFadeCache, contentApp,
         quickNavigation_->scrollOffset, quickNavigation_->initialJumpOpen || quickNavigation_->menu == QuickNavigationMenu::Types ? 0 :
@@ -1147,89 +1228,54 @@ void DesktopApp::DrawQuickNavigationSurface(ID2D1DeviceContext* context, QuickNa
         }
 
         // 桌面项直接走 D2D（ctx 为 ID2D1DeviceContext，与桌面共享 d2dDevice_ 缓存）
+        const auto& press = quickNavigation_->itemPress;
+        size_t source = entries.size();
+        std::optional<size_t> landing;
+        const auto& favorites = navigationSettings_.favorites;
+        if (press && press->dragging && press->favorite && press->item.favoriteIndex &&
+            *press->item.favoriteIndex < favorites.size() &&
+            favorites[*press->item.favoriteIndex] == *press->favorite &&
+            PtInRect(&contentApp, contentMousePoint))
+        {
+            const auto item = std::ranges::find(entries,
+                press->item.favoriteIndex, &QuickNavigationEntry::favoriteIndex);
+            if (item != entries.end())
+            {
+                source = static_cast<size_t>(item - entries.begin());
+                landing = GetQuickNavigationFavoriteDropTarget(
+                    overlay, contentModel, itemRects, contentMousePoint);
+            }
+        }
+
+        // Hit testing stays in the original slots while the neighboring tiles make room.
         for (size_t i = 0; i < entries.size(); ++i)
         {
-            const RECT itemRectApp = itemRects[i];
-            if (itemRectApp.bottom <= contentApp.top ||
-                itemRectApp.top >= contentApp.bottom)
+            registerClippedHoverRegion(itemRects[i], contentApp,
+                QuickNavigationPointerTargetKind::Item, i);
+            if (i == source)
                 continue;
 
-            registerClippedHoverRegion(
-                itemRectApp, contentApp,
-                QuickNavigationPointerTargetKind::Item,
-                i);
-
-            const QuickNavigationEntry& entry = entries[i];
+            size_t slot = i;
+            if (landing && source < i && i <= *landing)
+                --slot;
+            if (landing && *landing <= i && i < source)
+                ++slot;
             const bool selected = IsQuickNavigationKeyboardTarget(QuickNavigationKeyboardTargetKind::Item, i);
-            const bool hovered = PtInRect(&itemRectApp, contentMousePoint) != FALSE;
-            DrawD2DRoundedRectangle(ctx.Get(), itemRectApp,
+            const bool hovered = source == entries.size() && PtInRect(&itemRects[slot], contentMousePoint);
+            drawItem(entries[i], itemRects[slot], selected, hovered, false);
+        }
+        if (source < entries.size())
+        {
+            const RECT slot = itemRects[landing.value_or(source)];
+            DrawD2DRoundedRectangle(ctx.Get(), slot,
                 static_cast<float>(QuickNavScale(navigationSettings_.layout.itemRadius)),
-                ToD2DColor(selected ? t.selectedFill : hovered ? t.itemHoverFill : t.resultFill),
-                ToD2DColor(selected ? t.selectedBorder : hovered ? t.itemHoverStroke : t.resultBorder));
-            DrawD2DRoundedRectangle(ctx.Get(), GetQuickNavItemIconRect(itemRectApp),
-                static_cast<float>(QuickNavScale(navigationSettings_.layout.itemRadius)),
-                ToD2DColor(t.iconPlateFill),
-                ToD2DColor(t.iconPlateBorder));
-            // 图标本体复用桌面绘制，标题由快捷导航自绘，避免桌面标题布局和字重互相影响。
-            if (entry.kind == QuickNavigationEntry::Kind::DesktopItem &&
-                entry.itemIndex < items_.size())
-            {
-                const DesktopWidget* demoCollection =
-                    entry.demoCollectionIndex < widgets_.size()
-                    ? &widgets_[entry.demoCollectionIndex] : nullptr;
-                DesktopIcon icon(&items_[entry.itemIndex], nullptr, this);
-                icon.Draw(ctx.Get(), itemRectApp, 0,
-                    quickNavigation_->lightTheme, false, true, demoCollection);
-                if (!IsRenamingItem(&items_[entry.itemIndex]))
-                    DrawQuickNavItemText(ctx.Get(), itemRectApp, entry.name,
-                        IsQuickNavigationKeyboardTarget(QuickNavigationKeyboardTargetKind::Item, i), quickNavigation_->lightTheme);
-            }
-            else if (entry.kind == QuickNavigationEntry::Kind::FolderEntry &&
-                entry.widgetIndex < widgets_.size() &&
-                entry.folderEntryIndex < widgets_[entry.widgetIndex].folderEntries.size())
-            {
-                FolderEntry& folderEntry =
-                    widgets_[entry.widgetIndex].folderEntries[entry.folderEntryIndex];
-                FolderEntryIcon icon(&folderEntry, nullptr, this);
-                icon.Draw(ctx.Get(), itemRectApp, 0, quickNavigation_->lightTheme, false, true);
-                if (!IsRenamingItem(&folderEntry))
-                    DrawQuickNavItemText(ctx.Get(), itemRectApp, folderEntry.name,
-                        IsQuickNavigationKeyboardTarget(QuickNavigationKeyboardTargetKind::Item, i), quickNavigation_->lightTheme);
-            }
-            else if (entry.kind == QuickNavigationEntry::Kind::PathFavorite)
-            {
-                const int iconIndex = GetQuickNavigationEverythingIconIndex(
-                    entry.path, entry.isDirectory);
-                const RECT iconRect = GetQuickNavItemIconRect(itemRectApp);
-                if (iconIndex >= 0)
-                    DrawQuickNavSysIcon(ctx.Get(), iconIndex, iconRect);
-                else
-                    DrawQuickNavSysIcon(
-                        ctx.Get(),
-                        GetQuickNavigationEverythingIconIndex(
-                            entry.isDirectory ? L"folder" : L"file",
-                            entry.isDirectory),
-                        iconRect);
-                DrawQuickNavItemText(
-                    ctx.Get(), itemRectApp, entry.name,
-                    IsQuickNavigationKeyboardTarget(
-                        QuickNavigationKeyboardTargetKind::Item, i),
-                    quickNavigation_->lightTheme);
-            }
-            else if (entry.kind == QuickNavigationEntry::Kind::ApplicationFavorite)
-            {
-                const auto* appEntry =
-                    FindQuickNavigationAppEntryByParsingName(entry.path);
-                if (appEntry)
-                    DrawQuickNavAppIcon(
-                        ctx.Get(), *appEntry,
-                        GetQuickNavItemIconRect(itemRectApp));
-                DrawQuickNavItemText(
-                    ctx.Get(), itemRectApp, entry.name,
-                    IsQuickNavigationKeyboardTarget(
-                        QuickNavigationKeyboardTargetKind::Item, i),
-                    quickNavigation_->lightTheme);
-            }
+                ToD2DColor(t.tabDragIndicator, 0.08f), ToD2DColor(t.tabDragIndicator, 1.0f),
+                static_cast<float>(QuickNavScale(3)));
+
+            RECT floating = itemRects[source];
+            OffsetRect(&floating, contentMousePoint.x - press->start.x,
+                contentMousePoint.y - press->start.y);
+            drawItem(entries[source], floating, false, false, true);
         }
 
         if (searching)
@@ -1473,6 +1519,19 @@ void DesktopApp::DrawQuickNavigationSurface(ID2D1DeviceContext* context, QuickNa
             }
         }
     }
+    }
+
+    if (itemPress && itemPress->dragging && !itemPress->favorite &&
+        quickNavigation_->menu == QuickNavigationMenu::None &&
+        !itemPress->item.preview.name.empty() && PtInRect(&overlay, quickNavigation_->lastMousePoint))
+    {
+        const POINT pointer = quickNavigation_->lastMousePoint;
+        const int width = QuickNavScale(QuickNavigationGridCellWidth());
+        const int height = QuickNavScale(QuickNavigationGridCellHeight());
+        const int left = pointer.x - width / 2;
+        const int top = pointer.y - QuickNavScale(navigationSettings_.layout.iconSize) / 2;
+        drawItem(itemPress->item.preview, MakeRect(left, top, left + width, top + height),
+            false, false, true);
     }
 
     RECT track{}, thumb{};

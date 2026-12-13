@@ -2,12 +2,14 @@
 #include "steam_runtime_manager.h"
 #include "common/language_fallback.h"
 #include "platform/auto_start_launch.h"
+#include "platform/auto_start_rules.h"
 #include "launcher_messages.h"
 
 #include <windows.h>
 #include <commctrl.h>
 #include <shellapi.h>
 
+#include <algorithm>
 #include <array>
 #include <filesystem>
 #include <fstream>
@@ -266,10 +268,14 @@ bool LaunchRuntime(const std::filesystem::path& executable,
     }
     const std::wstring workingDirectory =
         executable.parent_path().wstring();
+    // Windows only implicitly inherits idle and below-normal priority classes.
+    const bool launchAtSignIn = std::find(arguments.begin(), arguments.end(),
+        snowdesktop::kAutoStartSteamArgument) != arguments.end();
+    const DWORD priorityClass = launchAtSignIn ? GetPriorityClass(GetCurrentProcess()) : 0;
+    const DWORD creationFlags = CREATE_NEW_PROCESS_GROUP | CREATE_UNICODE_ENVIRONMENT |
+        CREATE_SUSPENDED | priorityClass;
     if (!CreateProcessW(executable.c_str(), mutableCommand.data(), nullptr,
-            nullptr, FALSE, CREATE_NEW_PROCESS_GROUP |
-                CREATE_UNICODE_ENVIRONMENT |
-                CREATE_BREAKAWAY_FROM_JOB | CREATE_SUSPENDED,
+            nullptr, FALSE, creationFlags | CREATE_BREAKAWAY_FROM_JOB,
             environment.data(), workingDirectory.c_str(), &startup,
             &process))
     {
@@ -281,8 +287,7 @@ bool LaunchRuntime(const std::filesystem::path& executable,
         mutableCommand.assign(command.begin(), command.end());
         mutableCommand.push_back(L'\0');
         if (!CreateProcessW(executable.c_str(), mutableCommand.data(),
-                nullptr, nullptr, FALSE, CREATE_NEW_PROCESS_GROUP |
-                    CREATE_UNICODE_ENVIRONMENT | CREATE_SUSPENDED,
+                nullptr, nullptr, FALSE, creationFlags,
                 environment.data(), workingDirectory.c_str(), &startup,
                 &process))
         {

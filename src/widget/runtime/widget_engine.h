@@ -37,6 +37,7 @@ namespace snowdesktop::widget_runtime { struct WidgetMultiplayer; class WidgetSh
 #include "platform/http_runtime.h"
 #include "system/calendar/calendar_service.h"
 #include "system/calendar/calendar_subscription_types.h"
+#include "system/calendar/calendar_feishu_types.h"
 #include "system/calendar/calendar_display.h"
 #include "widget/packages/widget_package_catalog_snapshot.h"
 #include "widget/packages/widget_package_paths.h"
@@ -476,6 +477,8 @@ public:
     /** @brief 设置音频分析线程发布新快照时的 UI 线程唤醒回调。 */
     void SetAudioAnalysisWakeCallback(AudioAnalysisWakeCallback callback);
     void SetTaskWakeCallback(TaskWakeCallback callback);
+    void SetCalendarEventsChangedCallback(std::function<void()> callback)
+    { calendarEventsChangedCallback_ = std::move(callback); }
     void ConfigureSteamMultiplayer(std::filesystem::path executable,
         std::function<int()> availability, std::function<void(bool)> openSettings,
         std::function<std::optional<std::size_t>(const std::vector<std::string>&)> chooseFriend,
@@ -573,7 +576,8 @@ public:
         ID2D1DeviceContext* context, RECT bounds,
         std::string_view surface = "panel",
         const RECT* scrollbarBounds = nullptr, bool statusBarPanel = false,
-        HMONITOR statusBarMonitor = nullptr, UINT statusBarDpi = 0);
+        HMONITOR statusBarMonitor = nullptr, UINT statusBarDpi = 0,
+        UINT panelLayoutDpi = 0);
     std::optional<WidgetBarPresentation> GetBarPresentation(
         const std::wstring& widgetId) const;
     void SetWidgetBarVisible(const std::wstring& widgetId, bool visible);
@@ -966,13 +970,21 @@ public:
             const std::string& fromDate,
             const std::string& toDate, bool includeSubscriptions = false) const;
     std::optional<std::vector<snowdesktop::calendar::SubscriptionInfo>> RuntimeCalendarSubscriptions() const;
+    std::optional<snowdesktop::calendar::FeishuSnapshot> RuntimeFeishuCalendar(std::uint64_t previous = 0) const;
+    snowdesktop::calendar::FeishuResult RuntimeApplyFeishuCalendar(snowdesktop::calendar::FeishuCommand command);
     std::optional<snowdesktop::calendar::SubscriptionDetails> RuntimeCalendarSubscriptionDetails(const std::string& id) const;
     snowdesktop::calendar::SubscriptionResult RuntimeCalendarSubscription(
         snowdesktop::calendar::SubscriptionCommand command);
     std::vector<snowdesktop::calendar::CalendarEvent>
         RuntimeCalendarSingleEvents() const;
     std::optional<snowdesktop::calendar::CalendarEvent>
-        RuntimeCalendarEventById(const std::string& id) const;
+        RuntimeCalendarEventById(const std::string& id, bool includeSubscriptions = false) const;
+    snowdesktop::calendar::MutationResult RuntimeLinkFeishuEvent(const std::string& id, int expectedRevision);
+    std::optional<snowdesktop::calendar::MutationResult> RuntimeStartFeishuCalendarTask(
+        std::uint64_t taskId, snowdesktop::calendar::FeishuAction action,
+        const std::string& id, int revision, const snowdesktop::calendar::CalendarEvent& draft,
+        const std::string& calendarId = {}, bool bindLocal = false, bool wholeSeries = false,
+        std::optional<snowdesktop::calendar::CalendarSeriesRule> rule = {}, bool setReminder = false);
     std::optional<snowdesktop::calendar::CalendarSeries>
         RuntimeCalendarSeriesById(const std::string& id) const;
     std::vector<snowdesktop::calendar::CalendarSeries>
@@ -1232,15 +1244,9 @@ public:
     LuaWidgetContextState RuntimeGetWidgetContextState(
         const std::wstring& widgetId) const;
     void RuntimeOpenWidgetSettings(const std::wstring& widgetId);
-    void RuntimeOpenWidgetPanel(const std::wstring& widgetId,
-        std::wstring title, int width, int height);
-    void RuntimeOpenWidgetDialog(const std::wstring& widgetId,
-        std::wstring title, int width, int height,
-        bool dismissOnOutside, bool dismissOnEscape);
-    bool RuntimeOpenWidgetPopover(const std::wstring& widgetId,
-        std::wstring title, std::string anchorKey,
-        std::string placement, int width, int height,
-        bool dismissOnOutside, bool dismissOnEscape);
+    void RuntimeOpenWidgetPanel(LuaWidgetPanelRequest request);
+    void RuntimeOpenWidgetDialog(LuaWidgetPanelRequest request);
+    bool RuntimeOpenWidgetPopover(LuaWidgetPanelRequest request);
     void RuntimeCloseWidgetPanel(const std::wstring& widgetId);
     void PrepareWidgetPanelFocus(const std::wstring& widgetId, bool focusOnOpen = true);
 
@@ -1793,6 +1799,9 @@ private:
     std::vector<snowdesktop::calendar::DayAnnotation> calendarAnnotationCache_;
     bool pendingCalendarSelectionChange_ = false;
     bool pendingCalendarEventsChange_ = false;
+    std::function<void()> calendarEventsChangedCallback_;
+    struct FeishuCalendarTask { std::uint64_t id; std::string request; };
+    std::optional<FeishuCalendarTask> feishuCalendarTask_;
     bool systemSnapshotServiceStarted_ = false;
     std::atomic<bool> systemSnapshotChanged_{ false };
     std::atomic<bool> mediaSnapshotChanged_{ false };

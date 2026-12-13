@@ -51,19 +51,25 @@ struct DockWindowHelperAnimation::Impl
         });
         return target != targets.end() ? &*target : nullptr;
     }
-    minimize::ShowDesktopMode ShowDesktopMode() const
+    minimize::ShowDesktopMode ShowDesktopMode(bool minimizeAll) const
     {
         using Mode = minimize::ShowDesktopMode;
-        if (!wire::Current(hostReceiver) || minimize::ShowDesktopStateWindow(receiver) != wire::Window(hostReceiver) ||
-            !explorer::HasObserver(wire::Window(hostReceiver)))
+        const auto host = wire::Window(hostReceiver);
+        if (!wire::Current(hostReceiver) || minimize::ShowDesktopStateWindow(receiver) != host)
             return Mode::Disabled;
-        const Mode mode = minimize::CurrentShowDesktopMode(wire::Window(hostReceiver));
+        if (minimizeAll)
+            return explorer::HasMinimizeAllObserver(host) && GetPropW(host, minimize::kMinimizeAllEnabledProperty) ?
+                Mode::FollowMinimize : Mode::Disabled;
+        if (!explorer::HasObserver(host)) return Mode::Disabled;
+        const Mode mode = minimize::CurrentShowDesktopMode(host);
         return mode == Mode::FollowMinimize || mode == Mode::ScreenEdge ? mode : Mode::Disabled;
     }
     bool StartShowDesktopWindow(HWND window, Reveal::Phase phase, DWORD deadline)
     {
-        const auto mode = ShowDesktopMode();
-        const DWORD action = minimize::CurrentShowDesktopAction(wire::Window(hostReceiver));
+        const HWND host = wire::Window(hostReceiver);
+        const DWORD minimizeAll = phase == Reveal::Phase::BeforeMinimize ? minimize::CurrentMinimizeAllAction(host) : 0;
+        const auto mode = ShowDesktopMode(minimizeAll != 0);
+        const DWORD action = minimizeAll ? minimizeAll : minimize::CurrentShowDesktopAction(host);
         const auto* target = FindTarget(window);
         if (!showDesktop || !target || !action || mode == minimize::ShowDesktopMode::Disabled) return false;
         Preferences(*target, true);
@@ -100,10 +106,13 @@ struct DockWindowHelperAnimation::Impl
             if (!found || !self->hooks.OwnsTarget(source) ||
                 snowdesktop::dock_minimize::UsesNativeTransition(source)) return FALSE;
             const HWND host = wire::Window(self->hostReceiver);
+            const DWORD minimizeAll = minimize::CurrentMinimizeAllAction(host);
             const bool showDesktopRequested = wire::Current(self->hostReceiver) &&
-                minimize::CurrentShowDesktopMode(host) != minimize::ShowDesktopMode::Disabled &&
-                minimize::CurrentShowDesktopAction(host);
-            if (showDesktopRequested && !explorer::HasObserver(host)) return FALSE;
+                (minimizeAll ? GetPropW(host, minimize::kMinimizeAllEnabledProperty) != nullptr :
+                    minimize::CurrentShowDesktopMode(host) != minimize::ShowDesktopMode::Disabled &&
+                        minimize::CurrentShowDesktopAction(host));
+            if (showDesktopRequested && self->ShowDesktopMode(minimizeAll != 0) == minimize::ShowDesktopMode::Disabled)
+                return FALSE;
             self->nativeMinimizing = found->identity;
             self->nativeMinimizeAt = GetTickCount();
             self->nativeMinimizeFrame = {};
@@ -228,10 +237,12 @@ bool DockWindowHelperAnimation::Start(const wire::Target& target, bool restore)
 }
 bool DockWindowHelperAnimation::PrepareShowDesktop(const wire::ShowDesktopPreparation& preparation, bool alignOnly)
 {
-    const auto mode = impl_->ShowDesktopMode();
+    const HWND host = wire::Window(impl_->hostReceiver);
+    const DWORD minimizeAll = minimize::CurrentMinimizeAllAction(host);
+    const auto mode = impl_->ShowDesktopMode(minimizeAll != 0);
     if (!Available() || impl_->targets.empty() || mode == minimize::ShowDesktopMode::Disabled ||
         !minimize::RequestIsCurrent(preparation.deadline, GetTickCount()) ||
-        !preparation.action || preparation.action != minimize::CurrentShowDesktopAction(wire::Window(impl_->hostReceiver)))
+        !preparation.action || preparation.action != (minimizeAll ? minimizeAll : minimize::CurrentShowDesktopAction(host)))
         return false;
     if (alignOnly)
         return impl_->showDesktop->AlignOutgoingDockStack(preparation.deadline, preparation.action, impl_->hostReceiver.process);

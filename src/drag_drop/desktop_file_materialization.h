@@ -2,10 +2,15 @@
 
 #include "core/drop_model.h"
 #include "file_backed_drop_request.h"
+#include "desktop/desktop_content_directory.h"
 #include "dock/dock_drop_rules.h"
 #include "layout/item_location.h"
 #include "shell/shell_file_operation_worker.h"
+#include "shell/shell_launch_policy.h"
 #include <shlwapi.h>
+#include <algorithm>
+#include <cwctype>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <unordered_map>
@@ -72,11 +77,6 @@ inline bool Materialize(const DragSourceList& sourceList, DropAction action,
     if (createdPathsBySource)
         createdPathsBySource->clear();
 
-    auto sameParentAsDesktop = [&](const std::wstring& path) -> bool {
-        return services.pathsEqual(
-            std::filesystem::path(path).parent_path().wstring(), desktopPath);
-    };
-
     std::unordered_set<std::wstring> reservedDestinations;
     auto materializedPathReservations =
         std::make_shared<std::vector<std::wstring>>();
@@ -122,12 +122,13 @@ inline bool Materialize(const DragSourceList& sourceList, DropAction action,
             std::wstring dst = makeUniqueShortcutPath(path);
             if (dst.empty())
                 continue;
-            const auto folderTarget =
-                snowdesktop::item_location::
-                    ResolveFolderTarget(path);
-            if (folderTarget.kind ==
-                snowdesktop::item_location::
-                    FolderTargetKind::Shortcut)
+            const std::filesystem::path target(path);
+            auto extension = target.extension().wstring();
+            std::ranges::transform(extension, extension.begin(), [](wchar_t ch) {
+                return static_cast<wchar_t>(std::towlower(ch));
+            });
+            if (extension == L".lnk" && item_location::ResolveFolderTarget(path).kind ==
+                item_location::FolderTargetKind::Shortcut)
             {
                 // Preserve a folder shortcut as a shortcut file. Creating a
                 // new link whose target is the source .lnk produces a nested
@@ -136,8 +137,17 @@ inline bool Materialize(const DragSourceList& sourceList, DropAction action,
             }
             else
             {
+                std::wstring workingDirectory = desktopPath;
+                if (target.is_absolute() && extension != L".url" &&
+                    !shell_launch_policy::IsAdministratorRunnableExtension(extension) &&
+                    !item_location::IsLibraryAddress(path))
+                {
+                    const DWORD attributes = GetFileAttributesW(path.c_str());
+                    if (attributes != INVALID_FILE_ATTRIBUTES && !(attributes & FILE_ATTRIBUTE_DIRECTORY))
+                        workingDirectory = target.parent_path().wstring();
+                }
                 request.shortcuts.push_back({
-                    path, dst, desktopPath, true });
+                    path, dst, std::move(workingDirectory), true });
             }
             if (createdPathsBySource)
                 (*createdPathsBySource)[source.sourceIndex] = dst;
@@ -161,9 +171,16 @@ inline bool Materialize(const DragSourceList& sourceList, DropAction action,
     {
         std::vector<snowdesktop::ShellFileOperationStep> steps;
         std::vector<std::wstring> normalCopies;
+        const auto& suffixes = services.duplicateCopySuffixes;
+        const auto destination = std::filesystem::path(desktopPath).lexically_normal();
+        const bool copyingToDesktop = suffixes && std::ranges::any_of(suffixes->desktopDirectories,
+            [&](const auto& root) { return services.pathsEqual(
+                std::filesystem::path(root).lexically_normal().wstring(), destination.wstring()); });
         for (const auto& path : paths)
         {
-            if (services.duplicateCopySuffixes && sameParentAsDesktop(path))
+            if (copyingToDesktop && std::ranges::any_of(suffixes->desktopDirectories, [&](const auto& root) {
+                    return snowdesktop::desktop_content_directory::IsTopLevelFile(root, path);
+                }))
             {
                 steps.push_back({
                     FO_COPY,
@@ -174,7 +191,7 @@ inline bool Materialize(const DragSourceList& sourceList, DropAction action,
                         FOF_NOCONFIRMMKDIR |
                         FOF_NOERRORUI |
                         FOF_RENAMEONCOLLISION),
-                    services.duplicateCopySuffixes });
+                    suffixes });
             }
             else
                 normalCopies.push_back(path);

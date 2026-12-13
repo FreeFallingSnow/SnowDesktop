@@ -12,9 +12,11 @@
  * @brief Win32 DesktopWindowTarget + CompositionBackdropBrush 实现。
  */
 #include "desktop_backdrop_compositor.h"
+#include "ui/render/d2d_color_text.h"
 #include "layout/popup_motion_curve.h"
 #include "diagnostics/diagnostic_log.h"
 #include "diagnostics/performance_trace.h"
+#include "diagnostics/startup_diagnostics.h"
 
 #include "desktop_backdrop_update_rules.h"
 #include "panel_blur_geometry.h"
@@ -601,6 +603,7 @@ struct DesktopBackdropCompositor::Impl
             int configuredIconRadius = 0;
             BlurSample sample;
             std::array<BlurSample, 4> extensions{};
+            Microsoft::WRL::ComPtr<ID2D1Geometry> outline;
             wuc::CompositionPathGeometry clip{nullptr};
         };
         IconRegions iconRegions;
@@ -923,11 +926,11 @@ struct DesktopBackdropCompositor::Impl
     {
         struct Outline
         {
-            RECT frame{};
-            float radius = 0.f;
+            RECT allocation{};
+            Microsoft::WRL::ComPtr<ID2D1Geometry> shape;
             bool operator==(const Outline& other) const
             {
-                return radius == other.radius && EqualRect(&frame, &other.frame);
+                return shape.Get() == other.shape.Get() && EqualRect(&allocation, &other.allocation);
             }
         };
         wuc::ContainerVisual viewport{nullptr};
@@ -1930,7 +1933,7 @@ struct DesktopBackdropCompositor::Impl
             if (!staged.fixedIslandSample) continue;
             const auto panel = FindPanel(staged.frame, staged.ownerKey);
             if (panel == panels.end() || !panel->iconRegionsApplied || panel->sharedGlass ||
-                staged.transformed || staged.opacity != 1.f)
+                staged.transformed || staged.opacity != 1.f || !panel->iconRegions.outline)
             {
                 members.clear();
                 break;
@@ -1952,7 +1955,7 @@ struct DesktopBackdropCompositor::Impl
             // sample. Carry them with the shared brush when present.
             if (!input.masks.empty()) brushPanel = &*panel;
             members.push_back(&*panel);
-            outlines.push_back({panel->frame, panel->cornerRadius});
+            outlines.push_back({panel->iconRegions.allocation, panel->iconRegions.outline});
         }
 
         try
@@ -1968,12 +1971,11 @@ struct DesktopBackdropCompositor::Impl
                     Microsoft::WRL::ComPtr<ID2D1Geometry> clip;
                     for (const auto& plate : outlines)
                     {
-                        const auto shape = snowdesktop::smooth_corners::Geometry(factory.get(),
-                            D2D1::RectF(static_cast<float>(plate.frame.left - bounds.left),
-                                static_cast<float>(plate.frame.top - bounds.top),
-                                static_cast<float>(plate.frame.right - bounds.left),
-                                static_cast<float>(plate.frame.bottom - bounds.top)), plate.radius);
-                        if (!shape) winrt::throw_hresult(E_FAIL);
+                        Microsoft::WRL::ComPtr<ID2D1TransformedGeometry> shape;
+                        winrt::check_hresult(factory->CreateTransformedGeometry(plate.shape.Get(),
+                            D2D1::Matrix3x2F::Translation(
+                                static_cast<float>(plate.allocation.left - bounds.left),
+                                static_cast<float>(plate.allocation.top - bounds.top)), &shape));
                         winrt::check_hresult(snowdesktop::panel_blur::Union(*factory.get(), clip, *shape.Get()));
                     }
                     winrt::com_ptr<ID2D1Geometry> source;
@@ -3394,21 +3396,26 @@ bool DesktopBackdropCompositor::Impl::ApplyPanelIconRegions(std::uintptr_t owner
             // display-local input. Ancestor clips only limit the drawn result.
             next.sample.bounds = ResolveBackdropSampleBounds(
                 next.allocation, displayEnvelope, next.sampleMargin, samplingOutput);
-            if (boundSamplesToOutline)
+            if (fixedIslandSample)
+            {
+                const auto samples = blur::SplitDockGlassSamples(
+                    ResolveBackdropSampleBounds(samplingAnchor, {}, 0, samplingOutput), icons, samplingOutput);
+                next.sample.bounds = samples.plate;
+                next.mainSampleClip = samples.plate;
+                for (std::size_t index = 0; index < samples.outside.size(); ++index)
+                    next.extensions[index].bounds = samples.outside[index];
+                next.outline = geometry.outline;
+            }
+            else if (boundSamplesToOutline)
             {
                 // Hard-border blur reflects pixels at the backdrop input edge.
                 RECT outlineSamples{};
                 if (IntersectRect(&outlineSamples, &next.sample.bounds, &next.visibleBounds))
                     next.sample.bounds = outlineSamples;
                 RECT overlap{};
-                const RECT& mainOutput = fixedIslandSample ? next.base : samplingAnchor;
-                if (IntersectRect(&overlap, &outlineSamples, &mainOutput))
+                if (IntersectRect(&overlap, &outlineSamples, &samplingAnchor))
                 {
-                    // The island's input spans both ends of its motion. Clip
-                    // its output at the moving plate so the icon overflow still
-                    // uses the disjoint samples below.
                     next.sample.bounds = ResolveBackdropSampleBounds(samplingAnchor, {}, 0, samplingOutput);
-                    if (fixedIslandSample) next.mainSampleClip = overlap;
                     const auto& outside = outlineSamples;
                     next.extensions[0].bounds = {outside.left, outside.top, outside.right, overlap.top};
                     next.extensions[1].bounds = {outside.left, overlap.bottom, outside.right, outside.bottom};
@@ -3730,6 +3737,7 @@ bool DesktopBackdropCompositor::UpdatePanel(
         else *existing = candidate;
         return true;
     }
+    snowdesktop::startup_diagnostics::Scope::BackdropPanelUpdate panelUpdate;
     const auto rounded = snowdesktop::popup_round_geometry::Resolve(frame, cornerRadius);
     const float resolvedRadius = rounded.radiusX;
     const int blurKey = std::clamp(static_cast<int>(std::lround(blurRadius)), 0, 48);
@@ -4227,7 +4235,8 @@ DesktopBackdropCompositor::PreparedMarquees DesktopBackdropCompositor::PrepareSr
                 const auto hr = target->CreateSolidColorBrush(color, inkBrush.put());
                 if (FAILED(hr)) return hr;
                 for (int repeat = 0; repeat != copies; ++repeat)
-                    target->DrawTextLayout({origin.x + guard + repeat * cycle, origin.y + marquee.originY - top},
+                    snowdesktop::DrawColorTextLayout(target,
+                        {origin.x + guard + repeat * cycle, origin.y + marquee.originY - top},
                         marquee.layout.Get(), inkBrush.get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
                 return S_OK;
             });
@@ -4454,7 +4463,8 @@ HRESULT DesktopBackdropCompositor::UpdateSrgbScene(std::uintptr_t key, const REC
     });
 }
 
-bool DesktopBackdropCompositor::PresentPremultipliedPixels(HWND window, SIZE size, const std::uint32_t* pixels)
+bool DesktopBackdropCompositor::PresentPremultipliedPixels(HWND window, SIZE size,
+    const std::uint32_t* pixels, float opacity)
 {
     if (!window || !pixels || size.cx <= 0 || size.cy <= 0) return false;
     struct PixelUploadDevice
@@ -4517,7 +4527,7 @@ bool DesktopBackdropCompositor::PresentPremultipliedPixels(HWND window, SIZE siz
                 context->DrawBitmap(bitmap.get(), &dest, 1.f, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
             }
             return result;
-        }) && PublishSrgbContent(key) && CommitSrgbContent();
+        }) && PublishSrgbContent(key, opacity) && CommitSrgbContent();
 }
 
 bool DesktopBackdropCompositor::PublishSrgbContent(std::uintptr_t key, float opacity,

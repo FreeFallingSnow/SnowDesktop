@@ -64,7 +64,7 @@ SD_IPC_FIELDS(DockSettings,
     v.followComponentCornerRadius, v.cornerRadius, v.attentionDotSizeScale, v.attentionDotOffset,
     v.blurReservedSpace, v.maximizedWindow, v.appWindow,
     v.edgeCentered, v.singleIsland, v.showWindowTitles, v.windowTitlesOnlyMultiple, v.lastMonitorOverride, v.otherMonitorOverride,
-    v.lastMonitorThemes, v.otherMonitorThemes, v.runningAreaCurrentMonitorOnly);
+    v.lastMonitorThemes, v.otherMonitorThemes, v.runningAreaCurrentMonitorOnly, v.mergedCenterWidthScalePercent);
 SD_IPC_FIELDS(NavigationSettings,
     v.enabled, v.modifiers, v.virtualKey, v.desktopViewMode, v.lastCollapsed, v.layout, v.prefixes, v.defaultEngine, v.engines, v.colors,
     v.mappingViewMode, v.widgetSortByInitial, v.appSuggestionsEnabled, v.favoritesEnabled, v.favorites);
@@ -112,18 +112,22 @@ SD_IPC_FIELDS(runtime_modules::Policy, v.allowed);
 SD_IPC_FIELDS(GameModeSettings,
     v.hotkeyModifiers, v.hotkeyVirtualKey, v.automatic, v.anyFullscreen,
     v.maskDockWidgets, v.maskStatusInformation, v.games, v.fullscreenExclusions, v.reclaimResources);
+SD_IPC_FIELDS(animation::SpeedOverrides, v.popup, v.windowTransition, v.contextMenu);
+
 SD_IPC_FIELDS(GeneralSettings,
-    v.showAdvancedSettings, v.agentOperationsEnabled, v.steamShowRunningStatus, v.steamRoomVisible, v.runtimeModules,
-    v.diagnosticLogModules, v.autoStartEnabled, v.softwareDesktopEnabled, v.demoModeEnabled, v.doubleClickHideDesktop,
-    v.desktopIdleHideEnabled, v.desktopIdleHideDelaySeconds, v.desktopIdleHidePauseWithWindows,
+    v.agentOperationsEnabled, v.steamShowRunningStatus, v.steamRoomVisible, v.runtimeModules,
+    v.diagnosticLogModules, v.autoStartEnabled, v.autoStartPriority, v.softwareDesktopEnabled, v.dockContentStorageEnabled, v.dockContentStorageDirectory, v.demoModeEnabled, v.doubleClickHideDesktop,
+    v.desktopIdleHideEnabled, v.desktopIdleHideDelaySeconds, v.desktopIdleHideAutoRestore, v.desktopIdleHidePauseWithWindows,
     v.screenTimeEnabled,
     v.softwareDesktopHotkeyEnabled, v.softwareDesktopHotkeyModifiers, v.softwareDesktopHotkeyVirtualKey,
     v.forceRestartHotkeyEnabled, v.forceRestartHotkeyModifiers, v.forceRestartHotkeyVirtualKey,
     v.desktopPassthroughHotkeyEnabled, v.desktopPassthroughHotkeyModifiers, v.desktopPassthroughHotkeyVirtualKey,
     v.desktopPassthroughHoldAltEnabled, v.pageNavigationKeyboardEnabled,
     v.pageNavigationPreviousModifiers, v.pageNavigationPreviousVirtualKey, v.pageNavigationNextModifiers, v.pageNavigationNextVirtualKey,
-    v.quickNavTheme, v.collectionPopupTheme, v.dockEnabled, v.widgetDeveloperToolsEnabled,
+    v.quickNavTheme, v.collectionPopupTheme, v.dockEnabled,
     v.calendarDisplay, v.language, v.font, v.animationMode, v.popupAnimationEffect, v.animationSpeed,
+    v.animationSpeedOverrides,
+    v.contextMenuSubmenuEffect,
     v.widgetHoverExpandEffect, v.widgetHoverVisibilityEffect,
     v.animationFrameLimit, v.animationEnergySaver, v.animationOnBattery,
     v.quickNavigationAppearance, v.collectionPopupAppearance, v.globalQuickNavigationAppearance,
@@ -131,7 +135,8 @@ SD_IPC_FIELDS(GeneralSettings,
     v.contextMenuExpandQuickActions, v.contextMenuHidePageManagement, v.contextMenuHideMoreManagement, v.tooltipFontSize,
     v.gridPreviewHotkeyEnabled, v.gridPreviewHotkeyModifiers, v.gridPreviewHotkeyVirtualKey,
     v.touchSimulationEnabled, v.touchSimulationModifiers, v.touchSimulationKey,
-    v.showDesktopOnWallpaperClick, v.nativeWindowSlideAnimationEnabled, v.gameMode);
+    v.showDesktopOnWallpaperClick, v.nativeWindowSlideAnimationEnabled, v.gameMode,
+    v.nativeDesktopArrangeByRows, v.nativeDesktopArrangeStartNewLine, v.nativeDesktopArrangeSplitRows);
 SD_IPC_FIELDS(CategoryRule,
     v.id, v.customLabel, v.extensions, v.enabled);
 SD_IPC_FIELDS(CategorySettings,
@@ -183,11 +188,12 @@ SD_IPC_FIELDS(SettingsValues,
 SD_IPC_FIELDS(SettingsDomainRevisions,
     v.personalization, v.dock, v.systemTaskbar, v.navigation,
     v.general, v.category, v.desktop);
+SD_IPC_FIELDS(DesktopContentMigrationStatus, v.completed, v.total, v.running, v.failed, v.storing, v.locationLocked);
 SD_IPC_FIELDS(SettingsSnapshot,
     v.revision, v.generation, v.initialized, v.sessionActive,
     v.route, v.values, v.domainRevisions, v.dirtyDomains,
     v.pendingPreviewDomains, v.pendingCommitDomains, v.retryRequired, v.externalReplacementPending,
-    v.lastActionMessage);
+    v.lastActionMessage, v.desktopContentMigration);
 SD_IPC_FIELDS(SettingsHostActions::Request,
     v.action, v.widgetInstanceId, v.value, v.boolValue,
     v.hotkeyTarget, v.modifiers, v.virtualKey,
@@ -216,8 +222,7 @@ SD_IPC_FIELDS(WidgetSettingsSearchDescriptor,
     v.instanceId, v.widgetName, v.fields, v.installed,
     v.visible);
 SD_IPC_FIELDS(SettingsSearchIndexInput,
-    v.languageTag, v.staticSettings, v.widgets, v.developerToolsVisible,
-    v.debugVisible, v.advancedSettingsVisible);
+    v.languageTag, v.staticSettings, v.widgets, v.debugVisible);
 SD_IPC_FIELDS(widget_runtime::InteractionValue,
     v.type, v.boolean, v.integer, v.number,
     v.string, v.array, v.object);
@@ -231,7 +236,13 @@ SD_IPC_FIELDS(widget_runtime::WidgetSettingFieldSchema,
     v.access, v.emptyLabel, v.noResultsLabel, v.minimum,
     v.maximum, v.step, v.minimumLength, v.maximumLength,
     v.required, v.showWhen, v.enabledWhen, v.dependsOn,
-    v.options, v.extensions, v.durationUnit);
+    v.options, v.extensions, v.durationUnit, v.permissionOnEnable,
+    v.permissionByValue, v.permissionValueFrom);
+SD_IPC_FIELDS(widget_runtime::WidgetSettingPermissionHelper,
+    v.path, v.sha256, v.purpose, v.operations, v.reason, v.denied);
+SD_IPC_FIELDS(widget_runtime::WidgetSettingPermissionReview,
+    v.permission, v.packageName, v.author, v.version, v.sourceId,
+    v.sourceExternalItemId, v.identity, v.networkDomains, v.nativeHelpers);
 SD_IPC_FIELDS(widget_runtime::WidgetSettingGroupSchema,
     v.id, v.label, v.description, v.collapsible,
     v.defaultExpanded);
@@ -254,7 +265,7 @@ SD_IPC_FIELDS(widget_runtime::WidgetSettingOpaqueState,
 SD_IPC_FIELDS(widget_runtime::WidgetSettingFieldState,
     v.schema, v.currentValue, v.defaultValue, v.hasStoredValue,
     v.visible, v.enabled, v.valid, v.validationError,
-    v.diagnosticCode, v.searchQuery, v.opaque);
+    v.diagnosticCode, v.searchQuery, v.opaque, v.currentPermissionGranted);
 SD_IPC_FIELDS(widget_runtime::WidgetSettingsSnapshot,
     v.widgetId, v.packageId, v.widgetName, v.generation,
     v.revision, v.preview, v.customStyle, v.fields,

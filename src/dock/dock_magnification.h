@@ -79,6 +79,7 @@ class HoverEntryAnimation
 {
 public:
     static constexpr double kDurationMilliseconds = 160.0;
+    static constexpr double kExitDurationMilliseconds = 190.0;
 
     void SetHovered(bool hovered, double now, double durationScale, bool easeOut = false);
 
@@ -144,20 +145,31 @@ SingleFocusGeometry ResolveSingleFocusGeometry(
     int pointerAxis, int baseIconSize, float focusScale,
     std::span<const RECT> wideItems = {});
 
+enum class WaveTrackAnchor { Pointer, Leading, Trailing };
+
 struct VariableTrackOptions
 {
     DockPosition position = DockPosition::Bottom;
     int iconSize = 0, pitch = 0;
     float scale = 1.f, pointer = 0.f;
     float safeStart = 0.f, safeEnd = 0.f;
-    bool single = false;
+    // End limits include the corresponding fixed band's growth at that scroll limit.
+    float scrollBefore = 0.f, scrollAfter = 0.f;
+    float scrollStartShift = 0.f, scrollEndShift = 0.f;
+    float seam = 0.f, scrollFromSeam = 0.f;
+    int titleInset = 0;
+    std::span<const RECT> titles, thumbnails;
+    RECT entryCell{};
+    float entryPointer = 0.f;
     bool scrolls = false;
-    bool atScrollStart = false, atScrollEnd = false;
+    WaveTrackAnchor waveAnchor = WaveTrackAnchor::Pointer;
 };
 
 // Returns painted cells in input order. Width and placement stay fractional
 // until the final screen rectangles are produced.
 std::vector<RECT> ResolveVariableTrack(std::span<const RECT> cells, const VariableTrackOptions& options);
+
+int MaximumWaveAxisShift(int iconSize, LONG titleExtra, float scale);
 
 float ScaleForAxisDistance(
     float centerDistance, int itemPitch, float focusScale = kFocusScale);

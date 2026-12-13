@@ -63,9 +63,7 @@ struct SettingsSearchIndexInput
     std::string languageTag;
     std::vector<StaticSettingSearchDescriptor> staticSettings;
     std::vector<WidgetSettingsSearchDescriptor> widgets;
-    bool developerToolsVisible = false;
     bool debugVisible = false;
-    bool advancedSettingsVisible = false;
 };
 
 struct SettingsSearchResult
@@ -86,7 +84,7 @@ struct SettingsSearchResult
  *
  * Rebuild replaces the complete localized index atomically. Callers rebuild
  * after a language change, widget generation change, or a change to the
- * Developer Tools / Debug visibility gates.
+ * Debug visibility.
  */
 class SettingsSearchIndex
 {

@@ -23,6 +23,7 @@
 #include <climits>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -33,6 +34,16 @@ namespace snowdesktop::quick_navigation
 // caches. It shares no DesktopApp layout and contains no application pointer.
 struct State
 {
+    struct ItemPress
+    {
+        ItemTarget item;
+        std::optional<QuickNavigationFavorite> favorite;
+        POINT start;
+        bool dragging = false;
+        bool previewVisible = false;
+        bool exportAttempted = false;
+    };
+
     snowdesktop::UiScheduleToken animationFrameToken = 0;
     bool compositionCommitPending = false;
     bool collapsed = false;
@@ -98,6 +109,7 @@ struct State
     // A native file/folder picker owns activation while it is open. The panel
     // must stay open across that temporary deactivation.
     bool externalDialogActive = false;
+    bool externalItemDragActive = false;
     LogicalSlotPickerRequest slotPickerRequest{};
     bool topmost = true;
     snowdesktop::quick_navigation_animation_rules::State
@@ -131,6 +143,7 @@ struct State
     RECT WindowFence(bool expanded) const;
     bool windowRegionExpanded = false;
     std::wstring searchText;
+    std::wstring lastSearchText;
     std::wstring effectiveSearchText;
     std::wstring searchCompositionText;
     std::vector<EverythingEntry> everythingResults;
@@ -154,6 +167,7 @@ struct State
     int tabDragDeltaX = 0;
     POINT tabDragStartPoint{};
     bool tabDragging = false;
+    std::optional<ItemPress> itemPress;
     bool scrollbarDragging = false;
     snowdesktop::touch_input::Contact touchContact;
     int touchStartScroll = 0;

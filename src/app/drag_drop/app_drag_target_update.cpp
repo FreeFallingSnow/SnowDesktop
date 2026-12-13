@@ -1,6 +1,8 @@
 #include "app/app.h"
+#include "app/popup/categorized_popup_scope.h"
 #include "layout/collection_popup_layout.h"
 #include "layout/folder_preview_header_layout.h"
+#include "layout/folder_self_drop_rules.h"
 #include "common/l10n.h"
 #include "common/utils.h"
 #include "core/drag_target_resolver.h"
@@ -9,12 +11,48 @@
 #include "widget/runtime/widget_item_layout.h"
 #include "core/drag_source_rebind.h"
 #include "core/transient_drag_slot.h"
+#include "drag_drop/default_file_drop_action.h"
 #include "drag_drop/file_source_eligibility.h"
+#include "drag_drop/library_location_drop.h"
 #include "ui/input/private_pointer.h"
+#include <cstring>
 #include <map>
 #include <tuple>
 
 // Drag-target resolution, popup hit testing and page-navigation dwell.
+
+std::optional<std::wstring> DesktopApp::SearchDropHandoffPath(const std::wstring& path)
+{
+    const auto [result, inserted] = searchDropHandoffPaths_.try_emplace(path);
+    if (inserted) result->second = ResolveFileHandoffPath(path);
+    return result->second;
+}
+
+bool DesktopApp::SearchDropReturnsToSource(const std::vector<std::wstring>& paths, const std::wstring& directory)
+{
+    using snowdesktop::folder_self_drop_rules::NormalizeFolderPath;
+    const auto target = NormalizeFolderPath(directory);
+    if (target.empty() || paths.empty()) return false;
+    const auto identity = [&](const std::wstring& path) {
+        const auto [result, inserted] = searchDropDirectoryIds_.try_emplace(NormalizeFolderPath(path));
+        if (inserted) result->second = snowdesktop::default_file_drop_action::FileIdentity(path, false);
+        return result->second;
+    };
+    for (const auto& path : paths)
+    {
+        const auto parent = std::filesystem::path(path).parent_path().wstring();
+        if (parent.empty()) continue;
+        if (NormalizeFolderPath(parent) == target) return true;
+        const auto destinationId = identity(directory);
+        if (!destinationId) continue;
+        const auto parentId = identity(parent);
+        if (parentId && parentId->VolumeSerialNumber == destinationId->VolumeSerialNumber &&
+            std::memcmp(parentId->FileId.Identifier, destinationId->FileId.Identifier,
+                sizeof(destinationId->FileId.Identifier)) == 0)
+            return true;
+    }
+    return false;
+}
 
 void DesktopApp::ResolveCurrentDragTargetAt(POINT clientPoint, bool committing)
 {
@@ -31,6 +69,13 @@ void DesktopApp::ResolveCurrentDragTargetAt(POINT clientPoint, bool committing)
     }
     if (!dragSession_.IsActive()) return;
 
+    if (committing)
+    {
+        // Pointer movement reuses the resolution for this drag. At release,
+        // revalidate shortcuts and aliases before hiding any source items.
+        searchDropHandoffPaths_.clear();
+        searchDropDirectoryIds_.clear();
+    }
     dragSession_.UpdatePoint(clientPoint);
 
     const bool external = dragDropController_.IsExternalDragActive();
@@ -113,8 +158,7 @@ void DesktopApp::ResolveCurrentDragTargetAt(POINT clientPoint, bool committing)
         if (external)
         {
             const auto& summary = dragDropController_.ExternalSummary();
-            if (summary.applicationShortcut ||
-                !DragTargetResolver::AcceptsExternal(*view, static_cast<size_t>(std::max(1, summary.fileCount))) ||
+            if (!DragTargetResolver::AcceptsExternal(*view, static_cast<size_t>(std::max(1, summary.fileCount))) ||
                 (data->type == DesktopWidgetType::FolderMapping &&
                  IsSelfContainedFolderDrop(externalFileDropPaths_, data->sourceFolderPath)))
                 return false;
@@ -148,7 +192,9 @@ void DesktopApp::ResolveCurrentDragTargetAt(POINT clientPoint, bool committing)
         target.region = dock->ResolveFreeOrderPreviewTarget(clientPoint, target.slot, target.region);
     else
         ResetDockHandoffDwell();
-    if (target.region == HitRegion::Handoff && target.slot &&
+    const auto* searchView = dynamic_cast<const ScrollingItemWidget*>(target.container);
+    const bool searching = searchView && searchView->IsSearchActive();
+    if (!searching && target.region == HitRegion::Handoff && target.slot &&
         dragSession_.KeepsPlacementAfterViewChange(target.container))
     {
         const RECT bounds = target.slot->GetBounds();
@@ -159,6 +205,55 @@ void DesktopApp::ResolveCurrentDragTargetAt(POINT clientPoint, bool committing)
         target.region = snowdesktop::popup_drag_rules::IsAfterInsertionMidpoint(bounds, clientPoint, vertical)
             ? HitRegion::SortAfter : HitRegion::SortBefore;
     }
+    if (searching)
+    {
+        const auto role = target.slot ? target.slot->GetFeedbackIdentity().role : SlotFeedbackRole::None;
+        const bool groupTab = role == SlotFeedbackRole::FileGroupSourceTab || role == SlotFeedbackRole::CollectionGroupTab;
+        const bool placement = target.region == HitRegion::SortBefore || target.region == HitRegion::SortAfter ||
+            target.region == HitRegion::Empty;
+        bool blocked = placement && !groupTab;
+        if (target.region == HitRegion::Handoff || (placement && groupTab))
+        {
+            const auto paths = external ? externalFileDropPaths_ : sources.FilePaths();
+            if (target.region == HitRegion::Handoff)
+            {
+                if (const auto* item = target.slot ? target.slot->GetItem() : nullptr)
+                {
+                    const auto path = SearchDropHandoffPath(item->GetPath());
+                    blocked = !path || SearchDropReturnsToSource(paths, *path);
+                }
+            }
+            else if (!paths.empty())
+            {
+                auto* view = static_cast<WidgetContainer*>(target.container);
+                const auto destination = view->ResolveMemberDestination(target.slot, target.region, clientPoint);
+                if (const auto* model = destination.model)
+                {
+                    if (model->type == DesktopWidgetType::FolderMapping)
+                        blocked = SearchDropReturnsToSource(paths, model->sourceFolderPath);
+                    else
+                        blocked = std::ranges::all_of(paths, [&](const auto& path) {
+                            const size_t index = FindItemIndexByKey(path);
+                            const auto& key = index < items_.size() ? items_[index].layoutKey : path;
+                            return std::ranges::any_of(model->itemKeys,
+                                [&](const auto& existing) { return PathsEqualInsensitive(existing, key); });
+                        });
+                }
+            }
+        }
+        if (blocked)
+        {
+            target.slot = nullptr;
+            target.region = HitRegion::Blocked;
+        }
+    }
+    if (committing && target.region == HitRegion::Handoff && target.slot)
+        if (const auto* tab = dynamic_cast<const snowdesktop::LibraryLocationDropItem*>(target.slot->GetItem());
+            tab && !tab->IsCurrent())
+        {
+            target.slot = nullptr;
+            target.region = HitRegion::Blocked;
+        }
     float itemPad = 0.f;
     if (popupHit && target.slot &&
         (target.region == HitRegion::SortBefore || target.region == HitRegion::SortAfter))
@@ -169,6 +264,18 @@ void DesktopApp::ResolveCurrentDragTargetAt(POINT clientPoint, bool committing)
                 itemPad = group->GetDropInsertionPad(target.slot, target.region);
     }
     dragSession_.UpdateTarget(target.container, target.slot, target.region, itemPad);
+    // Keep the projected directory alive for a released file placement. A
+    // tab handoff selects its captured location when the release is accepted.
+    if (committing && target.region != HitRegion::None && target.region != HitRegion::Blocked &&
+        !(target.slot && dynamic_cast<const snowdesktop::LibraryLocationDropItem*>(target.slot->GetItem())))
+    {
+        if (auto* mapping = dynamic_cast<FolderMapping*>(target.container)) mapping->KeepLibraryLocationAfterDrag();
+        else if (auto* group = dynamic_cast<FileGroup*>(target.container); group && group->SourceIdAtPoint(clientPoint).empty())
+            group->WithHostedLibraryView([](FolderMapping& view) {
+                view.KeepLibraryLocationAfterDrag();
+                return true;
+            });
+    }
 }
 
 void DesktopApp::RefreshDragTargetAt(POINT clientPoint, int mods)
@@ -190,7 +297,34 @@ std::wstring DesktopApp::GetCurrentDragTargetHint(
     const auto* target = dragSession_.TargetContainer();
     const auto region = dragSession_.TargetRegion();
     if (!target || region == HitRegion::None || region == HitRegion::Blocked) return {};
+    if (dragDropController_.IsExternalDragActive() &&
+        dragDropController_.ExternalSummary().applicationShortcut && dynamic_cast<const DockContainer*>(target) &&
+        region != HitRegion::Handoff)
+        return _LW(!externalFileDropPaths_.empty()
+            ? "core.dock.release_dock_map_full" : "app.dock.pin_move_to_dock");
     auto* slot = dragSession_.TargetSlot();
+    if (const auto* dock = dynamic_cast<const DockContainer*>(target); dock && region != HitRegion::Handoff)
+    {
+        const auto& sources = dragSession_.SourceList();
+        const bool nativeDesktopFiles = dragDropController_.IsExternalDragActive() && !externalOwnedContent_ &&
+            (AreDesktopContentPaths(externalFileDropPaths_) || (!customDesktopVisible_ && externalFileDropPaths_.empty()));
+        const bool softwareDesktopFiles = !dragDropController_.IsExternalDragActive() &&
+            sources.origin == (containers_.empty() ? nullptr : containers_.front().get()) && AreDesktopContentPaths(sources.FilePaths());
+        if (!generalSettings_.dockContentStorageEnabled && (nativeDesktopFiles || softwareDesktopFiles))
+        {
+            auto hint = dock->GetDragHint(slot, region, dragSession_.Items(), dragSession_.Source(), mods);
+            if (!hint.empty()) hint += L" · ";
+            return hint + _LW("settings.desktopContentStorage.dragInNotice");
+        }
+        if (generalSettings_.dockContentStorageEnabled && !externalOwnedContent_ &&
+            (nativeDesktopFiles || softwareDesktopFiles || dragDropController_.IsExternalDragActive()))
+        {
+            const auto effect = negotiatedEffect.value_or(DropEffectFromAction(DropActionFromMods(mods)));
+            if (effect == DROPEFFECT_MOVE) return _LW("settings.desktopContentStorage.moveIntoDock");
+            if (effect == DROPEFFECT_COPY) return _LW("settings.desktopContentStorage.copyIntoDock");
+            if (effect == DROPEFFECT_LINK) return _LW("settings.desktopContentStorage.linkIntoDock");
+        }
+    }
     if (region == HitRegion::Handoff)
     {
         const auto* item = slot ? slot->GetItem() : nullptr;
@@ -278,12 +412,15 @@ void DesktopApp::RebindDragSourceAfterRebuild()
     // with empty source bindings; the next DragOver will rebuild its target.
     if (oldSourceList.Empty()) return;
 
-    if (oldSourceList.hasSearchResults)
+    if (oldSourceList.hasSearchResults || !oldSourceList.librarySourceFolder.empty())
     {
         DragSourceList rebound = oldSourceList;
+        if (dockFolderPopupOpen_ && dockFolderPopupContainer_ &&
+            dockFolderPopupWidget_.id == oldSourceList.retainedViewId)
+            source = dockFolderPopupContainer_.get();
         for (const auto& container : containers_)
-            if (auto* widget = dynamic_cast<WidgetContainer*>(container.get()); widget &&
-                widget->GetWidgetData()->id == oldSourceList.searchViewId) { source = widget; break; }
+            if (auto* widget = dynamic_cast<WidgetContainer*>(container.get()); !source && widget &&
+                widget->GetWidgetData()->id == oldSourceList.retainedViewId) { source = widget; break; }
         if (!source) { EndDragSession(); return; }
         std::vector<Item*> retained;
         for (auto& entry : rebound.entries)
@@ -293,7 +430,9 @@ void DesktopApp::RebindDragSourceAfterRebuild()
             if (!entry.desktopKey.empty()) entry.desktopIndex = FindItemIndexByKey(entry.desktopKey);
             retained.push_back(entry.item);
         }
-        rebound.BindRuntimeOrigin(source);
+        const auto* group = dynamic_cast<const FileGroup*>(source);
+        rebound.BindRuntimeOrigin(group && !oldSourceList.librarySourceFolder.empty()
+            ? group->GetSourceContainerById(oldSourceList.originWidgetId) : source);
         dragSession_.RebindSource(source, std::move(retained), std::move(rebound));
         return;
     }
@@ -627,6 +766,17 @@ bool DesktopApp::HitTestPopupForDrag(POINT client,
         if (!PtInRect(&popup, client))
             return false;
 
+        targetContainer = dockFolderPopupContainer_.get();
+        if (auto* hosted = GetHostedFolderMappingPopupView(popup);
+            hosted && hosted->HitTestLibraryLocationDrop(client, targetSlot, targetRegion))
+            return true;
+        if (dockFolderPopupContainer_->IsSearchActive())
+        {
+            CategorizedPopupScope scope(dockFolderPopupContainer_.get(), GetCategorizedPopupFrame(popup));
+            if (dockFolderPopupContainer_->HitTestSearchDrop(client, targetSlot, targetRegion))
+                return true;
+        }
+
         // 文件夹不能拖入自身弹窗：目标即源文件夹本身或其子目录，
         // 直接整窗标记 Blocked，避免递归复制进自己并清掉 Dock 引用。
         if (IsSelfContainedFolderDrop(
@@ -642,8 +792,6 @@ bool DesktopApp::HitTestPopupForDrag(POINT client,
 
         const RECT content =
             GetCollectionPopupContentRect(popup);
-        targetContainer =
-            dockFolderPopupContainer_.get();
         targetSlot = nullptr;
         targetRegion = HitRegion::None;
         // Side padding belongs to the nearest insertion edge. Keep headers,

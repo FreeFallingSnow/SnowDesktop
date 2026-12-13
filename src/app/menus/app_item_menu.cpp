@@ -1,4 +1,5 @@
 #include "ui/input/private_pointer.h"
+#include "ui/menu/keyboard_context_menu.h"
 #include "ui/menu/modern_menu_input.h"
 #include "desktop/desktop_icon_settings.h"
 #include "app/app.h"
@@ -30,6 +31,7 @@
 
 namespace
 {
+constexpr UINT kContextConvertFolderMapping = 41438;
 constexpr UINT kContextNamespaceActionFirst = 42000;
 constexpr UINT kContextFilePreview = 42100;
 }
@@ -112,7 +114,10 @@ void DesktopApp::ShowItemContextMenu(
     std::optional<RendererRenameAnchor> rendererAnchor)
 {
     if (itemIndex < 0 || static_cast<size_t>(itemIndex) >= items_.size()) return;
-    if (snowdesktop::private_pointer::KeyState(VK_SHIFT) & 0x8000)
+    if (!snowdesktop::private_pointer::Active())
+        explorerIconVisibility_.CancelUnmodifiedLabelEdit(desktopWindows_.listView);
+    if (!snowdesktop::modern_menu::KeyboardContextMenu::Pending() &&
+        (snowdesktop::private_pointer::KeyState(VK_SHIFT) & 0x8000))
     {
         ShowShellContextMenu(screenPoint, itemIndex, keepQuickNavigationOpen, dockRenameAnchor, dockMappingEntryIndex,
             rendererAnchor);
@@ -274,8 +279,11 @@ void DesktopApp::ShowItemContextMenu(
             snowdesktop::folder_mapping_visibility::EqualInsensitive(
                 dockEntries_[*dockEntryIndex].reference, item.layoutKey);
         const DWORD attributes = item.isShortcut ? INVALID_FILE_ATTRIBUTES : GetFileAttributesW(path.c_str());
-        const bool folderTarget = item.isShortcut ? item.shortcutTarget.directory :
-            attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+        const bool folderTarget = item.isShortcut
+            ? item.shortcutTarget.directory || snowdesktop::item_location::IsLibraryAddress(item.shortcutTarget.extension) ||
+                snowdesktop::item_location::IsStoredLibraryShortcut(path)
+            : (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0) ||
+                snowdesktop::item_location::IsLibraryAddress(path);
         return snowdesktop::folder_mapping_visibility::CanConvert(
             static_cast<size_t>(std::count_if(items_.begin(), items_.end(),
                 [](const DesktopItem& candidate) { return candidate.selected; })),
@@ -431,7 +439,7 @@ void DesktopApp::ShowItemContextMenu(
         !dockFrequentItem && !dockApplicationItem && !namespaceItem)
         AppendFolderPreviewOpenMenuItem(menu, clientPoint, menuParsingPath);
     if (canConvertFolderMapping)
-        AppendMenuW(menu, MF_STRING, kContextAddFolderMappingWidget,
+        AppendMenuW(menu, MF_STRING, kContextConvertFolderMapping,
             _LW("app.menu.convert_folder_mapping"));
     if (!namespaceItem)
     {
@@ -613,7 +621,7 @@ void DesktopApp::ShowItemContextMenu(
     SetMenuItemIcon(menu, kContextOpenCommand, L"");
     SetMenuItemIcon(menu, kContextFilePreview, L"\uF06E");
     if (canConvertFolderMapping)
-        SetMenuItemIcon(menu, kContextAddFolderMappingWidget,
+        SetMenuItemIcon(menu, kContextConvertFolderMapping,
             snowdesktop::menu_fluent_glyphs::kFolderMapping, MenuIconFont::FluentRegular);
     SetMenuItemIcon(iconPersonalization ? iconPersonalization : menu,
         kContextLargeIconCreate, L"\uF0B2");
@@ -757,17 +765,30 @@ void DesktopApp::ShowItemContextMenu(
     };
     snowdesktop::shell_extensions::Request shellRequest;
     if (canCopyPath) shellRequest.paths = selectedFilePaths;
-    shellRequest.extended = (snowdesktop::private_pointer::KeyState(VK_SHIFT) & 0x8000) != 0;
+    shellRequest.extended = !snowdesktop::modern_menu::KeyboardContextMenu::Pending() &&
+        (snowdesktop::private_pointer::KeyState(VK_SHIFT) & 0x8000) != 0;
     UINT command = 0;
+    std::function<void()> applyDockMenu;
     {
         LargeIconMenuScope titleScope(*this,
             largeIconMenu && items_[itemIndex].largeIcon ? largeIconKey : std::wstring{});
-        command = ShowModernMenu(
-            menu, screenPoint, menuOwner, placeOutsideDock, false, nullptr, changeLargeIcon, {}, {}, &shellRequest);
+        if (dockApplicationItem || dockFrequentItem)
+            command = ShowDockItemContextMenu(menu, screenPoint, menuOwner, applyDockMenu,
+                changeLargeIcon, &shellRequest);
+        else
+            command = ShowModernMenu(
+                menu, screenPoint, menuOwner, placeOutsideDock, false, nullptr, changeLargeIcon, {}, {}, &shellRequest);
     }
     const bool touchMenuCommand = snowdesktop::modern_menu::ConsumeTouchCommand(command);
     DestroyMenu(menu);
     ClearMenuIcons();
+    if (applyDockMenu)
+    {
+        RestoreDesktopWindowLayer();
+        RestoreInteractionInputFocus();
+        applyDockMenu();
+        return;
+    }
 
     const auto applyDockFolderDisplayChange = [&]() {
         if (!dockFolderEntry || !dockEntryIndex)
@@ -794,7 +815,7 @@ void DesktopApp::ShowItemContextMenu(
             popupAnimation_.ShowImmediately();
             popupAnimation_.Configure(
                 snowdesktop::animation::RuntimePopupEffect() == snowdesktop::animation::Fade,
-                snowdesktop::animation::RuntimeDurationScale() * (dockFolderEntry->fanPopup ? 2.4 : 1.0), !dockFolderEntry->fanPopup);
+                snowdesktop::animation::RuntimeDurationScale(snowdesktop::animation::SpeedScene::Popup) * (dockFolderEntry->fanPopup ? 2.4 : 1.0), !dockFolderEntry->fanPopup);
         }
         dockFolderPopupWidget_.listMode =
             dockFolderEntry->listMode;
@@ -858,7 +879,7 @@ void DesktopApp::ShowItemContextMenu(
     case kContextDockRecycleBinIconBorder:
         ExecuteDockContextMenuCommand(command, menuOwner, MonitorFromPoint(screenPoint, MONITOR_DEFAULTTONEAREST));
         return;
-    case kContextAddFolderMappingWidget:
+    case kContextConvertFolderMapping:
     {
         // The menu pumps messages. Re-resolve the source identity rather than
         // trusting an index retained across Shell notifications or another menu.
@@ -886,6 +907,8 @@ void DesktopApp::ShowItemContextMenu(
                 widget.title = items_[index].name;
                 widget.showTitle = true;
                 widget.sourceFolderPath = target.path;
+                if (target.kind == snowdesktop::item_location::FolderTargetKind::Library)
+                    widget.sourceLibraryAddress = target.path;
                 widget.sourceDesktopItemKey = key;
                 const std::wstring createdId = widget.id;
                 if (pinnedEntry)

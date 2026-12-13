@@ -142,13 +142,13 @@ void SystemPanelModel::Tray()
             auto& node = Add("tray:" + icon->key, ui::Role::Icon, {x, y, x + Cell, y + Cell}, L"", L"\uE8A5");
             node.clip = iconViewport;
             node.tooltip = tray::TooltipText(*icon);
-            if (icon->width && icon->height && icon->pixels.size() == static_cast<std::size_t>(icon->width) * icon->height)
+            if (icon->width && icon->height && icon->Pixels().size() == static_cast<std::size_t>(icon->width) * icon->height)
             {
                 auto bitmap = std::make_shared<ui::Image>();
                 bitmap->width = icon->width;
                 bitmap->height = icon->height;
                 bitmap->stride = icon->width * 4;
-                bitmap->pixels = icon->pixels;
+                bitmap->pixels = icon->Pixels();
                 node.image = std::move(bitmap);
             }
             ++index;

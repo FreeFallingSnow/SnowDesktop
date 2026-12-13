@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -23,6 +24,10 @@ struct GeneralPageActions
 {
     StartPageActions onboarding;
     std::function<void(const SettingsRoute&)> navigate;
+    std::function<std::optional<std::wstring>()> selectDockContentStorageDirectory;
+    std::function<void(const std::wstring&)> openDockContentStorageDirectory;
+    std::function<void(std::uint64_t generation, const std::wstring& directory,
+        std::function<void(bool)> completed)> confirmDockContentStorage;
     using GeneralEdit = std::function<void(GeneralSettings&)>;
     using NavigationEdit = std::function<void(NavigationSettings&)>;
     using DockEdit = std::function<void(DockSettings&)>;
@@ -37,6 +42,7 @@ struct GeneralPageActions
     /** Auto-start is a Windows/MSIX projection, not a GeneralSettings edit. */
     std::function<void(std::uint64_t generation, bool enabled)>
         setAutoStart;
+    std::function<bool(std::uint64_t generation, int priority)> setAutoStartPriority;
     std::function<GeneralStartupConflict()> queryStartupConflict;
     std::function<window_support::SupportStatus()> queryWindowSupport;
     std::function<void(bool)> configureWindowSupport;

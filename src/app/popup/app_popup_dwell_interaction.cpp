@@ -1,4 +1,5 @@
 #include "ui/input/private_pointer.h"
+#include "ui/menu/keyboard_context_menu.h"
 #include "app/app.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "theme/personalization.h"
@@ -1205,7 +1206,8 @@ ShowDockFolderPopupContextMenu(
     else if (dockFolderPopupAvailable_)
         shellRequest.paths.push_back(dockFolderPopupWidget_.sourceFolderPath);
     shellRequest.background = !itemMenu;
-    shellRequest.extended = (snowdesktop::private_pointer::KeyState(VK_SHIFT) & 0x8000) != 0;
+    shellRequest.extended = !snowdesktop::modern_menu::KeyboardContextMenu::Pending() &&
+        (snowdesktop::private_pointer::KeyState(VK_SHIFT) & 0x8000) != 0;
     const auto prepareNewSubmenu = [&](UINT submenuCommand,
         std::vector<snowdesktop::modern_menu::Item>& children) {
         if (submenuCommand == kContextNewMenu)

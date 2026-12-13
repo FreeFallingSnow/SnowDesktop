@@ -1,11 +1,101 @@
 #pragma once
+#include "common/l10n.h"
 #include "shell_extension_menu.h"
+#include "ui/menu/menu_builtin_icon.h"
+#include "ui/menu/menu_label.h"
 #include <algorithm>
 #include <iterator>
 #include <tuple>
 
 namespace snowdesktop::shell_extensions::presentation_detail
 {
+enum class BuiltinFilePosition
+{
+    StartPin,
+    QuickAccessOrFavorites,
+    Compress,
+    Extract,
+    Other,
+};
+
+inline BuiltinFilePosition BuiltinFilePositionForVerb(std::string_view verb)
+{
+    const auto key = StateCommandLower(verb);
+    if (const auto* pair = StatePairForVerb(key))
+    {
+        if (pair->id == "state:start-pin") return BuiltinFilePosition::StartPin;
+        if (pair->id == "state:home-pin" || pair->id == "state:file-favorite")
+            return BuiltinFilePosition::QuickAccessOrFavorites;
+    }
+    if (key == StartPinCommand) return BuiltinFilePosition::StartPin;
+    if (key == CompressToCommand || key == "windows.compressto") return BuiltinFilePosition::Compress;
+    if (IsBuiltinFileExtractKey(key)) return BuiltinFilePosition::Extract;
+    return BuiltinFilePosition::Other;
+}
+
+inline const wchar_t* BuiltinFileGlyph(std::string_view verb)
+{
+    const auto key = StateCommandLower(verb);
+    if (key == "pintostartscreen" || key == "pintohome") return L"\uF601"; // pin
+    if (key == "unpinfromstartscreen" || key == "unpinfromhome") return L"\uF603"; // pin_off
+    if (key == "pintohomefile") return L"\uF70F"; // star
+    if (key == "unpinfromhomefile") return L"\uEBA5"; // star_dismiss
+    if (key == CompressToCommand || key == "windows.compressto") return L"\uF435"; // folder_zip
+    if (IsBuiltinFileExtractKey(key)) return L"\uE651"; // folder_arrow_up
+    if (key == CompressZipCommand || key == Compress7zCommand || key == CompressTarCommand)
+        return L"\uF139"; // archive
+    if (key == CompressOptionsCommand) return L"\uF587"; // options
+    return nullptr;
+}
+
+inline menu_icon::BuiltinIcon BuiltinFileIcon(std::string_view verb)
+{
+    const auto key = StateCommandLower(verb);
+    if (key == "pintostartscreen" || key == "pintohome") return menu_icon::BuiltinIcon::WindowsFilePin;
+    if (key == "pintohomefile") return menu_icon::BuiltinIcon::WindowsFileFavorite;
+    return menu_icon::BuiltinIcon::None;
+}
+
+inline MenuLabel BuiltinFileLabel(std::string_view verb)
+{
+    const auto key = StateCommandLower(verb);
+    constexpr struct
+    {
+        std::string_view verb;
+        const char* translation;
+        wchar_t accessKey;
+    } captions[] = {
+        {"pintostartscreen", "settings.contextMenu.pinToStart", L'P'},
+        {StartPinCommand, "settings.contextMenu.pinToStart", L'P'},
+        {"unpinfromstartscreen", "app.menu.unpinFromStart", L'N'},
+        {"pintohome", "app.menu.pinToQuickAccess", L'Q'},
+        {"unpinfromhome", "app.menu.unpinFromQuickAccess", L'U'},
+        {"pintohomefile", "app.menu.addToFavorites", L'F'},
+        {"unpinfromhomefile", "app.menu.removeFromFavorites", L'F'},
+        {"extract", "app.menu.archive.extractAll", L'T'},
+        {"windows.compressedfile.extract", "app.menu.archive.extractAll", L'T'},
+        {CompressToCommand, "app.menu.archive.compressTo", 0},
+        {"windows.compressto", "app.menu.archive.compressTo", 0},
+        {CompressOptionsCommand, "app.menu.archive.otherOptions", 0},
+    };
+    for (const auto& caption : captions)
+    {
+        if (key != caption.verb) continue;
+        MenuLabel result{_LW(caption.translation), caption.accessKey};
+        if (caption.accessKey)
+        {
+            result.text += L" (";
+            result.text += caption.accessKey;
+            result.text += L')';
+        }
+        return result;
+    }
+    if (key == CompressZipCommand) return {_LFW("app.menu.archive.formatFile", L"ZIP"), 0};
+    if (key == Compress7zCommand) return {_LFW("app.menu.archive.formatFile", L"7z"), 0};
+    if (key == CompressTarCommand) return {_LFW("app.menu.archive.formatFile", L"TAR"), 0};
+    return {};
+}
+
 inline const wchar_t* CommandGlyph(std::string_view verb)
 {
     if (StatePairForVerb(verb)) return L"\uF601";

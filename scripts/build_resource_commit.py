@@ -52,13 +52,35 @@ def index_entries(root, index):
     return [tuple(record.split(b'\t', 1)) for record in records if record]
 
 
-def add_keys_to_index(root, index, relative, keys, already_staged=False):
+def language_index_entry(root, index, relative):
     entries = output(root, 'ls-files', '--stage', '-v', '-z', '--', relative, index=index).split(b'\0')
     if len(entries) != 2 or not entries[0].startswith(b'H ') or not entries[0].endswith(b'\t' + relative.encode('ascii')):
         raise ValueError('Language commit requires one tracked regular index entry: ' + relative)
     mode, oid, stage = entries[0][2:].split(b'\t', 1)[0].decode('ascii').split()
     if mode not in ('100644', '100755') or stage != '0':
         raise ValueError('Language commit does not use unmerged or special index entries: ' + relative)
+    return mode, oid
+
+
+def verified_worktree_order(baseline, worktree, pending_keys):
+    expected = baseline.copy()
+    for entry in pending_keys:
+        key = entry['key']
+        if key_value(baseline, key) != entry['before']:
+            return ()
+        if entry['after'] is None:
+            expected.pop(key, None)
+        else:
+            expected[key] = entry['after']
+    if expected != worktree:
+        return ()
+    # Only the positions of additions may come from the worktree.
+    if [key for key in baseline if key in worktree] != [key for key in worktree if key in baseline]:
+        return ()
+    return worktree
+
+
+def patch_language_blob(root, relative, oid, keys, *, already_staged=False, worktree=None, pending_keys=()):
     raw = output(root, 'cat-file', 'blob', oid)
     text, values = decode_source(raw)
     changes = {}
@@ -70,21 +92,27 @@ def add_keys_to_index(root, index, relative, keys, already_staged=False):
         if before != entry['before']:
             raise ValueError('Language key differs from its expected HEAD or staged value: ' + relative + ':' + key)
         changes[key] = entry['after']
-    if changes:
-        updated = patch_bytes(raw, text, changes)
-        oid = output(root, 'hash-object', '-w', '--stdin', data=updated).decode('ascii').strip()
-        output(root, 'update-index', '--cacheinfo', mode + ',' + oid + ',' + relative, index=index)
+    if not changes:
+        return oid
+    order = ()
+    if worktree is not None and any(key not in values for key in changes):
+        order = verified_worktree_order(values, worktree, pending_keys)
+    updated = patch_bytes(raw, text, changes, order)
+    return output(root, 'hash-object', '-w', '--stdin', data=updated).decode('ascii').strip()
 
 
 def check_worktree(root, groups):
+    worktree = {}
     for relative, entries in groups.items():
         values = source(safe_file(root, relative))[2]
         for entry in entries:
             if key_value(values, entry['key']) != desired_value(entry['after']):
                 raise ValueError('Owned key changed since apply: ' + relative + ':' + entry['key'])
+        worktree[relative] = values
+    return worktree
 
 
-def group_selected(root, folder, participant, request_ids):
+def group_selected(root, folder, participant, request_ids, owners):
     whitelist = strict_json((root / 'scripts/shared_resources.json').read_bytes())['languageFiles']
     receipts = {}
     for request in request_ids:
@@ -94,7 +122,7 @@ def group_selected(root, folder, participant, request_ids):
             raise ValueError('Request is not an applied key ownership receipt for this task: ' + request)
         receipts[request] = record
     groups = {}
-    for entry in load_key_ownership(folder):
+    for entry in owners:
         if entry['requestId'] not in request_ids:
             continue
         origin = receipts[entry['requestId']]
@@ -278,8 +306,9 @@ def commit_locked(root, folder, args, request_ids):
         hook_path = git_path(root, 'hooks/' + hook)
         if hook_path.is_file() and os.access(hook_path, os.X_OK):
             raise ValueError('Language key commit cannot safely run the configured Git hook: ' + hook)
-    groups = group_selected(root, folder, args.participant, request_ids)
-    check_worktree(root, groups)
+    all_owners = load_key_ownership(folder)
+    groups = group_selected(root, folder, args.participant, request_ids, all_owners)
+    worktree = check_worktree(root, groups)
     ref, parent = head(root)
     index_before = index.read_bytes()
     transaction = secrets.token_hex(16)
@@ -295,8 +324,20 @@ def commit_locked(root, folder, args, request_ids):
         other_paths = {path.encode('ascii') for path in groups}
         other_before = [entry for entry in index_entries(root, staged) if entry[1] not in other_paths]
         for relative, keys in groups.items():
-            add_keys_to_index(root, candidate, relative, keys)
-            add_keys_to_index(root, staged, relative, keys, already_staged=True)
+            mode, base_blob = language_index_entry(root, candidate, relative)
+            staged_mode, staged_blob = language_index_entry(root, staged, relative)
+            if (staged_mode, staged_blob) == (mode, base_blob):
+                pending_keys = [entry for entry in all_owners if entry['file'] == relative]
+                committed_blob = patch_language_blob(root, relative, base_blob, keys,
+                                                     worktree=worktree[relative], pending_keys=pending_keys)
+                staged_after = committed_blob
+            else:
+                committed_blob = patch_language_blob(root, relative, base_blob, keys)
+                staged_after = patch_language_blob(root, relative, staged_blob, keys, already_staged=True)
+            if committed_blob != base_blob:
+                output(root, 'update-index', '--cacheinfo', mode + ',' + committed_blob + ',' + relative, index=candidate)
+            if staged_after != staged_blob:
+                output(root, 'update-index', '--cacheinfo', staged_mode + ',' + staged_after + ',' + relative, index=staged)
         other_after = [entry for entry in index_entries(root, staged) if entry[1] not in other_paths]
         if other_before != other_after:
             raise ValueError('Unrelated staged entries would change; language commit refused')
@@ -305,7 +346,6 @@ def commit_locked(root, folder, args, request_ids):
         signing = git(root, 'config', '--type=bool', '--get', 'commit.gpgsign', codes=(0, 1))[1].strip() == b'true'
         sign_arg = ['-S'] if signing else []
         new_commit = output(root, 'commit-tree', tree, '-p', parent, '-F', str(args.message), *sign_arg).decode('ascii').strip()
-        all_owners = load_key_ownership(folder)
         committed = [entry for keys in groups.values() for entry in keys]
         receipt = {'parent': parent, 'commit': new_commit, 'paths': sorted(groups), 'utc': utc(),
                    'batchId': args.batch, 'participant': args.participant, 'editRevision': args.revision,

@@ -27,8 +27,9 @@ local descriptor
 local settings = {
     fields = {
         { key = "soundEnabled",
-            agentDescription = "Plays the component's alert sound at a phase transition when enabled.",
-            label = l10n.tr("lua_widget.pomodoro.sound"), type = "bool", default = false
+            agentDescription = "Plays the component's alert sound at a phase transition. Enabling it requests audio playback access when needed.",
+            label = l10n.tr("lua_widget.pomodoro.sound"), type = "bool", default = false,
+            permissionOnEnable = "audio.playback",
         },
         { key = "workMin",
             agentDescription = "Sets the target duration of a work phase in minutes.",
@@ -733,6 +734,11 @@ local function event(_context, model, value)
             height = PANEL_HEIGHT,
         })
     elseif value.id == "pomodoro.sound" then
+        if not soundEnabled() and widget.hasFeature("settings.permissionOnEnable") and
+            not widget.hasPermission("audio.playback") then
+            widget.openSettings()
+            return
+        end
         storage.set("soundEnabled", not soundEnabled())
         widget.invalidate()
     else

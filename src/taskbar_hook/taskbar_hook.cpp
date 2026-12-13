@@ -2070,6 +2070,39 @@ void AttachShowDesktopObserver(const CWPSTRUCT& message)
 }
 }
 
+extern "C" __declspec(dllexport) LRESULT CALLBACK SnowDesktopMinimizeAllHookProc(int code, WPARAM wParam, LPARAM lParam)
+{
+    if (code == HC_ACTION && wParam == PM_REMOVE && lParam)
+    {
+        const auto& hotkey = *reinterpret_cast<const MSG*>(lParam);
+        constexpr WORD modifiers = MOD_WIN | MOD_SHIFT | MOD_CONTROL | MOD_ALT;
+        if (hotkey.message == WM_HOTKEY && HIWORD(hotkey.lParam) == 'M' &&
+            (LOWORD(hotkey.lParam) & modifiers) == MOD_WIN)
+        {
+            namespace show = snowdesktop::taskbar_hook::show_desktop;
+            namespace minimize = snowdesktop::dock_minimize;
+            const DWORD lastError = GetLastError();
+            const HWND taskbar = FindWindowW(L"Shell_TrayWnd", nullptr);
+            const HWND receiver = reinterpret_cast<HWND>(GetPropW(taskbar, show::kMinimizeAllReceiverProperty));
+            const UINT message = show::PrepareMinimizeAllMessage();
+            static thread_local bool preparing = false;
+            if (taskbar && hotkey.hwnd == taskbar && !preparing && message &&
+                minimize::HasLiveOwner(receiver) && GetPropW(receiver, minimize::kMinimizeAllEnabledProperty))
+            {
+                DWORD_PTR ignored = 0;
+                DWORD deadline = GetTickCount() + show::kPrepareBudgetMs;
+                if (!deadline) --deadline;
+                preparing = true;
+                SendMessageTimeoutW(receiver, message, reinterpret_cast<WPARAM>(taskbar),
+                    static_cast<LPARAM>(deadline), SMTO_ABORTIFHUNG, show::kPrepareBudgetMs, &ignored);
+                preparing = false;
+            }
+            SetLastError(lastError);
+        }
+    }
+    return CallNextHookEx(nullptr, code, wParam, lParam);
+}
+
 extern "C" __declspec(dllexport) LRESULT CALLBACK
 SnowDesktopTaskbarHookProc(int code, WPARAM wParam, LPARAM lParam)
 {

@@ -317,6 +317,7 @@ void DesktopApp::OnMouseLeave()
     const bool cursorValid = snowdesktop::private_pointer::CursorPosition(&cursorScreen) != FALSE;
     if (dockWindowPreview_ && dockWindowPreview_->IsVisible())
     {
+        dockWindowPreview_->SetDockTitleHover(nullptr);
         if (dockWindowPreviewHover_.TimerArmed() &&
             dockWindowPreviewHover_.UpdateTarget({}, true, false, {}).cancelTimer)
             KillTimer(hwnd_, kDockWindowPreviewHoverTimerId);
@@ -559,12 +560,21 @@ void DesktopApp::ReconcileDesktopHoverState(
             detailColumnResizeActive_ ||
             luaWidgetPanelMouseDown_;
         const bool passiveHoverAllowed =
-            snowdesktop::private_pointer::Capture() == nullptr &&
+            pointerOnActiveHoverSurface && snowdesktop::private_pointer::Capture() == nullptr &&
             snowdesktop::desktop_hover_rules::
                 ShouldResamplePassiveMouseMove(
                     mouseDown_,
                     dragSession_.IsActive(),
-                    widgetInteractionActive);
+                    widgetInteractionActive) &&
+            !dragDropController_.IsTransportActive() &&
+            // GetCapture only sees this UI thread. External windows can
+            // hold the pointer while this thread still appears to be idle.
+            // In that case do not manufacture a hover move from the timer.
+            ((snowdesktop::private_pointer::AsyncKeyState(VK_LBUTTON) |
+                snowdesktop::private_pointer::AsyncKeyState(VK_RBUTTON) |
+                snowdesktop::private_pointer::AsyncKeyState(VK_MBUTTON) |
+                snowdesktop::private_pointer::AsyncKeyState(VK_XBUTTON1) |
+                snowdesktop::private_pointer::AsyncKeyState(VK_XBUTTON2)) & 0x8000) == 0;
         const bool activateHover = passiveHoverAllowed &&
             snowdesktop::desktop_hover_rules::ShouldActivateFromSurfaceSample(
                 pointerOnActiveHoverSurface, passiveHoverCleared, mode,
@@ -1243,7 +1253,7 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
                 if (dockFolderPopupOpen_)
                 {
                     const size_t source = FindWidgetIndexById(dockFolderPopupMappingWidgetId_);
-                    if (source < widgets_.size())
+                    if (source < widgets_.size() && DockPopupSharesFolderState(widgets_[source]))
                     {
                         widgets_[source].categoryTabOrder = dockFolderPopupWidget_.categoryTabOrder;
                         widgets_[source].activeCategoryId = dockFolderPopupWidget_.activeCategoryId;
@@ -1342,7 +1352,8 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
             const int next = snowdesktop::widget_scroll_rules::ApplyScrollbarThumbDrag(
                 widgetScrollbarDragStartOffset_, upPoint.y - widgetScrollbarDragStartY_, geometry);
             auto* search = dynamic_cast<ScrollingItemWidget*>(container);
-            if (!search || !search->SetFolderSearchScrollOffset(next)) container->GetWidgetData()->scrollOffset = next;
+            if (search) search->SetContentScrollOffset(next);
+            else container->GetWidgetData()->scrollOffset = next;
             if (auto* group = dynamic_cast<FileGroup*>(container))
                 group->InvalidateHostedView();
             else
@@ -1967,17 +1978,19 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
         goto cleanup;
     }
 
-    if (HitTestLuaFileDropTarget(upPoint) < widgets_.size())
+    if (!IsNativeDockDropAt(upPoint, dragSession_.SourceList()))
     {
-        (void)DeliverLuaFileDrop(upPoint, dragSession_.SourceList().FilePaths());
-        goto cleanup;
+        if (HitTestLuaFileDropTarget(upPoint) < widgets_.size())
+        {
+            (void)DeliverLuaFileDrop(upPoint, dragSession_.SourceList().FilePaths());
+            goto cleanup;
+        }
+        if ((!rightDrop || widgetPairAction_ != snowdesktop::widget_pair_drop::Action::None) &&
+            TryCommitWidgetPairDragDrop(upPoint, rightDrop ? dropPreviewMods :
+                static_cast<int>(wp & (MK_CONTROL | MK_SHIFT)) |
+                ((snowdesktop::private_pointer::AsyncKeyState(VK_MENU) & 0x8000) ? MK_ALT : 0)))
+            goto cleanup;
     }
-
-    if ((!rightDrop || widgetPairAction_ != snowdesktop::widget_pair_drop::Action::None) &&
-        TryCommitWidgetPairDragDrop(upPoint, rightDrop ? dropPreviewMods :
-            static_cast<int>(wp & (MK_CONTROL | MK_SHIFT)) |
-            ((snowdesktop::private_pointer::AsyncKeyState(VK_MENU) & 0x8000) ? MK_ALT : 0)))
-        goto cleanup;
 
     if (!rightDrop)
     {

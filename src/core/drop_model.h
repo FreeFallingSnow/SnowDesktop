@@ -213,7 +213,7 @@ struct DragSourceEntry
 {
     DropSourceKind kind = DropSourceKind::Unknown;
     Item* item = nullptr;
-    std::shared_ptr<Item> retainedItem; ///< search-drag snapshot lifetime
+    std::shared_ptr<Item> retainedItem; ///< Snapshot used when the visible source can change during drag.
     size_t sourceIndex = 0;
     size_t desktopIndex = static_cast<size_t>(-1);
     size_t memberIndex = static_cast<size_t>(-1);
@@ -269,7 +269,8 @@ struct DragSourceList
      */
     bool hasFileGroupSourceLabels = false;
     bool hasSearchResults = false;
-    std::wstring searchViewId;
+    std::wstring retainedViewId;
+    std::wstring librarySourceFolder;
     std::optional<std::uint64_t> dropSelectionRevision;
 
     bool Empty() const { return entries.empty(); }
@@ -416,6 +417,30 @@ struct DropLanding
     // Preview-local virtual page geometry. The page is registered only by a
     // successful commit; hovering or cancelling never changes saved pages.
     std::optional<GridSpan> plannedPageSize;
+    // Keep a fixed item's outline when auto-arrange hides the ordinary ones.
+    bool showManualDesktopPlacement = false;
+};
+
+struct DesktopInsertionTarget
+{
+    GridCell cell;
+    std::wstring neighborKey;
+    bool after = false;
+    bool horizontal = false;
+};
+
+struct DesktopIconInsertion
+{
+    struct Placement
+    {
+        std::wstring key;
+        GridCell cell;
+        std::uint64_t ticket = 0;
+        size_t sourceIndex = 0;
+    };
+    RECT line{};
+    DesktopInsertionTarget target;
+    std::vector<Placement> placements;
 };
 
 /**
@@ -428,6 +453,7 @@ struct DropLanding
  * 系统在拖拽过程中实时更新此结构（随鼠标移动重新计算布局），
  * 并在拖放完成时将 landings 转换为 PendingLandingCache 执行落地。
  */
+struct PendingLandingCache;
 struct DropPreviewList
 {
     DropTargetKind targetKind = DropTargetKind::Unknown;
@@ -443,12 +469,18 @@ struct DropPreviewList
     // asynchronous completion commit the Dock entry without diffing a stale
     // desktop-item snapshot.
     bool pinMaterializedItemsToDock = false;
+    bool storeInDockDirectory = false;
     size_t dockInsertIndex = 0;
     std::optional<DockEntrySection> dockSection;
     HMONITOR dockMonitor = nullptr;
     size_t groupInsertIndex = 0;
     std::wstring activateChildId;
     std::vector<DropLanding> landings;
+    bool hideDesktopPlacement = false;
+    std::optional<DesktopIconInsertion> desktopInsertion;
+    // The read stage ends before Shell can expand the final batch. Carry
+    // only its live positions, never the original UI item's address.
+    std::shared_ptr<const PendingLandingCache> readPlacement;
 
     bool Empty() const { return landings.empty(); }
 };
@@ -517,6 +549,9 @@ struct PendingLandingEntry
     std::wstring widgetId;
     std::optional<GridSpan> plannedPageSize;
     std::optional<snowdesktop::LargeIconConfig> copiedLargeIcon;
+    // The current grid position has already participated in layout. Do not
+    // replay an earlier insertion boundary when the Shell output arrives.
+    bool reserved = false;
 };
 
 /**
@@ -565,6 +600,12 @@ struct PendingFolderPlacement
  */
 struct PendingLandingCache
 {
+    struct Boundary
+    {
+        size_t index = 0;
+        std::wstring before;
+        size_t order = 0;
+    };
     struct FileVisual
     {
         size_t sourceIndex = 0;
@@ -572,6 +613,8 @@ struct PendingLandingCache
         std::wstring desktopKey;
         std::shared_ptr<FolderEntry> appearance;
         RECT sourceBounds{};
+        std::wstring destination;
+        std::optional<Boundary> position;
     };
     std::vector<FileVisual> files;
     std::unordered_set<std::wstring> movedSourceKeys;
@@ -603,6 +646,8 @@ struct PendingLandingCache
     size_t dockInsertIndex = 0;
     std::optional<DockEntrySection> dockSection;
     std::vector<PendingLandingEntry> entries;
+    bool hideDesktopPlacement = false;
+    std::optional<DesktopInsertionTarget> desktopInsertion;
     std::vector<PendingFolderPlacement> folderPlacements;
     std::unordered_set<std::wstring> existingDesktopKeys;
     bool active = false;
@@ -624,6 +669,8 @@ struct PendingLandingCache
         dockInsertIndex = 0;
         dockSection.reset();
         entries.clear();
+        hideDesktopPlacement = false;
+        desktopInsertion.reset();
         folderPlacements.clear();
         existingDesktopKeys.clear();
         active = false;

@@ -35,7 +35,7 @@ struct RuntimeModulesPagePresenter::Impl
     DockPageActions actions;
     RuntimeModulesQuery query;
     c::StackPanel root;
-    c::TextBlock introduction;
+    c::InfoBar introduction;
     c::Button restart;
     c::InfoBar explorerSymbols, taskbarSymbols;
     taskbar_hook::SymbolStatus explorerStatus, taskbarStatus;
@@ -55,7 +55,8 @@ struct RuntimeModulesPagePresenter::Impl
     {
         lifetime->owner = this;
         root.Spacing(presenter_controls::kSettingsHeadingGap);
-        introduction.TextWrapping(x::TextWrapping::Wrap);
+        introduction.IsClosable(false);
+        introduction.IsOpen(true);
         root.Children().Append(introduction);
         explorerSymbols.IsClosable(false);
         taskbarSymbols.IsClosable(false);
@@ -126,7 +127,7 @@ struct RuntimeModulesPagePresenter::Impl
     }
     void Text()
     {
-        introduction.Text(L("modules.description"));
+        introduction.Message(L("modules.description"));
         SymbolText();
         restart.Content(winrt::box_value(L("modules.restartExplorer")));
         for (std::size_t i = 0; i < cards.size(); ++i)

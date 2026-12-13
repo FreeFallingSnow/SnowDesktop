@@ -20,6 +20,10 @@ bool ValidValue(const GeneralSettings& value)
         value.widgetHoverExpandEffect == NormalizeWidgetHoverEffect(value.widgetHoverExpandEffect) &&
         value.widgetHoverVisibilityEffect == NormalizeWidgetHoverEffect(value.widgetHoverVisibilityEffect) &&
         value.animationSpeed == NormalizeSpeed(value.animationSpeed) &&
+        std::ranges::all_of(kSpeedOverrideMembers, [&](const auto member) {
+            const int preset = value.animationSpeedOverrides.*member;
+            return preset == NormalizeSpeedOverride(preset);
+        }) &&
         value.animationFrameLimit == NormalizeFrameLimit(value.animationFrameLimit);
 }
 bool ValidValue(const DockSettings& value)
@@ -48,7 +52,7 @@ public:
         channel_.Unbind("controller.pending");
     }
     SettingsActionResult Initialize() override { return Action("Initialize"); }
-    SettingsActionResult Reload(SettingsReloadPolicy policy) override { return Action("Reload", policy); }
+    SettingsActionResult Reload() override { return Action("Reload"); }
     SettingsActionResult Open(SettingsRoute route) override { return Action("Open", route); }
     SettingsActionResult CloseSession() override { return Action("CloseSession"); }
     SettingsActionResult FlushPending() override
@@ -65,7 +69,8 @@ public:
         // The startup action may be waiting for the user's UAC consent. Keep
         // the response tied to that action instead of disconnecting after 30s;
         // peer exit/disconnection still ends the wait in Channel::Request.
-        return ActionWithTimeout(request.action == SettingsHostActions::Action::SetAutoStartEnabled
+        return ActionWithTimeout(request.action == SettingsHostActions::Action::SetAutoStartEnabled ||
+            request.action == SettingsHostActions::Action::SetAutoStartPriority
             ? INFINITE : 30000, "InvokeHostAction", request);
     }
     void SetSnapshotChangedCallback(SnapshotChangedCallback callback) override { changed_ = std::move(callback); }
@@ -160,6 +165,7 @@ void BindController(Channel& channel, ISettingsController& controller, Localize 
     TypedChannel{channel}.Bind<Reply>("controller." #Name, [&] { \
         auto result = controller.Name(); return Reply{std::move(result), controller.Snapshot()}; });
     SD_CONTROLLER_ACTION(Initialize)
+    SD_CONTROLLER_ACTION(Reload)
     SD_CONTROLLER_ACTION(CloseSession)
     SD_CONTROLLER_ACTION(FlushPending)
     SD_CONTROLLER_ACTION(FlushAll)
@@ -168,7 +174,6 @@ void BindController(Channel& channel, ISettingsController& controller, Localize 
     TypedChannel{channel}.Bind<Reply, Type>("controller." #Name, [&](Type value) { \
         auto result = controller.Name(std::move(value)); \
         return Reply{std::move(result), controller.Snapshot()}; });
-    SD_CONTROLLER_ARGUMENT(Reload, SettingsReloadPolicy)
     SD_CONTROLLER_ARGUMENT(Open, SettingsRoute)
     SD_CONTROLLER_ARGUMENT(InvokeHostAction, SettingsHostActions::Request)
 #undef SD_CONTROLLER_ARGUMENT

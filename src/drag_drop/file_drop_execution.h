@@ -23,6 +23,7 @@ struct Services
     std::function<void()> savePins;
     std::function<void(const std::vector<std::wstring>&)> forgetMovedKeys;
     std::function<void()> refresh;
+    std::function<void(const PendingLandingCache&, const ShellFileOperationResult&)> pinned;
     std::function<std::uint64_t(PendingLandingCache, const DragSourceList&, DropAction)> beginPlacement;
     std::function<PendingLandingCache(std::uint64_t)> takePlacement;
 };
@@ -56,7 +57,7 @@ inline bool Execute(const DragSourceList& sources, const DropPreviewList& previe
     auto operationCompletion = [&placements, services, result, completed, committed, ticket,
         entries = sources.entries, action = preview.action,
         desktopTarget = preview.targetKind == DropTargetKind::Desktop,
-        pinToDock = preview.pinMaterializedItemsToDock, dockInsertIndex = preview.dockInsertIndex,
+        pinToDock = preview.pinMaterializedItemsToDock, storeInDock = preview.storeInDockDirectory, dockInsertIndex = preview.dockInsertIndex,
         completion = std::move(completion)](bool succeeded) mutable {
         if (completed->exchange(true)) return;
         auto placement = services.takePlacement(ticket);
@@ -68,7 +69,23 @@ inline bool Execute(const DragSourceList& sources, const DropPreviewList& previe
                 for (const auto& source : entries)
                     for (const auto& output : result->outputs)
                         if (services.pathsEqual(source.filePath, output.source)) paths.push_back(output.destination);
-                if (services.pin(paths, dockInsertIndex)) services.savePins();
+                if (services.pin(paths, dockInsertIndex))
+                {
+                    if (services.pinned) services.pinned(placement, *result);
+                    services.savePins();
+                    // The new Dock references are real now, but the Shell model
+                    // can still be reading their destination paths.
+                    placement.entries.clear();
+                    for (const auto& file : placement.files)
+                    {
+                        PendingLandingEntry entry;
+                        entry.sourceIndex = file.sourceIndex;
+                        entry.sourcePath = file.sourcePath;
+                        placement.entries.push_back(std::move(entry));
+                    }
+                    placement.dropSelectionRevision.reset();
+                    pending_drop::Complete(placements, std::move(placement), *result);
+                }
                 else succeeded = false;
             }
             else
@@ -78,7 +95,8 @@ inline bool Execute(const DragSourceList& sources, const DropPreviewList& previe
                 std::vector<std::wstring> movedKeys;
                 for (const auto& source : entries)
                     for (const auto& output : result->outputs)
-                        if (services.pathsEqual(source.filePath, output.source) && !source.desktopKey.empty())
+                        if (services.pathsEqual(source.filePath, output.source) && !source.desktopKey.empty() &&
+                            !(storeInDock && pinToDock && services.pathsEqual(output.source, output.destination)))
                             movedKeys.push_back(source.desktopKey);
                 services.forgetMovedKeys(movedKeys);
             }
@@ -87,7 +105,7 @@ inline bool Execute(const DragSourceList& sources, const DropPreviewList& previe
         *committed = succeeded;
         if (completion) completion(succeeded);
     };
-    const bool duplicateNames = preview.action == DropAction::Copy && sources.hasDesktopIcons && !sources.hasExternalFiles;
+    const bool duplicateNames = preview.action == DropAction::Copy;
     const bool queued = folderTarget
         ? services.folder(sources, folderPath, preview.action, operationCompletion, synchronously, result)
         : services.desktop(sources, preview.action, duplicateNames, operationCompletion, synchronously, result);

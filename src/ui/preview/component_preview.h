@@ -1,6 +1,8 @@
 #pragma once
 
 #include "ui/menu/modern_menu.h"
+#include "ui/menu/submenu_entrance.h"
+#include "ui/render/ui_animation_scheduler.h"
 #include "widget/preview/widget_preview_stage.h"
 #include "widget/runtime/widget_bar_placement.h"
 
@@ -163,7 +165,8 @@ class Window
 public:
     using ApplyHandler = std::function<void(const ApplySettings&)>;
 
-    explicit Window(WallpaperBackdropCaptureHandler captureHandler = {});
+    explicit Window(WallpaperBackdropCaptureHandler captureHandler = {},
+        UiAnimationScheduler* animationScheduler = nullptr);
     ~Window();
     Window(const Window&) = delete;
     Window& operator=(const Window&) = delete;
@@ -173,11 +176,12 @@ public:
     bool Show(const Model& model, const modern_menu::HoverInfo& anchor,
         HWND owner, UINT dpi, bool lightTheme, ApplyHandler onApply,
         modern_menu::Appearance appearance =
-            modern_menu::Appearance::FollowSystem);
+            modern_menu::Appearance::FollowSystem,
+        modern_menu::SubmenuEntranceSettings entrance = {});
     /** Switch an open preview after the same dwell delay as a submenu. */
     void ScheduleShow(const Model& model, const modern_menu::HoverInfo& anchor);
-    /** Delay dismissal long enough for the pointer to cross the menu gap. */
-    void ScheduleHide();
+    /** Cancel a pending preview switch. */
+    void CancelScheduledShow();
     void Hide();
     void Close();
     bool IsOpen() const;
@@ -228,7 +232,12 @@ private:
 
     bool EnsureCreated(HWND owner);
     bool ShowModel(Model model, const modern_menu::HoverInfo& anchor);
-    bool RenderCurrent();
+    bool ShowCurrent();
+    bool RenderCurrent(bool playEntrance = false);
+    bool PresentEntrance(double remaining);
+    bool AdvanceEntrance();
+    void FinishEntrance();
+    void CancelEntrance();
     WallpaperBackdropLoadResult LoadDesktopWallpaperBackdrop();
     void StartWallpaperEngineBackdropCapture(const RECT& monitorBounds);
     void FinishWallpaperEngineBackdropCapture(UINT_PTR generation);
@@ -236,9 +245,7 @@ private:
     void SelectRelative(int delta);
     void SetOption(OptionSetting setting, bool value);
     void ApplyCurrent();
-    bool PointerInsidePreviewOrAnchor() const;
     void StartHoverTimer(UINT delay);
-    void CancelHoverTransition();
     std::wstring ModelIdentity(const Model& model) const;
     void ApplyWindowAppearance();
     POINT ResolvePosition(const RECT& menuBounds, UINT dpi) const;
@@ -273,6 +280,11 @@ private:
     UINT dpi_ = USER_DEFAULT_SCREEN_DPI;
     bool lightTheme_ = true;
     bool blurEnabled_ = true;
+    struct OpeningFrame;
+    std::unique_ptr<OpeningFrame> opening_;
+    UiAnimationScheduler* animationScheduler_ = nullptr;
+    UiScheduleToken entranceFrame_ = 0;
+    modern_menu::SubmenuEntranceSettings entranceSettings_;
     int menuPanelPaddingDip_ = modern_menu::kSubmenuPanelPaddingDip;
     int panelRadiusDip_ = 10;
     bool pointerTracking_ = false;

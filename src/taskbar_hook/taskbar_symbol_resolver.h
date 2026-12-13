@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <functional>
 #include <optional>
+#include <string>
 
 namespace snowdesktop::taskbar_hook
 {
@@ -30,4 +31,5 @@ AutoHideResolution RunTaskbarSymbolHelper(const std::filesystem::path& executabl
     const std::filesystem::path& cacheRoot, HANDLE cancel, SymbolFile file = SymbolFile::Taskbar,
     const std::function<bool()>& cancelled = {});
 SymbolStatus InspectSymbolStatus(SymbolFile file);
+std::optional<std::wstring> CurrentSymbolCacheKey(SymbolFile file);
 }

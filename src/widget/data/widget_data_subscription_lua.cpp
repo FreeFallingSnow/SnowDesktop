@@ -257,6 +257,21 @@ static void PushCalendarDataEventValue(lua_State* state,
     lua_setfield(state, -2, "notes");
     lua_pushinteger(state, event.reminderMinutes);
     lua_setfield(state, -2, "reminderMinutes");
+    if (!event.remoteCalendarId.empty())
+    {
+        lua_pushlstring(state, event.remoteCalendarId.data(), event.remoteCalendarId.size());
+        lua_setfield(state, -2, "calendarId");
+        lua_pushboolean(state, event.remoteWritable);
+        lua_setfield(state, -2, "writable");
+        lua_pushboolean(state, event.remoteLinkable);
+        lua_setfield(state, -2, "canLinkLocal");
+    }
+    if (event.feishuBinding)
+    {
+        const auto& binding = *event.feishuBinding;
+        lua_pushlstring(state, binding.calendarId.data(), binding.calendarId.size());
+        lua_setfield(state, -2, "boundCalendarId");
+    }
     if (!event.seriesId.empty())
     {
         lua_pushlstring(state, event.seriesId.data(), event.seriesId.size());

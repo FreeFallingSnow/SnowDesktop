@@ -1,12 +1,14 @@
 #include "widget_package_host.h"
 #include "platform/application_version.h"
 #include "widget_package_manager.h"
+#include "widget_package_maintenance.h"
 #include "widget_package_sources.h"
 
 #include "common/utils.h"
 #include "data/data_paths.h"
 #include "diagnostics/diagnostic_log.h"
 #include "diagnostics/performance_trace.h"
+#include "diagnostics/startup_diagnostics.h"
 #include "steam/steam_entitlement.h"
 #include "steam/steam_workshop_cache.h"
 #include "steam/steam_workshop_diagnostics.h"
@@ -17,12 +19,78 @@
 #include "widget/storage/widget_storage_runtime.h"
 
 #include <algorithm>
+#include <array>
+#include <atomic>
+#include <cstdint>
+#include <memory>
 #include <mutex>
 #include <unordered_map>
 #include <utility>
 
 namespace snowdesktop::widget_runtime
 {
+namespace
+{
+std::atomic_bool quarantineCleanupQueued = false;
+
+std::uint64_t QuarantineCleanupCpuTicks(HANDLE thread) noexcept
+{
+    FILETIME started{}, ended{}, kernel{}, user{};
+    if (!GetThreadTimes(thread, &started, &ended, &kernel, &user)) return 0;
+    const auto ticks = [](const FILETIME& time) {
+        return (static_cast<std::uint64_t>(time.dwHighDateTime) << 32) | time.dwLowDateTime;
+    };
+    return ticks(kernel) + ticks(user);
+}
+
+void CALLBACK RunWidgetPackageQuarantineCleanup(PTP_CALLBACK_INSTANCE, void* context) noexcept
+{
+    const std::unique_ptr<std::filesystem::path> directory(
+        static_cast<std::filesystem::path*>(context));
+    const HANDLE thread = GetCurrentThread();
+    const bool background = SetThreadPriority(thread, THREAD_MODE_BACKGROUND_BEGIN) != FALSE;
+    try
+    {
+        const auto started = GetTickCount64();
+        const auto cpuStarted = QuarantineCleanupCpuTicks(thread);
+        std::string error;
+        const auto quarantine = widget::CleanWidgetPackageQuarantine(*directory, error);
+        if (!error.empty())
+            WriteDiagnosticLogEntry(Utf8ToWide(error).c_str(), DiagnosticLogLevel::Warning);
+        const auto staging = widget::CleanWidgetPackageStaging(directory->parent_path() / L"staging", error);
+        if (quarantine != 0 || staging != 0)
+        {
+            const auto cpuEnded = QuarantineCleanupCpuTicks(thread);
+            const auto elapsed = GetTickCount64() - started;
+            const auto cpuMilliseconds = cpuEnded >= cpuStarted ? (cpuEnded - cpuStarted) / 10'000 : 0;
+            const auto message = L"Component package cleanup: quarantine=" + std::to_wstring(quarantine) +
+                L" staging=" + std::to_wstring(staging) +
+                L" elapsed_ms=" + std::to_wstring(elapsed) + L" cpu_ms=" + std::to_wstring(cpuMilliseconds) +
+                L" background=" + std::to_wstring(background ? 1 : 0);
+            WriteDiagnosticLogEntry(message.c_str());
+        }
+        if (!error.empty())
+            WriteDiagnosticLogEntry(Utf8ToWide(error).c_str(), DiagnosticLogLevel::Warning);
+    }
+    catch (...) {} // Cleanup is retried on the next scheduled pass.
+    if (background) SetThreadPriority(thread, THREAD_MODE_BACKGROUND_END);
+    quarantineCleanupQueued.store(false);
+}
+}
+
+void QueueWidgetPackageQuarantineCleanup() noexcept
+{
+    if (quarantineCleanupQueued.exchange(true)) return;
+    try
+    {
+        auto* directory = new std::filesystem::path(widget::PackagePaths::ForCurrentDeployment().quarantine);
+        if (TrySubmitThreadpoolCallback(RunWidgetPackageQuarantineCleanup, directory, nullptr)) return;
+        delete directory;
+    }
+    catch (...) {}
+    quarantineCleanupQueued.store(false);
+}
+
 void TrimWidgetPackageHistory(snowdesktop::widget::WidgetPackageManager& manager,
     std::string_view packageId)
 {
@@ -35,6 +103,7 @@ snowdesktop::widget::WidgetPackageManager& GetWidgetPackageManager()
 {
     static snowdesktop::widget::WidgetPackageManager manager;
     static const bool initialized = [] {
+        snowdesktop::startup_diagnostics::Scope startup(L"Widget.InitializePackageCatalog");
         std::string error;
         return manager.Initialize(error);
     }();
@@ -76,6 +145,10 @@ struct SteamWorkshopPackageAssociationCache
     {
         std::string digest;
         std::string error;
+        widget::ArchiveInstallRetry retry = widget::ArchiveInstallRetry::Delayed;
+        std::weak_ptr<const std::vector<widget::InstalledPackage>> installed;
+        std::size_t delayStep = 0;
+        ULONGLONG retryAt = 0;
     };
     std::mutex mutex;
     snowdesktop::widget::SteamWorkshopPackageMetadata metadata;
@@ -93,7 +166,7 @@ GetSteamWorkshopPackageAssociationCache()
 
 static std::optional<std::string> RejectedSteamWorkshopArchive(
     const snowdesktop::widget::SteamWorkshopSubscriptionSnapshot& snapshot,
-    const std::string& item)
+    const std::string& item, const std::vector<widget::InstalledPackage>& installed)
 {
     const auto digest = snapshot.archiveDigests.find(item);
     if (digest == snapshot.archiveDigests.end() || digest->second.empty())
@@ -103,18 +176,37 @@ static std::optional<std::string> RejectedSteamWorkshopArchive(
     const auto rejected = cache.rejectedArchives.find(item);
     if (rejected == cache.rejectedArchives.end() || rejected->second.digest != digest->second)
         return std::nullopt;
-    return rejected->second.error;
+    const auto& failure = rejected->second;
+    if (failure.retry == widget::ArchiveInstallRetry::Delayed && GetTickCount64() >= failure.retryAt)
+        return std::nullopt;
+    if (failure.retry == widget::ArchiveInstallRetry::InstalledStateChanged &&
+        failure.installed.lock().get() != &installed)
+        return std::nullopt;
+    return failure.error;
 }
 
 static void RememberRejectedSteamWorkshopArchive(const std::string& item,
-    std::string digest, std::string error)
+    std::string digest, std::string error, widget::ArchiveInstallRetry retry,
+    const widget::InstalledPackageCatalog& installed)
 {
     if (digest.empty()) return;
     auto& cache = GetSteamWorkshopPackageAssociationCache();
     std::lock_guard lock(cache.mutex);
     if (cache.rejectedArchives.size() >= 256 && !cache.rejectedArchives.contains(item))
         cache.rejectedArchives.erase(cache.rejectedArchives.begin());
-    cache.rejectedArchives[item] = {std::move(digest), std::move(error)};
+    auto& failure = cache.rejectedArchives[item];
+    constexpr std::array<ULONGLONG, 3> delayMinutes{5, 30, 120};
+    std::size_t delayStep = 0;
+    ULONGLONG retryAt = 0;
+    if (retry == widget::ArchiveInstallRetry::Delayed)
+    {
+        if (failure.digest == digest && failure.retry == retry)
+            delayStep = std::min(failure.delayStep + 1, delayMinutes.size() - 1);
+        retryAt = GetTickCount64() + delayMinutes[delayStep] * 60 * 1000;
+    }
+    failure = {std::move(digest), std::move(error), retry, {}, delayStep, retryAt};
+    if (retry == widget::ArchiveInstallRetry::InstalledStateChanged)
+        failure.installed = installed;
 }
 
 static void ForgetRejectedSteamWorkshopArchive(const std::string& item)
@@ -707,8 +799,6 @@ snowdesktop::widget::SteamWorkshopSyncPlan WidgetEngine::PrepareSteamWorkshopSub
             continue;
         const std::string publishedFileId = snowdesktop::widget::
             SteamPublishedFileId(action.externalItemId);
-        if (RejectedSteamWorkshopArchive(snapshot, publishedFileId))
-            continue;
         const auto artifact =
             snapshot.localArtifacts.find(publishedFileId);
         if (artifact == snapshot.localArtifacts.end())
@@ -717,8 +807,19 @@ snowdesktop::widget::SteamWorkshopSyncPlan WidgetEngine::PrepareSteamWorkshopSub
                 ": detected Workshop package has no local artifact");
             continue;
         }
+        auto& digest = snapshot.archiveDigests[publishedFileId];
+        if (digest.empty())
+            digest = snowdesktop::widget::WidgetPackageManager::Sha256File(artifact->second);
+        if (digest.empty())
+        {
+            snapshot.preparationErrors.push_back(action.packageId +
+                ": cannot read the local Workshop archive");
+            continue;
+        }
+        if (RejectedSteamWorkshopArchive(snapshot, publishedFileId, installed))
+            continue;
         const auto destination = stagingRoot /
-            Utf8ToWide("workshop-" + action.packageId + "-" +
+            Utf8ToWide("workshop-pid" + std::to_string(GetCurrentProcessId()) + "-" + action.packageId + "-" +
                 snowdesktop::widget::WidgetPackageManager::GenerateUuid() +
                 ".snowwidget");
         filesystemError.clear();
@@ -735,9 +836,7 @@ snowdesktop::widget::SteamWorkshopSyncPlan WidgetEngine::PrepareSteamWorkshopSub
                 " result=failed error=" + filesystemError.message());
             continue;
         }
-        const auto digest = snapshot.archiveDigests.find(publishedFileId);
-        if (digest != snapshot.archiveDigests.end() && !digest->second.empty() &&
-            snowdesktop::widget::WidgetPackageManager::Sha256File(destination) != digest->second)
+        if (snowdesktop::widget::WidgetPackageManager::Sha256File(destination) != digest)
         {
             std::filesystem::remove(destination, filesystemError);
             snapshot.preparationErrors.push_back(action.packageId +
@@ -882,7 +981,8 @@ WidgetEngine::ApplySteamWorkshopSubscriptions(
         const bool restoring = manager.OfflineSteamUninstalls().contains(publishedFileId);
         if (restoring && !isCurrentAccount())
             continue;
-        if (const auto rejected = RejectedSteamWorkshopArchive(snapshot, publishedFileId))
+        if (const auto rejected = RejectedSteamWorkshopArchive(
+                snapshot, publishedFileId, *manager.CatalogSnapshot()))
         {
             result.errors.push_back(action.packageId + ": " + *rejected);
             recordInstallFailure(*rejected);
@@ -906,12 +1006,13 @@ WidgetEngine::ApplySteamWorkshopSubscriptions(
         snowdesktop::widget::InstalledPackage installed;
         snowdesktop::widget::ValidationReport report;
         std::string installError;
+        snowdesktop::widget::ArchiveInstallRetry installRetry{};
         const snowdesktop::widget::PackageSourceRef sourceRef{
             "steam-workshop", action.externalItemId };
         trace("phase=install.begin item=" + action.externalItemId + " package=" + action.packageId);
         const bool installedOk = manager.InstallArchive(prepared->second,
             sourceRef, false, installed, report, installError, false,
-            &action.expectedManifest);
+            &action.expectedManifest, &installRetry);
         trace("phase=install.end item=" + action.externalItemId + " package=" + action.packageId +
             " result=" + (installedOk ? "ok" : "failed") + " error=" + installError);
         std::error_code cleanupError;
@@ -958,12 +1059,11 @@ WidgetEngine::ApplySteamWorkshopSubscriptions(
             const std::string fullError = WideToUtf8(error);
             if (displayError.empty()) displayError = fullError;
             if (deterministicFailure)
-            {
-                const auto digest = snapshot.archiveDigests.find(publishedFileId);
-                if (digest != snapshot.archiveDigests.end())
-                    RememberRejectedSteamWorkshopArchive(
-                        publishedFileId, digest->second, displayError);
-            }
+                installRetry = snowdesktop::widget::ArchiveInstallRetry::PackageChanged;
+            const auto digest = snapshot.archiveDigests.find(publishedFileId);
+            if (digest != snapshot.archiveDigests.end())
+                RememberRejectedSteamWorkshopArchive(publishedFileId, digest->second,
+                    displayError, installRetry, manager.CatalogSnapshot());
             result.errors.push_back(action.packageId + ": " + fullError);
             recordInstallFailure(std::move(displayError));
         }
@@ -1249,8 +1349,9 @@ WidgetEngine::GetWidgetPackageSource(const std::wstring& packageId)
     const std::string requestedId = WideToUtf8(packageId);
     if (requestedId.empty()) return std::nullopt;
 
+    const auto catalog = GetWidgetPackageManager().CatalogSnapshot();
     std::optional<snowdesktop::widget::PackageSourceRef> fallback;
-    for (const auto& package : GetWidgetPackageManager().ListPackages())
+    for (const auto& package : *catalog)
     {
         if (package.manifest.id != requestedId ||
             package.source.providerId.empty() ||

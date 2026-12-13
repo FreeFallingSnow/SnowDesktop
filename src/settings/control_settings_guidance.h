@@ -113,19 +113,29 @@ inline constexpr auto Fields<widget_runtime::WidgetHostAppearancePatch> = std::t
 
 
 template<>
+inline constexpr auto Fields<animation::SpeedOverrides> = std::to_array<Description>({
+    {"popup", "Sets the speed of surfaces that follow the popup animation setting, such as collections, folders, component panels, and Quick Navigation without a Dock anchor. -1 inherits animationSpeed, or choose a preset from 0 to 5."},
+    {"windowTransition", "Sets the speed of SnowDesktop's window minimize and restore effects, including Dock-anchored Quick Navigation. -1 inherits animationSpeed, or choose a preset from 0 to 5."},
+    {"contextMenu", "Sets the speed of context submenu and component preview animations. It applies when opening a submenu or a component preview. -1 inherits animationSpeed, or choose a preset from 0 to 5."},
+});
+
+template<>
 inline constexpr auto Fields<GeneralSettings> = std::to_array<Description>({
-    {"showAdvancedSettings", "Reveals the advanced settings group, including Runtime Modules. Access to the Agent Operations page is independent."},
     {"agentOperationsEnabled", "Allows local agent requests when enabled by the user in Settings > Agent Operations. This value is read-only over the control interface. Turning it off denies new requests and cancels private input, capture and demo export."},
     {"steamShowRunningStatus", "Shows SnowDesktop as running in Steam when a compatible bridge connects. If the connection fails or is lost, SnowDesktop retries after 30 seconds with a fresh bridge process. Turning this off stops the running-status bridge."},
     {"steamRoomVisible", "Keeps the Steam room service listening in the background for participation. The bridge must be available."},
     {"runtimeModules", "Controls which optional runtime modules may load. Use runtime-services for their actual state."},
-    {"diagnosticLogModules", "Selects which diagnostic modules emit detailed logs. Unknown flag bits are rejected."},
+    {"diagnosticLogModules", "Selects which diagnostic modules emit detailed logs. The mask is saved in the active data profile and can also be changed in Advanced Settings > Detailed Logs. Warnings and errors are recorded regardless of this mask. Unknown flag bits are rejected."},
     {"autoStartEnabled", "Reports the Windows logon-task state. Use the set-auto-start action to change it."},
+    {"autoStartPriority", "Reports the enabled shared Windows logon task priority from 0 to 10, or -1 when unavailable. Use set-auto-start-priority to select 7 (Low), 1 (High), or 0 (Realtime). Windows checks task write access. If an elevated update is denied, SnowDesktop can repair its task's access list for the same account. The change takes effect on the next logon launch and follows the task when the selected installation changes. Realtime can reduce system responsiveness."},
     {"softwareDesktopEnabled", "Enables SnowDesktop's desktop presentation. Turning it off restores normal Windows desktop operation."},
+    {"dockContentStorageEnabled", "When enabled, the software desktop combines the Windows desktops and the additional folder. Dock and Dock component members move to that folder. Other files there return to the personal desktop. Disabling returns managed content to the personal desktop. Maintenance compares same-named ordinary files across the additional folder and a Windows desktop byte for byte. Identical copies are merged via the Recycle Bin, retaining the collected copy in storage or otherwise the desktop copy. A public desktop original always stays and the redundant stored copy loses its Dock ownership. Existing mappings and favorites follow the survivor. Unverifiable copies are not recycled. Different files can share a name in separate folders. A move into an occupied path uses an available name. Personal and public desktops are never merged with each other. Defaults to false."},
+    {"dockContentStorageDirectory", "Absolute additional content folder read together with the Windows desktop when desktop content storage is enabled. Change the location after disabling storage and allowing its files to return. The settings picker selects its parent and uses the fixed subfolder SnowDesktopOutSide. A newly configured destination must be outside the Windows desktop folders and must be absent or empty. An empty string selects SnowDesktopOutSide in Windows Documents."},
     {"demoModeEnabled", "Uses synthetic presentation data for demos. This setting changes what the desktop can display."},
     {"doubleClickHideDesktop", "Lets a double-click on free desktop space toggle desktop item visibility. A placement drag temporarily shows hidden items and restores manual hiding when the drag ends."},
-    {"desktopIdleHideEnabled", "Hides desktop items after the configured idle delay. Placement drags show hidden items and restart the idle countdown after the drag. Review the Windows-visibility pause preference before changing the threshold."},
-    {"desktopIdleHideDelaySeconds", "Sets the inactivity time in seconds before the enabled idle-hide rule takes effect."},
+    {"desktopIdleHideEnabled", "Hides desktop items after the configured idle delay. Turning this off shows items hidden by inactivity. Placement drags show hidden items and restart the idle countdown after the drag."},
+    {"desktopIdleHideDelaySeconds", "Sets how many seconds without input on the SnowDesktop desktop and its panels must elapse before desktop items are hidden. Input in other applications leaves the countdown running. Pauses and active desktop interactions restart the countdown when they end."},
+    {"desktopIdleHideAutoRestore", "Defaults to on. Shows items hidden by inactivity when the pointer moves over the desktop or when idle hiding is paused. When off, double-click an empty spot to show them manually. Placement drags can still reveal items."},
     {"desktopIdleHidePauseWithWindows", "Pauses desktop idle hiding while qualifying windows are present. Applies only when idle hiding is enabled."},
     {"screenTimeEnabled", "Collects local screen-time statistics. Turning it off stops collection and preserves history."},
     {"softwareDesktopHotkeyEnabled", "Registers the configured shortcut for enabling or disabling the software desktop."},
@@ -143,16 +153,17 @@ inline constexpr auto Fields<GeneralSettings> = std::to_array<Description>({
     {"pageNavigationPreviousVirtualKey", "Sets the Windows virtual key for switching to the previous desktop page."},
     {"pageNavigationNextModifiers", "Sets the Windows modifier mask for switching to the next desktop page."},
     {"pageNavigationNextVirtualKey", "Sets the Windows virtual key for switching to the next desktop page."},
-    {"quickNavTheme", "Sets the legacy Quick Navigation theme selection used by the surface resolver. 0 is dark, 1 light, 2 dark acrylic and 3 light acrylic."},
-    {"collectionPopupTheme", "Sets the legacy collection popup theme selection used by the surface resolver. 0 is dark, 1 light, 2 dark acrylic and 3 light acrylic."},
+    {"quickNavTheme", "Sets the legacy Quick Navigation theme selection used by the surface resolver. 0 is dark, 1 light, 2 dark acrylic and 3 light acrylic. The acrylic choices use the shared neutral panel tint and opacity with the Quick Navigation border and blur settings."},
+    {"collectionPopupTheme", "Sets the legacy collection popup theme selection used by the surface resolver. 0 is dark, 1 light, 2 dark acrylic and 3 light acrylic. The acrylic choices use the shared neutral panel tint and opacity with the collection popup edge treatment."},
     {"dockEnabled", "Turns the SnowDesktop Dock on or off. This is the writable source for the desktop.dockEnabled projection. Clearing all display-scope checkboxes turns Dock off after confirmation. Turning Dock back on with this switch restores the saved selection."},
-    {"widgetDeveloperToolsEnabled", "Shows the Component Development Tools entry in Settings."},
     {"calendarDisplay", "Configures the calendar shown by built-in calendar displays and compatible Lua component data."},
     {"language", "Sets the UI language to an installed locale or system. The AI guidance remains in English."},
     {"font", "Selects the application UI font package and family. The selected font is applied after restart."},
     {"animationMode", "Sets the application animation policy. 0 follows system accessibility, 1 enables animations, and 2 disables them."},
     {"popupAnimationEffect", "Selects how popups animate when permitted. 0 disables the effect, 1 fades, and 2 scales."},
     {"animationSpeed", "Selects the shared animation duration preset. The runtime derives a duration multiplier from this index."},
+    {"animationSpeedOverrides", "Overrides the shared animation duration preset for individual SnowDesktop animation scenes. Each scene inherits animationSpeed by default. The global animation mode still controls whether effects play."},
+    {"contextMenuSubmenuEffect", "Selects the opening animation for SnowDesktop context submenus and component previews in any menu style. 0 opens immediately, 1 slides down through a fixed top boundary, and 2 fades in at the final position. New profiles default to 1 on Windows 11 and 2 on Windows 10. Older profiles without this field use 0. The global animation mode determines whether it plays. The contextMenu speed override controls both durations and inherits animationSpeed when set to -1."},
     {"widgetHoverExpandEffect", "Selects the animation for expanding a component on hover. It only applies to components configured for hover expansion."},
     {"widgetHoverVisibilityEffect", "Selects the animation when a hover-only component appears or disappears. 0 disables the transition and 1 fades."},
     {"animationFrameLimit", "Sets a requested animation frame cap of 30, 60 or 120 FPS. 0 leaves the cap automatic, and power-saving preferences can reduce the effective rate."},
@@ -164,7 +175,7 @@ inline constexpr auto Fields<GeneralSettings> = std::to_array<Description>({
     {"globalCollectionPopupAppearance", "Stores the material snapshot used for collection popups when a global theme binding supplies one."},
     {"tooltipAppearanceOverride", "Overrides tooltip appearance when enabled. Otherwise the tooltip resolver uses collection popup appearance."},
     {"barPanelAppearanceOverride", "Overrides appearance for the relevant bar panels when enabled."},
-    {"shellExtensions", "Configures Windows Shell context menu extension visibility, placement and per-location overrides."},
+    {"shellExtensions", "Configures optional Windows Shell context menu extension visibility, placement and per-location overrides. Built-in archive, Start pin, Quick access, Favorites, Windows Display and Personalization commands appear in their applicable main menus and are excluded from extension management."},
     {"statusBar", "Configures the SnowDesktop status bar and its built-in control center, indicators and appearance."},
     {"contextMenuExpandQuickActions", "Expands the quick actions in supported SnowDesktop context menus."},
     {"contextMenuHidePageManagement", "Hides the page management entry from the desktop context menu."},
@@ -179,6 +190,9 @@ inline constexpr auto Fields<GeneralSettings> = std::to_array<Description>({
     {"showDesktopOnWallpaperClick", "Enabled by default. Lets a middle-click on empty SnowDesktop wallpaper invoke Windows Show Desktop, including while desktop icons are hidden. Open menus and collection popups can take priority. Folder previews reserve their displayed area, and empty wallpaper outside a preview remains available. Holding the Windows key while starting a wallpaper middle-click lets the gesture finish when you release the Windows key first. The middle-click can hide visible app windows or restore windows observed during Show Desktop. It does nothing when neither is available. Windows owns the shared Show Desktop state used by Win+D."},
     {"nativeWindowSlideAnimationEnabled", "Selects the animation used when Show Desktop hides or restores windows. True is the default and selects sliding through the screen edge. False follows the configured minimize animation, including the Dock effect when available. The wallpaper middle-click setting independently controls that entry. Custom effects require the animation policy, the window-minimize runtime module, and a live Explorer integration using matching Microsoft PDB symbols. Until that integration is ready, Windows handles Show Desktop with its current animation settings. The Animation and Performance page shows the symbol status. Administrator windows require current, authorized administrator window support when the desktop host runs normally."},
     {"gameMode", "Configures transient game mode. Desktop components display static masks. Dock widget regions and status bar information can also be masked. The host pauses data subscriptions for fully masked components and reclaims hidden desktop render surfaces while preserving component state."},
+    {"nativeDesktopArrangeByRows", "Controls the direction of the native desktop tray arrangement. True fills rows from left to right and scans loose SnowDesktop icons in row order. False fills columns from top to bottom and is the default. The optional nativeDesktopArrangeSplitRows setting applies only to row arrangement. Application control saves this preference for future arrangement requests. Queued requests keep their original preferences."},
+    {"nativeDesktopArrangeStartNewLine", "Starts each nonempty group on a new row or column in the native desktop tray arrangement. Defaults to true. The direction follows nativeDesktopArrangeByRows. With split rows, groups start on the next row in the current section or on the first row of the next section if needed. Application control saves this preference for future arrangement requests. Queued requests keep their original preferences."},
+    {"nativeDesktopArrangeSplitRows", "With nativeDesktopArrangeByRows enabled, fills rows in the left section of each monitor, then rows in the right section, leaving one empty column between them. In the right section, each row ends at the rightmost grid column and keeps the icons in left-to-right order. Monitors with fewer than three columns use a single section. Defaults to false. Application control saves this preference for future arrangement requests. Queued requests keep their original preferences."},
 });
 
 template<>
@@ -220,9 +234,9 @@ inline constexpr auto Fields<PersonalizationSettings> = std::to_array<Descriptio
     {"popupHoverOpen", "Allows eligible native component popups to open on hover after popupHoverDelayMs."},
     {"popupHoverDelayMs", "Sets in milliseconds how long a supported opener must be hovered before auto-opening the popup."},
     {"popupCloseOnMouseLeave", "Closes applicable popups when the pointer leaves the popup and its applicable opener region."},
-    {"backgroundPreset", "Selects the surface material preset. 0 is dark, 1 light, 6 dark glass, 7 light glass, 9 custom, 10 dark acrylic, 11 light acrylic, 12 taskbar transparent, and 13 transparent glass. Individual surfaces support different choices."},
+    {"backgroundPreset", "Selects the surface material preset. 0 is dark, 1 light, 6 dark glass, 7 light glass, 9 custom, 10 dark acrylic, 11 light acrylic, 12 taskbar transparent, and 13 transparent glass. Individual surfaces support different choices. Dark acrylic draws a neutral #2C2C2C tint at about 79 percent opacity. Light acrylic draws a neutral #FCFCFC tint at about 87 percent opacity. Both tints are drawn over a blurred backdrop."},
     {"cornerRadius", "Sets host panel corner curvature in logical units before per-surface scaling and geometry clamps."},
-    {"contextMenuStyle", "Selects the Windows menu appearance. 0 is opaque Win11 following system light or dark, 1 and 2 are Win11 light and dark, 3 and 4 are opaque Win11 light and dark, 5 and 6 are Win10 light and dark, 7 is Win11 following the system theme, and 8 is Win10 following the system theme."},
+    {"contextMenuStyle", "Selects the Windows menu appearance. 0 is opaque Win11 following system light or dark, 1 and 2 are Win11 light and dark acrylic, 3 and 4 are opaque Win11 light and dark, 5 and 6 are Win10 light and dark, 7 is Win11 acrylic following the system theme, and 8 is Win10 following the system theme. The acrylic styles draw a light panel tint of about 15 percent opacity or a dark panel tint of about 17 percent over the backdrop."},
     {"glassEnabled", "Requests the glass material in the custom surface appearance. The active preset and host support determine the actual rendering."},
     {"glassBlurRadius", "Sets the blur radius for the glass material when the surface uses it."},
     {"acrylicEnabled", "Requests acrylic in the custom surface appearance. The resolved material and surface support determine whether acrylic is used."},
@@ -353,10 +367,10 @@ inline constexpr auto Fields<DockSettings> = std::to_array<Description>({
     {"systemTaskbarVisibleWindow", "Overrides taskbar appearance when an applicable window is visible."},
     {"systemTaskbarMaximizedWindow", "Overrides taskbar appearance for the maximized-window scene."},
     {"systemTaskbarShellUi", "Overrides taskbar appearance while eligible Windows shell UI is active."},
-    {"hoverEffect", "Selects the Dock icon hover effect. 0 is off, 1 magnifies one icon, and 2 uses wave magnification. The wave eases back to the original size when hover ends. The active animation policy controls whether the effect runs."},
-    {"hoverScale", "Sets the magnification ceiling for the relevant Dock icon hover effect."},
+    {"hoverEffect", "Selects the Dock icon hover effect. 0 is off. In mode 1, a titled item magnifies when the pointer is over its icon. Mode 2 moves a wave of icon heights along the Dock, including the fixed controls beside a scrolling lane. A titled item peaks over its icon and retains some magnification over its text. Title text keeps its normal size. The active animation policy controls whether the effect runs."},
+    {"hoverScale", "Sets the maximum icon scale for the Dock hover wave, from 1 through 2. The actual scale depends on the available space and the widths of nearby items."},
     {"launchEffect", "Selects the animation for a Dock entry when launched. The active animation policy can suppress it."},
-    {"windowEffect", "Selects the Dock-integrated window minimize and restore effect. 3 is the macOS-style Genie effect, which falls back to Scale when Genie cannot run. Availability depends on the window and current animation policy."},
+    {"windowEffect", "Selects the Dock-integrated window minimize and restore effect. 0 uses Windows' current animation settings, including for the SnowDesktop Settings window. The destination Dock's monitor override takes precedence. Win+M uses this minimize effect for eligible windows when the Explorer hotkey integration is available. Show Desktop can use its separate screen-edge effect regardless of this value. 3 is the macOS-style Genie effect, which falls back to Scale when Genie cannot run. Availability depends on the window and current animation policy."},
     {"followComponentAppearance", "Inherits shared component appearance for the Dock. Independent Dock appearance uses its own preset and custom values."},
     {"customAppearance", "Stores independent Dock material used by the custom preset."},
     {"appearancePreset", "Selects the Dock material preset when independent appearance is active."},
@@ -378,6 +392,7 @@ inline constexpr auto Fields<DockSettings> = std::to_array<Description>({
     {"lastMonitorThemes", "Overrides the default and two window-scene themes for the last screen. A status bar merged with the Dock on this screen shares its appearance. Adding overrides requires Advanced Features."},
     {"otherMonitorThemes", "Overrides the default and two window-scene themes for screens between the first and last. Each screen matches window scenes independently. Adding overrides requires Advanced Features."},
     {"runningAreaCurrentMonitorOnly", "Filters the running area of every Dock by the monitor containing each window. False lists windows from all monitors. True lists windows from the Dock's own monitor and routes windows from monitors without a running area to the primary monitor's Dock when available. Per-monitor showRunningArea overrides still control whether an area is visible. Fixed launchers keep their normal behavior."},
+    {"mergedCenterWidthScalePercent", "Scales the central Dock content's maximum width from 50 to 200 percent of the automatic width on each monitor where the bars are merged. 100 preserves automatic sizing based on width and DPI. The center uses up to 80 percent of the full bar so room remains on both sides."},
 });
 
 template<>
@@ -393,8 +408,8 @@ inline constexpr auto Fields<DockMonitorOverride> = std::to_array<Description>({
     {"showFrequentItems", "Shows the Dock entries for frequently used items on this role. Null inherits the first monitor."},
     {"keepWhenDesktopHidden", "Keeps this role's Dock visible when SnowDesktop hides desktop items. Null inherits the first monitor."},
     {"showRunningArea", "Shows running application entries, their window titles and separate minimized thumbnails on this role. False keeps the Dock's launcher entries. Null follows the first monitor, where the running area is always enabled."},
-    {"hoverEffect", "Chooses the Dock hover effect for this role. 0 is off, 1 magnifies one icon, and 2 uses wave magnification. The wave eases back to the original size when hover ends. The active animation policy controls whether the effect runs. Null inherits the first monitor."},
-    {"hoverScale", "Sets the maximum wave magnification from 1 through 2. Null inherits the first monitor."},
+    {"hoverEffect", "Chooses the Dock hover effect for this role. 0 is off. In mode 1, a titled item magnifies when the pointer is over its icon. Mode 2 moves a wave of icon heights along the Dock, including the fixed controls beside a scrolling lane. A titled item peaks over its icon and retains some magnification over its text. Title text keeps its normal size. The active animation policy controls whether the effect runs. Null inherits the first monitor."},
+    {"hoverScale", "Sets the maximum icon scale for the Dock hover wave, from 1 through 2. The actual scale depends on the available space and the widths of nearby items. Null inherits the first monitor."},
     {"launchEffect", "Selects the application launch effect displayed on this role's Dock. 0 is off, 1 is bounce, and 2 is gentle scale. Null inherits the first monitor."},
     {"windowEffect", "Selects this Dock's minimize and restore animation when it is the animation destination. The supported values match dock.windowEffect. Null inherits the first monitor. Runtime animation policy and window support determine availability."},
 });
@@ -443,7 +458,7 @@ inline constexpr auto Fields<NavigationSettings> = std::to_array<Description>({
     {"mappingViewMode", "Selects presentation for mapped folders. 0 is tiles, 1 source order, and 2 initials."},
     {"widgetSortByInitial", "Stores per-component Quick Navigation alphabetical ordering using stable component IDs. Missing or false uses the original order."},
     {"appSuggestionsEnabled", "Shows eligible application suggestions in Quick Navigation."},
-    {"favoritesEnabled", "Enables the Quick Navigation favorites section."},
+    {"favoritesEnabled", "Shows the favorites section in the expanded Quick Navigation desktop tab in every view mode when the search is empty. Drag an item onto another favorite to save a new order."},
     {"favorites", "Stores ordered Quick Navigation shortcuts to files, folders, desktop items and applications."},
 });
 

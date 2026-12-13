@@ -231,7 +231,7 @@ struct SystemPanel::Impl
         animationToken = 0;
         if (!scheduler || animation::RuntimePopupEffect() == animation::NoEffect)
         { if (opening) { slide.ShowImmediately(); ApplyAnimation(); } else Hide(); return; }
-        slide.Configure(quick_navigation_animation_rules::Effect::Fade, animation::RuntimeDurationScale());
+        slide.Configure(quick_navigation_animation_rules::Effect::Fade, animation::RuntimeDurationScale(animation::SpeedScene::Popup));
         const auto now = static_cast<std::uint64_t>(UiAnimationScheduler::MonotonicMilliseconds());
         if (opening) { slide.ResetHidden(); slide.Open(now); }
         else { showing = false; frame.IsHitTestVisible(false); slide.Close(now); }

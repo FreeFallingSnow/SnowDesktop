@@ -1,5 +1,6 @@
 #include "ui/input/private_pointer.h"
 #include "app/app.h"
+#include "common/l10n.h"
 #include "app/dock/persistent_dock_host.h"
 #include "dock/dock_window_rules.h"
 #include "dock/dock_window_transition.h"
@@ -36,7 +37,8 @@ void DesktopApp::RefreshDragHintFromKeyboard()
             dragDropController_.IsExternalDragActive()
                 ? DropAction::Copy : DropAction::Move);
 
-    if (GetWidgetPairDragSource().widgetIndex < widgets_.size() &&
+    const bool overNativeDesktop = IsNativeDockDropAt(dragSession_.CurrentPoint(), dragSession_.SourceList());
+    if (!overNativeDesktop && GetWidgetPairDragSource().widgetIndex < widgets_.size() &&
         !dragDropController_.IsTransportActive())
     {
         RefreshDragTargetAt(dragSession_.CurrentPoint(), mods);
@@ -44,8 +46,16 @@ void DesktopApp::RefreshDragHintFromKeyboard()
         return;
     }
 
-    std::wstring hint = GetDockDragOutRemovalHint(dragSession_.CurrentPoint());
-    if (hint.empty()) hint = GetCurrentDragTargetHint(mods);
+    std::wstring hint;
+    if (overNativeDesktop)
+    {
+        hint = NativeDockDropHint(dragSession_.CurrentPoint(), mods);
+    }
+    else
+    {
+        hint = GetDockDragOutRemovalHint(dragSession_.CurrentPoint());
+        if (hint.empty()) hint = GetCurrentDragTargetHint(mods);
+    }
 
     if (dragDropController_.IsTransportActive())
     {
@@ -476,7 +486,8 @@ void DesktopApp::ScrollWidgetToMember(size_t widgetIndex, int memberIndex)
         scroll = std::clamp(scroll, 0, maxScroll);
         if (scroll == wc->GetScrollOffset()) return;
         auto* search = dynamic_cast<ScrollingItemWidget*>(wc);
-        if (!search || !search->SetFolderSearchScrollOffset(scroll)) widget.scrollOffset = scroll;
+        if (search) search->SetContentScrollOffset(scroll);
+        else widget.scrollOffset = scroll;
         if (auto* group = dynamic_cast<FileGroup*>(wc))
             group->InvalidateHostedView();
         else
@@ -957,14 +968,10 @@ void DesktopApp::NavigateWidgetMembers(WPARAM arrowKey)
             }
             else if (arrowKey == VK_DOWN)
             {
-                const auto& keys =
-                    group->GetVisibleItemKeys();
-                if (keys.empty()) return;
-                const size_t itemIndex =
-                    FindItemIndexByKey(keys.front());
-                if (itemIndex >= items_.size()) return;
                 clearSelectionForKeyboardNavigation();
-                items_[itemIndex].selected = true;
+                auto* item = group->GetMemberItem(0);
+                if (!item) return;
+                item->SetSelected(true);
                 keyboardNavInsideWidget_ = true;
                 keyboardNavWidgetIndex_ =
                     groupWidgetIndex;
@@ -981,7 +988,7 @@ void DesktopApp::NavigateWidgetMembers(WPARAM arrowKey)
             return;
         }
 
-        if (arrowKey == VK_UP && !childIds.empty())
+        if (arrowKey == VK_UP && !childIds.empty() && !group->UsesFolderSearch())
         {
             const auto& keys =
                 group->GetVisibleItemKeys();
@@ -1064,6 +1071,8 @@ void DesktopApp::NavigateWidgetMembers(WPARAM arrowKey)
                 dynamic_cast<CollectionGroup*>(c.get());
             if (group && group->GetWidgetData() == &widget)
             {
+                categorizedWidget = group;
+                if (group->UsesFolderSearch()) break;
                 const auto& keys =
                     group->GetVisibleItemKeys();
                 visibleKeys.assign(keys.begin(), keys.end());
@@ -1071,7 +1080,7 @@ void DesktopApp::NavigateWidgetMembers(WPARAM arrowKey)
             }
         }
         memberCount = visibleKeys.size();
-        if (memberCount == 0) return;
+        if (memberCount == 0 && (!categorizedWidget || !categorizedWidget->UsesFolderSearch())) return;
     }
     else if (widget.type == DesktopWidgetType::FileCategories)
     {

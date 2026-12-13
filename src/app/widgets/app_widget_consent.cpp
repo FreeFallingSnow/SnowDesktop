@@ -20,10 +20,9 @@ bool NeedsNativeHelperConsent(const snowdesktop::widget::InstalledPackage& packa
 {
     if (package.manifest.nativeHelpers.empty()) return false;
     if (package.permissionState != snowdesktop::widget::PermissionDecisionState::Granted) return true;
-    const bool required = std::find(package.manifest.permissions.begin(), package.manifest.permissions.end(),
-        "native.execute") != package.manifest.permissions.end();
-    return required && std::find(package.grantedPermissions.begin(), package.grantedPermissions.end(),
-        "native.execute") == package.grantedPermissions.end();
+    return std::ranges::any_of(package.manifest.permissions, [&](const auto& required) {
+        return std::ranges::find(package.grantedPermissions, required) == package.grantedPermissions.end();
+    });
 }
 
 const wchar_t* WidgetPermissionLabel(std::string_view permission)
@@ -234,14 +233,11 @@ void StartWidgetConsentDialog(HWND resultWindow,
     }).detach();
 }
 
-void ShowWidgetPermissionErrorAsync(
-    std::wstring title, std::wstring message)
+void ReportWidgetPermissionSaveFailure(const std::string& error)
 {
-    std::thread([title = std::move(title),
-                    message = std::move(message)]() {
-        snowdesktop::operation_feedback::ShowMessageBox(nullptr, message.c_str(), title.c_str(),
-            MB_OK | MB_ICONERROR);
-    }).detach();
+    const auto message = _LFW("app.widget_permission.save_failed", Utf8ToWide(error));
+    snowdesktop::operation_feedback::ShowMessageBox(nullptr, message.c_str(),
+        _LW("app.widget_permission.title"), MB_OK | MB_ICONERROR);
 }
 
 bool SameStringSet(const std::vector<std::string>& left,
@@ -313,10 +309,7 @@ bool DesktopApp::AddLuaWidgetAt(POINT screenPoint, const std::wstring& packageId
                 error);
         if (!applied)
         {
-            ShowWidgetPermissionErrorAsync(
-                _LW("app.widget_permission.title"),
-                _LFW("app.widget_permission.save_failed",
-                    Utf8ToWide(error)));
+            ReportWidgetPermissionSaveFailure(error);
             return false;
         }
     }
@@ -345,7 +338,10 @@ void DesktopApp::BeginLuaWidgetConsent(POINT screenPoint,
 {
     if (targetWidgetId.empty() && !createOnGrant) return;
     const auto package = WidgetEngine::GetWidgetPackage(packageId);
-    if (package && NeedsNativeHelperConsent(*package))
+    if (!package) return;
+
+    // The ordinary permission dialog cannot grant native execution.
+    if (!package->manifest.nativeHelpers.empty())
     {
         auto route = snowdesktop::SettingsRoute::ForPage(
             snowdesktop::SettingsPage::Widgets, "widgets.permissions");
@@ -382,7 +378,6 @@ void DesktopApp::BeginLuaWidgetConsent(POINT screenPoint,
         // explicit retry click cannot be swallowed indefinitely.
         pendingLuaWidgetConsent_.reset();
     }
-    if (!package) return;
     const auto requiredConsentPermissions =
         snowdesktop::widget::PermissionsRequiringConsent(
             package->manifest.permissions);
@@ -496,10 +491,7 @@ void DesktopApp::CompleteLuaWidgetConsent(
             grantedPermissions, grantedNetworkDomains, error);
     if (!applied)
     {
-        ShowWidgetPermissionErrorAsync(
-            _LW("app.widget_permission.title"),
-            _LFW("app.widget_permission.save_failed",
-                Utf8ToWide(error)));
+        ReportWidgetPermissionSaveFailure(error);
         return;
     }
     if (grant && pending.createOnGrant)

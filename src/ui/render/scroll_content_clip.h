@@ -90,6 +90,11 @@ private:
 class ScrollContentFadeCache
 {
 public:
+    ScrollContentFadeCache& ExpandedTitles()
+    {
+        if (!expandedTitles_) expandedTitles_ = std::make_unique<ScrollContentFadeCache>();
+        return *expandedTitles_;
+    }
 
     ID2D1LinearGradientBrush* Resolve(ID2D1DeviceContext* context,
         const D2D1_RECT_F& viewport, float leading, float trailing,
@@ -140,6 +145,7 @@ public:
     }
 
 private:
+    std::unique_ptr<ScrollContentFadeCache> expandedTitles_;
     Microsoft::WRL::ComPtr<ID2D1Device> device_;
     Microsoft::WRL::ComPtr<ID2D1LinearGradientBrush> brush_;
     float extent_ = 0.0f;
@@ -155,29 +161,22 @@ public:
     ScrollContentClip(ID2D1DeviceContext* context, ScrollContentFadeCache& cache,
         const RECT& viewport, int scrollOffset, int contentExtent, float fadeLength,
         ScrollContentAxis axis = ScrollContentAxis::Vertical)
-        : context_(context), backdropClip_(context, viewport)
+        : ScrollContentClip(context, cache, viewport,
+            ViewportFade(viewport, scrollOffset, contentExtent, fadeLength, axis))
     {
-        if (!context_) return;
-        const auto bounds = D2D1::RectF(
-            static_cast<float>(viewport.left), static_cast<float>(viewport.top),
-            static_cast<float>((std::max)(viewport.left, viewport.right)),
-            static_cast<float>((std::max)(viewport.top, viewport.bottom)));
-        context_->PushAxisAlignedClip(bounds, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-        const float extent = axis == ScrollContentAxis::Horizontal
-            ? bounds.right - bounds.left : bounds.bottom - bounds.top;
-        if (bounds.bottom <= bounds.top || bounds.right <= bounds.left || contentExtent <= 0 ||
-            !std::isfinite(fadeLength) || fadeLength <= 0.0f)
-            return;
+    }
 
-        // Keep the middle half clear even in a very small viewport. Grow the
-        // fade with the hidden distance so the first scroll pixel cannot dim
-        // a whole row. Trailing scroll padding is not hidden content.
-        const float offset = static_cast<float>((std::max)(0, scrollOffset));
-        const auto fade = ResolveScrollContentFade(extent, offset,
-            static_cast<float>(contentExtent) - extent, fadeLength, axis);
-        auto* brush = cache.Resolve(context_, bounds, fade.leading, fade.trailing, axis);
-        if (!brush) return;
-        opacityLayer_.emplace(context_, bounds, 1.0f, brush, fade);
+    static ScrollContentClip ForExpandedTitles(ID2D1DeviceContext* context,
+        ScrollContentFadeCache& cache, RECT viewport, LONG panelBottom,
+        int scrollOffset, float fadeLength)
+    {
+        // Keep the top fade and side edges. Expanded titles can continue
+        // down to the panel edge without fading at the scroll boundary.
+        const auto fade = ViewportFade(viewport, scrollOffset,
+            viewport.bottom - viewport.top, fadeLength, ScrollContentAxis::Vertical);
+        viewport.bottom = (std::max)(viewport.bottom, panelBottom);
+        return ScrollContentClip(context,
+            fade.leading > 0.0f ? cache.ExpandedTitles() : cache, viewport, fade);
     }
 
     ~ScrollContentClip()
@@ -191,6 +190,37 @@ public:
     ScrollContentClip& operator=(const ScrollContentClip&) = delete;
 
 private:
+    static ScrollContentFade ViewportFade(const RECT& viewport, int scrollOffset,
+        int contentExtent, float fadeLength, ScrollContentAxis axis)
+    {
+        if (viewport.bottom <= viewport.top || viewport.right <= viewport.left ||
+            contentExtent <= 0 || !std::isfinite(fadeLength) || fadeLength <= 0.0f)
+            return {0.0f, 0.0f, axis};
+        const float extent = static_cast<float>(axis == ScrollContentAxis::Horizontal
+            ? viewport.right - viewport.left : viewport.bottom - viewport.top);
+        // Keep the middle half clear even in a very small viewport. Grow the
+        // fade with the hidden distance so the first scroll pixel cannot dim
+        // a whole row. Trailing scroll padding is not hidden content.
+        return ResolveScrollContentFade(extent, static_cast<float>((std::max)(0, scrollOffset)),
+            static_cast<float>(contentExtent) - extent, fadeLength, axis);
+    }
+
+    ScrollContentClip(ID2D1DeviceContext* context, ScrollContentFadeCache& cache,
+        const RECT& viewport, ScrollContentFade fade)
+        : context_(context), backdropClip_(context, viewport)
+    {
+        if (!context_) return;
+        const auto bounds = D2D1::RectF(
+            static_cast<float>(viewport.left), static_cast<float>(viewport.top),
+            static_cast<float>((std::max)(viewport.left, viewport.right)),
+            static_cast<float>((std::max)(viewport.top, viewport.bottom)));
+        context_->PushAxisAlignedClip(bounds, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+        if (bounds.bottom <= bounds.top || bounds.right <= bounds.left) return;
+        auto* brush = cache.Resolve(context_, bounds, fade.leading, fade.trailing, fade.axis);
+        if (!brush) return;
+        opacityLayer_.emplace(context_, bounds, 1.0f, brush, fade);
+    }
+
     ID2D1DeviceContext* context_;
     ScopedIconBackdropClip backdropClip_;
     std::optional<ScopedContentOpacityLayer> opacityLayer_;

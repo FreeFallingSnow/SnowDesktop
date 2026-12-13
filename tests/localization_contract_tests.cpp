@@ -1314,13 +1314,21 @@ size_t TestWidgetManifests(
             catalogs.emplace(language, std::move(catalog));
         }
 
-        for (const auto& [language, catalog] :
-             globalCatalogs)
+        const bool starterTemplate = label ==
+            "widgets/snowdesktop-lua-widget/assets/widget-template/widget.json";
+        if (starterTemplate)
         {
-            (void)catalog;
-            Check(catalogs.contains(language),
-                label +
-                    ": missing widget locale " + language);
+            Check(catalogs.size() == 1 && catalogs.contains("en-US"),
+                label + ": the starter template must seed only en-US");
+        }
+        else
+        {
+            for (const auto& [language, catalog] : globalCatalogs)
+            {
+                (void)catalog;
+                Check(catalogs.contains(language),
+                    label + ": missing widget locale " + language);
+            }
         }
         if (catalogs.empty()) continue;
 

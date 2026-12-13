@@ -1,4 +1,5 @@
 #include "widget_package_manager.h"
+#include "drag_drop/drop_staging.h"
 #include "widget_package_source.h"
 #include "widget_package_manifest_fields.h"
 #include "widget_package_read.h"
@@ -147,7 +148,7 @@ bool WidgetPackageManager::CommitStagedPackage(
     const std::filesystem::path& stagedRoot, const PackageManifest& manifest,
     const PackageSourceRef& sourceRef, bool allowSourceChange,
     bool allowPermissionExpansion, InstalledPackage& installed,
-    std::string& error)
+    std::string& error, ArchiveInstallRetry* retry)
 {
     const auto existing = registry_.entries.find(manifest.id);
     if (existing != registry_.entries.end() &&
@@ -157,6 +158,7 @@ bool WidgetPackageManager::CommitStagedPackage(
         error = "package is already owned by provider " +
             existing->second.source.providerId +
             "; source changes require explicit confirmation";
+        if (retry) *retry = ArchiveInstallRetry::InstalledStateChanged;
         return false;
     }
     if (existing != registry_.entries.end() &&
@@ -164,6 +166,7 @@ bool WidgetPackageManager::CommitStagedPackage(
         manifest.version != existing->second.activeVersion)
     {
         error = "package updates cannot downgrade the active version; use rollback";
+        if (retry) *retry = ArchiveInstallRetry::InstalledStateChanged;
         return false;
     }
     const bool workshopUpdate = existing != registry_.entries.end() &&
@@ -206,6 +209,7 @@ bool WidgetPackageManager::CommitStagedPackage(
         if (!expansion.Empty())
         {
             error = DescribePermissionExpansion(expansion);
+            if (retry) *retry = ArchiveInstallRetry::InstalledStateChanged;
             return false;
         }
     }
@@ -218,6 +222,7 @@ bool WidgetPackageManager::CommitStagedPackage(
         if (existing != registry_.entries.end())
         {
             error = "this package version is already installed";
+            if (retry) *retry = ArchiveInstallRetry::InstalledStateChanged;
             return false;
         }
         // An interrupted/older installation can leave valid files without an
@@ -353,8 +358,10 @@ bool WidgetPackageManager::InstallArchive(
     const std::filesystem::path& archive, const PackageSourceRef& sourceRef,
     bool allowSourceChange, InstalledPackage& installed,
     ValidationReport& report, std::string& error,
-    bool allowPermissionExpansion, const PackageManifest* expectedManifest)
+    bool allowPermissionExpansion, const PackageManifest* expectedManifest,
+    ArchiveInstallRetry* retry)
 {
+    if (retry) *retry = ArchiveInstallRetry::Delayed;
     report = validator_.ValidateArchive(archive);
     if (!report.Ok())
     {
@@ -362,13 +369,23 @@ bool WidgetPackageManager::InstallArchive(
         return false;
     }
     const auto staging = CreateStagingPath("archive");
+    const auto quarantineStaging = [&](const std::filesystem::path& destination) {
+        std::error_code cleanupError;
+        if (!std::filesystem::exists(staging, cleanupError) && !cleanupError) return;
+        std::filesystem::rename(staging, destination, cleanupError);
+        if (!cleanupError) return;
+        // Archive extraction only creates an owned tree of regular entries.
+        // A failed move must not strand another copy in the staging directory.
+        if (!drop_staging::RemoveTree(staging))
+            error += "; cannot remove failed archive staging after quarantine move: " + cleanupError.message();
+    };
     report = {};
-    if (!ExtractArchive(archive, staging, report, error))
+    bool malformedArchive = false;
+    if (!ExtractArchive(archive, staging, report, error, &malformedArchive))
     {
-        const auto quarantine = paths_.quarantine /
-            (archive.stem().wstring() + L"-" + Utf8ToWide(Timestamp()));
-        std::error_code ec;
-        std::filesystem::rename(staging, quarantine, ec);
+        if (retry && malformedArchive) *retry = ArchiveInstallRetry::PackageChanged;
+        quarantineStaging(paths_.quarantine /
+            (archive.stem().wstring() + L"-" + Utf8ToWide(Timestamp())));
         return false;
     }
     PackageManifest manifest;
@@ -376,29 +393,22 @@ bool WidgetPackageManager::InstallArchive(
     if (!report.Ok())
     {
         error = "extracted package validation failed";
-        const auto quarantine = paths_.quarantine /
-            (archive.stem().wstring() + L"-" + Utf8ToWide(Timestamp()));
-        std::error_code ec;
-        std::filesystem::rename(staging, quarantine, ec);
+        quarantineStaging(paths_.quarantine /
+            (archive.stem().wstring() + L"-" + Utf8ToWide(Timestamp())));
         return false;
     }
     if (expectedManifest &&
         !MatchesExpectedManifest(manifest, *expectedManifest, error))
     {
-        const auto quarantine = paths_.quarantine /
-            (archive.stem().wstring() + L"-" + Utf8ToWide(Timestamp()));
-        std::error_code ec;
-        std::filesystem::rename(staging, quarantine, ec);
+        if (retry) *retry = ArchiveInstallRetry::PackageChanged;
+        quarantineStaging(paths_.quarantine /
+            (archive.stem().wstring() + L"-" + Utf8ToWide(Timestamp())));
         return false;
     }
     if (CommitStagedPackage(staging, manifest, sourceRef,
-        allowSourceChange, allowPermissionExpansion, installed, error))
+        allowSourceChange, allowPermissionExpansion, installed, error, retry))
         return true;
-    std::error_code commitError;
-    if (std::filesystem::exists(staging, commitError))
-        std::filesystem::rename(staging, paths_.quarantine /
-            (Utf8ToWide(manifest.id + "-" + manifest.version + "-" +
-                Timestamp())), commitError);
+    quarantineStaging(paths_.quarantine / Utf8ToWide(manifest.id + "-" + manifest.version + "-" + Timestamp()));
     return false;
 }
 

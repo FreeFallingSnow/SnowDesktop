@@ -7,6 +7,7 @@ local summary = module.require("modules/summary.lua")
 local readings = module.require("modules/readouts.lua")
 local display = module.require("modules/display_settings.lua")
 local hasBar = widget.hasFeature("widget.bar")
+local panelOptions = widget.hasFeature("widget.panel.options") and { showHeader = false } or nil
 local nativeBarSettings = hasBar and widget.hasFeature("settings.dynamicOptions")
 
 local requests = {
@@ -196,18 +197,18 @@ local function updateNextCurve(model)
     end
 end
 
-local function selectedAccount(model)
-    if not model.accountKey then return nil end
+local function selectedAccount(model, key)
+    if not key then return nil end
     for _, account in ipairs(model.slots.quota.data or {}) do
-        if readings.orderKey(account.id) == model.accountKey then return account end
+        if readings.orderKey(account.id) == key then return account end
     end
 end
 
 local function requestCurves(model)
     if not detailNeedsCurves(model) or not model.slots.history.data or not model.slots.quota.data then return end
-    local account = selectedAccount(model)
     model.curveQueue = {}
     if model.popupKind == "account" then
+        local account = selectedAccount(model, model.accountKey)
         if account then model.curveQueue[1] = account end
     else
         model.curveQueue = readings.accountPage(model)
@@ -286,7 +287,7 @@ end
 
 local function openPopover(model, kind, key, accountKey)
     if type(key) ~= "string" then return end
-    if model.activePopoverKey == key and not model.nextPopover then return end
+    if model.activePopoverKey == key then return end
     local pending = model.nextPopover
     model.nextPopover = { key = key, kind = kind, accountKey = accountKey }
     local width, height = 456, 510
@@ -353,7 +354,8 @@ local function action(context, model, event)
         openPopover(model, nil, "details")
     elseif id == "details.dock" then
         model.nextPopover = nil
-        widget.openPanel({ title = l10n.tr("lua_widget.magpie_dashboard.name"), width = 456, height = 510 })
+        widget.openPanel({ title = l10n.tr("lua_widget.magpie_dashboard.name"),
+            width = 456, height = 510, showHeader = panelOptions and panelOptions.showHeader })
     elseif id == "bar.options" then
         if model.barUsesNativeSettings then widget.openSettings()
         else
@@ -365,7 +367,7 @@ local function action(context, model, event)
         widget.invalidate()
     elseif id == "bar.hideName" and model.barSelectionCount == 1 then
         model.barHideName = event.checked == true
-        storage.set("barHideName", model.barHideName)
+        storage.set("barHideName", model.barHideName and "1" or "0")
         widget.invalidate()
     elseif id == "details.close" then
         if context.surface == "popover" then widget.closePopover()
@@ -515,8 +517,15 @@ local function event(context, model, value)
 end
 
 local function popup(context, model)
-    if model.popupKind == "order" then return summary.order(context, model) end
-    if model.popupKind == "account" then return detail.account(context, model, selectedAccount(model)) end
+    -- The host captures the opening frame before sending the opened event.
+    -- An active popover still needs its own content for the closing frame.
+    local opening = not model.activePopoverKey and model.nextPopover
+    local kind = opening and opening.kind or model.popupKind
+    if kind == "order" then return summary.order(context, model) end
+    if kind == "account" then
+        local key = opening and opening.accountKey or model.accountKey
+        return detail.account(context, model, selectedAccount(model, key))
+    end
     return detail.details(context, model)
 end
 
@@ -557,7 +566,7 @@ return widget.define({
     panel = detail.bar,
     statusBar = hasBar and {
         mode = "placement", size = bar.size, render = bar.render,
-        panelWidth = 456, panelHeight = 510, panel = detail.bar,
+        panelWidth = 456, panelHeight = 510, panelOptions = panelOptions, panel = detail.bar,
     } or nil,
     dock = hasBar and { size = bar.size, render = bar.render } or nil,
     event = event,

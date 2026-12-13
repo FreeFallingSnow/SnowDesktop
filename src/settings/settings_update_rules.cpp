@@ -44,12 +44,15 @@ bool IsGeneralShortcutOnlyCommit(
         before.gridPreviewHotkeyVirtualKey != after.gridPreviewHotkeyVirtualKey;
     return shortcutOrGameModeChanged &&
         before.agentOperationsEnabled == after.agentOperationsEnabled &&
-        before.showAdvancedSettings == after.showAdvancedSettings &&
         before.steamShowRunningStatus == after.steamShowRunningStatus &&
         before.steamRoomVisible == after.steamRoomVisible &&
         before.runtimeModules == after.runtimeModules &&
         before.autoStartEnabled == after.autoStartEnabled &&
+        before.autoStartPriority == after.autoStartPriority &&
         before.softwareDesktopEnabled == after.softwareDesktopEnabled &&
+        before.nativeDesktopArrangeByRows == after.nativeDesktopArrangeByRows &&
+        before.nativeDesktopArrangeSplitRows == after.nativeDesktopArrangeSplitRows &&
+        before.nativeDesktopArrangeStartNewLine == after.nativeDesktopArrangeStartNewLine &&
         before.diagnosticLogModules == after.diagnosticLogModules &&
         before.demoModeEnabled == after.demoModeEnabled &&
         before.doubleClickHideDesktop == after.doubleClickHideDesktop &&
@@ -58,6 +61,7 @@ bool IsGeneralShortcutOnlyCommit(
         before.nativeWindowSlideAnimationEnabled == after.nativeWindowSlideAnimationEnabled &&
         before.desktopIdleHideEnabled == after.desktopIdleHideEnabled &&
         before.desktopIdleHideDelaySeconds == after.desktopIdleHideDelaySeconds &&
+        before.desktopIdleHideAutoRestore == after.desktopIdleHideAutoRestore &&
         before.desktopIdleHidePauseWithWindows == after.desktopIdleHidePauseWithWindows &&
         before.screenTimeEnabled == after.screenTimeEnabled &&
         before.contextMenuExpandQuickActions == after.contextMenuExpandQuickActions &&
@@ -77,14 +81,14 @@ bool IsGeneralShortcutOnlyCommit(
         before.statusBar == after.statusBar &&
         before.animationMode == after.animationMode &&
         before.popupAnimationEffect == after.popupAnimationEffect &&
+        before.contextMenuSubmenuEffect == after.contextMenuSubmenuEffect &&
         before.widgetHoverExpandEffect == after.widgetHoverExpandEffect &&
         before.widgetHoverVisibilityEffect == after.widgetHoverVisibilityEffect &&
         before.animationSpeed == after.animationSpeed &&
+        before.animationSpeedOverrides == after.animationSpeedOverrides &&
         before.animationFrameLimit == after.animationFrameLimit &&
         before.animationEnergySaver == after.animationEnergySaver &&
         before.animationOnBattery == after.animationOnBattery &&
-        before.widgetDeveloperToolsEnabled ==
-            after.widgetDeveloperToolsEnabled &&
         std::strcmp(before.language, after.language) == 0;
 }
 
@@ -94,12 +98,15 @@ bool IsGeneralLoggingOnlyCommit(const GeneralSettings& before,
     return before.diagnosticLogModules != after.diagnosticLogModules &&
         before.gameMode == after.gameMode &&
         before.agentOperationsEnabled == after.agentOperationsEnabled &&
-        before.showAdvancedSettings == after.showAdvancedSettings &&
         before.steamShowRunningStatus == after.steamShowRunningStatus &&
         before.steamRoomVisible == after.steamRoomVisible &&
         before.runtimeModules == after.runtimeModules &&
         before.autoStartEnabled == after.autoStartEnabled &&
+        before.autoStartPriority == after.autoStartPriority &&
         before.softwareDesktopEnabled == after.softwareDesktopEnabled &&
+        before.nativeDesktopArrangeByRows == after.nativeDesktopArrangeByRows &&
+        before.nativeDesktopArrangeSplitRows == after.nativeDesktopArrangeSplitRows &&
+        before.nativeDesktopArrangeStartNewLine == after.nativeDesktopArrangeStartNewLine &&
         before.softwareDesktopHotkeyEnabled == after.softwareDesktopHotkeyEnabled &&
         before.softwareDesktopHotkeyModifiers == after.softwareDesktopHotkeyModifiers &&
         before.softwareDesktopHotkeyVirtualKey == after.softwareDesktopHotkeyVirtualKey &&
@@ -115,6 +122,7 @@ bool IsGeneralLoggingOnlyCommit(const GeneralSettings& before,
         before.nativeWindowSlideAnimationEnabled == after.nativeWindowSlideAnimationEnabled &&
         before.desktopIdleHideEnabled == after.desktopIdleHideEnabled &&
         before.desktopIdleHideDelaySeconds == after.desktopIdleHideDelaySeconds &&
+        before.desktopIdleHideAutoRestore == after.desktopIdleHideAutoRestore &&
         before.desktopIdleHidePauseWithWindows == after.desktopIdleHidePauseWithWindows &&
         before.screenTimeEnabled == after.screenTimeEnabled &&
         before.desktopPassthroughHotkeyEnabled == after.desktopPassthroughHotkeyEnabled &&
@@ -139,12 +147,13 @@ bool IsGeneralLoggingOnlyCommit(const GeneralSettings& before,
         before.barPanelAppearanceOverride == after.barPanelAppearanceOverride &&
         before.dockEnabled == after.dockEnabled &&
         before.statusBar == after.statusBar &&
-        before.widgetDeveloperToolsEnabled == after.widgetDeveloperToolsEnabled &&
         before.animationMode == after.animationMode &&
         before.popupAnimationEffect == after.popupAnimationEffect &&
+        before.contextMenuSubmenuEffect == after.contextMenuSubmenuEffect &&
         before.widgetHoverExpandEffect == after.widgetHoverExpandEffect &&
         before.widgetHoverVisibilityEffect == after.widgetHoverVisibilityEffect &&
         before.animationSpeed == after.animationSpeed &&
+        before.animationSpeedOverrides == after.animationSpeedOverrides &&
         before.animationFrameLimit == after.animationFrameLimit &&
         before.animationEnergySaver == after.animationEnergySaver &&
         before.animationOnBattery == after.animationOnBattery &&

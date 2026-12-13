@@ -15,10 +15,12 @@
 
 #include <algorithm>
 #include <charconv>
+#include <chrono>
 #include <fstream>
 #include <iterator>
 #include <limits>
 #include <system_error>
+#include <unordered_set>
 
 namespace snowdesktop::steam_bridge
 {
@@ -617,6 +619,60 @@ std::filesystem::path ProjectStore::StorePath() const
     return root_ / L"projects.json";
 }
 
+namespace
+{
+bool ReadPublishedBaselines(const std::optional<std::string>& text,
+    std::unordered_set<std::wstring>& retained)
+{
+    if (!text) return true;
+    JsonValue root;
+    std::string error;
+    if (!ParseJson(*text, root, error) || !root.IsObject()) return false;
+    const auto schema = JsonUnsigned(root, "schemaVersion");
+    const auto* projects = root.Find("projects");
+    if (!schema || (*schema != 1 && *schema != 2 && *schema != kProjectStoreSchemaVersion) ||
+        !projects || !projects->IsArray()) return false;
+    for (const auto& value : projects->array)
+    {
+        WorkshopProject project;
+        if (!ProjectFromJson(value, *schema, project, error)) return false;
+        retained.insert(Utf8ToWide(project.lastPublishedSha256));
+    }
+    return true;
+}
+
+// The caller holds the same store lock used by baseline creation and project commits.
+void CollectPublishedBaselines(const std::filesystem::path& root, const std::optional<std::string>& current)
+{
+    if (!current) return;
+    const auto directory = root / L"published-packages";
+    const DWORD attributes = GetFileAttributesW(directory.c_str());
+    if (attributes == INVALID_FILE_ATTRIBUTES ||
+        (attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) != FILE_ATTRIBUTE_DIRECTORY) return;
+
+    std::unordered_set<std::wstring> retained;
+    std::string readError;
+    std::optional<std::string> backup;
+    if (!ReadStoreFile(root / L"projects.json.bak", backup, readError) ||
+        !ReadPublishedBaselines(current, retained) || !ReadPublishedBaselines(backup, retained)) return;
+
+    const auto cutoff = std::filesystem::file_time_type::clock::now() - std::chrono::days(7);
+    std::error_code error;
+    for (std::filesystem::directory_iterator entry(directory, error), end; !error && entry != end; entry.increment(error))
+    {
+        const auto path = entry->path();
+        const auto hash = path.stem().native();
+        if (path.extension() != L".snowwidget" || hash.size() != 64 ||
+            hash.find_first_not_of(L"0123456789abcdef") != hash.npos || retained.contains(hash)) continue;
+        const DWORD fileAttributes = GetFileAttributesW(path.c_str());
+        if (fileAttributes == INVALID_FILE_ATTRIBUTES ||
+            (fileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_OFFLINE))) continue;
+        std::error_code stampError;
+        if (entry->last_write_time(stampError) < cutoff && !stampError) DeleteFileW(path.c_str());
+    }
+}
+}
+
 bool ProjectStore::Load(std::string& error)
 {
     error.clear();
@@ -632,6 +688,7 @@ bool ProjectStore::Load(std::string& error)
         WorkshopFileLock lock(root_);
         if (!lock || !ReadStoreFile(StorePath(), baseline_, error))
         { if (error.empty()) error = "project store is busy"; return false; }
+        CollectPublishedBaselines(root_, baseline_);
     }
     if (!baseline_) { loaded_ = true; loadFailed_ = false; return true; }
     const std::string& text = *baseline_;

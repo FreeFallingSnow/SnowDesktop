@@ -1931,6 +1931,7 @@ __declspec(noinline) int StartTaskWithDeferredError(lua_State* state,
     else if (taskName == "calendar.create" ||
         taskName == "calendar.update" ||
         taskName == "calendar.remove" ||
+        taskName == "calendar.linkLocal" ||
         taskName == "calendar.series.create" ||
         taskName == "calendar.series.update" ||
         taskName == "calendar.series.remove")
@@ -1944,7 +1945,10 @@ __declspec(noinline) int StartTaskWithDeferredError(lua_State* state,
             taskName == "calendar.series.update";
         const bool remove = taskName == "calendar.remove" ||
             taskName == "calendar.series.remove";
-        const bool create = !update && !remove;
+        const bool link = taskName == "calendar.linkLocal";
+        const bool referenceOnly = remove || link;
+        const bool create = !update && !referenceOnly;
+        const bool needsRevision = update || link || (seriesTask && remove);
         lua_pushnil(state);
         while (lua_next(state, 2) != 0)
         {
@@ -1959,21 +1963,24 @@ __declspec(noinline) int StartTaskWithDeferredError(lua_State* state,
             const std::string_view key(
                 keyValue ? keyValue : "", keyLength);
             const bool known = key == "id" ||
-                (seriesTask && remove && key == "expectedRevision") ||
+                (create && (key == "calendarId" || key == "bindLocal" ||
+                    key == "sourceId" || key == "sourceRevision")) ||
+                (!seriesTask && update && key == "setReminder") ||
+                (needsRevision && key == "expectedRevision") ||
                 (seriesTask && (key == "kind" || key == "dates" ||
                     key == "startDate" || key == "endDate" ||
                     key == "interval" || key == "weekdays" ||
                     key == "monthDay")) ||
-                (!remove && (key == "title" || key == "date" ||
+                (!referenceOnly && (key == "title" || key == "date" ||
                     key == "allDay" || key == "startMinutes" ||
                     key == "endMinutes" || key == "notes" ||
                     key == "reminderMinutes" ||
                     key == "expectedRevision"));
             const bool allowed = known &&
-                (update || (seriesTask && remove) || key != "expectedRevision") &&
+                (needsRevision || key != "expectedRevision") &&
                 (!create || key != "id") &&
-                (!remove || key == "id" ||
-                    (seriesTask && key == "expectedRevision"));
+                (!referenceOnly || key == "id" ||
+                    (needsRevision && key == "expectedRevision"));
             if (!allowed)
             {
                 lua_pop(state, 2);
@@ -2011,7 +2018,7 @@ __declspec(noinline) int StartTaskWithDeferredError(lua_State* state,
             return valid;
         };
 
-        if (update || remove)
+        if (!create)
         {
             std::string id;
             if (!readText("id", 128, false, id))
@@ -2019,6 +2026,52 @@ __declspec(noinline) int StartTaskWithDeferredError(lua_State* state,
                     "task.start: %s id must contain 1 to 128 bytes of valid UTF-8",
                     taskName.c_str());
             arguments.emplace("id", std::move(id));
+        }
+        if (create)
+        {
+            lua_getfield(state, 2, "calendarId");
+            const bool hasCalendar = !lua_isnil(state, -1);
+            lua_pop(state, 1);
+            if (hasCalendar)
+            {
+                std::string calendarId;
+                if (!readText("calendarId", 512, false, calendarId))
+                    return PushTaskStartError(state, "task.start: calendarId must be valid UTF-8");
+                arguments.emplace("calendarId", std::move(calendarId));
+            }
+            lua_getfield(state, 2, "bindLocal");
+            const bool binding = lua_isboolean(state, -1) && lua_toboolean(state, -1);
+            const bool validBinding = lua_isnil(state, -1) || lua_isboolean(state, -1);
+            lua_pop(state, 1);
+            lua_getfield(state, 2, "sourceId");
+            const bool hasSource = !lua_isnil(state, -1);
+            lua_pop(state, 1);
+            lua_getfield(state, 2, "sourceRevision");
+            const bool hasRevision = !lua_isnil(state, -1);
+            lua_pop(state, 1);
+            if (!validBinding || (binding && !hasCalendar) || (seriesTask && hasCalendar && !binding) ||
+                hasSource != hasRevision || (hasSource && !binding))
+                return PushTaskStartError(state, "task.start: invalid calendar binding arguments");
+            if (binding) arguments.emplace("bindLocal", "1");
+            if (hasSource)
+            {
+                std::string source;
+                lua_Integer revision = 0;
+                if (!readText("sourceId", 128, false, source) || !readInteger("sourceRevision", revision) ||
+                    revision <= 0 || revision > std::numeric_limits<int>::max())
+                    return PushTaskStartError(state, "task.start: invalid calendar binding source");
+                arguments.emplace("sourceId", std::move(source));
+                arguments.emplace("sourceRevision", std::to_string(revision));
+            }
+        }
+        if (update && !seriesTask)
+        {
+            lua_getfield(state, 2, "setReminder");
+            const bool valid = lua_isnil(state, -1) || lua_isboolean(state, -1);
+            const bool setReminder = lua_toboolean(state, -1);
+            lua_pop(state, 1);
+            if (!valid) return PushTaskStartError(state, "task.start: setReminder must be a boolean");
+            if (setReminder) arguments.emplace("setReminder", "1");
         }
         if (seriesTask)
         {
@@ -2086,7 +2139,7 @@ __declspec(noinline) int StartTaskWithDeferredError(lua_State* state,
                     return PushTaskStartError(state, "task.start: calendar series dates or weekdays is invalid");
             }
         }
-        if (!remove)
+        if (!referenceOnly)
         {
             std::string title;
             std::string date;
@@ -2143,28 +2196,15 @@ __declspec(noinline) int StartTaskWithDeferredError(lua_State* state,
             arguments.emplace("reminderMinutes",
                 std::to_string(reminderMinutes));
 
-            if (update)
-            {
-                lua_Integer expectedRevision = 0;
-                if (!readInteger("expectedRevision", expectedRevision) ||
-                    expectedRevision <= 0 ||
-                    expectedRevision > std::numeric_limits<int>::max())
-                {
-                    return PushTaskStartError(state,
-                        "task.start: calendar expectedRevision must be a positive integer");
-                }
-                arguments.emplace("expectedRevision",
-                    std::to_string(expectedRevision));
-            }
         }
-        else if (seriesTask)
+        if (needsRevision)
         {
             lua_Integer expectedRevision = 0;
             if (!readInteger("expectedRevision", expectedRevision) ||
                 expectedRevision <= 0 ||
                 expectedRevision > std::numeric_limits<int>::max())
                 return PushTaskStartError(state,
-                    "task.start: calendar series expectedRevision must be a positive integer");
+                    "task.start: calendar expectedRevision must be a positive integer");
             arguments.emplace("expectedRevision", std::to_string(expectedRevision));
         }
     }

@@ -1,5 +1,6 @@
 #include "dock_window_preview.h"
 #include "dock_window_preview_layout.h"
+#include "common/l10n.h"
 #include "diagnostics/diagnostic_log.h"
 #include <commctrl.h>
 #include <algorithm>
@@ -428,16 +429,32 @@ void DockWindowPreview::UpdateToolbarTooltips()
 {
     ClearToolbarTooltips();
     toolbarTooltips_.resize(windows_.size(), nullptr);
-    for (size_t index = 0; index < windows_.size() && index < toolbars_.size(); ++index)
+    for (size_t index = 0; index < windows_.size(); ++index)
     {
-        if (!snowdesktop::thumbnail_toolbar::VisibleCount(toolbars_[index])) continue;
+        const bool hasNativeButtons = index < toolbars_.size() &&
+            snowdesktop::thumbnail_toolbar::VisibleCount(toolbars_[index]);
+        RECT client{};
+        GetClientRect(windows_[index], &client);
+        RECT recovery = index < items_.size() && items_[index].canRecoverDisplay
+            ? CalculateDockWindowPreviewRecoveryButtonRect(client, dpi_) : RECT{};
+        if (!hasNativeButtons && IsRectEmpty(&recovery)) continue;
         const HWND tooltip = CreateWindowExW(WS_EX_TOPMOST | WS_EX_NOACTIVATE, TOOLTIPS_CLASSW, nullptr,
             WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT,
             windows_[index], nullptr, instance_, nullptr);
         if (!tooltip) continue;
         toolbarTooltips_[index] = tooltip;
         SendMessageW(tooltip, TTM_SETMAXTIPWIDTH, 0, MulDiv(320, static_cast<int>(dpi_), 96));
-        RECT client{}; GetClientRect(windows_[index], &client);
+        if (!IsRectEmpty(&recovery))
+        {
+            TOOLINFOW tool{sizeof(tool)};
+            tool.uFlags = TTF_SUBCLASS | TTF_TRANSPARENT;
+            tool.hwnd = windows_[index];
+            tool.uId = snowdesktop::thumbnail_toolbar::kMaximumButtons + 1;
+            tool.rect = recovery;
+            tool.lpszText = const_cast<wchar_t*>(_LW("dock.preview.recover_display"));
+            SendMessageW(tooltip, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&tool));
+        }
+        if (!hasNativeButtons) continue;
         const auto rects = ButtonRects(client, dpi_, toolbars_[index]);
         for (DWORD button = 0; button < toolbars_[index].count; ++button)
         {

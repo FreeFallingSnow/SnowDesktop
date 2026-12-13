@@ -38,6 +38,11 @@ local function enabled(key, fallback)
     return value==true or value==1 or value=="1" or value=="true"
 end
 
+local function storeFill(enabled)
+    -- Older host settings readers expect a string for boolean fields.
+    storage.set("fill",enabled and "1" or "0")
+end
+
 local function button(key, label, row, active, icon)
     local glyphs={chevron_left=0xF053,chevron_right=0xF054,play=0xF04B,pause=0xF04C,
         more_horizontal=0xF141,chevron_up=0xF077,chevron_down=0xF078,dismiss=0xF00D,refresh=0xF021}
@@ -64,6 +69,8 @@ local function text(key, value, row, secondary)
 end
 
 local function setup(context)
+    local storedFill=storage.get("fill")
+    if type(storedFill)=="boolean" then storeFill(storedFill) end
     if storage.get("_albumPagingProbe")~=nil then storage.remove("_albumPagingProbe") end
     local sources=album.decodeSources(storage.get("sources"))
     local bindFolders=enabled("bindFolders",false)
@@ -304,7 +311,7 @@ local function event(context,m,e)
         elseif id=="previous" then a:step(-1,false)
         elseif id=="next" then a:step(1,false)
         elseif id=="toggle" then storage.set("paused",not enabled("paused",false)); a.elapsed=0
-        elseif id=="fill" then storage.set("fill",not enabled("fill",true))
+        elseif id=="fill" then storeFill(not enabled("fill",true))
         elseif id=="album.hover" then widget.invalidate();return
         elseif id=="settings" then widget.openSettings()
         elseif id=="page.previous" then m.page=math.max(1,m.page-1)

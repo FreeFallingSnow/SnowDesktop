@@ -1,11 +1,18 @@
 #pragma once
+#include "layout/item_location.h"
 #include "ui/menu/modern_menu.h"
 #include "ui/menu/menu_icon_render.h"
 #include "shell_extension_diagnostics.h"
 #include "shell_extension_service.h"
 #include "shell_extension_menu_rows.h"
+#include "shortcut_category_target.h"
 #include <algorithm>
+#include <iterator>
+#include <map>
 #include <set>
+#include <utility>
+#include <shlobj.h>
+#include <shlwapi.h>
 
 namespace snowdesktop::shell_extensions
 {
@@ -116,26 +123,22 @@ class Presentation
         initialRevision_ = view.revision;
         cached_ = std::move(view.snapshot);
         contexts_ = view.contexts;
-        bool startShown = false, normalNeeded = false;
+        bool normalNeeded = false;
         const unsigned candidates = contexts_ ? contexts_ : source.background || source.context == Context::Desktop
             ? ContextBit(source.context == Context::Desktop ? Context::Desktop : Context::FolderBackground) : 3u;
         for (int i = 0; i < 4; ++i) if (candidates & (1u << i))
             for (const auto &id : EffectiveShownIds(prefs_, static_cast<Context>(i)))
             {
-                const auto *pair = StatePairForId(id);
-                if (pair && pair->id == "state:start-pin") startShown = true;
-                else { normalNeeded = true; refreshState_ |= pair != nullptr; }
+                normalNeeded = true;
+                refreshState_ |= StatePairForId(id) != nullptr;
             }
-        startLane_ = startShown && !normalNeeded && !source.background && source.context != Context::Desktop && source.paths.size() == 1;
-        if (startShown && !startLane_) { normalNeeded = true; refreshState_ = true; }
         if (cached_)
         {
             // Pin state is external to the shortcut's timestamp. Display the
             // ordinary warm rows immediately, but materialize state commands
             // only from this opening's fresh native query.
             std::erase_if(cached_->entries, [this](const auto &e) {
-                const auto *pair = StatePairForVerb(e.key);
-                return pair && (refreshState_ || (startLane_ && pair->id == "state:start-pin"));
+                return refreshState_ && StatePairForVerb(e.key);
             });
         }
         normalDone_ = !normalNeeded || (cached_.has_value() && !cachedOriginal_ && !refreshState_ &&
@@ -147,45 +150,42 @@ class Presentation
             if (refreshState_) service_.Invalidate(source_);
             service_.Query(source_, QueryPriority::Menu, refreshState_ || !view.error.empty());
         }
-        startDone_ = !startLane_;
-        if (startLane_)
-        {
-            startSource_ = source_; startSource_.startPinOnly = true;
-            startRevision_ = service_.View(startSource_).revision;
-            service_.Invalidate(startSource_);
-            service_.Query(startSource_, QueryPriority::Menu, true);
-        }
     }
     ~Presentation()
     {
-        // No query is owned by a popup. Closing only drops this immutable view;
-        // the service completes valid in-flight work for the next opening.
+        // The service may finish ordinary extension queries after the popup
+        // closes. The built-in session owns tokens for this opening only.
         for (auto image : images_) DeleteObject(image);
     }
-    void Attach(std::vector<modern_menu::Item> &items, modern_menu::Options &options, UINT moreCommand)
+    void Attach(std::vector<modern_menu::Item> &items, modern_menu::Options &options, UINT moreCommand,
+                UINT openCommand, std::wstring openWithLabel)
     {
         imageDpi_ = options.dpi ? options.dpi : USER_DEFAULT_SCREEN_DPI;
         MoveMoreToBottom(items, moreCommand);
+        StartBuiltinFileMenu(items, openCommand, std::move(openWithLabel));
+        if (builtinFilePending_ || builtinArchivePending_) AddBuiltinFilePlaceholders(items, moreCommand);
         if (cached_) UpdateNormal(items, cached_->entries, moreCommand, false, cachedOriginal_);
         if (!normalDone_)
         {
             const auto view = service_.MenuDisplay(normalSource_, prefs_, true);
             ShowRoots(items, view, moreCommand);
         }
-        if ((!normalDone_ || !startDone_) && !source_.paths.empty())
+        UpdateBuiltinFileDivider(items);
+        if (!QueriesFinished())
         {
-            options.pollItemsFinished = [this] { return normalDone_ && startDone_; };
+            options.pollItemsFinished = [this] { return QueriesFinished(); };
             options.pollItemsStablePrefix = true;
             options.pollPrefetchedSubmenus = true;
-            options.pollItems = [this, moreCommand](const auto &current, bool canApply) -> std::optional<std::vector<modern_menu::Item>> {
-                if (!canApply)
+            options.pollItems = [this, moreCommand](
+                const auto &current, bool canApply) -> std::optional<std::vector<modern_menu::Item>> {
+                if (!canApply || QueriesFinished())
                 {
                     // The existing query continues while UI changes are held.
                     // Missing/failed/slow results never start another query.
                     return {};
                 }
                 auto updated = current;
-                bool progressed = false;
+                bool progressed = PollBuiltinMenus(updated, moreCommand);
                 if (!normalDone_)
                 {
                     auto view = service_.MenuDisplay(normalSource_, prefs_, true);
@@ -198,8 +198,7 @@ class Presentation
                             const bool warm = cached_.has_value();
                             std::erase_if(additions, [&](const auto &e) {
                                 const auto *pair = StatePairForVerb(e.key);
-                                return (startLane_ && pair && pair->id == "state:start-pin") ||
-                                    (warm && !cachedOriginal_ && refreshState_ && !pair);
+                                return warm && !cachedOriginal_ && refreshState_ && !pair;
                             });
                             progressed |= UpdateNormal(updated, additions, moreCommand, false,
                                 normalSource_.originalShortcutOnly, true);
@@ -209,36 +208,278 @@ class Presentation
                         progressed |= normalDone_;
                     }
                 }
-                if (!startDone_)
+                if (progressed)
                 {
-                    auto view = service_.MenuDisplay(startSource_, prefs_, true);
-                    if (!view.pending)
-                    {
-                        if (view.snapshot && view.revision > startRevision_ && view.error.empty())
-                            UpdateNormal(updated, view.snapshot->entries, moreCommand);
-                        startDone_ = progressed = true;
-                    }
+                    UpdateBuiltinFileDivider(updated);
+                    return updated;
                 }
-                // Each stream can publish independently; an empty/failed
-                // stream also completes, without waiting for other extensions.
-                if (progressed) return updated;
                 return {};
             };
         }
     }
     bool Invoke(UINT command, POINT point, HWND owner = nullptr)
     {
+        if (extractCommand_ && command == extractCommand_)
+        {
+            ExtractArchiveFromMenu(source_.paths.front(), owner, completed_);
+            return true;
+        }
+        if (const auto found = builtinFileTokens_.find(command); found != builtinFileTokens_.end())
+        {
+            const auto& action = found->second;
+            try { action.session->Invoke(action.token, point, owner); }
+            catch (...) { if (completed_) completed_(false); }
+            return true;
+        }
         const auto found = commands_.find(command);
         if (found == commands_.end()) return false;
-        const auto *pair = found->second.empty() ? nullptr : StatePairForVerb(std::get<1>(found->second.back()));
-        const auto &query = startLane_ && pair && pair->id == "state:start-pin" ? startSource_ :
-            originalCommands_.contains(command) ? originalSource_ : source_;
+        const auto &query = originalCommands_.contains(command) ? originalSource_ : source_;
         service_.Execute(query,
             found->second, point, completed_, owner);
         return true;
     }
 
   private:
+    bool QueriesFinished() const
+    {
+        return normalDone_ && !builtinFilePending_ && !builtinArchivePending_ && !openWithMenuPending_;
+    }
+
+    static bool CanPrepareOpenWith(const std::wstring &path)
+    {
+        const auto eligibleType = [](const wchar_t *extension) {
+            return !item_location::IsLibraryAddress(extension) &&
+                !PathIsExe(extension) && lstrcmpiW(extension, L".url") != 0 &&
+                lstrcmpiW(extension, L".website") != 0 && lstrcmpiW(extension, L".appref-ms") != 0;
+        };
+        const auto *extension = PathFindExtensionW(path.c_str());
+        if (!eligibleType(extension)) return false;
+        const DWORD attributes = GetFileAttributesW(path.c_str());
+        if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_DIRECTORY)) return false;
+        if (lstrcmpiW(extension, L".lnk") != 0) return true;
+
+        // Use only the path and attributes stored in the shortcut. The live
+        // Shell query runs in the helper, where an offline target can wait.
+        const auto link = category_collection_rules::LoadFileShellLink(path);
+        wchar_t target[32768]{};
+        WIN32_FIND_DATAW saved{};
+        if (!link || link->GetPath(target, static_cast<int>(std::size(target)), &saved, SLGP_RAWPATH) != S_OK ||
+            !target[0] || (saved.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+            return false;
+        return !item_location::IsLibraryAddress(target) &&
+            eligibleType(PathFindExtensionW(saved.cFileName[0] ? saved.cFileName : target));
+    }
+    void StartBuiltinFileMenu(std::vector<modern_menu::Item> &items, UINT openCommand, std::wstring openWithLabel)
+    {
+        if (source_.background || source_.paths.empty()) return;
+        builtinArchivePending_ = source_.paths.size() <= 256;
+        builtinFilePending_ = source_.paths.size() == 1;
+        const auto anchor = std::find_if(items.begin(), items.end(), [openCommand](const auto &item) {
+            return openCommand && item.command == openCommand && item.enabled && !item.separator;
+        });
+        if (anchor == items.end() || source_.paths.size() != 1 || !CanPrepareOpenWith(source_.paths.front())) return;
+        // The application list starts on the first poll after the menu paints.
+        // Its STA and invocation tokens are independent of the other commands.
+        openWithMenuPending_ = true;
+        modern_menu::Item row;
+        row.command = openWithCommand_ = ++nextCommand_;
+        row.label = std::move(openWithLabel);
+        row.glyph = presentation_detail::CommandGlyph("openwith");
+        row.enabled = false;
+        row.childrenPending = true;
+        items.insert(std::next(anchor), std::move(row));
+    }
+    bool PollBuiltinMenus(std::vector<modern_menu::Item> &items, UINT moreCommand)
+    {
+        bool progressed = false;
+        const auto pollBuiltin = [&](std::unique_ptr<Session>& session, bool& pending, bool archive) {
+            if (!pending) return;
+            if (!session)
+            {
+                Request request;
+                request.paths = source_.paths;
+                request.fileMenuScope = archive ? FileMenuScope::BuiltinArchive : FileMenuScope::Builtin;
+                try { session = std::make_unique<Session>(request); }
+                catch (...)
+                {
+                    MenuTrace(archive ? "builtin_file.archive" : "builtin_file.state", "query_unavailable");
+                    pending = false;
+                    CompleteBuiltinFileMenu(items, Reply{}, moreCommand, nullptr, archive);
+                    progressed = true;
+                    return;
+                }
+            }
+            auto reply = session->Poll();
+            if (reply)
+            {
+                pending = false;
+                CompleteBuiltinFileMenu(items, *reply, moreCommand, session.get(), archive);
+                if (!reply->ok) session.reset();
+                progressed = true;
+            }
+        };
+        pollBuiltin(builtinArchiveMenu_, builtinArchivePending_, true);
+        pollBuiltin(builtinFileMenu_, builtinFilePending_, false);
+        if (openWithMenuPending_)
+        {
+            if (!openWithMenu_)
+            {
+                Request request;
+                request.paths = source_.paths;
+                request.fileMenuScope = FileMenuScope::OpenWith;
+                try { openWithMenu_ = std::make_unique<Session>(request); }
+                catch (...)
+                {
+                    MenuTrace("builtin_file.open_with", "query_unavailable");
+                    openWithMenuPending_ = false;
+                    CompleteOpenWith(items, nullptr);
+                    return true;
+                }
+            }
+            if (auto reply = openWithMenu_->Poll())
+            {
+                openWithMenuPending_ = false;
+                CompleteOpenWith(items, reply->ok && !reply->entries.empty() ? &reply->entries.front() : nullptr);
+                if (!reply->ok) openWithMenu_.reset();
+                progressed = true;
+            }
+        }
+        return progressed;
+    }
+    static bool IsArchivePosition(presentation_detail::BuiltinFilePosition position)
+    {
+        using presentation_detail::BuiltinFilePosition;
+        return position == BuiltinFilePosition::Compress || position == BuiltinFilePosition::Extract;
+    }
+    void AddBuiltinFilePlaceholders(std::vector<modern_menu::Item> &items, UINT moreCommand)
+    {
+        auto entries = BuildBuiltinFilePlaceholders(source_);
+        std::stable_sort(entries.begin(), entries.end(), [](const auto& left, const auto& right) {
+            return presentation_detail::BuiltinFilePositionForVerb(left.key) <
+                presentation_detail::BuiltinFilePositionForVerb(right.key);
+        });
+        std::vector<modern_menu::Item> pendingRows;
+        for (const auto& entry : entries)
+        {
+            const auto position = presentation_detail::BuiltinFilePositionForVerb(entry.key);
+            auto label = presentation_detail::BuiltinFileLabel(entry.key);
+            modern_menu::Item row;
+            row.command = ++nextCommand_;
+            row.label = std::move(label.text);
+            row.accessKey = label.accessKey;
+            if (const auto glyph = presentation_detail::BuiltinFileGlyph(entry.key)) row.glyph = glyph;
+            row.builtinIcon = presentation_detail::BuiltinFileIcon(entry.key);
+            row.enabled = false;
+            row.childrenPending = true;
+            builtinPlaceholders_.emplace(position, row.command);
+            builtinRows_.emplace(row.command, position);
+            pendingRows.push_back(std::move(row));
+        }
+        Insert(items, pendingRows, moreCommand, true);
+    }
+    void CompleteBuiltinFileMenu(std::vector<modern_menu::Item> &items, const Reply &reply, UINT moreCommand,
+        Session* session, bool archive)
+    {
+        using presentation_detail::BuiltinFilePosition;
+        std::multimap<BuiltinFilePosition, const Entry*> resolved;
+        if (reply.ok && session)
+        {
+            for (const auto& entry : reply.entries)
+            {
+                const auto position = presentation_detail::BuiltinFilePositionForVerb(entry.key);
+                if (IsArchivePosition(position) == archive && entry.enabled && (entry.token || !entry.children.empty()))
+                    resolved.emplace(position, &entry);
+            }
+        }
+        const auto removed = std::erase_if(items, [&](const auto& item) {
+            if (item.separator && item.command == BuiltinFileDivider) return true;
+            const auto row = builtinRows_.find(item.command);
+            if (!item.childrenPending || row == builtinRows_.end() || IsArchivePosition(row->second) != archive)
+                return false;
+            builtinRows_.erase(row);
+            return true;
+        });
+        std::vector<modern_menu::Item> rows;
+        auto previous = BuiltinFilePosition::Other;
+        for (const auto& [position, entry] : resolved)
+        {
+            // A folder shortcut can resolve Quick Access in the slot initially
+            // reserved for a file favorite. Give each position one command ID.
+            if (position != BuiltinFilePosition::Other && position == previous) continue;
+            previous = position;
+            const auto slot = builtinPlaceholders_.find(position);
+            auto row = Convert({*entry}, {}, false, session, slot != builtinPlaceholders_.end() ? slot->second : 0);
+            if (position == BuiltinFilePosition::Extract && source_.paths.size() == 1 &&
+                entry->token && entry->children.empty())
+            {
+                extractCommand_ = row.front().command;
+                builtinFileTokens_.erase(extractCommand_);
+            }
+            builtinRows_.emplace(row.front().command, position);
+            rows.push_back(std::move(row.front()));
+        }
+        std::erase_if(builtinPlaceholders_, [archive](const auto& slot) { return IsArchivePosition(slot.first) == archive; });
+        Insert(items, rows, moreCommand, true);
+        std::vector<modern_menu::Item*> slots;
+        std::vector<modern_menu::Item> ordered;
+        for (auto& item : items)
+            if (builtinRows_.contains(item.command))
+            {
+                slots.push_back(&item);
+                ordered.push_back(std::move(item));
+            }
+        std::stable_sort(ordered.begin(), ordered.end(), [&](const auto& left, const auto& right) {
+            return builtinRows_.at(left.command) < builtinRows_.at(right.command);
+        });
+        auto orderedRow = ordered.begin();
+        for (auto* slot : slots) *slot = std::move(*orderedRow++);
+        if (removed) presentation_detail::RemoveEmptySeparators(items);
+    }
+    void CompleteOpenWith(std::vector<modern_menu::Item> &items, const Entry* chooser)
+    {
+        if (!openWithCommand_) return;
+        const auto row = std::find_if(items.begin(), items.end(), [this](const auto &item) {
+            return !item.separator && item.command == openWithCommand_;
+        });
+        if (row == items.end()) return;
+        if (chooser && chooser->enabled)
+        {
+            row->children = Convert(chooser->children, {}, false, openWithMenu_.get());
+            presentation_detail::RemoveEmptySeparators(row->children);
+            if (!row->children.empty() || chooser->token)
+            {
+                // An unassociated file has a chooser token, with no cascade.
+                if (row->children.empty()) builtinFileTokens_.emplace(row->command, SessionCommand{openWithMenu_.get(), chooser->token});
+                row->enabled = true;
+                row->childrenPending = false;
+                return;
+            }
+        }
+        items.erase(row);
+        openWithCommand_ = 0;
+    }
+    void UpdateBuiltinFileDivider(std::vector<modern_menu::Item> &items) const
+    {
+        const auto isExtension = [this](const auto &item) { return rowEntries_.contains(item.command); };
+        const auto divider = std::find_if(items.begin(), items.end(), [](const auto &item) {
+            return item.separator && item.command == BuiltinFileDivider;
+        });
+        if (divider != items.end())
+        {
+            const auto next = std::next(divider);
+            if (!builtinRows_.empty() && next != items.end() && isExtension(*next)) return;
+            items.erase(divider);
+        }
+        if (builtinRows_.empty()) return;
+        const auto firstExtension = std::find_if(items.begin(), items.end(), isExtension);
+        if (firstExtension != items.end() && firstExtension != items.begin() && !std::prev(firstExtension)->separator)
+        {
+            modern_menu::Item separator;
+            separator.separator = true;
+            separator.command = BuiltinFileDivider;
+            items.insert(firstExtension, std::move(separator));
+        }
+    }
     bool ShowRoots(std::vector<modern_menu::Item> &items, const MenuView &view, UINT moreCommand)
     {
         if (cached_ || !view.roots || view.roots->entries.empty() || rootRevision_ == view.revision) return false;
@@ -249,6 +490,7 @@ class Presentation
     {
         if (rootCommands_.empty()) return false;
         std::erase_if(items, [&](const auto &item) {
+            if (item.separator && item.command == BuiltinFileDivider) return true;
             if (!rootCommands_.contains(item.command)) return false;
             rowEntries_.erase(item.command);
             return true;
@@ -304,13 +546,15 @@ class Presentation
         return left && right && GetObjectW(left, sizeof(a), &a) && GetObjectW(right, sizeof(b), &b) &&
             a.bmWidth == b.bmWidth && a.bmHeight == b.bmHeight;
     }
-    static void Insert(std::vector<modern_menu::Item> &items, const std::vector<modern_menu::Item> &additions,
-                       UINT moreCommand)
+    void Insert(std::vector<modern_menu::Item> &items, const std::vector<modern_menu::Item> &additions,
+                UINT moreCommand, bool beforeExtensions = false)
     {
         if (additions.empty())
             return;
-        const auto anchor = std::find_if(items.begin(), items.end(),
-            [=](const auto &item) { return moreCommand && item.command == moreCommand; });
+        const auto anchor = std::find_if(items.begin(), items.end(), [&](const auto &item) {
+            return (moreCommand && item.command == moreCommand) ||
+                (beforeExtensions && rowEntries_.contains(item.command));
+        });
         if (anchor != items.end())
         {
             // Attach already established the host/footer boundary. Moving it
@@ -319,8 +563,8 @@ class Presentation
             return;
         }
         if (!items.empty() && !items.back().separator &&
-            std::none_of(items.begin(), items.end(), [](const auto &item) {
-                return !item.separator && IsOurCommand(item.command);
+            std::none_of(items.begin(), items.end(), [this](const auto &item) {
+                return !item.separator && item.command != openWithCommand_ && IsOurCommand(item.command);
             }))
         {
             modern_menu::Item divider;
@@ -341,7 +585,7 @@ class Presentation
         {
             // Top-level extensions form one continuous section. Native
             // separators inside their submenus remain in the converted tree.
-            if (entry.separator) continue;
+            if (entry.separator || (!source_.background && IsBuiltinFileVerb(entry.key))) continue;
             auto found = std::find_if(items.begin(), items.end(), [&](const auto &item) {
                 const auto row = rowEntries_.find(item.command);
                 return !used.contains(item.command) && row != rowEntries_.end() &&
@@ -397,24 +641,48 @@ class Presentation
             if (rowEntries_.contains(item.command)) item = std::move(*root++);
     }
     std::vector<modern_menu::Item> Convert(const std::vector<Entry> &entries,
-                                           const CommandReference &parent = {}, bool original = false)
+                                           const CommandReference &parent = {}, bool original = false,
+                                           Session* builtin = nullptr, UINT firstCommand = 0)
     {
         std::vector<modern_menu::Item> result;
         for (const auto &e : entries)
         {
             modern_menu::Item item;
-            const auto reference = AppendReference(parent, e);
-            item.command = ++nextCommand_;
-            commands_[item.command] = reference;
-            if (original) originalCommands_.insert(item.command);
-            else originalCommands_.erase(item.command);
+            item.command = firstCommand ? std::exchange(firstCommand, 0u) : ++nextCommand_;
+            CommandReference reference;
+            if (builtin)
+            {
+                if (e.enabled && e.token) builtinFileTokens_.emplace(item.command, SessionCommand{builtin, e.token});
+            }
+            else
+            {
+                reference = AppendReference(parent, e);
+                commands_[item.command] = reference;
+                if (original) originalCommands_.insert(item.command);
+                else originalCommands_.erase(item.command);
+            }
             item.label = e.label;
             item.accessKey = e.accessKey;
+            if (builtin)
+            {
+                auto label = presentation_detail::BuiltinFileLabel(e.key);
+                if (!label.text.empty())
+                {
+                    item.label = std::move(label.text);
+                    item.accessKey = label.accessKey;
+                }
+            }
             item.enabled = e.enabled;
             item.checked = e.checked;
             item.separator = e.separator;
-            item.children = Convert(e.children, reference, original);
-            if (e.width > 0 && e.height > 0 && e.width <= 128 && e.height <= 128 &&
+            item.children = Convert(e.children, reference, original, builtin);
+            const auto builtinGlyph = builtin ? presentation_detail::BuiltinFileGlyph(e.key) : nullptr;
+            if (builtinGlyph)
+            {
+                item.glyph = builtinGlyph;
+                item.builtinIcon = presentation_detail::BuiltinFileIcon(e.key);
+            }
+            else if (e.width > 0 && e.height > 0 && e.width <= 128 && e.height <= 128 &&
                 e.pixels.size() == static_cast<size_t>(e.width * e.height * 4))
             {
                 if (e.imageLogicalSize > 0 && e.imageLogicalSize <= 128)
@@ -449,7 +717,7 @@ class Presentation
                         DeleteObject(image);
                 }
             }
-            if (!item.image && !e.separator)
+            if (!item.image && !builtinGlyph && !e.separator)
             {
                 const auto glyph = presentation_detail::CommandGlyph(e.key);
                 item.glyph = glyph ? glyph : L"\uE9E9";
@@ -461,12 +729,24 @@ class Presentation
     }
     Preferences prefs_;
     Request source_;
-    Request startSource_;
     Request normalSource_, originalSource_;
     MenuService &service_;
     std::function<void(bool)> completed_;
+    std::unique_ptr<Session> builtinFileMenu_;
+    std::unique_ptr<Session> builtinArchiveMenu_;
+    std::unique_ptr<Session> openWithMenu_;
+    std::map<presentation_detail::BuiltinFilePosition, UINT> builtinPlaceholders_;
+    std::map<UINT, presentation_detail::BuiltinFilePosition> builtinRows_;
+    struct SessionCommand { Session* session; UINT token; };
+    std::map<UINT, SessionCommand> builtinFileTokens_;
+    UINT openWithCommand_ = 0;
+    UINT extractCommand_ = 0;
+    bool builtinFilePending_ = false;
+    bool builtinArchivePending_ = false;
+    bool openWithMenuPending_ = false;
     unsigned contexts_ = 0;
-    UINT nextCommand_ = FirstCommand;
+    static constexpr UINT BuiltinFileDivider = FirstCommand + 1;
+    UINT nextCommand_ = BuiltinFileDivider;
     UINT imageDpi_ = USER_DEFAULT_SCREEN_DPI;
     std::map<UINT, CommandReference> commands_;
     std::set<UINT> originalCommands_;
@@ -474,9 +754,8 @@ class Presentation
     std::optional<Reply> cached_;
     bool refreshState_ = false;
     bool cachedOriginal_ = false;
-    bool startLane_ = false, normalDone_ = true, startDone_ = true;
+    bool normalDone_ = true;
     std::uint64_t initialRevision_ = 0;
-    std::uint64_t startRevision_ = 0;
     std::vector<HBITMAP> images_;
     std::uint64_t rootRevision_ = UINT64_MAX;
     std::set<UINT> rootCommands_;

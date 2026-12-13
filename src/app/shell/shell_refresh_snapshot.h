@@ -20,6 +20,7 @@ struct FolderSnapshot
     DWORD error = ERROR_SUCCESS;
     std::vector<FolderEntry> entries;
     std::unordered_map<std::wstring, Pidl> absoluteIds;
+    std::shared_ptr<const item_location::LibraryLocations> libraryLocations;
 };
 
 struct Request
@@ -27,6 +28,8 @@ struct Request
     bool foldersOnly = false;
     std::unordered_map<std::wstring, bool> iconVisibility;
     std::vector<std::wstring> folders;
+    std::vector<std::wstring> referencedFiles;
+    std::wstring extraDesktopDirectory;
     std::function<void(const DesktopItem&)> publishDesktopItem;
 };
 
@@ -84,6 +87,7 @@ bool ReadDesktop(const std::unordered_map<std::wstring, bool>& visibility,
 FolderSnapshot ReadFolder(const std::wstring& path, bool showHidden, MetadataCache* cache = nullptr);
 bool Read(const Request& request, Snapshot& snapshot);
 bool ReadLocalDesktop(const Request& request, Snapshot& snapshot, bool common);
+void ReadReferencedFiles(const Request& request, Snapshot& snapshot);
 
 // Only enumeration value data crosses this boundary. Never copy UI bitmaps,
 // selection or layout state back from a worker.
@@ -225,10 +229,13 @@ inline void PreserveRuntime(FolderEntry& item, FolderEntry& previous)
 // complete membership first, then update existing objects without moving the
 // vector or replacing the item pointers retained by collections and the Dock.
 // Structural changes and incomplete reads still use the full reload path.
+// Startup can supply displayNamesChanged to replace provisional titles. An
+// empty title changes desktop visibility and still requires a full reload.
 template<class QueueIcon>
 bool ApplyDesktopContentRefresh(std::vector<DesktopItem>& items,
-    Snapshot& snapshot, QueueIcon queueIcon)
+    Snapshot& snapshot, QueueIcon queueIcon, bool* displayNamesChanged = nullptr)
 {
+    if (displayNamesChanged) *displayNamesChanged = false;
     if (!snapshot.desktopComplete || snapshot.desktopIncremental ||
         snapshot.foldersOnly || !snapshot.folders.empty() ||
         items.size() != snapshot.desktopItems.size())
@@ -245,7 +252,8 @@ bool ApplyDesktopContentRefresh(std::vector<DesktopItem>& items,
         if (found == existing.end() || !observed.insert(fresh.layoutKey).second)
             return false;
         const auto& item = *found->second;
-        if (item.name != fresh.name || item.parsingName != fresh.parsingName ||
+        const bool canUpdateTitle = displayNamesChanged && !item.name.empty() && !fresh.name.empty();
+        if ((!canUpdateTitle && item.name != fresh.name) || item.parsingName != fresh.parsingName ||
             item.desktopIconClsid != fresh.desktopIconClsid ||
             (!item.typeName.empty() && !fresh.typeName.empty() && item.typeName != fresh.typeName))
             return false;
@@ -253,6 +261,11 @@ bool ApplyDesktopContentRefresh(std::vector<DesktopItem>& items,
     for (auto& fresh : snapshot.desktopItems)
     {
         auto& item = *existing.at(fresh.layoutKey);
+        if (displayNamesChanged && item.name != fresh.name)
+        {
+            item.name = std::move(fresh.name);
+            *displayNamesChanged = true;
+        }
         const bool changed = item.fileSize != fresh.fileSize ||
             !SameTime(item.modifiedTime, fresh.modifiedTime) ||
             (fresh.sysIconIndex >= 0 && fresh.sysIconIndex != item.sysIconIndex);

@@ -6,6 +6,7 @@
 #include "app/shell/icon_load_task.h"
 #include "common/utils.h"
 #include "desktop/desktop_source.h"
+#include "desktop/desktop_content_directory.h"
 #include "drag_drop/ole_async_operation.h"
 #include "platform/pending_window_message.h"
 #include "app/lifecycle/startup_diagnostics.h"
@@ -13,9 +14,12 @@
 #include "shell/shell_file_history.h"
 
 #include <atomic>
+#include <cstdint>
+#include <iterator>
 #include <new>
 #include <shldisp.h>
 #include <shlobj.h>
+#include <string_view>
 #include <utility>
 #include <filesystem>
 
@@ -23,6 +27,20 @@
 
 namespace
 {
+bool HasLocalFolderDrive(std::wstring_view path)
+{
+    if (path.starts_with(L"\\\\?\\"))
+        path.remove_prefix(4);
+    if (path.size() < 3 || path[1] != L':' || (path[2] != L'\\' && path[2] != L'/'))
+        return false;
+
+    // A drive-type query can wait for a disconnected mapped drive.
+    const wchar_t drive[]{path[0], L':', L'\0'};
+    wchar_t device[2048]{};
+    return QueryDosDeviceW(drive, device, static_cast<DWORD>(std::size(device))) &&
+        std::wstring_view(device).starts_with(L"\\Device\\HarddiskVolume");
+}
+
 // The Shell can cancel or skip individual members. Observe the source names
 // on the worker before posting completion, including for opaque IDropTarget
 // handoffs that do not return per-item receipts.
@@ -187,7 +205,7 @@ bool DesktopApp::QueueShellFileOperation(
         ? controlHwnd_ : hwnd_;
     if (!completionWindow || !IsWindow(completionWindow) ||
         (request.steps.empty() && request.exactFileCopies.empty() &&
-         request.shortcuts.empty()))
+         request.shortcuts.empty() && !request.desktopDuplicate))
         return false;
 
     auto* result = new (std::nothrow)
@@ -217,7 +235,7 @@ bool DesktopApp::QueueShellFileOperation(
     std::vector<DockEntry> removalPins;
     std::shared_ptr<ShellRemovalSources> removal;
     for (const auto& step : request.steps)
-        if (step.function == FO_DELETE || step.function == FO_MOVE)
+        if (!request.backgroundMaintenance && (step.function == FO_DELETE || step.function == FO_MOVE))
             removedPaths.insert(removedPaths.end(), step.sources.begin(), step.sources.end());
     if (!removedPaths.empty())
     {
@@ -581,8 +599,10 @@ bool snowdesktop::shell_refresh::Read(const Request& request, Snapshot& snapshot
     const bool showHidden = AreExplorerHiddenItemsVisible();
     return ReadSources(request, snapshot,
         [showHidden](const Request& input, Snapshot& output) {
-            return ReadDesktop(input.iconVisibility, showHidden, output.desktopItems,
+            const bool complete = ReadDesktop(input.iconVisibility, showHidden, output.desktopItems,
                 &output.metadata, input.publishDesktopItem);
+            if (complete) ReadReferencedFiles(input, output);
+            return complete;
         },
         [showHidden](const std::wstring& path, MetadataCache& metadata) {
             return ReadFolder(path, showHidden, &metadata);
@@ -610,11 +630,18 @@ void DesktopApp::RequestShellRefresh()
 void DesktopApp::RequestFolderRefresh(const std::vector<std::wstring>& paths)
 {
     if (exitRequested_) return;
+    const auto storage = ActiveDesktopContentDirectory();
     for (const auto& path : paths)
     {
+        const auto key = snowdesktop::shell_refresh::FolderKey(path);
+        if (!storage.empty() && key == snowdesktop::shell_refresh::FolderKey(storage))
+        {
+            if (nextDesktopContentCheck_ == UINT64_MAX) nextDesktopContentCheck_ = 0;
+            RequestShellRefresh();
+            continue;
+        }
         if (snowdesktop::debug_profile::Enabled() &&
-            snowdesktop::shell_refresh::FolderKey(path) ==
-                snowdesktop::shell_refresh::FolderKey(snowdesktop::desktop_source::Directory()))
+            key == snowdesktop::shell_refresh::FolderKey(snowdesktop::desktop_source::Directory()))
         {
             RequestShellRefresh();
             continue;
@@ -622,6 +649,14 @@ void DesktopApp::RequestFolderRefresh(const std::vector<std::wstring>& paths)
         ++folderReadVersions_[snowdesktop::shell_refresh::FolderKey(path)];
         QueueFolderRead(path);
     }
+}
+
+snowdesktop::BackgroundWork& DesktopApp::FolderReadWorkerForPath(
+    const std::wstring& path, bool inspectShortcut)
+{
+    // A shortcut with no known target can still resolve to a network location.
+    return inspectShortcut || !HasLocalFolderDrive(path)
+        ? networkFolderReadWork_ : folderReadWork_;
 }
 
 bool DesktopApp::QueueFolderRead(const std::wstring& path)
@@ -635,7 +670,7 @@ bool DesktopApp::QueueFolderRead(const std::wstring& path)
     }
     const auto version = folderReadVersions_[key];
     const bool hidden = AreExplorerHiddenItemsVisible();
-    if (!folderReadWork_.Submit(L"folder:" + key, [path, hidden] {
+    if (!FolderReadWorkerForPath(path).Submit(L"folder:" + key, [path, hidden] {
         auto snapshot = std::make_shared<snowdesktop::shell_refresh::Snapshot>();
         snapshot->foldersOnly = snapshot->desktopComplete = true;
         const auto started = GetTickCount64();
@@ -660,10 +695,7 @@ bool DesktopApp::QueueFolderRead(const std::wstring& path)
                      !(dragSession_.IsActive() || dragDropController_.IsExternalDragActive()) ||
                      !((GetAsyncKeyState(VK_LBUTTON) | GetAsyncKeyState(VK_RBUTTON)) & 0x8000)))
                     return;
-                const auto folder = ready.folders.find(
-                    snowdesktop::shell_refresh::FolderKey(dockFolderPopupWidget_.sourceFolderPath));
-                if (folder == ready.folders.end()) return;
-                RefreshDockFolderPopup(&folder->second);
+                ApplyDockFolderPopupSnapshots(ready);
                 POINT point{};
                 if (pointerInteraction && GetCursorPos(&point) && ScreenToClient(hwnd_, &point))
                     RefreshDwellDragTarget(point);
@@ -711,6 +743,15 @@ void DesktopApp::ApplyFolderRefresh(snowdesktop::shell_refresh::Snapshot& snapsh
     for (auto& widget : widgets_)
     {
         if (widget.type != DesktopWidgetType::FolderMapping) continue;
+        if (!widget.sourceLibraryAddress.empty() && widget.sourceLibraryAddress != widget.sourceFolderPath)
+        {
+            const auto library = snapshot.folders.find(snowdesktop::shell_refresh::FolderKey(widget.sourceLibraryAddress));
+            if (library != snapshot.folders.end() && library->second.complete)
+            {
+                EnumerateFolderMappingEntries(widget, true, &library->second);
+                changed.insert(widget.id);
+            }
+        }
         const auto folder = snapshot.folders.find(
             snowdesktop::shell_refresh::FolderKey(widget.sourceFolderPath));
         if (folder == snapshot.folders.end() || !folder->second.complete) continue;
@@ -720,6 +761,7 @@ void DesktopApp::ApplyFolderRefresh(snowdesktop::shell_refresh::Snapshot& snapsh
         // Reconcile the actual outputs before publishing the mapped view and
         // saving its order; alphabetical enumeration is not the chosen drop.
         ApplyPendingFolderPlacements(widget, widget.id, {});
+        if (oldOrder != widget.itemKeys) SaveLibraryFolderOrder(widget);
         orderChanged |= oldOrder != widget.itemKeys;
         changed.insert(widget.id);
     }
@@ -760,14 +802,9 @@ void DesktopApp::ApplyFolderRefresh(snowdesktop::shell_refresh::Snapshot& snapsh
     for (auto& [key, metadata] : snapshot.metadata.folders)
         if (cachePaths.contains(key))
             shellMetadataCache_.folders.insert_or_assign(key, std::move(metadata));
-    if (dockFolderPopupOpen_)
-    {
-        const auto folder = snapshot.folders.find(
-            snowdesktop::shell_refresh::FolderKey(dockFolderPopupWidget_.sourceFolderPath));
-        if (folder != snapshot.folders.end())
-            RefreshDockFolderPopup(&folder->second);
-    }
+    ApplyDockFolderPopupSnapshots(snapshot);
     RefreshInactiveInlineFolderPreviews(snapshot);
+    CacheLibraryFolderListings(snapshot);
     ApplyFileRemovalRefresh(snapshot);
     if (orderChanged) SaveLayoutSlots();
     // The matching Dock folder snapshot has already published its geometry.
@@ -834,11 +871,13 @@ void DesktopApp::RefreshShellItemsAsync()
         const size_t metadataHits = snapshot->metadata.hits;
         const size_t metadataQueries = snapshot->metadata.queries;
         shellMetadataCache_ = std::move(snapshot->metadata);
-        const bool pendingDesktopSelection = std::ranges::any_of(pendingLandingCaches_, [](const auto& cache) {
-            return cache.dropSelectionRevision && !cache.waitingForFiles && !cache.entries.empty();
+        // A completed drop can still need placement when the incoming item keys
+        // match the live desktop, for example after replacing an existing file.
+        const bool pendingDesktopPlacement = std::ranges::any_of(pendingLandingCaches_, [](const auto& cache) {
+            return cache.active && !cache.waitingForFiles && !cache.entries.empty();
         });
         const bool contentOnly = desktopItemsReady_ && !layoutReload_.Pending() && !HasPendingDesktopNewItems() &&
-            !pendingDesktopSelection &&
+            !pendingDesktopPlacement &&
             snowdesktop::shell_refresh::ApplyDesktopContentRefresh(items_, *snapshot,
                 [this](const DesktopItem& item) {
                     IconLoadTask task;
@@ -856,6 +895,7 @@ void DesktopApp::RefreshShellItemsAsync()
         if (contentOnly)
         {
             ApplyFileRemovalRefresh(*snapshot);
+            if (ApplyDesktopAutoArrange()) RebuildContainersAndItems();
             // Nested changes do not alter desktop membership, but can change
             // recursive matches. Refresh queries without replacing their state.
             for (auto& container : containers_)
@@ -866,17 +906,18 @@ void DesktopApp::RefreshShellItemsAsync()
             InvalidateRect(hwnd_, nullptr, FALSE);
             InvalidateDockRects();
             if (widgetEngine_) widgetEngine_->NotifyDesktopChanged("reload");
+            // An edit can turn a same-named pair into identical files without
+            // changing desktop membership. Preserve the backoff on failed IO.
+            if (generalSettings_.dockContentStorageEnabled && nextDesktopContentCheck_ == UINT64_MAX)
+                nextDesktopContentCheck_ = 0;
+            ContinueDockContentMigration();
         }
         else
             ReloadItems(false, snapshot.get());
         snowdesktop::performance::Value("shell.refresh", "content_only", {}, contentOnly ? 1 : 0);
-        if (dockFolderPopupOpen_)
-        {
-            const auto folder = snapshot->folders.find(
-                snowdesktop::shell_refresh::FolderKey(dockFolderPopupWidget_.sourceFolderPath));
-            if (folder != snapshot->folders.end())
-                RefreshDockFolderPopup(&folder->second);
-        }
+        ApplyDockFolderPopupSnapshots(*snapshot);
+        RefreshInactiveInlineFolderPreviews(*snapshot);
+        CacheLibraryFolderListings(*snapshot);
         InvalidateFloatingPopupWindow(false);
         InvalidateQuickNavigationWindow();
         if (traceRefresh)
@@ -950,13 +991,56 @@ void DesktopApp::RefreshShellItemsAsync()
 
 snowdesktop::shell_refresh::Request DesktopApp::BuildShellRefreshRequest() const
 {
+    namespace contentDirectory = snowdesktop::desktop_content_directory;
+    namespace fs = std::filesystem;
     snowdesktop::shell_refresh::Request request;
     request.iconVisibility = settingsIconVisibility_;
+    const fs::path storage = ActiveDesktopContentDirectory();
+    if (!storage.empty() && contentDirectory::ValidDirectory(storage.wstring()))
+        request.extraDesktopDirectory = storage.wstring();
+    const auto addReference = [&](const std::wstring& key) {
+        const fs::path path(key);
+        if (!path.is_absolute() || !path.has_filename()) return;
+        request.referencedFiles.push_back(key);
+    };
+    const auto addLibraryMembers = [&](const DesktopWidget& widget) {
+        if (widget.libraryLocations)
+            for (const auto& member : widget.libraryLocations->members)
+                if (member.path != widget.sourceFolderPath) request.folders.push_back(member.path);
+    };
+    for (const auto& entry : dockEntries_)
+        if (entry.type == DockEntryType::DesktopItem) addReference(entry.reference);
     for (const auto& widget : widgets_)
+    {
         if (widget.type == DesktopWidgetType::FolderMapping)
+        {
+            for (const auto* path : {&widget.sourceDesktopItemKey, &widget.sourceFolderPath})
+                if (contentDirectory::IsTopLevelFile(storage, *path)) addReference(*path);
             request.folders.push_back(widget.sourceFolderPath);
+            if (widget.FolderSourceAddress() != widget.sourceFolderPath)
+                request.folders.push_back(widget.FolderSourceAddress());
+            addLibraryMembers(widget);
+        }
+        else if (widget.type == DesktopWidgetType::Collection || widget.type == DesktopWidgetType::FileCategories)
+            for (const auto& key : widget.itemKeys) addReference(key);
+    }
+    for (const auto& placement : pendingLandingCaches_)
+        for (const auto& entry : placement.entries) addReference(entry.createdPath);
     if (dockFolderPopupOpen_)
+    {
         request.folders.push_back(dockFolderPopupWidget_.sourceFolderPath);
+        if (dockFolderPopupWidget_.FolderSourceAddress() != dockFolderPopupWidget_.sourceFolderPath)
+            request.folders.push_back(dockFolderPopupWidget_.FolderSourceAddress());
+        addLibraryMembers(dockFolderPopupWidget_);
+    }
+    for (const auto& entry : inactiveInlineFolderPreviews_)
+    {
+        const auto& view = entry.second.model.data;
+        request.folders.push_back(view.sourceFolderPath);
+        if (view.FolderSourceAddress() != view.sourceFolderPath)
+            request.folders.push_back(view.FolderSourceAddress());
+        addLibraryMembers(view);
+    }
     return request;
 }
 

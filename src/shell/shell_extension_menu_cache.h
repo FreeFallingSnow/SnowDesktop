@@ -1,4 +1,6 @@
 #pragma once
+
+#include <stop_token>
 #include "shell_extension_menu.h"
 
 namespace snowdesktop::shell_extensions
@@ -57,6 +59,7 @@ class MenuSnapshotCache
     void TrimMemory();
 };
 MenuSnapshotCache &SharedMenuCache();
+std::size_t CollectInactiveMenuCaches(std::stop_token stop);
 
 // Labels and canonical verbs identify a path through the fresh menu. Tokens
 // and positional indices deliberately do not participate in this identity.

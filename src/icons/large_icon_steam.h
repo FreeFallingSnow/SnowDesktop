@@ -40,6 +40,9 @@ inline std::string Language(std::string_view locale)
     if (locale == "pt-BR") return "brazilian";
     if (locale == "es-419") return "latam";
     if (locale == "es-ES") return "spanish";
+    if (locale == "ru-RU") return "russian";
+    if (locale == "pl-PL") return "polish";
+    if (locale == "tr-TR") return "turkish";
     return "english";
 }
 

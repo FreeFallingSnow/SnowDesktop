@@ -2,12 +2,14 @@
 #include "app/navigation/quick_navigation_state.h"
 #include "common/l10n.h"
 #include "widget/runtime/widget_engine.h"
+#include "widgets/widget_folder_search.h"
 #include "platform/single_instance.h"
 #include "steam/steam_room_status.h"
 #include "app/shell/icon_load_task.h"
 #include "common/utils.h"
 #include "dock/dock_settings.h"
 #include "desktop/desktop_source.h"
+#include "desktop/desktop_content_directory.h"
 #include "settings/settings_window.h"
 #include "app/features/recycle_bin_poll_state.h"
 #include "app/dock/persistent_dock_host.h"
@@ -36,6 +38,7 @@
 #include "icons/large_icon_transform.h"
 #include "shell/directory_change_watch.h"
 
+#include <tuple>
 #include <wtsapi32.h>
 
 // SID 字符串格式化（S-1-5-21-...），直接按 SID 内存布局解析，
@@ -180,13 +183,19 @@ void DesktopApp::SyncFolderChangeNotifications()
     std::vector<std::wstring> paths;
     if (snowdesktop::debug_profile::Enabled())
         paths.push_back(snowdesktop::desktop_source::Directory());
+    const auto storage = ActiveDesktopContentDirectory();
+    if (!storage.empty()) paths.push_back(storage);
+    const auto addFolder = [&](const DesktopWidget& widget) {
+        paths.push_back(widget.sourceFolderPath);
+        const auto& address = widget.FolderSourceAddress();
+        if (address != widget.sourceFolderPath) paths.push_back(address);
+        if (widget.libraryLocations) folderNotifications_.SetLibraryLocations(address, widget.libraryLocations, false);
+    };
     for (const auto& widget : widgets_)
-        if (widget.type == DesktopWidgetType::FolderMapping)
-            paths.push_back(widget.sourceFolderPath);
-    if (dockFolderPopupOpen_)
-        paths.push_back(dockFolderPopupWidget_.sourceFolderPath);
+        if (widget.type == DesktopWidgetType::FolderMapping) addFolder(widget);
+    if (dockFolderPopupOpen_) addFolder(dockFolderPopupWidget_);
     for (const auto& [host, preview] : inactiveInlineFolderPreviews_)
-        paths.push_back(preview.model.data.sourceFolderPath);
+        addFolder(preview.model.data);
     const auto added = folderNotifications_.Sync(hwnd_, kFolderChangeMessage,
         kFolderSubscriptionReadyMessage, paths);
     // Close the gap between the preceding enumeration and registration.
@@ -548,16 +557,13 @@ LRESULT DesktopApp::HandleControlMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
         RestartSystemTaskbarShellVisibilityDetectors();
         windowObservationRevision_.fetch_add(1,
             std::memory_order_relaxed);
-        DWORD currentExplorerProcessId = 0;
-        if (HWND taskbar = FindWindowW(L"Shell_TrayWnd", nullptr))
-            GetWindowThreadProcessId(taskbar, &currentExplorerProcessId);
-        // Explorer can broadcast TaskbarCreated more than once while its shell
-        // windows settle. Rebuild the desktop pipeline once per Explorer PID.
-        if (!currentExplorerProcessId ||
-            currentExplorerProcessId != desktopHostExplorerProcessId_)
-            explorerDesktopRecreatePending_ = true;
+        // Tray proxies and the native taskbar can both broadcast TaskbarCreated.
+        // The registered shell desktop determines whether we need to reattach.
         ObserveExplorerRecovery();
-        RecoverDesktopHostAfterExplorerRestart();
+        if (explorerDesktopRecreatePending_ || ExplorerRecoveryActive())
+            RecoverDesktopHostAfterExplorerRestart();
+        else if (!exitRequested_ && !desktopStartupPresentationPending_)
+            SyncSystemTaskbarSettingsFromWindows();
         TryFinishExplorerRecovery();
         ScheduleReservedLayerSettleCheck();
         ScheduleReservedLayerCheck();
@@ -813,6 +819,92 @@ LRESULT DesktopApp::HandleControlMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
+namespace
+{
+// The full startup snapshot still runs placement, page and Dock reconciliation.
+// Reuse the runtime objects only when those operations kept their model intact.
+struct StartupDesktopLayout
+{
+    using Slot = std::tuple<std::wstring, int, int, int, int>;
+    using DockPlacement = std::tuple<DockEntryType, std::wstring, bool,
+        std::optional<size_t>, std::optional<DockEntrySection>>;
+
+    template<class Entry>
+    static auto SlotPlacement(const Entry& entry)
+    {
+        return std::tie(entry.gridCell.pageId, entry.gridCell.column, entry.gridCell.row,
+            entry.gridSpan.columns, entry.gridSpan.rows);
+    }
+
+    template<class Range>
+    static std::vector<Slot> Slots(const Range& entries)
+    {
+        std::vector<Slot> slots;
+        slots.reserve(entries.size());
+        for (const auto& entry : entries) slots.emplace_back(SlotPlacement(entry));
+        return slots;
+    }
+
+    template<class Range>
+    static bool SameSlots(const std::vector<Slot>& slots, const Range& entries)
+    {
+        return std::ranges::equal(slots, entries, [](const Slot& slot, const auto& entry) {
+            return slot == SlotPlacement(entry);
+        });
+    }
+
+    static auto DockPosition(const DockEntry& entry)
+    {
+        return std::tie(entry.type, entry.reference, entry.keepOnDesktop,
+            entry.userOrder, entry.freeOrderSection);
+    }
+
+    static std::vector<DockPlacement> DockPlacements(const std::vector<DockEntry>& entries)
+    {
+        std::vector<DockPlacement> placements;
+        placements.reserve(entries.size());
+        for (const auto& entry : entries) placements.emplace_back(DockPosition(entry));
+        return placements;
+    }
+
+    static bool SameGridPage(const GridPage& a, const GridPage& b)
+    {
+        const auto metrics = [](const GridPage& page) {
+            return std::tie(page.id, page.monitorId, page.isPrimary, page.dpiX, page.dpiY,
+                page.columns, page.rows, page.cellWidth, page.cellHeight,
+                page.itemPitchWidth, page.itemPitchHeight, page.gapX, page.gapY,
+                page.marginX, page.marginY, page.defaultDimensions.columns, page.defaultDimensions.rows);
+        };
+        return metrics(a) == metrics(b) && EqualRect(&a.bounds, &b.bounds) &&
+            EqualRect(&a.workArea, &b.workArea) && EqualRect(&a.visualWorkArea, &b.visualWorkArea) &&
+            EqualRect(&a.systemWorkArea, &b.systemWorkArea);
+    }
+
+    bool Matches(const std::vector<DesktopItem>& items, const std::vector<DesktopWidget>& widgets,
+        const std::vector<DockEntry>& dock, const std::vector<GridPage>& pages,
+        const std::vector<RECT>& areas, const std::vector<std::wstring>& pageIds) const
+    {
+        return itemStorage == items.data() && widgetStorage == widgets.data() &&
+            savedPageIds == pageIds && std::ranges::equal(gridPages, pages, SameGridPage) &&
+            std::ranges::equal(dockAreas, areas, [](const RECT& a, const RECT& b) {
+                return EqualRect(&a, &b) != FALSE;
+            }) && SameSlots(itemSlots, items) && SameSlots(widgetSlots, widgets) &&
+            std::ranges::equal(dockPlacements, dock, [](const DockPlacement& position, const DockEntry& entry) {
+                return position == DockPosition(entry);
+            });
+    }
+
+    const DesktopItem* itemStorage;
+    const DesktopWidget* widgetStorage;
+    std::vector<Slot> itemSlots;
+    std::vector<Slot> widgetSlots;
+    std::vector<DockPlacement> dockPlacements;
+    std::vector<GridPage> gridPages;
+    std::vector<RECT> dockAreas;
+    std::vector<std::wstring> savedPageIds;
+};
+}
+
 /**
  * @brief 重新加载桌面项，可选择是否重新从磁盘读取布局。
  * @param reloadLayoutFromDisk 是否重新加载布局文件。
@@ -823,6 +915,7 @@ void DesktopApp::ReloadItems(bool reloadLayoutFromDisk,
     layoutReload_.Request(reloadLayoutFromDisk);
     if (!snapshot)
     {
+        nextDesktopContentCheck_ = 0;
         if (!initialShellReadPending_)
         {
             BeginIconLoadGeneration();
@@ -889,21 +982,36 @@ void DesktopApp::ReloadItems(bool reloadLayoutFromDisk,
             {
                 if (!snapshot)
                     EnumerateFolderMappingEntries(widget);
-                else if (const auto folder = snapshot->folders.find(
-                        snowdesktop::shell_refresh::FolderKey(widget.sourceFolderPath));
-                    folder != snapshot->folders.end())
+                else
                 {
-                    EnumerateFolderMappingEntries(widget, true, &folder->second);
-                    if (folder->second.complete)
-                        ApplyPendingFolderPlacements(widget, widget.id, {});
+                    if (widget.FolderSourceAddress() != widget.sourceFolderPath)
+                    {
+                        const auto library = snapshot->folders.find(
+                            snowdesktop::shell_refresh::FolderKey(widget.FolderSourceAddress()));
+                        if (library != snapshot->folders.end())
+                            EnumerateFolderMappingEntries(widget, true, &library->second);
+                    }
+                    const auto folder = snapshot->folders.find(
+                        snowdesktop::shell_refresh::FolderKey(widget.sourceFolderPath));
+                    if (folder != snapshot->folders.end())
+                    {
+                        EnumerateFolderMappingEntries(widget, true, &folder->second);
+                        if (folder->second.complete && ApplyPendingFolderPlacements(widget, widget.id, {}))
+                            SaveLibraryFolderOrder(widget);
+                    }
+                    else if (!incremental)
+                        QueueFolderRead(widget.sourceFolderPath);
                 }
-                else if (!incremental)
-                    QueueFolderRead(widget.sourceFolderPath);
             }
         }
     }
-    snowdesktop::startup_diagnostics::Call(L"LoadDesktopItems", [&] {
-        LoadDesktopItems(snapshot, reloadLayoutFromDisk);
+    const bool tryRetainStartupItems = initialShellReadPending_ &&
+        !desktopStartupPresentationPending_ && !desktopItemsReady_ && snapshot->desktopComplete &&
+        !incremental && !reloadLayoutFromDisk && !layoutReload_.Pending() &&
+        !initializeGridFromWindows_ && !containers_.empty() && !items_.empty() &&
+        !HasPendingDesktopNewItems() && pendingLandingCaches_.empty();
+    const bool retainedItems = snowdesktop::startup_diagnostics::Call(L"LoadDesktopItems", [&] {
+        return LoadDesktopItems(snapshot, reloadLayoutFromDisk, tryRetainStartupItems);
     });
     if (!desktopItemsReady_ && !incremental)
     {
@@ -915,8 +1023,16 @@ void DesktopApp::ReloadItems(bool reloadLayoutFromDisk,
         RequestShellRefresh();
         return;
     }
-    snowdesktop::desktop_membership_recovery::Reconcile(widgets_, items_, dockEntries_,
+    const bool storageOwnershipChanged = RecoverDesktopContentReferences(!incremental);
+    std::optional<StartupDesktopLayout> startupLayout;
+    if (retainedItems && !storageOwnershipChanged)
+        startupLayout.emplace(StartupDesktopLayout{
+            items_.data(), widgets_.data(), StartupDesktopLayout::Slots(items_), StartupDesktopLayout::Slots(widgets_),
+            StartupDesktopLayout::DockPlacements(dockEntries_), gridPages_, dockAreas_, savedPageIds_});
+    const auto startingLayoutRevision = layoutPassRevision_;
+    bool ownershipChanged = snowdesktop::desktop_membership_recovery::Reconcile(widgets_, items_, dockEntries_,
         snowdesktop::desktop_membership_recovery::NowSeconds(), !incremental);
+    ownershipChanged |= storageOwnershipChanged;
     snowdesktop::startup_diagnostics::Call(L"InitializeGridFromWindows", [&] { InitializeGridFromWindows(); });
     // Revalidate against the new snapshot without losing the last confirmed
     // section/pinned identity while asynchronous Shell queries are pending.
@@ -938,13 +1054,14 @@ void DesktopApp::ReloadItems(bool reloadLayoutFromDisk,
     RefreshCollectedKeysCache();
     if (!incremental && !generalSettings_.dockEnabled && !dockEntries_.empty())
         RestoreDockEntriesToDesktop();
-    if (!incremental) ApplyAutoCollectFileCategoryWidgets();
+    if (!incremental) ownershipChanged |= ApplyAutoCollectFileCategoryWidgets();
     if (snapshot) snapshot->modelMs = GetTickCount64() - stageStarted;
     model.Finish();
     stageStarted = GetTickCount64();
     snowdesktop::startup_diagnostics::Scope placement(L"ReloadItems.assignSlots");
 
     // Mark widgets as used
+    const std::unordered_set<std::wstring> savedPageIds(savedPageIds_.begin(), savedPageIds_.end());
     std::unordered_set<std::wstring> usedSlots;
     if (incremental)
         for (const auto& [key, record] : layoutRecords_)
@@ -974,12 +1091,11 @@ void DesktopApp::ReloadItems(bool reloadLayoutFromDisk,
         {
             // Item belongs to a page not currently visible — mark its slots as used
             const std::wstring& pid = item.gridCell.pageId;
-            if (!pid.empty() && savedPageColumns_.count(pid) && savedPageRows_.count(pid))
+            if (savedPageIds.contains(pid))
             {
-                int cols = savedPageColumns_[pid];
-                int rows = savedPageRows_[pid];
+                const auto [columns, rows] = SavedOrDefaultPageGridDimensions(pid);
                 if (item.gridCell.column >= 0 && item.gridCell.row >= 0 &&
-                    item.gridCell.column + item.gridSpan.columns <= cols &&
+                    item.gridCell.column + item.gridSpan.columns <= columns &&
                     item.gridCell.row + item.gridSpan.rows <= rows &&
                     !AreGridSlotsMarked(usedSlots, item.gridCell, item.gridSpan) &&
                     !placedKeys.contains(item.layoutKey))
@@ -1015,6 +1131,29 @@ void DesktopApp::ReloadItems(bool reloadLayoutFromDisk,
         }
     }
 
+    // A transfer can coexist with a directory refresh or a newly created
+    // file. Reserve its cell before allocating unrelated unslotted items.
+    // Bind an actual output only by the Shell-confirmed destination.
+    for (const auto& request : pendingLandingCaches_)
+    {
+        if (!request.active || !request.visualId || request.dockMonitor) continue;
+        for (const auto& entry : request.entries)
+        {
+            if (entry.kind != DropLandingKind::DesktopCell || entry.cell.pageId.empty() ||
+                !savedPageIds.contains(entry.cell.pageId) ||
+                AreGridSlotsMarked(usedSlots, entry.cell, entry.span)) continue;
+            if (!request.waitingForFiles && !entry.createdPath.empty())
+            {
+                const auto index = FindItemIndexByKey(entry.createdPath);
+                if (index < items_.size() && items_[index].gridCell.pageId.empty() &&
+                    PathsEqualInsensitive(items_[index].parsingName, entry.createdPath) &&
+                    !request.existingDesktopKeys.contains(ToUpperInvariant(items_[index].layoutKey)) &&
+                    !IsItemInAnyWidget(items_[index]))
+                    items_[index].gridCell = entry.cell;
+            }
+            MarkGridArea(usedSlots, entry.cell, entry.span);
+        }
+    }
     const auto newItemRename = ApplyPendingNewItems(&usedSlots, &pendingNewPaths);
 
     // Assign free cells to unslotted items
@@ -1054,17 +1193,15 @@ void DesktopApp::ReloadItems(bool reloadLayoutFromDisk,
         for (const auto& pageId : savedPageIds_)
         {
             if (visiblePageIds2.count(pageId)) continue;
-            if (!savedPageColumns_.count(pageId) || !savedPageRows_.count(pageId)) continue;
-            int cols = savedPageColumns_[pageId];
-            int rows = savedPageRows_[pageId];
-            int capacity = std::max(1, cols * rows);
+            const auto [columns, rows] = SavedOrDefaultPageGridDimensions(pageId);
+            const int capacity = std::max(1, columns * rows);
             for (int slot = 0; slot < capacity; ++slot)
             {
                 GridCell candidate;
                 candidate.pageId = pageId;
                 candidate.column = slot / std::max(1, rows);
                 candidate.row    = slot % std::max(1, rows);
-                if (candidate.column + item->gridSpan.columns <= cols &&
+                if (candidate.column + item->gridSpan.columns <= columns &&
                     candidate.row + item->gridSpan.rows <= rows &&
                     !AreGridSlotsMarked(usedSlots, candidate, item->gridSpan))
                 {
@@ -1142,9 +1279,18 @@ void DesktopApp::ReloadItems(bool reloadLayoutFromDisk,
     // A member placement needs the refreshed widget containers for acceptance.
     const bool placedDesktopOutputs = desktopWasReady && !reloadLayoutFromDisk &&
         !layoutReload_.Pending() && !pendingLandingCaches_.empty() && applyPlacements(true);
-    LayoutItems();
+    const auto sameStartupLayout = [&] {
+        return startupLayout && !ownershipChanged && !layoutReload_.Pending() &&
+            startingLayoutRevision == layoutPassRevision_ &&
+            startupLayout->Matches(items_, widgets_, dockEntries_, gridPages_, dockAreas_, savedPageIds_);
+    };
+    bool retainedStartupContainers = !placedDesktopOutputs && sameStartupLayout() &&
+        !ApplyDesktopAutoArrange();
+    if (!retainedStartupContainers)
+        LayoutItems();
     if (!placedDesktopOutputs && applyPlacements(false))
     {
+        retainedStartupContainers = false;
         LayoutItems();
         RequestLayoutSave();
     }
@@ -1160,7 +1306,28 @@ void DesktopApp::ReloadItems(bool reloadLayoutFromDisk,
         snowdesktop::startup_diagnostics::Call(L"SaveLayoutSlots", [&] { SaveLayoutSlots(); });
     if (snapshot) snapshot->saveMs = GetTickCount64() - stageStarted;
     stageStarted = GetTickCount64();
-    if (!placedDesktopOutputs)
+    // LayoutItems already rebuilt this partial desktop. Before handoff an
+    // incomplete snapshot cannot save or prune layout data, so there is no
+    // post-save model change to rebuild for this startup refresh.
+    const bool preparedPartialDesktop = incremental && desktopStartupPresentationPending_ &&
+        !desktopItemsReady_ && !reloadLayoutFromDisk && !layoutReload_.Pending() && largeIconCopies.empty();
+    if (retainedStartupContainers)
+    {
+        if (sameStartupLayout())
+            snowdesktop::startup_diagnostics::Call(L"ReloadItems.ReuseStartupContainers", [&] {
+                // Metadata changes can affect the cached sort and active search of a retained view.
+                for (auto& container : containers_)
+                {
+                    container->InvalidateSlots();
+                    if (auto* search = dynamic_cast<ScrollingItemWidget*>(container.get()))
+                        search->RefreshFolderSearch();
+                }
+                InvalidateDragStaticScene();
+            });
+        else
+            LayoutItems();
+    }
+    else if (!placedDesktopOutputs && !preparedPartialDesktop)
         RebuildContainersAndItems();
     if (snapshot) snapshot->rebuildMs = GetTickCount64() - stageStarted;
     reloading_ = false;
@@ -1203,7 +1370,10 @@ void DesktopApp::ReloadItems(bool reloadLayoutFromDisk,
         ScheduleDataCleanup();
         ScheduleIconCustomizationCleanup();
     }
+    if (!incremental && desktopItemsReady_ && (!snapshot || snapshot->desktopComplete))
+        RefreshQuickNavigationDesktopFavoriteAddresses();
     BeginNewItemRename(newItemRename);
+    if (!incremental || !ActiveDesktopContentDirectory().empty()) ContinueDockContentMigration();
 }
 
 void DesktopApp::EnqueueIconLoad(IconLoadTask task)
@@ -1444,6 +1614,7 @@ bool DesktopApp::OnIconLoaded(WPARAM /*wParam*/, LPARAM lParam)
         return false;
     }
     bool matched = false;
+    bool folderIconPresented = true;
     DesktopItem* changedDesktopItem = nullptr;
     bool iconChanged = false;
     bool systemIconChanged = false;
@@ -1508,7 +1679,14 @@ bool DesktopApp::OnIconLoaded(WPARAM /*wParam*/, LPARAM lParam)
             if (widget.id != result->widgetId ||
                 widget.sourceFolderPath.empty())
                 return false;
-            for (auto& entry : widget.folderEntries)
+            auto* entries = &widget.folderEntries;
+            if (widget.libraryLocations)
+            {
+                const auto parent = std::filesystem::path(result->folderPath).parent_path().wstring();
+                const auto cached = widget.inactiveLibraryFolders.find(snowdesktop::shell_refresh::FolderKey(parent));
+                if (cached != widget.inactiveLibraryFolders.end()) entries = &cached->second.entries;
+            }
+            for (auto& entry : *entries)
             {
                 if (ToUpperInvariant(entry.fullPath) == ToUpperInvariant(result->folderPath) &&
                     snowdesktop::shell_icon_request::Matches(result->requestKey, entry))
@@ -1540,6 +1718,33 @@ bool DesktopApp::OnIconLoaded(WPARAM /*wParam*/, LPARAM lParam)
                         phase2.phase = IconLoadPhase::Phase2;
                         EnqueueIconLoad(std::move(phase2));
                     }
+                    if (entries != &widget.folderEntries)
+                    {
+                        // Hidden members still need their cache filled. Only a
+                        // search that presents this result needs repainting.
+                        const auto searchShowsIcon = [&](const ScrollingItemWidget* view) {
+                            return view && view->IsSearchActive() && view->folderSearch_ &&
+                                std::ranges::any_of(view->folderSearch_->rows, [&](const auto& row) {
+                                    return row.sourceId == widget.id && row.recursive &&
+                                        PathsEqualInsensitive(row.recursive->fullPath, entry.fullPath);
+                                });
+                        };
+                        if (dockFolderPopup)
+                        {
+                            if (&widget == &dockFolderPopupWidget_)
+                                folderIconPresented = searchShowsIcon(dockFolderPopupContainer_.get());
+                            else if (const auto preview = inactiveInlineFolderPreviews_.find(result->inlinePreviewHostId);
+                                preview != inactiveInlineFolderPreviews_.end())
+                                folderIconPresented = searchShowsIcon(preview->second.model.view.get());
+                            else
+                                folderIconPresented = false;
+                        }
+                        else
+                            folderIconPresented = std::ranges::any_of(containers_, [&](const auto& container) {
+                                return searchShowsIcon(dynamic_cast<const ScrollingItemWidget*>(container.get()));
+                            });
+                        if (!folderIconPresented) return true;
+                    }
                     if (inlinePreviewResult)
                     {
                         InvalidateDragStaticScene(false);
@@ -1564,11 +1769,21 @@ bool DesktopApp::OnIconLoaded(WPARAM /*wParam*/, LPARAM lParam)
                     {
                         const size_t groupIndex = FindFileGroupIndexForChild(widget.id);
                         const auto& owner = groupIndex < widgets_.size() ? widgets_[groupIndex] : widget;
-                        RECT dirty = GetStandaloneWidgetFrameRect(owner);
-                        if (hwnd_ && !IsRectEmpty(&dirty))
+                        if (&owner == GetOpenPopupWidget())
                         {
-                            InflateRect(&dirty, 4, 4);
-                            InvalidateRect(hwnd_, &dirty, FALSE);
+                            InvalidateCollectionPopupContent();
+                            InvalidateFloatingPopupWindow(false);
+                        }
+                        if (widget.libraryLocations && HasDesktopWidgetComposition(owner.id))
+                            (void)QueueDesktopWidgetComposition(owner.id);
+                        else
+                        {
+                            RECT dirty = GetStandaloneWidgetFrameRect(owner);
+                            if (hwnd_ && !IsRectEmpty(&dirty))
+                            {
+                                InflateRect(&dirty, 4, 4);
+                                InvalidateRect(hwnd_, &dirty, FALSE);
+                            }
                         }
                     }
                     if (quickNavigation_->open)
@@ -1605,7 +1820,7 @@ bool DesktopApp::OnIconLoaded(WPARAM /*wParam*/, LPARAM lParam)
     }
 
     bool membershipChanged = false;
-    if (matched && !inlinePreviewResult && result->phase == IconLoadPhase::Shortcut)
+    if (matched && folderIconPresented && !inlinePreviewResult && result->phase == IconLoadPhase::Shortcut)
     {
         if (result->isDesktopItem)
         {

@@ -164,7 +164,7 @@ HRESULT DesktopApp::CreateOrResizeDragPreviewCompositionSurface(
 }
 
 bool DesktopApp::RenderDragPreviewCompositionFrame(
-    const RECT& desktopBounds)
+    const RECT& desktopBounds, bool pendingFile)
 {
     if (graphicsDeviceRecovery_.Pending())
         return false;
@@ -219,7 +219,18 @@ bool DesktopApp::RenderDragPreviewCompositionFrame(
     const auto& dragItems = dragSession_.Items();
     snowdesktop::SystemIconPlaceholderDemand::Paint placeholderPaint(systemIconDemand_,
         snowdesktop::SystemIconPlaceholderDemand::Host::Drag, dragPreviewHwnd_);
-    const std::size_t previewItemCount = std::min(
+    if (pendingFile)
+    {
+        const auto& drag = fileDropDrag_;
+        const auto appearance = drag.concealed ? nullptr : drag.appearance;
+        if (appearance)
+        {
+            FolderEntryIcon icon(appearance.get(), nullptr, this);
+            icon.Draw(context.Get(), dragPreviewItemBounds_.front(), 3);
+        }
+        else DrawPendingFile(context.Get(), dragPreviewItemBounds_.front(), nullptr);
+    }
+    const std::size_t previewItemCount = pendingFile ? 0 : std::min(
         dragPreviewItemIndices_.size(),
         dragPreviewItemBounds_.size());
     for (std::size_t previewIndex = 0;
@@ -313,6 +324,15 @@ bool DesktopApp::RenderDragPreviewCompositionFrame(
 
 void DesktopApp::SyncDragPreviewWindow()
 {
+    if (fileDropDrag_.dragging && !dragSession_.IsActive())
+    {
+        const auto& drag = fileDropDrag_;
+        RECT bounds = drag.sourceBounds;
+        OffsetRect(&bounds, drag.current.x - drag.down.x, drag.current.y - drag.down.y);
+        dragPreviewItemBounds_.assign(1, bounds);
+        PresentDragPreviewWindow(bounds, true);
+        return;
+    }
     if (trayDragPreview_)
     {
         if (!dragSession_.IsActive()) { SyncTrayDragPreviewWindow(); return; }
@@ -467,6 +487,11 @@ void DesktopApp::SyncDragPreviewWindow()
             contentBounds.bottom, itemBounds.bottom);
     }
 
+    PresentDragPreviewWindow(contentBounds, false);
+}
+
+void DesktopApp::PresentDragPreviewWindow(RECT contentBounds, bool pendingFile)
+{
     // Preserve icon shadows and Dock bounce overdraw without allocating a
     // desktop-sized transparent target.
     constexpr LONG kOverdraw = 8;
@@ -545,19 +570,20 @@ void DesktopApp::SyncDragPreviewWindow()
 
     const auto materialMonitor = MonitorFromWindow(dragPreviewHwnd_, MONITOR_DEFAULTTONULL);
     const bool needsRender =
-        !dragPreviewDcompSurface_ ||
+        !dragPreviewDcompSurface_ || !previewWasVisible ||
         geometryChanged ||
         materialMonitor != dragPreviewMaterialMonitor_ ||
-        dragPreviewRenderRevision_ !=
-            dragSession_.StaticSceneRevision();
+        (pendingFile ? fileDropDrag_.previewDirty :
+            dragPreviewRenderRevision_ != dragSession_.StaticSceneRevision());
     if (needsRender &&
-        !RenderDragPreviewCompositionFrame(contentBounds))
+        !RenderDragPreviewCompositionFrame(contentBounds, pendingFile))
     {
         HideDragPreviewWindow();
         return;
     }
     if (needsRender)
     {
+        if (pendingFile) fileDropDrag_.previewDirty = false;
         // Submit the compact surface before any desktop/Dock feedback paint.
         // The outer pointer message may still have larger work to do, but the
         // compositor can start presenting the ghost immediately.
@@ -580,7 +606,7 @@ bool DesktopApp::BeginTrayDragPreview(HWND captureOwner, const snowdesktop::tray
     if (dragSession_.IsActive() || !captureOwner || GetCapture() != captureOwner ||
         !icon.width || !icon.height || icon.width > snowdesktop::tray::kIconSize ||
         icon.height > snowdesktop::tray::kIconSize ||
-        icon.pixels.size() < static_cast<std::size_t>(icon.width) * icon.height) return false;
+        icon.Pixels().size() < static_cast<std::size_t>(icon.width) * icon.height) return false;
     DWORD process = 0;
     if (GetWindowThreadProcessId(captureOwner, &process) != GetCurrentThreadId() ||
         process != GetCurrentProcessId()) return false;
@@ -588,7 +614,7 @@ bool DesktopApp::BeginTrayDragPreview(HWND captureOwner, const snowdesktop::tray
     preview.captureOwner = captureOwner; preview.screen = screen;
     preview.width = icon.width; preview.height = icon.height;
     preview.iconSize = (std::clamp)(iconSizePx, 16u, 256u);
-    preview.pixels.assign(icon.pixels.begin(), icon.pixels.begin() +
+    preview.pixels.assign(icon.Pixels().begin(), icon.Pixels().begin() +
         static_cast<std::size_t>(icon.width) * icon.height);
     trayDragPreview_ = std::move(preview);
     // Invalidate the shared surface even when this icon has the same size as
@@ -740,14 +766,14 @@ bool DesktopApp::IsDragPresentationOnlyWindow(HWND window) const
 HWND DesktopApp::ResolveWindowBelowDragPreviewAt(
     POINT screenPoint) const
 {
-    HWND hit = WindowFromPoint(screenPoint);
-    if (!dragPreviewHwnd_ || !IsWindow(dragPreviewHwnd_) ||
-        (hit != dragPreviewHwnd_ &&
-         GetAncestor(hit, GA_ROOT) != dragPreviewHwnd_))
+    const HWND hit = WindowFromPoint(screenPoint);
+    const HWND overlay = hit ? GetAncestor(hit, GA_ROOT) : nullptr;
+    // A hint can overlap the pointer as it moves or when the tip is clamped
+    // to a monitor edge. It must not change the drop target it describes.
+    if (!overlay || (overlay != dragPreviewHwnd_ && overlay != hintHwnd_))
         return hit;
 
-    for (HWND candidate = GetWindow(
-             dragPreviewHwnd_, GW_HWNDNEXT);
+    for (HWND candidate = GetWindow(overlay, GW_HWNDNEXT);
          candidate;
          candidate = GetWindow(candidate, GW_HWNDNEXT))
     {

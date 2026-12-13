@@ -1,4 +1,5 @@
 #include "widget_draw_lua.h"
+#include "ui/render/d2d_color_text.h"
 
 #include "widget_draw_geometry.h"
 #include "widget_native_marquee.h"
@@ -183,14 +184,14 @@ int lua_DrawText(lua_State* L)
                 bx -= TextInkAnchorOffset(inkX, ink.left, ink.right);
                 by -= TextInkAnchorOffset(inkY, ink.top, ink.bottom);
             }
-            s->ctx->DrawTextLayout(D2D1::Point2F(bx, by), layout.Get(), brush);
+            DrawColorTextLayout(s->ctx, D2D1::Point2F(bx, by), layout.Get(), brush);
         }
     }
     else
     {
         D2D1_RECT_F rect = { bx, by, bx + 800, by + 200 };
-        s->ctx->DrawTextW(wtext.c_str(), static_cast<UINT32>(wtext.size() - 1),
-            format, &rect, brush);
+        DrawColorText(s->ctx, wtext.c_str(), static_cast<UINT32>(wtext.size() - 1),
+            format, rect, brush);
     }
     return 0;
 }

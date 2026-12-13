@@ -75,7 +75,13 @@ bool DesktopIcon::IsSelected() const { return item_ && item_->selected; }
  * @brief 设置图标的选中状态
  * @param selected 是否选中
  */
-void DesktopIcon::SetSelected(bool selected) { if (item_) item_->selected = selected; }
+void DesktopIcon::SetSelected(bool selected)
+{
+    if (!item_) return;
+    item_->selected = selected;
+    if (!selected && app_)
+        app_->itemTitleRenderer_.DiscardGridTitleScroll(item_->selected);
+}
 
 /**
  * @brief  获取图标所属的容器指针
@@ -262,6 +268,8 @@ void DesktopIcon::DrawTitle(ID2D1RenderTarget* context, RECT rect,
             : app_->GetDemoIdentityTitle(demoIdentity))
         : item_->name;
     const auto* widget = dynamic_cast<WidgetContainer*>(container_);
+    const snowdesktop::ItemTitleRenderer::GridTitleItem titleItem(
+        app_->itemTitleRenderer_, demoIdentity, item_->selected);
     app_->DrawItemText(
         context, rect, title,
         selected, opacity, lightTheme,
@@ -309,7 +317,11 @@ std::wstring FolderEntryIcon::GetPath() const { return entry_ ? entry_->fullPath
  * @brief  获取文件夹条目的图标位图句柄
  * @return entry_ 的 iconBitmap；可能为 nullptr
  */
-HBITMAP FolderEntryIcon::GetIconBitmap() const { return entry_ ? entry_->iconBitmap : nullptr; }
+HBITMAP FolderEntryIcon::GetIconBitmap() const
+{
+    const auto* icon = GetIconEntry();
+    return icon ? icon->iconBitmap : nullptr;
+}
 
 /**
  * @brief  获取图标边界矩形（直接返回本地缓存的 bounds_）
@@ -333,7 +345,13 @@ bool FolderEntryIcon::IsSelected() const { return entry_ && entry_->selected; }
  * @brief 设置当前条目的选中状态
  * @param selected 是否选中
  */
-void FolderEntryIcon::SetSelected(bool selected) { if (entry_) entry_->selected = selected; }
+void FolderEntryIcon::SetSelected(bool selected)
+{
+    if (!entry_) return;
+    entry_->selected = selected;
+    if (!selected && app_)
+        app_->itemTitleRenderer_.DiscardGridTitleScroll(entry_->selected);
+}
 
 /**
  * @brief  获取所属容器指针
@@ -365,9 +383,10 @@ void FolderEntryIcon::DrawMemberIcon(ID2D1DeviceContext* context, RECT rect, int
 MemberListPresentation FolderEntryIcon::GetMemberListPresentation() const
 {
     if (!entry_) return {};
-    return {{entry_->typeName, entry_->lastWriteTime, entry_->fileSize, entry_->isDirectory, entry_->isCut},
+    const auto* icon = GetIconEntry();
+    return {{icon->typeName, entry_->lastWriteTime, entry_->fileSize, entry_->isDirectory, entry_->isCut},
         entry_->fullPath, {},
-        entry_->sysIconIndex, entry_->iconIsMediaThumbnail, !app_ || !app_->IsRenamingItem(entry_)};
+        icon->sysIconIndex, icon->iconIsMediaThumbnail, !app_ || !app_->IsRenamingItem(entry_)};
 }
 
 void FolderEntryIcon::Draw(ID2D1RenderTarget* context, RECT rect, int state, bool lightTheme,
@@ -415,15 +434,16 @@ void FolderEntryIcon::Draw(ID2D1RenderTarget* context, RECT rect, int state, boo
     }
 
     auto* bitmap = app_->GetSmallCustomIcon(context, entry_->fullPath, iconRect.right - iconRect.left);
-    if (!bitmap && entry_->iconBitmap)
-        bitmap = app_->GetTargetIconBitmap(context, entry_->iconBitmap, entry_->fullPath, entry_->iconIsMediaThumbnail);
-    const bool shortcut = app_->ShouldDrawShortcutArrow(entry_->isShortcut, entry_->isApplicationShortcut) &&
-        (entry_->iconBitmap || entry_->iconState != IconState::Loading);
+    const auto* icon = GetIconEntry();
+    if (!bitmap && icon->iconBitmap)
+        bitmap = app_->GetTargetIconBitmap(context, icon->iconBitmap, entry_->fullPath, icon->iconIsMediaThumbnail);
+    const bool shortcut = app_->ShouldDrawShortcutArrow(icon->isShortcut, icon->isApplicationShortcut) &&
+        (icon->iconBitmap || icon->iconState != IconState::Loading);
     const auto drawIcon = [&](ID2D1RenderTarget* drawing) {
         if (bitmap)
             app_->DrawIconBitmap(drawing, bitmap, iconRect, opacity, reinterpret_cast<std::uintptr_t>(entry_));
         else
-            app_->DrawPlaceholderIcon(drawing, entry_->sysIconIndex, iconRect, opacity);
+            app_->DrawPlaceholderIcon(drawing, icon->sysIconIndex, iconRect, opacity);
 
         if (shortcut)
             app_->DrawShortcutArrowOverlay(drawing, iconRect, opacity);
@@ -447,6 +467,8 @@ void FolderEntryIcon::DrawTitle(ID2D1RenderTarget* context,
     bool lightTheme, const DesktopWidget*)
 {
     if (!app_ || !entry_ || !context || app_->IsRenamingItem(entry_)) return;
+    const snowdesktop::ItemTitleRenderer::GridTitleItem titleItem(
+        app_->itemTitleRenderer_, entry_->fullPath, entry_->selected);
     app_->DrawItemText(
         context, rect, entry_->DisplayName(),
         selected, opacity, lightTheme,

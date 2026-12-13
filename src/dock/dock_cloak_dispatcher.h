@@ -1,6 +1,7 @@
 #pragma once
 #include <windows.h>
 #include "../platform/hook_registration_retry.h"
+#include "dock_minimize_protocol.h"
 #include <thread>
 #include <mutex>
 #include <condition_variable>
@@ -12,6 +13,7 @@ namespace snowdesktop::dock_minimize
 {
 inline constexpr ULONG_PTR kCloakRequestTag = 0x53444335;
 inline constexpr std::uint32_t kPrepareRestoreCloak = 2;
+inline constexpr std::uint32_t kManualUncloak = 3;
 struct CloakRequest
 {
     std::uint32_t version = 5;
@@ -29,7 +31,7 @@ inline bool ReadCloakRequest(const COPYDATASTRUCT* data, CloakRequest& request) 
     if (!data || data->dwData != kCloakRequestTag || data->cbData != sizeof(request) || !data->lpData) return false;
     std::memcpy(&request, data->lpData, sizeof(request));
     const auto maximum = static_cast<std::uint64_t>((std::numeric_limits<UINT_PTR>::max)());
-    return request.version == 5 && request.cloak <= kPrepareRestoreCloak && request.source && request.owner && request.process && request.token &&
+    return request.version == 5 && request.cloak <= kManualUncloak && request.source && request.owner && request.process && request.token &&
         request.source <= maximum && request.owner <= maximum && request.process <= MAXDWORD && request.token <= maximum &&
         request.requestId && request.requestId <= MAXDWORD && (request.requestId & 3u) == request.cloak;
 }
@@ -68,9 +70,18 @@ inline bool ReadForwardedCloakRequest(HWND source, HWND dispatcher, DWORD id, Cl
     request.requestId = id;
     request.cloak = id & 3u;
     // A timed-out sender can withdraw the request while the hook is reading.
-    return request.owner && request.process && request.token && request.cloak <= kPrepareRestoreCloak &&
+    return request.owner && request.process && request.token && request.cloak <= kManualUncloak &&
         GetPropW(dispatcher, kForwardedRequest) == marker &&
         GetPropW(source, kCloakDispatcherProperty) == dispatcher;
+}
+
+inline bool IsCurrentManualUncloak(HWND source, const CloakRequest& request) noexcept
+{
+    const HWND receiver = reinterpret_cast<HWND>(static_cast<UINT_PTR>(request.owner));
+    return request.source == reinterpret_cast<UINT_PTR>(source) && HasLiveOwner(receiver) &&
+        GetPropW(source, kTargetProperty) == receiver &&
+        HandleToULong(GetPropW(receiver, kOwnerProperty)) == request.process &&
+        reinterpret_cast<UINT_PTR>(GetPropW(receiver, kRevisionProperty)) == request.token;
 }
 
 struct HookApi

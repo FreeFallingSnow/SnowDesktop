@@ -14,6 +14,8 @@
 #include "layout/collection_titleless_rules.h"
 #include "app/dock/persistent_dock_host.h"
 #include "dock/dock_magnification.h"
+#include "dock/dock_drop_rules.h"
+#include "dock/dock_pin_cleanup.h"
 #include "widget/view/widget_composition_layer_rules.h"
 #include "widget/runtime/widget_visibility_rules.h"
 #include "widget/view/widget_scroll_rules.h"
@@ -32,6 +34,25 @@
 
 namespace {
 constexpr int kWidgetDragThreshold = 3;
+
+bool ShellRequestsSourceRemoval(IDataObject* data)
+{
+    const auto format = static_cast<CLIPFORMAT>(RegisterClipboardFormatW(CFSTR_PERFORMEDDROPEFFECT));
+    FORMATETC request{format, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
+    STGMEDIUM medium{};
+    if (!format || FAILED(data->GetData(&request, &medium))) return false;
+    bool remove = false;
+    if (medium.tymed == TYMED_HGLOBAL && GlobalSize(medium.hGlobal) >= sizeof(DWORD))
+    {
+        if (const auto* value = static_cast<const DWORD*>(GlobalLock(medium.hGlobal)))
+        {
+            remove = *value == DROPEFFECT_MOVE;
+            GlobalUnlock(medium.hGlobal);
+        }
+    }
+    ReleaseStgMedium(&medium);
+    return remove;
+}
 }
 
 void DesktopApp::ShowBarWidgetDropHint(POINT point)
@@ -621,7 +642,8 @@ void DesktopApp::OnMouseMoveAt(
             const int next = snowdesktop::widget_scroll_rules::ApplyScrollbarThumbDrag(
                 widgetScrollbarDragStartOffset_, current.y - widgetScrollbarDragStartY_, geometry);
             auto* search = dynamic_cast<ScrollingItemWidget*>(container);
-            if (!search || !search->SetFolderSearchScrollOffset(next)) data->scrollOffset = next;
+            if (search) search->SetContentScrollOffset(next);
+            else data->scrollOffset = next;
             if (auto* group = dynamic_cast<FileGroup*>(container))
                 group->InvalidateHostedView();
             else
@@ -813,6 +835,10 @@ void DesktopApp::OnMouseMoveAt(
             {
                 RECT bounds = fanDrag ? GetCollectionPopupFanDragBounds(item) :
                     (item ? item->GetBounds() : RECT{});
+                // Keep the point grabbed on the animated Dock cell when the
+                // drag crosses its threshold and the Dock changes layout.
+                if (dockItem && item == mouseDownHit_ && !IsRectEmptyRect(dockPressedVisualBounds_))
+                    bounds = dockPressedVisualBounds_;
                 if (dragIconsOnly_ && !fanDrag && !IsRectEmptyRect(bounds))
                     bounds = GetItemIconRect(bounds);
                 // Previously selected offscreen members still belong to the
@@ -1086,9 +1112,12 @@ void DesktopApp::OnMouseMoveAt(
             else HideDragHintWindow();
             return;
         }
-        if (IsLuaDesktopSurface(widgets_[mouseDownWidgetIndex_]) && IsBarWidgetPlacementDrag())
+        bool dockEligibilityConfirmed = false;
+        if (IsLuaDesktopSurface(widgets_[mouseDownWidgetIndex_]) &&
+            IsBarWidgetPlacementDrag(dockEligibilityConfirmed))
         {
-            if (PreviewDesktopBarWidgetDrop(widgets_[mouseDownWidgetIndex_].id, current)) return;
+            if (PreviewDesktopBarWidgetDrop(widgets_[mouseDownWidgetIndex_].id, current, nullptr,
+                dockEligibilityConfirmed)) return;
         }
         else if (std::exchange(barWidgetDesktopPreview_, false))
         {
@@ -1283,6 +1312,16 @@ void DesktopApp::OnMouseMoveAt(
             InvalidateRect(hwnd_, nullptr, FALSE);
         }
 
+        if (IsNativeDockDropAt(current, dragSession_.SourceList()))
+        {
+            dragSession_.UpdateTarget(nullptr, nullptr, HitRegion::None);
+            SyncDragPreviewWindow();
+            if (dragPreviewSynced) *dragPreviewSynced = true;
+            const auto hint = NativeDockDropHint(current, currentMods);
+            if (hint.empty()) HideDragHintWindow();
+            else ShowDragHintWindow(current, hint);
+            return;
+        }
         RevealSoftwareDesktopForDockDrag(current);
         // Tab landings replace the floating block. Resolve this sample's
         // landing first so the end-of-input presentation switches atomically.
@@ -1302,6 +1341,11 @@ void DesktopApp::OnMouseMoveAt(
             ComPtr<IDataObject> dataObj = CreateDataObjectForItems(dragSession_.Items());
             if (dataObj)
             {
+                const auto dockFiles = dragSession_.SourceList();
+                const bool storedDockDrag = IsDockFileDrag(dockFiles) &&
+                    std::ranges::any_of(dockFiles.entries, [&](const auto& entry) {
+                        return IsStoredDesktopContentPath(entry.filePath);
+                    });
                 auto* sourceWidget = dynamic_cast<WidgetContainer*>(dragSession_.Source());
                 DesktopWidget* sourceWidgetData = sourceWidget ? sourceWidget->GetWidgetData() : nullptr;
                 const std::wstring sourceWidgetId =
@@ -1469,7 +1513,29 @@ void DesktopApp::OnMouseMoveAt(
                 // Ordinary completion, Escape and failure paths do not resume
                 // the custom ghost, but they must still release objects that
                 // can retain Shell drag UI before any reload or layout work.
+                const bool confirmedExternalDrop = hr == DRAGDROP_S_DROP && !dragDropController_.SelfDragReturned();
+                const bool deleteStoredSources = storedDockDrag && confirmedExternalDrop && oleEffect == DROPEFFECT_MOVE &&
+                    ShellRequestsSourceRemoval(dataObj.Get());
                 dataObj.Reset();
+                if (storedDockDrag && confirmedExternalDrop)
+                {
+                    auto paths = dockFiles.FilePaths();
+                    if (deleteStoredSources)
+                    {
+                        std::vector<snowdesktop::ShellFileOperationStep> steps;
+                        steps.push_back({FO_DELETE, paths, {}, static_cast<FILEOP_FLAGS>(FOF_ALLOWUNDO | FOF_NOCONFIRMATION)});
+                        QueueShellFileOperation(std::move(steps), [this, dockFiles, paths](bool) {
+                            auto removed = paths;
+                            std::erase_if(removed, [](const auto& path) { return !snowdesktop::dock_pin_cleanup::IsMissingLocalFile(path); });
+                            if (!removed.empty()) CompleteDockFileMove(dockFiles, removed);
+                        });
+                    }
+                    else
+                    {
+                        std::erase_if(paths, [](const auto& path) { return !snowdesktop::dock_pin_cleanup::IsMissingLocalFile(path); });
+                        if (!paths.empty()) CompleteDockFileMove(dockFiles, paths);
+                    }
+                }
                 POINT finishedOlePoint{};
                 if (dragDropController_.SelfDragReturned() ||
                     TryGetNativeDragResumePointFromCursor(
@@ -1480,7 +1546,7 @@ void DesktopApp::OnMouseMoveAt(
 
                 if (hr == DRAGDROP_S_DROP && oleEffect == DROPEFFECT_MOVE
                     && !dragDropController_.SelfDragReturned() &&
-                    payload.hasDesktopIcons)
+                    payload.hasDesktopIcons && !storedDockDrag)
                 {
                     for (auto it = items_.rbegin(); it != items_.rend(); ++it)
                     {
@@ -1601,6 +1667,13 @@ void DesktopApp::OnMouseMoveAt(
         if (const std::wstring removalHint = GetDockDragOutRemovalHint(current);
             !removalHint.empty())
             hint = removalHint;
+        else if (generalSettings_.dockContentStorageEnabled &&
+            snowdesktop::dock_drop_rules::WantsDesktopMapping(static_cast<DWORD>(currentMods)) &&
+            dragSession_.Source() == GetDesktopGrid() &&
+            dynamic_cast<DockContainer*>(dragSession_.TargetContainer()) &&
+            dragSession_.TargetRegion() != HitRegion::Handoff && dragSession_.TargetRegion() != HitRegion::Blocked &&
+            AreDesktopContentPaths(dragSession_.SourceList().FilePaths()))
+            hint = _LW("core.dock.release_dock_map_full");
         else hint = GetCurrentDragTargetHint(currentMods);
 
         if (!UpdateWidgetPairDragHint(current, currentMods))

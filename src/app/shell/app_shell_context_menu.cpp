@@ -1,4 +1,5 @@
 #include "ui/input/private_pointer.h"
+#include "ui/menu/keyboard_context_menu.h"
 #include "app/app.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "common/l10n.h"
@@ -190,7 +191,8 @@ void DesktopApp::ShowFolderEntryContextMenu(
     snowdesktop::private_pointer::SetInputForeground(menuOwner);
     snowdesktop::shell_extensions::Request shellRequest;
     shellRequest.paths = selectedPaths;
-    shellRequest.extended = (snowdesktop::private_pointer::KeyState(VK_SHIFT) & 0x8000) != 0;
+    shellRequest.extended = !snowdesktop::modern_menu::KeyboardContextMenu::Pending() &&
+        (snowdesktop::private_pointer::KeyState(VK_SHIFT) & 0x8000) != 0;
     UINT command = ShowModernMenu(
         menu, screenPoint, menuOwner, false, false, nullptr, {}, {}, {}, &shellRequest);
     DestroyMenu(menu);

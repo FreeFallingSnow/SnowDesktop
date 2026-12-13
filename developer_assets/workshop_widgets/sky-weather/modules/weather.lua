@@ -10,7 +10,12 @@ local conditionKeys = {
 }
 local languages = { ["zh-CN"]="zh", ["zh-TW"]="zh", ["en-US"]="en",
     ["ja-JP"]="ja", ["ko-KR"]="ko", ["de-DE"]="de", ["fr-FR"]="fr",
-    ["es-ES"]="es", ["es-419"]="es", ["pt-BR"]="pt" }
+    ["es-ES"]="es", ["es-419"]="es", ["pt-BR"]="pt",
+    ["ru-RU"]="ru", ["pl-PL"]="pl", ["tr-TR"]="tr" }
+
+function M.geocodingLanguage(locale)
+    return languages[locale] or "en"
+end
 
 function M.finite(v)
     return type(v)=="number" and v==v and v~=math.huge and v~=-math.huge
@@ -150,7 +155,7 @@ function M.new(env)
     function self:requestKind(kind)
         local url
         if kind=="city" then url="https://geocoding-api.open-meteo.com/v1/search?name="..M.encode(self.query)..
-            "&count=10&format=json&language="..(languages[self.env.language()] or "en")
+            "&count=10&format=json&language="..M.geocodingLanguage(self.env.language())
         else
             url="https://api.open-meteo.com/v1/forecast?latitude="..tostring(self.lat).."&longitude="..tostring(self.lon)..
                 "&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,is_day,wind_speed_10m"..

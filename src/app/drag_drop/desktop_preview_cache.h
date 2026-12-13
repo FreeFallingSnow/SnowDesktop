@@ -35,7 +35,7 @@ struct State
 template<class Internal, class External>
 const DropPreviewList& Read(State state, const Key& key, Internal&& internal, External&& external)
 {
-    const bool valid = !state.preview.landings.empty() && state.hasItems == key.hasItems &&
+    const bool valid = (!state.preview.Empty() || state.preview.hideDesktopPlacement) && state.hasItems == key.hasItems &&
         state.point.x == key.point.x && state.point.y == key.point.y && state.mods == key.mods &&
         state.target == key.target && state.slot == key.slot && state.region == key.region && state.sourceCount == key.sourceCount && state.sceneRevision == key.sceneRevision && state.externalCount == key.externalCount;
     if (!valid)

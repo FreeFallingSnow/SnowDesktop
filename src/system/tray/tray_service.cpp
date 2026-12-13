@@ -681,7 +681,7 @@ struct Service::Impl
                     const auto hidden = std::count_if(snapshot.icons.begin(), snapshot.icons.end(),
                         [](const auto& icon) { return (icon.state & NIS_HIDDEN) != 0; });
                     const auto incomplete = std::count_if(snapshot.icons.begin(), snapshot.icons.end(),
-                        [](const auto& icon) { return !icon.callback || icon.pixels.empty(); });
+                        [](const auto& icon) { return !icon.callback || icon.Pixels().empty(); });
                     swprintf_s(message, L"Tray collection icons=%zu hidden=%zu incomplete=%zu received=%ld decoded=%ld rejected=%ld lastSize=%ld resync=%ld",
                         snapshot.icons.size(), static_cast<std::size_t>(hidden), static_cast<std::size_t>(incomplete),
                         Read(state.received), Read(state.decoded), Read(state.rejected), Read(state.lastSize), Read(state.resync));

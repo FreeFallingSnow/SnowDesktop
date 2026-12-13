@@ -1,6 +1,7 @@
 #include "floating_popup_composition.h"
 
 #include "ui/input/private_pointer.h"
+#include "ui/menu/keyboard_context_menu.h"
 #include "ui/input/touch_input.h"
 #include "app/app.h"
 #include "popup_resize_transition.h"
@@ -506,6 +507,9 @@ bool DesktopApp::WarmFloatingPopupResources()
     snowdesktop::performance::Scope scope("popup", "infrastructure.warmup.ui");
     if (collectionPopupGlassTheme_)
         (void)collectionPopupBackdropCompositor_.PrepareBlurFactoryInBackground(collectionPopupBlurRadius_);
+    else if (barPanelPopupAppearance_.glassEnabled)
+        (void)collectionPopupBackdropCompositor_.PrepareBlurFactoryInBackground(
+            std::clamp(barPanelPopupAppearance_.glassBlurRadius, 4.0f, 48.0f));
     if (!CreateFloatingPopupWindow() ||
         FAILED(EnsureFloatingPopupCompositionRoot()) ||
         FAILED(floatingPopupSurfaces_.PrepareContent(dcompDevice_.Get(), floatingPopupContentBounds_)))
@@ -1210,7 +1214,7 @@ void DesktopApp::ApplyCollectionPopupBackdropAnimationFrame(bool submit)
             anchor, animatingNatively);
         visible = visible || animatingNatively || visual.visible;
     }
-    if (collectionPopupGlassTheme_ && IsLuaPanelHostedByFloatingWindow())
+    if (IsLuaPanelHostedByFloatingWindow() && GetLuaWidgetPanelAppearance().glassEnabled)
     {
         const auto visual = luaWidgetPanelAnimation_.GetVisual();
         const bool animatingNatively = luaWidgetPanelAnimationCompositorDriven_ &&
@@ -1251,7 +1255,8 @@ void DesktopApp::UpdateCollectionPopupBackdrop(bool submit)
     const auto* popup = IsCollectionPopupHostedByFloatingWindow() ? GetOpenPopupWidget() : nullptr;
     const bool fan = popup && UsesCollectionPopupFan(*popup);
     const bool collectionPanel = popup && NeedsCollectionPopupMaterialPanel(*popup);
-    const bool luaGlass = collectionPopupGlassTheme_ && IsLuaPanelHostedByFloatingWindow();
+    const auto& luaAppearance = GetLuaWidgetPanelAppearance();
+    const bool luaGlass = IsLuaPanelHostedByFloatingWindow() && luaAppearance.glassEnabled;
     const bool stackGlass = collectionPopupGlassTheme_ && IsLuaStackIndicatorVisible();
     if (!floatingPopupHwnd_ || !IsWindow(floatingPopupHwnd_))
     {
@@ -1259,7 +1264,7 @@ void DesktopApp::UpdateCollectionPopupBackdrop(bool submit)
         popupFanBackdropCount_ = 0;
         return;
     }
-    if (!collectionPanel && !collectionPopupGlassTheme_ && !fan)
+    if (!collectionPanel && !collectionPopupGlassTheme_ && !fan && !luaGlass)
     {
         if (submit)
             collectionPopupBackdropCompositor_.ResetBackdrop();
@@ -1339,10 +1344,6 @@ void DesktopApp::UpdateCollectionPopupBackdrop(bool submit)
                 static_cast<std::uintptr_t>(i + 1));
     }
     else popupFanBackdropCount_ = 0;
-    const auto addPanel = [&](const RECT& panel, float radius, const void* owner) {
-        collectionPopupBackdropCompositor_.AddPanel(
-            panel, radius, collectionPopupBlurRadius_, reinterpret_cast<std::uintptr_t>(owner));
-    };
     if (collectionPanel)
     {
         RECT panel = GetCollectionPopupRect(*popup);
@@ -1362,11 +1363,15 @@ void DesktopApp::UpdateCollectionPopupBackdrop(bool submit)
         }
     }
     if (luaGlass)
-        addPanel(GetLuaWidgetPanelRect(), kLuaWidgetPanelCornerRadius, &luaWidgetPanelAnimation_);
+        collectionPopupBackdropCompositor_.AddPanel(
+            GetLuaWidgetPanelRect(), kLuaWidgetPanelCornerRadius,
+            std::clamp(luaAppearance.glassBlurRadius, 4.0f, 48.0f),
+            reinterpret_cast<std::uintptr_t>(&luaWidgetPanelAnimation_));
     if (stackGlass)
     {
-        addPanel(luaStackIndicator_.bounds,
-            static_cast<float>(ScaleWidgetCu(12.0f, luaStackIndicator_.scale)), &luaStackIndicator_);
+        collectionPopupBackdropCompositor_.AddPanel(
+            luaStackIndicator_.bounds, static_cast<float>(ScaleWidgetCu(12.0f, luaStackIndicator_.scale)),
+            collectionPopupBlurRadius_, reinterpret_cast<std::uintptr_t>(&luaStackIndicator_));
     }
     // Include geometry and the current pose in one backdrop transaction.
     collectionPopupBackdropCompositor_.EndFrame(false);
@@ -1514,8 +1519,8 @@ void DesktopApp::UpdateFloatingPopupWindowBounds(
     const auto* collection = IsCollectionPopupHostedByFloatingWindow() ? GetOpenPopupWidget() : nullptr;
     const bool backdropRecovery = !collectionPopupBackdropCompositor_.IsAvailable() &&
         ((collection && (UsesCollectionPopupFan(*collection) || NeedsCollectionPopupMaterialPanel(*collection))) ||
-            (collectionPopupGlassTheme_ &&
-                (IsLuaPanelHostedByFloatingWindow() || !IsRectEmpty(&nextStackRegion))));
+            (IsLuaPanelHostedByFloatingWindow() && GetLuaWidgetPanelAppearance().glassEnabled) ||
+            (collectionPopupGlassTheme_ && !IsRectEmpty(&nextStackRegion)));
     const bool refreshContent = refreshStableContent || !wasVisible ||
         boundsChanged || regionChanged || viewportChanged || backdropRecovery ||
         !floatingPopupSurfaces_.Content() || !floatingPopupDcompVisual_ ||
@@ -1871,7 +1876,8 @@ LRESULT DesktopApp::HandleFloatingPopupMessage(
             (snowdesktop::private_pointer::AsyncKeyState(VK_CONTROL) & 0x8000);
         const bool popupNavigation = wp == VK_UP || wp == VK_DOWN || wp == VK_LEFT ||
             wp == VK_RIGHT || wp == VK_HOME || wp == VK_END || wp == VK_TAB ||
-            wp == VK_RETURN || wp == VK_ESCAPE;
+            wp == VK_RETURN || wp == VK_ESCAPE || snowdesktop::modern_menu::IsKeyboardContextKey(wp,
+                (snowdesktop::private_pointer::KeyState(VK_SHIFT) & 0x8000) != 0);
         if ((wp == VK_DELETE || historyShortcut || previewFind ||
                 (popupNavigation && IsCollectionPopupKeyboardTarget())) &&
             IsCollectionPopupInteractive() &&

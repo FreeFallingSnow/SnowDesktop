@@ -14,7 +14,7 @@ inline bool Requested(DWORD keys, DWORD allowed) noexcept
         (allowed & (DROPEFFECT_MOVE | DROPEFFECT_COPY)) == (DROPEFFECT_MOVE | DROPEFFECT_COPY);
 }
 
-inline std::optional<ULONGLONG> Volume(const std::wstring& path, bool source) noexcept
+inline std::optional<FILE_ID_INFO> FileIdentity(const std::wstring& path, bool source) noexcept
 {
     if (path.empty()) return std::nullopt;
     // Resolve the actual destination directory, including a junction/mount.
@@ -26,7 +26,13 @@ inline std::optional<ULONGLONG> Volume(const std::wstring& path, bool source) no
     FILE_ID_INFO identity{};
     const bool read = GetFileInformationByHandleEx(handle, FileIdInfo, &identity, sizeof(identity)) != FALSE;
     CloseHandle(handle);
-    return read ? std::optional<ULONGLONG>{identity.VolumeSerialNumber} : std::nullopt;
+    return read ? std::optional<FILE_ID_INFO>{identity} : std::nullopt;
+}
+
+inline std::optional<ULONGLONG> Volume(const std::wstring& path, bool source) noexcept
+{
+    const auto identity = FileIdentity(path, source);
+    return identity ? std::optional<ULONGLONG>{identity->VolumeSerialNumber} : std::nullopt;
 }
 
 inline std::optional<DWORD> Preferred(const std::vector<std::wstring>& paths,

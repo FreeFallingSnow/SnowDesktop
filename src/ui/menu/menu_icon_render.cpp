@@ -797,6 +797,16 @@ void DrawCheckmark(HDC dc, const RECT& bounds, const Metrics& metrics,
     DeleteObject(pen);
 }
 
+RECT SubmenuArrowBounds(const RECT& bounds, const Metrics& metrics)
+{
+    return {
+        bounds.right - metrics.rightPadding - metrics.arrowColumnWidth,
+        bounds.top,
+        bounds.right - metrics.rightPadding,
+        bounds.bottom,
+    };
+}
+
 void DrawSubmenuArrow(HDC dc, HFONT arrowFont, const RECT& bounds,
     const Metrics& metrics, COLORREF color)
 {
@@ -805,14 +815,8 @@ void DrawSubmenuArrow(HDC dc, HFONT arrowFont, const RECT& bounds,
     HGDIOBJ oldFont = SelectObject(dc, arrowFont);
     if (!oldFont || oldFont == HGDI_ERROR)
         return;
-    const RECT arrowBounds{
-        bounds.right - metrics.rightPadding - metrics.arrowColumnWidth,
-        bounds.top,
-        bounds.right - metrics.rightPadding,
-        bounds.bottom,
-    };
     DrawGlyphLayer(dc, menu_fluent_glyphs::kChevronRight,
-        arrowBounds, color, &bounds, false);
+        SubmenuArrowBounds(bounds, metrics), color, &bounds, false);
     SelectObject(dc, oldFont);
 }
 
@@ -1186,6 +1190,13 @@ bool DrawInlineAction(HDC dc, HFONT textFont, HFONT iconFont,
     const ItemView& item, const RECT& bounds, UINT itemState,
     const Palette& palette, const Metrics& metrics, InlineActionStyle style)
 {
+    if (style == InlineActionStyle::IconOnly && item.hasSubmenu)
+    {
+        // Use the same arrow as a full menu row, without the inline cell fill.
+        return DrawItem(dc, textFont, iconFont, item, bounds,
+            itemState & ~ODS_SELECTED, palette, metrics);
+    }
+
     // The flexible action keeps the ordinary menu's right-aligned status;
     // companion actions beside it retain their compact button presentation.
     if (style == InlineActionStyle::Plain && item.label && std::wcschr(item.label, L'\t'))
@@ -1203,7 +1214,9 @@ bool DrawInlineAction(HDC dc, HFONT textFont, HFONT iconFont,
         (itemState & (ODS_DISABLED | ODS_GRAYED)) != 0;
     const bool selected = (itemState & ODS_SELECTED) != 0 || item.checked;
     const bool primary = style == InlineActionStyle::Primary && !disabled;
-    if (style != InlineActionStyle::Plain || (selected && !disabled))
+    const bool framed = style == InlineActionStyle::Primary || style == InlineActionStyle::Secondary;
+    const bool iconOnly = style == InlineActionStyle::IconOnly;
+    if (framed || (selected && !disabled && !iconOnly))
     {
         RECT selection = bounds;
         selection.left += metrics.outerInset;
@@ -1212,7 +1225,7 @@ bool DrawInlineAction(HDC dc, HFONT textFont, HFONT iconFont,
         selection.bottom -= metrics.selectionInsetY;
         const COLORREF fill = primary ? palette.accent
             : (selected && !disabled ? palette.hoverBackground : palette.background);
-        if (style != InlineActionStyle::Plain)
+        if (framed)
         {
             const COLORREF border = primary ? (selected ? palette.text : palette.accent)
                 : (selected && !disabled ? palette.disabledText : palette.separator);
@@ -1227,10 +1240,13 @@ bool DrawInlineAction(HDC dc, HFONT textFont, HFONT iconFont,
         }
     }
 
-    const COLORREF foreground = disabled
-        ? palette.disabledText
-        : (primary ? (palette.lightTheme ? RGB(255, 255, 255) : RGB(26, 26, 26))
-                   : (item.checked ? palette.accent : palette.text));
+    COLORREF foreground = palette.text;
+    if (disabled)
+        foreground = palette.disabledText;
+    else if (primary)
+        foreground = palette.lightTheme ? RGB(255, 255, 255) : RGB(26, 26, 26);
+    else if (item.checked || (iconOnly && selected))
+        foreground = palette.accent;
     const int oldMode = SetBkMode(dc, TRANSPARENT);
     const COLORREF oldColor = SetTextColor(dc, foreground);
     const bool hasGlyph = (item.glyph && *item.glyph) || image;
@@ -1266,7 +1282,9 @@ bool DrawInlineAction(HDC dc, HFONT textFont, HFONT iconFont,
             glyphBounds.right =
                 glyphBounds.left + metrics.iconColumnWidth;
         }
-        else
+        else if (item.hasSubmenu)
+            glyphBounds = SubmenuArrowBounds(bounds, metrics);
+        else if (!iconOnly)
         {
             glyphBounds.left += metrics.outerInset * 2;
             glyphBounds.right -= metrics.outerInset * 2;

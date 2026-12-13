@@ -4,6 +4,7 @@
  */
 
 #include "guide_widget.h"
+#include "ui/render/d2d_color_text.h"
 #include "app/app.h"
 #include "common/utils.h"
 #include "common/l10n.h"
@@ -220,7 +221,7 @@ void GuideWidget::DrawContent(ID2D1DeviceContext* context, RECT body)
         if (!line.text || IsRectEmpty(&line.bounds)) return;
         const auto brush = app_->drawing_.GetSolidBrush(context, color);
         if (brush)
-            context->DrawTextLayout(D2D1::Point2F(static_cast<float>(line.bounds.left),
+            snowdesktop::DrawColorTextLayout(context, D2D1::Point2F(static_cast<float>(line.bounds.left),
                 static_cast<float>(line.bounds.top)), line.text.Get(), brush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
     };
     drawLine(layout.title, primaryText);

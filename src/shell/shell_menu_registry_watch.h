@@ -83,26 +83,42 @@ private:
     }
     bool FilteredClasses()
     {
+        // Large user hives use the recursive fallback. Check the count first
+        // and bound the loop in case an installer adds keys during enumeration.
+        constexpr DWORD maxClassBranches = 2048;
         // A hive without Local Settings can retain a single recursive watch.
         // Its later creation signals that watch and installs the split below.
         HKEY local = nullptr;
         if (RegOpenKeyExW(root_, (path_ + L"\\Local Settings").c_str(), 0, KEY_NOTIFY, &local) != ERROR_SUCCESS)
             return false;
         RegCloseKey(local);
+        HKEY names = nullptr;
+        if (RegOpenKeyExW(root_, path_.c_str(), 0, KEY_READ, &names) != ERROR_SUCCESS) return false;
+        DWORD subkeys = 0;
+        const bool withinBudget = RegQueryInfoKeyW(names, nullptr, nullptr, nullptr, &subkeys,
+            nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr) == ERROR_SUCCESS &&
+            subkeys <= maxClassBranches;
+        if (!withinBudget)
+        {
+            RegCloseKey(names);
+            return false;
+        }
         // All ordinary class roots share ONE event, preserving simultaneous
         // real changes while excluding nested Shell browse-state writes.
         // A direct root watch catches newly created/removed types and ProgIDs.
         if (RegNotifyChangeKeyValue(key_, FALSE, REG_NOTIFY_CHANGE_NAME | REG_NOTIFY_CHANGE_LAST_SET |
-                REG_NOTIFY_THREAD_AGNOSTIC, event, TRUE) != ERROR_SUCCESS) return false;
-        HKEY names = nullptr;
-        if (RegOpenKeyExW(root_, path_.c_str(), 0, KEY_ENUMERATE_SUB_KEYS, &names) != ERROR_SUCCESS) return false;
+                REG_NOTIFY_THREAD_AGNOSTIC, event, TRUE) != ERROR_SUCCESS)
+        {
+            RegCloseKey(names);
+            return false;
+        }
         bool ok = true;
         for (DWORD i = 0;; ++i)
         {
             wchar_t name[1024]{}; DWORD length = 1024;
             const auto status = RegEnumKeyExW(names, i, name, &length, nullptr, nullptr, nullptr, nullptr);
             if (status == ERROR_NO_MORE_ITEMS) break;
-            if (status != ERROR_SUCCESS) { ok = false; break; }
+            if (status != ERROR_SUCCESS || i >= maxClassBranches) { ok = false; break; }
             if (lstrcmpiW(name, L"Local Settings") != 0 && !Branch(path_ + L"\\" + name, true))
             { ok = false; break; }
         }

@@ -1,7 +1,10 @@
 #include "dock_magnification.h"
+#include "dock_window_thumbnail.h"
 
 #include <algorithm>
 #include <cmath>
+#include <numeric>
+#include <optional>
 
 namespace snowdesktop::dock_magnification
 {
@@ -136,11 +139,294 @@ namespace
 {
 struct TrackCell
 {
-    float start, end, visibleStart, visibleEnd;
+    float start, end, visibleStart;
     size_t index;
-    float crossGrowth = 0.f;
-    float iconRelease = 1.f;
+    float aspect = 1.f;
+    bool titled = false;
 };
+
+// Integral of a symmetric, decreasing density. A unit-width cell at
+// distances 0, 1 and 2 receives 1, 1/2 and 5/28 of the configured gain.
+double WaveIntegral(double offset)
+{
+    const double distance = std::abs(offset);
+    const auto band = [distance](double start, double length, double from, double to) {
+        const double t = std::clamp((distance - start) / length, 0., 1.);
+        return length * (from * t + (to - from) * t * t * t * (1. - t / 2.));
+    };
+    return std::copysign(band(0., .5, 19. / 14., 9. / 14.) +
+        band(.5, 1., 9. / 14., 5. / 14.) + band(1.5, 1., 5. / 14., 0.), offset);
+}
+
+class ContinuousWave
+{
+public:
+    ContinuousWave(std::span<const TrackCell> cells, const VariableTrackOptions& options)
+        : cells_(cells), options_(options), peak_(options.iconSize * (options.scale - 1.))
+    {
+        knots_.reserve(2 * cells.size() + 1);
+        knots_.push_back(cells.front().start);
+        for (size_t i = 0; i < cells.size(); ++i)
+        {
+            const auto& cell = cells[i];
+            const double end = i + 1 < cells.size() ?
+                std::midpoint(cell.end, cells[i + 1].start) : cell.end;
+            const double start = knots_.back();
+            const double inset = std::min(.25, (end - start) / 4.);
+            const double center = cell.titled ? cell.visibleStart + options.titleInset + options.iconSize / 2. :
+                std::midpoint(cell.start, cell.end);
+            knots_.push_back(std::clamp(center, start + inset, end - inset));
+            knots_.push_back(end);
+            if (cell.aspect > 1.f) wide_.push_back(i);
+        }
+        const auto secant = [&](size_t i) { return .5 / (knots_[i + 1] - knots_[i]); };
+        slopes_.reserve(knots_.size());
+        for (size_t i = 0; i < knots_.size(); ++i)
+        {
+            const double left = secant(i == 0 ? 0 : i - 1);
+            const double right = secant(std::min(i, knots_.size() - 2));
+            slopes_.push_back(2. * left * right / (left + right));
+        }
+    }
+
+    void Paint(bool vertical, std::span<RECT> output) const
+    {
+        if (options_.waveAnchor != WaveTrackAnchor::Pointer)
+        {
+            PaintFixed(vertical, output);
+            return;
+        }
+
+        double offset = 0.;
+        double peak = peak_;
+        const auto displacementAt = [&](size_t boundary, double location) {
+            const double edge = static_cast<double>(boundary);
+            return WaveIntegral(edge - location) + ExtraBefore(edge, location) - ExtraBefore(location, location);
+        };
+        const auto entry = std::ranges::find_if(cells_, [&](const TrackCell& cell) {
+            return EqualRect(&output[cell.index], &options_.entryCell) != FALSE &&
+                options_.entryPointer >= cell.start && options_.entryPointer < cell.end;
+        });
+        const double leadingRoom = std::max(0.f, cells_.front().start - options_.safeStart);
+        const double trailingRoom = std::max(0.f, options_.safeEnd - cells_.back().end);
+        if (options_.scrolls)
+        {
+            // Keep clipping at a fixed viewport. Ease the displacement needed
+            // to reveal a complete first/last card into nearby scroll offsets.
+            const double span = std::min(3. * options_.iconSize,
+                .35 * (options_.scrollBefore + options_.scrollAfter));
+            if (span > 0. && options_.scrollBefore < span)
+                offset += EndpointAdjustment(false) * (1. - SmoothStep(options_.scrollBefore / static_cast<float>(span)));
+            if (span > 0. && options_.scrollAfter < span)
+                offset += EndpointAdjustment(true) * (1. - SmoothStep(options_.scrollAfter / static_cast<float>(span)));
+        }
+        else
+        {
+            const double reach = MaximumOffset();
+            peak *= std::min(1., (leadingRoom + trailingRoom) / (2. * reach));
+            if (entry != cells_.end())
+            {
+                const auto index = static_cast<size_t>(entry - cells_.begin());
+                const double location = Location(options_.entryPointer);
+                const auto reserve = [&](double room, double rate) {
+                    if (rate > 0.) peak = std::min(peak, room / rate);
+                };
+                // Leave enough travel on each side that the resting target
+                // remains under the entry point even at full amplitude.
+                reserve(leadingRoom + options_.entryPointer - entry->start,
+                    displacementAt(index, location) - displacementAt(0, location));
+                reserve(trailingRoom + entry->end - 1. - options_.entryPointer,
+                    displacementAt(cells_.size(), location) - displacementAt(index + 1, location));
+                peak = std::max(0., peak);
+            }
+        }
+
+        const double location = Location(options_.pointer - offset);
+        const double anchor = ExtraBefore(location, location);
+        const auto displacement = [&](size_t edge) {
+            return peak * (WaveIntegral(static_cast<double>(edge) - location) +
+                ExtraBefore(static_cast<double>(edge), location) - anchor);
+        };
+        if (!options_.scrolls)
+        {
+            double leading = -leadingRoom - displacement(0);
+            double trailing = trailingRoom - displacement(cells_.size());
+            if (entry != cells_.end() && options_.pointer == options_.entryPointer)
+            {
+                const auto index = static_cast<size_t>(entry - cells_.begin());
+                leading = std::max(leading, options_.entryPointer + 1. - entry->end - displacement(index + 1));
+                trailing = std::min(trailing, options_.entryPointer - entry->start - displacement(index));
+            }
+            offset = std::clamp(0., leading, std::max(leading, trailing));
+        }
+        double previous = displacement(0);
+        for (size_t i = 0; i < cells_.size(); ++i)
+        {
+            const auto& cell = cells_[i];
+            const double next = displacement(i + 1);
+            PaintCell(output[cell.index], cell, vertical, offset + previous, offset + next);
+            previous = next;
+        }
+    }
+
+private:
+    double Location(double axis) const
+    {
+        if (axis <= knots_.front()) return (axis - knots_.front()) * slopes_.front();
+        if (axis >= knots_.back()) return static_cast<double>(cells_.size()) + (axis - knots_.back()) * slopes_.back();
+        const auto right = std::upper_bound(knots_.begin(), knots_.end(), axis);
+        const size_t i = static_cast<size_t>(right - knots_.begin() - 1);
+        const double span = knots_[i + 1] - knots_[i];
+        const double t = (axis - knots_[i]) / span;
+        // The harmonic-mean slopes retain monotonicity without an abrupt
+        // speed change when the pointer leaves a long title or thumbnail.
+        return static_cast<double>(i) / 2. + .5 * t * t * (3. - 2. * t) +
+            span * t * (1. - t) * ((1. - t) * slopes_[i] - t * slopes_[i + 1]);
+    }
+
+    double FixedLocation(double axis, bool leading) const
+    {
+        const double count = static_cast<double>(cells_.size());
+        const auto acrossSeam = [&](double distance) {
+            const double half = options_.pitch / 2. + options_.seam;
+            return distance <= half ? .5 * distance / half : (distance - options_.seam) / options_.pitch;
+        };
+        const auto restLocation = [&](double rest) {
+            if (leading && rest > knots_.back()) return count + acrossSeam(rest - knots_.back());
+            if (!leading && rest < knots_.front()) return -acrossSeam(knots_.front() - rest);
+            return Location(rest);
+        };
+        const double anchor = leading ? 0. : count;
+        double lo = axis - MaximumOffset(), hi = axis + MaximumOffset();
+        for (int step = 0; step < 24; ++step)
+        {
+            const double middle = std::midpoint(lo, hi);
+            const double position = middle - peak_ * WaveIntegral(anchor - restLocation(middle));
+            if (position < axis) lo = middle;
+            else hi = middle;
+        }
+        return restLocation(std::midpoint(lo, hi));
+    }
+
+    void PaintFixed(bool vertical, std::span<RECT> output) const
+    {
+        const bool leading = options_.waveAnchor == WaveTrackAnchor::Leading;
+        const double location = FixedLocation(options_.pointer, leading);
+        const size_t seamItem = leading ? cells_.size() - 1 : 0;
+        const double nearCenter = static_cast<double>(seamItem) + .5;
+        const double border = leading ? cells_.back().end : cells_.front().start;
+        const double direction = leading ? 1. : -1.;
+        const double blend = SmoothStep(options_.scrollFromSeam / std::max(1, options_.pitch - options_.iconSize));
+        const auto gain = [&](size_t i) {
+            double height = HeightAt(i, location);
+            if (i == seamItem && direction * (location - nearCenter) > 0.)
+            {
+                const auto anchored = leading ? 0. : static_cast<double>(cells_.size());
+                const auto boundary = leading ? static_cast<double>(cells_.size()) : 0.;
+                const double offset = peak_ * direction *
+                    (WaveIntegral(boundary - nearCenter) - WaveIntegral(anchored - nearCenter));
+                const double outerGrowth = std::max(0., offset - peak_);
+                const double delta = direction * (options_.pointer - border) - peak_ - outerGrowth;
+                const double nearDistance = options_.seam + options_.iconSize / 2.;
+                constexpr double shoulder = .675;
+                const double clippedGrowth = (1. - shoulder) *
+                    (1. - SmoothStep(static_cast<float>(delta / std::max(1., options_.seam * .6)))) +
+                    shoulder * (1. - SmoothStep(static_cast<float>(delta / (3. * nearDistance))));
+                height = std::lerp(height, clippedGrowth, blend);
+            }
+            return peak_ * height;
+        };
+        double edge = 0.;
+        for (size_t step = 0; step < cells_.size(); ++step)
+        {
+            const size_t i = leading ? step : cells_.size() - 1 - step;
+            const auto& cell = cells_[i];
+            const double height = gain(i);
+            const double next = edge + direction * height * cell.aspect;
+            PaintCell(output[cell.index], cell, vertical, leading ? edge : next, leading ? next : edge);
+            edge = next;
+        }
+    }
+
+    double ExtraBefore(double edge, double location) const
+    {
+        double extra = 0.;
+        for (const size_t i : wide_)
+        {
+            const double start = static_cast<double>(i);
+            if (edge <= start || start >= location + 2.5) break;
+            if (start + 1. <= location - 2.5) continue;
+            extra += (cells_[i].aspect - 1.) *
+                (WaveIntegral(std::min(edge, start + 1.) - location) - WaveIntegral(start - location));
+        }
+        return extra;
+    }
+
+    static double HeightAt(size_t index, double location)
+    {
+        const double left = static_cast<double>(index) - location;
+        return WaveIntegral(left + 1.) - WaveIntegral(left);
+    }
+
+    double MaximumOffset() const
+    {
+        return peak_ * WaveIntegral(2.5) * (wide_.empty() ? 1. : 2.2);
+    }
+
+    double EndpointAdjustment(bool tail) const
+    {
+        const double atLimit = tail ? -options_.scrollAfter : options_.scrollBefore;
+        const double desired = tail ? options_.scrollEndShift : options_.scrollStartShift;
+        const double index = tail ? static_cast<double>(cells_.size()) : 0.;
+        const double room = MaximumOffset();
+        double lo = desired - room, hi = desired + room;
+        for (int step = 0; step < 24; ++step)
+        {
+            const double middle = std::midpoint(lo, hi);
+            const double location = Location(options_.pointer - atLimit - middle);
+            const double move = middle + peak_ * (WaveIntegral(index - location) +
+                ExtraBefore(index, location) - ExtraBefore(location, location));
+            if (move < desired) lo = middle;
+            else hi = middle;
+        }
+        return std::midpoint(lo, hi);
+    }
+
+    void PaintCell(RECT& rect, const TrackCell& cell, bool vertical,
+        double shiftStart, double shiftEnd) const
+    {
+        const LONG start = std::lround(cell.start + shiftStart), end = std::lround(cell.end + shiftEnd);
+        // Round axial growth coherently with the shared boundary. A one-pixel
+        // discrepancy must not leak into the constant title width.
+        const LONG axisGrowth = std::max(0L, end - start -
+            (static_cast<LONG>(cell.end) - static_cast<LONG>(cell.start)));
+        const LONG growth = std::lround(static_cast<double>(axisGrowth) / cell.aspect);
+        if (vertical) { rect.top = start; rect.bottom = end; }
+        else { rect.left = start; rect.right = end; }
+        // The wave grows toward the desktop from the resting outside edge.
+        switch (options_.position)
+        {
+        case DockPosition::Left: rect.right += growth; break;
+        case DockPosition::Right: rect.left -= growth; break;
+        case DockPosition::Top: rect.bottom += growth; break;
+        case DockPosition::Bottom: rect.top -= growth; break;
+        }
+    }
+
+    std::span<const TrackCell> cells_;
+    const VariableTrackOptions& options_;
+    double peak_;
+    std::vector<double> knots_, slopes_;
+    std::vector<size_t> wide_;
+};
+}
+
+int MaximumWaveAxisShift(int iconSize, LONG titleExtra, float scale)
+{
+    const float gain = ResolveFocusScale(2, scale, true) - 1.f;
+    const double reach = iconSize * WaveIntegral(2.5) *
+        dock_window_thumbnail::kHorizontalCardAspectRatio;
+    return static_cast<int>(std::ceil(gain * std::max(reach, titleExtra * .5)));
 }
 
 std::vector<RECT> ResolveVariableTrack(std::span<const RECT> input, const VariableTrackOptions& options)
@@ -149,172 +435,30 @@ std::vector<RECT> ResolveVariableTrack(std::span<const RECT> input, const Variab
     if (input.empty() || options.scale <= 1.f || options.iconSize <= 0 || options.pitch <= 0) return output;
     const bool vertical = options.position == DockPosition::Left || options.position == DockPosition::Right;
     const int spacing = std::max(0, options.pitch - options.iconSize);
-    const float iconPeak = options.iconSize * (options.scale - 1.f);
     std::vector<TrackCell> cells;
     cells.reserve(input.size());
-    float widest = static_cast<float>(options.pitch);
-    float iconShoulder = 0.f;
-    const auto isWide = [&](const TrackCell& cell) { return cell.end - cell.start > options.pitch + 1.f; };
     for (size_t i = 0; i < input.size(); ++i)
     {
-        if (IsRectEmpty(&input[i])) continue;
-        const float start = static_cast<float>(vertical ? input[i].top : input[i].left);
-        const float end = static_cast<float>(vertical ? input[i].bottom : input[i].right);
-        const float insetScale = std::clamp((end - start - 1.f) / std::max(1, spacing), 0.f, 1.f);
-        const float visibleStart = start + (spacing / 2) * insetScale;
-        const float visibleEnd = end - ((spacing + 1) / 2) * insetScale;
-        cells.push_back({start, end, visibleStart, visibleEnd, i});
-        widest = std::max(widest, end - start);
-        if (!options.single && isWide(cells.back()))
-        {
-            const float distance = std::max({0.f, start - options.pointer, options.pointer - end});
-            const float proximity = 1.f - SmoothStep(distance / options.pitch);
-            const float widthWeight = SmoothStep((end - start - options.pitch) / (2.f * options.pitch));
-            iconShoulder = std::max(iconShoulder, widthWeight * proximity);
-        }
+        const RECT& rect = input[i];
+        if (IsRectEmpty(&rect)) continue;
+        const float start = static_cast<float>(vertical ? rect.top : rect.left);
+        const float end = static_cast<float>(vertical ? rect.bottom : rect.right);
+        const auto contains = [&](std::span<const RECT> candidates) {
+            return std::ranges::any_of(candidates, [&](const RECT& candidate) {
+                return EqualRect(&candidate, &rect) != FALSE;
+            });
+        };
+        const float aspect = !vertical && contains(options.thumbnails) ?
+            dock_window_thumbnail::kHorizontalCardAspectRatio : 1.f;
+        cells.push_back({start, end, start + spacing / 2,
+            i, aspect, contains(options.titles)});
     }
     if (cells.empty()) return output;
     std::ranges::stable_sort(cells, {}, &TrackCell::start);
-    const float trackShoulder = SmoothStep((widest - options.pitch) / (2.f * options.pitch));
-    if (options.single) iconShoulder = trackShoulder;
-    // A single signed displacement field keeps its peak at the pointer. Its
-    // slope decreases to zero at the radius, so equal-width cells farther out
-    // always grow less. Wide cells sample more of the same field rather than
-    // introducing new peaks around their edges.
-    const auto profile = [](float distance, float shoulder) {
-        const float t = std::clamp(distance, 0.f, 1.f);
-        const float square = t * t;
-        const float regular = t * (1.8f - t * (.6f + .2f * t));
-        // Keep more of the wave's slope across a long capsule, which samples
-        // both edges farther from the pointer. Both profiles flatten at the
-        // same radius and use the same normal-icon peak below.
-        const float extended = t * (7.f - square * square * square) / 6.f;
-        return std::lerp(regular, extended, shoulder);
-    };
-    const float radiusInItems = options.single ? 1.5f : kInfluenceRadiusInItems;
-    const float radius = radiusInItems * options.pitch;
-    float waveAxis = options.pointer;
-    float waveRadius = radius;
-    if (!options.single)
-    {
-        const auto anchor = std::ranges::find_if(cells, [&](const TrackCell& cell) {
-            return isWide(cell) &&
-                options.pointer >= cell.start && options.pointer <= cell.end;
-        });
-        if (anchor != cells.end())
-        {
-            const float width = anchor->end - anchor->start;
-            const float half = width * .5f;
-            const float center = anchor->start + half;
-            const float offset = options.pointer - center;
-            const float t = std::max(0.f, 2.f * std::abs(offset) / half - 1.f);
-            // Hold the wave at the element's center through its middle half.
-            // At the outer edges match the position and slope of raw input.
-            const float anchored = std::copysign(half * t * t * (2.5f - 1.5f * t), offset);
-            const float weight = SmoothStep((width - options.pitch) / options.pitch);
-            waveAxis = center + std::lerp(offset, anchored, weight);
-
-            // A long element can consume most of the ordinary wave radius.
-            // Give its closest neighbors some reach. The radius changes by
-            // less than one pixel per wave-axis pixel, so every normalized
-            // boundary distance still moves in a single direction.
-            const float reach = std::clamp(half + .75f * options.pitch - radius, 0.f, .55f * half);
-            waveRadius += reach * SmoothStep(1.f - std::abs(waveAxis - center) / std::max(1.f, 1.75f * reach));
-        }
-    }
-    const float startRoom = options.safeStart - cells.front().start;
-    const float endRoom = options.safeEnd - cells.back().end;
-    const auto makeDisplacement = [&](float shoulder) {
-        const float farShift = iconPeak / (2.f * profile(.5f / radiusInItems, shoulder));
-        const float minimum = options.scrolls
-            ? (options.atScrollStart ? std::clamp(startRoom, -farShift, farShift) : -farShift) : std::min(0.f, startRoom);
-        const float maximum = options.scrolls
-            ? (options.atScrollEnd ? std::clamp(endRoom, -farShift, farShift) : farShift) : std::max(0.f, endRoom);
-        return [=](float boundary) {
-            const float distance = boundary - waveAxis;
-            const float shift = std::copysign(farShift * profile(std::abs(distance) / waveRadius, shoulder), distance);
-            return std::clamp(shift, minimum, maximum);
-        };
-    };
-    // Both sides of each gap share the same sample, so spacing is preserved
-    // and all edge shifts are monotone as the pointer sweeps the track.
-    const auto displacement = makeDisplacement(trackShoulder);
-    // Fade the square icon's broader wave out across the pitch by a capsule.
-    // The track keeps its fixed profile so this fade cannot reverse slot motion.
-    const auto iconDisplacement = makeDisplacement(iconShoulder);
-    const bool sameProfile = iconShoulder == trackShoulder;
-    float startGrowth = displacement(cells.front().start);
-    float iconStartGrowth = sameProfile ? startGrowth : iconDisplacement(cells.front().start);
-    size_t firstLimiter = cells.size();
-    size_t endLimiter = cells.size();
-    for (size_t i = 0; i < cells.size(); ++i)
-    {
-        auto& cell = cells[i];
-        auto& rect = output[cells[i].index];
-        const float boundary = i + 1 < cells.size()
-            ? std::lerp(cell.visibleEnd, cells[i + 1].visibleStart, .5f) : cell.end;
-        const float endGrowth = displacement(boundary);
-        const float iconEndGrowth = sameProfile ? endGrowth : iconDisplacement(boundary);
-        const LONG start = static_cast<LONG>(cell.start) + std::lround(startGrowth);
-        const LONG end = static_cast<LONG>(cell.end) + std::lround(endGrowth);
-        const float extent = std::max(static_cast<float>(options.iconSize), cell.visibleEnd - cell.visibleStart);
-        const bool wide = isWide(cell);
-        const float growth = endGrowth - startGrowth;
-        // Wide capsules keep the same scale on both axes. Square icons can
-        // use less than the slot's available growth.
-        const float iconGrowth = wide ? growth : std::min(growth, iconEndGrowth - iconStartGrowth);
-        cell.crossGrowth = iconGrowth * options.iconSize / extent;
-        if (vertical) { rect.top = start; rect.bottom = end; }
-        else { rect.left = start; rect.right = end; }
-        if (wide)
-        {
-            const float distance = std::max({0.f, cell.start + startGrowth - options.pointer,
-                options.pointer - (cell.end + endGrowth)});
-            // Ease out over a full item pitch so a short icon between two
-            // wide items does not jump up as the cursor clears either edge.
-            cell.iconRelease = SmoothStep(distance / options.pitch);
-            if (cell.iconRelease < 1.f)
-            {
-                firstLimiter = std::min(firstLimiter, i);
-                endLimiter = i + 1;
-            }
-        }
-        startGrowth = endGrowth;
-        iconStartGrowth = iconEndGrowth;
-    }
-
-    // The slot's along-track position carries the wave. Its square icon can
-    // use less of that slot near a wide item, whose art keeps its own ratio.
-    const auto limiters = std::span(cells).subspan(firstLimiter, endLimiter - firstLimiter);
-    for (const auto& cell : cells)
-    {
-        auto& rect = output[cell.index];
-        float crossGrowth = cell.crossGrowth;
-        if (!isWide(cell))
-        {
-            // Release toward this icon's own growth. A higher shared ceiling
-            // would clear small icons too quickly, especially at large scales.
-            for (const auto& limiter : limiters)
-                crossGrowth = std::min(crossGrowth,
-                    std::lerp(limiter.crossGrowth, cell.crossGrowth, limiter.iconRelease));
-        }
-        const LONG cross = std::lround(crossGrowth);
-        if (options.single)
-        {
-            if (vertical) { rect.left -= cross / 2; rect.right += cross - cross / 2; }
-            else { rect.top -= cross / 2; rect.bottom += cross - cross / 2; }
-        }
-        else
-        {
-            switch (options.position)
-            {
-            case DockPosition::Left: rect.right += cross; break;
-            case DockPosition::Right: rect.left -= cross; break;
-            case DockPosition::Top: rect.bottom += cross; break;
-            case DockPosition::Bottom: rect.top -= cross; break;
-            }
-        }
-    }
+    if (std::adjacent_find(cells.begin(), cells.end(), [](const TrackCell& a, const TrackCell& b) {
+            return b.start < a.end;
+        }) != cells.end()) return output;
+    ContinuousWave(cells, options).Paint(vertical, output);
     return output;
 }
 
@@ -795,7 +939,8 @@ void HoverEntryAnimation::SetHovered(bool hovered, double now, double durationSc
     started_ = now;
     from_ = progress_;
     const float target = hovered_ ? 1.0f : 0.0f;
-    duration_ = kDurationMilliseconds * std::max(0.01, durationScale) * std::abs(target - from_);
+    const double duration = hovered ? kDurationMilliseconds : kExitDurationMilliseconds;
+    duration_ = duration * std::max(0.01, durationScale) * std::abs(target - from_);
 }
 
 bool HoverEntryAnimation::IsAnimating() const

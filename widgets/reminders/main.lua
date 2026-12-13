@@ -7,7 +7,7 @@ local taskOrder = module.require("modules/task_order.lua")
 local EDGE_FADE = widget.hasFeature("draw.clip.edgeFade")
 local hasBar = widget.hasFeature("widget.bar") and widget.hasFeature("draw.text.inkAlignment")
 local PANEL_WIDTH = 360
-local PANEL_HEIGHT = 280
+local PANEL_HEIGHT = 336
 
 local function componentMetrics()
     local row = ui.metrics().layoutRowHeight

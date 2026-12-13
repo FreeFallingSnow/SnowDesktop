@@ -11,6 +11,7 @@
 #include "clipboard_menu_actions.h"
 #include "tray_context_menu_placement.h"
 #include "desktop/desktop_input_activation.h"
+#include "ui/menu/submenu_entrance.h"
 #include "shell/shell_extension_menu_presentation.h"
 #include "ui/menu/menu_icon_render.h"
 #include "ui/menu/menu_fluent_glyphs.h"
@@ -23,6 +24,7 @@
 #include "app/popup/popup_window_pair_z_order.h"
 
 #include <algorithm>
+#include <limits>
 #include <optional>
 #include <sstream>
 
@@ -393,7 +395,7 @@ void DesktopApp::SetMenuItemQuickAction(
 
 void DesktopApp::SetMenuItemInlineAction(
     HMENU menu, UINT_PTR command, UINT group, bool compact,
-    bool horizontalScroll, bool measureToContent)
+    bool horizontalScroll, bool measureToContent, bool primary)
 {
     if (!menu)
         return;
@@ -413,6 +415,7 @@ void DesktopApp::SetMenuItemInlineAction(
                 entry->position == static_cast<UINT>(i))
             {
                 entry->inlineAction = true;
+                entry->inlinePrimary = primary;
                 entry->inlineGroup = group;
                 entry->compactInlineAction = compact;
                 entry->horizontalScrollAction = horizontalScroll;
@@ -424,6 +427,7 @@ void DesktopApp::SetMenuItemInlineAction(
         entry->menu = menu;
         entry->position = static_cast<UINT>(i);
         entry->inlineAction = true;
+        entry->inlinePrimary = primary;
         entry->inlineGroup = group;
         entry->compactInlineAction = compact;
         entry->horizontalScrollAction = horizontalScroll;
@@ -524,6 +528,7 @@ std::vector<snowdesktop::modern_menu::Item> DesktopApp::BuildModernMenuItems(HME
                 item.quickAction = icon->quickAction &&
                     !generalSettings_.contextMenuExpandQuickActions;
                 item.inlineAction = icon->inlineAction;
+                item.inlinePrimary = icon->inlinePrimary;
                 item.inlineGroup = icon->inlineGroup;
                 item.compactInlineAction =
                     icon->compactInlineAction;
@@ -638,6 +643,8 @@ UINT DesktopApp::ShowModernMenu(
         BuildModernMenuItems(rootMenu);
     snowdesktop::background_menu_order::Apply(rootMenu, items,
         static_cast<snowdesktop::modern_menu::Appearance>(menuAppearanceStyle_));
+    const auto hasDockSettings = [](const auto& item) { return item.command == kContextDockSettingsSubmenu; };
+    const bool dockItemMenu = std::ranges::any_of(items, hasDockSettings);
     snowdesktop::modern_menu::Options options;
     const bool powerUserMenu = snowdesktop::power_user_menu::IsRootMenu(rootMenu);
     const HMONITOR sourceMonitor = MonitorFromPoint(screenPoint, MONITOR_DEFAULTTONEAREST);
@@ -728,6 +735,7 @@ UINT DesktopApp::ShowModernMenu(
         options.topmost = true;
         options.zOrderOwner = owner;
     }
+    bool anchoredToDockWidget = false;
     if (placeAwayFromTaskbar)
     {
         options.topmost = true;
@@ -741,6 +749,40 @@ UINT DesktopApp::ShowModernMenu(
         if (DockContainer* dock = GetDockContainerAtPoint(clientPoint))
         {
             RECT dockRect = dock->GetInteractiveBounds();
+            if (dockItemMenu)
+            {
+                RECT widgetRect{};
+                if (const auto* entry = dock->EntryAtPoint(clientPoint);
+                    entry && IsWidgetDockEntryType(entry->GetEntryType()))
+                    widgetRect = dock->GetElementVisualRect(entry->GetBounds(), clientPoint);
+                else if (const auto widget = dock->WidgetAtPoint(clientPoint))
+                    widgetRect = widget->bounds;
+
+                if (!IsRectEmpty(&widgetRect))
+                {
+                    dockRect = widgetRect;
+                    anchoredToDockWidget = true;
+                }
+            }
+            else if (std::ranges::any_of(items, [](const auto& item) {
+                return item.command == kContextDockDetailedSettings;
+            }))
+            {
+                // The interactive bounds reserve space for magnification.
+                // Keep the bar menu next to the nearest painted panel.
+                const auto* host = FindPersistentDockHost(dock);
+                const auto panels = host && host->active && host->frameReady
+                    ? host->presentedFootprint.panels
+                    : dock->GetVisualFootprint(clientPoint).panels;
+                const long long x = clientPoint.x;
+                const long long y = clientPoint.y;
+                const auto nearest = std::ranges::min_element(panels, {}, [&](const RECT& panel) {
+                    if (IsRectEmpty(&panel)) return (std::numeric_limits<long long>::max)();
+                    return std::max({panel.left - x, x - panel.right + 1,
+                        panel.top - y, y - panel.bottom + 1, 0LL});
+                });
+                if (!IsRectEmpty(&*nearest)) dockRect = *nearest;
+            }
             POINT corners[] = {
                 { dockRect.left, dockRect.top },
                 { dockRect.right, dockRect.bottom },
@@ -799,14 +841,43 @@ UINT DesktopApp::ShowModernMenu(
             [owner = controlHwnd_](bool succeeded) {
                 if (!succeeded && owner) PostMessageW(owner, RegisterWindowMessageW(L"SnowDesktop.MenuUnavailable"), 0, 0);
             });
-        extensions->Attach(items, options, kContextMoreCommand);
+        extensions->Attach(items, options, kContextMoreCommand, kContextOpenCommand,
+            _LW("preview.contextMenu.openWith"));
+    }
+    if (dockItemMenu)
+    {
+        const auto moveDockSettingsToEnd = [hasDockSettings](auto& menuItems) {
+            const auto dockSettings = std::ranges::find_if(menuItems, hasDockSettings);
+            if (dockSettings == menuItems.end() || std::next(dockSettings) == menuItems.end()) return;
+            auto footer = std::move(*dockSettings);
+            auto start = dockSettings;
+            if (start != menuItems.begin() && std::prev(start)->separator) --start;
+            menuItems.erase(start, std::next(dockSettings));
+            if (!menuItems.empty() && !menuItems.back().separator)
+            {
+                snowdesktop::modern_menu::Item divider;
+                divider.separator = true;
+                menuItems.push_back(std::move(divider));
+            }
+            menuItems.push_back(std::move(footer));
+        };
+        moveDockSettingsToEnd(items);
+        if (options.pollItems)
+        {
+            options.pollItems = [poll = std::move(options.pollItems), moveDockSettingsToEnd](
+                const auto& current, bool canApply) {
+                auto updated = poll(current, canApply);
+                if (updated) moveDockSettingsToEnd(*updated);
+                return updated;
+            };
+        }
     }
     // A status-bar session may use a floating host as its native z-order owner.
     // Retain that exact owner so hiding a different monitor never dismisses it.
     if (statusBarMenuOwner_ == owner && statusBarMenuMonitor_)
     {
         RECT barBounds{};
-        if (GetWindowRect(owner, &barBounds))
+        if (!anchoredToDockWidget && GetWindowRect(owner, &barBounds))
         {
             // Keep a right-side menu adjacent to its source. Rectangle-based
             // placement clamps at the work-area edge without flipping a whole
@@ -927,8 +998,7 @@ UINT DesktopApp::ShowModernMenu(
         if (shellRequest) snowdesktop::shell_extensions::SharedMenuService().Manage(*shellRequest);
         // Let the caller finish restoring its popup/desktop focus before the
         // settings window opens. Reuse the existing pending-route dispatcher.
-        settingsWindowOpenRequest_.Request(snowdesktop::SettingsRoute::ForPage(
-            snowdesktop::SettingsPage::ContextMenu, "contextMenu.extensions"));
+        settingsWindowOpenRequest_.Request(snowdesktop::SettingsRoute::ForPage(snowdesktop::SettingsPage::ContextMenu));
         if (!controlHwnd_ || !SetTimer(controlHwnd_, kSettingsWindowRetryTimerId, 1, nullptr))
             TryShowPendingSettingsWindow();
         return 0;
@@ -946,11 +1016,16 @@ UINT DesktopApp::ShowModernMenu(
 void DesktopApp::ConfigureModernMenuEventPump(
     snowdesktop::modern_menu::Options& options)
 {
+    const auto entrance = snowdesktop::modern_menu::ResolveSubmenuEntranceSettings(
+        generalSettings_.contextMenuSubmenuEffect);
+    options.submenuEntranceEffect = entrance.effect;
+    options.submenuEntranceDurationScale = entrance.durationScale;
     options.owner = snowdesktop::desktop_input_activation::ResolveMenuOwner(
         options.owner, hwnd_, inputHwnd_, floatingDockInputHwnd_,
         floatingDockKeyboardSessionActive_ && floatingDockVisible_);
     BeginDesktopInteractionTrace(L"menu-configure");
     TraceDesktopInteraction(L"menu-focus-owner", options.owner, 0, 0, 0, true);
+    options.eventPump.animationScheduler = &uiAnimationScheduler_;
     options.eventPump.scheduledWorkHandle =
         uiAnimationScheduler_.WaitHandle();
     options.eventPump.dispatchScheduledWork = [this]() {

@@ -91,7 +91,8 @@ LRESULT CloakDispatcher::Apply(const CloakRequest& request) noexcept
     // A sent message can reenter this dispatcher while a request is in flight.
     if (GetPropW(window_, kForwardedRequest)) return HRESULT_FROM_WIN32(ERROR_BUSY);
     const HWND source = reinterpret_cast<HWND>(static_cast<UINT_PTR>(request.source));
-    const bool cloak = request.cloak != 0;
+    const bool manual = request.cloak == kManualUncloak;
+    const bool cloak = request.cloak != 0 && !manual;
     if (GetPropW(source, kCloakDispatcherProperty) != window_) return E_ABORT;
     const HWND receiver = reinterpret_cast<HWND>(GetPropW(source, kTargetProperty));
     if (!HasLiveOwner(receiver)) return E_ABORT;
@@ -99,7 +100,9 @@ LRESULT CloakDispatcher::Apply(const CloakRequest& request) noexcept
     const DWORD thread = GetWindowThreadProcessId(source, &process);
     if (!thread || !process) return E_INVALIDARG;
     const auto owner = dock_source_cloak::RequestOwner(request);
-    if (!dock_source_cloak::SameOwner(source, owner) || (cloak && !dock_source_cloak::IsLiveOwner(owner))) return E_ABORT;
+    if (manual ? !IsCurrentManualUncloak(source, request) :
+        (!dock_source_cloak::SameOwner(source, owner) || (cloak && !dock_source_cloak::IsLiveOwner(owner))))
+        return E_ABORT;
     {
         std::lock_guard lock(mutex_);
         if (!retry_.Ready(GetTickCount64())) return HRESULT_FROM_WIN32(retry_.Error());

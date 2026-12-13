@@ -90,6 +90,7 @@ function M.populate(model, state, api)
     else demoQuota(slots, api, now) end
 
     local factor = ({ today = 1, ["7d"] = 7, ["30d"] = 24, all = 62 })[model.period]
+    local goModel = "kimi-k3"
     local usage = { calls = 284 * factor, input = 482000 * factor, output = 388000 * factor,
         cache_read = 6120000 * factor, cost = 8.21 * factor, errors = 3, retried = 1, unpriced = 4,
         series = {}, by = { provider = {
@@ -99,10 +100,11 @@ function M.populate(model, state, api)
                 input = 220000 * factor, cache_read = 690000 * factor, cost = 2.39 * factor },
         }, model = {
             { id = "gpt-5.5", calls = 187 * factor, cache_read = 5430000 * factor, cost = 5.82 * factor },
-            { id = "example-model", calls = 97 * factor, cache_read = 690000 * factor, cost = 2.39 * factor },
+            { id = goModel, calls = 97 * factor, cache_read = 690000 * factor, cost = 2.39 * factor },
         } } }
     for index, n in ipairs({ 6, 8, 5, 13, 12, 22, 17, 14, 29, 42, 31, 38, 22, 27 }) do
-        usage.series[index] = { label = tostring(index), calls = n * factor, input = n * 2100 * factor,
+        local label = model.period == "today" and string.format("%02d:00", index + 3) or tostring(index)
+        usage.series[index] = { label = label, calls = n * factor, input = n * 2100 * factor,
             cache_read = n * 3500 * factor, cost = n * 0.015 * factor }
     end
     slots.usage.data = api.usage(usage)
@@ -111,7 +113,7 @@ function M.populate(model, state, api)
     model.providerChoices = slots.usage.data.providers
     slots.today.data = api.usage({ calls = 12, input = 32000, output = 18000, cache_read = 102000 })
     slots.route.data = api.route({ routes = {
-        { id = 3, agent = "OpenCode", provider = "OpenCode Go", model = "example-model", time = now },
+        { id = 3, agent = "OpenCode", provider = "OpenCode Go", model = goModel, time = now },
         { id = 2, agent = "Codex", provider = "ChatGPT", model = "gpt-5.5",
             time = now - 125000, done = true, status = 200 },
         { id = 1, agent = "Codex", provider = "ChatGPT", model = "gpt-5.5",

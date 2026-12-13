@@ -1,4 +1,5 @@
 #include "animation_settings.h"
+#include "ui/menu/modern_menu_appearance_rules.h"
 #include <windows.h>
 
 #include <algorithm>
@@ -7,6 +8,12 @@
 
 namespace snowdesktop::animation
 {
+
+namespace
+{
+// Index zero stores inheritance and is also the process startup state.
+std::array<std::atomic<int>, kSpeedOverrideMembers.size()> scenePresets{};
+}
 
 namespace detail
 {
@@ -28,6 +35,14 @@ int NormalizeMode(int value) noexcept
 int NormalizePopupEffect(int value) noexcept
 {
     return value >= NoEffect && value <= Scale ? value : Scale;
+}
+
+int DefaultSubmenuEffectForCurrentWindows() noexcept
+{
+    using namespace modern_menu::appearance_rules;
+    const auto version = CurrentWindowsVersion();
+    return IsWindows11OrGreater(version.major, version.build)
+        ? submenu_effect::Slide : submenu_effect::Fade;
 }
 
 int NormalizeSpeed(int value) noexcept
@@ -103,11 +118,14 @@ bool SystemAnimationsEnabled(bool refresh) noexcept
 
 void SetRuntimePreferences(int mode, int popupEffect, int speed,
     int frameLimit, bool energySaver, bool onBattery, int windowEffect,
-    int dockPosition) noexcept
+    int dockPosition, const SpeedOverrides& overrides) noexcept
 {
     detail::mode.store(NormalizeMode(mode), std::memory_order_relaxed);
     detail::popupEffect.store(NormalizePopupEffect(popupEffect), std::memory_order_relaxed);
     detail::speed.store(NormalizeSpeed(speed), std::memory_order_relaxed);
+    for (std::size_t i = 0; i < scenePresets.size(); ++i)
+        scenePresets[i].store(NormalizeSpeedOverride(overrides.*kSpeedOverrideMembers[i]) + 1,
+            std::memory_order_relaxed);
     detail::frameLimit.store(NormalizeFrameLimit(frameLimit), std::memory_order_relaxed);
     detail::energySaver.store(energySaver, std::memory_order_relaxed);
     detail::onBattery.store(onBattery, std::memory_order_relaxed);
@@ -124,6 +142,19 @@ bool RuntimeAnimationsEnabled() noexcept
 double RuntimeDurationScale() noexcept
 {
     return DurationScale(detail::speed.load(std::memory_order_relaxed));
+}
+
+double RuntimeDurationScale(SpeedScene scene) noexcept
+{
+    return DurationScale(RuntimeSpeedPreset(scene));
+}
+
+int RuntimeSpeedPreset(SpeedScene scene) noexcept
+{
+    const auto index = static_cast<std::size_t>(scene);
+    const int preset = index < scenePresets.size()
+        ? scenePresets[index].load(std::memory_order_relaxed) - 1 : InheritSpeed;
+    return preset == InheritSpeed ? detail::speed.load(std::memory_order_relaxed) : preset;
 }
 
 int RuntimePopupEffect() noexcept

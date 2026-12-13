@@ -5,6 +5,7 @@
 
 #include <windows.h>
 
+#include <array>
 #include <cstddef>
 #include <span>
 
@@ -378,9 +379,10 @@ RECT DesktopRectToWindowRect(
     RECT desktopRect, const RECT& desktopSourceRect);
 
 // Returns an owned region; SetWindowRgn takes ownership only on success.
-// The source rectangle only allocates space. The region follows the painted shapes.
+// Include the painted shapes and the short hover bridges between protruding icons.
 HRGN CreateHostWindowRegion(
     std::span<const RECT> panels, std::span<const RECT> overflowIcons,
+    std::span<const std::array<POINT, 4>> hoverBridges,
     std::span<const RECT> visualOverdraw, const RECT& popupRect, const RECT& sourceRect,
     int radius, float dockBorderWidth);
 

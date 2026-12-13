@@ -1,4 +1,5 @@
 #include "item_title_renderer.h"
+#include "ui/render/d2d_color_text.h"
 
 #include "ui/render/app_font.h"
 #include "ui/render/rgba_color.h"
@@ -9,6 +10,10 @@
 #include "layout/item_layout_rules.h"
 #include "app/navigation/quick_navigation_theme.h"
 #include "app/navigation/quick_navigation_helpers.h"
+#include "ui/render/icon_backdrop_clip.h"
+
+#include <algorithm>
+#include <cmath>
 
 // DirectWrite item text rendering.
 
@@ -69,6 +74,8 @@ void snowdesktop::ItemTitleRenderer::RecreateListFormat(
 
 void snowdesktop::ItemTitleRenderer::InvalidateTitles()
 {
+    widgetGridTitleRegions_.clear();
+    popupGridTitleRegions_.clear();
     gridLayouts_.clear();
     listLayouts_.clear();
     gridShadows_.clear();
@@ -77,9 +84,114 @@ void snowdesktop::ItemTitleRenderer::InvalidateTitles()
 
 void snowdesktop::ItemTitleRenderer::ReleaseDeviceResources()
 {
+    gridTitleFade_ = {};
     gridShadows_.clear();
     listShadows_.clear();
     effectContext_.Reset();
+}
+
+snowdesktop::ItemTitleRenderer::GridTitlePaint::GridTitlePaint(ItemTitleRenderer& renderer,
+    ID2D1RenderTarget* target, const std::wstring& owner, GridTitleSurface surface)
+    : renderer_(renderer), target_(target), owner_(owner),
+      regions_(surface == GridTitleSurface::Popup ? renderer.popupGridTitleRegions_ : renderer.widgetGridTitleRegions_),
+      previousPaint_(renderer.gridTitlePaint_)
+{
+    renderer_.gridTitlePaint_ = this;
+    // Only titles painted as selected in this pass can receive the wheel.
+    if (auto existing = regions_.find(owner_); existing != regions_.end())
+    {
+        previousRegions_.swap(existing->second);
+        regions_.erase(existing);
+    }
+}
+
+snowdesktop::ItemTitleRenderer::GridTitlePaint::~GridTitlePaint()
+{
+    renderer_.gridTitlePaint_ = previousPaint_;
+}
+
+auto snowdesktop::ItemTitleRenderer::GridTitlePaint::Track(RECT titleRect,
+    const std::wstring& text, float naturalTop, float naturalHeight, float lineHeight) -> GridTitleRegion*
+{
+    const auto clip = ScopedIconBackdropClip::Current(target_);
+    if (!clip) return nullptr;
+    const RECT naturalBounds{titleRect.left, static_cast<LONG>(std::floor(naturalTop)),
+        titleRect.right, static_cast<LONG>(std::ceil(naturalTop + naturalHeight))};
+    RECT viewport{};
+    if (!IntersectRect(&viewport, &naturalBounds, &clip->bounds)) return nullptr;
+    const float visibleHeight = static_cast<float>(viewport.bottom - viewport.top);
+    const float maximum = naturalHeight - visibleHeight;
+    if (maximum <= 0.5f) return nullptr;
+
+    const auto& [identity, selectionId] = renderer_.gridTitleItem_;
+    const auto sameTitle = [&](const auto& region) {
+        return region.identity == identity && region.text == text;
+    };
+    auto previous = std::ranges::find_if(previousRegions_, [&](const auto& region) {
+        return sameTitle(region) && EqualRect(&region.titleRect, &titleRect);
+    });
+    if (previous == previousRegions_.end() && !identity.empty())
+    {
+        const auto match = std::ranges::find_if(previousRegions_, sameTitle);
+        if (match != previousRegions_.end() && std::find_if(match + 1, previousRegions_.end(), sameTitle) == previousRegions_.end())
+            previous = match;
+    }
+    float offset = std::clamp(static_cast<float>(viewport.top) - naturalTop, 0.0f, maximum);
+    if (previous != previousRegions_.end())
+    {
+        // Keep the reached end as the containing list moves the selected cell.
+        offset = previous->offset == previous->maximum ? maximum : std::min(previous->offset, maximum);
+    }
+    const float wheelStep = std::min(lineHeight, visibleHeight * 0.75f);
+    return &regions_[owner_].emplace_back(
+        GridTitleRegion{titleRect, viewport, std::wstring(identity), text, selectionId, offset, maximum, wheelStep});
+}
+
+bool snowdesktop::ItemTitleRenderer::TryScrollGridTitle(const std::wstring& owner,
+    GridTitleSurface surface, POINT point, int wheelDelta, RECT& damage)
+{
+    damage = {};
+    auto& regions = surface == GridTitleSurface::Popup ? popupGridTitleRegions_ : widgetGridTitleRegions_;
+    const auto view = regions.find(owner);
+    if (view == regions.end() || wheelDelta == 0) return false;
+    // Hit-test in reverse paint order where two selected labels overlap.
+    auto& titles = view->second;
+    const auto title = std::find_if(titles.rbegin(), titles.rend(),
+        [&](const auto& candidate) { return PtInRect(&candidate.viewport, point) != FALSE; });
+    if (title == titles.rend()) return false;
+    const float next = std::clamp(title->offset - title->wheelStep *
+        (static_cast<float>(wheelDelta) / WHEEL_DELTA), 0.0f, title->maximum);
+    // Let the containing view handle a wheel event at the corresponding end.
+    if (next == title->offset) return false;
+    title->offset = next;
+    damage = title->viewport;
+    return true;
+}
+
+void snowdesktop::ItemTitleRenderer::DiscardGridTitleScroll(const bool& selection)
+{
+    // Match the backing selection flag across slot and popup wrappers.
+    // Its address is used only as an identity, never read from the paint cache.
+    const auto selectionId = reinterpret_cast<std::uintptr_t>(&selection);
+    const auto discard = [&](GridTitleRegions& regions) {
+        for (auto view = regions.begin(); view != regions.end();)
+        {
+            std::erase_if(view->second, [selectionId](const GridTitleRegion& region) {
+                return region.selectionId == selectionId;
+            });
+            if (view->second.empty())
+                view = regions.erase(view);
+            else
+                ++view;
+        }
+    };
+    discard(widgetGridTitleRegions_);
+    discard(popupGridTitleRegions_);
+}
+
+void snowdesktop::ItemTitleRenderer::ClearPopupGridTitleScroll()
+{
+    popupGridTitleRegions_.clear();
 }
 
 snowdesktop::ItemTitleRenderer::LayoutCacheUsage
@@ -305,7 +417,7 @@ void snowdesktop::ItemTitleRenderer::DrawStyledLayout(ID2D1RenderTarget* context
     }
 
     if (textBrush)
-        context->DrawTextLayout(origin, layout, textBrush.Get(),
+        snowdesktop::DrawColorTextLayout(context, origin, layout, textBrush.Get(),
             D2D1_DRAW_TEXT_OPTIONS_CLIP);
 }
 
@@ -515,10 +627,34 @@ void snowdesktop::ItemTitleRenderer::DrawGrid(ID2D1RenderTarget* context, D2DDra
         }
     }
 
-    DrawStyledLayout(
-        context, drawing, device, layoutIt->second.layout.Get(), layoutIt->first,
-        D2D1::Point2F(static_cast<float>(textRect.left), ty),
-        D2D1::SizeF(tw, th), fontScale, style.opacity, lightTheme, !lightTheme && componentPanel && glassEnabled, false);
+    const auto drawAt = [&](float y) {
+        DrawStyledLayout(context, drawing, device, layoutIt->second.layout.Get(), layoutIt->first,
+            D2D1::Point2F(static_cast<float>(textRect.left), y),
+            D2D1::SizeF(tw, th), fontScale, style.opacity, lightTheme,
+            !lightTheme && componentPanel && glassEnabled, false);
+    };
+    if (selected && metrics.lineCount > 1 && gridTitlePaint_ && gridTitlePaint_->target_ == context)
+    {
+        ComPtr<ID2D1DeviceContext> deviceContext;
+        if (SUCCEEDED(context->QueryInterface(IID_PPV_ARGS(&deviceContext))) && deviceContext)
+        {
+            if (const auto* scroll = gridTitlePaint_->Track(textRect, text, ty + metrics.top, metrics.height, lineHeight))
+            {
+                const auto viewport = snowdesktop::ToD2DRect(scroll->viewport);
+                const auto fade = ResolveScrollContentFade(viewport.bottom - viewport.top,
+                    scroll->offset, scroll->maximum, lineHeight * 0.55f, ScrollContentAxis::Vertical);
+                auto* brush = gridTitleFade_.Resolve(deviceContext.Get(), viewport, fade.leading, fade.trailing, fade.axis);
+                deviceContext->PushAxisAlignedClip(viewport, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+                {
+                    const ScopedContentOpacityLayer mask(deviceContext.Get(), viewport, 1.0f, brush, fade);
+                    drawAt(viewport.top - metrics.top - scroll->offset);
+                }
+                deviceContext->PopAxisAlignedClip();
+                return;
+            }
+        }
+    }
+    drawAt(ty);
 }
 
 void snowdesktop::ItemTitleRenderer::DrawList(ID2D1DeviceContext* context, D2DDrawing& drawing,
@@ -666,7 +802,7 @@ void DesktopApp::DrawQuickNavItemText(ID2D1RenderTarget* ctx, RECT bounds,
                 layout.Get(), shadowBrush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
     }
-    ctx->DrawTextLayout(origin, layout.Get(), textBrush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    snowdesktop::DrawColorTextLayout(ctx, origin, layout.Get(), textBrush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
 }
 
 void DesktopApp::DrawD2DText(ID2D1RenderTarget* ctx, const std::wstring& text,

@@ -2,7 +2,9 @@
 #include "ui/input/touch_input.h"
 #include "app/app.h"
 #include "app/drag_drop/desktop_drop_feedback.h"
+#include "desktop_application_shortcut.h"
 #include "widget/runtime/widget_engine.h"
+#include "common/l10n.h"
 #include "common/utils.h"
 #include "desktop/desktop_source.h"
 #include "drag_drop/drop_image_data.h"
@@ -13,6 +15,7 @@
 #include "drag_drop/external_drop_content.h"
 #include "drag_drop/delayed_desktop_file_drop.h"
 #include "drag_drop/default_file_drop_action.h"
+#include "drag_drop/library_location_drop.h"
 #include "drag_drop/pending_drop_completion.h"
 #include "layout/item_location.h"
 #include "widgets/lua_logical_slot.h"
@@ -38,7 +41,7 @@ void UpdateSelfOleDragFeedback(DragSession& session, POINT client, DWORD keyStat
         InvalidateRect(window, nullptr, FALSE);
 }
 
-bool IsApplicationShortcutTarget(const Container* desktop, const Container* target,
+bool IsDesktopApplicationShortcutTarget(const Container* desktop, const Container* target,
     HitRegion region, bool desktopIconsHidden)
 {
     return !desktopIconsHidden &&
@@ -46,9 +49,31 @@ bool IsApplicationShortcutTarget(const Container* desktop, const Container* targ
          (!target && region == HitRegion::None));
 }
 
-DWORD ApplicationShortcutEffect(DWORD keys, DWORD allowed)
+bool IsFileInsertion(HitRegion region)
+{
+    return region == HitRegion::Empty || region == HitRegion::SortBefore || region == HitRegion::SortAfter;
+}
+
+bool IsDockApplicationInsertion(const Container* target, HitRegion region)
+{
+    return dynamic_cast<const DockContainer*>(target) && IsFileInsertion(region);
+}
+
+DWORD ApplicationFileDropEffect(DWORD keys, DWORD allowed)
+{
+    return keys & MK_RBUTTON ? DROPEFFECT_NONE :
+        snowdesktop::dock_drop_rules::ChooseExternalMappingEffect(allowed);
+}
+
+DWORD ApplicationShortcutEffect(const Container* desktop, const Container* target,
+    HitRegion region, bool desktopIconsHidden, DWORD keys, DWORD allowed)
 {
     if (keys & MK_RBUTTON) return DROPEFFECT_NONE;
+    if ((target && target != desktop && IsFileInsertion(region)) ||
+        (region == HitRegion::Handoff && dynamic_cast<const DockContainer*>(target)))
+        return ApplicationFileDropEffect(keys, allowed);
+    if (!IsDesktopApplicationShortcutTarget(desktop, target, region, desktopIconsHidden))
+        return DROPEFFECT_NONE;
     return snowdesktop::ole_drag_rules::ChooseDropEffect(
         keys, allowed & (DROPEFFECT_LINK | DROPEFFECT_COPY), DROPEFFECT_LINK);
 }
@@ -276,7 +301,7 @@ std::optional<DWORD> DesktopApp::TryDropShellNamespaceFiles(
     IDataObject* dataObject, POINT point, DWORD keys, DWORD allowedEffects)
 {
     auto destination = CaptureExternalSlotDestination(point, keys);
-    if (destination && (!destination->luaWidgetId.empty() || destination->fileDropTarget ||
+    if (destination && (destination->preview.storeInDockDirectory || !destination->luaWidgetId.empty() || destination->fileDropTarget ||
         destination->preview.pinMaterializedItemsToDock ||
         (destination->widgetType != DesktopWidgetType::Collection &&
          destination->widgetType != DesktopWidgetType::FolderMapping))) return std::nullopt;
@@ -325,7 +350,7 @@ std::optional<DWORD> DesktopApp::TryDropShellNamespaceFiles(
     else
     {
         auto preview = destination ? destination->preview :
-            BuildExternalDesktopPreviewList(CellFromPoint(point), sources.entries.size());
+            BuildExternalDesktopPreviewList(CellFromPoint(point), sources.entries.size(), point);
         if (destination)
         {
             preview.landings.clear();
@@ -454,7 +479,8 @@ HRESULT DesktopApp::HandleOleDragEnter(
     };
     ExternalDragSummary externalSummary;
     externalSummary.allowedEffects = *effect;
-    externalSummary.applicationShortcut = content::ReadApplicationSource(dataObject).has_value();
+    auto application = content::ReadApplicationSource(dataObject);
+    externalSummary.applicationShortcut = application.has_value();
     externalOwnedContent_ = !externalSummary.applicationShortcut && OffersOwnedDropContent(dataObject);
     if (!externalSummary.applicationShortcut && !OffersNativeFilePaths(dataObject) && !externalOwnedContent_)
         return rejectUnsupportedSource();
@@ -465,7 +491,8 @@ HRESULT DesktopApp::HandleOleDragEnter(
         const bool delayedFileDrop = fileSource.asynchronous;
         const auto& paths = fileSource.paths;
         const auto& previewPaths = paths.empty() ? fileSource.previewPaths : paths;
-        externalSummary.applicationShortcut = content::ResolveApplicationSource(paths).has_value();
+        application = content::ResolveApplicationSource(paths);
+        externalSummary.applicationShortcut = application.has_value();
         externalLuaFileDropAvailable_ = fileSource.available && !externalSummary.applicationShortcut;
         if (externalLuaFileDropAvailable_) externalFileDropPaths_ = previewPaths;
         const auto virtualFiles = delayedFileDrop
@@ -515,6 +542,12 @@ HRESULT DesktopApp::HandleOleDragEnter(
         externalSummary.fileCount = 1;
         externalSummary.hasShortcut = true;
         externalOwnedContent_ = false;
+        if (const auto* pinned = snowdesktop::FindPinnedApplicationShortcut(*application, dockEntries_))
+        {
+            if (pinned->keepOnDesktop) externalFileDropPaths_.push_back(pinned->reference);
+        }
+        else if (auto path = snowdesktop::FindDesktopApplicationShortcut(*application, items_); !path.empty())
+            externalFileDropPaths_.push_back(std::move(path));
     }
     if (!externalLuaFileDropAvailable_ && !externalOwnedContent_ && !externalSummary.applicationShortcut)
         return rejectUnsupportedSource();
@@ -554,8 +587,9 @@ HRESULT DesktopApp::HandleOleDragEnter(
     if (HitTestLuaFileDropTarget(client) < widgets_.size())
     {
         dragSession_.UpdateTarget(nullptr, nullptr, HitRegion::None);
-        *effect = externalLuaFileDropAvailable_ && (*effect & DROPEFFECT_COPY)
-            ? DROPEFFECT_COPY : DROPEFFECT_NONE;
+        *effect = externalSummary.applicationShortcut
+            ? ApplicationFileDropEffect(keyState, *effect)
+            : externalLuaFileDropAvailable_ ? *effect & DROPEFFECT_COPY : DROPEFFECT_NONE;
         HideDragHintWindow();
         PresentOleDragInteractionFrame();
         return S_OK;
@@ -569,10 +603,15 @@ HRESULT DesktopApp::HandleOleDragEnter(
     if (keyState & MK_CONTROL) mods |= MK_CONTROL;
     if (keyState & MK_ALT)     mods |= MK_ALT;
     if (keyState & MK_SHIFT)   mods |= MK_SHIFT;
-    const bool externalDockMapping = !externalSummary.applicationShortcut && !externalOwnedContent_ &&
+    const bool externalDockTarget = !externalSummary.applicationShortcut && !externalOwnedContent_ &&
         dynamic_cast<DockContainer*>(targetContainer) &&
         targetRegion != HitRegion::Handoff &&
         targetRegion != HitRegion::Blocked;
+    const bool explicitDockMapping = externalDockTarget && generalSettings_.dockContentStorageEnabled &&
+        snowdesktop::dock_drop_rules::WantsDesktopMapping(keyState) &&
+        AreDesktopContentPaths(externalFileDropPaths_);
+    const bool externalDockMapping = explicitDockMapping ||
+        (externalDockTarget && !generalSettings_.dockContentStorageEnabled);
     const bool externalLogicalReference =
         dynamic_cast<LuaLogicalSlotContainer*>(targetContainer) != nullptr &&
         targetRegion != HitRegion::Blocked;
@@ -588,12 +627,15 @@ HRESULT DesktopApp::HandleOleDragEnter(
                         : targetContainer == GetDesktopGrid() && targetRegion != HitRegion::Handoff
                             ? DROPEFFECT_COPY : DROPEFFECT_MOVE));
     if (externalSummary.applicationShortcut)
-        targetEffect = IsApplicationShortcutTarget(GetDesktopGrid(), targetContainer,
-            targetRegion, desktopIconsHidden_)
-            ? ApplicationShortcutEffect(keyState, *effect) : DROPEFFECT_NONE;
-    if (!externalDockMapping && !externalLogicalReference && targetEffect != DROPEFFECT_NONE)
+        targetEffect = ApplicationShortcutEffect(GetDesktopGrid(), targetContainer,
+            targetRegion, desktopIconsHidden_, keyState, *effect);
+    const bool dockApplication = externalSummary.applicationShortcut &&
+        IsDockApplicationInsertion(targetContainer, targetRegion);
+    if (!dockApplication && !externalDockMapping && !externalLogicalReference && targetEffect != DROPEFFECT_NONE)
         mods = static_cast<int>(snowdesktop::ole_drag_rules::ModifiersForDropEffect(targetEffect));
-    if (externalDockMapping)
+    if (dockApplication)
+        dragSession_.UpdateActionFromMods(externalFileDropPaths_.empty() ? 0 : MK_CONTROL);
+    else if (externalDockMapping)
         dragSession_.UpdateActionFromMods(
             DropActionToMods(
                 snowdesktop::dock_drop_rules::
@@ -606,7 +648,7 @@ HRESULT DesktopApp::HandleOleDragEnter(
     *effect = targetEffect;
     std::wstring hint;
     if (*effect != DROPEFFECT_NONE && targetContainer && targetRegion != HitRegion::None)
-        hint = GetCurrentDragTargetHint(mods, targetEffect);
+        hint = explicitDockMapping ? _LW("core.dock.release_dock_map_full") : GetCurrentDragTargetHint(mods, targetEffect);
     ShowDragHintWindowScreen({ point.x, point.y }, hint);
     PresentOleDragInteractionFrame();
     return S_OK;
@@ -682,8 +724,9 @@ HRESULT DesktopApp::HandleOleDragOver(
     if (HitTestLuaFileDropTarget(client) < widgets_.size())
     {
         dragSession_.UpdateTarget(nullptr, nullptr, HitRegion::None);
-        *effect = externalLuaFileDropAvailable_ && (*effect & DROPEFFECT_COPY)
-            ? DROPEFFECT_COPY : DROPEFFECT_NONE;
+        *effect = applicationShortcut
+            ? ApplicationFileDropEffect(keyState, *effect)
+            : externalLuaFileDropAvailable_ ? *effect & DROPEFFECT_COPY : DROPEFFECT_NONE;
         HideDragHintWindow();
         PresentOleDragInteractionFrame();
         return S_OK;
@@ -697,10 +740,15 @@ HRESULT DesktopApp::HandleOleDragOver(
     if (keyState & MK_CONTROL) mods |= MK_CONTROL;
     if (keyState & MK_ALT)     mods |= MK_ALT;
     if (keyState & MK_SHIFT)   mods |= MK_SHIFT;
-    const bool externalDockMapping = !applicationShortcut && !externalOwnedContent_ &&
+    const bool externalDockTarget = !applicationShortcut && !externalOwnedContent_ &&
         dynamic_cast<DockContainer*>(targetContainer) &&
         targetRegion != HitRegion::Handoff &&
         targetRegion != HitRegion::Blocked;
+    const bool explicitDockMapping = externalDockTarget && generalSettings_.dockContentStorageEnabled &&
+        snowdesktop::dock_drop_rules::WantsDesktopMapping(keyState) &&
+        AreDesktopContentPaths(externalFileDropPaths_);
+    const bool externalDockMapping = explicitDockMapping ||
+        (externalDockTarget && !generalSettings_.dockContentStorageEnabled);
     const bool externalLogicalReference =
         dynamic_cast<LuaLogicalSlotContainer*>(targetContainer) != nullptr &&
         targetRegion != HitRegion::Blocked;
@@ -716,12 +764,14 @@ HRESULT DesktopApp::HandleOleDragOver(
                         : targetContainer == GetDesktopGrid() && targetRegion != HitRegion::Handoff
                             ? DROPEFFECT_COPY : DROPEFFECT_MOVE));
     if (applicationShortcut)
-        targetEffect = IsApplicationShortcutTarget(GetDesktopGrid(), targetContainer,
-            targetRegion, desktopIconsHidden_)
-            ? ApplicationShortcutEffect(keyState, *effect) : DROPEFFECT_NONE;
-    if (!externalDockMapping && !externalLogicalReference && targetEffect != DROPEFFECT_NONE)
+        targetEffect = ApplicationShortcutEffect(GetDesktopGrid(), targetContainer,
+            targetRegion, desktopIconsHidden_, keyState, *effect);
+    const bool dockApplication = applicationShortcut && IsDockApplicationInsertion(targetContainer, targetRegion);
+    if (!dockApplication && !externalDockMapping && !externalLogicalReference && targetEffect != DROPEFFECT_NONE)
         mods = static_cast<int>(snowdesktop::ole_drag_rules::ModifiersForDropEffect(targetEffect));
-    if (externalDockMapping)
+    if (dockApplication)
+        dragSession_.UpdateActionFromMods(externalFileDropPaths_.empty() ? 0 : MK_CONTROL);
+    else if (externalDockMapping)
         dragSession_.UpdateActionFromMods(
             DropActionToMods(
                 snowdesktop::dock_drop_rules::
@@ -734,7 +784,7 @@ HRESULT DesktopApp::HandleOleDragOver(
     *effect = targetEffect;
     std::wstring hint;
     if (*effect != DROPEFFECT_NONE && targetContainer && targetRegion != HitRegion::None)
-        hint = GetCurrentDragTargetHint(mods, targetEffect);
+        hint = explicitDockMapping ? _LW("core.dock.release_dock_map_full") : GetCurrentDragTargetHint(mods, targetEffect);
     ShowDragHintWindowScreen({ point.x, point.y }, hint);
     PresentOleDragInteractionFrame();
     return S_OK;
@@ -872,14 +922,46 @@ HRESULT DesktopApp::HandleOleDropWithMenu(
         return S_OK;
     }
     const auto completeApplicationDrop = [&](const content::ApplicationSource& application) {
-        const auto cell = CellFromPoint(clientPoint);
-        const bool onDesktop = !cell.pageId.empty() &&
-            HitTestLuaFileDropTarget(clientPoint) >= widgets_.size() &&
-            IsApplicationShortcutTarget(GetDesktopGrid(), dragSession_.TargetContainer(),
-                dragSession_.TargetRegion(), desktopIconsHidden_);
-        const DWORD selected = onDesktop ? ApplicationShortcutEffect(keyState, *effect) : DROPEFFECT_NONE;
-        auto preview = selected != DROPEFFECT_NONE ? BuildExternalDesktopPreviewList(cell, 1)
-                                                    : DropPreviewList{};
+        auto* target = dragSession_.TargetContainer();
+        const auto region = dragSession_.TargetRegion();
+        const bool fileDropWidget = HitTestLuaFileDropTarget(clientPoint) < widgets_.size();
+        const DWORD selected = fileDropWidget ? ApplicationFileDropEffect(keyState, *effect) :
+            ApplicationShortcutEffect(GetDesktopGrid(), target, region, desktopIconsHidden_, keyState, *effect);
+        if (selected != DROPEFFECT_NONE && !IsDockApplicationInsertion(target, region))
+        {
+            if (auto destination = CaptureExternalSlotDestination(clientPoint, keyState))
+            {
+                const auto touchedWidgetId = !touchDrop ? std::wstring{} : destination->fileDropTarget
+                    ? destination->fileDropTarget->widgetId : GetContainerWidgetId(target);
+                destination->preview.action = selected == DROPEFFECT_LINK ? DropAction::Link : DropAction::Copy;
+                selectionController_.BeginInteraction();
+                dragDropController_.EndExternalDrag();
+                dragSession_.DeactivateForDrop();
+                CommitDragVisualEndBeforeShellOperation();
+                *effect = DropExternalSlotContent(dataObject, std::move(*destination), selected, false, {});
+                if (*effect && !touchedWidgetId.empty()) SelectWidgetInteractionOwner(touchedWidgetId);
+                EndDragSession();
+                return S_OK;
+            }
+        }
+        DropPreviewList preview;
+        if (selected != DROPEFFECT_NONE)
+        {
+            if (IsDockApplicationInsertion(target, region))
+            {
+                auto* dock = static_cast<DockContainer*>(target);
+                preview.pinMaterializedItemsToDock = true;
+                preview.dockInsertIndex = dock->GetDropInsertIndex(dragSession_.TargetSlot(), region);
+                preview.dockMonitor = dock->GetMonitor();
+                if (dockSettings_.freeItemOrder) preview.dockSection = dock->GetSectionAtPoint(clientPoint);
+            }
+            else if (!fileDropWidget &&
+                IsDesktopApplicationShortcutTarget(GetDesktopGrid(), target, region, desktopIconsHidden_))
+            {
+                if (const auto cell = CellFromPoint(clientPoint); !cell.pageId.empty())
+                    preview = BuildExternalDesktopPreviewList(cell, 1, clientPoint);
+            }
+        }
         dragDropController_.EndExternalDrag();
         EndDragSession();
         *effect = selected != DROPEFFECT_NONE &&
@@ -895,7 +977,8 @@ HRESULT DesktopApp::HandleOleDropWithMenu(
             application = content::ResolveApplicationSource(GetDropPaths(dataObject));
         if (application)
         {
-            ResolveCurrentDragTargetAt(clientPoint);
+            ResolveCurrentDragTargetAt(clientPoint, true);
+            ResolveFolderPreviewOverflowDrop(clientPoint);
             return completeApplicationDrop(*application);
         }
     }
@@ -948,21 +1031,16 @@ HRESULT DesktopApp::HandleOleDropWithMenu(
             else
             {
                 const auto fileSource = snowdesktop::external_drop_content::ProbeFileSource(dataObject);
-                const auto index = HitTestLuaFileDropTarget(clientPoint);
-                if (fileSource.available && index < widgets_.size())
+                if (fileSource.available)
                 {
-                    const RECT frame = GetStandaloneWidgetFrameRect(widgets_[index]);
-                    const auto* widget = ResolveLuaWidgetContent(&widgets_[index]);
-                    const std::wstring widgetId = widget ? widget->id : std::wstring{};
-                    ExternalSlotDestination destination;
-                    destination.preview.action = DropAction::Copy;
-                    if (!widgetId.empty())
-                        destination.fileDropTarget = widgetEngine_->CaptureFileDropTarget(
-                            widgetId, clientPoint.x - frame.left, clientPoint.y - frame.top);
-                    if (destination.fileDropTarget)
-                        acceptedEffect = DropExternalSlotContent(dataObject, destination,
+                    const auto destination = CaptureExternalSlotDestination(clientPoint, keyState);
+                    if (destination && destination->fileDropTarget)
+                    {
+                        acceptedEffect = DropExternalSlotContent(dataObject, *destination,
                             *effect, fileSource.asynchronous, fileSource.paths);
-                    if (touchDrop && acceptedEffect) SelectWidgetInteractionOwner(widgetId);
+                        if (touchDrop && acceptedEffect)
+                            SelectWidgetInteractionOwner(destination->fileDropTarget->widgetId);
+                    }
                 }
             }
         }
@@ -1103,7 +1181,7 @@ HRESULT DesktopApp::HandleOleDropWithMenu(
 
     if (auto destination = CaptureExternalSlotDestination(clientPoint, keyState))
     {
-        if (forceCopyDrop && !destination->preview.pinMaterializedItemsToDock)
+        if (forceCopyDrop && (!destination->preview.pinMaterializedItemsToDock || destination->preview.storeInDockDirectory))
         {
             destination->preview.action = DropAction::Copy;
             destination->volumeDefault = false;
@@ -1129,14 +1207,23 @@ HRESULT DesktopApp::HandleOleDropWithMenu(
             IsOpenDockFolderPopupDropTarget(
                 dragSession_.TargetContainer(),
                 targetItem);
+        const auto* libraryItem = dynamic_cast<const snowdesktop::LibraryLocationDropItem*>(targetItem);
+        const auto libraryDrop = libraryItem ? std::optional(libraryItem->Drop()) : std::nullopt;
+        const auto acceptLibraryTab = [&](DWORD accepted) {
+            if (accepted && libraryDrop) FolderMapping::AcceptLibraryLocationDrop(*this, *libraryDrop);
+        };
         const auto refreshTargetPopup =
-            [this, dockFolderPopupTarget](bool succeeded) {
-                if (succeeded && dockFolderPopupTarget &&
-                    dockFolderPopupOpen_)
+            [this, dockFolderPopupTarget, libraryDrop](bool succeeded) {
+                if (!succeeded) return;
+                if (libraryDrop) RequestFolderRefresh({libraryDrop->directory});
+                else if (dockFolderPopupTarget && dockFolderPopupOpen_)
                     RefreshDockFolderPopup();
             };
-        const auto resolvedTarget = ResolveFileHandoffPath(targetItem ? targetItem->GetPath() : L"");
-        if (!resolvedTarget)
+        const auto* searchView = dynamic_cast<const ScrollingItemWidget*>(dragSession_.TargetContainer());
+        const bool searching = searchView && searchView->IsSearchActive();
+        const auto originalPath = targetItem ? targetItem->GetPath() : std::wstring{};
+        const auto resolvedTarget = searching ? SearchDropHandoffPath(originalPath) : ResolveFileHandoffPath(originalPath);
+        if (!resolvedTarget || (searching && SearchDropReturnsToSource(dropPaths, *resolvedTarget)))
         {
             *effect = DROPEFFECT_NONE;
             EndDragSession();
@@ -1188,6 +1275,7 @@ HRESULT DesktopApp::HandleOleDropWithMenu(
                 refreshTargetPopup))
         {
             *effect = ChooseDropEffect(keyState, *effect);
+            acceptLibraryTab(*effect);
             keepAcceptedTouchTarget(*effect);
             EndDragSession();
             return S_OK;
@@ -1218,6 +1306,9 @@ HRESULT DesktopApp::HandleOleDropWithMenu(
             targetAttributes != INVALID_FILE_ATTRIBUTES &&
             (targetAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0)
         {
+            if (libraryDrop && !forceCopyDrop && snowdesktop::default_file_drop_action::Requested(keyState, *effect))
+                keyState |= snowdesktop::ole_drag_rules::ModifiersForDropEffect(
+                    snowdesktop::default_file_drop_action::Preferred(dropPaths, targetPath).value_or(DROPEFFECT_COPY));
             const DWORD selectedEffect = forceCopyDrop
                 ? DROPEFFECT_COPY
                 : ChooseDropEffect(keyState, *effect);
@@ -1244,10 +1335,10 @@ HRESULT DesktopApp::HandleOleDropWithMenu(
                 entry.displayName = FileNameFromPath(path);
                 fileSources.entries.push_back(std::move(entry));
             }
-            auto finished = [this](bool succeeded) {
-                if (!succeeded)
-                    return;
+            auto finished = [this, refreshTargetPopup](bool succeeded) {
+                if (!succeeded) return;
                 RequestShellRefresh();
+                refreshTargetPopup(true);
             };
             FileOperationCompletion asyncCompletion;
             const bool sourceSupportsAsync =
@@ -1261,7 +1352,8 @@ HRESULT DesktopApp::HandleOleDropWithMenu(
             FileOperationCompletion completion = sourceSupportsAsync
                 ? std::move(asyncCompletion) : FileOperationCompletion(finished);
             bool handled = false;
-            if (auto* view = fileSources.entries.size() > 1 ? FindFolderDropSelectionTarget(targetPath) : nullptr)
+            if (auto* view = !libraryDrop && fileSources.entries.size() > 1
+                ? FindFolderDropSelectionTarget(targetPath) : nullptr)
             {
                 fileSources.dropSelectionRevision = selectionRevision;
                 DropPreviewList preview;
@@ -1283,6 +1375,7 @@ HRESULT DesktopApp::HandleOleDropWithMenu(
             *effect = !sourceSupportsAsync &&
                     action == DropAction::Move
                 ? DROPEFFECT_NONE : selectedEffect;
+            acceptLibraryTab(selectedEffect);
             keepAcceptedTouchTarget(selectedEffect);
             EndDragSession();
             return S_OK;
@@ -1297,6 +1390,7 @@ HRESULT DesktopApp::HandleOleDropWithMenu(
                 refreshTargetPopup))
         {
             *effect = ChooseDropEffect(keyState, *effect);
+            acceptLibraryTab(*effect);
             keepAcceptedTouchTarget(*effect);
             EndDragSession();
             return S_OK;
@@ -1336,7 +1430,11 @@ HRESULT DesktopApp::HandleOleDropWithMenu(
             dt->DragOver(keyState, spl, &le);
             const HRESULT result = dt->Drop(dataObject, keyState, spl, &le);
             *effect = le;
-            if (SUCCEEDED(result)) keepAcceptedTouchTarget(le);
+            if (SUCCEEDED(result))
+            {
+                acceptLibraryTab(le);
+                keepAcceptedTouchTarget(le);
+            }
             EndDragSession();
             if (dockFolderPopupTarget)
                 RefreshDockFolderPopup();
@@ -1535,7 +1633,7 @@ HRESULT DesktopApp::HandleOleDropWithMenu(
         dataObject, bareDesktopTarget, sourceUsesAsyncMode, keyState, *effect,
         [&](DWORD selectedEffect) {
             ExternalSlotDestination destination;
-            destination.preview = BuildExternalDesktopPreviewList(delayedFileTargetCell, 1);
+            destination.preview = BuildExternalDesktopPreviewList(delayedFileTargetCell, 1, clientPoint);
             destination.volumeDefault = snowdesktop::default_file_drop_action::Requested(keyState, *effect);
             destination.preview.action = DropActionFromMods(static_cast<int>(
                 snowdesktop::ole_drag_rules::ModifiersForDropEffect(selectedEffect)));
@@ -1554,7 +1652,7 @@ HRESULT DesktopApp::HandleOleDropWithMenu(
         // before any physical destination commit. Delegating that batch to
         // Shell can otherwise publish the first file before a later read fails.
         ExternalSlotDestination destination;
-        destination.preview = BuildExternalDesktopPreviewList(delayedFileTargetCell, 1);
+        destination.preview = BuildExternalDesktopPreviewList(delayedFileTargetCell, 1, clientPoint);
         destination.preview.action = DropAction::Copy;
         *effect = DropExternalSlotContent(dataObject, destination, DROPEFFECT_COPY, true, {});
         EndDragSession();
@@ -1779,14 +1877,16 @@ HRESULT DesktopApp::HandleOleDropWithMenu(
                     return handledByPreflight;
                 };
 
-            const auto readVisual = BeginFileDropRead(BuildExternalDesktopPreviewList(delayedFileTargetCell, 1), false);
+            const auto desktopPreview = BuildExternalDesktopPreviewList(delayedFileTargetCell, 1, clientPoint);
+            const auto readVisual = BeginFileDropRead(desktopPreview, false);
             auto completed = [
                 this, readVisual, desktopDirectory, selectionRevision,
                 previousDirectoryPaths,
-                existingDesktopKeys, delayedFileTargetCell,
+                existingDesktopKeys, delayedFileTargetCell, desktopPreview,
                 bareDesktopUrl, bareDesktopUrls,
                 preflightState](bool succeeded) mutable {
-                TakeFileDropVisual(readVisual);
+                auto requestedPreview = desktopPreview;
+                FinishFileDropRead(readVisual, requestedPreview);
                 const DropReferenceSnapshot workerSnapshot =
                     preflightState->Snapshot();
                 const auto descriptors =
@@ -1806,10 +1906,8 @@ HRESULT DesktopApp::HandleOleDropWithMenu(
                     size_t{1}, descriptors.size(),
                     workerContentPaths.size(),
                     newPaths ? newPaths->size() : size_t{0}});
-                const DropPreviewList requestedPreview =
-                    BuildExternalDesktopPreviewList(
-                        delayedFileTargetCell,
-                        expectedFileCount);
+                requestedPreview.landings = BuildExternalDesktopPreviewList(delayedFileTargetCell,
+                    expectedFileCount).landings;
                 std::vector<std::wstring> privateResourceTargets;
                 for (const auto& candidate : workerSnapshot.candidates)
                 {
@@ -2212,7 +2310,7 @@ HRESULT DesktopApp::HandleOleDropWithMenu(
         {
             DropPreviewList requestedPreview =
                 BuildExternalDesktopPreviewList(
-                    delayedFileTargetCell, 1);
+                    delayedFileTargetCell, 1, clientPoint);
             if (QueueUrlDropDownload(
                     bareDesktopUrls,
                     std::move(requestedPreview)))
@@ -2331,12 +2429,12 @@ HRESULT DesktopApp::HandleOleDropWithMenu(
             dock && externalDockMappingTarget &&
             dock == externalDropDock)
         {
-            if (!stagedDropPathLease && CanPinExistingDesktopPaths(dropPaths))
+            if (!stagedDropPathLease && AreDesktopContentPaths(dropPaths))
             {
                 const auto mappingEffect = snowdesktop::dock_drop_rules::ChooseExternalMappingEffect(*effect);
                 const bool pinned = mappingEffect != DROPEFFECT_NONE &&
                     AddMaterializedItemsToDock(dropPaths, externalDockInsertIndex, true, externalDockSection,
-                        sourceList.dropSelectionRevision);
+                        sourceList.dropSelectionRevision, dock->GetMonitor());
                 if (pinned)
                 {
                     DockContainer::FinishFreeOrderForDrag(*this, true);

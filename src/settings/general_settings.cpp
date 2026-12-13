@@ -1,5 +1,6 @@
 #include "ui/render/native_tooltip_settings.h"
 #include "common/json_value.h"
+#include "dock/dock_content_storage.h"
 #include "common/utils.h"
 #include "dock/dock_fullscreen_policy.h"
 #include "diagnostics/diagnostic_log_modules.h"
@@ -58,9 +59,12 @@ void NormalizeGeneralAnimationSettings(GeneralSettings& settings) noexcept
     using namespace snowdesktop::animation;
     settings.animationMode = NormalizeMode(settings.animationMode);
     settings.popupAnimationEffect = NormalizePopupEffect(settings.popupAnimationEffect);
+    settings.contextMenuSubmenuEffect = NormalizeSubmenuEffect(settings.contextMenuSubmenuEffect);
     settings.widgetHoverExpandEffect = NormalizeWidgetHoverEffect(settings.widgetHoverExpandEffect);
     settings.widgetHoverVisibilityEffect = NormalizeWidgetHoverEffect(settings.widgetHoverVisibilityEffect);
     settings.animationSpeed = NormalizeSpeed(settings.animationSpeed);
+    for (const auto member : kSpeedOverrideMembers)
+        settings.animationSpeedOverrides.*member = NormalizeSpeedOverride(settings.animationSpeedOverrides.*member);
     settings.animationFrameLimit = NormalizeFrameLimit(settings.animationFrameLimit);
 }
 
@@ -136,7 +140,6 @@ bool LoadGeneralSettings(const wchar_t* path, GeneralSettings& settings)
     else
         settings.diagnosticLogModules = 0;
 
-    settings.showAdvancedSettings = false;
     settings.agentOperationsEnabled = false;
     ReadBoolField(text, "agentOperationsEnabled", settings.agentOperationsEnabled);
     settings.steamShowRunningStatus = false;
@@ -144,7 +147,6 @@ bool LoadGeneralSettings(const wchar_t* path, GeneralSettings& settings)
     settings.steamRoomVisible = false;
     ReadBoolField(text, "steamRoomVisible", settings.steamRoomVisible);
     settings.runtimeModules = {};
-    ReadBoolField(text, "showAdvancedSettings", settings.showAdvancedSettings);
     for (std::size_t i = 0; i < snowdesktop::runtime_modules::kCount; ++i)
     {
         const std::string key = "moduleAllowed_" + std::string(snowdesktop::runtime_modules::kKeys[i]);
@@ -153,6 +155,12 @@ bool LoadGeneralSettings(const wchar_t* path, GeneralSettings& settings)
     bool val = false;
     if (ReadBoolField(text, "softwareDesktopEnabled", val))
         settings.softwareDesktopEnabled = val;
+    if (ReadBoolField(text, "nativeDesktopArrangeByRows", val))
+        settings.nativeDesktopArrangeByRows = val;
+    if (ReadBoolField(text, "nativeDesktopArrangeSplitRows", val))
+        settings.nativeDesktopArrangeSplitRows = val;
+    if (ReadBoolField(text, "nativeDesktopArrangeStartNewLine", val))
+        settings.nativeDesktopArrangeStartNewLine = val;
     if (ReadBoolField(text, "softwareDesktopHotkeyEnabled", val))
         settings.softwareDesktopHotkeyEnabled = val;
     if (ReadBoolField(text, "forceRestartHotkeyEnabled", val))
@@ -174,10 +182,12 @@ bool LoadGeneralSettings(const wchar_t* path, GeneralSettings& settings)
     ReadBoolField(text, "nativeWindowSlideAnimationEnabled", settings.nativeWindowSlideAnimationEnabled);
     settings.desktopIdleHideEnabled = false;
     settings.desktopIdleHideDelaySeconds = snowdesktop::desktop_idle_hide::kDefaultDelaySeconds;
+    settings.desktopIdleHideAutoRestore = true;
     settings.desktopIdleHidePauseWithWindows = false;
     ReadBoolField(text, "desktopIdleHideEnabled", settings.desktopIdleHideEnabled);
     ReadIntField(text, "desktopIdleHideDelaySeconds", settings.desktopIdleHideDelaySeconds);
     settings.desktopIdleHideDelaySeconds = snowdesktop::desktop_idle_hide::NormalizeDelay(settings.desktopIdleHideDelaySeconds);
+    ReadBoolField(text, "desktopIdleHideAutoRestore", settings.desktopIdleHideAutoRestore);
     ReadBoolField(text, "desktopIdleHidePauseWithWindows", settings.desktopIdleHidePauseWithWindows);
     settings.screenTimeEnabled = true;
     ReadBoolField(text, "screenTimeEnabled", settings.screenTimeEnabled);
@@ -188,8 +198,6 @@ bool LoadGeneralSettings(const wchar_t* path, GeneralSettings& settings)
     if (ReadBoolField(text, "pageNavigationKeyboardEnabled", val))
         settings.pageNavigationKeyboardEnabled = val;
     ReadBoolField(text, "gridPreviewHotkeyEnabled", settings.gridPreviewHotkeyEnabled);
-    if (ReadBoolField(text, "widgetDeveloperToolsEnabled", val))
-        settings.widgetDeveloperToolsEnabled = val;
     if (ReadBoolField(text, "contextMenuExpandQuickActions", val))
         settings.contextMenuExpandQuickActions = val;
     if (ReadBoolField(text, "contextMenuHidePageManagement", val))
@@ -290,6 +298,17 @@ bool LoadGeneralSettings(const wchar_t* path, GeneralSettings& settings)
     settings.collectionPopupAppearance.mode = -2;
     JsonValue appearanceDocument;
     if (!ParseJson(text, appearanceDocument)) return false;
+    settings.dockContentStorageEnabled = false;
+    settings.dockContentStorageDirectory.clear();
+    if (const auto* value = appearanceDocument.Find("dockContentStorageDirectory"); value && value->IsString())
+        settings.dockContentStorageDirectory = Utf8ToWide(value->string);
+    if (const auto* value = appearanceDocument.Find("dockContentStorageEnabled"); value && value->IsBoolean())
+        settings.dockContentStorageEnabled = value->boolean;
+    if (!snowdesktop::dock_content_storage::ValidDirectory(settings.dockContentStorageDirectory))
+    {
+        settings.dockContentStorageEnabled = false;
+        settings.dockContentStorageDirectory.clear();
+    }
     settings.gameMode = {};
     if (const auto* gameMode = appearanceDocument.Find("gameMode"); gameMode && gameMode->IsObject())
     {
@@ -344,6 +363,14 @@ bool LoadGeneralSettings(const wchar_t* path, GeneralSettings& settings)
     ReadStringField(text, "language", settings.language, sizeof(settings.language));
     ReadIntField(text, "animationMode", settings.animationMode);
     ReadIntField(text, "popupAnimationEffect", settings.popupAnimationEffect);
+    // Legacy profiles opt in through settings. Only fresh profile initialization
+    // chooses the Windows-specific value before saving the first general file.
+    settings.contextMenuSubmenuEffect = snowdesktop::animation::submenu_effect::Off;
+    if (const auto* effect = appearanceDocument.Find("contextMenuSubmenuEffect");
+        effect && effect->IsNumber() &&
+        (effect->number == snowdesktop::animation::submenu_effect::Slide ||
+            effect->number == snowdesktop::animation::submenu_effect::Fade))
+        settings.contextMenuSubmenuEffect = static_cast<int>(effect->number);
     settings.widgetHoverExpandEffect = snowdesktop::animation::NoEffect;
     ReadIntField(text, "widgetHoverExpandEffect", settings.widgetHoverExpandEffect);
     // Older saves may contain the former default (None). Adopt Fade on load
@@ -353,6 +380,21 @@ bool LoadGeneralSettings(const wchar_t* path, GeneralSettings& settings)
         migrated && migrated->IsBoolean() && migrated->boolean)
         ReadIntField(text, "widgetHoverVisibilityEffect", settings.widgetHoverVisibilityEffect);
     ReadIntField(text, "animationSpeed", settings.animationSpeed);
+    settings.animationSpeedOverrides = {};
+    if (const auto* overrides = appearanceDocument.Find("animationSpeedOverrides"); overrides && overrides->IsObject())
+    {
+        using namespace snowdesktop::animation;
+        for (std::size_t i = 0; i < kSpeedOverrideNames.size(); ++i)
+        {
+            const auto* value = overrides->Find(kSpeedOverrideNames[i]);
+            if (value && value->IsNumber() && value->number >= 0 && value->number <= 5)
+            {
+                const auto preset = static_cast<int>(value->number);
+                if (value->number == preset)
+                    settings.animationSpeedOverrides.*kSpeedOverrideMembers[i] = preset;
+            }
+        }
+    }
     ReadIntField(text, "animationFrameLimit", settings.animationFrameLimit);
     ReadBoolField(text, "animationEnergySaver", settings.animationEnergySaver);
     ReadBoolField(text, "animationOnBattery", settings.animationOnBattery);
@@ -390,6 +432,8 @@ bool SaveGeneralSettings(const wchar_t* path, const GeneralSettings& settings)
         return result + '"';
     };
     file << "{\n";
+    file << "  \"dockContentStorageEnabled\": " << (settings.dockContentStorageEnabled ? "true" : "false") << ",\n";
+    file << "  \"dockContentStorageDirectory\": " << quote(WideToUtf8(settings.dockContentStorageDirectory)) << ",\n";
     file << "  \"font\": {\"package\":" << quote(settings.font.package)
          << ",\"family\":" << quote(settings.font.family) << "},\n";
     file << "  \"statusBar\": " << statusBar << ",\n";
@@ -433,15 +477,32 @@ bool SaveGeneralSettings(const wchar_t* path, const GeneralSettings& settings)
     file << "  \"barPanelAppearanceOverride\": " << barPanelOverride << ",\n";
     file << "  \"animationMode\": " << snowdesktop::animation::NormalizeMode(settings.animationMode) << ",\n";
     file << "  \"popupAnimationEffect\": " << snowdesktop::animation::NormalizePopupEffect(settings.popupAnimationEffect) << ",\n";
+    file << "  \"contextMenuSubmenuEffect\": "
+         << snowdesktop::animation::NormalizeSubmenuEffect(settings.contextMenuSubmenuEffect) << ",\n";
     file << "  \"widgetHoverExpandEffect\": " << snowdesktop::animation::NormalizeWidgetHoverEffect(settings.widgetHoverExpandEffect) << ",\n";
     file << "  \"widgetHoverVisibilityEffect\": " << snowdesktop::animation::NormalizeWidgetHoverEffect(settings.widgetHoverVisibilityEffect) << ",\n";
     file << "  \"widgetHoverVisibilityDefaultMigrated\": true,\n";
     file << "  \"animationSpeed\": " << snowdesktop::animation::NormalizeSpeed(settings.animationSpeed) << ",\n";
+    file << "  \"animationSpeedOverrides\": {";
+    for (std::size_t i = 0; i < snowdesktop::animation::kSpeedOverrideNames.size(); ++i)
+    {
+        using namespace snowdesktop::animation;
+        if (i != 0) file << ", ";
+        file << '"' << kSpeedOverrideNames[i] << "\": "
+             << NormalizeSpeedOverride(settings.animationSpeedOverrides.*kSpeedOverrideMembers[i]);
+    }
+    file << "},\n";
     file << "  \"animationFrameLimit\": " << snowdesktop::animation::NormalizeFrameLimit(settings.animationFrameLimit) << ",\n";
     file << "  \"animationEnergySaver\": " << (settings.animationEnergySaver ? "true" : "false") << ",\n";
     file << "  \"animationOnBattery\": " << (settings.animationOnBattery ? "true" : "false") << ",\n";
     file << "  \"softwareDesktopEnabled\": "
          << (settings.softwareDesktopEnabled ? "true" : "false") << ",\n";
+    file << "  \"nativeDesktopArrangeByRows\": "
+         << (settings.nativeDesktopArrangeByRows ? "true" : "false") << ",\n";
+    file << "  \"nativeDesktopArrangeSplitRows\": "
+         << (settings.nativeDesktopArrangeSplitRows ? "true" : "false") << ",\n";
+    file << "  \"nativeDesktopArrangeStartNewLine\": "
+         << (settings.nativeDesktopArrangeStartNewLine ? "true" : "false") << ",\n";
     file << "  \"forceRestartHotkeyEnabled\": "
          << (settings.forceRestartHotkeyEnabled ? "true" : "false") << ",\n";
     file << "  \"forceRestartHotkeyModifiers\": "
@@ -465,6 +526,7 @@ bool SaveGeneralSettings(const wchar_t* path, const GeneralSettings& settings)
     file << "  \"nativeWindowSlideAnimationEnabled\": " << (settings.nativeWindowSlideAnimationEnabled ? "true" : "false") << ",\n";
     file << "  \"desktopIdleHideEnabled\": " << (settings.desktopIdleHideEnabled ? "true" : "false") << ",\n";
     file << "  \"desktopIdleHideDelaySeconds\": " << snowdesktop::desktop_idle_hide::NormalizeDelay(settings.desktopIdleHideDelaySeconds) << ",\n";
+    file << "  \"desktopIdleHideAutoRestore\": " << (settings.desktopIdleHideAutoRestore ? "true" : "false") << ",\n";
     file << "  \"desktopIdleHidePauseWithWindows\": " << (settings.desktopIdleHidePauseWithWindows ? "true" : "false") << ",\n";
     file << "  \"screenTimeEnabled\": " << (settings.screenTimeEnabled ? "true" : "false") << ",\n";
     file << "  \"desktopPassthroughHotkeyEnabled\": "
@@ -497,12 +559,8 @@ bool SaveGeneralSettings(const wchar_t* path, const GeneralSettings& settings)
     file << "  \"tooltipFontSize\": " << snowdesktop::NormalizeTooltipFontSize(settings.tooltipFontSize) << ",\n";
     file << "  \"collectionPopupTheme\": "
          << settings.collectionPopupTheme << ",\n";
-    file << "  \"widgetDeveloperToolsEnabled\": "
-         << (settings.widgetDeveloperToolsEnabled ? "true" : "false")
-         << ",\n";
     file << "  \"diagnosticLogModules\": "
          << snowdesktop::diagnostics::NormalizeLogModules(settings.diagnosticLogModules) << ",\n";
-    file << "  \"showAdvancedSettings\": " << (settings.showAdvancedSettings ? "true" : "false") << ",\n";
     file << "  \"agentOperationsEnabled\": " << (settings.agentOperationsEnabled ? "true" : "false") << ",\n";
     file << "  \"steamShowRunningStatus\": " << (settings.steamShowRunningStatus ? "true" : "false") << ",\n";
     file << "  \"steamRoomVisible\": " << (settings.steamRoomVisible ? "true" : "false") << ",\n";

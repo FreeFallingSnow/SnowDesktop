@@ -1,4 +1,5 @@
 #include "ui/input/private_pointer.h"
+#include "ui/input/touch_input.h"
 #include "dock/dock_fullscreen_policy.h"
 #include "app/app.h"
 #include "app/navigation/quick_navigation_state.h"
@@ -361,6 +362,12 @@ bool DesktopApp::UpdatePassiveDragRevealHosts(
             continue;
         }
         PersistentDockHost& host = *ownedHost;
+        // Only a current reveal request or an existing passive reveal can
+        // enter or leave this presentation. Keep idle hosts out of geometry
+        // and fullscreen queries.
+        if (!dragRevealActive && !host.edgeHoverRequested && !host.passivelyRevealed &&
+            host.passiveLeaveStartTick == 0)
+            continue;
         if (!IsDockStartMenuActive(host.monitor) &&
             FullscreenBlocksDockReveal(DockRevealSource::Gesture, host.monitor))
         {
@@ -783,6 +790,29 @@ void DesktopApp::UpdateFloatingDockEdgeSwipe()
         desktopPoint.y -= virtualTop_;
     }
 
+    // A retained native leave can end tracking before the next HWND sees a
+    // move. Reconcile an active Dock hover using this already sampled point.
+    if (floatingDockHoverTargetOwner_ && lastMousePoint_.x != LONG_MIN &&
+        (desktopPoint.x != lastMousePoint_.x || desktopPoint.y != lastMousePoint_.y) &&
+        buttonsDown == 0 && !pointerPressed && !externalTouchPress &&
+        snowdesktop::touch_input::CanHover() && !snowdesktop::private_pointer::Active() &&
+        !mouseDown_ && !dragSession_.HasContext() && !dragDropController_.IsTransportActive() &&
+        !IsDockStartMenuActive() && !HasActiveContextMenuSession() &&
+        !snowdesktop::private_pointer::Capture())
+    {
+        const auto* dock = GetDockContainerAtPoint(desktopPoint);
+        const auto* host = dock ? FindPersistentDockHost(dock) : nullptr;
+        const HWND hit = dock ? snowdesktop::private_pointer::WindowAtPoint(cursor) : nullptr;
+        if (!dock || (!IsBaseDesktopHoverSurfaceWindow(hit) &&
+                !(host && (hit == host->hwnd || host->backdrop.IsBackdropWindow(hit)))))
+        {
+            OnMouseLeave();
+            if (lastMousePoint_.x == LONG_MIN)
+                WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Dock,
+                    L"Cleared stale Dock hover from the live pointer sample", DiagnosticLogLevel::Debug);
+        }
+    }
+
     if (dockStartMenu_ && dockStartMenu_->Active())
     {
         // Start can cover the Dock and status bar. Check which window is hit
@@ -796,19 +826,31 @@ void DesktopApp::UpdateFloatingDockEdgeSwipe()
             ? MonitorFromPoint(cursor, MONITOR_DEFAULTTONULL) : nullptr;
         const bool onStatusBar = hitMonitor && hit == statusBar_->InteractionWindow(hitMonitor) &&
             statusBar_->ContainsPoint(cursor);
-        dockStartMenu_->ObservePointer(buttonsDown != 0, physicalPointerPressed,
-            onDock || onStatusBar);
+        const auto* pressedDock = onDock ? hitDock->container :
+            (leftButtonPressed && IsBaseDesktopHoverSurfaceWindow(hit)
+                ? GetDockContainerAtPoint(desktopPoint) : nullptr);
+        // The Start button's window message owns its toggle. The global
+        // observer can deliver the same physical press before or after it.
+        const bool startButtonPress = leftButtonPressed && pressedDock &&
+            pressedDock->IsWindowsButtonPoint(desktopPoint) && !IsPointOccludedByOpenPopup(desktopPoint);
+        if (!startButtonPress)
+            dockStartMenu_->ObservePointer(buttonsDown != 0, physicalPointerPressed, onDock || onStatusBar);
     }
 
-    GUITHREADINFO dragGui{sizeof(dragGui)};
-    const bool haveDragGui = GetGUIThreadInfo(0, &dragGui) != FALSE;
-    DWORD dragSourceProcess = 0;
-    GetWindowThreadProcessId(haveDragGui && dragGui.hwndCapture ? dragGui.hwndCapture : snowdesktop::private_pointer::ForegroundWindow(),
-        &dragSourceProcess);
-    floatingDockExternalPointerDrag_.Update(cursor, (buttonsDown & (leftButtonBit | rightButtonBit)) != 0,
-        dragSourceProcess != 0 && dragSourceProcess != GetCurrentProcessId(),
-        (snowdesktop::private_pointer::AsyncKeyState(VK_ESCAPE) & 0x8000) != 0 || (haveDragGui && (dragGui.flags & GUI_INMOVESIZE)),
-        GetSystemMetrics(SM_CXDRAG), GetSystemMetrics(SM_CYDRAG));
+    if ((buttonsDown & (leftButtonBit | rightButtonBit)) != 0)
+    {
+        GUITHREADINFO dragGui{sizeof(dragGui)};
+        const bool haveDragGui = GetGUIThreadInfo(0, &dragGui) != FALSE;
+        DWORD dragSourceProcess = 0;
+        GetWindowThreadProcessId(haveDragGui && dragGui.hwndCapture ? dragGui.hwndCapture : snowdesktop::private_pointer::ForegroundWindow(),
+            &dragSourceProcess);
+        floatingDockExternalPointerDrag_.Update(cursor, true,
+            dragSourceProcess != 0 && dragSourceProcess != GetCurrentProcessId(),
+            (snowdesktop::private_pointer::AsyncKeyState(VK_ESCAPE) & 0x8000) != 0 || (haveDragGui && (dragGui.flags & GUI_INMOVESIZE)),
+            GetSystemMetrics(SM_CXDRAG), GetSystemMetrics(SM_CYDRAG));
+    }
+    else
+        floatingDockExternalPointerDrag_.Reset();
 
     // Passive drag reveal must run before the legacy button/drag early return
     // below. An ordinary pointer still needs the existing edge-swipe gesture,

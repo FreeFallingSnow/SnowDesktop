@@ -369,8 +369,37 @@ or configuration-file path as a settings dispatcher.
 | `icon-appearance`, `large-icon`, `icon-library` | Existing icon targets, native appearance editor, large-icon configuration and local icon-library operations |
 | `themes`, `theme` | Native theme library, effective appearance bindings, saved themes and local import/export |
 | `calendar`, `calendar-event`, `calendar-series` | Existing calendar store, single events, series and occurrence identities |
+
+The Calendar settings page accepts a CalDAV HTTPS server, username, and
+device password for a read-only subscription. It adds HTTPS to addresses entered
+without a scheme. The Feishu and Lark Calendar section supports device
+authorization from the interactive settings UI. On first connection, the user
+confirms the app and grants calendar and task access. The personal calendar is
+selected initially. Users can change the selection and switch the account
+through a new authorization. Disconnecting clears the user session while
+retaining the protected app registration for reconnection.
+The connected account determines the service region. Creating a remote event requires
+a selected writable calendar. Converting a local one-off event removes the
+local record after the service confirms creation.
+The same connection can list event invitees, invite them by email, remove
+invitees and send an RSVP. The task section appears when the account grants the
+required task scopes. It lists assigned tasks and authorized task lists, and
+supports creating, editing, completing, reopening and deleting tasks and
+subtasks.
 | `fonts` | Installed font choices, requested versus applied font, managed font import and explicit restart |
 | `runtime-services` | Window-support authorization state, Steam advanced-feature verification and runtime/debug flags |
+
+The `agent-skills` target keeps installation IDs and selection bits stable.
+Grok Build uses `cursor` (bit 3) and the existing `~/.cursor/skills` directory.
+Antigravity uses `gemini-cli` (bit 5) and installs under
+`~/.gemini/config/skills` for its desktop and terminal clients. If a managed
+copy is still installed under `~/.gemini/skills`, applying the checked
+Antigravity target installs the chosen edition and then removes that old copy.
+
+The `add` action on the `pages` target initializes an appended page with the current page's
+grid on the paging monitor. When those dimensions are unavailable, the host uses Explorer's
+icon spacing and the destination monitor's work area and DPI, with Windows icon and title
+metrics supplying an estimate if Explorer is unavailable.
 
 Query a concrete target's catalog before editing. Native availability and
 read-only state remain authoritative: for example, a compatible Steam bridge
@@ -405,6 +434,15 @@ protocol v1 and Lua API versions are unchanged.
 An internal/retired field or a system-owned projection can be readable while
 remaining read-only. `general.autoStartEnabled` is a Windows-owned projection:
 use `set-auto-start` on `general` or `global`, with `arguments:{enabled:boolean}`.
+`general.autoStartPriority` reports the priority of the enabled shared Windows
+logon task. `-1` means the task is disabled or the priority is unavailable. Use
+`set-auto-start-priority` with `arguments:{priority:number}` and one of `7` (Low),
+`1` (High), or `0` (Realtime). Changes apply at the next logon launch and follow
+the shared task when you switch the deployment that starts at logon. The update
+keeps the registered run account, command, and trigger. Windows checks task write
+access and may ask for administrator approval. If an elevated update is denied by
+an existing task's permissions, SnowDesktop can recreate its task for the same
+account with an explicit access list. Realtime can reduce system responsiveness.
 `desktop.dockEnabled` mirrors the shared switch; edit `general.dockEnabled`.
 Font selection must exist in the installed choices and takes effect after
 restart; the font target distinguishes the requested and currently applied font.
@@ -558,6 +596,15 @@ is independent of the Lua component `apiVersion`.
 | `dock.show` | `{}` | Request revealing the floating Dock using existing policy |
 | `dock.hide` | `{}` | Close floating Dock presentations; does not disable the persistent Dock |
 
+`desktop.previewEdits` validates the proposed `moveIcons` cells. The `icons`
+in a successful `desktop.applyEdits` response report the resulting desktop
+cells after layout. When Auto Arrange is enabled, its active sort mode can
+change those cells as part of the same edit.
+
+Page removal is temporarily unavailable while a pending file drop targets
+that page. After the drop settles, read the current page list and repeat
+`analyze-removal` before requesting `remove`.
+
 `widgetAgentActions:1` advertises the Lua discovery and invocation methods.
 The instance must already be loaded in the live desktop. Invocation validates
 the declaration again and delivers the event on the widget runtime's owning
@@ -617,6 +664,12 @@ transaction. Use `moveWidgets` to release a child to a desktop cell. A new
 folder mapping can use `folderPath` for an absolute directory selected by the
 user. Preview and apply return group references and their children, and
 `desktop.inspect` includes the active child and mapping source when present.
+
+`native-widget` state reports a Folder Mapping source in `sourceFolderPath`.
+Windows Library mappings report a Shell parsing address for the library
+definition. Resolve its locations with the Windows Shell library API before
+passing a location to filesystem operations. Directory mappings report an
+absolute filesystem path.
 
 `desktopComponentCatalog:1` adds `desktop.inspect.componentCatalog` for native
 storage types. Each entry describes the purpose, supported presentations,

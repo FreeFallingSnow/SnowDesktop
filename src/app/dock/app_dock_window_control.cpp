@@ -3,19 +3,32 @@
 #include "dock/dock_window_preview.h"
 #include "ui/input/touch_input.h"
 #include "dock/dock_window_transition.h"
+#include "dock/dock_window_source_cloak.h"
 #include "common/utils.h"
+#include "common/l10n.h"
+#include "platform/window_support/window_support_runtime.h"
 #include "dock_platform_helpers.h"
 #include "dock_document_proxies.h"
 #include "dock_taskbar_diagnostics.h"
 #include "dock/dock_window_order.h"
 #include "diagnostics/performance_trace.h"
 #include "ui/input/private_pointer.h"
+#include "ui/render/native_tooltip_visibility.h"
 
 #include <shellscalingapi.h>
 
 namespace
 {
 constexpr UINT kDockPreviewSwitchDelayMs = 200;
+
+DWORD ReadAppSideCloak(HWND window)
+{
+    DWORD flags = 0;
+    constexpr DWORD appSide = DWM_CLOAKED_APP | DWM_CLOAKED_INHERITED;
+    if (!window || FAILED(DwmGetWindowAttribute(window, DWMWA_CLOAKED, &flags, sizeof(flags))) ||
+        (flags & ~appSide)) return 0;
+    return flags;
+}
 
 RECT DockPreviewDwellBounds(POINT point, const DockWindowPreviewTarget& target)
 {
@@ -74,60 +87,23 @@ bool MatchesTrackedDockApp(HWND window, const DockAppIdentity& identity,
 
 // Dock window closing and hover-preview control.
 
-void DesktopApp::PruneDockPendingCloseWindows()
-{
-    const ULONGLONG now = GetTickCount64();
-    std::erase_if(dockPendingCloseWindows_,
-        [now](const auto& entry) {
-            return !entry.first ||
-                !IsWindow(entry.first) ||
-                now - entry.second >=
-                    kDockWindowClosePendingTimeoutMs;
-        });
-}
-
-bool DesktopApp::IsDockWindowClosePending(HWND window)
-{
-    PruneDockPendingCloseWindows();
-    if (!window)
-        return false;
-    HWND root = GetAncestor(window, GA_ROOT);
-    if (!root)
-        root = window;
-    return dockPendingCloseWindows_.contains(root);
-}
-
-bool DesktopApp::IsDockAppClosePending(
-    const DockAppIdentity& identity)
-{
-    if (identity.kind == DockAppIdentityKind::None)
-        return false;
-    PruneDockPendingCloseWindows();
-    return std::any_of(
-        dockPendingCloseWindows_.begin(),
-        dockPendingCloseWindows_.end(),
-        [this, &identity](const auto& entry) {
-            return MatchesTrackedDockApp(entry.first, identity, nullptr,
-                [this](HWND window) { return GetDockWindowAppUserModelIdAsync(window); });
-        });
-}
-
-bool DesktopApp::RequestTrackedDockWindowClose(
-    HWND window)
+void DesktopApp::SendDockWindowCloseRequest(HWND window)
 {
     if (!window || !IsWindow(window))
-        return false;
+        return;
     HWND root = GetAncestor(window, GA_ROOT);
     if (!root)
         root = window;
 
     CancelDockWindowActivationObservation(root);
-    dockPendingCloseWindows_[root] = GetTickCount64();
-    if (RequestDockWindowClose(root))
-        return true;
+    const auto target = snowdesktop::window_support::protocol::Capture(root);
+    // The receiving window owns confirmation and cancellation. Shell events
+    // reconcile Dock membership after the request actually changes visibility.
+    if (RequestDockWindowClose(root)) return;
 
-    dockPendingCloseWindows_.erase(root);
-    return false;
+    const DWORD error = GetLastError();
+    using namespace snowdesktop::window_support;
+    NotifyWindowActionFailure(WindowAction::Close, error ? error : ERROR_GEN_FAILURE, target);
 }
 
 std::vector<DockWindowPreviewItem>
@@ -138,15 +114,12 @@ DesktopApp::CollectDockWindowPreviewItems(
     HMONITOR runningAreaMonitor)
 {
     snowdesktop::performance::Scope trace("dock.preview", "windows.collect");
-    PruneDockPendingCloseWindows();
     struct PreviewEnumerationContext
     {
         DesktopApp* owner = nullptr;
         const DockAppIdentity* identity = nullptr;
         std::vector<DockWindowPreviewItem>* regularItems = nullptr;
         snowdesktop::dock_document_proxies::Cohorts* proxyCohorts = nullptr;
-        const std::unordered_map<HWND, ULONGLONG>*
-            pendingCloseWindows = nullptr;
         bool includeCloaked = false;
         bool preferTaskbarDocumentProxies = false;
         std::optional<DockProcessParentMap> processParents = std::nullopt;
@@ -156,20 +129,17 @@ DesktopApp::CollectDockWindowPreviewItems(
     snowdesktop::dock_document_proxies::Cohorts proxyCohorts;
     PreviewEnumerationContext context{
         this, &identity, &regularItems, &proxyCohorts,
-        &dockPendingCloseWindows_, includeCloaked,
-        preferTaskbarDocumentProxies
+        includeCloaked, preferTaskbarDocumentProxies
     };
     EnumWindows([](HWND window, LPARAM parameter) -> BOOL {
         auto* context = reinterpret_cast<
             PreviewEnumerationContext*>(parameter);
         if (!context || !context->identity ||
-            !context->regularItems || !context->proxyCohorts ||
-            (context->pendingCloseWindows &&
-             context->pendingCloseWindows->contains(window)))
+            !context->regularItems || !context->proxyCohorts)
             return TRUE;
 
-        const bool taskWindow = IsDockTaskWindow(
-            window, context->includeCloaked);
+        const bool taskWindow = context->includeCloaked ? IsDockTaskWindow(window, true) :
+            context->owner->IsDockTaskWindowForPresentation(window);
         const bool taskbarDocumentProxyCandidate =
             !taskWindow && context->preferTaskbarDocumentProxies &&
             (context->includeCloaked ? IsDockTaskbarDocumentProxyCandidate(window) :
@@ -209,7 +179,8 @@ DesktopApp::CollectDockWindowPreviewItems(
         if (taskbarDocumentProxyCandidate)
             context->proxyCohorts->Add(window, processId, std::move(title));
         else
-            context->regularItems->push_back({window, std::move(title)});
+            context->regularItems->push_back({window, std::move(title),
+                !context->includeCloaked && context->owner->DockPreviewCloakSource(window) != nullptr});
         return TRUE;
     }, reinterpret_cast<LPARAM>(&context));
 
@@ -236,30 +207,113 @@ DesktopApp::CollectDockWindowPreviewItems(
     return regularItems;
 }
 
-void DesktopApp::CloseDockWindowFromPreview(
-    HWND window)
+void DesktopApp::CloseDockWindowFromPreview(HWND window)
 {
-    if (!RequestTrackedDockWindowClose(window)) return;
-    if (dockWindowPreview_ && dockWindowPreview_->IsVisible())
-        dockWindowPreview_->RemoveWindow(window);
-    if (!dockWindowPreview_ || !dockWindowPreview_->IsVisible() || dockWindowPreview_->IsClosing())
-        DismissDockWindowPreviewUntilLeave();
-    // The card has already been removed locally. Let maintenance reconcile
-    // running membership once, after the asynchronous close notifications.
-    // A full process/window scan here delays the next card's pointer messages.
-    dockWindowListChangedTick_.fetch_add(1, std::memory_order_relaxed);
+    SendDockWindowCloseRequest(window);
 }
 
-void DesktopApp::CloseDockApplicationWindows(
-    const DockAppIdentity& identity)
+HWND DesktopApp::DockPreviewCloakSource(HWND window) const
 {
-    DismissDockWindowPreviewUntilLeave();
+    const DWORD cloak = ReadAppSideCloak(window);
+    if (!cloak || (dockWindowTransition_ && dockWindowTransition_->IsActiveFor(window))) return nullptr;
+    const HWND source = (cloak & DWM_CLOAKED_APP) ? window : GetWindow(window, GW_OWNER);
+    if (!source || !IsWindowVisible(source) ||
+        snowdesktop::dock_source_cloak::ReadOwner(source).token ||
+        (dockWindowTransition_ && dockWindowTransition_->IsActiveFor(source))) return nullptr;
+    if (source == window) return source;
+
+    // A directly owned window can retain its owner's cloak. Limit the manual
+    // action to an owner that is itself a visible task-window candidate.
+    DWORD process = 0, ownerProcess = 0;
+    GetWindowThreadProcessId(window, &process);
+    GetWindowThreadProcessId(source, &ownerProcess);
+    return process && process == ownerProcess && IsDockTaskWindow(source, true) &&
+        ReadAppSideCloak(source) == DWM_CLOAKED_APP ? source : nullptr;
+}
+
+void DesktopApp::RecoverDockWindowFromPreview(HWND window)
+{
+    namespace support = snowdesktop::window_support;
+    namespace wire = support::protocol;
+    const auto preview = wire::Capture(window);
+    if (!wire::Current(preview)) return;
+    POINT cursor{};
+    GetCursorPos(&cursor);
+    const auto complete = [this, preview, cursor](bool recovered) {
+        if (exitRequested_ || !wire::Current(preview)) return;
+        const HWND target = wire::Window(preview);
+        RefreshDockWindowPreviewItems();
+        if (recovered) ActivateDockWindowFromPreview(target);
+        else if (ReadAppSideCloak(target))
+            ShowOperationHint(OperationHint::ActionResult, _LW("dock.preview.cloak_recovery_failed"), cursor);
+    };
+    const HWND source = DockPreviewCloakSource(window);
+    const auto owner = wire::Capture(source);
+    if (!wire::Current(owner) || !IsDockTaskWindowForPresentation(window))
+    {
+        complete(false);
+        return;
+    }
+    auto& service = support::WindowSupport();
+    if (service.Resolve(support::Capability::WindowControl, source).provider == support::Provider::Helper)
+    {
+        wire::Request request;
+        request.command = wire::Command::RecoverCloakedWindow;
+        request.target = owner;
+        request.animation.identity = preview;
+        if (!service.Submit(request, [complete](const wire::Response& response) { complete(response.succeeded != FALSE); }))
+            complete(false);
+        return;
+    }
+    static std::uint64_t sequence = 0;
+    if (!shellVisualWork_.Submit(L"dock-manual-uncloak:" + std::to_wstring(++sequence), [preview, owner] {
+        return wire::Current(preview) && wire::Current(owner) &&
+            (preview.window == owner.window || GetWindow(wire::Window(preview), GW_OWNER) == wire::Window(owner)) &&
+            SUCCEEDED(snowdesktop::dock_source_cloak::RequestManualUncloak(wire::Window(owner)));
+    }, complete, hwnd_, kBackgroundShellReadyMessage)) complete(false);
+}
+
+void DesktopApp::ObserveDockCloakAfterActivation(HWND window)
+{
+    if (!IsIconic(window) && !ReadAppSideCloak(window) &&
+        !(dockWindowTransition_ && dockWindowTransition_->IsActiveFor(window))) return;
+    namespace wire = snowdesktop::window_support::protocol;
+    const auto target = wire::Capture(window);
+    if (!wire::Current(target)) return;
+    POINT cursor{};
+    GetCursorPos(&cursor);
+    const auto deadline = GetTickCount64() + 4000;
+    const auto settledSince = std::make_shared<ULONGLONG>(0);
+    uiAnimationScheduler_.ScheduleInterval(100,
+        [this, target, cursor, deadline, settledSince](snowdesktop::UiScheduleToken token) {
+            const ULONGLONG now = GetTickCount64();
+            const HWND observed = wire::Window(target);
+            const bool transitioning = dockWindowTransition_ && dockWindowTransition_->IsActiveFor(observed);
+            if (exitRequested_ || now >= deadline || !wire::Current(target) ||
+                (transitioning && dockWindowTransition_->GetDirection() == DockWindowTransitionDirection::Minimize))
+            {
+                uiAnimationScheduler_.Cancel(token);
+                return;
+            }
+            if (transitioning) { *settledSince = 0; return; }
+            if (!*settledSince) { *settledSince = now; return; }
+            if (now - *settledSince < 200) return;
+            uiAnimationScheduler_.Cancel(token);
+            if (!ReadAppSideCloak(observed) || !IsDockTaskWindow(observed, true)) return;
+
+            ShowOperationHint(OperationHint::ActionResult,
+                _LW(DockPreviewCloakSource(observed) ? "dock.preview.cloak_recovery_hint" :
+                    "dock.preview.cloak_recovery_failed"), cursor);
+            RefreshDockWindowPreviewItems();
+        });
+}
+
+void DesktopApp::CloseDockApplicationWindows(const DockAppIdentity& identity)
+{
     const std::vector<DockWindowPreviewItem> windows =
-        CollectDockWindowPreviewItems(
-            identity, true, false);
+        CollectDockWindowPreviewItems(identity, true, false);
     for (const DockWindowPreviewItem& item : windows)
-        RequestTrackedDockWindowClose(item.window);
-    RefreshDockRunningWindows();
+        SendDockWindowCloseRequest(item.window);
 }
 
 bool DesktopApp::ResolveDockWindowPreviewTarget(
@@ -355,7 +409,11 @@ bool DesktopApp::ResolveDockWindowPreviewTarget(
                 anchor.bottom = std::max(anchor.bottom, painted.bottom);
             }
         }
-        if (titleGroup.interactive) target.trackedWindows = titleGroup.windows;
+        if (titleGroup.interactive)
+        {
+            target.trackedWindows = titleGroup.windows;
+            target.hoveredTitleWindow = dock->WindowTitleAtPoint(clientPoint);
+        }
     }
     else
     {
@@ -396,8 +454,7 @@ void DesktopApp::UpdateDockWindowPreview(POINT clientPoint)
         ResolveDockWindowPreviewTarget(clientPoint, target);
     const bool previewMatchesTarget =
         hasTarget && dockWindowPreviewKey_ == target.targetToken;
-    // The target token covers only the app identity. Update a moved anchor
-    // in place when the preview still belongs to the same app.
+    // Transient anchor geometry does not change the current preview target.
     const DockPreviewHoverTransition transition =
         dockWindowPreviewHover_.UpdateTarget(
             hasTarget ? target.targetToken : std::wstring{},
@@ -405,6 +462,8 @@ void DesktopApp::UpdateDockWindowPreview(POINT clientPoint)
 
     if (transition.cancelTimer && hwnd_)
         KillTimer(hwnd_, kDockWindowPreviewHoverTimerId);
+    if (previewVisible)
+        dockWindowPreview_->SetDockTitleHover(transition.keepPreviewVisible ? target.hoveredTitleWindow : nullptr);
     if (transition.keepPreviewVisible)
     {
         dockWindowPreview_->KeepVisible();
@@ -417,8 +476,11 @@ void DesktopApp::UpdateDockWindowPreview(POINT clientPoint)
                     previewVisible, previewMatchesTarget,
                     anchorChanged))
         {
-            dockWindowPreview_->UpdateAnchor(
-                target.anchorScreen, DockLayoutForMonitor(MonitorFromRect(&target.anchorScreen, MONITOR_DEFAULTTONEAREST)).position);
+            const HMONITOR monitor = MonitorFromRect(&target.anchorScreen, MONITOR_DEFAULTTONEAREST);
+            const auto layout = DockLayoutForMonitor(monitor);
+            const bool keepPlacement = layout.hoverEffect != 0 && monitor ==
+                MonitorFromRect(&dockWindowPreviewAnchorScreen_, MONITOR_DEFAULTTONEAREST);
+            dockWindowPreview_->UpdateAnchor(target.anchorScreen, layout.position, keepPlacement);
             dockWindowPreviewAnchorScreen_ =
                 target.anchorScreen;
         }
@@ -568,7 +630,8 @@ void DesktopApp::ShowDockWindowPreview(
         previewItems, target.anchorScreen, DockLayoutForMonitor(monitor).position,
         IsLightContentTheme(),
         target.floatingLayer
-            ? floatingDockHwnd_ : nullptr, byTouch);
+            ? floatingDockHwnd_ : nullptr, byTouch,
+        byTouch ? nullptr : target.hoveredTitleWindow);
     if (!dockWindowPreview_->IsVisible()) return;
     dockTitleTooltip_.Hide();
     dockWindowPreviewHover_.MarkPreviewShown(target.targetToken);
@@ -677,6 +740,7 @@ void CALLBACK DesktopApp::DockForegroundWinEventProc(HWINEVENTHOOK,
         DWORD process = 0;
         if (window) GetWindowThreadProcessId(window, &process);
         const bool desktopReordered = event == EVENT_OBJECT_REORDER && window == GetDesktopWindow();
+        if (desktopReordered) snowdesktop::native_tooltip_visibility::QueueFeedbackOrderCheck();
         const bool appWindowChanged = process && process != GetCurrentProcessId() &&
             GetAncestor(window, GA_ROOT) == window &&
             (event == EVENT_OBJECT_SHOW || window == dockForegroundWindow_.load());

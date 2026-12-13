@@ -1,6 +1,7 @@
 #pragma once
 
 #include "widget/api/widget_logical_slot_declarations.h"
+#include "widget/api/widget_panel_options.h"
 #include "widget/view/widget_interaction_types.h"
 
 #include <windows.h>
@@ -92,6 +93,7 @@ struct LuaWidgetPanelRequest
     bool showHeader = true;
     int width = 520;
     int height = 620;
+    snowdesktop::widget_api::WidgetPanelPadding padding;
     bool dismissOnOutside = true;
     bool dismissOnEscape = true;
     bool modal = false;
@@ -103,6 +105,25 @@ struct LuaWidgetPanelRequest
     UINT statusBarDpi = 0;
     std::optional<DockPosition> barPopupEdge;
     HWND barPopupOwner = nullptr;
+
+    UINT LayoutDpi() const noexcept
+    {
+        if (!barPopupEdge)
+            return 0; // Non-bar requests already use physical pixels.
+        return statusBarDpi ? statusBarDpi : USER_DEFAULT_SCREEN_DPI;
+    }
+
+    float LayoutScale() const noexcept
+    {
+        const UINT dpi = LayoutDpi();
+        return dpi ? static_cast<float>(dpi) / USER_DEFAULT_SCREEN_DPI : 1.0f;
+    }
+
+    int LayoutPixels(int value) const noexcept
+    {
+        const UINT dpi = LayoutDpi();
+        return dpi ? MulDiv(value, static_cast<int>(dpi), USER_DEFAULT_SCREEN_DPI) : value;
+    }
 };
 
 struct LogicalSlotPickerRequest

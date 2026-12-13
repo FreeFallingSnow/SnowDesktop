@@ -1,4 +1,6 @@
 #include "app/app.h"
+#include "common/l10n.h"
+#include "desktop/desktop_layer_recovery.h"
 #include "app/tray/desktop_icon_visibility_menu.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "dock/dock_window_transition.h"
@@ -281,7 +283,10 @@ void DesktopApp::DrainBackgroundShellWork()
         return; // The maintenance timer retries after the interaction fence.
     if (HasActiveContextMenuSession())
     {
-        if (snowdesktop::tray_context_menu::AllowsDesktopIconRefresh(snowdesktop::modern_menu::ActiveRootWindow()))
+        const HWND activeMenu = snowdesktop::modern_menu::ActiveRootWindow();
+        if (activeMenu && activeMenu == nativeDesktopArrangeMenu_)
+            shellModelWork_.Drain(std::chrono::milliseconds(4), kNativeDesktopArrangeWorkKey);
+        if (snowdesktop::tray_context_menu::AllowsDesktopIconRefresh(activeMenu))
         {
             // The tray menu's refresh timer can submit a read while open.
             // Deliver that read and desktop icon pixels through the same fence.
@@ -300,7 +305,9 @@ void DesktopApp::DrainBackgroundShellWork()
     snowdesktop::performance::Scope deliveryScope("shell.refresh", "delivery");
     // Directory results can fill a newly opened drop destination while the
     // pointer is still held. The delivery mailbox defers all source/model edits.
+    folderPreviewTargetReads_.Drain();
     folderReadWork_.Drain();
+    networkFolderReadWork_.Drain();
     RetryFolderReads();
     const bool fileOperationActive = shellFileOperationInFlight_ > 0;
     const bool pointerInteraction = dragSession_.HasContext() || dragDropController_.IsTransportActive() || mouseDown_;
@@ -725,7 +732,9 @@ void DesktopApp::StopIconLoader()
     dockIdentityWork_.Stop();
     shellVisualWork_.Stop();
     shellModelWork_.Stop();
+    folderPreviewTargetReads_.Stop();
     folderReadWork_.Stop();
+    networkFolderReadWork_.Stop();
     folderReadRetries_.Clear();
     folderReadDelivery_.Clear();
     clipboardReadWork_.Stop();
@@ -775,6 +784,15 @@ void DesktopApp::SetSoftwareDesktopEnabled(bool enabled, bool persist)
 
     if (!enabled && wasEnabled) SaveLayoutSlots();
     SetSoftwareDesktopPresentation(enabled);
+    if (!enabled && wasEnabled && generalSettings_.dockEnabled && hwnd_)
+    {
+        POINT cursor{};
+        (void)GetCursorPos(&cursor);
+        if (SetTimer(hwnd_, kHiddenHintTimerId, kHiddenHintVisibleMs, nullptr))
+            ShowOperationHint(OperationHint::DesktopHidden, _LW(generalSettings_.dockContentStorageEnabled
+                ? "settings.desktopContentStorage.nativeEnabled" : "settings.desktopContentStorage.nativeDisabled"), cursor);
+    }
+    if (enabled && !wasEnabled) ClearHiddenHint();
     if (enabled && !wasEnabled && !explorerDesktopRecreatePending_ && hwnd_ && IsWindow(hwnd_))
         ReloadItems();
 }
@@ -783,6 +801,7 @@ void DesktopApp::SetSoftwareDesktopEnabled(bool enabled, bool persist)
 // publish a temporary reveal to settings. The ordinary toggle owns those steps.
 void DesktopApp::SetSoftwareDesktopPresentation(bool enabled)
 {
+    namespace layer = snowdesktop::desktop_layer_recovery;
     if (!enabled) EndDesktopPassthrough(false);
     customDesktopVisible_ = enabled;
 
@@ -791,9 +810,11 @@ void DesktopApp::SetSoftwareDesktopPresentation(bool enabled)
         if (widgetEngine_)
             widgetEngine_->SetAllWidgetDesktopVisible(false);
         HideDragHintWindow();
+        ResetPageNotify();
+        ClearOperationHint(operationHintKind_);
         desktopBackdropCompositor_.SetVisible(false);
         if (hwnd_ && IsWindow(hwnd_))
-            ShowWindow(hwnd_, SW_HIDE);
+            layer::ShowOverlay(hwnd_, SW_HIDE);
         if (inputHwnd_ && IsWindow(inputHwnd_))
             ShowWindow(inputHwnd_, SW_HIDE);
         RestoreExplorerIcons(true);
@@ -816,7 +837,15 @@ void DesktopApp::SetSoftwareDesktopPresentation(bool enabled)
     }
 
     HideExplorerIcons();
-    ShowWindow(hwnd_, SW_SHOWNA);
+    if (const HWND presentation = layer::ClassicPresentationHost(hwnd_))
+    {
+        const RECT bounds{virtualLeft_, virtualTop_,
+            virtualLeft_ + virtualWidth_, virtualTop_ + virtualHeight_};
+        RECT previous{};
+        if (!GetWindowRect(presentation, &previous) || !EqualRect(&previous, &bounds))
+            AttachWindowToDesktopHost(desktopWindows_.host);
+    }
+    layer::ShowOverlay(hwnd_, SW_SHOWNA);
     if (!desktopBackdropCompositor_.IsAvailable())
     {
         if (desktopBackdropCompositor_.Initialize(hwnd_))
@@ -865,7 +894,7 @@ void DesktopApp::RevealSoftwareDesktopForDockDrag(POINT clientPoint)
         (source && source == dockFolderPopupDragSourceContainer_.get()) ||
         (widgetSource && collectionPopupDockHost_ && popupWidgetIndex_ < widgets_.size() &&
             widgetSource->GetWidgetData() == &widgets_[popupWidgetIndex_]);
-    if (!fromDock || !hwnd_ || !IsWindow(hwnd_)) return;
+    if (!fromDock || !hwnd_ || !IsWindow(hwnd_) || generalSettings_.dockContentStorageEnabled) return;
     POINT screenPoint = clientPoint;
     if (!ClientToScreen(hwnd_, &screenPoint) ||
         !IsBaseDesktopHoverSurfaceWindow(ResolveWindowBelowDragPreviewAt(screenPoint))) return;

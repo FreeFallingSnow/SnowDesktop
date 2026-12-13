@@ -65,7 +65,8 @@ function Read-RunJson([string]$Path){
 function Write-RunJson($Value,[string]$Path){
     $temporary=$Path+'.'+[Guid]::NewGuid().ToString('N')+'.tmp'
     try {
-        [IO.File]::WriteAllText($temporary,($Value|ConvertTo-Json -Depth 30),(New-Object Text.UTF8Encoding($false)))
+        $compact=$Path -eq (Join-Path $root '.build/collaboration/state.json')
+        [IO.File]::WriteAllText($temporary,($Value|ConvertTo-Json -Depth 30 -Compress:$compact),(New-Object Text.UTF8Encoding($false)))
         Initialize-ResourceRuntime
         [SnowDesktop.Build.AtomicPublication]::Publish($temporary,$Path)
     } finally {if([IO.File]::Exists($temporary)){[IO.File]::Delete($temporary)}}

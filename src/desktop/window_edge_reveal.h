@@ -56,8 +56,8 @@ public:
 private:
     struct Entry;
     struct Route;
-    bool PrepareOutgoingTransition(HWND window, DockWindowTransition& transition, bool slideToEdge,
-        DWORD action, LARGE_INTEGER groupBegin);
+    bool PrepareOutgoingTransition(DockWindowTransition& transition, DWORD action, LARGE_INTEGER groupBegin);
+    void BeginOutgoingSlides(DWORD action, LARGE_INTEGER groupBegin);
     void RetireEntry(std::vector<std::unique_ptr<Entry>>::iterator entry);
     void Prune();
 
@@ -71,12 +71,11 @@ private:
     std::vector<Route> routes_;
     std::vector<window_support::protocol::WindowIdentity> systemMinimizedWindows_;
     UiScheduleToken cleanupToken_ = 0;
+    UiScheduleToken outgoingStartToken_ = 0;
     LARGE_INTEGER outgoingBeginTime_{};
-    ULONGLONG outgoingGroupStartedAt_ = 0;
     DWORD showDesktopAction_ = 0;
     DWORD dockBoundaryAction_ = 0;
     HWND dockBoundary_ = nullptr;
-    bool preparingDockStack_ = false;
     DWORD systemMinimizeAction_ = 0;
     DWORD abandonedSystemMinimizeAction_ = 0;
     bool showDesktopRestoring_ = false;

@@ -18,6 +18,7 @@ inline constexpr wchar_t ResultProperty[] = L"SnowDesktop.Dock.SourceCloak.Resul
 inline constexpr wchar_t AckProperty[] = L"SnowDesktop.Dock.SourceCloak.Ack.v5";
 inline constexpr wchar_t RecoveryProperty[] = L"SnowDesktop.Dock.SourceCloak.Recovery.v1";
 inline constexpr wchar_t TimerProperty[] = L"SnowDesktop.Dock.SourceCloak.Timer.v1";
+inline constexpr wchar_t ManualAckProperty[] = L"SnowDesktop.Dock.CloakManualAck.v1";
 
 struct Owner
 {
@@ -93,6 +94,17 @@ inline DWORD TaskWindowCloakFlags(HWND source, DWORD flags) noexcept
 
 inline void RemoveOwner(HWND source, Owner owner) noexcept;
 
+// Only the target-side hook can observe the application's own cloak writes.
+// Keep manual recovery separate from animation ownership.
+#ifdef SNOWDESKTOP_DOCK_CLOAK_OBSERVER
+HRESULT SetAnimationCloak(HWND source, Owner owner, BOOL cloak, bool preparing = false) noexcept;
+#else
+inline HRESULT SetAnimationCloak(HWND source, Owner, BOOL cloak, bool = false) noexcept
+{
+    return DwmSetWindowAttribute(source, DWMWA_CLOAK, &cloak, sizeof(cloak));
+}
+#endif
+
 inline void StopRecoveryTimer(HWND source) noexcept
 {
     const auto timer = reinterpret_cast<UINT_PTR>(RemovePropW(source, TimerProperty));
@@ -110,8 +122,7 @@ inline void CALLBACK RecoverOnSourceThread(HWND source, UINT, UINT_PTR timer, DW
         return;
     }
     if (GetPropW(source, RecoveryProperty) != owner.token && IsLiveOwner(owner)) return;
-    const BOOL cloak = FALSE;
-    if (SUCCEEDED(DwmSetWindowAttribute(source, DWMWA_CLOAK, &cloak, sizeof(cloak))) &&
+    if (SUCCEEDED(SetAnimationCloak(source, owner, FALSE)) &&
         SameOwner(source, owner))
     {
         StopRecoveryTimer(source);
@@ -181,8 +192,7 @@ inline LRESULT CALLBACK CloakBeforeRestore(int code, WPARAM wp, LPARAM lp) noexc
         context->result = S_FALSE;
         return 0;
     }
-    const BOOL cloak = TRUE;
-    context->result = DwmSetWindowAttribute(context->source, DWMWA_CLOAK, &cloak, sizeof(cloak));
+    context->result = SetAnimationCloak(context->source, context->owner, TRUE);
     if (SUCCEEDED(context->result) && GetPropW(context->source, RecoveryProperty) == context->owner.token)
         context->result = E_ABORT;
     // A failed hide must not let this preparation expose an expanded window.
@@ -214,8 +224,7 @@ inline HRESULT RestoreWithCloak(HWND source, Owner owner) noexcept
     // while iconic, so Windows can process restore-related pending recalc state.
     // Its HCBT_MINMAX callback then hides the source before geometry is expanded,
     // rather than after ShowWindow returns and exposes native animation frames.
-    const BOOL cloak = FALSE;
-    HRESULT hr = DwmSetWindowAttribute(source, DWMWA_CLOAK, &cloak, sizeof(cloak));
+    HRESULT hr = SetAnimationCloak(source, owner, FALSE, true);
     if (SUCCEEDED(hr))
     {
         restoreCloakContext = &context;
@@ -235,17 +244,34 @@ inline HRESULT RestoreWithCloak(HWND source, Owner owner) noexcept
     return hr;
 }
 
+inline HRESULT ClearManualCloakInSource(HWND source) noexcept
+{
+    if (ReadOwner(source).window) return E_ABORT;
+    DWORD flags = 0;
+    HRESULT hr = DwmGetWindowAttribute(source, DWMWA_CLOAKED, &flags, sizeof(flags));
+    if (FAILED(hr)) return hr;
+    if ((flags & DWM_CLOAKED_APP) == 0 || (flags & DWM_CLOAKED_SHELL)) return E_ABORT;
+    const BOOL cloak = FALSE;
+    return DwmSetWindowAttribute(source, DWMWA_CLOAK, &cloak, sizeof(cloak));
+}
+
 // DWMWA_CLOAK rejects a caller in a different process. The per-thread
 // CALLWNDPROC hook applies it inside the source process and acknowledges the
 // exact request before the source window procedure sees the registered message.
 inline void HandleCommand(HWND source, const dock_minimize::CloakRequest& request) noexcept
 {
     const std::lock_guard lock(LocalLeaseMutex());
+    DWORD process = 0;
+    if (!GetWindowThreadProcessId(source, &process) || process != GetCurrentProcessId()) return;
+    if (request.cloak == dock_minimize::kManualUncloak)
+    {
+        if (dock_minimize::IsCurrentManualUncloak(source, request) && SUCCEEDED(ClearManualCloakInSource(source)))
+            SetPropW(source, ManualAckProperty, ULongToHandle(static_cast<ULONG>(request.requestId)));
+        return;
+    }
     const auto owner = RequestOwner(request);
     if (request.source != reinterpret_cast<UINT_PTR>(source) || !SameOwner(source, owner) ||
         (request.cloak && !IsLiveOwner(owner))) return;
-    DWORD process = 0;
-    if (!GetWindowThreadProcessId(source, &process) || process != GetCurrentProcessId()) return;
     const BOOL cloak = request.cloak != 0;
     const bool restore = request.cloak == dock_minimize::kPrepareRestoreCloak;
     const bool cancelled = cloak && GetPropW(source, RecoveryProperty) == owner.token;
@@ -253,13 +279,12 @@ inline void HandleCommand(HWND source, const dock_minimize::CloakRequest& reques
     HRESULT hr = cancelled ? E_ABORT : expired ? HRESULT_FROM_WIN32(ERROR_TIMEOUT) :
         cloak ? StartRecoveryTimer(source) : S_OK;
     if (SUCCEEDED(hr)) hr = restore ? RestoreWithCloak(source, owner) :
-        DwmSetWindowAttribute(source, DWMWA_CLOAK, &cloak, sizeof(cloak));
+        SetAnimationCloak(source, owner, cloak);
     if (cloak && SUCCEEDED(hr) && !dock_minimize::CloakSendBudget(owner.window, 1))
     {
         // The native CBT request can be released as soon as this send returns.
         // Undo a cloak that completed after its animation deadline.
-        const BOOL uncloak = FALSE;
-        if (FAILED(DwmSetWindowAttribute(source, DWMWA_CLOAK, &uncloak, sizeof(uncloak))))
+        if (FAILED(SetAnimationCloak(source, owner, FALSE)))
             SetPropW(source, RecoveryProperty, owner.token);
         hr = HRESULT_FROM_WIN32(ERROR_TIMEOUT);
     }
@@ -273,6 +298,40 @@ inline void HandleCommand(HWND source, const dock_minimize::CloakRequest& reques
     RemovePropW(source, AckProperty);
     if (SetPropW(source, ResultProperty, ULongToHandle(static_cast<ULONG>(hr))))
         SetPropW(source, AckProperty, ULongToHandle(static_cast<ULONG>(request.requestId)));
+}
+
+inline HRESULT RequestManualUncloak(HWND source) noexcept
+{
+    DWORD process = 0;
+    const DWORD thread = GetWindowThreadProcessId(source, &process);
+    if (!thread || !process) return E_INVALIDARG;
+    if (process == GetCurrentProcessId())
+    {
+        const std::lock_guard lock(LocalLeaseMutex());
+        return ClearManualCloakInSource(source);
+    }
+    const HWND dispatcher = reinterpret_cast<HWND>(GetPropW(source, dock_minimize::kCloakDispatcherProperty));
+    const HWND receiver = reinterpret_cast<HWND>(GetPropW(source, dock_minimize::kTargetProperty));
+    if (!dispatcher || !dock_minimize::HasLiveOwner(receiver)) return HRESULT_FROM_WIN32(ERROR_NOT_READY);
+    const Owner owner{receiver, GetPropW(receiver, dock_minimize::kOwnerProperty),
+        GetPropW(receiver, dock_minimize::kRevisionProperty)};
+    const auto requestId = NextRequestId(dock_minimize::kManualUncloak);
+    if (!requestId) return HRESULT_FROM_WIN32(ERROR_ARITHMETIC_OVERFLOW);
+    const auto request = MakeRequest(source, owner, dock_minimize::kManualUncloak, requestId);
+    DWORD_PTR dispatchResult = 0;
+    SetLastError(0);
+    if (!dock_minimize::SendCloakDispatchRequest(dispatcher, request, 180, dispatchResult))
+    {
+        const DWORD error = GetLastError();
+        return HRESULT_FROM_WIN32(error ? error : ERROR_TIMEOUT);
+    }
+    const auto result = static_cast<HRESULT>(dispatchResult);
+    if (FAILED(result)) return result;
+    DWORD current = 0;
+    if (GetWindowThreadProcessId(source, &current) != thread || current != process ||
+        GetPropW(source, ManualAckProperty) != ULongToHandle(requestId)) return E_ABORT;
+    RemovePropW(source, ManualAckProperty);
+    return S_OK;
 }
 
 inline HRESULT ApplyCloak(HWND source, Owner owner, std::uint32_t operation, bool& confirmed,

@@ -1,4 +1,5 @@
 #include "ui/input/private_pointer.h"
+#include "ui/render/d2d_color_text.h"
 #include "ui/render/font_weight_rules.h"
 #include "ui/render/app_font.h"
 /**
@@ -28,6 +29,7 @@
 #include "collection_group_rules.h"
 #include "group_tab_drag_preview.h"
 #include "widget_chrome_rules.h"
+#include "widget_folder_search.h"
 #include "single_cell_widget_rules.h"
 #include "layout/popup_scrollbar_layout.h"
 #include "layout/popup_drag_rules.h"
@@ -38,6 +40,7 @@
 #include "widget/runtime/widget_item_layout.h"
 #include "widget/view/widget_scroll_rules.h"
 #include "layout/category_collection_rules.h"
+#include "layout/collection_titleless_rules.h"
 #include "desktop/desktop_category_item_rules.h"
 #include <d2d1_1.h>
 #include <imm.h>
@@ -110,10 +113,32 @@ bool ScrollingItemWidget::BeginCategoryTabDrag(POINT point)
     return true;
 }
 
+bool ScrollingItemWidget::HasCategoryTabPress() const
+{
+    if (const auto* group = dynamic_cast<const FileGroup*>(this))
+        if (const auto* child = dynamic_cast<const FolderMapping*>(group->GetActiveSourceContainer());
+            child && child->HasLibraryTabPress()) return true;
+    const auto* mapping = dynamic_cast<const FolderMapping*>(this);
+    return !pressedCategoryTab_.empty() || (mapping && mapping->HasLibraryTabPress());
+}
+
 bool ScrollingItemWidget::UpdateCategoryTabDrag(POINT point, bool* orderChanged)
 {
     if (orderChanged) *orderChanged = false;
-    if (!HasCategoryTabPress()) return false;
+    if (auto* group = dynamic_cast<FileGroup*>(this); group &&
+        group->WithHostedLibraryView([&](FolderMapping& mapping) {
+            if (!mapping.HasLibraryTabPress()) return false;
+            const bool changed = mapping.UpdateLibraryTabDrag(point);
+            if (orderChanged) *orderChanged = changed;
+            return true;
+        })) return true;
+    if (auto* mapping = dynamic_cast<FolderMapping*>(this); mapping && mapping->HasLibraryTabPress())
+    {
+        const bool changed = mapping->UpdateLibraryTabDrag(point);
+        if (orderChanged) *orderChanged = changed;
+        return true;
+    }
+    if (pressedCategoryTab_.empty()) return false;
     auto* source = CategoryTabSource(this);
     if (!source || !source->GetWidgetData() ||
         source->GetWidgetData()->id != pressedCategorySourceId_) return true;
@@ -137,7 +162,22 @@ bool ScrollingItemWidget::UpdateCategoryTabDrag(POINT point, bool* orderChanged)
 
 bool ScrollingItemWidget::EndCategoryTabDrag(bool commit)
 {
-    if (!HasCategoryTabPress()) return false;
+    if (auto* group = dynamic_cast<FileGroup*>(this); group &&
+        group->WithHostedLibraryView([&](FolderMapping& mapping) {
+            if (!mapping.HasLibraryTabPress()) return false;
+            mapping.EndLibraryTabPress(commit);
+            return true;
+        }))
+    {
+        group->InvalidateHostedView();
+        return true;
+    }
+    if (auto* mapping = dynamic_cast<FolderMapping*>(this); mapping && mapping->HasLibraryTabPress())
+    {
+        mapping->EndLibraryTabPress(commit);
+        return true;
+    }
+    if (pressedCategoryTab_.empty()) return false;
     auto* source = CategoryTabSource(this);
     if (source && source->GetWidgetData() && source->GetWidgetData()->id == pressedCategorySourceId_)
     {
@@ -864,6 +904,28 @@ std::vector<WidgetControlRegion> WidgetContainer::GetControlRegions() const
     return regions;
 }
 
+bool WidgetContainer::DrawAnchoredTooltip(ID2D1DeviceContext* context, const std::wstring& text,
+    RECT anchor, RECT frame, snowdesktop::InlineTooltipBackdrop& backdrop) const
+{
+    if (!app_ || !context || text.empty() || IsRectEmptyRect(anchor) || !app_->dwriteFactory_) return false;
+    const auto* page = app_->GridPageFromPoint({anchor.left, anchor.top});
+    const float scale = page ? static_cast<float>(page->dpiX) / 96.f : 1.f;
+    ComPtr<IDWriteTextFormat> format;
+    if (FAILED(snowdesktop::CreateNativeTooltipTextFormat(app_->dwriteFactory_.Get(), &format, scale, false))) return false;
+    snowdesktop::NativeTooltipTextLayout measured;
+    snowdesktop::NativeTooltipLayoutOptions options;
+    options.scale = scale;
+    options.centered = true;
+    if (FAILED(snowdesktop::MeasureNativeTooltip(app_->dwriteFactory_.Get(), format.Get(), {}, text,
+        std::max(1.f, std::min(280.f * scale, static_cast<float>(frame.right - frame.left) - 8.f * scale)),
+        std::max(1.f, std::min(96.f * scale, static_cast<float>(frame.bottom - frame.top) - 8.f * scale)),
+        measured, options))) return false;
+    const RECT bounds = snowdesktop::collection_titleless_rules::ResolveTooltipBounds(anchor, frame,
+        static_cast<int>(std::ceil(measured.width)), static_cast<int>(std::ceil(measured.height)),
+        static_cast<int>(2.f * scale), static_cast<int>(4.f * scale));
+    return app_->DrawInlineTooltip(context, bounds, measured, scale, backdrop);
+}
+
 void WidgetContainer::AddControlRegion(std::vector<WidgetControlRegion>& regions,
     std::wstring key, std::wstring name, RECT bounds, WidgetHit hit,
     std::string role, std::optional<bool> checked, bool selected) const
@@ -980,8 +1042,9 @@ HitRegion WidgetContainer::HitTestDrag(POINT pt, Slot*& outSlot)
     if (!PtInRect(&frame, pt)) return HitRegion::None;
 
     if (IsSingleCellPresentation()) return HitRegion::SortAfter;
-    if (const auto* search = dynamic_cast<const ScrollingItemWidget*>(this);
-        search && search->FolderSearchMoreAtPoint(pt) != static_cast<size_t>(-1)) return HitRegion::Blocked;
+    HitRegion searchRegion{};
+    if (auto* search = dynamic_cast<ScrollingItemWidget*>(this);
+        search && search->HitTestSearchDrop(pt, outSlot, searchRegion)) return searchRegion;
 
     auto& slots = GetSlots();
     const bool verticalBar =
@@ -1293,7 +1356,14 @@ int ScrollingItemWidget::GetScrollOffset() const
 {
     EnsureFolderSearch();
     if (folderSearch_ && !searchText_.empty()) return GetFolderSearchScrollOffset();
-    return data_ ? std::clamp(data_->scrollOffset, 0, GetMaxScrollOffset()) : 0;
+    const auto* model = GetContentScrollModel();
+    return model ? std::clamp(model->scrollOffset, 0, GetMaxScrollOffset()) : 0;
+}
+
+void ScrollingItemWidget::SetContentScrollOffset(int offset)
+{
+    if (SetFolderSearchScrollOffset(offset)) return;
+    if (auto* model = GetContentScrollModel()) model->scrollOffset = offset;
 }
 
 /**
@@ -1373,9 +1443,9 @@ RECT ScrollingItemWidget::GetCategorizedSearchBoxRect(
 }
 
 RECT ScrollingItemWidget::GetCategorizedTabsRect(
-    bool visible) const
+    bool visible, const RECT* preceding, bool useCategoryVisibility) const
 {
-    if (categorizedTabsVisibilityOverrideActive_)
+    if (useCategoryVisibility && categorizedTabsVisibilityOverrideActive_)
         visible = categorizedTabsVisible_;
     if (!visible) return {};
     if (IsPopupHosted())
@@ -1385,7 +1455,8 @@ RECT ScrollingItemWidget::GetCategorizedTabsRect(
         const int outlineInset = Cu(layout::kTabSegmentInsetCu);
         const int height = Cu(GetCategorizedSearchBoxHeight());
         const int gap = Cu(layout::kControlGapCu);
-        const RECT search = data_ && IsGroupWidgetType(data_->type) ? RECT{} : GetSearchBoxRect();
+        const RECT search = preceding ? *preceding
+            : data_ && IsGroupWidgetType(data_->type) ? RECT{} : GetSearchBoxRect();
         const LONG top = IsRectEmptyRect(search)
             ? row.top + categorizedTabRowOffset_ * (height + gap) : search.bottom + gap;
         // Segment painters trim 2 CU on each edge. Give the raw tab strip
@@ -1400,7 +1471,7 @@ RECT ScrollingItemWidget::GetCategorizedTabsRect(
         GetBodyRect(), UsesTopTitleBar(), Cu(10.0f), Cu(8.0f), Cu(4.0f));
     if (IsRectEmptyRect(body)) return {};
     const bool groupTabs = data_ && IsGroupWidgetType(data_->type);
-    const RECT search = groupTabs ? RECT{} : GetSearchBoxRect();
+    const RECT search = preceding ? *preceding : groupTabs ? RECT{} : GetSearchBoxRect();
     LONG top = IsRectEmptyRect(search)
         ? body.top
         : search.bottom + Cu(5.0f);
@@ -2468,7 +2539,7 @@ void ScrollingItemWidget::DrawSearchBox(ID2D1DeviceContext* context)
             app_->drawing_.GetSolidBrush(context, showingPlaceholder
                 ? placeholder : foreground))
     {
-        context->DrawTextLayout(
+        snowdesktop::DrawColorTextLayout(context,
             D2D1::Point2F(
                 static_cast<float>(textRect.left),
                 static_cast<float>(textRect.top)),
@@ -2889,12 +2960,21 @@ void ScrollingItemWidget::DrawListItemTitle(ID2D1DeviceContext* context,
 }
 
 void ScrollingItemWidget::DrawMemberCells(ID2D1DeviceContext* context, RECT viewport,
-    size_t memberCount, const MemberPaint& paint)
+    size_t memberCount, const MemberPaint& paint, const std::function<void()>& drawBeforeCells)
 {
+    const int scroll = GetScrollOffset();
+    const float fadeLength = static_cast<float>(Cu(16.0f));
+    std::optional<snowdesktop::ScrollContentClip> contentClip(std::in_place,
+        context, scrollContentFadeCache_, viewport, scroll, GetTotalContentHeight(), fadeLength);
+    if (drawBeforeCells) drawBeforeCells();
+    if (memberCount == 0) return;
+
     const POINT pointer = GetRenderPointer();
     const bool interactive = !IsPreviewRendering() && PtInRect(&viewport, pointer);
     const bool useDemoIdentity = paint.listMode && paint.demoCollection &&
         app_->ShouldUseDemoCollectionIdentity(paint.demoCollection);
+    const auto& drag = app_->fileDropDrag_;
+    const bool hideOutput = !drag.result.empty() && !IsPreviewRendering() && drag.InMemberView(GetContentViewData());
     std::vector<std::pair<Item*, RECT>> foregroundTitles;
     for (const auto& slot : GetSlots())
     {
@@ -2915,13 +2995,23 @@ void ScrollingItemWidget::DrawMemberCells(ID2D1DeviceContext* context, RECT view
             }
             continue;
         }
+        if (hideOutput)
+        {
+            const auto* icon = dynamic_cast<const DesktopIcon*>(item);
+            const auto* desktop = icon ? icon->GetDesktopItem() : nullptr;
+            if (desktop ? drag.HidesOutput(desktop->layoutKey) : drag.HidesOutput(item->GetPath())) continue;
+        }
         const bool hovered = interactive && PtInRect(&cell, pointer);
-        if (paint.privacy || paint.listMode || item->IsSearchResult())
+        // Native matches use the view's presentation even when the search owns their backing entry.
+        const bool detailedSearchResult = item->IsSearchResult() &&
+            (!folderSearch_ || slot->GetIndex() >= folderSearch_->rows.size() ||
+                folderSearch_->rows[slot->GetIndex()].indexed);
+        if (paint.privacy || paint.listMode || detailedSearchResult)
         {
             const auto presentation = item->GetMemberListPresentation();
             if (paint.privacy)
                 DrawPrivacyPlaceholder(context, cell, item->GetTitle(), presentation.details.isDirectory);
-            else if (item->IsSearchResult())
+            else if (detailedSearchResult)
                 DrawFolderSearchResult(context, cell, *item, presentation, paint.light, hovered);
             else
                 DrawListItem(context, cell, item->GetIconBitmap(), presentation.systemIcon,
@@ -2936,6 +3026,10 @@ void ScrollingItemWidget::DrawMemberCells(ID2D1DeviceContext* context, RECT view
             paint.light, titles.drawWithItem, paint.demoCollection);
         if (titles.drawInForeground) foregroundTitles.emplace_back(item, cell);
     }
+    if (foregroundTitles.empty()) return;
+    contentClip.reset();
+    const auto titleClip = snowdesktop::ScrollContentClip::ForExpandedTitles(
+        context, scrollContentFadeCache_, viewport, GetFrameRect().bottom, scroll, fadeLength);
     for (const auto& [item, cell] : foregroundTitles)
         item->DrawTitle(context, cell, true, 1.0f, paint.light, paint.demoCollection);
 }
@@ -3407,6 +3501,10 @@ void WidgetContainer::DrawChrome(ID2D1DeviceContext* context, POINT mousePt)
     RECT frame = GetFrameRect();
     RECT body = GetBodyRect();
     if (frame.right <= frame.left || body.bottom <= body.top) return;
+    std::optional<snowdesktop::ItemTitleRenderer::GridTitlePaint> gridTitles;
+    if (!IsPreviewRendering() && !drawingHoverRollSnapshot_)
+        gridTitles.emplace(app_->itemTitleRenderer_, context, data_->id,
+            snowdesktop::ItemTitleRenderer::GridTitleSurface::Widget);
     const DesktopApp::InlineFolderPreviewProjection previewProjection(!IsPreviewRendering() ? app_ : nullptr, data_->id);
     const auto& preview = app_->folderPreview_;
     const bool showingFolderPreview = !IsPreviewRendering() && preview && preview->inlineBounds && preview->hostWidgetId == data_->id;
@@ -3597,7 +3695,7 @@ void WidgetContainer::DrawChrome(ID2D1DeviceContext* context, POINT mousePt)
                         if (auto textBrush = app_->drawing_.GetSolidBrush(context, lightTheme
                             ? D2D1::ColorF(0.11f, 0.13f, 0.17f, 0.82f)
                             : D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.96f)))
-                            context->DrawTextLayout(
+                            snowdesktop::DrawColorTextLayout(context,
                                 D2D1::Point2F((float)titleRect.left, (float)titleRect.top),
                                 layout.Get(), textBrush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
                     }

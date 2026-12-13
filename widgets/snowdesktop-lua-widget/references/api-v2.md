@@ -216,6 +216,7 @@ region 绑定的 hover、pressed、click、doubleClick、wheel 和菜单选择�
 - `slots.mutation.userGesture`：binding/collection 的选择、清除、移除、撤销与重做仍要求
   当前可信用户动作；
 - `widget.panel`、`widget.dialog`、`widget.popover`：对应宿主 surface 的打开和关闭能力；
+- `widget.panel.options`：允许组件覆盖面板顶栏、内容边距和关闭行为，状态栏面板也支持同一组选项。
   surface 内返回声明式树时还应分别探测 `view.surface.panel/dialog/popover`。
 - `widget.bar`：声明状态栏前景及面板，或在 Dock 两端呈现内容。桌面入口沿用 API v2。
 - `widget.statusBar.optionalPanel`：允许声明省略 `panel` 的状态栏条目。
@@ -278,7 +279,7 @@ region 绑定的 hover、pressed、click、doubleClick、wheel 和菜单选择�
 在清单的 `optionalFeatures` 添加 `widget.bar`，并用 `widget.hasFeature("widget.bar")` 判断
 是否传入 `statusBar`、`dock`。旧宿主继续使用描述符的桌面 `render` 或 `view`。
 
-- `statusBar={mode?, glyph?, icon?, size?, render?, panel?, panelWidth?, panelHeight?}`。用 `glyph` 声明内置
+- `statusBar={mode?, glyph?, icon?, size?, render?, panel?, panelWidth?, panelHeight?, panelOptions?}`。用 `glyph` 声明内置
   Fluent 单字形作为栏上内容，条目可与左侧原生按钮混排，也可放入右侧图标序列。声明 `render(context, model)`
   后，条目可与监控项混合排序，`glyph` 可作为自定义绘制失败时的回退。`render` 绘制前景内容，宿主
   绘制背景材质，并在分配的矩形内裁切前景。
@@ -293,6 +294,10 @@ region 绑定的 hover、pressed、click、doubleClick、wheel 和菜单选择�
   纯展示条目可以在 `optionalFeatures` 声明并通过 `widget.hasFeature("widget.statusBar.optionalPanel")`
   探测省略面板的能力。省略 `panel` 时仍可声明自定义点击动作和右键菜单。
   `panelWidth` 默认 360，允许 200–720。`panelHeight` 默认 200，允许 120–720。
+  声明并探测 `widget.panel.options` 后，`panelOptions` 可传入下文的共用面板选项。里面的 `width`
+  和 `height` 优先于 `panelWidth` 和 `panelHeight`，范围相同。默认标题是组件名称。
+  状态栏面板的宽高使用逻辑像素，由宿主按入口所在屏幕的 DPI 换算。
+  自绘关闭按钮调用 `widget.closePopover()`。
   右键点击单字形时，宿主向 `menu(context, model, request)` 投递组件菜单请求 `component.menu`。
   自定义前景通过 `interaction.region` 声明自己的组件菜单请求。
   区域可用 `tooltip` 声明悬停详情。宿主仅在命中该区域时显示详情。
@@ -363,6 +368,24 @@ Dock 条目仍使用 `"dock"`。状态栏独立弹窗使用专用的 `statusBar.
   真实宿主的打开/关闭事件为 `{kind="panel", action="opened"|"closed"}`。
   普通 desktop preview、lint 和 quality 不会验证桌面弹窗是否出现。
   `panel` 回调无需自行维护 `opened` 门控；若门控未置为 true 并返回 nil，将没有声明式内容。
+- `title`、`width`、`height` 可覆盖各面板的默认值。普通面板默认 520×620，dialog 默认 520×420，
+  宽度限于 320–900、高度限于 280–900 像素。桌面 popover 默认 360×280，宽度限于 200–720、
+  高度限于 120–720 像素。最终尺寸还受屏幕可用空间约束。
+- Dock 或状态栏入口直接调用 `widget.openPanel()` 时，宽高和 `padding` 使用逻辑像素。
+  状态栏声明的面板使用相同单位。宿主先校验数值范围，再按入口所在屏幕的 DPI 换算并限制在可用空间内。
+  标题栏与渲染时的 `ui.metrics().layoutRowHeight` 使用同一 DPI。组件绘图、输入和布局坐标使用物理像素，
+  可从行高派生字号、间距和图标尺寸。此前在栏上入口手动换算 DPI 的组件应直接传未换算的尺寸。
+- 在 `optionalFeatures` 声明并用 `widget.hasFeature("widget.panel.options")` 探测共用面板选项。
+  `openPanel`、`openDialog`、`openPopover` 与 `statusBar.panelOptions` 都支持 `showHeader`、
+  `padding`、`dismissOnOutside` 和 `dismissOnEscape`。省略某个值时沿用该入口的默认值。
+  普通面板和 dialog 默认显示宿主顶栏，popover 默认随标题是否为空。非模态面板默认允许外点关闭，
+  所有入口默认允许 Escape 关闭。旧宿主沿用这些默认值及原有参数。
+- `showHeader=false` 隐藏宿主顶栏和可见关闭按钮，组件可在内容中提供自己的标题、操作和可聚焦的关闭按钮。
+  用该入口对应的 `closePanel`、`closeDialog` 或 `closePopover` 关闭。
+  此时默认四边距为 14 像素，与桌面紧凑 popover 一致。
+  `padding=0` 可取消内容边距。整数 0–900 为统一边距，或传入
+  `{horizontal=..., vertical=..., left=..., top=..., right=..., bottom=...}`。
+  单边值优先于轴向值，省略的边使用宿主默认值。顶边距从宿主标题栏下沿起算。
 
 最小 panel 定义（在 manifest 中声明上述两个 feature、`view.tree.core`、`l10n.basic`，
 并翻译 `panel.open/title/content`；仅从按钮/菜单的用户 action 打开）：
@@ -2986,6 +3009,34 @@ update 另需宿主事件 `id` 和正整数 `expectedRevision`，remove 只接�
 进入日历服务前完成边界检查。宿主对 ICS 订阅日程的更新和删除返回 `read_only`。
 新增和更新不要求手势；删除必须从直接指针动作或菜单命令的可信调用栈启动。
 
+`calendar.feishu` 标记远程日程支持。用户在设置的「飞书日历」连接账号并勾选日历后，
+`calendar.feishuCalendars()` 使用 `calendar.read` 返回这些日历的 `id`、`name`、`writable`。
+`calendar.events` 数据中的飞书事件包含 `calendarId` 和 `writable`。新增飞书日程时，
+`calendar.create` 可指定一个已勾选且可写的 `calendarId`。更新和删除沿用已有事件 ID，
+由宿主定位飞书原日历。写入仍要求 `calendar.write`，删除仍要求可信手势。
+飞书 / Lark 请求在后台执行。宿主读取日程时可排队一笔写入，读取结束后执行并返回任务结果。
+已有写入排队或执行时，其他写入仍可能返回 `remoteBusy`。
+可将 `reminderMinutes` 传给创建任务写入云端提醒。
+编辑仅存在于云端的日程时，传入 `setReminder = true` 更新提醒值，省略时保留云端提醒。
+组件使用宿主连接的账号，无需单独申请飞书或 Lark 权限，宿主凭据不会传给组件。
+
+`calendar.feishu.binding` 启用本地日程上传绑定。检测能力后，组件可以在
+`calendar.create` 或 `calendar.series.create` 传入 `calendarId` 和 `bindLocal = true`。
+要上传已存在的单次日程，或未修改过单次实例的系列，同时传入 `sourceId` 和
+`sourceRevision`。云端写入成功后，宿主保存本地日程和关联，并返回本地 ID。绑定
+日程的数据包含 `boundCalendarId`，同一日程在宿主查询结果中只出现一次。
+更新或删除绑定日程用原有日程 ID 和任务名。云端操作成功后才更新或删除本地记录。
+多选日期逐日写入。部分云端写入成功会返回 `remotePartial`，可用相同设置重试。
+整个多选日期系列可编辑共同字段，日期可逐条修改。周循环、月循环由云端重复规则表示。
+`calendar.feishuCalendars()` 的 `provider` 字段为 `feishu` 或 `lark`，
+可与 `name` 一起显示。旧宿主缺少绑定能力时，组件可继续提供本地日程。
+
+`calendar.feishu.linkLocal` 启用从云端绑定到本地。组件对 `calendar.events` 中
+`canLinkLocal = true` 的日程调用 `calendar.linkLocal`，参数为 `id` 和
+`expectedRevision`，需要 `calendar.write`。宿主保留原云端 ID，返回新建或已有的
+本地条目。可绑定的范围包括可编辑的单日事件和单日重复实例。
+刷新时会把云端的标题、备注、日期、时间和可支持的提醒更新到对应的本地单次日程。
+
 系列任务为 `calendar.series.create`、`calendar.series.update`、
 `calendar.series.remove`，要求 `calendar.write` 和
 `task.calendar.series` capability。create/update 使用上述事件字段，另需平铺的
@@ -3665,6 +3716,32 @@ settings = {
   加载失败。
 
 使用前分别探测 `settings.dependencies`（`dependsOn/enabledWhen`）和 `settings.showWhen`。
+
+布尔设置可以声明 `permissionOnEnable = "audio.playback"`。对应权限须列在组件的
+`optionalPermissions`。设置页显示当前开关值。用户打开开关时，宿主只请求该项权限。
+授权成功后宿主继续打开原实例的开关，取消时维持关闭。开关已打开但缺少权限时，
+设置页会显示「需要授权」按钮，用户也可以直接关闭开关。
+原生执行使用专用确认，勾选权限并显示警告后开始倒计时。权限作用于组件包，开关值作用于当前实例。
+代码或预设打开绑定开关时必须已有授权。旧版本沿用以 `widget.hasPermission()`
+判断功能可用性的逻辑。清单可选声明 `settings.permissionOnEnable`，并用同名 feature 探测支持。
+
+`settings.permissionByValue` 支持根据下拉选项请求单项授权。`select` 的
+`permissionByValue` 用选项保存值作为键。布尔字段可以同时声明 `permissionValueFrom`，
+指向同一组件的 `select` 字段，这样打开开关时会按该字段的当前值查找权限。
+例如，下列字段可分别请求性能或电池读取权限。
+
+```lua
+{ key = "metric", type = "select", default = "cpu", options = {"cpu", "battery"},
+  permissionByValue = {cpu = "system.performance.read", battery = "system.power.read"} },
+{ key = "moreInfo", type = "bool", default = false, permissionValueFrom = "metric",
+  permissionByValue = {cpu = "system.performance.read", battery = "system.power.read"} },
+```
+
+映射中的权限必须列在 `optionalPermissions`，未映射的选项无需授权。
+用户选择缺少权限的选项或打开关联开关时，设置页先显示单项授权。用户批准后才保存目标值，
+取消时保留原值。已开启的关联开关同样可以通过「需要授权」按钮申请权限。
+预设与应用控制写入要求已有授权。清单可选声明
+`settings.permissionByValue`，在旧宿主上仍用 `widget.hasPermission()` 判断功能可用性。
 
 Lua 声明的 `settings.presets` 也可以用相同的 `showWhen` 条件语法，能力名为
 `settings.presets.showWhen`。条件读取已声明字段的当前值。条件不满足时，设置页的预设列表和

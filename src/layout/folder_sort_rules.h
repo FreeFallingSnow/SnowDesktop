@@ -91,6 +91,74 @@ inline int CompareType(TypeGroup groupA, std::wstring_view typeA, std::wstring_v
 }
 
 template <typename Entry>
+inline bool LessEntry(const Entry& a, const Entry& b, int mode, bool ascending)
+{
+    // Name views keep directories grouped before files.
+    // Modified-time views compare every entry on the same timeline.
+    if (mode == kName &&
+        a.isDirectory != b.isDirectory)
+        return a.isDirectory;
+
+    int comparison = 0;
+    if (mode == kType)
+    {
+        const auto name = [](const Entry& entry) -> std::wstring_view {
+            if constexpr (requires { entry.DisplayName(); }) return entry.DisplayName();
+            else return entry.name;
+        };
+        const auto type = [](const Entry& entry) -> std::wstring_view {
+            if constexpr (requires { entry.typeName; }) return entry.typeName;
+            else return ExtensionOf(entry.name);
+        };
+        comparison = CompareType(TypeGroupFor(a, a.isDirectory), type(a), name(a),
+            TypeGroupFor(b, b.isDirectory), type(b), name(b));
+        if (comparison == 0) comparison = CompareInsensitive(a.fullPath, b.fullPath);
+        return ascending ? comparison < 0 : comparison > 0;
+    }
+    else if (mode == kModified)
+    {
+        const std::uint64_t timeA =
+            FileTimeValue(a.lastWriteTime);
+        const std::uint64_t timeB =
+            FileTimeValue(b.lastWriteTime);
+        comparison =
+            timeA < timeB ? -1 :
+            timeA > timeB ? 1 : 0;
+    }
+    else if (mode == kSize)
+    {
+        if constexpr (requires { a.fileSize; b.fileSize; })
+        {
+            const bool hasA = a.fileSize.has_value();
+            const bool hasB = b.fileSize.has_value();
+            if (hasA != hasB)
+                return hasA;
+            if (hasA)
+            {
+                comparison =
+                    *a.fileSize < *b.fileSize ? -1 :
+                    *a.fileSize > *b.fileSize ? 1 : 0;
+            }
+        }
+    }
+
+    if (comparison != 0)
+        return ascending
+            ? comparison < 0
+            : comparison > 0;
+    if constexpr (requires { a.DisplayName(); b.DisplayName(); })
+        comparison = CompareInsensitive(a.DisplayName(), b.DisplayName());
+    else
+        comparison = CompareInsensitive(a.name, b.name);
+    if (comparison == 0)
+        comparison = CompareInsensitive(
+            a.fullPath, b.fullPath);
+    return mode == kName && !ascending
+        ? comparison > 0
+        : comparison < 0;
+}
+
+template <typename Entry>
 inline void StableSort(
     std::vector<Entry>& entries,
     int mode,
@@ -104,69 +172,7 @@ inline void StableSort(
         [mode, ascending](
             const Entry& a,
             const Entry& b) {
-            // Name views keep directories grouped before files.
-            // Modified-time views compare every entry on the same timeline.
-            if (mode == kName &&
-                a.isDirectory != b.isDirectory)
-                return a.isDirectory;
-
-            int comparison = 0;
-            if (mode == kType)
-            {
-                const auto name = [](const Entry& entry) -> std::wstring_view {
-                    if constexpr (requires { entry.DisplayName(); }) return entry.DisplayName();
-                    else return entry.name;
-                };
-                const auto type = [](const Entry& entry) -> std::wstring_view {
-                    if constexpr (requires { entry.typeName; }) return entry.typeName;
-                    else return ExtensionOf(entry.name);
-                };
-                comparison = CompareType(TypeGroupFor(a, a.isDirectory), type(a), name(a),
-                    TypeGroupFor(b, b.isDirectory), type(b), name(b));
-                if (comparison == 0) comparison = CompareInsensitive(a.fullPath, b.fullPath);
-                return ascending ? comparison < 0 : comparison > 0;
-            }
-            else if (mode == kModified)
-            {
-                const std::uint64_t timeA =
-                    FileTimeValue(a.lastWriteTime);
-                const std::uint64_t timeB =
-                    FileTimeValue(b.lastWriteTime);
-                comparison =
-                    timeA < timeB ? -1 :
-                    timeA > timeB ? 1 : 0;
-            }
-            else if (mode == kSize)
-            {
-                if constexpr (requires { a.fileSize; b.fileSize; })
-                {
-                    const bool hasA = a.fileSize.has_value();
-                    const bool hasB = b.fileSize.has_value();
-                    if (hasA != hasB)
-                        return hasA;
-                    if (hasA)
-                    {
-                        comparison =
-                            *a.fileSize < *b.fileSize ? -1 :
-                            *a.fileSize > *b.fileSize ? 1 : 0;
-                    }
-                }
-            }
-
-            if (comparison != 0)
-                return ascending
-                    ? comparison < 0
-                    : comparison > 0;
-            if constexpr (requires { a.DisplayName(); b.DisplayName(); })
-                comparison = CompareInsensitive(a.DisplayName(), b.DisplayName());
-            else
-                comparison = CompareInsensitive(a.name, b.name);
-            if (comparison == 0)
-                comparison = CompareInsensitive(
-                    a.fullPath, b.fullPath);
-            return mode == kName && !ascending
-                ? comparison > 0
-                : comparison < 0;
+            return LessEntry(a, b, mode, ascending);
         });
 }
 

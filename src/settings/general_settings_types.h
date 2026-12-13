@@ -2,6 +2,7 @@
 
 #include <windows.h>
 #include "platform/runtime_module_types.h"
+#include "platform/auto_start_rules.h"
 #include "desktop/desktop_idle_hide_preferences.h"
 
 #include <string>
@@ -37,15 +38,19 @@ struct GameModeSettings
 struct GeneralSettings
 {
     // Runtime projection of SnowDesktop's unified per-user logon task. The
-    // scheduled task remains the source of truth; this field is deliberately
-    // not serialized into SnowDesktop.general.json.
+    // scheduled task remains the source of truth for both fields.
     bool autoStartEnabled = false;
-    bool showAdvancedSettings = false;
+    int autoStartPriority = snowdesktop::kUnavailableAutoStartPriority;
     bool agentOperationsEnabled = false;
     bool steamShowRunningStatus = false;
     bool steamRoomVisible = false;
     snowdesktop::runtime_modules::Policy runtimeModules;
     bool softwareDesktopEnabled = true;
+    bool dockContentStorageEnabled = false;
+    std::wstring dockContentStorageDirectory;
+    bool nativeDesktopArrangeByRows = false;
+    bool nativeDesktopArrangeSplitRows = false;
+    bool nativeDesktopArrangeStartNewLine = true;
     bool softwareDesktopHotkeyEnabled = false;
     UINT softwareDesktopHotkeyModifiers = MOD_CONTROL | MOD_ALT;
     UINT softwareDesktopHotkeyVirtualKey = 'S';
@@ -64,6 +69,7 @@ struct GeneralSettings
     bool nativeWindowSlideAnimationEnabled = kDefaultNativeWindowSlideAnimationEnabled;
     bool desktopIdleHideEnabled = false;
     int desktopIdleHideDelaySeconds = snowdesktop::desktop_idle_hide::kDefaultDelaySeconds;
+    bool desktopIdleHideAutoRestore = true;
     bool desktopIdleHidePauseWithWindows = false;
     // Missing values stay enabled so an upgrade starts collecting. The
     // settings page can turn collection off without deleting history.
@@ -97,13 +103,14 @@ struct GeneralSettings
     snowdesktop::PopupAppearanceRule barPanelAppearanceOverride;
     bool dockEnabled = kDefaultDockEnabled;
     snowdesktop::StatusBarSettings statusBar;
-    bool widgetDeveloperToolsEnabled = false;
     int animationMode = snowdesktop::animation::DefaultMode;
     int popupAnimationEffect = 2;
+    int contextMenuSubmenuEffect = snowdesktop::animation::submenu_effect::Off;
     int widgetHoverExpandEffect = snowdesktop::animation::NoEffect;
     static constexpr int kDefaultWidgetHoverVisibilityEffect = snowdesktop::animation::Fade;
     int widgetHoverVisibilityEffect = kDefaultWidgetHoverVisibilityEffect;
     int animationSpeed = 1;
+    snowdesktop::animation::SpeedOverrides animationSpeedOverrides;
     int animationFrameLimit = 0;
     bool animationEnergySaver = true;
     bool animationOnBattery = false;

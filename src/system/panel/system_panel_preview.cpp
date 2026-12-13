@@ -120,7 +120,7 @@ tray::Snapshot TrayFixture()
         GdiFlush();
         tray::Icon icon; icon.key = icon.persistentKey = "preview-" + std::to_string(i);
         icon.tip = names[i]; icon.width = icon.height = 32;
-        icon.pixels.assign(static_cast<const std::uint32_t*>(bytes), static_cast<const std::uint32_t*>(bytes) + 1024);
+        icon.SetPixels({static_cast<const std::uint32_t*>(bytes), 1024});
         if (i == 7) icon.state = NIS_HIDDEN;
         snapshot.icons.push_back(std::move(icon));
     }
@@ -2694,8 +2694,8 @@ native_component_preview::Result ExportSystemPanelPreview(const native_component
                 if (preset == "updated")
                 {
                     state->tray.icons[1].tip = L"Snow Sync — updated";
-                    state->tray.icons[1].pixels = state->tray.icons[4].pixels;
-                    state->tray.icons[2].pixels.resize(3);
+                    state->tray.icons[1].SetPixels(state->tray.icons[4].Pixels());
+                    state->tray.icons[2].SetPixels(std::span(state->tray.icons[2].Pixels()).first(3));
                 }
             }
             const auto action = systemMenu ? StatusBarAction::SystemMenu : controls ? StatusBarAction::ControlCenter : trayPanel ? StatusBarAction::Tray :

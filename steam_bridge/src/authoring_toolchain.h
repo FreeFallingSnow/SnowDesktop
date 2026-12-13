@@ -4,6 +4,7 @@
 #pragma once
 
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -24,9 +25,9 @@ enum class AgentSkillTargetKind
     Shared,
     Codex,
     ClaudeCode,
-    Cursor,
+    GrokBuild,
     GitHubCopilot,
-    GeminiCli,
+    Antigravity,
 };
 
 struct AgentSkillTarget
@@ -34,6 +35,7 @@ struct AgentSkillTarget
     AgentSkillTargetKind kind = AgentSkillTargetKind::Shared;
     std::string id;
     std::filesystem::path skillsRoot;
+    std::filesystem::path legacySkillsRoot{};
 };
 
 struct SkillInstallStatus
@@ -46,6 +48,10 @@ struct SkillInstallStatus
     std::filesystem::path target;
     unsigned int bundledRevision = 0;
     unsigned int installedRevision = 0;
+    bool basicEdition = false;
+    bool installedBasicEdition = false;
+    std::filesystem::path legacyTarget;
+    bool currentAtTarget = false;
 };
 
 std::vector<AgentSkillTarget> DefaultAgentSkillTargets();
@@ -54,7 +60,8 @@ SkillInstallStatus InspectAgentSkill(
     const std::filesystem::path& bundledCli,
     AgentSkillTarget target,
     std::string& error,
-    AgentSkillPackage package = AgentSkillPackage::LuaWidget);
+    AgentSkillPackage package = AgentSkillPackage::LuaWidget,
+    std::optional<bool> basicEdition = std::nullopt);
 bool InstallOrUpdateAgentSkill(const SkillInstallStatus& status,
     std::string& error);
 bool UninstallAgentSkill(const SkillInstallStatus& status,

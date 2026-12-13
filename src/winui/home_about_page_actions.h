@@ -1,5 +1,6 @@
 #pragma once
 
+#include "diagnostics/diagnostic_log_export.h"
 #include "settings/settings_domain.h"
 #include "settings/settings_fwd.h"
 
@@ -18,6 +19,9 @@ namespace snowdesktop::winui
 struct HomeAboutPageActions
 {
     using GeneralEdit = std::function<void(GeneralSettings&)>;
+    using LogExportCompletion = std::function<void(diagnostics::LogExportStatus, std::wstring)>;
+
+    std::function<void(std::uint64_t generation, LogExportCompletion)> exportLogs;
 
     std::function<void(const SettingsRoute& route)> navigate;
     std::function<void(
@@ -27,7 +31,7 @@ struct HomeAboutPageActions
     std::function<void(
         std::uint64_t generation,
         HomeAboutLink link)> openLink;
-    /** Applies the persisted Debug demo-mode setting through the controller. */
+    /** Applies persisted settings through the controller. */
     std::function<void(
         std::uint64_t generation,
         SettingsUpdateMode mode,

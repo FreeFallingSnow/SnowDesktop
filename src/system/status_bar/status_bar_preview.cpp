@@ -102,7 +102,7 @@ StatusBarSnapshot Fixture()
         GdiFlush();
         tray::Icon icon; icon.key = icon.persistentKey = "bar-preview-" + std::to_string(i);
         icon.tip = i ? L"Example sync" : L"Example security"; icon.width = icon.height = 32;
-        icon.pixels.assign(static_cast<const std::uint32_t*>(bytes), static_cast<const std::uint32_t*>(bytes) + 1024);
+        icon.SetPixels({static_cast<const std::uint32_t*>(bytes), 1024});
         data.tray.push_back(std::move(icon));
     }
     return data;
@@ -339,12 +339,14 @@ native_component_preview::Result ExportStatusBarPreview(const native_component_p
             if (preset == "input-icon")
             {
                 auto& icon = data.tray.front();
-                data.inputMethod.layoutIcon = status_bar_input_method::ProfileIcon{icon.width, icon.height, icon.pixels};
+                data.inputMethod.layoutIcon = status_bar_input_method::ProfileIcon{icon.width, icon.height, icon.Pixels()};
                 // An off-center shape on a non-square transparent canvas:
                 // centering its image rectangle must fail the pixel check.
-                icon.width = 24; icon.height = 32; icon.pixels.assign(24 * 32, 0);
+                icon.width = 24; icon.height = 32;
+                std::vector<std::uint32_t> pixels(24 * 32);
                 for (unsigned y = 3; y < 13; ++y)
-                    for (unsigned x = 2; x < 13; ++x) icon.pixels[y * 24 + x] = 0xff0055ff;
+                    for (unsigned x = 2; x < 13; ++x) pixels[y * 24 + x] = 0xff0055ff;
+                icon.SetPixels(pixels);
             }
             if (preset == "bottom") settings.position = DockPosition::Bottom;
             if (preset == "information" || preset == "updated")
@@ -519,7 +521,9 @@ native_component_preview::Result ExportStatusBarPreview(const native_component_p
                 changedTray.tray.front().application = L"New application label";
                 Require(SameStatusBarContent(items, BuildStatusBarItems(settings, changedTray)),
                     "tray tooltip metadata would repaint the bar");
-                changedTray.tray.front().pixels.front() ^= 0x0000ffff;
+                auto changedPixels = changedTray.tray.front().Pixels();
+                changedPixels.front() ^= 0x0000ffff;
+                changedTray.tray.front().SetPixels(changedPixels);
                 Require(!SameStatusBarContent(items, BuildStatusBarItems(settings, changedTray)),
                     "a changed tray bitmap would be skipped");
                 changedTray = data;
@@ -534,7 +538,7 @@ native_component_preview::Result ExportStatusBarPreview(const native_component_p
                 const auto offItems = BuildStatusBarItems(settings, changedTray);
                 Require(offItems.size() == brightItems.size() && !SameStatusBarContent(brightItems, offItems) &&
                     std::any_of(offItems.begin(), offItems.end(), [&](const auto& item) {
-                        return item.icon && item.icon->key == originalTray.key && item.icon->pixels == std::vector<std::uint32_t>{0};
+                        return item.icon && item.icon->key == originalTray.key && item.icon->Pixels() == std::vector<std::uint32_t>{0};
                     }), "blank tray frame must repaint while retaining the same pinned click target");
                 changedTray = data;
                 changedTray.tray.front().state |= NIS_HIDDEN;
@@ -955,11 +959,8 @@ native_component_preview::Result ExportStatusBarPreview(const native_component_p
             }
             if (preset == "normal" || preset == "information" || preset == "scaled" || preset == "merged")
             {
-                // Icons retain geometric centering with a small optical
-                // descent for the bell. Text follows a fixed font baseline;
-                // its changing glyph extents must not be recentered.
-                const auto centeredInk = [&](RECT bounds, std::string_view name, bool opticalDescent = false,
-                    bool fixedBaselineText = false) {
+                // Icons are centered. Text uses a fixed baseline as its glyph extents change.
+                const auto centeredInk = [&](RECT bounds, std::string_view name, bool fixedBaselineText = false) {
                     if (IsRectEmpty(&bounds)) return;
                     int minX = request.canvasWidth, minY = request.canvasHeight, maxX = -1, maxY = -1;
                     for (int py = top + bounds.top + 2; py < top + bounds.bottom - 2; ++py)
@@ -975,8 +976,7 @@ native_component_preview::Result ExportStatusBarPreview(const native_component_p
                     if (fixedBaselineText) return;
                     const float dx = static_cast<float>(minX + maxX + 1 - 2 * left - bounds.left - bounds.right) / 2.f;
                     const float dy = static_cast<float>(minY + maxY + 1 - 2 * top - bounds.top - bounds.bottom) / 2.f;
-                    const float expectedY = opticalDescent ? scale : 0;
-                    if (std::abs(dx) > 1.f || std::abs(dy - expectedY) > 1.f)
+                    if (std::abs(dx) > 1.f || std::abs(dy) > 1.f)
                         throw std::runtime_error("status bar visible ink is not centered: " + std::string(name) +
                             " dx=" + std::to_string(dx) + " dy=" + std::to_string(dy));
                 };
@@ -984,7 +984,6 @@ native_component_preview::Result ExportStatusBarPreview(const native_component_p
                 {
                     if (item.icon || item.key == "controlCenter" || item.action == StatusBarAction::ShowDesktop) continue;
                     centeredInk(item.bounds, item.key,
-                        item.key == "notifications" && item.glyph != status_bar_glyphs::kUnknown,
                         item.key == "foregroundAppName" || item.key == "clock" || IsStatusBarMetric(item.action));
                 }
                 const auto& controls = Item(items, "controlCenter");

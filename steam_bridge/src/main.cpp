@@ -1177,6 +1177,19 @@ int RunComponentWorkshopCommand(const ParsedOptions& options, bool execute)
         return PrintError(kInvalidArguments, "invalid_arguments",
             "cannot resolve --data-directory");
     const auto managerRoot = WorkshopManagerDataRoot(dataDirectory);
+    const auto suppliedPrevious = options.Value(L"--previous-package");
+    // The store's cache collector and other Manager processes must be able
+    // to read this input while the command prevents it from being unlinked.
+    std::unique_ptr<void, decltype(&CloseHandle)> previousPackageLease(nullptr, CloseHandle);
+    if (suppliedPrevious && !suppliedPrevious->empty())
+    {
+        const HANDLE file = CreateFileW(suppliedPrevious->c_str(), GENERIC_READ,
+            FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file == INVALID_HANDLE_VALUE)
+            return PrintError(kInvalidArguments, "component_validation_failed",
+                "cannot open the supplied previous package");
+        previousPackageLease.reset(file);
+    }
     ProjectStore store(managerRoot);
     std::string message;
     if (!store.Load(message))
@@ -1216,9 +1229,8 @@ int RunComponentWorkshopCommand(const ParsedOptions& options, bool execute)
     PackagedWidget artifact;
     if (!packageTool.Inspect(project->sourceDirectory, inspection, message))
         return PrintError(kInvalidArguments, "component_validation_failed", message);
-    auto previousPackage = packageTool.FindPublishedBaseline(*project, inspection.version);
-    if (const auto supplied = options.Value(L"--previous-package"))
-        previousPackage = *supplied;
+    const auto previousPackage = suppliedPrevious ? std::filesystem::path(*suppliedPrevious) :
+        packageTool.FindPublishedBaseline(*project, inspection.version);
     if (!packageTool.Pack(project->sourceDirectory,
             inspection, artifact, message, previousPackage))
         return PrintError(kInvalidArguments, "component_validation_failed",

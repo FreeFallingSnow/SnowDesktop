@@ -12,6 +12,7 @@
 #include "common/utils.h"
 #include "core/drop_model.h"
 #include "drag_drop/desktop_widget_icon_drop_rules.h"
+#include "drag_drop/library_location_drop.h"
 #include "collection_group_rules.h"
 #include "group_tab_drag_preview.h"
 #include "widget_chrome_rules.h"
@@ -245,6 +246,7 @@ public:
         savedCellScale_ = sourceData_->cellScale;
         savedShowSearch_ = sourceData_->showSearchBox;
         savedPrivacy_ = sourceData_->privacyMode;
+        ownsScroll_ = sourceData_->type == DesktopWidgetType::FolderMapping;
         savedScrollOffset_ = sourceData_->scrollOffset;
         savedSearchText_ = source_->GetSearchText();
         savedSearchFocused_ = source_->IsSearchFocused();
@@ -267,7 +269,7 @@ public:
         sourceData_->cellScale = groupData_->cellScale;
         sourceData_->showSearchBox = groupData_->showSearchBox;
         sourceData_->privacyMode = groupData_->privacyMode;
-        sourceData_->scrollOffset = groupData_->scrollOffset;
+        if (!ownsScroll_) sourceData_->scrollOffset = groupData_->scrollOffset;
 
         if (savedSearchText_ != group_->GetSearchText())
         {
@@ -303,8 +305,7 @@ public:
     ~HostedFileSourceScope()
     {
         if (!active_) return;
-        groupData_->scrollOffset = std::max(
-            0, sourceData_->scrollOffset);
+        if (!ownsScroll_) groupData_->scrollOffset = std::max(0, sourceData_->scrollOffset);
         source_->ClearCategorizedHostOptions();
         source_->SetPopupFrame(nullptr);
         sourceData_->gridSpan = savedGridSpan_;
@@ -313,7 +314,7 @@ public:
         sourceData_->cellScale = savedCellScale_;
         sourceData_->showSearchBox = savedShowSearch_;
         sourceData_->privacyMode = savedPrivacy_;
-        sourceData_->scrollOffset = savedScrollOffset_;
+        if (!ownsScroll_) sourceData_->scrollOffset = savedScrollOffset_;
         if (searchTextChanged_)
             source_->SetSearchText(savedSearchText_);
         source_->SetSearchEditingState(
@@ -344,6 +345,7 @@ private:
     float savedCellScale_ = 1.0f;
     bool savedShowSearch_ = false;
     bool savedPrivacy_ = false;
+    bool ownsScroll_ = false;
     int savedScrollOffset_ = 0;
     std::wstring savedSearchText_;
     size_t savedSearchCursor_ = 0;
@@ -365,6 +367,8 @@ std::unique_ptr<Item> CloneHostedItem(
     if (auto* folder = dynamic_cast<FolderEntryIcon*>(item))
         return std::make_unique<FolderEntryIcon>(
             folder->GetFolderEntry(), container, app);
+    if (auto* library = dynamic_cast<snowdesktop::LibraryLocationDropItem*>(item))
+        return std::make_unique<snowdesktop::LibraryLocationDropItem>(library->Drop());
     return nullptr;
 }
 
@@ -529,6 +533,34 @@ ScrollingItemWidget* FileGroup::GetActiveSourceContainer() const
     return GetSourceContainerById(GetActiveSourceId());
 }
 
+bool FileGroup::WithHostedLibraryView(const std::function<bool(FolderMapping&)>& operation)
+{
+    if (IsGroupSearchActive()) return false;
+    auto* library = dynamic_cast<FolderMapping*>(GetActiveSourceContainer());
+    if (!library || !library->GetWidgetData() || !library->GetWidgetData()->libraryLocations) return false;
+    HostedFileSourceScope context(this, library);
+    return context && operation(*library);
+}
+
+bool FileGroup::RestoreLibraryLocationsAfterDrag()
+{
+    bool changed = false;
+    const auto* active = GetActiveSourceContainer();
+    for (const auto& [id, view] : hostedSourceCache_)
+    {
+        auto* mapping = dynamic_cast<FolderMapping*>(view.get());
+        if (!mapping) continue;
+        if (mapping == active)
+        {
+            HostedFileSourceScope hosted(this, mapping);
+            changed |= hosted && mapping->RestoreLibraryLocationAfterDrag();
+        }
+        else changed |= mapping->RestoreLibraryLocationAfterDrag();
+    }
+    if (changed) InvalidateHostedView();
+    return changed;
+}
+
 ScrollingItemWidget* FileGroup::GetSourceContainerById(
     const std::wstring& childId) const
 {
@@ -655,6 +687,14 @@ bool FileGroup::IsGroupSearchActive() const
 {
     return data_ && data_->showSearchBox &&
         !GetSearchText().empty();
+}
+
+DesktopWidget* FileGroup::GetContentScrollModel() const
+{
+    if (!IsGroupSearchActive())
+        if (auto* source = dynamic_cast<FolderMapping*>(GetActiveSourceContainer()))
+            return source->GetWidgetData();
+    return data_;
 }
 
 const std::vector<FileGroup::SearchResultRef>&
@@ -1284,14 +1324,12 @@ size_t FileGroup::GetDropInsertIndex(
                     snowdesktop::widget_group_drop::AcceptsChild(DesktopWidgetType::FileGroup,
                         app_->widgets_[app_->mouseDownWidgetIndex_].type))))
         {
-            size_t index = std::min(
-                targetSlot->GetIndex(),
-                data_->childWidgetIds.size());
-            if (region == HitRegion::SortAfter)
-                index = std::min(
-                    index + 1,
-                    data_->childWidgetIds.size());
-            return index;
+            const auto& visible = GetVisibleSourceIds();
+            const auto& children = data_->childWidgetIds;
+            if (targetSlot->GetIndex() >= visible.size()) return children.size();
+            const auto target = std::ranges::find(children, visible[targetSlot->GetIndex()]);
+            const size_t index = static_cast<size_t>(target - children.begin());
+            return std::min(index + (region == HitRegion::SortAfter ? 1u : 0u), children.size());
         }
         auto* source = GetActiveSourceContainer();
         if (!source) return 0;
@@ -1306,7 +1344,9 @@ size_t FileGroup::GetDropInsertIndex(
     {
         if (targetSlot && targetSlot->GetItem())
         {
-            auto* source = GetSourceContainerForItem(targetSlot->GetItem());
+            auto* source = UsesFolderSearch()
+                ? GetSourceContainerById(FolderSearchSourceId(targetSlot->GetIndex()))
+                : GetSourceContainerForItem(targetSlot->GetItem());
             auto* data = source ? source->GetWidgetData() : nullptr;
             if (data)
             {
@@ -1372,15 +1412,10 @@ int FileGroup::GetVisibleContentHeight() const
 
 int FileGroup::GetMaxScrollOffset() const
 {
-    if (UsesFolderSearch()) return std::max(0, FolderSearchContentHeight() - GetVisibleContentHeight() + Cu(kMinCellHeight / 2.0f));
+    if (UsesFolderSearch()) return std::max(0, FolderSearchContentHeight() - GetVisibleContentHeight());
     if (IsGroupSearchActive())
     {
-        const int visible =
-            GetVisibleContentHeight();
-        return std::max(
-            0, GetTotalContentHeight() -
-                visible +
-                Cu(kMinCellHeight / 2.0f));
+        return std::max(0, GetTotalContentHeight() - GetVisibleContentHeight());
     }
     auto* source = GetActiveSourceContainer();
     if (!source) return 0;
@@ -1601,7 +1636,8 @@ WidgetHit FileGroup::HitTestWidget(POINT pt) const
         if (hosted)
         {
             WidgetHit childHit = source->HitTestWidget(pt);
-            if (childHit == WidgetHit::CategoryTab ||
+            if (childHit == WidgetHit::LibraryLocationTab ||
+                childHit == WidgetHit::CategoryTab ||
                 childHit == WidgetHit::DateHeaderToggleBtn ||
                 childHit == WidgetHit::ListToggleBtn ||
                 childHit == WidgetHit::OpenFolderBtn ||
@@ -1664,34 +1700,7 @@ HitRegion FileGroup::HitTestDrag(
     if (memberInsertion)
         return HitRegion::Empty;
 
-    if (IsGroupSearchActive())
-    {
-        Slot* searchSlot = nullptr;
-        const HitRegion result =
-            WidgetContainer::HitTestDrag(
-                pt, searchSlot);
-        if (!searchSlot) return result;
-        hostedDropItem_.reset();
-        if (auto item = CloneHostedItem(
-                searchSlot->GetItem(), this, app_))
-        {
-            item->SetBounds(
-                searchSlot->GetBounds());
-            hostedDropItem_ = std::move(item);
-        }
-        dropPreviewBounds_ =
-            searchSlot->GetBounds();
-        dropPreviewIndex_ =
-            searchSlot->GetIndex();
-        dropPreviewItemPad_ = WidgetContainer::GetDropInsertionPad(searchSlot, result);
-        dropPreviewValid_ = true;
-        outSlot = BindTransientDragSlot(
-            hostedDropSlot_, this,
-            searchSlot->GetBounds(), searchSlot->GetIndex(),
-            SlotFeedbackRole::FileGroupHosted,
-            hostedDropItem_.get());
-        return result;
-    }
+    if (IsGroupSearchActive()) return WidgetContainer::HitTestDrag(pt, outSlot);
 
     auto* source = GetActiveSourceContainer();
     if (!source) return HitRegion::Empty;
@@ -1841,7 +1850,11 @@ WidgetMemberDestination FileGroup::ResolveMemberDestination(Slot* slot, HitRegio
     auto tab = SourceIdAtPoint(point);
     auto* source = tab.empty() ? GetActiveSourceContainer() : GetSourceContainerById(tab);
     if (tab.empty() && IsGroupSearchActive() && slot)
-        if (auto* hit = GetSourceContainerForItem(slot->GetItem())) source = hit;
+    {
+        source = UsesFolderSearch()
+            ? GetSourceContainerById(FolderSearchSourceId(slot->GetIndex()))
+            : GetSourceContainerForItem(slot->GetItem());
+    }
     if (!source) return {this, data_, 0, {}};
     if (tab.empty() && IsGroupSearchActive())
         return {source, source->GetWidgetData(), GetDropInsertIndex(slot, region), {}};
@@ -1908,9 +1921,6 @@ void FileGroup::DrawContent(
         }
 
         const bool privacyActive = IsPrivacyActive();
-        const snowdesktop::ScrollContentClip contentClip(
-            context, scrollContentFadeCache_, content,
-            GetScrollOffset(), GetTotalContentHeight(), static_cast<float>(Cu(16.0f)));
         DrawMemberCells(context, content, results.size(), {data_->listMode, privacyActive, light});
         return;
     }

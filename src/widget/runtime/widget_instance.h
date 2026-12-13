@@ -49,6 +49,7 @@ struct WidgetBarPresentation
     bool dock = false;
     int panelWidth = 360;
     int panelHeight = 200;
+    snowdesktop::widget_api::WidgetPanelOverrides panelOptions;
     std::uint64_t statusRevision = 0;
     std::uint64_t dockRevision = 0;
 };

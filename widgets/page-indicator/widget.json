@@ -84,6 +84,27 @@
       "lua_widget.page_indicator.page": "Página {0}",
       "lua_widget.page_indicator.display": "Tela {0}: {1}",
       "lua_widget.page_indicator.transparent_theme": "Transparente"
+    },
+    "ru-RU": {
+      "lua_widget.page_indicator.name": "Индикатор страниц",
+      "lua_widget.page_indicator.description": "Показывает страницы рабочего стола на каждом дисплее и переключает страницы на последнем дисплее.",
+      "lua_widget.page_indicator.page": "Страница {0}",
+      "lua_widget.page_indicator.display": "Дисплей {0}: {1}",
+      "lua_widget.page_indicator.transparent_theme": "Прозрачный"
+    },
+    "pl-PL": {
+      "lua_widget.page_indicator.name": "Wskaźnik stron",
+      "lua_widget.page_indicator.description": "Pokazuje strony pulpitu na poszczególnych ekranach i pozwala przełączać strony na ostatnim ekranie.",
+      "lua_widget.page_indicator.page": "Strona {0}",
+      "lua_widget.page_indicator.display": "Wyświetlacz {0}: {1}",
+      "lua_widget.page_indicator.transparent_theme": "przejrzysty"
+    },
+    "tr-TR": {
+      "lua_widget.page_indicator.name": "Sayfa Göstergesi",
+      "lua_widget.page_indicator.description": "Her ekrandaki masaüstü sayfalarını gösterir ve son ekranda sayfalar arasında geçiş yapar.",
+      "lua_widget.page_indicator.page": "Sayfa {0}",
+      "lua_widget.page_indicator.display": "Ekran {0}: {1}",
+      "lua_widget.page_indicator.transparent_theme": "Şeffaf"
     }
   },
   "defaultSize": {

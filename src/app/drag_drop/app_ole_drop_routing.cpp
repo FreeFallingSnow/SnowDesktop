@@ -8,6 +8,7 @@
 #include "common/utils.h"
 #include "drag_drop/ole_drag_rules.h"
 #include "drag_drop/drop_image_data.h"
+#include "desktop/desktop_layer_recovery.h"
 
 // OLE surface classification, effect choice and coordinate conversion.
 
@@ -416,6 +417,9 @@ bool DesktopApp::IsKnownDesktopSurfaceWindow(HWND window) const
     if (isSurface(desktopWindows_.host) || isSurface(desktopWindows_.progman) ||
         isSurface(desktopWindows_.defView) || isSurface(desktopWindows_.listView))
         return true;
+    if (root == GetAncestor(hwnd_, GA_PARENT) &&
+        root == snowdesktop::desktop_layer_recovery::ClassicPresentationHost(hwnd_))
+        return true;
 
     HWND desktop = GetDesktopWindow();
     return window == desktop || root == desktop;
@@ -445,6 +449,9 @@ bool DesktopApp::IsBaseDesktopHoverSurfaceWindow(
         belongsTo(desktopWindows_.progman) ||
         belongsTo(desktopWindows_.defView) ||
         belongsTo(desktopWindows_.listView))
+        return true;
+    if (root == GetAncestor(hwnd_, GA_PARENT) &&
+        root == snowdesktop::desktop_layer_recovery::ClassicPresentationHost(hwnd_))
         return true;
 
     const HWND desktop = GetDesktopWindow();

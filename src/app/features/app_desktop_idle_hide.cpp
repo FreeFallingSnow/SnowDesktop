@@ -31,19 +31,45 @@ void DesktopApp::RestoreDesktopIconsAfterDrag()
         SetDesktopIconsHidden(true);
 }
 
+void DesktopApp::ObserveDesktopIdleHideInput(const MSG& message)
+{
+    if (desktopIconsHidden_ || !message.hwnd)
+        return;
+
+    const UINT id = message.message;
+    const bool mouse = id >= WM_MOUSEFIRST && id <= WM_MOUSELAST;
+    const bool keyboard = (id >= WM_KEYFIRST && id <= WM_KEYLAST) || id == WM_IME_COMPOSITION;
+    const bool touch = id == WM_POINTERDOWN || id == WM_POINTERUP || id == WM_TOUCH ||
+        (id == WM_POINTERUPDATE && IS_POINTER_INCONTACT_WPARAM(message.wParam));
+    if (!mouse && !keyboard && !touch)
+        return;
+    if (id == WM_MOUSEMOVE && desktopIdleHide_.IsLastPointerPosition(message.pt.x, message.pt.y))
+        return;
+    if (message.hwnd != hwnd_ && message.hwnd != inputHwnd_ &&
+        !IsDesktopInteractionSurfaceWindow(message.hwnd))
+        return;
+
+    const auto now = GetTickCount64();
+    const DWORD age = static_cast<DWORD>(now) - message.time;
+    if (age <= MAXLONG && age <= now)
+        desktopIdleHide_.ObserveActivity(now - age);
+}
+
 void DesktopApp::UpdateDesktopIdleHide()
 {
-    if (!generalSettings_.desktopIdleHideEnabled && !desktopIdleHide_.AutoHidden())
-    {
-        desktopIdleHide_.Reset(GetTickCount64());
-        return;
-    }
-
     using namespace snowdesktop::desktop_idle_hide;
     Sample sample;
     sample.enabled = generalSettings_.desktopIdleHideEnabled;
+    sample.autoRestore = generalSettings_.desktopIdleHideAutoRestore;
     sample.delaySeconds = generalSettings_.desktopIdleHideDelaySeconds;
     sample.desktopHidden = desktopIconsHidden_;
+    if (!sample.enabled)
+    {
+        sample.now = GetTickCount64();
+        if (desktopIdleHide_.Update(sample) == Action::Show)
+            ToggleDesktopIconsVisibility(true);
+        return;
+    }
     sample.suspended = !customDesktopVisible_ || desktopPassthroughActive_ ||
         reloading_ || !desktopItemsReady_ || !hwnd_ || !IsWindow(hwnd_);
     sample.interactionBusy = mouseDown_ || IsDesktopPlacementDragActive() ||
@@ -51,11 +77,10 @@ void DesktopApp::UpdateDesktopIdleHide()
         middleButtonWidgetMove_ || detailColumnResizeActive_ ||
         widgetScrollbarDragging_ || popupScrollbarDragging_ || renameController_.IsActive() ||
         HasActiveContextMenuSession() || shellPopupMenuLayerDepth_ > 0 ||
-        quickNavigation_->open || IsCollectionPopupInteractive() ||
+        quickNavigation_->open || popupAnimation_.IsAnimating() ||
         !luaWidgetPanelRequest_.widgetId.empty();
 
-    if (sample.enabled && !sample.suspended &&
-        generalSettings_.desktopIdleHidePauseWithWindows)
+    if (!sample.suspended && generalSettings_.desktopIdleHidePauseWithWindows)
     {
         sample.suspended = observedMonitorWindows_.empty() ||
             std::any_of(observedMonitorWindows_.begin(),
@@ -67,20 +92,11 @@ void DesktopApp::UpdateDesktopIdleHide()
     sample.pointerValid = snowdesktop::private_pointer::CursorPosition(&pointer) != FALSE;
     sample.pointerX = pointer.x;
     sample.pointerY = pointer.y;
-    sample.pointerOnDesktop = sample.desktopHidden && desktopIdleHide_.AutoHidden() &&
+    sample.pointerOnDesktop = (!sample.desktopHidden || (sample.autoRestore && desktopIdleHide_.AutoHidden())) &&
         !sample.suspended && !sample.interactionBusy && sample.pointerValid &&
+        !desktopIdleHide_.IsLastPointerPosition(pointer.x, pointer.y) &&
         IsBaseDesktopHoverSurfaceWindow(snowdesktop::private_pointer::WindowAtPoint(pointer));
-    LASTINPUTINFO input{sizeof(input)};
-    sample.inputKnown = !sample.desktopHidden && !sample.suspended &&
-        !sample.interactionBusy && sample.pointerValid && GetLastInputInfo(&input) != FALSE;
     sample.now = GetTickCount64();
-    if (sample.inputKnown)
-    {
-        // Unsigned subtraction preserves tick wraparound. A timestamp
-        // ahead of this sample (e.g. from SendInput) counts as activity.
-        const DWORD elapsed = static_cast<DWORD>(sample.now) - input.dwTime;
-        sample.inputIdleMs = elapsed <= MAXLONG ? elapsed : 0;
-    }
     const Action action = desktopIdleHide_.Update(sample);
     if (action != Action::None)
         ToggleDesktopIconsVisibility(true);

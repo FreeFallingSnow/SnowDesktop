@@ -4,6 +4,7 @@
 #include "settings/settings_window.h"
 #include "app/dock/persistent_dock_host.h"
 #include "ui/input/private_pointer.h"
+#include "ui/menu/keyboard_context_menu.h"
 #include "desktop/desktop_keyboard_rules.h"
 #include "settings/animation_settings.h"
 
@@ -68,7 +69,7 @@ void DesktopApp::TraceDesktopInteraction(const wchar_t* event, HWND subject,
          << L" foregroundFocus=" << gui.hwndFocus << L" capture=" << GetCapture()
          << L" rect=" << rect.left << L"," << rect.top << L"," << rect.right << L"," << rect.bottom
          << L" desktopVisible=" << customDesktopVisible_ << L" iconsHidden=" << desktopIconsHidden_
-         << L" outputSurfaces=" << desktopOutputCompositions_.size() << L" commitPending=" << compositionCommitPending_
+         << L" outputs=" << desktopOutputCompositions_.size() << L" commitPending=" << compositionCommitPending_
          << L" paintActive=" << compositionPaintInProgress_
          << L" recovery=" << graphicsDeviceRecovery_.Pending()
          << L" panels=" << desktopBackdropCompositor_.PanelCount();
@@ -113,7 +114,7 @@ void DesktopApp::TraceDesktopPresentation(const wchar_t* event, HRESULT result,
     wchar_t detail[384]{};
     swprintf_s(detail,
         L"DesktopInteraction id=%llu tick=%llu event=%ls sample=%u hr=0x%08X "
-        L"partial=%d dirty=%ld,%ld,%ld,%ld outputSurfaces=%zu pending=%d paintActive=%d recovery=%d",
+        L"partial=%d dirty=%ld,%ld,%ld,%ld outputs=%zu pending=%d paintActive=%d recovery=%d",
         desktopInteractionTraceId_, GetTickCount64(), event,
         desktopInteractionTraceFrames_, static_cast<unsigned>(result),
         dirty ? 1 : 0, rect.left, rect.top, rect.right, rect.bottom,
@@ -328,6 +329,9 @@ LRESULT DesktopApp::HandleInputMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
         break;
     case WM_GETDLGCODE:
         return DLGC_WANTALLKEYS | DLGC_WANTARROWS;
+    case WM_CONTEXTMENU:
+        if (lp == -1 && OnKeyDown(VK_APPS, false)) return 0;
+        break;
     case WM_NCHITTEST:
         return HTTRANSPARENT;
     case WM_IME_STARTCOMPOSITION:
@@ -520,6 +524,10 @@ LRESULT DesktopApp::HandleInputMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
     }
     case WM_SYSKEYDOWN:
     {
+        if (!(lp & (1LL << 29)) && snowdesktop::modern_menu::IsKeyboardContextKey(wp,
+            (snowdesktop::private_pointer::KeyState(VK_SHIFT) & 0x8000) != 0) &&
+            OnKeyDown(wp, (lp & (1LL << 30)) != 0))
+            return 0;
         if ((wp == VK_MENU || wp == VK_CONTROL || wp == VK_SHIFT) &&
             dragSession_.IsActive() && !dragDropController_.IsTransportActive())
         {

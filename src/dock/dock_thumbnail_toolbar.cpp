@@ -4,12 +4,14 @@
 #include "platform/hook_entry_protocol.h"
 #include "platform/runtime_module_policy.h"
 #include "data/data_paths.h"
+#include "dock_settings.h"
 #include <atomic>
 #include <condition_variable>
 #include <deque>
 #include <mutex>
 #include <thread>
 #include <objbase.h>
+#include <wrl/client.h>
 
 namespace snowdesktop::thumbnail_toolbar
 {
@@ -23,7 +25,7 @@ Target Capture(HWND window)
     return target;
 }
 DWORD QueryNative(HWND taskband, HMODULE entry, const Adapter& adapter, const Target& target,
-    Snapshot& snapshot, const Click* click, bool* dismiss)
+    Snapshot& snapshot, const Click* click, bool* dismiss, Action action)
 {
     if (dismiss) *dismiss = false;
     if (!runtime_modules::Allowed(runtime_modules::Module::Taskbar)) return ERROR_ACCESS_DISABLED_BY_POLICY;
@@ -51,7 +53,8 @@ DWORD QueryNative(HWND taskband, HMODULE entry, const Adapter& adapter, const Ta
     request.owner = owner;
     request.ownerCreation = hook_entry::ProcessCreation(GetCurrentProcess());
     request.adapter = adapter; request.target = target;
-    if (click) { request.click = TRUE; request.button = click->button; request.expectedIdentity = click->identity; }
+    request.action = click ? Action::Click : action;
+    if (click) { request.button = click->button; request.expectedIdentity = click->identity; }
     const auto procedure = reinterpret_cast<HOOKPROC>(GetProcAddress(entry, "SnowDesktopRegistryQueryHookProc"));
     if (!procedure) return ERROR_PROC_NOT_FOUND;
     resources.hook = SetWindowsHookExW(WH_CALLWNDPROC, procedure, entry, thread);
@@ -69,6 +72,65 @@ DWORD QueryNative(HWND taskband, HMODULE entry, const Adapter& adapter, const Ta
     if (dismiss) *dismiss = request.dismiss != FALSE;
     return ERROR_SUCCESS;
 }
+
+std::optional<bool> QueryTaskbarMembership(const Target& shell, const Target& target)
+{
+    if (!runtime_modules::Allowed(runtime_modules::Module::Taskbar)) return {};
+    const HWND taskbar = FindWindowW(L"Shell_TrayWnd", nullptr);
+    if (Capture(taskbar) != shell) return {};
+    const HWND band = reinterpret_cast<HWND>(GetPropW(taskbar, L"TaskbandHWND"));
+    if (!band) return {};
+
+    Microsoft::WRL::ComPtr<IVirtualDesktopManager> desktops;
+    if (FAILED(CoCreateInstance(CLSID_VirtualDesktopManager, nullptr, CLSCTX_INPROC_SERVER,
+            IID_PPV_ARGS(desktops.GetAddressOf())))) return {};
+    BOOL onDesktop = FALSE;
+    if (FAILED(desktops->IsWindowOnCurrentVirtualDesktop(reinterpret_cast<HWND>(target.window), &onDesktop))) return {};
+    if (!onDesktop) return false;
+
+    static std::mutex mutex;
+    static Target resolvedShell;
+    static std::optional<Adapter> cachedAdapter;
+    static ULONGLONG retryAt = 0;
+    std::optional<Adapter> adapter;
+    {
+        // At most one worker may wait on symbols. Other Dock work stays available.
+        std::unique_lock lock(mutex, std::try_to_lock);
+        if (!lock.owns_lock()) return {};
+        if (resolvedShell != shell)
+        {
+            resolvedShell = shell;
+            cachedAdapter.reset();
+            retryAt = 0;
+        }
+        if (!cachedAdapter && GetTickCount64() >= retryAt)
+        {
+            const auto root = std::filesystem::path(GetDataDirectoryPath()) / L"ShellHookSymbols";
+            const auto file = IsClassicSystemTaskbar() ? taskbar_hook::SymbolFile::Explorer : taskbar_hook::SymbolFile::Taskbar;
+            const auto result = taskbar_hook::RunTaskbarSymbolHelper(
+                std::filesystem::path(GetExecutableDirectoryPath()) / L"SnowDesktop.exe", root, nullptr, file);
+            if (result.thumbnailError == ERROR_SUCCESS) cachedAdapter = result.thumbnail;
+            else retryAt = GetTickCount64() + 30000;
+        }
+        adapter = cachedAdapter;
+    }
+    if (!adapter) return {};
+
+    const auto path = deployment::GetTaskbarHookPath();
+    if (path.empty()) return {};
+    struct ModuleOwner { HMODULE value; ~ModuleOwner() { if (value) FreeLibrary(value); } } entry{
+        LoadLibraryExW(path.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS)
+    };
+    if (!entry.value) return {};
+    Snapshot snapshot;
+    const DWORD error = QueryNative(band, entry.value, *adapter, target,
+        snapshot, nullptr, nullptr, Action::Membership);
+    if (Capture(FindWindowW(L"Shell_TrayWnd", nullptr)) != shell) return {};
+    if (error == ERROR_SUCCESS) return true;
+    if (error == ERROR_NOT_FOUND) return false;
+    return {};
+}
+
 struct Client::State
 {
     std::mutex mutex;
@@ -125,7 +187,8 @@ struct Client::State
                     const auto root = std::filesystem::path(GetDataDirectoryPath());
                     const auto result = taskbar_hook::RunTaskbarSymbolHelper(
                         std::filesystem::path(GetExecutableDirectoryPath()) / L"SnowDesktop.exe", root / L"ShellHookSymbols", stop);
-                    if (result.thumbnailError == ERROR_SUCCESS) adapter = result.thumbnail;
+                    if (result.thumbnailError == ERROR_SUCCESS && result.thumbnail.Get(Symbol::GetButtons).begin)
+                        adapter = result.thumbnail;
                     else
                     {
                         std::unique_lock lock(mutex);

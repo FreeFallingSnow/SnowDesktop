@@ -54,6 +54,7 @@ snowdesktop_add_runtime_module(SnowDesktopWidgetPackages
         src/widget/packages/widget_package_development.cpp
         src/widget/packages/widget_package_install.cpp
         src/widget/packages/widget_package_lifecycle.cpp
+        src/widget/packages/widget_package_maintenance.h
         src/widget/packages/widget_package_manifest_fields.cpp
         src/widget/packages/widget_package_permissions.cpp
         src/widget/packages/widget_package_read.cpp
@@ -74,8 +75,9 @@ snowdesktop_add_runtime_module(SnowDesktopWidgetAuthoring
 snowdesktop_add_runtime_module(SnowDesktopWidgetStorage
     SOURCES src/widget/storage/widget_storage_transaction.cpp
         src/widget/storage/widget_storage_value.cpp
+        src/widget/storage/widget_storage_persistence.cpp
         src/widget/storage/widget_secret_store.cpp
-    LINK_LIBRARIES SnowDesktopJson SnowDesktopUtf8 bcrypt crypt32)
+    LINK_LIBRARIES SnowDesktopAtomicFile SnowDesktopJson SnowDesktopUtf8 bcrypt crypt32)
 
 # Shared native services used by the host and module-level behavior scenarios.
 # Data paths use deployment identity. Deployment actions and diagnostic logging
@@ -117,9 +119,9 @@ snowdesktop_add_runtime_module(SnowDesktopAppFonts
     LINK_LIBRARIES dwrite gdi32 ole32)
 snowdesktop_add_runtime_module(SnowDesktopNativeUtilities
     SOURCES src/common/utils.cpp src/icons/shell_icon_bitmap.cpp src/icons/shortcut_icon_resource.cpp
-        src/desktop/desktop_icon_settings.cpp
+        src/desktop/desktop_icon_settings.cpp src/platform/explorer_shell_launch.cpp
     LINK_LIBRARIES SnowDesktopRuntimeEnvironment SnowDesktopSettingsPolicy
-        comctl32 d2d1 dwrite gdi32 ole32 shell32 shcore shlwapi windowscodecs xmllite)
+        comctl32 d2d1 dwrite gdi32 ole32 shell32 shcore shlwapi user32 windowscodecs xmllite)
 snowdesktop_add_runtime_module(SnowDesktopLocalization
     SOURCES src/common/l10n.cpp
     LINK_LIBRARIES SnowDesktopJson)
@@ -202,7 +204,7 @@ snowdesktop_use_runtime_modules(snowwidget)
 snowdesktop_use_runtime_modules(SnowDesktopLauncher)
 
 target_link_libraries(SnowDesktop PRIVATE SnowDesktopJson)
-target_link_libraries(snowwidget PRIVATE SnowDesktopJson)
+target_link_libraries(snowwidget PRIVATE SnowDesktopJson SnowDesktopLocalization)
 target_link_libraries(SnowDesktopLauncher PRIVATE SnowDesktopJson)
 
 # These independent owners consume runtime animation/module policy without

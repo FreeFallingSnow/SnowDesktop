@@ -1,4 +1,5 @@
 #include "widget_view_text.h"
+#include "ui/render/d2d_color_text.h"
 
 #include "widget_draw_context.h"
 #include "widget_interaction_region.h"
@@ -324,7 +325,7 @@ void DrawWidgetStyledText(WidgetDrawContext* state, const WidgetViewHost& host,
         if (foreground)
         {
             if (ID2D1SolidColorBrush* brush = GetCachedBrush(state,
-                    static_cast<int>(*foreground), opacity))
+                    static_cast<int>(*foreground)))
                 layout->SetDrawingEffect(brush, range);
         }
     }
@@ -335,7 +336,7 @@ void DrawWidgetStyledText(WidgetDrawContext* state, const WidgetViewHost& host,
         DWRITE_TEXT_METRICS metrics{};
         const float contentHeight = SUCCEEDED(layout->GetMetrics(&metrics))
             ? std::min(layoutHeight, metrics.height) : layoutHeight;
-        state->ctx->DrawTextLayout(D2D1::Point2F(
+        DrawColorTextLayout(state->ctx, D2D1::Point2F(
             state->widgetRect.left + content.x,
             state->widgetRect.top + content.y +
                 ViewTextVerticalOffset(node, height, contentHeight)),

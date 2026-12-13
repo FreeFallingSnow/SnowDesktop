@@ -68,13 +68,11 @@ inline DockStackIndicatorPlacement PlaceDockStackIndicator(RECT frame, RECT outp
         }
     }
     if (!fits(bounds)) return {};
-    // The bridge retains hover on diagonal moves to either end of the pill.
-    // Only the pill itself becomes part of the popup's input region.
-    const RECT bridge = horizontal
-        ? RECT{std::min(frame.left, bounds.left), std::min(frame.bottom, bounds.bottom),
-            std::max(frame.right, bounds.right), std::max(frame.top, bounds.top)}
-        : RECT{std::min(frame.right, bounds.right), std::min(frame.top, bounds.top),
-            std::max(frame.left, bounds.left), std::max(frame.bottom, bounds.bottom)};
+    // A tooltip can extend beyond both the widget and the dots along the
+    // bar. Retain the path through it without making it an input region.
+    RECT bridge{};
+    UnionRect(&bridge, &frame, &bounds);
+    UnionRect(&bridge, &bridge, &nearTooltip);
     return {bounds, bridge};
 }
 
