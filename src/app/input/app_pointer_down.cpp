@@ -149,7 +149,20 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
                 widgetEngine_->BlurHostInput(false);
             }
             if (!onContent && !gutterHandled)
+            {
+                if (widgetEngine_)
+                {
+                    const char* eventName = surface == "dialog"
+                        ? "onDialogBackgroundPress"
+                        : (surface == "popover"
+                            ? "onPopoverBackgroundPress"
+                            : "onPanelBackgroundPress");
+                    widgetEngine_->InvokeMouseEvent(
+                        luaWidgetPanelRequest_.widgetId, eventName,
+                        localX, localY, 1, 0);
+                }
                 return;
+            }
             mouseDown_ = true;
             mouseDownPoint_ = pt;
             luaWidgetPanelMouseDown_ = true;

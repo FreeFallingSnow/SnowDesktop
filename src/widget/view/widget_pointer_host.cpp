@@ -151,6 +151,15 @@ void WidgetEngine::InvokeMouseEvent(const std::wstring& widgetId, const char* ca
             std::strcmp(callbackName, "onDialogWheel") == 0 ||
             std::strcmp(callbackName, "onPopoverWheel") == 0)
             action = "wheel";
+        else if (std::strcmp(callbackName, "onPanelBackgroundPress") == 0 ||
+            std::strcmp(callbackName, "onDialogBackgroundPress") == 0 ||
+            std::strcmp(callbackName, "onPopoverBackgroundPress") == 0)
+        {
+            if (!WidgetDeclaresFeature(w, "widget.panel.backgroundPress"))
+                return;
+            kind = eventSurface.c_str();
+            action = "backgroundPress";
+        }
         else if (std::strcmp(callbackName, "onPanelOpened") == 0)
         {
             kind = "panel";

@@ -410,6 +410,10 @@ local function render(context, model)
         model.editingTaskId = nil
     end
     model.editFocusPending = nil
+    if model.selectedId and not model.editingTaskId and hasKeyboardFocus
+        and interaction.isFocused("new-task") then
+        model.selectedId = nil
+    end
     local autoSort = automaticSorting()
     if model.drag and (autoSort or not interaction.isPressed("task.row." .. model.drag.id)) then
         cancelDrag(model)
@@ -769,10 +773,16 @@ local function event(_context, model, value)
         end
         return
     end
-    if (value.kind == "panel" or value.kind == "popover") and value.action == "closed" then
+    local panel = value.kind == "panel" or value.kind == "popover"
+    -- Gaps outside the list have no target. A real button must survive until click.
+    local blankPress = value.kind == "pointer" and value.action == "pointerDown"
+        and value.button == 1 and (not value.targetKey or value.targetKey == "tasks.background")
+    if blankPress or (panel and (value.action == "closed" or value.action == "backgroundPress"))
+        or (value.kind == "action" and value.id == "task.clearSelection") then
         cancelDrag(model)
         model.selectedId = nil
         model.editingTaskId = nil
+        model.editFocusPending = nil
         return
     end
     if value.kind ~= "action" then return end
@@ -826,10 +836,6 @@ local function event(_context, model, value)
             model.editingTaskId = nil
         end
         if value.action == "submit" then control.focus("new-task") end
-    elseif value.id == "task.clearSelection" then
-        cancelDrag(model)
-        model.selectedId = nil
-        model.editingTaskId = nil
     elseif value.id == "task.select" and id then
         if model.suppressSelection then
             model.suppressSelection = nil

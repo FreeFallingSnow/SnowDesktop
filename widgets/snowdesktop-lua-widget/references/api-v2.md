@@ -217,6 +217,7 @@ region 绑定的 hover、pressed、click、doubleClick、wheel 和菜单选择�
   当前可信用户动作；
 - `widget.panel`、`widget.dialog`、`widget.popover`：对应宿主 surface 的打开和关闭能力；
 - `widget.panel.options`：允许组件覆盖面板顶栏、内容边距和关闭行为，状态栏面板也支持同一组选项。
+- `widget.panel.backgroundPress`：在 `optionalFeatures` 声明后，左键按下面板、对话框或弹出层的宿主标题栏或内容外边距时，对应的 `panel`、`dialog` 或 `popover` 事件会收到 `action="backgroundPress"`。关闭按钮和滚动条不触发该通知。通知不授予可信手势权限。内容区空白仍由组件处理，旧宿主仅支持内容区处理。
   surface 内返回声明式树时还应分别探测 `view.surface.panel/dialog/popover`。
 - `widget.bar`：声明状态栏前景及面板，或在 Dock 两端呈现内容。桌面入口沿用 API v2。
 - `widget.statusBar.optionalPanel`：允许声明省略 `panel` 的状态栏条目。

@@ -496,6 +496,7 @@
     "interaction.tooltip",
     "l10n.format",
     "widget.bar",
-    "widget.panel"
+    "widget.panel",
+    "widget.panel.backgroundPress"
   ]
 }
