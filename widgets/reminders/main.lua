@@ -5,6 +5,7 @@ local taskPriority = module.require("modules/task_priority.lua")
 local taskOrder = module.require("modules/task_order.lua")
 
 local EDGE_FADE = widget.hasFeature("draw.clip.edgeFade")
+local hasKeyboardFocus = widget.hasFeature("interaction.keyboard")
 local hasBar = widget.hasFeature("widget.bar") and widget.hasFeature("draw.text.inkAlignment")
 local PANEL_WIDTH = 360
 local PANEL_HEIGHT = 336
@@ -402,6 +403,13 @@ local function render(context, model)
         model.editingTaskId = nil
         cancelDrag(model)
     end
+    -- A newly requested editor receives focus only after its first frame.
+    -- Subsequent clicks can move focus without dispatching a task action.
+    if model.editingTaskId and not model.editFocusPending and hasKeyboardFocus
+        and not interaction.isFocused("edit-task-" .. model.editingTaskId) then
+        model.editingTaskId = nil
+    end
+    model.editFocusPending = nil
     local autoSort = automaticSorting()
     if model.drag and (autoSort or not interaction.isPressed("task.row." .. model.drag.id)) then
         cancelDrag(model)
@@ -832,8 +840,8 @@ local function event(_context, model, value)
     elseif value.id == "task.edit" and id then
         cancelDrag(model)
         model.selectedId = id
-        model.editingTaskId = id
-        control.focus("edit-task-" .. id)
+        model.editFocusPending = control.focus("edit-task-" .. id)
+        model.editingTaskId = model.editFocusPending and id or nil
     elseif value.id == "task.toggle" and id then
         cancelDrag(model)
         model.editingTaskId = nil

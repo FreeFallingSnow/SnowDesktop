@@ -139,8 +139,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
                 widgetEngine_->HandleHostUiPointer(
                     luaWidgetPanelRequest_.widgetId,
                     localX, localY, 0, false, surface);
-            if (!onContent && !gutterHandled)
-                return;
+            // Header and margin presses also commit the active editor.
             if (widgetEngine_ &&
                 widgetEngine_->HasFocusedHostInput() &&
                 !widgetEngine_->IsFocusedHostInputAt(
@@ -149,6 +148,8 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
             {
                 widgetEngine_->BlurHostInput(false);
             }
+            if (!onContent && !gutterHandled)
+                return;
             mouseDown_ = true;
             mouseDownPoint_ = pt;
             luaWidgetPanelMouseDown_ = true;
