@@ -552,6 +552,7 @@ local function render(context, model)
     local deleteX = w - contentInset - deleteSize - metrics.spacingSm
     local textX = checkboxX + checkboxSize + metrics.spacingSm
     local editorW = math.max(unit, deleteX - textX - metrics.spacingSm)
+    local editPadding = metrics.spacingXs / 2
     local textW = math.max(unit, editorW - scrollbarReserve)
     local rows, contentHeight = taskLayout.build(tasks, draw.measureText,
         textW, fontSize, baseCardH, metrics.spacingXs, rowGap,
@@ -635,9 +636,10 @@ local function render(context, model)
         local displayText = row.text
         local measured = row.measured
         local textY = cardY + math.max(0, (cardH - measured.height) / 2)
-        local editShape = clipShape({ type = "rect", x = textX,
-            y = textY, width = editorW,
-            height = cardH - (textY - cardY) }, viewportShape)
+        -- Expand equally around the text so focus keeps its origin and wrap width.
+        local editShape = clipShape({ type = "rect", x = textX - editPadding,
+            y = textY - editPadding, width = editorW + 2 * editPadding,
+            height = measured.height + 2 * editPadding }, viewportShape)
         local editing = selected and model.editingTaskId == task.id and
             editShape ~= nil
         if editing then
@@ -657,7 +659,7 @@ local function render(context, model)
                 borderAlpha = 0.0,
                 focusedBorderAlpha = 0.0,
                 radius = 0,
-                padding = 0,
+                padding = editPadding,
                 borderThickness = metrics.strokeWidth,
                 selectAll = true,
                 liveUpdate = true,
