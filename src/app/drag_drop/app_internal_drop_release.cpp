@@ -5,12 +5,13 @@
 #include "drag_drop/ole_drag_rules.h"
 #include "ui/input/private_pointer.h"
 #include "ui/input/touch_input.h"
+#include <filesystem>
 
 DWORD DesktopApp::CommitInternalDragRelease(POINT point, DWORD keys, DWORD allowed)
 {
     const int mods = keys & (MK_CONTROL | MK_SHIFT | MK_ALT);
     // A mapped or frequent icon owns only its Dock entrance, including over Explorer.
-    const bool removeDockPin = !GetDockDragOutRemovalHint(point).empty();
+    bool removeDockPin = !GetDockDragOutRemovalHint(point).empty();
     if (!removeDockPin && IsNativeDockDropAt(point, dragSession_.SourceList()))
     {
         auto sources = dragSession_.SourceList();
@@ -31,6 +32,10 @@ DWORD DesktopApp::CommitInternalDragRelease(POINT point, DWORD keys, DWORD allow
     auto* slot = dragSession_.TargetSlot();
     const auto region = dragSession_.TargetRegion();
     const bool canDrop = target && region != HitRegion::None && region != HitRegion::Blocked;
+    // Mixed selections over the desktop bin must also process the collected files.
+    if (removeDockPin && canDrop && region == HitRegion::Handoff && target == GetDesktopGrid() &&
+        IsRecycleDropTarget(slot && slot->GetItem() ? slot->GetItem() : HitTestIcon(point)))
+        removeDockPin = false;
     const bool touch = !snowdesktop::private_pointer::Active() &&
         snowdesktop::touch_input::IsCurrentTouchInput();
     // A commit can rebuild the containers, so carry the destination by its stable ID.
@@ -174,17 +179,57 @@ DWORD DesktopApp::CommitItemHandoff(Item* item, const ItemDrop& drop, DWORD keys
     POINT point = drop.point;
     const bool dockSource = dynamic_cast<DockContainer*>(sources.origin) != nullptr;
     const bool recycle = IsRecycleDropTarget(item);
+    if (dockSource && recycle)
+    {
+        if (ChooseDropEffect(keys, allowed) != DROPEFFECT_MOVE) return DROPEFFECT_NONE;
+        if (sources.hasWidgets)
+            return !dynamic_cast<DockEntryItem*>(item) &&
+                MoveDockItemsToDesktop(items, ResolveDesktopRequestCell(sources, point))
+                ? DROPEFFECT_MOVE : DROPEFFECT_NONE;
+        DragSourceList files;
+        std::vector<Item*> pins;
+        for (const auto& source : sources.entries)
+        {
+            if (dynamic_cast<DockFrequentItem*>(source.item))
+            {
+                pins.push_back(source.item);
+                continue;
+            }
+            const auto* pin = dynamic_cast<DockEntryItem*>(source.item);
+            if (!pin || pin->GetEntryIndex() >= dockEntries_.size()) return DROPEFFECT_NONE;
+            const auto& entry = dockEntries_[pin->GetEntryIndex()];
+            if (entry.type != DockEntryType::DesktopItem || entry.reference != source.dockReference)
+                return DROPEFFECT_NONE;
+            if (entry.keepOnDesktop)
+            {
+                pins.push_back(source.item);
+                continue;
+            }
+            // GetPath() may resolve a folder shortcut. Recycle only the original file.
+            const auto index = FindItemIndexByKey(entry.reference);
+            if (index >= items_.size() || IsProtectedDesktopIcon(items_[index]) ||
+                items_[index].parsingName != source.filePath || !std::filesystem::path(source.filePath).is_absolute())
+                return DROPEFFECT_NONE;
+            files.entries.push_back({.desktopKey = source.desktopKey, .filePath = source.filePath,
+                .dockReference = source.dockReference, .fromDock = true});
+        }
+        const bool queued = !files.entries.empty() && QueueShellFileOperation(
+            snowdesktop::CreateRecycleBinDeleteRequest(files.FilePaths()),
+            [this, files](bool succeeded) {
+                if (succeeded) CompleteDockFileMove(files, files.FilePaths());
+                else RequestShellRefresh();
+                CheckRecycleBinStatus();
+            });
+        if (!queued && !files.entries.empty()) return DROPEFFECT_NONE;
+        const bool removed = !pins.empty() && RemoveDockDragOutItems(pins);
+        if (removed) LayoutItems();
+        return queued || removed ? DROPEFFECT_MOVE : DROPEFFECT_NONE;
+    }
     bool explicitFolder = IsOpenDockFolderPopupDropTarget(dragSession_.TargetContainer(), item);
     if (auto* dock = dynamic_cast<DockEntryItem*>(item))
     {
         const auto index = dock->GetEntryIndex();
         explicitFolder = index < dockEntries_.size() && IsFolderDockEntry(dockEntries_[index]);
-        if (dockSource && recycle)
-        {
-            if (!(allowed & DROPEFFECT_MOVE) || !RemoveDockDragOutItems(items)) return DROPEFFECT_NONE;
-            LayoutItems();
-            return DROPEFFECT_MOVE;
-        }
         if (IsLogicalDockEntryType(dock->GetEntryType()))
         {
             selectResults = sources.dropSelectionRevision.has_value();
@@ -197,9 +242,6 @@ DWORD DesktopApp::CommitItemHandoff(Item* item, const ItemDrop& drop, DWORD keys
             return receipt.Effect();
         }
     }
-    if (dockSource && recycle)
-        return (allowed & DROPEFFECT_MOVE) && MoveDockItemsToDesktop(items, ResolveDesktopRequestCell(sources, point))
-            ? DROPEFFECT_MOVE : DROPEFFECT_NONE;
 
     const auto* libraryItem = dynamic_cast<const snowdesktop::LibraryLocationDropItem*>(item);
     const auto libraryDrop = libraryItem ? std::optional(libraryItem->Drop()) : std::nullopt;

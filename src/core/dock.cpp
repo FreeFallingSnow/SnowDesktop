@@ -5591,9 +5591,10 @@ HitRegion DockContainer::HitTestDrag(POINT pt, Slot*& outSlot)
     const bool scrollsFiles = GetMagnificationLayout().scrollsFiles;
     const bool freeOrder = app_->dockSettings_.freeItemOrder;
     const auto& sources = app_->dragSession_.SourceList().entries;
-    const bool insertionOnly = IsRecycleBinDrag() || IsDockFrequentDrag(app_->dragSession_.Items()) ||
+    const bool layoutDrag = IsRecycleBinDrag() ||
         std::any_of(sources.begin(), sources.end(),
             [](const auto& source) { return source.fromDock && IsDockLayoutEntry(source.dockEntryType); });
+    const bool insertionOnly = layoutDrag || IsDockFrequentDrag(app_->dragSession_.Items());
     const auto& slots = GetSlots();
     for (const auto& slot : slots)
     {
@@ -5627,8 +5628,12 @@ HitRegion DockContainer::HitTestDrag(POINT pt, Slot*& outSlot)
 
         RECT handoffRect = bounds;
         InflateRect(&handoffRect, -16, -10);
-        if (recycleBinSlot && !insertionOnly &&
-            (!freeOrder || (!dynamic_cast<DockContainer*>(app_->dragSession_.Source()) && PtInRect(&handoffRect, pt))))
+        // Keep the edges sortable in free order, even on small Dock icons.
+        RECT recycleCenter = bounds;
+        InflateRect(&recycleCenter, -(bounds.right - bounds.left) / 4, -(bounds.bottom - bounds.top) / 4);
+        const bool fromDock = dynamic_cast<DockContainer*>(app_->dragSession_.Source()) != nullptr;
+        if (recycleBinSlot && !layoutDrag &&
+            (!freeOrder || PtInRect(fromDock ? &recycleCenter : &handoffRect, pt)))
         {
             resetDwell();
             const auto& sourceItems = app_->dragSession_.Items();
