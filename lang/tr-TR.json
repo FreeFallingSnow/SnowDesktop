@@ -3326,5 +3326,15 @@
   "app.menu.auto_arrange": "Otomatik düzenle",
   "dock.preview.recover_display": "Pencereyi göster",
   "dock.preview.cloak_recovery_hint": "Pencere beklenmedik şekilde gizlenmiş olabilir. Dock önizlemesinde “Pencereyi göster” seçeneğini kullanın.",
-  "dock.preview.cloak_recovery_failed": "Pencere hâlâ gizli ve gösterilemedi."
+  "dock.preview.cloak_recovery_failed": "Pencere hâlâ gizli ve gösterilemedi.",
+  "app.floating.windows": "Kayan pencereler",
+  "app.floating.reset": "Konumu sıfırla",
+  "app.floating.close": "Kapat",
+  "app.floating.close_all": "Tüm kayan pencereleri kapat",
+  "app.floating.pin": "Her zaman üstte tut",
+  "app.floating.unpin": "Üstte tutmayı bırak",
+  "app.floating.lock": "Konumu kilitle",
+  "app.floating.unlock": "Konum kilidini aç",
+  "app.floating.through": "Tıklamaları alttaki pencereye ilet",
+  "app.floating.interactive": "Tıklamaları yakala"
 }

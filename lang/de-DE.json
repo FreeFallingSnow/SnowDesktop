@@ -3326,5 +3326,15 @@
   "app.menu.auto_arrange": "Automatisch anordnen",
   "dock.preview.recover_display": "Fenster einblenden",
   "dock.preview.cloak_recovery_hint": "Das Fenster ist möglicherweise unerwartet ausgeblendet. Wählen Sie in der Dock-Vorschau „Fenster einblenden“.",
-  "dock.preview.cloak_recovery_failed": "Das Fenster ist weiterhin ausgeblendet und konnte nicht angezeigt werden."
+  "dock.preview.cloak_recovery_failed": "Das Fenster ist weiterhin ausgeblendet und konnte nicht angezeigt werden.",
+  "app.floating.windows": "Schwebende Fenster",
+  "app.floating.reset": "Position zurücksetzen",
+  "app.floating.close": "Schließen",
+  "app.floating.close_all": "Alle schwebenden Fenster schließen",
+  "app.floating.pin": "Immer im Vordergrund",
+  "app.floating.unpin": "Nicht mehr im Vordergrund",
+  "app.floating.lock": "Position sperren",
+  "app.floating.unlock": "Position entsperren",
+  "app.floating.through": "Klicks durchlassen",
+  "app.floating.interactive": "Klicks abfangen"
 }

@@ -3326,5 +3326,15 @@
   "app.menu.auto_arrange": "Auto Arrange",
   "dock.preview.recover_display": "Restore visibility",
   "dock.preview.cloak_recovery_hint": "The window may be unexpectedly hidden. Select Restore visibility on its Dock preview.",
-  "dock.preview.cloak_recovery_failed": "The window is still hidden and could not be shown."
+  "dock.preview.cloak_recovery_failed": "The window is still hidden and could not be shown.",
+  "app.floating.windows": "Floating windows",
+  "app.floating.reset": "Reset position",
+  "app.floating.close": "Close",
+  "app.floating.close_all": "Close all floating windows",
+  "app.floating.pin": "Keep on top",
+  "app.floating.unpin": "Stop keeping on top",
+  "app.floating.lock": "Lock position",
+  "app.floating.unlock": "Unlock position",
+  "app.floating.through": "Enable click-through",
+  "app.floating.interactive": "Disable click-through"
 }

@@ -3326,5 +3326,15 @@
   "app.menu.auto_arrange": "自動排列",
   "dock.preview.recover_display": "恢復顯示",
   "dock.preview.cloak_recovery_hint": "視窗可能被異常遮蔽。請在 Dock 縮圖中選擇「恢復顯示」。",
-  "dock.preview.cloak_recovery_failed": "視窗仍被遮蔽，暫時無法恢復顯示。"
+  "dock.preview.cloak_recovery_failed": "視窗仍被遮蔽，暫時無法恢復顯示。",
+  "app.floating.windows": "懸浮層",
+  "app.floating.reset": "重設位置",
+  "app.floating.close": "關閉",
+  "app.floating.close_all": "關閉所有懸浮層",
+  "app.floating.pin": "保持在最上層",
+  "app.floating.unpin": "取消置頂",
+  "app.floating.lock": "鎖定位置",
+  "app.floating.unlock": "解除位置鎖定",
+  "app.floating.through": "開啟滑鼠穿透",
+  "app.floating.interactive": "關閉滑鼠穿透"
 }

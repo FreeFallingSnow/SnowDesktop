@@ -3326,5 +3326,15 @@
   "app.menu.auto_arrange": "自動整列",
   "dock.preview.recover_display": "表示を復元",
   "dock.preview.cloak_recovery_hint": "ウィンドウが予期せず非表示になった可能性があります。Dock のプレビューで「表示を復元」を選んでください。",
-  "dock.preview.cloak_recovery_failed": "ウィンドウはまだ非表示で、表示を復元できませんでした。"
+  "dock.preview.cloak_recovery_failed": "ウィンドウはまだ非表示で、表示を復元できませんでした。",
+  "app.floating.windows": "フローティングウィンドウ",
+  "app.floating.reset": "位置をリセット",
+  "app.floating.close": "閉じる",
+  "app.floating.close_all": "すべてのフローティングウィンドウを閉じる",
+  "app.floating.pin": "常に手前に表示",
+  "app.floating.unpin": "最前面表示を解除",
+  "app.floating.lock": "位置を固定",
+  "app.floating.unlock": "位置の固定を解除",
+  "app.floating.through": "クリックを透過する",
+  "app.floating.interactive": "クリックの透過を解除"
 }

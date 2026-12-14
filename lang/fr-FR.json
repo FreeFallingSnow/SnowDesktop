@@ -3326,5 +3326,15 @@
   "app.menu.auto_arrange": "Réorganiser automatiquement",
   "dock.preview.recover_display": "Réafficher la fenêtre",
   "dock.preview.cloak_recovery_hint": "La fenêtre a peut-être été masquée de façon inattendue. Sélectionnez « Réafficher la fenêtre » dans son aperçu du Dock.",
-  "dock.preview.cloak_recovery_failed": "La fenêtre est toujours masquée et n’a pas pu être réaffichée."
+  "dock.preview.cloak_recovery_failed": "La fenêtre est toujours masquée et n’a pas pu être réaffichée.",
+  "app.floating.windows": "Fenêtres flottantes",
+  "app.floating.reset": "Réinitialiser la position",
+  "app.floating.close": "Fermer",
+  "app.floating.close_all": "Fermer toutes les fenêtres flottantes",
+  "app.floating.pin": "Toujours au premier plan",
+  "app.floating.unpin": "Désactiver le premier plan",
+  "app.floating.lock": "Verrouiller la position",
+  "app.floating.unlock": "Déverrouiller la position",
+  "app.floating.through": "Laisser passer les clics",
+  "app.floating.interactive": "Intercepter les clics"
 }

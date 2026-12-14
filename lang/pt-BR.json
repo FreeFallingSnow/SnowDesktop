@@ -3326,5 +3326,15 @@
   "app.menu.auto_arrange": "Organizar automaticamente",
   "dock.preview.recover_display": "Mostrar novamente",
   "dock.preview.cloak_recovery_hint": "A janela pode ter sido ocultada inesperadamente. Selecione “Mostrar novamente” na prévia do Dock.",
-  "dock.preview.cloak_recovery_failed": "A janela continua oculta e não pôde ser exibida."
+  "dock.preview.cloak_recovery_failed": "A janela continua oculta e não pôde ser exibida.",
+  "app.floating.windows": "Janelas flutuantes",
+  "app.floating.reset": "Redefinir posição",
+  "app.floating.close": "Fechar",
+  "app.floating.close_all": "Fechar todas as janelas flutuantes",
+  "app.floating.pin": "Manter no topo",
+  "app.floating.unpin": "Desafixar do topo",
+  "app.floating.lock": "Bloquear posição",
+  "app.floating.unlock": "Desbloquear posição",
+  "app.floating.through": "Permitir cliques através da janela",
+  "app.floating.interactive": "Interceptar cliques"
 }

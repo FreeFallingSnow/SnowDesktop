@@ -3326,5 +3326,15 @@
   "app.menu.auto_arrange": "Rozmieść automatycznie",
   "dock.preview.recover_display": "Pokaż ponownie",
   "dock.preview.cloak_recovery_hint": "Okno mogło zostać niespodziewanie ukryte. Wybierz „Pokaż ponownie” w jego podglądzie w Docku.",
-  "dock.preview.cloak_recovery_failed": "Okno nadal jest ukryte i nie udało się go wyświetlić."
+  "dock.preview.cloak_recovery_failed": "Okno nadal jest ukryte i nie udało się go wyświetlić.",
+  "app.floating.windows": "Okna pływające",
+  "app.floating.reset": "Resetuj położenie",
+  "app.floating.close": "Zamknij",
+  "app.floating.close_all": "Zamknij wszystkie okna pływające",
+  "app.floating.pin": "Zawsze na wierzchu",
+  "app.floating.unpin": "Wyłącz wyświetlanie na wierzchu",
+  "app.floating.lock": "Zablokuj położenie",
+  "app.floating.unlock": "Odblokuj położenie",
+  "app.floating.through": "Przepuszczaj kliknięcia",
+  "app.floating.interactive": "Przechwytuj kliknięcia"
 }

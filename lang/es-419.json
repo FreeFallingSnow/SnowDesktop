@@ -3326,5 +3326,15 @@
   "app.menu.auto_arrange": "Organizar automáticamente",
   "dock.preview.recover_display": "Volver a mostrar",
   "dock.preview.cloak_recovery_hint": "Es posible que la ventana se haya ocultado inesperadamente. Selecciona «Volver a mostrar» en su vista previa del Dock.",
-  "dock.preview.cloak_recovery_failed": "La ventana sigue oculta y no se pudo mostrar."
+  "dock.preview.cloak_recovery_failed": "La ventana sigue oculta y no se pudo mostrar.",
+  "app.floating.windows": "Ventanas flotantes",
+  "app.floating.reset": "Restablecer posición",
+  "app.floating.close": "Cerrar",
+  "app.floating.close_all": "Cerrar todas las ventanas flotantes",
+  "app.floating.pin": "Mantener en primer plano",
+  "app.floating.unpin": "Dejar de mantener en primer plano",
+  "app.floating.lock": "Bloquear posición",
+  "app.floating.unlock": "Desbloquear posición",
+  "app.floating.through": "Permitir clics a través",
+  "app.floating.interactive": "Interceptar clics"
 }

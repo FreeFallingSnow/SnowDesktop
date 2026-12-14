@@ -3326,5 +3326,15 @@
   "app.menu.auto_arrange": "Упорядочивать автоматически",
   "dock.preview.recover_display": "Показать окно",
   "dock.preview.cloak_recovery_hint": "Возможно, окно было неожиданно скрыто. Выберите «Показать окно» в его миниатюре в Dock.",
-  "dock.preview.cloak_recovery_failed": "Окно по-прежнему скрыто, и его не удалось показать."
+  "dock.preview.cloak_recovery_failed": "Окно по-прежнему скрыто, и его не удалось показать.",
+  "app.floating.windows": "Плавающие окна",
+  "app.floating.reset": "Сбросить положение",
+  "app.floating.close": "Закрыть",
+  "app.floating.close_all": "Закрыть все плавающие окна",
+  "app.floating.pin": "Поверх всех окон",
+  "app.floating.unpin": "Отключить показ поверх окон",
+  "app.floating.lock": "Закрепить положение",
+  "app.floating.unlock": "Снять фиксацию положения",
+  "app.floating.through": "Пропускать щелчки мыши",
+  "app.floating.interactive": "Перехватывать щелчки мыши"
 }
