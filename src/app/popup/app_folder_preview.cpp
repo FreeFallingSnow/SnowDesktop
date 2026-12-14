@@ -471,7 +471,7 @@ bool DesktopApp::TryFolderPreviewActivation(POINT point, WPARAM keyState, const 
     const auto dockItemStamp = dockCollectionActivation
         ? snowdesktop::shell_icon_request::Stamp(items_[dockItem]) : std::wstring{};
     const auto interaction = selectionController_.InteractionRevision();
-    const auto finish = [this, target, point, expectedPopupPath, forcePreview, clearTriggerSelection, fromMenu, keyboard,
+    const auto activate = [this, target, point, expectedPopupPath, forcePreview, clearTriggerSelection, fromMenu, keyboard,
                             dockFolderSourceId, popupGeneration, duringDrag, dragRequest, touchActivation,
                             dockCollectionActivation, dockItemStamp, interaction]
         (const snowdesktop::item_location::FolderTarget& resolved) {
@@ -643,6 +643,19 @@ bool DesktopApp::TryFolderPreviewActivation(POINT point, WPARAM keyState, const 
             RefreshDwellDragTarget(lastMousePoint_);
             PresentPointerInteractionFrame();
         }
+    };
+    // Resolve shortcuts first. Only a directory changes the fan into a panel.
+    // Recheck the original target and drag position in activate after folding.
+    const auto finish = [this, activate, popupGeneration, inPopup = target.inPopup, known = target.knownDirectory]
+        (const snowdesktop::item_location::FolderTarget& resolved) {
+        if (inPopup && popupGeneration == floatingPopupMouseHookGeneration_ &&
+            !resolved.path.empty() && (known || resolved.available))
+        {
+            const auto* popup = GetOpenPopupWidget();
+            if (popup && UsesCollectionPopupFan(*popup) &&
+                StartCollectionPopupFanFold([activate, resolved] { activate(resolved); })) return;
+        }
+        activate(resolved);
     };
     if (target.knownDirectory)
     {

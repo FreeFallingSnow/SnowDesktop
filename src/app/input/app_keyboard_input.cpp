@@ -1014,14 +1014,12 @@ bool DesktopApp::OnKeyDown(WPARAM key, bool repeated)
     break;
     case 'A':
         if (!ctrl) break;
-        if (popupKeyboardTarget)
-            ShowAllCollectionPopupItems();
         handled = true;
         restoreFloatingDockLayer = true;
     {
-        if (auto* popup = GetOpenPopupWidget();
-            popupKeyboardTarget && popup)
-        {
+        const auto selectPopup = [this] {
+            auto* popup = GetOpenPopupWidget();
+            if (!popup) return;
             const size_t owner = dockFolderPopupOpen_
                 ? FindWidgetIndexById(dockFolderPopupMappingWidgetId_) : popupWidgetIndex_;
             const auto targets = GetPopupSelectionTargets();
@@ -1041,6 +1039,10 @@ bool DesktopApp::OnKeyDown(WPARAM key, bool repeated)
             keyboardNavVisualFocus_ = true;
             InvalidateRect(
                 hwnd_, nullptr, FALSE);
+        };
+        if (popupKeyboardTarget && GetOpenPopupWidget())
+        {
+            if (!ShowAllCollectionPopupItems(selectPopup)) selectPopup();
             break;
         }
         const size_t widgetIndex = GetSelectionWidgetIndex();

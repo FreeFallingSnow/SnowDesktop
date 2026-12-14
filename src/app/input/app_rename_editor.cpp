@@ -113,7 +113,8 @@ void DesktopApp::BeginNewItemRename(const std::optional<NewItemRename>& request)
         }
         auto* categories = dynamic_cast<FileCategories*>(view);
         if (!categories) return;
-        if (inPopup && !group) ShowAllCollectionPopupItems();
+        if (inPopup && !group && ShowAllCollectionPopupItems([this, request] { BeginNewItemRename(request); }))
+            return;
         const auto key = ToUpperInvariant(items_[itemIndex].layoutKey);
         const auto& filtered = categories->GetSearchResultKeys();
         if (std::find(filtered.begin(), filtered.end(), key) == filtered.end()) revealAll(*categories);
@@ -406,7 +407,14 @@ BeginRenameDockFolderPopupEntry(
         dockFolderPopupContainer_->SetPopupResizeTransition({});
         RefreshDockFolderPopupGeometry();
     }
-    ShowAllCollectionPopupItems();
+    if (UsesCollectionPopupFan(dockFolderPopupWidget_) &&
+        ShowAllCollectionPopupItems([this, path = dockFolderPopupWidget_.folderEntries[memberIndex].fullPath] {
+            if (!dockFolderPopupOpen_) return;
+            const auto& entries = dockFolderPopupWidget_.folderEntries;
+            const auto found = std::find_if(entries.begin(), entries.end(),
+                [&](const auto& entry) { return entry.fullPath == path; });
+            if (found != entries.end()) BeginRenameDockFolderPopupEntry(static_cast<size_t>(found - entries.begin()));
+        })) return;
     // memberIndex addresses the source folder; geometry addresses the
     // filtered visible order. A hidden entry has no rename anchor.
     const size_t visibleCount = GetPopupItemCount(dockFolderPopupWidget_);

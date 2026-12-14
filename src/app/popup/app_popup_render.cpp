@@ -663,17 +663,24 @@ void DesktopApp::DrawCollectionPopup(
         if (visibility <= 0.001f) return;
         const bool hovered = popupItemCount > 0 && popupAnimation_.IsInteractive() &&
             layout::FanItemContains(pose, lastMousePoint_);
+        const float distance = static_cast<float>(slot / static_cast<double>(std::max<size_t>(1, fanCapacity)));
         float progress = 1.0f;
         if (applyAnimation && animation.progress < 1.0f &&
             snowdesktop::animation::RuntimePopupEffect() != snowdesktop::animation::Fade)
-            progress = layout::FanRevealProgress(animation.progress,
-                static_cast<float>(slot / static_cast<double>(std::max<size_t>(1, fanCapacity))));
+            progress = layout::FanRevealProgress(animation.progress, distance);
+        const float fold = applyAnimation ? popupFanFoldProgress_ : 0.0f;
+        const float travel = layout::FanRevealProgress(fold, distance);
+        progress *= 1.0f - travel;
+        const bool showLabel = fold < 0.45f;
+        const float labelOpacity = 1.0f - layout::FanRevealProgress(fold / 0.45f, 0.0f);
         const D2D1_POINT_2F center = D2D1::Point2F(pose.center.x, pose.center.y);
         const float originX = popupHasAnchor_ ? static_cast<float>(popupAnchorPoint_.x) : center.x;
         const float originY = popupHasAnchor_ ? static_cast<float>(popupAnchorPoint_.y) :
             static_cast<float>(CollectionPopupFanRootAbove() ? popupRect_.top : popupRect_.bottom);
         const auto unfolding = layout::FanUnfoldCenter({originX, originY}, pose.center, progress);
-        const auto iconPose = D2D1::Matrix3x2F::Rotation(pose.angle * progress, center) *
+        const float size = 1.0f - 0.55f * travel;
+        const auto iconPose = D2D1::Matrix3x2F::Scale(size, size, center) *
+            D2D1::Matrix3x2F::Rotation(pose.angle * progress, center) *
             D2D1::Matrix3x2F::Translation(unfolding.x - center.x, unfolding.y - center.y);
         const float iconOpacity = progress * visibility * (cut ? 0.5f : 1.0f);
         D2D1_MATRIX_3X2_F transform{};
@@ -683,15 +690,19 @@ void DesktopApp::DrawCollectionPopup(
         collectFanBackdrop(glassBitmap, pose.icon, iconPose, animation.opacity * iconOpacity);
 
         // Only the filename has a small backing. The arc and its gaps stay transparent.
-        RECT shadow = pose.label;
-        OffsetRect(&shadow, 0, layout::ScaleDimension(2, popupMetrics.scale));
-        DrawD2DRoundedRectangle(ctx, shadow, 5.0f * popupMetrics.scale,
-            D2D1::ColorF(0, 0, 0, 0.16f), D2D1::ColorF(0, 0, 0, 0), 0);
-        const auto labelFill = selected ? D2D1::ColorF(0.16f, 0.43f, 0.82f, 0.95f) :
-            (collectionPopupLightTheme_ ? D2D1::ColorF(0.96f, 0.96f, 0.96f, hovered ? 0.96f : 0.86f) :
-                D2D1::ColorF(0.12f, 0.12f, 0.14f, hovered ? 0.88f : 0.72f));
-        DrawD2DRoundedRectangle(ctx, pose.label, 5.0f * popupMetrics.scale,
-            labelFill, D2D1::ColorF(0, 0, 0, 0), 0);
+        if (showLabel)
+        {
+            PopupOpacityScope labelBackground(ctx, true, labelOpacity);
+            RECT shadow = pose.label;
+            OffsetRect(&shadow, 0, layout::ScaleDimension(2, popupMetrics.scale));
+            DrawD2DRoundedRectangle(ctx, shadow, 5.0f * popupMetrics.scale,
+                D2D1::ColorF(0, 0, 0, 0.16f), D2D1::ColorF(0, 0, 0, 0), 0);
+            const auto labelFill = selected ? D2D1::ColorF(0.16f, 0.43f, 0.82f, 0.95f) :
+                (collectionPopupLightTheme_ ? D2D1::ColorF(0.96f, 0.96f, 0.96f, hovered ? 0.96f : 0.86f) :
+                    D2D1::ColorF(0.12f, 0.12f, 0.14f, hovered ? 0.88f : 0.72f));
+            DrawD2DRoundedRectangle(ctx, pose.label, 5.0f * popupMetrics.scale,
+                labelFill, D2D1::ColorF(0, 0, 0, 0), 0);
+        }
         if (hovered || selected)
             DrawD2DRoundedRectangle(ctx, pose.icon, 7.0f * popupMetrics.scale,
                 D2D1::ColorF(1, 1, 1, selected ? 0.18f : 0.10f),
@@ -738,14 +749,18 @@ void DesktopApp::DrawCollectionPopup(
             DrawIconWithShadows(ctx, pose.icon, popupMetrics.scale, fanStrength,
                 [&](auto* drawing) { drawIcon(drawing, pose.icon); });
         }
-        const RECT textRect = layout::FanLabelTextRect(pose.label, popupMetrics.scale);
-        const auto text = pendingFile ? pendingFile->DisplayName() : GetCollectionPopupFanLabel(index);
-        auto* labelLayout = GetCollectionPopupFanTextLayout(text,
-            static_cast<float>(std::max<LONG>(1, textRect.right - textRect.left)),
-            static_cast<float>(std::max<LONG>(1, textRect.bottom - textRect.top)), true);
-        DrawD2DTextEllipsis(ctx, text, textRect,
-            fanTitleTextFormat_.Get(), selected ? D2D1::ColorF(D2D1::ColorF::White) : popupTextColor(1.0f),
-            DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true, labelLayout);
+        if (showLabel)
+        {
+            PopupOpacityScope labelText(ctx, true, labelOpacity);
+            const RECT textRect = layout::FanLabelTextRect(pose.label, popupMetrics.scale);
+            const auto text = pendingFile ? pendingFile->DisplayName() : GetCollectionPopupFanLabel(index);
+            auto* labelLayout = GetCollectionPopupFanTextLayout(text,
+                static_cast<float>(std::max<LONG>(1, textRect.right - textRect.left)),
+                static_cast<float>(std::max<LONG>(1, textRect.bottom - textRect.top)), true);
+            DrawD2DTextEllipsis(ctx, text, textRect,
+                fanTitleTextFormat_.Get(), selected ? D2D1::ColorF(D2D1::ColorF::White) : popupTextColor(1.0f),
+                DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true, labelLayout);
+        }
         ctx->SetTransform(transform);
     };
     const auto drawFanItem = [&](size_t index, const auto& item, const DesktopItem* desktopItem, const FolderEntry* pendingFile = nullptr) {

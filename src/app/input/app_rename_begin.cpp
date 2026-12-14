@@ -15,8 +15,9 @@ void DesktopApp::BeginRenameSelected(
 {
     CancelRenameClick();
     if (renameController_.IsActive()) return;
-    if (const auto* popup = GetOpenPopupWidget(); popup && UsesCollectionPopupFan(*popup))
-        ShowAllCollectionPopupItems();
+    if (ShowAllCollectionPopupItems([this, dockRenameAnchor, rendererAnchor] {
+            BeginRenameSelected(dockRenameAnchor, rendererAnchor);
+        })) return;
     renameCommitPending_ = false;
 
     if (IsCollectionPopupKeyboardTarget() &&

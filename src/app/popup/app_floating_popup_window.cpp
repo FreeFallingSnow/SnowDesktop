@@ -287,6 +287,7 @@ void DesktopApp::StopFloatingPopupOutsideClickMonitor()
 
 void DesktopApp::AdvanceFloatingPopupContentGeneration()
 {
+    CancelCollectionPopupFanFold();
     dockCollectionMouseLeaveGeneration_.reset();
     floatingPopupPointerGenerationStartedAt_ = GetTickCount();
     collectionPopupMenuReturnForeground_ = nullptr;
@@ -961,7 +962,8 @@ bool DesktopApp::RenderFloatingPopupCompositionFrame()
         // The fan has no snapshot overlay. While its host is visible, reuse the
         // transparent DComp layer and draw the moving scene on its sRGB buffer.
         // The surrounding frame still publishes the matching glass with it.
-        if (collection && UsesCollectionPopupFan(*collection) && popupAnimation_.IsAnimating() &&
+        if (collection && UsesCollectionPopupFan(*collection) &&
+            (popupAnimation_.IsAnimating() || popupFanFoldToken_) &&
             IsWindowVisible(floatingPopupHwnd_) && backdrop.HasSrgbContent(srgbKey) &&
             floatingPopupSurfaces_.Content() && !retireCollection && !retireLuaPanel &&
             !popupAnimationOverlay_.active && !IsLuaPanelHostedByFloatingWindow())

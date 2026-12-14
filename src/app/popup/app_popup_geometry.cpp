@@ -417,6 +417,7 @@ bool DesktopApp::IsCollectionPopupFanItemVisible(const RECT& popup, size_t index
 
 void DesktopApp::ResetCollectionPopupFanScroll()
 {
+    CancelCollectionPopupFanFold();
     if (popupFanScrollFrameToken_) uiAnimationScheduler_.Cancel(popupFanScrollFrameToken_);
     popupFanScrollFrameToken_ = 0;
     popupFanScroll_ = {};
@@ -454,15 +455,11 @@ void DesktopApp::EnsureCollectionPopupFanItemVisible(size_t index)
         snowdesktop::UiAnimationScheduler::MonotonicMilliseconds(), 0);
 }
 
-void DesktopApp::ShowAllCollectionPopupItems()
+bool DesktopApp::ShowAllCollectionPopupItems(std::function<void()> resume)
 {
-    if (GetGroupPopupView()) return;
+    if (GetGroupPopupView()) return false;
     const auto* widget = GetOpenPopupWidget();
-    if (!widget || !UsesCollectionPopupFan(*widget) || GetPopupItemCount(*widget) == 0) return;
-    const RECT previousBounds = popupRect_;
-    // This is a change of the same popup, not an outside click. Retire queued
-    // hook notifications against the old fan before its hit region shrinks.
-    AdvanceFloatingPopupContentGeneration();
+    if (!widget || !UsesCollectionPopupFan(*widget) || GetPopupItemCount(*widget) == 0) return false;
     if (handlingFloatingPopupInput_)
     {
         // The Dock's timer also samples physical presses. Consume this handled
@@ -473,6 +470,23 @@ void DesktopApp::ShowAllCollectionPopupItems()
             (floatingDockPointerButtonsDown_ & ~leftButtonBit) |
             ((state & 0x8000) ? leftButtonBit : 0);
     }
+    if (StartCollectionPopupFanFold([this, resume = std::move(resume)] {
+            ExpandCollectionPopupFan();
+            if (resume && popupFanShowAll_ && IsCollectionPopupInteractive()) resume();
+        })) return true;
+    ExpandCollectionPopupFan();
+    return false;
+}
+
+void DesktopApp::ExpandCollectionPopupFan()
+{
+    if (GetGroupPopupView()) return;
+    const auto* widget = GetOpenPopupWidget();
+    if (!widget || !UsesCollectionPopupFan(*widget) || GetPopupItemCount(*widget) == 0) return;
+    const RECT previousBounds = popupRect_;
+    // This is a change of the same popup, not an outside click. Retire queued
+    // hook notifications against the old fan before its hit region shrinks.
+    AdvanceFloatingPopupContentGeneration();
     ResetCollectionPopupAnimationCache();
     ResetCollectionPopupFanScroll();
     popupFanShowAll_ = true;

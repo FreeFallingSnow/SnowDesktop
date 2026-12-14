@@ -551,8 +551,9 @@ struct NativeAnimationTest
         if (ok && scenario.route == Route::FanAll)
             ok = step("show-all", [&] {
                 app.ShowAllCollectionPopupItems();
-                return app.popupFanShowAll_ && app.popupAnimation_.IsAnimating();
-            }, [&] { return app.IsCollectionPopupInteractive() && !app.popupAnimation_.IsAnimating(); });
+                return app.popupFanFoldToken_ || (app.popupFanShowAll_ && app.popupAnimation_.IsAnimating());
+            }, [&] { return app.popupFanShowAll_ && app.IsCollectionPopupInteractive() &&
+                !app.popupFanFoldToken_ && !app.popupAnimation_.IsAnimating(); });
         if (ok && scenario.route == Route::Resize)
         {
             for (const bool list : {true, false})

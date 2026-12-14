@@ -474,6 +474,48 @@ void DesktopApp::OpenDockFolderPopupAt(
     UpdateFloatingPopupWindowBounds(true);
 }
 
+void DesktopApp::CancelCollectionPopupFanFold()
+{
+    if (popupFanFoldToken_) uiAnimationScheduler_.Cancel(popupFanFoldToken_);
+    popupFanFoldToken_ = 0;
+    popupFanFoldProgress_ = 0.0f;
+}
+
+bool DesktopApp::StartCollectionPopupFanFold(std::function<void()> complete)
+{
+    if (popupFanFoldToken_) return true;
+    namespace motion = snowdesktop::animation;
+    const auto effect = motion::RuntimePopupEffect();
+    if (effect == motion::NoEffect || effect == motion::Fade || !IsCollectionPopupInteractive())
+        return false;
+
+    // Keep the live source (including its scroll offset and glass) until the
+    // last slot reaches the Dock. The panel gets its own snapshot afterwards.
+    const auto generation = floatingPopupMouseHookGeneration_;
+    const double start = snowdesktop::UiAnimationScheduler::MonotonicMilliseconds();
+    const double duration = 140.0 * motion::RuntimeDurationScale(motion::SpeedScene::Popup);
+    popupFanFoldToken_ = uiAnimationScheduler_.StartAnimation(snowdesktop::UiAnimationSurface::Popup,
+        [this, generation, start, duration, effect, complete = std::move(complete)](double now) {
+            const auto* source = GetOpenPopupWidget();
+            const bool valid = !exitRequested_ && generation == floatingPopupMouseHookGeneration_ &&
+                source && IsCollectionPopupInteractive() && UsesCollectionPopupFan(*source);
+            if (valid && now < start + duration && snowdesktop::animation::RuntimePopupEffect() == effect)
+            {
+                popupFanFoldProgress_ = static_cast<float>(std::clamp((now - start) / duration, 0.0, 1.0));
+                InvalidateCollectionPopupAnimation();
+                return true;
+            }
+            popupFanFoldToken_ = 0;
+            popupFanFoldProgress_ = 0.0f;
+            if (valid) complete();
+            // A changed drag or selection may have invalidated the request.
+            if (IsCollectionPopupInteractive() && generation == floatingPopupMouseHookGeneration_)
+                InvalidateCollectionPopupAnimation();
+            return false;
+        });
+    return popupFanFoldToken_ != 0;
+}
+
 void DesktopApp::StartCollectionPopupAnimation(
     bool reverseClosingAnimation, bool fromFan, HMONITOR deferredDockPromotion)
 {
@@ -491,10 +533,11 @@ void DesktopApp::StartCollectionPopupAnimation(
     if (!(reverseClosingAnimation && popupFanShowAll_))
     {
         const bool fan = widget && UsesCollectionPopupFan(*widget);
+        const bool fade = snowdesktop::animation::RuntimePopupEffect() == snowdesktop::animation::Fade;
         popupAnimation_.Configure(
-            fromFan || snowdesktop::animation::RuntimePopupEffect() == snowdesktop::animation::Fade,
+            fade,
             snowdesktop::animation::RuntimeDurationScale(snowdesktop::animation::SpeedScene::Popup) *
-                (fromFan ? 0.7 : (fan ? 2.4 : 1.0)),
+                (fromFan && fade ? 0.7 : (fan ? 2.4 : 1.0)),
             !fan);
     }
     if (!reverseClosingAnimation)
@@ -791,6 +834,13 @@ void DesktopApp::ContinueCollectionPopupSwitch()
 void DesktopApp::BeginCollectionPopupClose(bool clearSelection)
 {
     if (!IsCollectionPopupHostedByFloatingWindow()) return;
+    // Cancel the pending panel, but let the regular close continue from the
+    // partially folded pose. ResetCollectionPopupFanScroll retires it.
+    if (popupFanFoldToken_)
+    {
+        uiAnimationScheduler_.Cancel(popupFanFoldToken_);
+        popupFanFoldToken_ = 0;
+    }
     collectionPopupKeyboardReturn_ = {};
     CancelRenameClick();
     folderPreviewTargetReads_.CancelPreview();
@@ -849,8 +899,7 @@ void DesktopApp::BeginCollectionPopupClose(bool clearSelection)
         snowdesktop::UiAnimationScheduler::MonotonicMilliseconds());
     if (popupFanShowAll_)
     {
-        // The short fan-to-panel fade is only for the view change. A close
-        // during that fade keeps its current opacity and full panel size.
+        // Preserve the current pose when reversing a panel opening.
         popupAnimation_.Advance(now);
         const bool fadingIn = popupAnimation_.IsAnimating() &&
             popupAnimation_.GetVisual().opacity < 1.0f;

@@ -3610,7 +3610,11 @@ private:
         const RECT& popup, size_t index, const FolderEntry* pendingFile = nullptr) const;
     bool HitTestCollectionPopupItem(const RECT& popup, size_t index, POINT point) const;
     bool HitTestCollectionPopupFanScroll(const RECT& popup, POINT point) const;
-    void ShowAllCollectionPopupItems();
+    bool StartCollectionPopupFanFold(std::function<void()> complete);
+    void CancelCollectionPopupFanFold();
+    // True when the caller must wait for the panel before using its layout.
+    bool ShowAllCollectionPopupItems(std::function<void()> resume = {});
+    void ExpandCollectionPopupFan();
     double GetCollectionPopupFanScrollOffset(const RECT& popup) const;
     bool IsCollectionPopupFanItemVisible(const RECT& popup, size_t index) const;
     void ScrollCollectionPopupFan(double amount);
@@ -5308,6 +5312,8 @@ private:
     int popupScrollOffset_ = 0;
     // Per-open presentation only; never persisted over the object's preference.
     bool popupFanShowAll_ = false;
+    snowdesktop::UiScheduleToken popupFanFoldToken_ = 0;
+    float popupFanFoldProgress_ = 0.0f;
     bool popupFanActionFocused_ = false;
     snowdesktop::collection_popup_layout::FanScrollState popupFanScroll_;
     snowdesktop::UiScheduleToken popupFanScrollFrameToken_ = 0;
