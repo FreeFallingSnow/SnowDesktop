@@ -587,7 +587,7 @@ GridSpan GridDimensions(const GridPage& page, POINT spacing) noexcept
 }
 
 HRESULT ArrangeIcons(const std::vector<std::vector<std::wstring>>& groups,
-    ArrangeOptions options, std::stop_token stop)
+    std::span<const std::wstring> mappedSources, ArrangeOptions options, std::stop_token stop)
 {
     if (stop.stop_requested()) return HRESULT_FROM_WIN32(ERROR_CANCELLED);
     const DesktopDpiScope dpiScope;
@@ -655,6 +655,10 @@ HRESULT ArrangeIcons(const std::vector<std::vector<std::wstring>>& groups,
     for (size_t group = 0; group < groups.size(); ++group)
         for (size_t index = 0; index < groups[group].size(); ++index)
             ranks.try_emplace(ToUpperInvariant(groups[group][index]), group, index);
+    // A mapped source still confirms a desktop match, but sorts with all remaining icons.
+    const Rank remainder{groups.size(), 0};
+    for (const auto& name : mappedSources)
+        ranks.try_emplace(ToUpperInvariant(name), remainder);
 
     struct Entry
     {
@@ -683,7 +687,7 @@ HRESULT ArrangeIcons(const std::vector<std::vector<std::wstring>>& groups,
         const auto found = ranks.find(ToUpperInvariant(ParsingName(folder.Get(), child)));
         anyMatch |= found != ranks.end();
         entries.push_back({std::move(owner), position,
-            found == ranks.end() ? Rank{groups.size(), 0} : found->second,
+            found == ranks.end() ? remainder : found->second,
             {static_cast<size_t>(page - pages.begin()),
                 options.byRows ? screenPosition.y : screenPosition.x,
                 options.byRows ? screenPosition.x : screenPosition.y}});
