@@ -783,6 +783,7 @@
 ---@field trustedGesture? boolean
 ---@field floatingId? string
 ---@field dragging? boolean
+---@field cornerRadius? integer Effective floating radius in physical pixels.
 ---@field position? {x:integer,y:integer}
 ---@field surface? 'desktop'|'panel'|'dialog'|'popover'|'floating'
 ---@field reason? string
@@ -946,6 +947,7 @@
 ---@field bottom? integer 0–900 pixels.
 
 ---@class SnowWidgetPanelOptions
+---@field cornerRadius? integer Physical pixels, 0..2048, default 18. Probe widget.panel.cornerRadius.
 ---@field title? string
 ---@field width? integer Logical pixels for bar-anchored panels. Physical pixels for other panels.
 ---@field height? integer Uses the same units as width.
@@ -1377,6 +1379,7 @@ function widget.openPopover(options) end
 function widget.closePopover() end
 
 ---@class SnowFloatingOptions
+---@field cornerRadius? integer Physical pixels, 0..2048, default 18. Probe widget.floating.cornerRadius. Ignored for transparent backgrounds.
 ---@field title? string
 ---@field width? integer Outer dimensions in DIPs, 32..2048. Default 320.
 ---@field height? integer Default 240.
@@ -1398,6 +1401,7 @@ function widget.closePopover() end
 ---@field placement? {anchor?:'center'|'cursor'|'topLeft'|'topRight'|'bottomLeft'|'bottomRight',inset?:integer,offsetX?:integer,offsetY?:integer}
 
 ---@class SnowFloatingInfo
+---@field cornerRadius integer Effective radius in physical pixels after fitting the window.
 ---@field visible boolean
 ---@field focused boolean
 ---@field opened boolean

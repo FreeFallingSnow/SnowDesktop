@@ -94,7 +94,7 @@ RECT DesktopApp::GetDesktopHoverDamage(POINT point, const DockContainer* dock) c
     if (GetOpenPopupWidget() && !IsCollectionPopupHostedByFloatingWindow() && PtInRect(&popupRect_, point))
         include(popupRect_, 6);
     if (!luaWidgetPanelRequest_.widgetId.empty() && !ShouldShowFloatingPopupWindow() &&
-        PtInRect(&luaWidgetPanelRect_, point))
+        LuaWidgetPanelContains(luaWidgetPanelRect_, point))
         include(luaWidgetPanelRect_, 6);
     if (IsPointInUsageGuide(point)) include(usageGuideFrame_, 4);
     RECT left{}, right{};
@@ -1438,8 +1438,9 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
             widgetEngine_ &&
             widgetEngine_->HandleHostInputPointerUp(
                 panelWidgetId, localX, localY, surface);
+        const bool inContent = PtInRect(&content, upPoint) && LuaWidgetPanelContains(GetLuaWidgetPanelRect(), upPoint);
         const bool dispatchMouseUp = widgetEngine_ && !hostInputHandled &&
-            (PtInRect(&content, upPoint) || pointerCaptured);
+            (inContent || pointerCaptured);
         if (dispatchMouseUp)
         {
             const char* upEvent = surface == "dialog"
@@ -1454,7 +1455,7 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
                 panelWidgetId,
                 upEvent,
                 localX, localY, 1, 0);
-            if (panelStillInteractive() && PtInRect(&content, upPoint))
+            if (panelStillInteractive() && inContent)
             {
                 widgetEngine_->InvokeMouseEvent(
                     panelWidgetId,

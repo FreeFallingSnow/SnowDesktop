@@ -80,7 +80,7 @@ void DesktopApp::OnMouseWheel(WPARAM wp, LPARAM lp, std::optional<bool> touchFan
     {
         if (!luaWidgetPanelAnimation_.IsInteractive()) return;
         const RECT panel = GetLuaWidgetPanelRect();
-        if (!PtInRect(&panel, pt)) return;
+        if (!LuaWidgetPanelContains(panel, pt)) return;
         const RECT content =
             GetLuaWidgetPanelContentRect();
         if (!PtInRect(&content, pt))

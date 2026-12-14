@@ -7,7 +7,9 @@
 #include "common/l10n.h"
 #include "theme/personalization.h"
 #include "theme/panel_gradient_renderer.h"
+#include "widget/api/widget_panel_options.h"
 #include "widget/runtime/widget_engine.h"
+#include "widget/view/widget_clip_geometry.h"
 #include "widget/packages/widget_package.h"
 #include "widget/packages/widget_package_manager.h"
 #include "widget/packages/widget_package_validation.h"
@@ -500,6 +502,7 @@ std::string PreviewRenderResult::ToJson() const
         output << ",\"surface\":" << JsonString(surface)
                << ",\"barThickness\":" << barThickness;
     if (!floatingId.empty()) output << ",\"floatingId\":" << JsonString(floatingId);
+    if (requestedCornerRadius) output << ",\"requestedCornerRadius\":" << *requestedCornerRadius;
     if (tooltip)
         output << ",\"tooltip\":{\"key\":" << JsonString(tooltip->key)
                << ",\"title\":" << JsonString(WideToUtf8(tooltip->title))
@@ -536,7 +539,11 @@ PreviewRenderResult RenderWidgetPreview(
     const bool statusPanel = request.surface == "status-panel";
     const bool dockPanel = request.surface == "dock-panel";
     const bool floating = request.surface == "floating";
-    const bool panel = statusPanel || dockPanel || floating;
+    const bool standalone = request.surface == "panel" || request.surface == "dialog" ||
+        request.surface == "popover";
+    const bool panel = standalone || statusPanel || dockPanel || floating;
+    int panelRadius = widget_api::kPanelCornerRadius;
+    result.requestedCornerRadius = request.panelCornerRadius;
     const bool vertical = request.surface == "dock-vertical";
     const bool dock = vertical || request.surface == "dock-horizontal";
     const bool bar = status || dock;
@@ -548,7 +555,9 @@ PreviewRenderResult RenderWidgetPreview(
         (!desktop && request.profile) || (panel && hover) ||
         (barHover && request.canvasSize > 0) ||
         (floating != !request.floatingId.empty()) || request.floatingId.size() > 128 ||
-        (!dockPanel && !floating && (request.panelWidth > 0 || request.panelHeight > 0)))
+        (request.panelCornerRadius && (!panel || request.contentOnly || *request.panelCornerRadius < 0 ||
+            *request.panelCornerRadius > widget_api::kMaxPanelCornerRadius)) ||
+        (!dockPanel && !floating && !standalone && (request.panelWidth > 0 || request.panelHeight > 0)))
     {
         result.stage = "request.surface";
         result.error = "invalid surface, bar thickness, or preview-only options";
@@ -809,8 +818,16 @@ PreviewRenderResult RenderWidgetPreview(
         context->SetTarget(nullptr);
         return result;
     }
-    const UINT panelLayoutDpi = panel ? request.dpi : 0;
-    if (floating)
+    const UINT panelLayoutDpi = panel && !standalone ? request.dpi : 0;
+    if (standalone)
+    {
+        const bool popover = request.surface == "popover";
+        const int defaultWidth = popover ? 360 : 520;
+        const int defaultHeight = popover ? 280 : request.surface == "dialog" ? 420 : 620;
+        result.componentWidth = request.panelWidth > 0 ? request.panelWidth : defaultWidth;
+        result.componentHeight = request.panelHeight > 0 ? request.panelHeight : defaultHeight;
+    }
+    else if (floating)
     {
         result.componentWidth = request.panelWidth > 0 ? request.panelWidth : 320;
         result.componentHeight = request.panelHeight > 0 ? request.panelHeight : 240;
@@ -834,6 +851,7 @@ PreviewRenderResult RenderWidgetPreview(
         }
         else if (statusPanel)
         {
+            panelRadius = presentation->panelOptions.cornerRadius.value_or(panelRadius);
             result.componentWidth = MulDiv(presentation->panelWidth,
                 static_cast<int>(panelLayoutDpi), USER_DEFAULT_SCREEN_DPI);
             result.componentHeight = MulDiv(presentation->panelHeight,
@@ -870,7 +888,14 @@ PreviewRenderResult RenderWidgetPreview(
     {
         resolvedStyle.material = appearance->settings;
         resolvedStyle.theme = ThemeFromAppearance(appearance->settings);
-        if (panel && (!floating || !request.contentOnly)) engine.SetPanelTheme(appearance->settings, floating);
+        if (panel)
+        {
+            panelRadius = request.contentOnly ? 0 : widget_api::ResolvePanelCornerRadius(
+                request.panelCornerRadius.value_or(panelRadius), result.componentWidth, result.componentHeight);
+            resolvedStyle.theme.cornerRadius = static_cast<float>(panelRadius);
+            if (!floating || !request.contentOnly)
+                engine.SetPanelTheme(appearance->settings, panelRadius, floating);
+        }
     }
     if (outline) resolvedStyle.theme.cornerRadius = 0.f;
     const float outputScale = request.canvasSize > 0
@@ -880,8 +905,10 @@ PreviewRenderResult RenderWidgetPreview(
             static_cast<float>(result.placementHeight) /
                 result.componentHeight)
         : 1.0f;
-    result.cornerRadius = bar ? 0 : std::max(0, static_cast<int>(std::lround(
-        resolvedStyle.theme.cornerRadius * dpiScale * outputScale)));
+    // The frame is already in pixels. Canvas placement is the only
+    // additional scale that applies to a Lua panel's physical radius.
+    const float radius = std::max(0.f, resolvedStyle.theme.cornerRadius * (panel ? 1.f : dpiScale));
+    result.cornerRadius = bar ? 0 : static_cast<int>(std::lround(radius * outputScale));
     result.contentTheme = resolvedStyle.theme.contentTheme;
     result.foregroundTheme = result.contentTheme == 1 ? "dark" : "light";
     // Keep component theme APIs and declarative semantic tokens in sync with
@@ -904,8 +931,7 @@ PreviewRenderResult RenderWidgetPreview(
                 { resolvedStyle.lightStage,
                     resolvedStyle.material.glassEnabled && !bar,
                     resolvedStyle.material.glassBlurRadius,
-                    std::max(0.0f,
-                        resolvedStyle.theme.cornerRadius * dpiScale) }, {},
+                    radius }, {},
                 background.pixels.empty() ? nullptr : &background, outline.Get());
         }
         if (!desktop)
@@ -913,16 +939,19 @@ PreviewRenderResult RenderWidgetPreview(
             // Dock and status items draw as foreground on the shared bar background.
             if (panel && !request.contentOnly)
                 DrawHostBackground(context.Get(), resolvedStyle, componentBounds,
-                    dpiScale, true, true, nullptr);
+                    1.f, true, true, nullptr);
             bool rendered;
             if (status)
                 rendered = engine.RenderWidgetStatusBar(kPreviewWidgetId, context.Get(),
                     componentBounds, nullptr, request.dpi, result.contentTheme);
             else if (panel)
+            {
+                const std::string surface = floating ? "floating:" + request.floatingId :
+                    standalone ? request.surface : statusPanel ? "popover" : "panel";
+                WidgetPanelCornerClip clip(context.Get(), componentBounds, componentBounds, radius);
                 rendered = engine.RenderWidgetPanel(kPreviewWidgetId, context.Get(),
-                    componentBounds, floating ? "floating:" + request.floatingId :
-                        statusPanel ? "popover" : "panel", nullptr, statusPanel,
-                    nullptr, request.dpi, panelLayoutDpi);
+                    componentBounds, surface, nullptr, statusPanel, nullptr, request.dpi, panelLayoutDpi);
+            }
             else
                 rendered = engine.RenderWidgetDock(kPreviewWidgetId, context.Get(),
                     componentBounds, nullptr, request.dpi, vertical, result.contentTheme);
@@ -1123,9 +1152,7 @@ PreviewRenderResult RenderWidgetPreview(
                     { resolvedStyle.lightStage, true,
                         resolvedStyle.material.glassBlurRadius *
                             placementScale,
-                        std::max(0.0f,
-                            resolvedStyle.theme.cornerRadius * dpiScale *
-                                placementScale) },
+                        radius * placementScale },
                     { result.width, result.height,
                         result.placementX, result.placementY },
                     background.pixels.empty() ? nullptr : &background, placementOutline.Get());
@@ -1380,6 +1407,21 @@ int TryRunWidgetAuthorPreviewHostCommand(bool& handled)
                 return 2;
             }
             request.contentOnly = true;
+            continue;
+        }
+        if (pair.substr(0, equals) == L"@preview.cornerRadius")
+        {
+            int radius = 0;
+            if (!ParsePositiveInteger(pair.substr(equals + 1), 0, widget_api::kMaxPanelCornerRadius, radius))
+            {
+                result.stage = "request.surface";
+                result.error = "invalid panel corner radius";
+                result.outputPng = request.outputPng;
+                WriteResultFile(resultPath, result);
+                releaseArguments();
+                return 2;
+            }
+            request.panelCornerRadius = radius;
             continue;
         }
         if (pair.substr(0, equals) == L"@preview.floatingId")

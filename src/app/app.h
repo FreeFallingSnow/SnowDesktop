@@ -2990,7 +2990,7 @@ private:
     RECT GetLuaWidgetPanelRect() const;
     bool IsPointOccludedByLuaWidgetPanel(POINT point) const;
     RECT GetLuaWidgetPanelReservedRect() const;
-    static constexpr float kLuaWidgetPanelCornerRadius = 18.0f;
+    bool LuaWidgetPanelContains(const RECT& panel, POINT point) const;
     POINT GetLuaWidgetPanelAnimationAnchor(const RECT& panel) const;
     RECT GetLuaWidgetPanelSlideViewport(RECT panel) const;
     POINT GetLuaWidgetPanelSlideOffset(const RECT& panel) const;
@@ -4685,6 +4685,7 @@ private:
     RECT floatingPopupContentBounds_{};
     RECT floatingPopupCollectionRegion_{};
     RECT floatingPopupLuaPanelRegion_{};
+    int floatingPopupLuaPanelRadius_ = 0;
     RECT floatingStackIndicatorRegion_{};
     bool floatingPopupModalRegion_ = false;
     bool floatingPopupCompositionPaintInProgress_ = false;

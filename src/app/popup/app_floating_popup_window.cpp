@@ -328,11 +328,10 @@ void DesktopApp::HandleFloatingPopupExternalPointerDown(
         ScreenToClient(hwnd_, &desktopPoint);
     const bool pointOnHostedPopup =
         hasDesktopPoint &&
-        (snowdesktop::floating_popup_rules::
-            IsPointOnHostedPopupSurface(
-                desktopPoint,
-                floatingPopupCollectionRegion_,
-                floatingPopupLuaPanelRegion_) ||
+        (snowdesktop::floating_popup_rules::ContainsHostedPopupPoint(
+                floatingPopupCollectionRegion_, desktopPoint) ||
+            (floatingPopupModalRegion_ ? PtInRect(&floatingPopupLuaPanelRegion_, desktopPoint) != FALSE :
+                LuaWidgetPanelContains(floatingPopupLuaPanelRegion_, desktopPoint)) ||
             snowdesktop::floating_popup_rules::ContainsHostedPopupPoint(
                 floatingStackIndicatorRegion_, desktopPoint));
     HWND targetWindow = snowdesktop::private_pointer::WindowAtPoint(screenPoint);
@@ -1363,10 +1362,13 @@ void DesktopApp::UpdateCollectionPopupBackdrop(bool submit)
         }
     }
     if (luaGlass)
+    {
+        const RECT panel = GetLuaWidgetPanelRect();
         collectionPopupBackdropCompositor_.AddPanel(
-            GetLuaWidgetPanelRect(), kLuaWidgetPanelCornerRadius,
+            panel, static_cast<float>(luaWidgetPanelRequest_.CornerRadius(panel)),
             std::clamp(luaAppearance.glassBlurRadius, 4.0f, 48.0f),
             reinterpret_cast<std::uintptr_t>(&luaWidgetPanelAnimation_));
+    }
     if (stackGlass)
     {
         collectionPopupBackdropCompositor_.AddPanel(
@@ -1434,7 +1436,9 @@ void DesktopApp::UpdateFloatingPopupWindowBounds(
         nextLuaPanelRegion = nextModalRegion
             ? nextBounds : GetLuaWidgetPanelVisualRect();
     }
+    const int nextLuaRadius = nextModalRegion ? 0 : luaWidgetPanelRequest_.CornerRadius(nextLuaPanelRegion);
     const bool regionChanged =
+        nextLuaRadius != floatingPopupLuaPanelRadius_ ||
         !EqualRect(
             &nextCollectionRegion,
             &floatingPopupCollectionRegion_) ||
@@ -1475,6 +1479,7 @@ void DesktopApp::UpdateFloatingPopupWindowBounds(
     floatingPopupContentBounds_ = nextBounds;
     floatingPopupCollectionRegion_ = nextCollectionRegion;
     floatingPopupLuaPanelRegion_ = nextLuaPanelRegion;
+    floatingPopupLuaPanelRadius_ = nextLuaRadius;
     floatingStackIndicatorRegion_ = nextStackRegion;
     floatingPopupModalRegion_ = nextModalRegion;
 
@@ -1560,7 +1565,7 @@ void DesktopApp::UpdateFloatingPopupWindowBounds(
             18.f * GetCollectionPopupLayoutMetrics(*popup).scale : 18.f);
         appendRegion(
             floatingPopupLuaPanelRegion_,
-            floatingPopupModalRegion_ ? 0.f : kLuaWidgetPanelCornerRadius);
+            static_cast<float>(floatingPopupLuaPanelRadius_));
         if (!IsRectEmpty(&floatingStackIndicatorRegion_))
             appendRegion(floatingStackIndicatorRegion_,
                 static_cast<float>(ScaleWidgetCu(12.0f, luaStackIndicator_.scale)));

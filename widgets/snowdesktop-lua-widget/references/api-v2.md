@@ -417,6 +417,43 @@ return widget.define({
   支持 `auto/top/bottom/left/right/topStart/topEnd/bottomStart/bottomEnd`，auto 会按当前
   工作区空间选择并最终钳制。标题省略时使用无标题栏紧凑 chrome；默认点击外部或 Escape 关闭。
 
+#### 弹窗和悬浮层圆角
+
+Lua 自绘窗口的 `cornerRadius` 使用**物理像素**，默认 18，接受 0 至 2048 的整数。
+0 表示直角。半径最多为当前外框短边的一半，缩放窗口时会按作者传入的原值重新计算。
+此字段不随显示器 DPI 放大，包括从 Dock 和状态栏打开的面板。外框绘制、毛玻璃和交互边缘使用相同的半径。
+窗口很圆时，注意给靠近角落的按钮留出空间。可在绘制时用 `widget.theme().cornerRadius` 读取半径。
+
+| 调用或声明 | 在 manifest 中声明并探测的可选能力 |
+| --- | --- |
+| `widget.openPanel`、`widget.openDialog`、`widget.openPopover`、`statusBar.panelOptions` | `widget.panel.cornerRadius` |
+| `widget.openFloating`、`widget.updateFloating` | `widget.floating.cornerRadius`，另需 `widget.floating` |
+
+```lua
+-- 在已有的可信操作回调中调用。旧宿主省略新增字段。
+local options = {width=420, height=320}
+if widget.hasFeature("widget.panel.cornerRadius") then
+    options.cornerRadius = 12
+end
+widget.openPanel(options)
+
+-- 已打开的浮层可以单独修改，更新其他选项时保留原半径。
+if widget.hasFeature("widget.floating.cornerRadius") then
+    widget.updateFloating("tools", {cornerRadius=0})
+end
+```
+
+`background="none"` 的浮层保留作者自己的形状和命中区域，生效半径为 0。
+切回 `"popup"` 后恢复先前配置。非法半径在面板选项解析时报告 Lua 错误，在浮层接口返回
+`nil, "invalidOptions"`。不支持上述 feature 的早期宿主可能拒绝带新字段的浮层配置。
+这些选项只影响组件自绘窗口。原生集合、系统菜单和设置窗口仍由宿主管理。
+
+用 `snowwidget capabilities` 检查 `preview.surfaces` 和 `preview.cornerRadius`。
+普通面板、对话框、锚点弹窗的预览名称为 `panel`、`dialog`、`popover`。
+这三种以及 `floating`、`status-panel`、`dock-panel` 都可传 `--corner-radius 12` 模拟带背景的窗口。
+预览直接调用内容回调，不执行开窗操作。状态栏预览会读取 `statusBar.panelOptions.cornerRadius`，
+其余按需显式传入。不要与 `--content-only` 同用。预览返回的 `cornerRadius` 包含最终画布的缩放比例。
+
 ### 独立悬浮层
 
 在 manifest 的 `optionalFeatures` 声明 `widget.floating`，使用前调用
@@ -436,7 +473,7 @@ return widget.define({
 | `widget.openFloating(id, options?)` | 仅新建时需要用户可信操作。重复打开同一 ID 保留现有窗口和选项。 |
 | `widget.updateFloating(id, changes)` | 仅修改传入的配置。拖动中返回 `nil, "dragging"`。 |
 | `widget.closeFloating(id)` | 异步关闭指定窗口。组件卸载或重载时宿主回收全部所属窗口。 |
-| `widget.floatingInfo(id)` | 返回 `opened/visible/focused/dragging/position/width/height`。等到 opened 再读实际尺寸。 |
+| `widget.floatingInfo(id)` | 返回 `opened/visible/focused/dragging/position/width/height/cornerRadius`。等到 opened 再读实际尺寸。 |
 | `widget.listFloating()` | 当前实例的 ID 数组，排除关闭中的窗口。 |
 | `widget.invalidate({surface="floating", floatingId=id})` | 从定时器或其他表面单独刷新该窗口。 |
 

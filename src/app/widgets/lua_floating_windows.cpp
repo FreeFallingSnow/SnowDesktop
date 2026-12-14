@@ -5,6 +5,7 @@
 #include "common/l10n.h"
 #include "common/utils.h"
 #include "ui/menu/menu_fluent_glyphs.h"
+#include "widget/view/widget_clip_geometry.h"
 #include "platform/foreground_fullscreen.h"
 #include "widget/runtime/widget_engine.h"
 #include "widget/storage/widget_storage_runtime.h"
@@ -12,6 +13,7 @@
 #include <windowsx.h>
 #include <shellscalingapi.h>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <map>
 #include <sstream>
@@ -55,6 +57,31 @@ POINT Cursor()
     POINT p{};
     GetCursorPos(&p);
     return p;
+}
+
+// The input HWND is independent of the visual. Intersect even explicit
+// hit regions with the same smooth outline as the material and blur.
+bool ClipToPanel(HRGN area, RECT frame, int radius)
+{
+    if (!radius) return true;
+    const snowdesktop::smooth_corners::Corner corner(static_cast<float>(radius),
+        static_cast<float>(std::min(frame.right - frame.left, frame.bottom - frame.top)) * .5f);
+    constexpr int samples = 48;
+    std::array<POINT, 4 * (samples + 1)> points{};
+    for (int i = 0; i <= samples; ++i)
+    {
+        const auto p = corner.Point(static_cast<float>(i) / samples);
+        const LONG x = std::lround(p.x), y = std::lround(p.y);
+        points[i] = {frame.right - x, frame.top + y};
+        points[samples + 1 + i] = {frame.right - y, frame.bottom - x};
+        points[2 * (samples + 1) + i] = {frame.left + x, frame.bottom - y};
+        points[3 * (samples + 1) + i] = {frame.left + y, frame.top + x};
+    }
+    HRGN mask = CreatePolygonRgn(points.data(), static_cast<int>(points.size()), WINDING);
+    if (!mask) return false;
+    const bool ok = CombineRgn(area, area, mask, RGN_AND) != ERROR;
+    DeleteObject(mask);
+    return ok;
 }
 
 bool AddHit(HRGN target, RECT rect, int radius, const RECT* clip = nullptr)
@@ -151,6 +178,24 @@ struct LuaFloatingWindows::Impl
             (void)SaveStorageFile();
         }
 
+        void LayoutChrome()
+        {
+            const auto& options = actual.options;
+            const LONG w = bounds.right - bounds.left, h = bounds.bottom - bounds.top;
+            actual.cornerRadius = options.popup ?
+                snowdesktop::widget_api::ResolvePanelCornerRadius(options.cornerRadius, w, h) : 0;
+            const LONG pad = display.Px(options.padding);
+            const LONG header = options.header ? display.Px(kHeader) : 0;
+            content = {pad, header + pad, w - pad, h - pad};
+            // Keep header actions and the resize affordance inside large corners.
+            const snowdesktop::smooth_corners::Corner corner(static_cast<float>(actual.cornerRadius),
+                static_cast<float>(std::min(w, h)) * .5f);
+            const LONG inset = static_cast<LONG>(std::ceil(corner.Inset(static_cast<float>(display.Px(12)))));
+            close = {w - inset - display.Px(36), display.Px(4), w - inset - display.Px(4), display.Px(36)};
+            const LONG grip = std::lround(corner.radius * (1.f - std::sqrt(.5f)));
+            resize = {w - grip - display.Px(14), h - grip - display.Px(14), w - grip, h - grip};
+        }
+
         void Layout(Display next, POINT origin, SIZE size)
         {
             const auto& options = actual.options;
@@ -170,12 +215,11 @@ struct LuaFloatingWindows::Impl
             actual.position = {display.Dip(origin.x - work.left), display.Dip(origin.y - work.top)};
             actual.size = {display.Dip(w), display.Dip(h)};
             bounds = {origin.x, origin.y, origin.x + w, origin.y + h};
-            const LONG pad = display.Px(options.padding);
-            const LONG header = options.header ? display.Px(kHeader) : 0;
-            content = {pad, header + pad, w - pad, h - pad};
-            close = {w - display.Px(36), display.Px(4), w - display.Px(4), display.Px(36)};
-            resize = {w - display.Px(14), h - display.Px(14), w, h};
-            if (resized) dirty = geometryDirty = true;
+            if (resized)
+            {
+                LayoutChrome();
+                dirty = geometryDirty = true;
+            }
             if (!changed || !visual || !input) return;
             HDWP batch = BeginDeferWindowPos(2);
             for (const HWND window : {visual, input})
@@ -253,6 +297,7 @@ struct LuaFloatingWindows::Impl
             if (!input) return false;
             SetWindowLongPtrW(input, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
             Position(true, true, true);
+            Notify();
             return true;
         }
 
@@ -270,7 +315,7 @@ struct LuaFloatingWindows::Impl
             if (!Through() && !owner.services.modal())
             {
                 if (o.hit != FloatingOptions::Hit::Regions)
-                    ok = AddHit(area, client, o.popup ? display.Px(18) : 0);
+                    ok = SetRectRgn(area, client.left, client.top, client.right, client.bottom) != FALSE;
                 else
                 {
                     if (o.header) ok = AddHit(area, {0, 0, client.right, display.Px(kHeader)}, 0);
@@ -316,6 +361,7 @@ struct LuaFloatingWindows::Impl
                     }
                     if (o.resizable && !locked) ok = ok && AddHit(area, resize, 0);
                 }
+                ok = ok && ClipToPanel(area, client, actual.cornerRadius);
             }
             if (!ok || !SetWindowRgn(input, area, FALSE))
             {
@@ -340,12 +386,13 @@ struct LuaFloatingWindows::Impl
             GetClientRect(visual, &client);
             auto& o = actual.options;
             const auto key = reinterpret_cast<std::uintptr_t>(this);
+            const float radius = static_cast<float>(actual.cornerRadius);
             const float blur = o.popup ? owner.services.blur() : 0.f;
             if (blur > 0 && !scene.IsAvailable() && !scene.InitializePopup(visual, topmost, shown)) return false;
             if (scene.IsAvailable())
             {
                 scene.BeginFrame(true);
-                if (blur > 0) scene.AddPanel(client, static_cast<float>(display.Px(18)), blur, key);
+                if (blur > 0) scene.AddPanel(client, radius, blur, key);
                 scene.EndFrame(false);
             }
             bool accepted = false;
@@ -356,9 +403,12 @@ struct LuaFloatingWindows::Impl
                     ctx->SetTransform(D2D1::Matrix3x2F::Translation(
                         static_cast<float>(origin.x), static_cast<float>(origin.y)));
                     ctx->Clear(D2D1::ColorF(0.f, 0.f, 0.f, 0.f));
-                    owner.services.chrome(ctx, client, close, o.title, display.dpi, o.popup, o.header);
-                    accepted = owner.engine.RenderWidgetPanel(id, ctx, content, surface, nullptr,
-                        false, display.monitor, display.dpi, display.dpi);
+                    owner.services.chrome(ctx, client, close, display.dpi, actual);
+                    {
+                        snowdesktop::WidgetPanelCornerClip clip(ctx, client, content, radius);
+                        accepted = owner.engine.RenderWidgetPanel(id, ctx, content, surface, nullptr,
+                            false, display.monitor, display.dpi, display.dpi);
+                    }
                     if (o.resizable && !locked)
                     {
                         Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> brush;
@@ -753,7 +803,8 @@ struct LuaFloatingWindows::Impl
                 const bool sizeChanged = next.width != old.width || next.height != old.height;
                 const bool reposition = window.placementRevision != layer.actual.placementRevision;
                 const bool paint = sizeChanged || layout || layer.reset || old.header != next.header ||
-                    old.popup != next.popup || old.padding != next.padding || old.title != next.title ||
+                    old.popup != next.popup || old.cornerRadius != next.cornerRadius ||
+                    old.padding != next.padding || old.title != next.title ||
                     old.resizable != next.resizable || old.opacity != next.opacity;
                 if (paint || next.hit != old.hit) layer.geometryDirty = true;
                 layer.dirty |= paint;
@@ -761,6 +812,7 @@ struct LuaFloatingWindows::Impl
                 layer.actual.revision = window.revision;
                 layer.actual.placementRevision = window.placementRevision;
                 if (!layer.locked || layer.reset || layout) layer.Position(false, reposition, sizeChanged);
+                if (paint) layer.LayoutChrome();
                 layer.Notify();
             }
             layer.busy = true;
@@ -922,21 +974,23 @@ void DesktopApp::InitializeLuaFloatingWindows()
             std::clamp(collectionPopupAppearance_.glassBlurRadius, 4.f, 48.f) : 0.f;
     };
     services.chrome = [this](ID2D1DeviceContext* ctx, RECT frame, RECT close,
-        const std::wstring& title, UINT dpi, bool background, bool header) {
+        UINT dpi, const FloatingWindow& window) {
         const auto& theme = collectionPopupAppearance_;
         const float scale = static_cast<float>(dpi) / 96.f;
-        if (background)
-            DrawWidgetPanelBackground(ctx, frame, 18.f * scale,
+        if (window.options.popup)
+            DrawWidgetPanelBackground(ctx, frame, static_cast<float>(window.cornerRadius),
                 D2D1::ColorF(theme.widgetBgR, theme.widgetBgG, theme.widgetBgB, theme.widgetAlpha),
                 D2D1::ColorF(theme.widgetBorderR, theme.widgetBorderG, theme.widgetBorderB, theme.widgetBorderAlpha),
                 false, theme.widgetBorderWidth, &theme, false, 0, scale);
-        if (!header) return;
+        if (!window.options.header) return;
         const auto ink = D2D1::ColorF(theme.contentTheme == 1 ? 0x182028 : 0xFFFFFF);
-        RECT label{std::lround(14.f * scale), 0, close.left, std::lround(kHeader * scale)};
-        DrawD2DTextEllipsis(ctx, title, label, GetCollectionPopupTextFormat(scale, true), ink);
+        const LONG left = frame.right - close.right + std::lround(10.f * scale);
+        RECT label{left, 0, close.left, std::lround(kHeader * scale)};
+        if (!IsRectEmpty(&label))
+            DrawD2DTextEllipsis(ctx, window.options.title, label, GetCollectionPopupTextFormat(scale, true), ink);
         DrawD2DTextEllipsis(ctx, L"\u00D7", close, GetCollectionPopupTextFormat(scale, false),
             ink, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false);
     };
-    widgetEngine_->SetPanelTheme(collectionPopupAppearance_, true);
+    widgetEngine_->SetPanelTheme(collectionPopupAppearance_, snowdesktop::widget_api::kPanelCornerRadius, true);
     luaFloatingWindows_ = std::make_shared<LuaFloatingWindows>(*widgetEngine_, std::move(services));
 }

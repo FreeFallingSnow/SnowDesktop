@@ -830,6 +830,7 @@ static void ApplyWidgetPanelOverrides(LuaWidgetPanelRequest& request,
     request.showHeader = options.showHeader.value_or(request.surface != "popover" || !request.title.empty());
     request.width = options.width.value_or(request.width);
     request.height = options.height.value_or(request.height);
+    request.cornerRadius = options.cornerRadius.value_or(request.cornerRadius);
     request.dismissOnOutside = options.dismissOnOutside.value_or(request.dismissOnOutside);
     request.dismissOnEscape = options.dismissOnEscape.value_or(request.dismissOnEscape);
     request.padding = options.padding;
@@ -1320,14 +1321,17 @@ LuaWidgetTheme WidgetEngine::RuntimeGetWidgetTheme(const std::wstring& widgetId)
     if (idx >= 0 && snowdesktop::widget_runtime::IsFloatingSurface(surface))
     {
         auto it = widgets_[idx].floating.find(surface);
-        return it != widgets_[idx].floating.end() && it->second.window.options.popup && floatingTheme_
-            ? *floatingTheme_ : desktop;
+        if (it == widgets_[idx].floating.end()) return desktop;
+        const auto& window = it->second.window;
+        auto theme = window.options.popup && floatingTheme_ ? *floatingTheme_ : desktop;
+        theme.cornerRadius = static_cast<float>(window.cornerRadius);
+        return theme;
     }
     return snowdesktop::widget_runtime::ResolveSurfaceTheme(
         desktop, panelTheme_ ? &*panelTheme_ : nullptr, surface);
 }
 
-void WidgetEngine::SetPanelTheme(const PersonalizationSettings& appearance, bool floating)
+void WidgetEngine::SetPanelTheme(const PersonalizationSettings& appearance, int cornerRadius, bool floating)
 {
     const auto rgb = [](float r, float g, float b) {
         const auto byte = [](float v) {
@@ -1341,7 +1345,7 @@ void WidgetEngine::SetPanelTheme(const PersonalizationSettings& appearance, bool
     theme.alpha = appearance.widgetAlpha;
     theme.borderAlpha = appearance.widgetBorderAlpha;
     theme.gradientEndA = appearance.gradientEndA;
-    theme.cornerRadius = 18.0f;
+    theme.cornerRadius = static_cast<float>(cornerRadius);
     theme.contentTheme = appearance.contentTheme;
     (floating ? floatingTheme_ : panelTheme_) = theme;
 }

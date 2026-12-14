@@ -1,5 +1,7 @@
 #pragma once
 
+#include "widget/api/widget_panel_options.h"
+
 #include <windows.h>
 
 #include <cstdint>
@@ -21,6 +23,7 @@ struct FloatingOptions
     int width = 320, height = 240;
     int minWidth = 32, minHeight = 32;
     int padding = 12;
+    int cornerRadius = widget_api::kPanelCornerRadius;
     bool popup = true;
     bool header = true;
     bool draggable = true;
@@ -49,6 +52,7 @@ struct FloatingWindow
     bool visible = false;
     bool dragging = false;
     bool focused = false;
+    int cornerRadius = 0; // Effective radius after layout, in physical pixels.
     POINT position{};
     SIZE size{};
 };

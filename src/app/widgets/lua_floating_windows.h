@@ -10,6 +10,7 @@
 struct ID2D1Device;
 struct ID2D1DeviceContext;
 class WidgetEngine;
+namespace snowdesktop::widget_runtime { struct FloatingWindow; }
 
 class LuaFloatingWindows
 {
@@ -21,7 +22,8 @@ public:
         std::function<void()> outside;
         std::function<void(const std::wstring&, POINT, POINT, std::string_view)> menu;
         std::function<float()> blur;
-        std::function<void(ID2D1DeviceContext*, RECT, RECT, const std::wstring&, UINT, bool, bool)> chrome;
+        std::function<void(ID2D1DeviceContext*, RECT, RECT, UINT,
+            const snowdesktop::widget_runtime::FloatingWindow&)> chrome;
     };
     LuaFloatingWindows(WidgetEngine& engine, Services services);
     ~LuaFloatingWindows();

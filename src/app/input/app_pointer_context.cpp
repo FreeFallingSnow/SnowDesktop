@@ -195,7 +195,7 @@ void DesktopApp::OnRightButtonDown(
         luaWidgetPanelAnimation_.IsInteractive())
     {
         const RECT panel = GetLuaWidgetPanelRect();
-        if (luaWidgetPanelRequest_.modal || PtInRect(&panel, point))
+        if (luaWidgetPanelRequest_.modal || LuaWidgetPanelContains(panel, point))
             return;
     }
 
@@ -636,7 +636,7 @@ void DesktopApp::OnRightButtonUp(LPARAM lp)
         luaWidgetPanelAnimation_.IsInteractive())
     {
         const RECT panel = GetLuaWidgetPanelRect();
-        if (PtInRect(&panel, pt))
+        if (LuaWidgetPanelContains(panel, pt))
         {
             const RECT content = GetLuaWidgetPanelContentRect();
             if (PtInRect(&content, pt))

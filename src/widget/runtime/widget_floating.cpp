@@ -84,6 +84,11 @@ bool ReadOptions(lua_State* state, FloatingOptions& options, bool& reposition)
                 name == "minWidth" ? options.minWidth : options.minHeight;
             if (!ReadInteger(value, size, 32, 2048)) return false;
         }
+        else if (name == "cornerRadius")
+        {
+            if (!ReadInteger(value, options.cornerRadius, 0, snowdesktop::widget_api::kMaxPanelCornerRadius) ||
+                (value.type == Type::Number && value.number != options.cornerRadius)) return false;
+        }
         else if (name == "padding")
         {
             if (!ReadInteger(value, options.padding, 0, 512)) return false;
@@ -136,6 +141,7 @@ void PushState(lua_State* state, const FloatingWindow& window)
     lua_pushboolean(state, window.focused); lua_setfield(state, -2, "focused");
     lua_pushboolean(state, window.dragging); lua_setfield(state, -2, "dragging");
     lua_pushboolean(state, window.opened); lua_setfield(state, -2, "opened");
+    lua_pushinteger(state, window.cornerRadius); lua_setfield(state, -2, "cornerRadius");
     lua_pushinteger(state, window.size.cx); lua_setfield(state, -2, "width");
     lua_pushinteger(state, window.size.cy); lua_setfield(state, -2, "height");
     lua_createtable(state, 0, 2);
@@ -285,6 +291,7 @@ void WidgetEngine::ReportFloating(const std::wstring& id, const std::string& sur
     const bool hiding = state.visible && !actual.visible;
     state.position = actual.position;
     state.size = actual.size;
+    state.cornerRadius = actual.cornerRadius;
     state.visible = actual.visible && !ending;
     state.opened = actual.opened && !ending;
     state.focused = actual.focused && state.visible;

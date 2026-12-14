@@ -512,7 +512,7 @@ void DesktopApp::OnMouseMoveAt(
                 const RECT content = GetLuaWidgetPanelContentRect();
                 const std::string& surface =
                     luaWidgetPanelRequest_.surface;
-                if (PtInRect(&content, current))
+                if (PtInRect(&content, current) && LuaWidgetPanelContains(GetLuaWidgetPanelRect(), current))
                 {
                     widgetEngine_->UpdateInteractionHover(
                         luaWidgetPanelRequest_.widgetId,
@@ -572,7 +572,7 @@ void DesktopApp::OnMouseMoveAt(
                 widgetEngine_->HasInteractionPointerCapture(
                     luaWidgetPanelRequest_.widgetId, surface);
             if (!handled &&
-                (PtInRect(&content, current) || pointerCaptured))
+                (pointerCaptured || (PtInRect(&content, current) && LuaWidgetPanelContains(GetLuaWidgetPanelRect(), current))))
             {
                 const char* eventName = surface == "dialog"
                     ? "onDialogMouseMove"

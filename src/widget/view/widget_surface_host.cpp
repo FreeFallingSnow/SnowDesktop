@@ -2459,6 +2459,7 @@ bool WidgetEngine::RenderWidgetPanel(
         preview.panelSurface = normalizedSurface;
         preview.window.visible = true;
         preview.window.options.popup = floatingTheme_.has_value();
+        preview.window.cornerRadius = static_cast<int>(widget.theme.cornerRadius);
     }
     const std::string callbackName = floating ? "floating" : statusBarPanel ? "statusBar.panel" :
         normalizedSurface == "dialog" ? "dialog" :

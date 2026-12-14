@@ -129,6 +129,7 @@ void DesktopApp::OpenLuaWidgetPanel(
         luaWidgetPanelRequest_.anchorKey == request.anchorKey;
     const bool sameOptions = luaWidgetPanelRequest_.showHeader == request.showHeader &&
         luaWidgetPanelRequest_.padding == request.padding &&
+        luaWidgetPanelRequest_.cornerRadius == request.cornerRadius &&
         luaWidgetPanelRequest_.dismissOnOutside == request.dismissOnOutside &&
         luaWidgetPanelRequest_.dismissOnEscape == request.dismissOnEscape;
     const bool samePanel = sameSurface && sameOptions &&
@@ -226,14 +227,14 @@ void DesktopApp::OpenLuaWidgetPanel(
     dismissCollectionPopup();
     AdvanceFloatingPopupContentGeneration();
     luaWidgetPanelRequest_ = request;
+    luaWidgetPanelAnchorPoint_ = anchor;
+    luaWidgetPanelRect_ = GetLuaWidgetPanelRect();
     if (luaFloatingWindows_ && request.modal) luaFloatingWindows_->Refresh();
     if (widgetEngine_)
     {
-        widgetEngine_->SetPanelTheme(GetLuaWidgetPanelAppearance());
+        widgetEngine_->SetPanelTheme(GetLuaWidgetPanelAppearance(), request.CornerRadius(luaWidgetPanelRect_));
         widgetEngine_->PrepareWidgetPanelFocus(request.widgetId, request.focusOnOpen);
     }
-    luaWidgetPanelAnchorPoint_ = anchor;
-    luaWidgetPanelRect_ = GetLuaWidgetPanelRect();
     luaWidgetPanelMouseDown_ = false;
     luaWidgetPanelAnimation_.ResetHidden();
     luaWidgetPanelAnimation_.Configure(!request.barPopupEdge &&
@@ -290,13 +291,15 @@ void DesktopApp::RefreshLuaWidgetPanel(const LuaWidgetPanelRequest& request)
     const RECT previousLayout = GetLuaWidgetPanelLayoutRect();
     const RECT previous = luaWidgetPanelResize_
         ? luaWidgetPanelResize_->Panel(previousLayout) : previousLayout;
-    const bool insetsChanged = luaWidgetPanelRequest_.showHeader != request.showHeader ||
+    const bool appearanceChanged = luaWidgetPanelRequest_.cornerRadius != request.cornerRadius ||
+        luaWidgetPanelRequest_.showHeader != request.showHeader ||
         luaWidgetPanelRequest_.padding != request.padding;
+    luaWidgetPanelRequest_.cornerRadius = request.cornerRadius;
     luaWidgetPanelRequest_.showHeader = request.showHeader;
     luaWidgetPanelRequest_.padding = request.padding;
     luaWidgetPanelRequest_.dismissOnOutside = request.dismissOnOutside;
     luaWidgetPanelRequest_.dismissOnEscape = request.dismissOnEscape;
-    if (insetsChanged)
+    if (appearanceChanged)
         ResetLuaWidgetPanelAnimationCache();
     luaWidgetPanelRequest_.width = request.width;
     luaWidgetPanelRequest_.height = request.height;
@@ -341,7 +344,10 @@ void DesktopApp::RefreshLuaWidgetPanel(const LuaWidgetPanelRequest& request)
                 luaWidgetPanelResize_.reset();
         }
     }
-    UpdateFloatingPopupWindowBounds(insetsChanged);
+    if (widgetEngine_)
+        widgetEngine_->SetPanelTheme(GetLuaWidgetPanelAppearance(),
+            luaWidgetPanelRequest_.CornerRadius(GetLuaWidgetPanelLayoutRect()));
+    UpdateFloatingPopupWindowBounds(appearanceChanged);
 }
 
 void DesktopApp::FinalizeCloseLuaWidgetPanel(

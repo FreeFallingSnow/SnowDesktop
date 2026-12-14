@@ -93,7 +93,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
         luaWidgetPanelAnimation_.IsInteractive())
     {
         const RECT panel = GetLuaWidgetPanelRect();
-        if (!PtInRect(&panel, pt))
+        if (!LuaWidgetPanelContains(panel, pt))
         {
             const bool modal = luaWidgetPanelRequest_.modal;
             if (luaWidgetPanelRequest_.dismissOnOutside)

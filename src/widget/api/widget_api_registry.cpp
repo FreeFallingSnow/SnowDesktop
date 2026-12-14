@@ -279,7 +279,9 @@ constexpr auto kHostFeatures = std::to_array<std::string_view>({
     "widget.panel",
     "widget.panel.backgroundPress",
     "widget.panel.options",
+    "widget.panel.cornerRadius",
     "widget.floating",
+    "widget.floating.cornerRadius",
     "view.surface.floating",
     "widget.popover",
     "widget.bar",
@@ -1217,6 +1219,20 @@ bool ReadWidgetPanelOverrides(lua_State* state, int table,
     };
     readSize("width", value.width);
     readSize("height", value.height);
+    lua_getfield(state, table, "cornerRadius");
+    if (!lua_isnil(state, -1))
+    {
+        int exact = 0;
+        const auto radius = lua_tointegerx(state, -1, &exact);
+        if (lua_type(state, -1) != LUA_TNUMBER || !exact || radius < 0 || radius > kMaxPanelCornerRadius)
+        {
+            lua_pop(state, 1);
+            error = "'cornerRadius' requires an integer from 0 to " + std::to_string(kMaxPanelCornerRadius);
+            return false;
+        }
+        value.cornerRadius = static_cast<int>(radius);
+    }
+    lua_pop(state, 1);
 
     const auto readFlag = [&](const char* key, std::optional<bool>& flag, bool strict) {
         lua_getfield(state, table, key);

@@ -6,6 +6,7 @@
 #include "widget/authoring/widget_author_permissions.h"
 #include "widget/authoring/widget_author_test.h"
 #include "widget/api/widget_api_contract_json.h"
+#include "widget/api/widget_panel_options.h"
 #include "widget/api/widget_system_contract_json.h"
 #include "widget/api/widget_view_contract_json.h"
 #include "gpu_diagnostics.h"
@@ -57,7 +58,7 @@ void PrintUsage()
            " [--data-state ready|empty|loading|error|stale|permission-denied]"
            " [--background image-file]"
            " [--content-only]"
-           " [--surface desktop|status-bar|status-panel|dock-horizontal|dock-vertical|dock-panel|floating] [--floating-id ID]"
+           " [--surface desktop|panel|dialog|popover|status-bar|status-panel|dock-horizontal|dock-vertical|dock-panel|floating] [--floating-id ID] [--corner-radius PX]"
            " [--bar-thickness 16..192] [--hover-x PX --hover-y PX]"
            " [--panel-width PX] [--panel-height PX] [--time-ms UNIX_MS]"
            " [--storage key=value] [--host SnowDesktop.exe]\n"
@@ -483,7 +484,8 @@ int RunPreviewHost(const std::filesystem::path& host,
     std::wstring_view dataState,
     const std::filesystem::path& backgroundImage,
     int canvasSize, int padding,
-    bool contentOnly, std::wstring_view surface, const std::wstring& floatingId, int barThickness, bool customTime,
+    bool contentOnly, std::wstring_view surface, const std::wstring& floatingId,
+    std::optional<int> cornerRadius, int barThickness, bool customTime,
     const std::vector<std::wstring>& storage, bool profiling = false,
     const std::vector<std::string>& profileModules = {}, unsigned inputSampleEvery = 1)
 {
@@ -523,6 +525,7 @@ int RunPreviewHost(const std::filesystem::path& host,
         append(argument);
     }
     if (!floatingId.empty()) append(L"@preview.floatingId=" + floatingId);
+    if (cornerRadius) append(L"@preview.cornerRadius=" + std::to_wstring(*cornerRadius));
     if (barThickness > 0)
         append(L"@preview.barThickness=" + std::to_wstring(barThickness));
     for (const auto& pair : storage) append(pair);
@@ -585,6 +588,14 @@ int RunPreviewHost(const std::filesystem::path& host,
         const bool parsed = ParseJson(json, value, &error);
         const auto* actualSurface = parsed ? value.Find("surface") : nullptr;
         const auto* actualId = parsed ? value.Find("floatingId") : nullptr;
+        const auto* requestedRadius = parsed ? value.Find("requestedCornerRadius") : nullptr;
+        if (cornerRadius && (!requestedRadius || !requestedRadius->IsNumber() ||
+            requestedRadius->number != *cornerRadius))
+        {
+            std::cerr << "{\"ok\":false,\"stage\":\"preview.surfaceCapability\","
+                "\"error\":\"host did not confirm the requested corner radius\"}\n";
+            return 1;
+        }
         const auto* actualThickness = parsed ? value.Find("barThickness") : nullptr;
         const auto* actualTime = parsed ? value.Find("timeMs") : nullptr;
         if ((!floatingId.empty() && (!actualId || !actualId->IsString() ||
@@ -751,7 +762,7 @@ int wmain(int argc, wchar_t** argv)
                "\"executableApiVersions\":[2],"
                "\"gpuDiagnostics\":{\"schemaVersion\":1,\"format\":\"jsonl\"},"
                "\"performanceProfile\":{\"schemaVersion\":1,\"backend\":\"perfetto\",\"processRole\":\"widget-preview\",\"maxSeconds\":60,\"workloads\":[\"idle\",\"redraw\"],\"moduleFiltering\":true,\"inputSampling\":true,\"modules\":[\"resource\",\"lua\",\"task\",\"frame\",\"input\",\"dock\",\"popup\",\"layout\",\"render\",\"icon\",\"cache\"]},"
-               "\"preview\":{\"contentOnly\":true,\"surfaces\":[\"desktop\",\"status-bar\",\"status-panel\",\"dock-horizontal\",\"dock-vertical\",\"dock-panel\",\"floating\"],\"floatingId\":true,\"barThickness\":{\"min\":16,\"max\":192},\"hover\":true,\"panelDimensions\":true,\"timeMs\":true},"
+               "\"preview\":{\"contentOnly\":true,\"surfaces\":[\"desktop\",\"status-bar\",\"status-panel\",\"dock-horizontal\",\"dock-vertical\",\"dock-panel\",\"floating\",\"panel\",\"dialog\",\"popover\"],\"floatingId\":true,\"cornerRadius\":true,\"barThickness\":{\"min\":16,\"max\":192},\"hover\":true,\"panelDimensions\":true,\"timeMs\":true},"
                "\"nativePreview\":{\"resultVersion\":2,"
                "\"contentOnly\":true,"
                "\"settings\":[\"listMode\",\"scrollContainerMode\","
@@ -1155,6 +1166,7 @@ int wmain(int argc, wchar_t** argv)
         int barThickness = 0;
         int hoverX = -1, hoverY = -1;
         int panelWidth = 0, panelHeight = 0;
+        std::optional<int> cornerRadius;
         std::optional<std::wstring> timeMs;
         std::wstring surface = L"desktop", floatingId;
         std::wstring locale = L"en-US";
@@ -1225,7 +1237,7 @@ int wmain(int argc, wchar_t** argv)
                     option == L"--data-state" ||
                     option == L"--background" || option == L"--surface" || option == L"--floating-id" ||
                     option == L"--bar-thickness" || option == L"--hover-x" ||
-                    option == L"--hover-y" || option == L"--panel-width" ||
+                    option == L"--hover-y" || option == L"--panel-width" || option == L"--corner-radius" ||
                     option == L"--panel-height" || option == L"--time-ms") &&
                 index + 1 >= argc)
             {
@@ -1342,11 +1354,23 @@ int wmain(int argc, wchar_t** argv)
                     return 2;
                 }
             }
+            else if (option == L"--corner-radius")
+            {
+                int radius = 0;
+                if (!ParseInteger(argv[++index], 0, snowdesktop::widget_api::kMaxPanelCornerRadius, radius))
+                {
+                    std::cerr << "{\"ok\":false,\"error\":\"corner radius must be an integer from 0 to "
+                        << snowdesktop::widget_api::kMaxPanelCornerRadius << "\"}\n";
+                    return 2;
+                }
+                cornerRadius = radius;
+            }
             else if (option == L"--floating-id") floatingId = argv[++index];
             else if (option == L"--surface")
             {
                 surface = argv[++index];
                 if (surface != L"desktop" && surface != L"status-bar" &&
+                    surface != L"panel" && surface != L"dialog" && surface != L"popover" &&
                     surface != L"status-panel" && surface != L"dock-horizontal" &&
                     surface != L"dock-vertical" && surface != L"dock-panel" && surface != L"floating")
                 {
@@ -1413,9 +1437,16 @@ int wmain(int argc, wchar_t** argv)
             std::cerr << "{\"ok\":false,\"error\":\"hover needs both coordinates and a desktop or bar preview without square canvas on bars\"}\n";
             return 2;
         }
-        if ((panelWidth > 0 || panelHeight > 0) && surface != L"dock-panel" && surface != L"floating")
+        const bool customPanel = surface == L"dock-panel" || surface == L"floating" ||
+            surface == L"panel" || surface == L"dialog" || surface == L"popover";
+        if (cornerRadius && ((!customPanel && surface != L"status-panel") || contentOnly))
         {
-            std::cerr << "{\"ok\":false,\"error\":\"panel dimensions require a dock-panel or floating surface\"}\n";
+            std::cerr << "{\"ok\":false,\"error\":\"--corner-radius requires a panel or floating preview with a background\"}\n";
+            return 2;
+        }
+        if ((panelWidth > 0 || panelHeight > 0) && !customPanel)
+        {
+            std::cerr << "{\"ok\":false,\"error\":\"panel dimensions require panel, dialog, popover, dock-panel or floating\"}\n";
             return 2;
         }
         if (hoverX >= 0)
@@ -1477,7 +1508,7 @@ int wmain(int argc, wchar_t** argv)
         return RunPreviewHost(*host, source, output,
             columns, rows, dpi, locale, theme, appearance,
             dataState, backgroundImage, canvasSize, padding,
-            contentOnly, surface, floatingId, barThickness, timeMs.has_value(), storage, profiling, profileModules,
+            contentOnly, surface, floatingId, cornerRadius, barThickness, timeMs.has_value(), storage, profiling, profileModules,
             static_cast<unsigned>(profileInputSampleEvery));
     }
     if (command == L"pack")

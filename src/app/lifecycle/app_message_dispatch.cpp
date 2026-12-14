@@ -484,7 +484,7 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             if (luaPanelOccludesPoint && luaWidgetPanelAnimation_.IsInteractive())
             {
                 const RECT content = GetLuaWidgetPanelContentRect();
-                if (PtInRect(&content, point))
+                if (PtInRect(&content, point) && LuaWidgetPanelContains(GetLuaWidgetPanelRect(), point))
                 {
                     const std::string cursor =
                         widgetEngine_->InteractionCursorAt(
@@ -606,7 +606,7 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 luaWidgetPanelAnimation_.IsInteractive() && luaWidgetPanelRequest_.dismissOnOutside)
             {
                 const RECT panel = GetLuaWidgetPanelRect();
-                if (!PtInRect(&panel, pt))
+                if (!LuaWidgetPanelContains(panel, pt))
                     CloseLuaWidgetPanel(luaWidgetPanelRequest_.widgetId, "outside");
             }
             if (!(wp & MK_CONTROL))
@@ -980,7 +980,7 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             luaWidgetPanelAnimation_.IsInteractive())
         {
             const RECT content = GetLuaWidgetPanelContentRect();
-            if (PtInRect(&content, pt) && widgetEngine_)
+            if (PtInRect(&content, pt) && widgetEngine_ && LuaWidgetPanelContains(GetLuaWidgetPanelRect(), pt))
             {
                 const std::string& surface =
                     luaWidgetPanelRequest_.surface;

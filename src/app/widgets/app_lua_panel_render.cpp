@@ -1,5 +1,7 @@
 #include "app/app.h"
 #include "widget/runtime/widget_engine.h"
+#include "widget/view/widget_clip_geometry.h"
+#include "layout/popup_round_geometry.h"
 #include "common/utils.h"
 #include "app/navigation/quick_navigation_theme.h"
 #include "app/popup/popup_opacity_scope.h"
@@ -191,13 +193,22 @@ RECT DesktopApp::GetLuaWidgetPanelRect() const
     return luaWidgetPanelResize_ ? luaWidgetPanelResize_->Panel(layout) : layout;
 }
 
+bool DesktopApp::LuaWidgetPanelContains(const RECT& panel, POINT point) const
+{
+    if (!PtInRect(&panel, point)) return false;
+    const auto radius = static_cast<float>(luaWidgetPanelRequest_.CornerRadius(panel));
+    return snowdesktop::popup_round_geometry::Contains(
+        snowdesktop::popup_round_geometry::Resolve(panel, radius),
+        D2D1::Point2F(static_cast<float>(point.x) + .5f, static_cast<float>(point.y) + .5f));
+}
+
 bool DesktopApp::IsPointOccludedByLuaWidgetPanel(POINT point) const
 {
     if (luaWidgetPanelRequest_.widgetId.empty() || luaWidgetPanelAnimation_.IsHidden())
         return false;
     if (luaWidgetPanelRequest_.modal) return true;
     const RECT panel = GetLuaWidgetPanelVisualRect();
-    return PtInRect(&panel, point) != FALSE;
+    return LuaWidgetPanelContains(panel, point);
 }
 
 RECT DesktopApp::GetLuaWidgetPanelReservedRect() const
@@ -292,8 +303,13 @@ RECT DesktopApp::GetLuaWidgetPanelCloseRect() const
     if (!luaWidgetPanelRequest_.showHeader)
         return {};
     const auto pixels = [this](int value) { return luaWidgetPanelRequest_.LayoutPixels(value); };
-    return MakeRect(panel.right - pixels(50), panel.top + pixels(12),
-        panel.right - pixels(14), panel.top + pixels(48));
+    const auto radius = static_cast<float>(luaWidgetPanelRequest_.CornerRadius(panel));
+    const snowdesktop::smooth_corners::Corner corner(radius,
+        static_cast<float>(std::min(panel.right - panel.left, panel.bottom - panel.top)) * .5f);
+    const LONG inset = std::max<LONG>(pixels(14),
+        static_cast<LONG>(std::ceil(corner.Inset(static_cast<float>(pixels(12))))));
+    return MakeRect(panel.right - inset - pixels(36), panel.top + pixels(12),
+        panel.right - inset, panel.top + pixels(48));
 }
 
 void DesktopApp::ResetLuaWidgetPanelAnimationCache()
@@ -421,7 +437,8 @@ void DesktopApp::DrawLuaWidgetPanel(
     const auto foreground = (appearance.contentTheme == 1 ? kQuickNavLight : kQuickNavDark).popupTitle;
     const float scale = luaWidgetPanelRequest_.LayoutScale();
     const auto pixels = [this](int value) { return luaWidgetPanelRequest_.LayoutPixels(value); };
-    DrawWidgetPanelBackground(ctx, luaWidgetPanelRect_, kLuaWidgetPanelCornerRadius,
+    const auto radius = static_cast<float>(luaWidgetPanelRequest_.CornerRadius(luaWidgetPanelRect_));
+    DrawWidgetPanelBackground(ctx, luaWidgetPanelRect_, radius,
         D2D1::ColorF(appearance.widgetBgR, appearance.widgetBgG, appearance.widgetBgB,
             std::clamp(appearance.widgetAlpha, 0.0f, 1.0f)),
         D2D1::ColorF(appearance.widgetBorderR, appearance.widgetBorderG, appearance.widgetBorderB,
@@ -432,22 +449,25 @@ void DesktopApp::DrawLuaWidgetPanel(
 
     if (luaWidgetPanelRequest_.showHeader)
     {
+        const RECT closeRect = GetLuaWidgetPanelCloseRect();
+        const LONG inset = luaWidgetPanelRect_.right - closeRect.right;
         RECT titleRect = MakeRect(
-            luaWidgetPanelRect_.left + pixels(22),
+            luaWidgetPanelRect_.left + inset + pixels(8),
             luaWidgetPanelRect_.top + pixels(13),
-            luaWidgetPanelRect_.right - pixels(58),
+            closeRect.left - pixels(8),
             luaWidgetPanelRect_.top + pixels(49));
         auto* titleFormat = luaWidgetPanelRequest_.barPopupEdge
             ? GetCollectionPopupTextFormat(scale, true) : itemTitleRenderer_.GridFormat();
-        DrawD2DTextEllipsis(
-            ctx, luaWidgetPanelRequest_.title,
-            titleRect, titleFormat,
-            foreground,
-            DWRITE_TEXT_ALIGNMENT_LEADING,
-            DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+        if (!IsRectEmpty(&titleRect))
+        {
+            DrawD2DTextEllipsis(
+                ctx, luaWidgetPanelRequest_.title,
+                titleRect, titleFormat,
+                foreground,
+                DWRITE_TEXT_ALIGNMENT_LEADING,
+                DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+        }
 
-        const RECT closeRect =
-            GetLuaWidgetPanelCloseRect();
         const bool closeHovered =
             PtInRect(&closeRect, lastMousePoint_) != FALSE;
         if (closeHovered)
@@ -498,12 +518,15 @@ void DesktopApp::DrawLuaWidgetPanel(
     ctx->PushAxisAlignedClip(
         ToD2DRect(clipBounds),
         D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-    widgetEngine_->RenderWidgetPanel(
-        source->id, ctx, content,
-        luaWidgetPanelRequest_.surface, &scrollbarBounds,
-        luaWidgetPanelRequest_.statusBarPanel,
-        luaWidgetPanelRequest_.statusBarMonitor, luaWidgetPanelRequest_.statusBarDpi,
-        luaWidgetPanelRequest_.LayoutDpi());
+    {
+        snowdesktop::WidgetPanelCornerClip clip(ctx, luaWidgetPanelRect_, clipBounds, radius);
+        widgetEngine_->RenderWidgetPanel(
+            source->id, ctx, content,
+            luaWidgetPanelRequest_.surface, &scrollbarBounds,
+            luaWidgetPanelRequest_.statusBarPanel,
+            luaWidgetPanelRequest_.statusBarMonitor, luaWidgetPanelRequest_.statusBarDpi,
+            luaWidgetPanelRequest_.LayoutDpi());
+    }
     ctx->PopAxisAlignedClip();
     if (animationApplied)
         ctx->SetTransform(previousTransform);

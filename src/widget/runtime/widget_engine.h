@@ -1226,7 +1226,7 @@ public:
      * @param theme 主题配置
      */
     void SetWidgetTheme(const std::wstring& widgetId, const LuaWidgetTheme& theme);
-    void SetPanelTheme(const PersonalizationSettings& appearance, bool floating = false);
+    void SetPanelTheme(const PersonalizationSettings& appearance, int cornerRadius, bool floating = false);
 
     /** Store host layout context for one widget without mutating an active
      * callback belonging to another widget. The context is also applied to a

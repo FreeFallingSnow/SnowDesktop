@@ -51,13 +51,13 @@ std::optional<DesktopApp::LuaTextDropSurface> DesktopApp::FindLuaTextDropSurface
         const RECT panel = GetLuaWidgetPanelRect();
         const RECT content = GetLuaWidgetPanelContentRect();
         if (luaWidgetPanelAnimation_.IsInteractive() &&
-            !luaWidgetPanelRequest_.widgetId.empty() && PtInRect(&content, point))
+            !luaWidgetPanelRequest_.widgetId.empty() && LuaWidgetPanelContains(panel, point) && PtInRect(&content, point))
         {
             return LuaTextDropSurface{luaWidgetPanelRequest_.widgetId,
                 luaWidgetPanelRequest_.surface,
                 {point.x - content.left, point.y - content.top}};
         }
-        if (luaWidgetPanelRequest_.modal || PtInRect(&panel, point)) return std::nullopt;
+        if (luaWidgetPanelRequest_.modal || LuaWidgetPanelContains(panel, point)) return std::nullopt;
     }
     if (IsPointOccludedByOpenPopup(point)) return std::nullopt;
     const auto index = HitTestStandaloneWidgetIndex(point);
@@ -79,7 +79,7 @@ ScrollingItemWidget* DesktopApp::FindNativeSearchTextDropSurface(
     if (!luaWidgetPanelAnimation_.IsHidden())
     {
         const RECT panel = GetLuaWidgetPanelRect();
-        if (luaWidgetPanelRequest_.modal || PtInRect(&panel, point)) return nullptr;
+        if (luaWidgetPanelRequest_.modal || LuaWidgetPanelContains(panel, point)) return nullptr;
     }
     if (IsPointOccludedByOpenPopup(point))
     {
@@ -165,7 +165,7 @@ bool DesktopApp::IsWidgetTextFileDropOccluded(POINT point) const
 {
     if (luaWidgetPanelAnimation_.IsHidden()) return false;
     const RECT panel = GetLuaWidgetPanelRect();
-    return luaWidgetPanelRequest_.modal || PtInRect(&panel, point);
+    return luaWidgetPanelRequest_.modal || LuaWidgetPanelContains(panel, point);
 }
 
 bool DesktopApp::HandleWidgetTextDragHover(

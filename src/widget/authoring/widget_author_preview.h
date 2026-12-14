@@ -24,6 +24,7 @@ struct PreviewRenderRequest
     std::string surface = "desktop";
     std::string floatingId;
     int barThickness = 0;
+    std::optional<int> panelCornerRadius;
     int panelWidth = 0;
     int panelHeight = 0;
     std::filesystem::path backgroundImage;
@@ -66,6 +67,7 @@ struct PreviewRenderResult
     int placementWidth = 0;
     int placementHeight = 0;
     int cornerRadius = 0;
+    std::optional<int> requestedCornerRadius;
     int columns = 0;
     int rows = 0;
     unsigned dpi = 0;

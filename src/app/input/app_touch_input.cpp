@@ -401,10 +401,10 @@ bool DesktopApp::HandleTouchScroll(HWND window, UINT message, WPARAM pointer, LP
         auto* popup = GetOpenPopupWidget();
         const bool fan = popup && IsCollectionPopupInteractive() && UsesCollectionPopupFan(*popup);
         const RECT fanBounds = fan ? GetCollectionPopupRect(*popup) : RECT{};
-        if (luaInteractive && (luaWidgetPanelRequest_.modal || PtInRect(&luaPanel, desktop)))
+        if (luaInteractive && (luaWidgetPanelRequest_.modal || LuaWidgetPanelContains(luaPanel, desktop)))
         {
             const RECT content = GetLuaWidgetPanelContentRect();
-            if (PtInRect(&content, desktop) &&
+            if (LuaWidgetPanelContains(luaPanel, desktop) && PtInRect(&content, desktop) &&
                 luaTarget(luaWidgetPanelRequest_.widgetId, content, luaWidgetPanelRequest_.surface))
                 target.widgetId = luaWidgetPanelRequest_.widgetId;
         }
