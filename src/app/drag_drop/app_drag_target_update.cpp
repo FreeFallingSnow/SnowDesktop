@@ -910,7 +910,7 @@ bool DesktopApp::HitTestPopupForDrag(POINT client,
                 const long long distance = UsesCollectionPopupFan(dockFolderPopupWidget_)
                     ? snowdesktop::collection_popup_layout::FanInsertionDistanceSquared(
                         snowdesktop::collection_popup_layout::FanInsertionLine(
-                            GetCollectionPopupFanItem(popup, i), popupMetrics,
+                            GetCollectionPopupFanItem(popup, i), popup, popupMetrics,
                             CollectionPopupFanRootAbove(), after), client)
                     : snowdesktop::popup_drag_rules::
                         InsertionEdgeDistanceSquared(
@@ -1088,7 +1088,7 @@ bool DesktopApp::HitTestPopupForDrag(POINT client,
             const long long distanceSquared = UsesCollectionPopupFan(widgets_[popupWidgetIndex_])
                 ? snowdesktop::collection_popup_layout::FanInsertionDistanceSquared(
                     snowdesktop::collection_popup_layout::FanInsertionLine(
-                        GetCollectionPopupFanItem(popup, i), popupMetrics,
+                        GetCollectionPopupFanItem(popup, i), popup, popupMetrics,
                         CollectionPopupFanRootAbove(), after), client)
                 : snowdesktop::popup_drag_rules::
                     InsertionEdgeDistanceSquared(

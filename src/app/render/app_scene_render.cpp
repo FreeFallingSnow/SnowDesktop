@@ -845,7 +845,7 @@ void DesktopApp::DrawDynamicOverlays(
                     const auto pose = GetCollectionPopupFanItem(popupTargetRect, targetSlot->GetIndex());
                     const auto metrics = GetOpenCollectionPopupLayoutMetrics();
                     const auto line = snowdesktop::collection_popup_layout::FanInsertionLine(
-                        pose, metrics, CollectionPopupFanRootAbove(), targetRegion == HitRegion::SortAfter);
+                        pose, popupTargetRect, metrics, CollectionPopupFanRootAbove(), targetRegion == HitRegion::SortAfter);
                     ComPtr<ID2D1SolidColorBrush> brush;
                     if (SUCCEEDED(ctx->CreateSolidColorBrush(D2D1::ColorF(0.39f, 0.66f, 1.0f, 0.92f), &brush)))
                         ctx->DrawLine(D2D1::Point2F(line.start.x, line.start.y),

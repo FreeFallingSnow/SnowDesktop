@@ -35,6 +35,8 @@ struct FanItem
     RECT label{};
     FanPoint center{};
     float angle = 0;
+    bool mirrored = false;
+    double position = 0; // Fractional slot before pixel rounding and label fitting.
 };
 
 struct FanLine { FanPoint start, end; };

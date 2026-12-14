@@ -331,6 +331,8 @@
 
 ### CF-012 观察等待默认超时导致模型轮询
 
+- **独立执行期间申请编辑（2026-12-14）**。Task `fan-insert-line` 执行 `scripts/build.bat begin fan-insert-line` 返回 `A standalone shared-output entry owns build.lock. No editor registered; read status and retry after execution finishes.`。查看状态后同 ID 重试进入批次 `4ed1e62d228f4ffe8b41dad89e3eeea8`，阻塞已解除。建议该入口复用独立执行结束的前台等待，减少额外状态查询。
+
 - **先排队的候选由更新版本覆盖（2026-12-11）**。翻页按钮对齐 Task `task-a728782c99bd4e29a6bbfe26d1582c5c` 的批次 `2371b5cf9a514843aeb2daf723f37193` 修订 0、Run `091a499338ba4586bcd68f6a5c1e1abb` 先登记并报 `Candidate slot is busy; existing materialization/executor retains its files.`。稍后登记的 Run `13d67e850a5d4fb185e4072451ca3854` 先完成激活。原 Run 构建通过，激活回执为 `superseded`。核对两份快照中本任务两处文件的 SHA-256，以及正在使用的程序哈希后保存 Git。后续可评估在排队时提示已涵盖同一任务文件的激活候选。
 
 - **用户调整排队候选的入口图标（2026-12-11）**。Task `task-c0612c111c9544d0baf919b8fa23b051` 的批次 `1fab4dc042814bdabd239a9841d6ba12` 修订 0、Run `ee8a6a71e5f64e3590a5a86bbeb04750` 仍在排队时，用户要求改用标准子菜单箭头。核对单一参与者后发出 `run cancel`，原前台会话返回 `cancelled`、`productBuild=null`。新批次 `5b47dbc411df4450885bae2198b7b92c` 承接修改。后续可评估明确标出未编译候选的修订和取消入口。
