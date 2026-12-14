@@ -16,6 +16,7 @@ struct DependentWatch
     HookApi api;
     LPARAM request;
     ULONGLONG deadline;
+    UINT sendFlags;
 
     static BOOL CALLBACK Prepare(HWND window, LPARAM parameter) noexcept
     {
@@ -39,7 +40,7 @@ struct DependentWatch
         const auto now = GetTickCount64();
         DWORD_PTR ignored = 0;
         const bool sent = now < watch.deadline && SendMessageTimeoutW(window, message,
-            reinterpret_cast<WPARAM>(watch.dispatcher), watch.request, SMTO_ABORTIFHUNG,
+            reinterpret_cast<WPARAM>(watch.dispatcher), watch.request, watch.sendFlags,
             static_cast<DWORD>(watch.deadline - now), &ignored);
         watch.api.remove(hook);
         return !OwnedBy(window, watch.source) ||
@@ -79,13 +80,22 @@ HRESULT ForwardCloakRequest(HWND dispatcher, HWND source, const CloakRequest& re
         return HRESULT_FROM_WIN32(error ? error : ERROR_GEN_FAILURE);
     }
 
+    // During a native restore the source is still iconic inside its CBT
+    // callback. Keep the next window's WM_COPYDATA queued on this dedicated
+    // thread until the frozen request is withdrawn. The source and host must
+    // remain able to process sent messages, and the original budgets apply.
+    UINT sendFlags = SMTO_ABORTIFHUNG;
+    if (request.cloak == 1 && IsIconic(source) &&
+        GetPropW(dock_source_cloak::RequestOwner(request).window, kPresentationDeadlineProperty))
+        sendFlags |= SMTO_BLOCK;
+
     if (request.cloak == 1 || request.cloak == kPrepareRestoreCloak)
     {
         DWORD pid = 0;
         if (!GetWindowThreadProcessId(source, &pid)) return E_ABORT;
         const auto started = GetTickCount64();
         DependentWatch watch{dispatcher, source, pid, module, procedure, api,
-            static_cast<LPARAM>(request.requestId), started + (timeout < 50 ? timeout : 50)};
+            static_cast<LPARAM>(request.requestId), started + (timeout < 50 ? timeout : 50), sendFlags};
         if (!EnumWindows(DependentWatch::Prepare, reinterpret_cast<LPARAM>(&watch))) return E_ABORT;
         const auto elapsed = GetTickCount64() - started;
         if (elapsed >= timeout) return E_ABORT;
@@ -94,7 +104,7 @@ HRESULT ForwardCloakRequest(HWND dispatcher, HWND source, const CloakRequest& re
     DWORD_PTR ignored = 0;
     SetLastError(0);
     if (SendMessageTimeoutW(source, message, reinterpret_cast<WPARAM>(dispatcher),
-            static_cast<LPARAM>(request.requestId), SMTO_ABORTIFHUNG, timeout, &ignored))
+            static_cast<LPARAM>(request.requestId), sendFlags, timeout, &ignored))
         return S_OK;
     const DWORD error = GetLastError();
     return HRESULT_FROM_WIN32(error ? error : ERROR_TIMEOUT);
