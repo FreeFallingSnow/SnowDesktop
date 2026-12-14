@@ -133,6 +133,7 @@ struct Dependent
 {
     HWND window;
     DWORD thread;
+    HWND parent;
     HWND source;
     Owner owner;
 };
@@ -357,7 +358,7 @@ void Stop() noexcept
 
 void CALLBACK RetireDestroyedSources(PTP_CALLBACK_INSTANCE, void*, PTP_TIMER) noexcept;
 
-void Start() noexcept
+void Start(Snapshot& baseline) noexcept
 {
     if (!expiry) expiry = CreateThreadpoolTimer(RetireDestroyedSources, nullptr, nullptr);
     if (!expiry) return;
@@ -374,7 +375,6 @@ void Start() noexcept
         observation.active = ++observation.serial;
     }
     ScheduleExpiry(2000);
-    Snapshot baseline;
     if (!Capture(baseline))
     {
         Stop();
@@ -529,7 +529,8 @@ bool RetireDependent(const Dependent& item) noexcept
     {
         // A new, already-cloaked owner could have propagated its own hide.
         DWORD flags = 0;
-        if (now.owner && (FAILED(DwmGetWindowAttribute(now.owner, DWMWA_CLOAKED, &flags, sizeof(flags))) ||
+        if (now.owner && now.owner != item.parent &&
+            (FAILED(DwmGetWindowAttribute(now.owner, DWMWA_CLOAKED, &flags, sizeof(flags))) ||
             flags != 0)) return true;
         const std::lock_guard lock(observation.mutex);
         const auto record = observation.records.find(hwnd);
@@ -610,27 +611,41 @@ void ObserveForeignSource(HWND window, HWND source, Owner owner, DWORD request) 
     HMODULE module = nullptr;
     if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
             reinterpret_cast<LPCWSTR>(&RetireDestroyedSources), &module)) return;
-    if (!observation.active) Start();
+    Snapshot baseline;
+    if (!observation.active) Start(baseline);
+    else if (!Capture(baseline)) return;
     if (!observation.active) return;
     try
     {
-        const auto current = ReadWindow(window);
         const std::lock_guard guard(observation.mutex);
-        if (current.thread == before.thread && current.flags != MAXDWORD && !observation.incomplete &&
-            !observation.pending && SameOwner(source, owner) && dock_minimize::OwnedBy(window, source))
+        const auto root = baseline.find(window);
+        if (root != baseline.end() && root->second.thread == before.thread &&
+            !observation.incomplete && !observation.pending && SameOwner(source, owner) &&
+            dock_minimize::OwnedBy(window, source))
         {
-            auto& record = Track(window, before.thread);
-            if (!record.updatedByApp && !record.fromAnimation) record.baseline = current.flags;
-            dependents.push_back({window, before.thread, source, owner});
-            RemovePropW(window, dock_minimize::kPropagatedSource);
-            if (!observation.incomplete && SetPropW(window, dock_minimize::kObservedSource, source) &&
-                SetPropW(window, dock_minimize::kObservedRequest, ULongToHandle(request)))
-            {
-                if (dependents.size() == 1) ScheduleExpiry(32);
-                return;
-            }
-            RemovePropW(window, dock_minimize::kObservedSource);
-            dependents.pop_back();
+            // The dependent may leave with its entire subtree. Enlist even
+            // invisible owned windows before the write, so Collect can verify
+            // propagation on each one. Late attachments get no retroactive
+            // attribution. Reconcile still protects unproven descendants.
+            const auto enlist = [&](HWND hwnd, const Window& state) {
+                if (state.flags == MAXDWORD || GetPropW(hwnd, dock_minimize::kObservedSource)) return;
+                auto& record = Track(hwnd, state.thread);
+                if (observation.incomplete) return;
+                if (!record.updatedByApp && !record.fromAnimation) record.baseline = state.flags;
+                dependents.push_back({hwnd, state.thread, state.owner, source, owner});
+                RemovePropW(hwnd, dock_minimize::kPropagatedSource);
+                if (SetPropW(hwnd, dock_minimize::kObservedSource, source))
+                {
+                    if (dependents.size() == 1) ScheduleExpiry(32);
+                    return;
+                }
+                dependents.pop_back();
+            };
+            for (const auto& [hwnd, state] : baseline)
+                if (hwnd != window && Under(baseline, hwnd, window)) enlist(hwnd, state);
+            enlist(window, root->second);
+            if (GetPropW(window, dock_minimize::kObservedSource) == source)
+                SetPropW(window, dock_minimize::kObservedRequest, ULongToHandle(request));
         }
     }
     catch (...) { /* No published watch, so the dispatcher will fall back. */ }
@@ -661,7 +676,11 @@ HRESULT SetAnimationCloak(HWND source, Owner owner, BOOL cloak, bool preparing) 
             if (dependents.empty()) Stop();
             return Write(source, cloak);
         }
-        if (leases.size() == 1 && dependents.empty()) Start();
+        if (leases.size() == 1 && dependents.empty())
+        {
+            Snapshot baseline;
+            Start(baseline);
+        }
         if (observation.active) leases.back().thread->Watch();
     }
 
