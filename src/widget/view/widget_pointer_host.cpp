@@ -95,7 +95,7 @@ bool WidgetEngine::InvokeFileDrop(const FileDropTarget& target,
 }
 
 void WidgetEngine::InvokeMouseEvent(const std::wstring& widgetId, const char* callbackName, int x, int y,
-    int button, int delta)
+    int button, int delta, std::string_view explicitSurface)
 {
     if (!callbackName || !*callbackName) return;
     int idx = FindWidget(widgetId);
@@ -107,7 +107,7 @@ void WidgetEngine::InvokeMouseEvent(const std::wstring& widgetId, const char* ca
         IsTrustedWidgetGestureCallback(callbackName);
     snowdesktop::widget_runtime::WidgetTrustedGestureScope gestureScope(
         trustedGestureState_, trustedGesture);
-    const std::string eventSurface =
+    const std::string eventSurface = !explicitSurface.empty() ? std::string(explicitSurface) :
             std::strstr(callbackName, "Dialog") != nullptr
                 ? "dialog"
                 : (std::strstr(callbackName, "Popover") != nullptr

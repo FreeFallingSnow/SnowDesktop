@@ -417,6 +417,92 @@ return widget.define({
   支持 `auto/top/bottom/left/right/topStart/topEnd/bottomStart/bottomEnd`，auto 会按当前
   工作区空间选择并最终钳制。标题省略时使用无标题栏紧凑 chrome；默认点击外部或 Escape 关闭。
 
+### 独立悬浮层
+
+在 manifest 的 `optionalFeatures` 声明 `widget.floating`，使用前调用
+`widget.hasFeature("widget.floating")`。返回声明式视图时还要声明并探测
+`view.surface.floating`，以及用到的视图能力。API 和 schema 仍为 2。
+同一版本的早期宿主也可能没有这两个 feature，可保留原有桌面或 panel 入口作为降级。
+发布依赖该能力的包前，先确认面向用户发布的宿主已支持。
+
+每个实例可同时打开 8 个浮层，宿主共 32 个。ID 为 1 至 128 字节的 UTF-8 字符串，不能含 NUL。
+不同实例可使用相同 ID。浮层不占用普通面板的打开名额，点击外面不会关闭它。
+原弹窗仍遵守自己的外部点击规则。模态对话框期间暂停浮层输入。
+用户可从组件右键菜单管理各窗口，包括置顶、锁定位置、穿透、复位和关闭。
+即使窗口完全穿透或不带标题栏，也要给用户保留易发现的组件入口。
+
+| 调用 | 行为 |
+| --- | --- |
+| `widget.openFloating(id, options?)` | 仅新建时需要用户可信操作。重复打开同一 ID 保留现有窗口和选项。 |
+| `widget.updateFloating(id, changes)` | 仅修改传入的配置。拖动中返回 `nil, "dragging"`。 |
+| `widget.closeFloating(id)` | 异步关闭指定窗口。组件卸载或重载时宿主回收全部所属窗口。 |
+| `widget.floatingInfo(id)` | 返回 `opened/visible/focused/dragging/position/width/height`。等到 opened 再读实际尺寸。 |
+| `widget.listFloating()` | 当前实例的 ID 数组，排除关闭中的窗口。 |
+| `widget.invalidate({surface="floating", floatingId=id})` | 从定时器或其他表面单独刷新该窗口。 |
+
+写操作返回 true 表示宿主已接收请求。失败返回 nil 和错误码，例如 `gestureRequired`、
+`featureNotDeclared`、`invalidId`、`invalidOptions`、`quotaExceeded`、`closing`、
+`notFound`、`rendering` 或 `hostUnavailable`。不要在绘制回调中开关或修改窗口。
+预览、试加载不创建真实窗口。
+
+| 选项 | 默认值与规则 |
+| --- | --- |
+| `width/height`、`minWidth/minHeight` | 外框默认 320 × 240，最小默认 32 × 32，取值 32 至 2048 DIP。宿主限制在显示器工作区和每边 4096 像素内。 |
+| `background`、`showHeader`、`title`、`padding` | 默认 `"popup"` 使用弹窗材质，`"none"` 透明。标题栏默认显示，高 40 DIP，默认标题为组件名。内边距默认 12 DIP，允许 0 至 512，须留出内容空间。 |
+| `position` 或 `placement` | 二选一。前者为相对所在显示器工作区左上角的 `{x,y}`。后者支持 `anchor` 取 `center`（默认）、`cursor`、`topLeft/topRight/bottomLeft/bottomRight`，角落默认 `inset=16`，另可传 `offsetX/offsetY`。初次优先鼠标所在屏，位置及偏移均为 DIP。 |
+| `draggable/resizable` | 默认可拖动、不可缩放。标题栏可拖，内容区由作者指定拖动区域。启用缩放后可拖右下角。 |
+| `hitTest` | 默认 `"bounds"` 接收窗口范围内的输入。`"regions"` 仅宿主标题栏、缩放手柄、控件和注册的命中区域接收输入，其余穿透。`"none"` 全窗穿透。透明像素不会自动生成命中区。 |
+| `focus/closeOnEscape` | 默认 `"onClick"` 点击激活，`"none"` 适合宠物。Esc 默认不关闭，设为 true 后可在窗口获得焦点时关闭。 |
+| `scope/opacity` | 默认 `"page"` 跟随桌面或栏入口显示，`"instance"` 跨页保留到实例卸载。整体不透明度为 0.05 至 1，默认 1。 |
+| `rememberPosition/rememberSize` | 均默认 false。启用后用户拖动或缩放结束时保存，按实例和 ID 在下次打开时恢复。不会在启动时自行开窗。 |
+
+使用 `widget.define` 的 `floating(context, model)` 绘制内容。和事件一样，`context.surface`
+为 `"floating"`，`context.floatingId` 指定窗口。各窗共享实例模型，各自维护内容尺寸、命中、滚动和焦点。
+普通动作的 `event.surface` 和 `event.floatingId` 指明来源。生命周期使用 `event.kind == "floating"`，
+`event.action` 为 `opened/failed/closed/visibilityChanged/focusChanged/dragStart/dragEnd/dragCancel/boundsChanged`。
+拖动与缩放分别用 `reason="move"` 和 `"resize"`。窗口事件本身不授予可信操作。
+在浮层事件中调用 `animation.requestFrame` 时为每个窗口使用独立帧名，隐藏或关闭会取消该窗口待处理的帧。
+
+即时模式在 `interaction.region` 注册 `dragWindow=true`，声明式模式可在支持该属性的节点上设置。
+按下后超过系统拖动阈值才移动窗口，拖动结束不会再执行点击。输入框、受控控件、捕获指针和图片拖动优先。
+有重叠时使用最上层命中目标，子按钮可单独响应点击。绘制和命中都使用内容区本地坐标。
+下面的示例从同一动作打开工具窗和无背景宠物，使用 `interaction.region`、`view.tree.core`、
+`view.surface.floating` 和 `l10n.basic`，需要提供示例中的翻译键。
+
+```lua
+return widget.define({
+    view = function()
+        return view.button({key="show", label=l10n.tr("show"), action={id="show"}})
+    end,
+    event = function(ctx, model, e)
+        if e.kind ~= "action" or e.id ~= "show" then return end
+        if not widget.hasFeature("widget.floating") then return end
+        if widget.hasFeature("view.surface.floating") then
+            widget.openFloating("tools", {title=l10n.tr("tools"), resizable=true,
+                rememberSize=true, rememberPosition=true})
+        end
+        widget.openFloating("pet", {width=128, height=128, background="none",
+            showHeader=false, padding=0, focus="none", hitTest="regions",
+            placement={anchor="bottomRight", inset=32}})
+    end,
+    floating = function(ctx)
+        if ctx.floatingId == "tools" then
+            return view.text({key="handle", text=l10n.tr("move"), dragWindow=true})
+        end
+        local x, y = layout.width()/2, layout.height()/2
+        local r = math.min(x,y)*0.8
+        draw.circle(x,y,r,0x58BDD0)
+        interaction.region({key="body", dragWindow=true, cursor="hand",
+            shape={type="circle", x=x, y=y, radius=r}})
+    end,
+})
+```
+
+用 `snowwidget capabilities` 检查 `preview.surfaces` 和 `preview.floatingId`。
+`snowwidget preview <包目录> <输出.png> --surface floating --floating-id pet --panel-width 128 --panel-height 128 --content-only`
+直接调用指定 ID 的内容回调，宽高为内容像素。移除 `--content-only` 可查看带背景的预览。
+预览不执行开窗动作、宿主标题栏或鼠标路由，拖动、穿透、焦点及多屏移动需要在桌面检查。
+
 ### `view.tree.core` 声明式视图
 
 当前过渡 feature `view.tree.core` 提供 `view.box/row/column/stack/text/image/button/icon/

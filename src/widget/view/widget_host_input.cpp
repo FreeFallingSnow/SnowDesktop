@@ -53,7 +53,7 @@ bool HasDeclarativeViewForSurface(
     const LuaWidget& widget, std::string_view surface) noexcept
 {
     return IsPanelSurface(surface)
-        ? widget.panelViewTree.has_value() : widget.viewTree.has_value();
+        ? widget.PanelFor(surface).panelViewTree.has_value() : widget.viewTree.has_value();
 }
 
 const snowdesktop::widget_runtime::ViewNode*
@@ -61,7 +61,7 @@ DeclarativeViewForSurface(
     const LuaWidget& widget, std::string_view surface) noexcept
 {
     const auto& tree = IsPanelSurface(surface)
-        ? widget.panelViewTree : widget.viewTree;
+        ? widget.PanelFor(surface).panelViewTree : widget.viewTree;
     return tree ? &*tree : nullptr;
 }
 
@@ -82,7 +82,7 @@ void QueueDeclarativeVisualFrame(
     LuaWidget& widget, std::string_view surface) noexcept
 {
     if (IsPanelSurface(surface))
-        widget.panelViewTransitionFramePending = true;
+        widget.PanelFor(surface).panelViewTransitionFramePending = true;
     else
         widget.viewTransitionFramePending = true;
 }
@@ -90,7 +90,7 @@ void QueueDeclarativeVisualFrame(
 RECT BoundsForSurface(
     const LuaWidget& widget, std::string_view surface) noexcept
 {
-    return IsPanelSurface(surface) ? widget.panelBounds : widget.lastBounds;
+    return IsPanelSurface(surface) ? widget.PanelFor(surface).panelBounds : widget.lastBounds;
 }
 
 std::string ViewVirtualKeyName(WPARAM key)
@@ -308,6 +308,8 @@ bool WidgetEngine::RuntimeFocusHostInput(const std::wstring& widgetId,
     int index = FindWidget(widgetId);
     if (index < 0 || id.empty()) return false;
     const std::string surface(CurrentWidgetSurface(d2dState_));
+    if (const auto layer = widgets_[index].floating.find(surface);
+        layer != widgets_[index].floating.end() && !layer->second.window.options.focusable) return false;
     const auto findInput = [&](int widgetIndex) -> const LuaWidget::HostControl* {
         if (widgetIndex < 0) return nullptr;
         const auto& controls = widgets_[widgetIndex].hostControls;
@@ -611,7 +613,7 @@ void WidgetEngine::RevealHostViewKeyboardFocus(
 {
     const auto& regions = InteractionRegionsForSurface(widget, surface);
     const auto* region = regions.Find(ViewFocusForSurface(widget, surface));
-    const auto& tree = IsPanelSurface(surface) ? widget.panelViewTree : widget.viewTree;
+    const auto& tree = IsPanelSurface(surface) ? widget.PanelFor(surface).panelViewTree : widget.viewTree;
     if (!region || !tree) return;
     const auto requests = snowdesktop::widget_runtime::ComputeViewKeyboardScrollOffsets(*tree, *region);
     auto& offsets = ScrollOffsetsForSurface(widget, surface);
@@ -650,7 +652,7 @@ bool WidgetEngine::RuntimeFocusViewTarget(const std::wstring& widgetId,
         InteractionRegionsForSurface(widget, surface);
     if (!widget.valid || widget.preview ||
         (IsPanelSurface(surface)
-            ? !widget.panelActive
+            ? !widget.PanelFor(surface).panelActive
             : !RuntimeIsWidgetSelected(widgetId)))
         return false;
     if (RuntimeFocusHostInput(widgetId, id, source))
@@ -670,7 +672,7 @@ bool WidgetEngine::RuntimeFocusViewTarget(const std::wstring& widgetId,
         InteractionRegionsForSurface(current, surface);
     if (!current.valid || current.preview ||
         (IsPanelSurface(surface)
-            ? !current.panelActive
+            ? !current.PanelFor(surface).panelActive
             : !RuntimeIsWidgetSelected(widgetId)) ||
         !currentRegions.IsKeyboardFocusable(id))
         return false;
@@ -962,7 +964,7 @@ void WidgetEngine::DrawHostViewInteractionOverlays(
     if (!d2dState_ || !d2dState_->ctx) return;
     const std::string_view surface = drawLogicalSlotDrag
         ? std::string_view("desktop")
-        : std::string_view(widget.panelSurface);
+        : CurrentWidgetSurface(d2dState_);
     if (hostInputDropCaret_ && hostInputDropSurface_ == surface &&
         hostInputDropWidgetId_ == widget.widgetId)
     {
@@ -985,12 +987,12 @@ void WidgetEngine::DrawHostViewInteractionOverlays(
         context->PopAxisAlignedClip();
     }
     const bool declarativeSurface = drawLogicalSlotDrag
-        ? widget.viewTree.has_value() : widget.panelViewTree.has_value();
+        ? widget.viewTree.has_value() : widget.PanelFor(surface).panelViewTree.has_value();
     if (!declarativeSurface &&
         ViewFocusCueForSurface(widget, surface) && !focusedKey.empty() &&
         (drawLogicalSlotDrag
             ? RuntimeIsWidgetSelected(widget.widgetId)
-            : widget.panelActive))
+            : widget.PanelFor(surface).panelActive))
     {
         const auto* region = regions.Find(focusedKey);
         if (region && region->enabled)
@@ -1135,7 +1137,7 @@ bool WidgetEngine::DispatchHostViewKeyEvent(WPARAM key, bool pressed,
         InteractionRegionsForSurface(widget, surface);
     if (!widget.valid || widget.preview ||
         (IsPanelSurface(surface)
-            ? !widget.panelActive
+            ? !widget.PanelFor(surface).panelActive
             : (!widget.hostVisible || !RuntimeIsWidgetSelected(widgetId))) ||
         !interactionRegions.IsKeyboardFocusable(nodeKey))
         return false;
@@ -1254,7 +1256,7 @@ bool WidgetEngine::HandleHostViewKey(const std::wstring& widgetId,
         NormalizeWidgetSurface(surface);
     WidgetSurfaceScope surfaceScope(d2dState_, normalizedSurface.c_str());
     const bool panelSurface = IsPanelSurface(normalizedSurface);
-    if ((panelSurface && !widget.panelActive) ||
+    if ((panelSurface && !widget.PanelFor(normalizedSurface).panelActive) ||
         (!panelSurface && !RuntimeIsWidgetSelected(widgetId)))
         return false;
     auto& surfaceRegions = InteractionRegionsForSurface(
@@ -1380,13 +1382,13 @@ bool WidgetEngine::HandleHostViewKey(const std::wstring& widgetId,
     }
     if (IsPanelSurface(normalizedSurface))
     {
-        auto& regions = widget.panelInteractionRegions;
-        auto& focusKey = widget.panelViewKeyboardFocusKey;
+        auto& regions = widget.PanelFor(normalizedSurface).panelInteractionRegions;
+        auto& focusKey = widget.PanelFor(normalizedSurface).panelViewKeyboardFocusKey;
         const auto focusKeys = regions.KeyboardFocusableKeys(focusKey);
         if (focusKeys.empty())
         {
             focusKey.clear();
-            widget.panelViewFocusCueVisible = false;
+            widget.PanelFor(normalizedSurface).panelViewFocusCueVisible = false;
             return false;
         }
         const auto focusedIndex = [&]() -> std::optional<std::size_t> {
@@ -1418,7 +1420,7 @@ bool WidgetEngine::HandleHostViewKey(const std::wstring& widgetId,
                     focusedHostInput_.widgetId == widgetId)
                     BlurHostInput(false);
                 focusKey = targetKey;
-                widget.panelViewFocusCueVisible = true;
+                widget.PanelFor(normalizedSurface).panelViewFocusCueVisible = true;
             }
             RevealHostViewKeyboardFocus(widget, normalizedSurface);
             RuntimeInvalidateHost(widgetId);
@@ -1446,7 +1448,7 @@ bool WidgetEngine::HandleHostViewKey(const std::wstring& widgetId,
             if (focusedHostInput_.active &&
                 focusedHostInput_.widgetId == widgetId &&
                 focusedHostInput_.id == focusedKey &&
-                IsPanelSurface(focusedHostInput_.surface))
+                normalizedSurface == focusedHostInput_.surface)
                 BlurHostInput(true);
             // Panel Escape belongs to its dismissal policy. Retain the logical
             // keyboard session when a non-dismissible panel remains open.
@@ -2424,7 +2426,7 @@ const LuaWidget::HostControl* WidgetEngine::HitTestHostInputTextDrop(
     const LuaWidget& widget, POINT point, std::string_view surface) const
 {
     const bool visible = IsPanelSurface(surface)
-        ? widget.panelActive && widget.panelSurface == surface : widget.desktopVisible;
+        ? widget.PanelFor(surface).panelActive && widget.PanelFor(surface).panelSurface == surface : widget.desktopVisible;
     if (!widget.valid || !visible || widget.preview)
         return nullptr;
     for (const auto& control : widget.hostControls)
@@ -3770,7 +3772,7 @@ bool WidgetEngine::RuntimeFocusHostInputFromTrustedGesture(
         // only this live editor, using the callback's fresh storage value.
         if (hostInputSubmitFocus_->AllowsFocus(widgetId, id, submitSurface,
                 submittedWidget.valid, submittedWidget.preview,
-                IsPanelSurface(submitSurface) ? submittedWidget.panelActive
+                IsPanelSurface(submitSurface) ? submittedWidget.PanelFor(submitSurface).panelActive
                                              : submittedWidget.desktopVisible) &&
             RuntimeFocusHostInput(widgetId, id, "programmatic"))
             return true;
@@ -3868,12 +3870,14 @@ void WidgetEngine::CloseHostInputPanel(const std::wstring& widgetId)
 {
     if (focusedHostInput_.active &&
         focusedHostInput_.widgetId == widgetId &&
-        IsPanelSurface(focusedHostInput_.surface))
+        IsPanelSurface(focusedHostInput_.surface) &&
+        !snowdesktop::widget_runtime::IsFloatingSurface(focusedHostInput_.surface))
     {
         BlurHostInput(false);
     }
     if (hostScrollbarDrag_.active &&
         hostScrollbarDrag_.widgetId == widgetId &&
-        IsPanelSurface(hostScrollbarDrag_.surface))
+        IsPanelSurface(hostScrollbarDrag_.surface) &&
+        !snowdesktop::widget_runtime::IsFloatingSurface(hostScrollbarDrag_.surface))
         hostScrollbarDrag_ = {};
 }

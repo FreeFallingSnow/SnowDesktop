@@ -1,7 +1,7 @@
 ---@meta SnowDesktop API v2
 
 ---@alias SnowWidgetSizeClass 'small'|'medium'|'large'
----@alias SnowWidgetSurfaceKind 'desktop'|'panel'|'dialog'|'popover'|'dock'|'statusBar'|'preview'
+---@alias SnowWidgetSurfaceKind 'desktop'|'panel'|'dialog'|'popover'|'floating'|'dock'|'statusBar'|'preview'
 ---@alias SnowResourceState 'pending'|'ready'|'error'
 ---@alias SnowResourceLoadError 'loadPhaseRequired'|'invalidName'|'notDeclared'|'typeMismatch'|'hostUnavailable'|'unavailable'|'quotaExceeded'|'decodeFailed'|'deviceUnavailable'|'fontLoadFailed'|'invalidHandle'
 ---@alias SnowDateStyle 'none'|'short'|'long'
@@ -70,6 +70,7 @@
 ---@field focused boolean Whether any host-managed input or declarative element on this surface owns focus.
 ---@field selected boolean
 ---@field surface SnowWidgetSurfaceKind
+---@field floatingId? string Instance-local ID when surface is floating.
 ---@field orientation? 'horizontal'|'vertical' Present in status bar and Dock callbacks.
 
 ---@class SnowWidgetInfo
@@ -472,6 +473,7 @@
 ---@field tabIndex? integer Sequential host focus order from -1 through 32767. -1 skips Tab/spatial traversal; positive values sort before 0/source order.
 ---@field cursor? string
 ---@field tooltip? string|SnowTooltipDescriptor Bounded host tooltip; descriptor form requires view.tooltip.rich and also enters semantic help text when no validation message is present.
+---@field dragWindow? boolean A primary drag on this target moves its floating window. A tap still clicks.
 ---@field capturePointer? boolean Keep primary-pointer move/up routed to the pressed stable key until release or host cancellation; requires interaction.pointerCapture plus pointerMove or pointerUp.
 ---@field accessKey? string One ASCII letter or digit, unique in the tree; Alt+key focuses or activates this node after probing view.keyboard.accessKey.
 ---@field acceleratorText? string UI Automation shortcut description up to 64 UTF-8 bytes; it does not register a shortcut. Requires view.keyboard.accessKey.
@@ -580,6 +582,7 @@
 ---@field dragImage? SnowImageResource Live runtime image for a native copy drag from this region. Requires interaction.dragImage.
 ---@field tooltip? string|SnowTooltipDescriptor Bounded host tooltip; descriptor form additionally requires interaction.tooltip.rich.
 ---@field tooltipAnchor? {x:number, y:number, width:number, height:number} Optional desktop tooltip rectangle in widget-local coordinates, independent of interaction hit testing. Requires interaction.tooltip.anchor.
+---@field dragWindow? boolean A primary drag on this target moves its floating window. A tap still clicks.
 ---@field capturePointer? boolean Keep primary-pointer move/up routed to this stable key until release or host cancellation; requires interaction.pointerCapture plus pointerMove or pointerUp.
 ---@field events? SnowInteractionEvents
 ---@field accessibility? SnowInteractionAccessibility
@@ -639,7 +642,7 @@
 ---@field placeholderWhenWhitespace? boolean Show the placeholder for unfocused whitespace-only values.
 ---@field maxBytes? integer UTF-8 limit from 1..65536; defaults to 65536.
 
----@alias SnowMenuSurface 'desktop'|'statusBar'|'dock'|'panel'|'dialog'|'popover'
+---@alias SnowMenuSurface 'desktop'|'statusBar'|'dock'|'panel'|'dialog'|'popover'|'floating'
 
 ---@class SnowMenuRequest
 ---@field id string The region contextMenu binding ID.
@@ -706,6 +709,7 @@
 ---@field backgroundLayer? SnowWidgetBackgroundLayer Optional decorative desktop background above the host material tint and below foreground content; requires widget.backgroundLayer and can coexist with render or view.
 ---@field panel? fun(context: SnowWidgetContext, model: any): SnowViewNode? Renders the host-owned auxiliary panel surface opened with widget.openPanel. Return a declarative view after probing view.surface.panel, or nil for immediate drawing.
 ---@field dialog? fun(context: SnowWidgetContext, model: any): SnowViewNode? Renders the non-blocking modal surface opened with widget.openDialog. Return a declarative view after probing view.surface.dialog, or nil for immediate drawing.
+---@field floating? fun(context: SnowWidgetContext, model: any): SnowViewNode? Draw by context.floatingId. Returning a view requires view.surface.floating.
 ---@field popover? fun(context: SnowWidgetContext, model: any): SnowViewNode? Renders the element-anchored surface opened with widget.openPopover. Return a declarative view after probing view.surface.popover, or nil for immediate drawing.
 ---@field statusBar? SnowWidgetStatusBar Registers status bar foreground and an optional panel. Requires widget.bar.
 ---@field dock? SnowWidgetDock Registers rendering at the leading or trailing Dock end. Requires widget.bar.
@@ -729,7 +733,7 @@
 
 ---@class SnowWidgetEvent Lifecycle event. Raw pointer events are emitted only for immediate render surfaces; declarative views use explicit node pointer actions and host-owned visual state.
 ---@field items? SnowFilesystemPickerTaskValue[] fileDrop selections: opaque read handles, basenames and kinds; no absolute paths.
----@field kind 'visibility'|'resize'|'pointer'|'timer'|'schedule'|'frame'|'action'|'selection'|'environment'|'settings.changed'|'panel'|'dialog'|'popover'|'data.change'|'task.complete'|'native.event'|'audio.state'|'audio.command'|'slot.changed'|'notification.delivered'|'notification.action'|'shared.run'|'shared.cancel'|'shared.change'
+---@field kind 'visibility'|'resize'|'pointer'|'timer'|'schedule'|'frame'|'action'|'selection'|'environment'|'settings.changed'|'panel'|'dialog'|'popover'|'floating'|'data.change'|'task.complete'|'native.event'|'audio.state'|'audio.command'|'slot.changed'|'notification.delivered'|'notification.action'|'shared.run'|'shared.cancel'|'shared.change'
 ---@field action? 'click'|'change'|'selectionChange'|'focus'|'blur'|'submit'|'doubleClick'|'pointerDown'|'pointerMove'|'pointerUp'|'wheel'|'keyDown'|'keyUp'|'opened'|'closed'|'backgroundPress'|string Declare widget.panel.backgroundPress for non-trusted panel, dialog or popover header and margin presses.
 ---@field id? string
 ---@field name? string
@@ -777,7 +781,10 @@
 ---@field cancelled? boolean True when Escape reverts an input or reports blur cancellation.
 ---@field clickCount? integer
 ---@field trustedGesture? boolean
----@field surface? 'desktop'|'panel'|'dialog'|'popover'
+---@field floatingId? string
+---@field dragging? boolean
+---@field position? {x:integer,y:integer}
+---@field surface? 'desktop'|'panel'|'dialog'|'popover'|'floating'
 ---@field reason? string
 ---@field topic? string Updated data subscription topic for data.change.
 ---@field revision? integer Monotonic provider revision for data.change.
@@ -1369,7 +1376,59 @@ function widget.openPopover(options) end
 
 function widget.closePopover() end
 
----@param options? {surface:"dock",x:number,y:number,width:number,height:number} Slot-local pixels for a content-only repaint. Requires widget.invalidate.dockRect.
+---@class SnowFloatingOptions
+---@field title? string
+---@field width? integer Outer dimensions in DIPs, 32..2048. Default 320.
+---@field height? integer Default 240.
+---@field minWidth? integer
+---@field minHeight? integer
+---@field padding? integer
+---@field showHeader? boolean
+---@field background? 'popup'|'none'
+---@field focus? 'onClick'|'none'
+---@field scope? 'page'|'instance'
+---@field opacity? number 0.05..1
+---@field hitTest? 'bounds'|'regions'|'none'
+---@field draggable? boolean
+---@field resizable? boolean
+---@field closeOnEscape? boolean
+---@field rememberPosition? boolean
+---@field rememberSize? boolean
+---@field position? {x:integer,y:integer} Relative to monitor work area in DIPs.
+---@field placement? {anchor?:'center'|'cursor'|'topLeft'|'topRight'|'bottomLeft'|'bottomRight',inset?:integer,offsetX?:integer,offsetY?:integer}
+
+---@class SnowFloatingInfo
+---@field visible boolean
+---@field focused boolean
+---@field opened boolean
+---@field dragging boolean
+---@field width integer
+---@field height integer
+---@field position {x:integer,y:integer}
+
+---Requires widget.floating and a trusted user action for creation. Accepted asynchronously.
+---@param id string
+---@param options? SnowFloatingOptions
+---@return boolean? accepted, string? error
+function widget.openFloating(id, options) end
+
+---@param id string
+---@param changes SnowFloatingOptions
+---@return boolean? accepted, string? error
+function widget.updateFloating(id, changes) end
+
+---@param id string
+---@return boolean? accepted, string? error
+function widget.closeFloating(id) end
+
+---@param id string
+---@return SnowFloatingInfo? result, string? error
+function widget.floatingInfo(id) end
+
+---@return string[]? ids, string? error
+function widget.listFloating() end
+
+---@param options? {surface:"dock",x:number,y:number,width:number,height:number}|{surface:"floating",floatingId:string} Dock content rectangle or entire named floating surface.
 function widget.invalidate(options) end
 
 ---@param level 'debug'|'info'|'warn'|'error'

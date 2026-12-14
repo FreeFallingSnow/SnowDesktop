@@ -57,7 +57,7 @@ void PrintUsage()
            " [--data-state ready|empty|loading|error|stale|permission-denied]"
            " [--background image-file]"
            " [--content-only]"
-           " [--surface desktop|status-bar|status-panel|dock-horizontal|dock-vertical|dock-panel]"
+           " [--surface desktop|status-bar|status-panel|dock-horizontal|dock-vertical|dock-panel|floating] [--floating-id ID]"
            " [--bar-thickness 16..192] [--hover-x PX --hover-y PX]"
            " [--panel-width PX] [--panel-height PX] [--time-ms UNIX_MS]"
            " [--storage key=value] [--host SnowDesktop.exe]\n"
@@ -483,7 +483,7 @@ int RunPreviewHost(const std::filesystem::path& host,
     std::wstring_view dataState,
     const std::filesystem::path& backgroundImage,
     int canvasSize, int padding,
-    bool contentOnly, std::wstring_view surface, int barThickness, bool customTime,
+    bool contentOnly, std::wstring_view surface, const std::wstring& floatingId, int barThickness, bool customTime,
     const std::vector<std::wstring>& storage, bool profiling = false,
     const std::vector<std::string>& profileModules = {}, unsigned inputSampleEvery = 1)
 {
@@ -522,6 +522,7 @@ int RunPreviewHost(const std::filesystem::path& host,
         argument += surface;
         append(argument);
     }
+    if (!floatingId.empty()) append(L"@preview.floatingId=" + floatingId);
     if (barThickness > 0)
         append(L"@preview.barThickness=" + std::to_wstring(barThickness));
     for (const auto& pair : storage) append(pair);
@@ -583,9 +584,12 @@ int RunPreviewHost(const std::filesystem::path& host,
         std::string error;
         const bool parsed = ParseJson(json, value, &error);
         const auto* actualSurface = parsed ? value.Find("surface") : nullptr;
+        const auto* actualId = parsed ? value.Find("floatingId") : nullptr;
         const auto* actualThickness = parsed ? value.Find("barThickness") : nullptr;
         const auto* actualTime = parsed ? value.Find("timeMs") : nullptr;
-        if ((surface != L"desktop" && (!actualSurface || !actualSurface->IsString() ||
+        if ((!floatingId.empty() && (!actualId || !actualId->IsString() ||
+                actualId->string != WideToUtf8(floatingId))) ||
+            (surface != L"desktop" && (!actualSurface || !actualSurface->IsString() ||
                 actualSurface->string != WideToUtf8(std::wstring(surface)))) ||
             (barThickness > 0 && (!actualThickness || !actualThickness->IsNumber() ||
                 actualThickness->number != barThickness)))
@@ -747,7 +751,7 @@ int wmain(int argc, wchar_t** argv)
                "\"executableApiVersions\":[2],"
                "\"gpuDiagnostics\":{\"schemaVersion\":1,\"format\":\"jsonl\"},"
                "\"performanceProfile\":{\"schemaVersion\":1,\"backend\":\"perfetto\",\"processRole\":\"widget-preview\",\"maxSeconds\":60,\"workloads\":[\"idle\",\"redraw\"],\"moduleFiltering\":true,\"inputSampling\":true,\"modules\":[\"resource\",\"lua\",\"task\",\"frame\",\"input\",\"dock\",\"popup\",\"layout\",\"render\",\"icon\",\"cache\"]},"
-               "\"preview\":{\"contentOnly\":true,\"surfaces\":[\"desktop\",\"status-bar\",\"status-panel\",\"dock-horizontal\",\"dock-vertical\",\"dock-panel\"],\"barThickness\":{\"min\":16,\"max\":192},\"hover\":true,\"panelDimensions\":true,\"timeMs\":true},"
+               "\"preview\":{\"contentOnly\":true,\"surfaces\":[\"desktop\",\"status-bar\",\"status-panel\",\"dock-horizontal\",\"dock-vertical\",\"dock-panel\",\"floating\"],\"floatingId\":true,\"barThickness\":{\"min\":16,\"max\":192},\"hover\":true,\"panelDimensions\":true,\"timeMs\":true},"
                "\"nativePreview\":{\"resultVersion\":2,"
                "\"contentOnly\":true,"
                "\"settings\":[\"listMode\",\"scrollContainerMode\","
@@ -1152,7 +1156,7 @@ int wmain(int argc, wchar_t** argv)
         int hoverX = -1, hoverY = -1;
         int panelWidth = 0, panelHeight = 0;
         std::optional<std::wstring> timeMs;
-        std::wstring surface = L"desktop";
+        std::wstring surface = L"desktop", floatingId;
         std::wstring locale = L"en-US";
         std::wstring theme = L"dark";
         std::wstring appearance = L"dark";
@@ -1219,7 +1223,7 @@ int wmain(int argc, wchar_t** argv)
                     option == L"--host" || option == L"--locale" ||
                     option == L"--theme" || option == L"--appearance" ||
                     option == L"--data-state" ||
-                    option == L"--background" || option == L"--surface" ||
+                    option == L"--background" || option == L"--surface" || option == L"--floating-id" ||
                     option == L"--bar-thickness" || option == L"--hover-x" ||
                     option == L"--hover-y" || option == L"--panel-width" ||
                     option == L"--panel-height" || option == L"--time-ms") &&
@@ -1338,12 +1342,13 @@ int wmain(int argc, wchar_t** argv)
                     return 2;
                 }
             }
+            else if (option == L"--floating-id") floatingId = argv[++index];
             else if (option == L"--surface")
             {
                 surface = argv[++index];
                 if (surface != L"desktop" && surface != L"status-bar" &&
                     surface != L"status-panel" && surface != L"dock-horizontal" &&
-                    surface != L"dock-vertical" && surface != L"dock-panel")
+                    surface != L"dock-vertical" && surface != L"dock-panel" && surface != L"floating")
                 {
                     std::cerr << "{\"ok\":false,\"error\":\"unknown preview surface\"}\n";
                     return 2;
@@ -1391,6 +1396,11 @@ int wmain(int argc, wchar_t** argv)
         }
         const bool bar = surface == L"status-bar" || surface == L"dock-horizontal" ||
             surface == L"dock-vertical";
+        if ((surface == L"floating") != !floatingId.empty() || WideToUtf8(floatingId).size() > 128)
+        {
+            std::cerr << "{\"ok\":false,\"error\":\"floating previews require --floating-id (1 to 128 UTF-8 bytes)\"}\n";
+            return 2;
+        }
         if ((profiling && surface != L"desktop") || (barThickness > 0 && !bar))
         {
             std::cerr << "{\"ok\":false,\"error\":\"bar thickness requires a status bar or Dock preview, and profile uses the desktop surface\"}\n";
@@ -1403,9 +1413,9 @@ int wmain(int argc, wchar_t** argv)
             std::cerr << "{\"ok\":false,\"error\":\"hover needs both coordinates and a desktop or bar preview without square canvas on bars\"}\n";
             return 2;
         }
-        if ((panelWidth > 0 || panelHeight > 0) && surface != L"dock-panel")
+        if ((panelWidth > 0 || panelHeight > 0) && surface != L"dock-panel" && surface != L"floating")
         {
-            std::cerr << "{\"ok\":false,\"error\":\"panel dimensions require the dock-panel surface\"}\n";
+            std::cerr << "{\"ok\":false,\"error\":\"panel dimensions require a dock-panel or floating surface\"}\n";
             return 2;
         }
         if (hoverX >= 0)
@@ -1467,7 +1477,7 @@ int wmain(int argc, wchar_t** argv)
         return RunPreviewHost(*host, source, output,
             columns, rows, dpi, locale, theme, appearance,
             dataState, backgroundImage, canvasSize, padding,
-            contentOnly, surface, barThickness, timeMs.has_value(), storage, profiling, profileModules,
+            contentOnly, surface, floatingId, barThickness, timeMs.has_value(), storage, profiling, profileModules,
             static_cast<unsigned>(profileInputSampleEvery));
     }
     if (command == L"pack")

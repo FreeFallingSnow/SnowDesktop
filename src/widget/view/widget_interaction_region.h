@@ -132,6 +132,7 @@ struct InteractionRegion
     int accessibilitySetSize = 0;
     bool accessibilityHidden = false;
     bool capturePointer = false;
+    bool dragWindow = false;
     InteractionControlKind controlKind = InteractionControlKind::None;
     bool checked = false;
     bool indeterminate = false;
@@ -192,6 +193,7 @@ public:
     static constexpr std::size_t kMaximumRegions = 256;
     static constexpr std::size_t kMaximumHitFragments = 64;
 
+    const std::vector<InteractionRegion>& Regions() const noexcept { return active_; }
     void BeginFrame();
     bool Submit(InteractionRegion region, std::string& error);
     InteractionHoverTransition CommitFrame();

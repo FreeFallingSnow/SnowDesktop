@@ -1,0 +1,55 @@
+#pragma once
+
+#include <windows.h>
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+
+namespace snowdesktop::widget_runtime
+{
+// Internal routing keys are never exposed as Lua surface names.
+inline bool IsFloatingSurface(std::string_view surface) noexcept
+{
+    return surface.starts_with("floating:") && surface.size() > 9;
+}
+
+struct FloatingOptions
+{
+    std::wstring title;
+    int width = 320, height = 240;
+    int minWidth = 32, minHeight = 32;
+    int padding = 12;
+    bool popup = true;
+    bool header = true;
+    bool draggable = true;
+    bool resizable = false;
+    bool focusable = true;
+    bool rememberPosition = false;
+    bool rememberSize = false;
+    bool acrossPages = false;
+    bool closeOnEscape = false;
+    float opacity = 1.f;
+    enum class Hit { Bounds, Regions, None } hit = Hit::Bounds;
+    std::string anchor = "center";
+    int inset = 16;
+    int offsetX = 0, offsetY = 0;
+    std::optional<POINT> position;
+};
+
+struct FloatingWindow
+{
+    std::uint64_t generation = 0;
+    std::uint64_t revision = 1;
+    std::uint64_t placementRevision = 1;
+    FloatingOptions options;
+    bool closing = false;
+    bool opened = false;
+    bool visible = false;
+    bool dragging = false;
+    bool focused = false;
+    POINT position{};
+    SIZE size{};
+};
+}

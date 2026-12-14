@@ -499,6 +499,7 @@ std::string PreviewRenderResult::ToJson() const
     if (surface != "desktop")
         output << ",\"surface\":" << JsonString(surface)
                << ",\"barThickness\":" << barThickness;
+    if (!floatingId.empty()) output << ",\"floatingId\":" << JsonString(floatingId);
     if (tooltip)
         output << ",\"tooltip\":{\"key\":" << JsonString(tooltip->key)
                << ",\"title\":" << JsonString(WideToUtf8(tooltip->title))
@@ -528,12 +529,14 @@ PreviewRenderResult RenderWidgetPreview(
     result.padding = request.padding;
     result.contentOnly = request.contentOnly;
     result.surface = request.surface;
+    result.floatingId = request.floatingId;
     result.timeMs = request.timeMs;
     const bool desktop = request.surface == "desktop";
     const bool status = request.surface == "status-bar";
     const bool statusPanel = request.surface == "status-panel";
     const bool dockPanel = request.surface == "dock-panel";
-    const bool panel = statusPanel || dockPanel;
+    const bool floating = request.surface == "floating";
+    const bool panel = statusPanel || dockPanel || floating;
     const bool vertical = request.surface == "dock-vertical";
     const bool dock = vertical || request.surface == "dock-horizontal";
     const bool bar = status || dock;
@@ -544,7 +547,8 @@ PreviewRenderResult RenderWidgetPreview(
         (request.barThickness != 0 && (request.barThickness < 16 || request.barThickness > 192)) ||
         (!desktop && request.profile) || (panel && hover) ||
         (barHover && request.canvasSize > 0) ||
-        (!dockPanel && (request.panelWidth > 0 || request.panelHeight > 0)))
+        (floating != !request.floatingId.empty()) || request.floatingId.size() > 128 ||
+        (!dockPanel && !floating && (request.panelWidth > 0 || request.panelHeight > 0)))
     {
         result.stage = "request.surface";
         result.error = "invalid surface, bar thickness, or preview-only options";
@@ -806,7 +810,12 @@ PreviewRenderResult RenderWidgetPreview(
         return result;
     }
     const UINT panelLayoutDpi = panel ? request.dpi : 0;
-    if (!desktop)
+    if (floating)
+    {
+        result.componentWidth = request.panelWidth > 0 ? request.panelWidth : 320;
+        result.componentHeight = request.panelHeight > 0 ? request.panelHeight : 240;
+    }
+    else if (!desktop)
     {
         const auto presentation = engine.GetBarPresentation(kPreviewWidgetId);
         if (!presentation || ((dock || dockPanel) && !presentation->dock) ||
@@ -861,7 +870,7 @@ PreviewRenderResult RenderWidgetPreview(
     {
         resolvedStyle.material = appearance->settings;
         resolvedStyle.theme = ThemeFromAppearance(appearance->settings);
-        if (panel) engine.SetPanelTheme(appearance->settings);
+        if (panel && (!floating || !request.contentOnly)) engine.SetPanelTheme(appearance->settings, floating);
     }
     if (outline) resolvedStyle.theme.cornerRadius = 0.f;
     const float outputScale = request.canvasSize > 0
@@ -911,7 +920,8 @@ PreviewRenderResult RenderWidgetPreview(
                     componentBounds, nullptr, request.dpi, result.contentTheme);
             else if (panel)
                 rendered = engine.RenderWidgetPanel(kPreviewWidgetId, context.Get(),
-                    componentBounds, statusPanel ? "popover" : "panel", nullptr, statusPanel,
+                    componentBounds, floating ? "floating:" + request.floatingId :
+                        statusPanel ? "popover" : "panel", nullptr, statusPanel,
                     nullptr, request.dpi, panelLayoutDpi);
             else
                 rendered = engine.RenderWidgetDock(kPreviewWidgetId, context.Get(),
@@ -1370,6 +1380,11 @@ int TryRunWidgetAuthorPreviewHostCommand(bool& handled)
                 return 2;
             }
             request.contentOnly = true;
+            continue;
+        }
+        if (pair.substr(0, equals) == L"@preview.floatingId")
+        {
+            request.floatingId = WideToUtf8(pair.substr(equals + 1));
             continue;
         }
         if (pair.substr(0, equals) == L"@preview.surface")

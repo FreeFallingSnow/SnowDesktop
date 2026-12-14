@@ -1,3 +1,4 @@
+#include "app/widgets/lua_floating_windows.h"
 #include "platform/force_restart_hotkey.h"
 #include "ui/input/touch_input.h"
 #include "ui/input/touch_simulator.h"
@@ -1519,6 +1520,11 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
                 const std::optional<RECT>& requestedDirty,
                 std::string_view surface) {
             if (!hwnd_) return;
+            if (snowdesktop::widget_runtime::IsFloatingSurface(surface))
+            {
+                if (luaFloatingWindows_) luaFloatingWindows_->Refresh(widgetId, surface);
+                return;
+            }
             if (widgetId.empty())
             {
                 if (customDesktopVisible_)
@@ -1650,6 +1656,7 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
             BeginLuaInlineTextEdit(request);
         });
         widgetEngine_->SetHostInputFocusCallback([this]() {
+            if (luaFloatingWindows_ && luaFloatingWindows_->HasInput()) return;
             for (auto& container : containers_)
             {
                 auto* searchable =
@@ -1806,6 +1813,7 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
                 }
             }
         });
+        InitializeLuaFloatingWindows();
         widgetEngine_->SetOpenWidgetPanelCallback(
             [this](const LuaWidgetPanelRequest& request) {
                 OpenLuaWidgetPanel(request);

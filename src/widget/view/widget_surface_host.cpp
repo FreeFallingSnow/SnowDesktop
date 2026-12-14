@@ -176,11 +176,12 @@ bool VariableVirtualStateMatches(
 bool IsPanelSurface(std::string_view surface) noexcept
 {
     return surface == "panel" || surface == "dialog" ||
-        surface == "popover";
+        surface == "popover" || snowdesktop::widget_runtime::IsFloatingSurface(surface);
 }
 
 std::string NormalizeWidgetSurface(std::string_view surface)
 {
+    if (snowdesktop::widget_runtime::IsFloatingSurface(surface)) return std::string(surface);
     if (surface == "dialog") return "dialog";
     if (surface == "popover") return "popover";
     if (surface == "panel") return "panel";
@@ -193,7 +194,7 @@ snowdesktop::widget_runtime::WidgetInteractionRegions&
 InteractionRegionsForSurface(LuaWidget& widget, std::string_view surface)
 {
     return IsPanelSurface(surface)
-        ? widget.panelInteractionRegions : widget.interactionRegions;
+        ? widget.PanelFor(surface).panelInteractionRegions : widget.interactionRegions;
 }
 
 const snowdesktop::widget_runtime::WidgetInteractionRegions&
@@ -201,7 +202,7 @@ InteractionRegionsForSurface(
     const LuaWidget& widget, std::string_view surface)
 {
     return IsPanelSurface(surface)
-        ? widget.panelInteractionRegions : widget.interactionRegions;
+        ? widget.PanelFor(surface).panelInteractionRegions : widget.interactionRegions;
 }
 
 bool ValidateAndLayoutWidgetView(
@@ -212,7 +213,7 @@ bool ValidateAndLayoutWidgetView(
     snowdesktop::performance::Scope scope("widget.view", "layout", widget.widgetId);
     AttachVariableVirtualMeasurements(root, widget, surface);
     auto& cache = IsPanelSurface(surface)
-        ? widget.panelViewLayoutCache : widget.viewLayoutCache;
+        ? widget.PanelFor(surface).panelViewLayoutCache : widget.viewLayoutCache;
     bool reused = false;
     const bool accepted = cache.ValidateAndLayout(
         root, width, height, error, &reused);
@@ -593,7 +594,7 @@ VariableVirtualStatesForSurface(
     LuaWidget& widget, std::string_view surface)
 {
     return IsPanelSurface(surface)
-        ? widget.panelVariableVirtualStates : widget.variableVirtualStates;
+        ? widget.PanelFor(surface).panelVariableVirtualStates : widget.variableVirtualStates;
 }
 
 const std::unordered_map<std::string,
@@ -601,7 +602,7 @@ const std::unordered_map<std::string,
     const LuaWidget& widget, std::string_view surface)
 {
     return IsPanelSurface(surface)
-        ? widget.panelVariableVirtualStates : widget.variableVirtualStates;
+        ? widget.PanelFor(surface).panelVariableVirtualStates : widget.variableVirtualStates;
 }
 
 std::vector<snowdesktop::widget_runtime::ViewVirtualItemMeasurement>
@@ -622,42 +623,42 @@ std::unordered_map<std::string, int>& ScrollOffsetsForSurface(
     LuaWidget& widget, std::string_view surface)
 {
     return IsPanelSurface(surface)
-        ? widget.panelScrollOffsets : widget.scrollOffsets;
+        ? widget.PanelFor(surface).panelScrollOffsets : widget.scrollOffsets;
 }
 
 const std::unordered_map<std::string, int>& ScrollOffsetsForSurface(
     const LuaWidget& widget, std::string_view surface)
 {
     return IsPanelSurface(surface)
-        ? widget.panelScrollOffsets : widget.scrollOffsets;
+        ? widget.PanelFor(surface).panelScrollOffsets : widget.scrollOffsets;
 }
 
 bool& ViewFocusCueForSurface(
     LuaWidget& widget, std::string_view surface)
 {
     return IsPanelSurface(surface)
-        ? widget.panelViewFocusCueVisible : widget.viewFocusCueVisible;
+        ? widget.PanelFor(surface).panelViewFocusCueVisible : widget.viewFocusCueVisible;
 }
 
 bool ViewFocusCueForSurface(
     const LuaWidget& widget, std::string_view surface)
 {
     return IsPanelSurface(surface)
-        ? widget.panelViewFocusCueVisible : widget.viewFocusCueVisible;
+        ? widget.PanelFor(surface).panelViewFocusCueVisible : widget.viewFocusCueVisible;
 }
 
 std::string& ViewFocusForSurface(
     LuaWidget& widget, std::string_view surface)
 {
     return IsPanelSurface(surface)
-        ? widget.panelViewKeyboardFocusKey : widget.viewKeyboardFocusKey;
+        ? widget.PanelFor(surface).panelViewKeyboardFocusKey : widget.viewKeyboardFocusKey;
 }
 
 const std::string& ViewFocusForSurface(
     const LuaWidget& widget, std::string_view surface)
 {
     return IsPanelSurface(surface)
-        ? widget.panelViewKeyboardFocusKey : widget.viewKeyboardFocusKey;
+        ? widget.PanelFor(surface).panelViewKeyboardFocusKey : widget.viewKeyboardFocusKey;
 }
 
 static void PushContextRect(lua_State* L, const RECT& rect,
@@ -808,6 +809,13 @@ static int LuaWidgetContextWithDeferredError(lua_State* caller)
             lua_pushstring(L, state.preview && std::string_view(surface) == "desktop"
                 ? "preview" : surface);
             lua_setfield(L, -2, "surface");
+            if (snowdesktop::widget_runtime::IsFloatingSurface(surface))
+            {
+                lua_pushliteral(L, "floating");
+                lua_setfield(L, -2, "surface");
+                lua_pushstring(L, surface + 9);
+                lua_setfield(L, -2, "floatingId");
+            }
             if (d2d && d2d->barSurface)
             {
                 lua_pushstring(L, d2d->barSurface->vertical ? "vertical" : "horizontal");
@@ -969,7 +977,7 @@ bool WidgetEngine::MeasureHoveredInteractionTooltip(const std::wstring& widgetId
     if (index < 0 || !d2dState_ || !d2dState_->dwrite) return false;
     const auto& widget = widgets_[index];
     if (!widget.valid || widget.preview || (IsPanelSurface(surface)
-        ? (!widget.panelActive || widget.panelSurface != surface)
+        ? (!widget.PanelFor(surface).panelActive || widget.PanelFor(surface).panelSurface != surface)
         : !widget.desktopVisible)) return false;
     // Collection renderers publish their desktop tooltip in the same
     // surface as the icon. Panel tooltips keep their separate host window.
@@ -2442,7 +2450,17 @@ bool WidgetEngine::RenderWidgetPanel(
         NormalizeWidgetSurface(surface);
     if (!IsPanelSurface(normalizedSurface))
         return false;
-    const std::string callbackName = statusBarPanel ? "statusBar.panel" :
+    const bool floating = snowdesktop::widget_runtime::IsFloatingSurface(normalizedSurface);
+    if (floating && !widget.floating.contains(normalizedSurface))
+    {
+        // Offscreen previews render the content callback without opening a native window.
+        if (!widget.preview || !WidgetDeclaresFeature(widget, "widget.floating")) return false;
+        auto& preview = widget.floating[normalizedSurface];
+        preview.panelSurface = normalizedSurface;
+        preview.window.visible = true;
+        preview.window.options.popup = floatingTheme_.has_value();
+    }
+    const std::string callbackName = floating ? "floating" : statusBarPanel ? "statusBar.panel" :
         normalizedSurface == "dialog" ? "dialog" :
         normalizedSurface == "popover" ? "popover" :
         "panel";
@@ -2460,43 +2478,46 @@ bool WidgetEngine::RenderWidgetPanel(
 
     d2dState_->ctx = context;
     WidgetPanelContentClip contentClip(context, bounds);
-    const RECT previousPanelBounds = widget.panelBounds;
-    const std::string previousPanelSurface = widget.panelSurface;
-    const bool panelWasActive = widget.panelActive;
-    widget.panelBounds = bounds;
-    widget.panelSurface = normalizedSurface;
-    widget.panelActive = true;
-    widget.statusBarPanelMonitor = statusBarMonitor;
-    widget.statusBarPanelDpi = statusBarDpi;
+    auto& panel = widget.PanelFor(normalizedSurface);
+    const RECT previousPanelBounds = panel.panelBounds;
+    const std::string previousPanelSurface = panel.panelSurface;
+    const bool panelWasActive = panel.panelActive;
+    panel.panelBounds = bounds;
+    panel.panelSurface = normalizedSurface;
+    panel.panelActive = true;
+    panel.statusBarPanelMonitor = statusBarMonitor;
+    panel.statusBarPanelDpi = statusBarDpi;
     SetWidgetRectContext(d2dState_, bounds);
-    ApplyWidgetHostVisibility(widget, true);
+    if (!floating) ApplyWidgetHostVisibility(widget, true);
     const auto drawPanelView = [this, &normalizedSurface, &contentClip](LuaWidget& current) {
+        auto& currentPanel = current.PanelFor(normalizedSurface);
         const bool active = DrawWidgetViewTree(
-            d2dState_, *current.panelViewTree, current.panelInteractionRegions,
+            d2dState_, *currentPanel.panelViewTree, currentPanel.panelInteractionRegions,
             VisualViewFocusForSurface(current, normalizedSurface),
-            current.panelViewTransitions, current.preview || !widgetTimerRequestCallback_ ||
+            currentPanel.panelViewTransitions, current.preview || !widgetTimerRequestCallback_ ||
                 HostManagedAnimationsSuppressed(), &contentClip);
-        DrawWidgetSelectOverlays(d2dState_, *current.panelViewTree,
-            current.panelInteractionRegions,
+        DrawWidgetSelectOverlays(d2dState_, *currentPanel.panelViewTree,
+            currentPanel.panelInteractionRegions,
             VisualViewFocusForSurface(current, normalizedSurface),
-            current.panelViewTree->frame.height);
-        DrawWidgetViewTooltip(d2dState_, current.panelInteractionRegions);
+            currentPanel.panelViewTree->frame.height);
+        DrawWidgetViewTooltip(d2dState_, currentPanel.panelInteractionRegions,
+            snowdesktop::widget_runtime::IsFloatingSurface(normalizedSurface));
         return active;
     };
     const bool transitionFrameRequested =
-        std::exchange(widget.panelViewTransitionFramePending, false);
+        std::exchange(panel.panelViewTransitionFramePending, false);
     if (transitionFrameRequested && panelWasActive &&
         EqualRect(&previousPanelBounds, &bounds) != FALSE &&
         previousPanelSurface == normalizedSurface &&
-        widget.panelViewTree)
+        panel.panelViewTree)
     {
         d2dState_->widgetClipDepth = 0;
         const bool transitionActive = drawPanelView(widget);
         DrawHostViewInteractionOverlays(widget,
-            widget.panelInteractionRegions,
-            widget.panelViewKeyboardFocusKey, false);
+            panel.panelInteractionRegions,
+            panel.panelViewKeyboardFocusKey, false);
         snowdesktop::widget_runtime::PopWidgetClips(*d2dState_);
-        if (transitionActive || widget.panelIndeterminateProgressActive)
+        if (transitionActive || panel.panelIndeterminateProgressActive)
             (void)ScheduleAnimationFrame(widget);
         return true;
     }
@@ -2511,7 +2532,7 @@ bool WidgetEngine::RenderWidgetPanel(
         return HostControlBelongsToSurface(
             control, normalizedSurface);
     });
-    widget.panelInteractionRegions.BeginFrame();
+    panel.panelInteractionRegions.BeginFrame();
     d2dState_->widgetClipDepth = 0;
 
     const auto restorePanelControls = [this, &widgetId,
@@ -2530,7 +2551,7 @@ bool WidgetEngine::RenderWidgetPanel(
     lua_rawgeti(state, LUA_REGISTRYINDEX, widget.ref);
     if (!lua_istable(state, -1))
     {
-        widget.panelInteractionRegions.AbortFrame();
+        panel.panelInteractionRegions.AbortFrame();
         restorePanelControls();
         lua_pop(state, 1);
         return false;
@@ -2540,7 +2561,7 @@ bool WidgetEngine::RenderWidgetPanel(
         std::string error;
         if (!PushBarSurfaceCallback(state, widget.ref, "statusBar", "panel", error))
         {
-            widget.panelInteractionRegions.AbortFrame();
+            panel.panelInteractionRegions.AbortFrame();
             restorePanelControls();
             RuntimeRecordError(widgetId, error);
             return false;
@@ -2550,7 +2571,7 @@ bool WidgetEngine::RenderWidgetPanel(
         lua_getfield(state, -1, callbackName.c_str());
     if (!lua_isfunction(state, -1))
     {
-        widget.panelInteractionRegions.AbortFrame();
+        panel.panelInteractionRegions.AbortFrame();
         restorePanelControls();
         lua_pop(state, 2);
         return false;
@@ -2560,7 +2581,7 @@ bool WidgetEngine::RenderWidgetPanel(
     };
     if (!widget.lifecycle.PushRenderArguments(state, pushContext))
     {
-        widget.panelInteractionRegions.AbortFrame();
+        panel.panelInteractionRegions.AbortFrame();
         restorePanelControls();
         lua_pop(state, 2);
         RuntimeRecordError(widgetId, FormatViewValidationDiagnostic(
@@ -2575,7 +2596,7 @@ bool WidgetEngine::RenderWidgetPanel(
     bool panelAccepted = succeeded;
     if (!succeeded)
     {
-        widget.panelInteractionRegions.AbortFrame();
+        panel.panelInteractionRegions.AbortFrame();
         restorePanelControls();
         const char* error = lua_tostring(state, -1);
         RuntimeRecordError(widgetId, FormatViewValidationDiagnostic(
@@ -2592,11 +2613,17 @@ bool WidgetEngine::RenderWidgetPanel(
         snowdesktop::widget_runtime::WidgetViewFrame frame;
         auto& candidate = frame.tree;
         auto& scrollViewports = frame.scrollViewports;
-        if (hasView)
+        if (hasView && floating && !WidgetDeclaresFeature(widget, "view.surface.floating"))
+        {
+            panelAccepted = false;
+            viewErrorCode = "view.feature";
+            viewError = "floating(): declare view.surface.floating";
+        }
+        else if (hasView)
         {
             viewErrorCode = snowdesktop::widget_runtime::PrepareWidgetViewFrame(
                 state, -1, d2dState_, EngineWidgetViewHost(d2dState_),
-                widget.logicalSlots, widget.panelScrollOffsets,
+                widget.logicalSlots, panel.panelScrollOffsets,
                 [this, &widget, &normalizedSurface](auto& tree, std::string& error) {
                     return ValidateAndLayoutWidgetView(tree, widget, normalizedSurface,
                         std::max(1.0f, d2dState_->widgetRect.right - d2dState_->widgetRect.left),
@@ -2661,7 +2688,7 @@ bool WidgetEngine::RenderWidgetPanel(
                 }
             }
             if (panelAccepted &&
-                !frame.SubmitRegions(widget.panelInteractionRegions, viewError))
+                !frame.SubmitRegions(panel.panelInteractionRegions, viewError))
             {
                 panelAccepted = false;
                 viewError = callbackName + "(): " + viewError;
@@ -2677,7 +2704,7 @@ bool WidgetEngine::RenderWidgetPanel(
 
         if (!panelAccepted)
         {
-            widget.panelInteractionRegions.AbortFrame();
+            panel.panelInteractionRegions.AbortFrame();
             restorePanelControls();
             if (!viewError.empty())
             {
@@ -2692,52 +2719,53 @@ bool WidgetEngine::RenderWidgetPanel(
             if (currentIndex >= 0)
             {
                 auto& current = widgets_[currentIndex];
+                auto& currentPanel = current.PanelFor(normalizedSurface);
                 if (hasView)
                 {
                     for (const auto& viewport : scrollViewports)
                     {
                         if (viewport.initialized)
-                            current.panelScrollOffsets.emplace(viewport.key,
+                            currentPanel.panelScrollOffsets.emplace(viewport.key,
                                 static_cast<int>(std::lround(
                                     viewport.offset)));
                     }
                     const bool variableLayoutChanged =
                         CommitVariableVirtualMeasurements(candidate,
                             current, normalizedSurface);
-                    if (current.panelViewTree)
+                    if (currentPanel.panelViewTree)
                     {
-                        current.panelViewTransitions.SetDurationScale(
+                        currentPanel.panelViewTransitions.SetDurationScale(
                             snowdesktop::animation::RuntimeDurationScale());
-                        current.panelViewTransitions.CommitScene(
-                            *current.panelViewTree, candidate,
+                        currentPanel.panelViewTransitions.CommitScene(
+                            *currentPanel.panelViewTree, candidate,
                             snowdesktop::widget_runtime::
                                 ViewTransitionRuntime::Clock::now(),
                             current.preview ||
                                 !widgetTimerRequestCallback_ ||
                                 HostManagedAnimationsSuppressed());
                     }
-                    current.panelViewTree = std::move(candidate);
-                    current.panelIndeterminateProgressActive =
+                    currentPanel.panelViewTree = std::move(candidate);
+                    currentPanel.panelIndeterminateProgressActive =
                         snowdesktop::widget_runtime::
                             HasVisibleIndeterminateProgress(
-                                *current.panelViewTree);
+                                *currentPanel.panelViewTree);
                     if (variableLayoutChanged)
                         RuntimeInvalidateHost(widgetId);
                 }
                 else
                 {
-                    current.panelViewTree.reset();
-                    current.panelViewTransitions.Clear();
-                    current.panelViewTransitionFramePending = false;
-                    current.panelIndeterminateProgressActive = false;
+                    currentPanel.panelViewTree.reset();
+                    currentPanel.panelViewTransitions.Clear();
+                    currentPanel.panelViewTransitionFramePending = false;
+                    currentPanel.panelIndeterminateProgressActive = false;
                 }
                 const auto transition =
-                    current.panelInteractionRegions.CommitFrame();
+                    currentPanel.panelInteractionRegions.CommitFrame();
                 if (transition.Changed())
                 {
                     float pointerX = 0.0f;
                     float pointerY = 0.0f;
-                    current.panelInteractionRegions.LastPointer(
+                    currentPanel.panelInteractionRegions.LastPointer(
                         pointerX, pointerY);
                     DispatchInteractionTransition(current, transition,
                         static_cast<int>(pointerX),
@@ -2748,15 +2776,15 @@ bool WidgetEngine::RenderWidgetPanel(
                     widgetId, normalizedSurface);
                 ReconcileHostViewKeyboardFocus(current, normalizedSurface);
                 const auto initialFocusKeys =
-                    current.panelInteractionRegions.KeyboardFocusableKeys();
+                    currentPanel.panelInteractionRegions.KeyboardFocusableKeys();
                 const auto initialFocus = snowdesktop::widget_runtime::
                     BeginAuxiliarySurfaceKeyboardFocus(
                         initialFocusKeys.size(),
-                        current.panelInitialKeyboardFocusPending,
-                        !current.panelViewKeyboardFocusKey.empty());
-                if (!current.panelViewKeyboardFocusKey.empty())
+                        currentPanel.panelInitialKeyboardFocusPending,
+                        !currentPanel.panelViewKeyboardFocusKey.empty());
+                if (!currentPanel.panelViewKeyboardFocusKey.empty())
                 {
-                    current.panelInitialKeyboardFocusPending = false;
+                    currentPanel.panelInitialKeyboardFocusPending = false;
                 }
                 else if (initialFocus && RuntimeFocusViewTarget(
                         widgetId, initialFocusKeys[*initialFocus], "keyboard"))
@@ -2764,27 +2792,27 @@ bool WidgetEngine::RenderWidgetPanel(
                     const int focusedIndex = FindWidget(widgetId);
                     if (focusedIndex >= 0)
                     {
-                        widgets_[focusedIndex].
+                        widgets_[focusedIndex].PanelFor(normalizedSurface).
                             panelInitialKeyboardFocusPending = false;
                     }
                 }
-                if (current.panelViewTree)
+                if (currentPanel.panelViewTree)
                 {
                     const bool transitionActive = drawPanelView(current);
                     if (transitionActive ||
-                        current.panelIndeterminateProgressActive)
+                        currentPanel.panelIndeterminateProgressActive)
                         (void)ScheduleAnimationFrame(current);
                 }
-                if (!current.panelViewKeyboardFocusKey.empty() &&
-                    !current.panelInteractionRegions.IsKeyboardFocusable(
-                        current.panelViewKeyboardFocusKey))
+                if (!currentPanel.panelViewKeyboardFocusKey.empty() &&
+                    !currentPanel.panelInteractionRegions.IsKeyboardFocusable(
+                        currentPanel.panelViewKeyboardFocusKey))
                 {
-                    current.panelViewKeyboardFocusKey.clear();
-                    current.panelViewFocusCueVisible = false;
+                    currentPanel.panelViewKeyboardFocusKey.clear();
+                    currentPanel.panelViewFocusCueVisible = false;
                 }
                 DrawHostViewInteractionOverlays(current,
-                    current.panelInteractionRegions,
-                    current.panelViewKeyboardFocusKey, false);
+                    currentPanel.panelInteractionRegions,
+                    currentPanel.panelViewKeyboardFocusKey, false);
             }
         }
         if (snowdesktop::widget_api::ConsumeTransientStateDirty(state))
@@ -2794,21 +2822,22 @@ bool WidgetEngine::RenderWidgetPanel(
         RuntimeRecordSuccess(widgetId);
     if (!panelAccepted)
     {
-        RuntimeInvalidateHost(widgetId);
+        if (!floating) RuntimeInvalidateHost(widgetId);
         const int currentIndex = FindWidget(widgetId);
         if (currentIndex >= 0)
         {
             auto& current = widgets_[currentIndex];
-            if (current.panelViewTree)
+            auto& currentPanel = current.PanelFor(normalizedSurface);
+            if (currentPanel.panelViewTree)
             {
                 const bool transitionActive = drawPanelView(current);
                 if (transitionActive ||
-                    current.panelIndeterminateProgressActive)
+                    currentPanel.panelIndeterminateProgressActive)
                     (void)ScheduleAnimationFrame(current);
             }
             DrawHostViewInteractionOverlays(current,
-                current.panelInteractionRegions,
-                current.panelViewKeyboardFocusKey, false);
+                currentPanel.panelInteractionRegions,
+                currentPanel.panelViewKeyboardFocusKey, false);
         }
     }
     snowdesktop::widget_runtime::PopWidgetClips(*d2dState_);

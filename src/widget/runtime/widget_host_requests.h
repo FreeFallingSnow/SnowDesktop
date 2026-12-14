@@ -99,6 +99,7 @@ struct LuaWidgetPanelRequest
     bool modal = false;
     bool desktopGesture = false;
     bool panelGesture = false;
+    bool floatingGesture = false;
     bool focusOnOpen = true;
     bool statusBarPanel = false;
     HMONITOR statusBarMonitor = nullptr;

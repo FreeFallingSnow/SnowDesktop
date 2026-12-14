@@ -1007,7 +1007,8 @@ void DesktopApp::ShowBarWidgetMenu(const std::wstring& id, HWND owner, POINT scr
         return;
     }
 
-    if (!authorActions.empty()) AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    const auto floatingCommand = AppendFloatingMenu(menu, contentId);
+    if (!authorActions.empty() || floatingCommand) AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     if (HMENU range = CreatePopupMenu())
     {
         const int available = BarWidgetAvailableRoles(BarWidgetMonitors(dock));
@@ -1106,6 +1107,7 @@ void DesktopApp::ShowBarWidgetMenu(const std::wstring& id, HWND owner, POINT scr
                 keepOpen, {}, {}, nullptr, {}, false, 0, 0, prepare, false, nullptr, configure);
         ClearMenuIcons();
         DestroyMenu(std::exchange(menu, nullptr));
+        if (floatingCommand && floatingCommand(selected)) return 0u;
         if (applyDockMenu)
         {
             applyDockMenu();

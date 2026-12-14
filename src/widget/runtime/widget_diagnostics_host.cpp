@@ -70,7 +70,10 @@ void WidgetEngine::RuntimeRecordError(const std::wstring& widgetId, const std::s
         auto& widget = widgets_[index];
         const bool wasOpen = widget.health.CircuitOpen();
         if (widget.health.RecordError())
+        {
             widget.valid = false;
+            if (!widget.floating.empty() && floatingWake_) floatingWake_();
+        }
         openedCircuit = !wasOpen && widget.health.CircuitOpen();
         const bool quotaExceeded = widget.quota &&
             (widget.quota->memoryExceeded ||

@@ -2891,6 +2891,7 @@ bool ParseNode(lua_State* state, int index, ViewNode& node,
     const bool focusableSpecified = fields.Present("focusable");
     const bool tabIndexSpecified = fields.Present("tabIndex");
     bool focusable = false;
+    bool dragWindow = false;
     int tabIndex = 0;
     std::size_t rowTrackCount = 0;
     std::size_t virtualLayoutRevision = 0;
@@ -3046,6 +3047,7 @@ bool ParseNode(lua_State* state, int index, ViewNode& node,
         !ReadBoolField(state, index, "enabled", node.enabled, error) ||
         !ReadBoolField(state, index, "capturePointer",
             node.capturePointer, error) ||
+        !ReadBoolField(state, index, "dragWindow", dragWindow, error) ||
         !ReadBoolField(state, index, "focusable", focusable, error) ||
         !ReadIntegerField(state, index, "tabIndex", tabIndex, error) ||
         !ReadStringField(state, index, "cursor", node.cursor, false, error) ||
@@ -3120,6 +3122,7 @@ bool ParseNode(lua_State* state, int index, ViewNode& node,
         return false;
     }
 
+    if (fields.Present("dragWindow")) node.dragWindow = dragWindow;
     if (focusableSpecified) node.focusable = focusable;
     if (tabIndexSpecified) node.tabIndex = tabIndex;
     if (node.accessKey.size() == 1 &&

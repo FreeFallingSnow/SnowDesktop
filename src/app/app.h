@@ -77,6 +77,7 @@
 #include "icons/large_icon_motion.h"
 class SettingsWindow;
 class WidgetEngine;
+class LuaFloatingWindows;
 struct LuaCollectionSource;
 struct LuaWidgetMenuItem;
 struct LuaApplicationCatalogSnapshot;
@@ -4133,7 +4134,10 @@ private:
     snowdesktop::StatusBarAction statusBarMenuAction_ = snowdesktop::StatusBarAction::None;
     HMONITOR statusBarQuickNavigationMonitor_ = nullptr;
     std::unique_ptr<snowdesktop::SystemPanel> systemPanel_;
+    void InitializeLuaFloatingWindows();
+    std::function<bool(UINT)> AppendFloatingMenu(HMENU menu, const std::wstring& widgetId);
     std::unique_ptr<WidgetEngine> widgetEngine_;
+    std::shared_ptr<LuaFloatingWindows> luaFloatingWindows_;
     std::unique_ptr<snowdesktop::widget_runtime::IWidgetSettingsBackend>
         widgetSettingsBackend_;
     std::unique_ptr<snowdesktop::widget_runtime::WidgetSettingsService>

@@ -204,6 +204,11 @@ int lua_InteractionRegion(lua_State* state)
     lua_getfield(state, descriptor, "enabled");
     region.enabled = lua_isnil(state, -1) || lua_toboolean(state, -1) != 0;
     lua_pop(state, 1);
+    lua_getfield(state, descriptor, "dragWindow");
+    if (!lua_isnil(state, -1) && !lua_isboolean(state, -1))
+        return luaL_error(state, "interaction.region: dragWindow must be a boolean");
+    region.dragWindow = lua_toboolean(state, -1) != 0;
+    lua_pop(state, 1);
     lua_getfield(state, descriptor, "capturePointer");
     if (!lua_isnil(state, -1))
     {
@@ -765,8 +770,14 @@ int lua_WidgetInvalidate(lua_State* L)
     }
     luaL_checktype(L, 1, LUA_TTABLE);
     lua_getfield(L, 1, "surface");
+    if (std::string_view(luaL_checkstring(L, -1)) == "floating")
+    {
+        lua_pop(L, 1);
+        lua_getfield(L, 1, "floatingId");
+        return s && s->engine ? s->engine->RuntimeFloatingLua(L, "invalidate", -1) : 0;
+    }
     if (std::string_view(luaL_checkstring(L, -1)) != "dock")
-        return luaL_argerror(L, 1, "expected surface=dock");
+        return luaL_argerror(L, 1, "expected surface=dock or floating");
     lua_pop(L, 1);
     const auto number = [L](const char* field) {
         lua_getfield(L, 1, field);
@@ -1274,7 +1285,7 @@ void WidgetEngine::CloseWidgetPanelSurface(
                 WideToUtf8(widgetId) + "|" + closing);
     if (d2dState_) d2dState_->textLayoutCache.Erase(widgetId, closingSurface);
     ApplyWidgetHostVisibility(
-        widget, widget.desktopVisible || widget.panelActive || widget.barVisible ||
+        widget, widget.desktopVisible || widget.HasVisibleAuxiliarySurface() ||
             widget.keepRuntimeActiveForHiddenPage);
     widget.panelSurface = "panel";
     widget.panelInitialKeyboardFocusPending = false;
@@ -1288,12 +1299,12 @@ void WidgetEngine::CloseWidgetPanelSurface(
         DispatchInteractionTransition(
             widget, transition, 0, 0, closingSurface);
     std::erase_if(widget.hostControls, [](const auto& control) {
-        return IsPanelSurface(control.surface);
+        return IsPanelSurface(control.surface) && !snowdesktop::widget_runtime::IsFloatingSurface(control.surface);
     });
     std::erase_if(pressedViewKeyTargets_,
         [&widgetId](const auto& entry) {
             return entry.second.widgetId == widgetId &&
-                IsPanelSurface(entry.second.surface);
+                IsPanelSurface(entry.second.surface) && !snowdesktop::widget_runtime::IsFloatingSurface(entry.second.surface);
         });
 }
 
@@ -1306,11 +1317,17 @@ LuaWidgetTheme WidgetEngine::RuntimeGetWidgetTheme(const std::wstring& widgetId)
     if (d2dState_ && d2dState_->currentWidgetId == widgetId && d2dState_->barSurface &&
         d2dState_->barSurface->contentTheme >= 0)
         desktop.contentTheme = d2dState_->barSurface->contentTheme;
+    if (idx >= 0 && snowdesktop::widget_runtime::IsFloatingSurface(surface))
+    {
+        auto it = widgets_[idx].floating.find(surface);
+        return it != widgets_[idx].floating.end() && it->second.window.options.popup && floatingTheme_
+            ? *floatingTheme_ : desktop;
+    }
     return snowdesktop::widget_runtime::ResolveSurfaceTheme(
         desktop, panelTheme_ ? &*panelTheme_ : nullptr, surface);
 }
 
-void WidgetEngine::SetPanelTheme(const PersonalizationSettings& appearance)
+void WidgetEngine::SetPanelTheme(const PersonalizationSettings& appearance, bool floating)
 {
     const auto rgb = [](float r, float g, float b) {
         const auto byte = [](float v) {
@@ -1326,7 +1343,7 @@ void WidgetEngine::SetPanelTheme(const PersonalizationSettings& appearance)
     theme.gradientEndA = appearance.gradientEndA;
     theme.cornerRadius = 18.0f;
     theme.contentTheme = appearance.contentTheme;
-    panelTheme_ = theme;
+    (floating ? floatingTheme_ : panelTheme_) = theme;
 }
 
 void WidgetEngine::SetWidgetTheme(const std::wstring& widgetId, const LuaWidgetTheme& theme)
@@ -1416,6 +1433,14 @@ LuaWidgetContextState WidgetEngine::RuntimeGetWidgetContextState(
         if (const auto* bar = d2dState_->barSurface)
         {
             applyMonitor(bar->monitor, bar->dpi);
+        }
+        else if (auto it = widget.floating.find(CurrentWidgetSurface(d2dState_)); it != widget.floating.end())
+        {
+            applyMonitor(it->second.statusBarPanelMonitor, it->second.statusBarPanelDpi);
+            result.visible = it->second.window.visible || (widget.panelFrameOpen && !it->second.window.closing);
+            result.focused = it->second.window.focused;
+            result.preview = widget.preview;
+            return result;
         }
         else if (widget.panelActive && widget.statusBarPanelMonitor &&
             CurrentWidgetSurface(d2dState_) == widget.panelSurface)
@@ -1642,14 +1667,16 @@ void WidgetEngine::RuntimeOpenWidgetPanel(LuaWidgetPanelRequest request)
             request.barOpenerKey += bar->popupOpenerKey;
         }
     }
+    else if (trustedGesture && snowdesktop::widget_runtime::IsFloatingSurface(sourceSurface))
+        request.floatingGesture = true;
     else if (trustedGesture && IsPanelSurface(sourceSurface) && index >= 0)
     {
         const auto& widget = widgets_[index];
         float x = 0.0f, y = 0.0f;
         if (InteractionRegionsForSurface(widget, sourceSurface).LastPointer(x, y))
         {
-            const LONG left = widget.panelBounds.left + static_cast<LONG>(std::floor(x));
-            const LONG top = widget.panelBounds.top + static_cast<LONG>(std::floor(y));
+            const LONG left = widget.PanelFor(sourceSurface).panelBounds.left + static_cast<LONG>(std::floor(x));
+            const LONG top = widget.PanelFor(sourceSurface).panelBounds.top + static_cast<LONG>(std::floor(y));
             request.hasAnchor = true;
             request.anchorRect = {left, top, left, top};
         }

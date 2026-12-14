@@ -562,13 +562,13 @@ bool WidgetEngine::HandleHostUiPointer(const std::wstring& widgetId, int x, int 
         if (IsPanelSurface(normalizedSurface))
         {
             const std::string pointerTarget =
-                widget.panelInteractionRegions.TargetAt(
+                widget.PanelFor(normalizedSurface).panelInteractionRegions.TargetAt(
                     static_cast<float>(x), static_cast<float>(y));
-            widget.panelViewKeyboardFocusKey =
-                widget.panelInteractionRegions.IsKeyboardFocusable(
+            widget.PanelFor(normalizedSurface).panelViewKeyboardFocusKey =
+                widget.PanelFor(normalizedSurface).panelInteractionRegions.IsKeyboardFocusable(
                     pointerTarget)
                 ? pointerTarget : std::string{};
-            widget.panelViewFocusCueVisible = false;
+            widget.PanelFor(normalizedSurface).panelViewFocusCueVisible = false;
         }
         else
             BeginHostLogicalSlotPointer(widget, x, y);

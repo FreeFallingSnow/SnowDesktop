@@ -316,6 +316,7 @@ void WidgetEngine::RetireWidgetRuntime(const std::wstring& widgetId,
         RemoveNotificationSchedules(widgetId);
     PreviewExecutionScope previewScope(
         widgets_[idx].preview ? &widgets_[idx].previewStorage : nullptr);
+    if (!widgets_[idx].floating.empty() && floatingWake_) floatingWake_();
     ResetHostInputForWidget(widgetId);
     if (widgets_[idx].hostVisible)
         InvokeSimpleCallback(widgets_[idx], "onHidden");
@@ -519,7 +520,8 @@ bool WidgetEngine::InvokeLifecycleEvent(LuaWidget& widget,
     {
         const char* kind;
         const std::function<void(lua_State*)>* fields;
-    } arguments{kind, &pushFields};
+        std::string_view surface;
+    } arguments{kind, &pushFields, CurrentWidgetSurface(d2dState_)};
     if (!snowdesktop::lua_runtime::ProtectedHostCall(widget.state,
             +[](lua_State* inner) {
                 const auto* args = static_cast<EventArguments*>(lua_touserdata(inner, 1));
@@ -527,6 +529,13 @@ bool WidgetEngine::InvokeLifecycleEvent(LuaWidget& widget,
                 lua_pushstring(inner, args->kind);
                 lua_setfield(inner, -2, "kind");
                 if (*args->fields) (*args->fields)(inner);
+                if (snowdesktop::widget_runtime::IsFloatingSurface(args->surface))
+                {
+                    lua_pushliteral(inner, "floating");
+                    lua_setfield(inner, -2, "surface");
+                    lua_pushlstring(inner, args->surface.data() + 9, args->surface.size() - 9);
+                    lua_setfield(inner, -2, "floatingId");
+                }
                 return 1;
             }, &arguments, 1, error))
     {
@@ -1586,6 +1595,7 @@ void WidgetEngine::SetWidgetDesktopVisible(
         return;
     widget.keepRuntimeActiveForHiddenPage =
         !visible && keepRuntimeActive;
+    if (widget.desktopVisible != visible && !widget.floating.empty() && floatingWake_) floatingWake_();
     widget.desktopVisible = visible;
     if (!visible)
         widget.desktopOccluded = widget.desktopOcclusionResumePending = false;
@@ -1594,7 +1604,7 @@ void WidgetEngine::SetWidgetDesktopVisible(
     if (!visible)
         ClearNativeMarqueeComposition(widget);
     ApplyWidgetHostVisibility(
-        widget, widget.desktopVisible || widget.panelActive || widget.barVisible ||
+        widget, widget.desktopVisible || widget.HasVisibleAuxiliarySurface() ||
             widget.keepRuntimeActiveForHiddenPage);
 }
 
@@ -1605,6 +1615,7 @@ void WidgetEngine::SetWidgetBarVisible(const std::wstring& widgetId, bool visibl
     auto& widget = widgets_[index];
     if (widget.barVisible == visible) return;
     widget.barVisible = visible;
+    if (!widget.floating.empty() && floatingWake_) floatingWake_();
     if (visible && widget.hostVisible)
         (void)ScheduleAnimationFrame(widget);
     if (!visible)
@@ -1617,8 +1628,7 @@ void WidgetEngine::SetWidgetBarVisible(const std::wstring& widgetId, bool visibl
             for (const char* surface : {"dock", "statusBar"})
                 d2dState_->packageImageCache.ForgetOwner(WideToUtf8(widgetId) + "|" + surface);
     }
-    ApplyWidgetHostVisibility(widget, widget.desktopVisible || widget.panelActive ||
-        widget.barVisible || widget.keepRuntimeActiveForHiddenPage);
+    ApplyWidgetHostVisibility(widget, widget.desktopVisible || widget.HasVisibleAuxiliarySurface() || widget.keepRuntimeActiveForHiddenPage);
 }
 
 void WidgetEngine::SetWidgetSamplingPaused(const std::wstring& widgetId, bool paused)
@@ -1677,6 +1687,7 @@ void WidgetEngine::SetAllWidgetDesktopVisible(bool visible)
         if (!widget.valid || widget.preview)
             continue;
         widget.keepRuntimeActiveForHiddenPage = false;
+        if (widget.desktopVisible != visible && !widget.floating.empty() && floatingWake_) floatingWake_();
         widget.desktopVisible = visible;
         if (!visible)
             widget.desktopOccluded = widget.desktopOcclusionResumePending = false;
@@ -1686,7 +1697,7 @@ void WidgetEngine::SetAllWidgetDesktopVisible(bool visible)
         if (!visible)
             ClearNativeMarqueeComposition(widget);
         ApplyWidgetHostVisibility(
-            widget, widget.desktopVisible || widget.panelActive || widget.barVisible);
+            widget, widget.desktopVisible || widget.HasVisibleAuxiliarySurface());
     }
 }
 
@@ -1991,7 +2002,7 @@ void WidgetEngine::RuntimeInvalidateHost(const std::wstring& widgetId,
         if (surface.empty() || surface == "desktop")
             widget.desktopMarquee.requiresLuaRender = true;
         if (surface.empty() || IsPanelSurface(surface))
-            widget.panelMarquee.requiresLuaRender = true;
+            widget.PanelFor(surface).panelMarquee.requiresLuaRender = true;
         if (surface.empty() || surface == "statusBar")
             widget.barPresentation.statusRevision = ++barRevision_;
         if (surface.empty() || surface == "dock")

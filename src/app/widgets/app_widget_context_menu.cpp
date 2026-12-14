@@ -1019,6 +1019,7 @@ void DesktopApp::ShowWidgetContextMenu(
         AppendMenuW(menu, MF_STRING, kContextPopupFan, label.c_str());
     };
     std::vector<LuaWidgetMenuItem> luaMenuActions;
+    std::function<bool(UINT)> floatingCommand;
     std::vector<std::unique_ptr<MenuIconEntry>> luaRefreshIcons;
     HMENU demoCategoryMenu = nullptr;
 
@@ -1157,6 +1158,7 @@ void DesktopApp::ShowWidgetContextMenu(
             ClearMenuIcons();
             return;
         }
+        floatingCommand = AppendFloatingMenu(menu, luaWidgetId);
         if (menuContract::ShouldOfferComponentPanelShortcut(luaMenuScope))
         {
             AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
@@ -1503,6 +1505,7 @@ void DesktopApp::ShowWidgetContextMenu(
     DestroyMenu(menu);
     ClearMenuIcons();
 
+    if (floatingCommand && floatingCommand(command)) return;
     if (command == kReleaseCollectionRenderer)
     {
         const auto owner = FindWidgetIndexById(menuWidgetId);

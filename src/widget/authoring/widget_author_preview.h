@@ -22,6 +22,7 @@ struct PreviewRenderRequest
     std::string appearance = "dark";
     std::string dataState = "ready";
     std::string surface = "desktop";
+    std::string floatingId;
     int barThickness = 0;
     int panelWidth = 0;
     int panelHeight = 0;
@@ -75,6 +76,7 @@ struct PreviewRenderResult
     std::string foregroundTheme;
     std::string dataState;
     std::string surface = "desktop";
+    std::string floatingId;
     int barThickness = 0;
     std::filesystem::path backgroundImage;
     bool contentOnly = false;

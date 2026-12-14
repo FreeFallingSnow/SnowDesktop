@@ -1,3 +1,4 @@
+#include "app/widgets/lua_floating_windows.h"
 #include "ui/input/private_pointer.h"
 #include "ui/input/touch_input.h"
 #include "app/app.h"
@@ -98,6 +99,11 @@ void DesktopApp::OpenLuaWidgetPanel(
         if (request.hasAnchor)
             return POINT{(request.anchorRect.left + request.anchorRect.right) / 2,
                 (request.anchorRect.top + request.anchorRect.bottom) / 2};
+        if (request.floatingGesture)
+        {
+            POINT cursor{};
+            if (GetCursorPos(&cursor) && ScreenToClient(hwnd_, &cursor)) return cursor;
+        }
         if (request.desktopGesture && snowdesktop::touch_input::routingTouch)
         {
             POINT touchPoint = snowdesktop::touch_input::routedPoint;
@@ -220,6 +226,7 @@ void DesktopApp::OpenLuaWidgetPanel(
     dismissCollectionPopup();
     AdvanceFloatingPopupContentGeneration();
     luaWidgetPanelRequest_ = request;
+    if (luaFloatingWindows_ && request.modal) luaFloatingWindows_->Refresh();
     if (widgetEngine_)
     {
         widgetEngine_->SetPanelTheme(GetLuaWidgetPanelAppearance());
@@ -360,6 +367,7 @@ void DesktopApp::FinalizeCloseLuaWidgetPanel(
     luaWidgetPanelAnimation_.ResetHidden();
     ResetLuaWidgetPanelAnimationCache();
     luaWidgetPanelRequest_ = {};
+    if (luaFloatingWindows_) luaFloatingWindows_->Refresh();
     luaWidgetPanelRect_ = {};
     luaWidgetPanelAnchorPoint_ = {};
     luaWidgetPanelResizeOrigin_ = {};

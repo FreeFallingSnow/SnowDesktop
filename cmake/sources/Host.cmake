@@ -196,6 +196,8 @@ set(SNOWDESKTOP_SOURCES
     src/icons/large_icon_renderer.cpp
     src/app/lifecycle/app_lifecycle.cpp
     src/app/widgets/app_lua_panel.cpp
+    src/app/widgets/lua_floating_windows.h
+    src/app/widgets/lua_floating_windows.cpp
     src/app/widgets/app_lua_panel_render.cpp
     src/app/widgets/app_lua_bridge.cpp
     src/app/widgets/app_logical_collection_popup.cpp
@@ -779,6 +781,8 @@ set(SNOWDESKTOP_SOURCES
     src/widget/runtime/widget_lua_binding_context.cpp
     src/widget/runtime/widget_lua_binding_context.h
     src/widget/runtime/widget_engine.cpp
+    src/widget/runtime/widget_floating.h
+    src/widget/runtime/widget_floating.cpp
     src/widget/runtime/widget_manifest_read_scope.h
     src/widget/runtime/widget_instance.h
     src/widget/runtime/widget_logical_slot_host.cpp

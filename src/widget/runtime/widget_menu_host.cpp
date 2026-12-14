@@ -68,8 +68,8 @@ static bool ReadMenuItemVisibility(lua_State* state, std::string_view surface,
     bool& visible, std::string& error)
 {
     if (lua_isnil(state, -1)) return true;
-    constexpr std::array<std::string_view, 6> surfaces{
-        "desktop", "statusBar", "dock", "panel", "dialog", "popover"};
+    constexpr std::array<std::string_view, 7> surfaces{
+        "desktop", "statusBar", "dock", "panel", "dialog", "popover", "floating"};
     const auto invalid = [&] {
         error = "Widget menu visibleOn must be a dense array of unique surface names";
         return false;
@@ -123,6 +123,10 @@ std::vector<LuaWidgetMenuItem> WidgetEngine::GetContextMenu(
     if (!state) return result;
     const std::string normalizedSurface =
         NormalizeWidgetSurface(surface);
+    const bool floating = snowdesktop::widget_runtime::IsFloatingSurface(normalizedSurface);
+    const auto layer = w.floating.find(normalizedSurface);
+    if (floating && (layer == w.floating.end() || layer->second.window.closing ||
+        (refreshTarget && refreshTarget->floatingGeneration != layer->second.window.generation))) return result;
     LuaWidget::BarFrame* barFrame = nullptr;
     if (normalizedSurface == "dock" || normalizedSurface == "statusBar")
     {
@@ -180,7 +184,7 @@ std::vector<LuaWidgetMenuItem> WidgetEngine::GetContextMenu(
             std::string_view surface;
             bool pickMember;
             int x, y;
-        } arguments{&requestAction, &targetKey, surface, pickMember, x, y};
+        } arguments{&requestAction, &targetKey, floating ? std::string_view("floating") : surface, pickMember, x, y};
         if (!snowdesktop::lua_runtime::ProtectedHostCall(state,
                 +[](lua_State* inner) {
                     const auto& input = *static_cast<MenuRequestArguments*>(lua_touserdata(inner, 1));
@@ -300,7 +304,7 @@ std::vector<LuaWidgetMenuItem> WidgetEngine::GetContextMenu(
 
                 bool visible = true;
                 if (!pushField(-1, "visibleOn") ||
-                    !ReadMenuItemVisibility(state, normalizedSurface, visible, menuError))
+                    !ReadMenuItemVisibility(state, floating ? std::string_view("floating") : normalizedSurface, visible, menuError))
                     return false;
                 lua_pop(state, 1);
 
@@ -428,6 +432,7 @@ std::vector<LuaWidgetMenuItem> WidgetEngine::GetContextMenu(
                     item.surface = normalizedSurface;
                     item.contextValue = requestAction.value;
                     item.runtimeToken = w.runtimeToken;
+                    if (floating) item.floatingGeneration = layer->second.window.generation;
                     item.barMonitor = barMonitor;
                 }
                 if (visible && (!hasChildren || !item.children.empty()))
@@ -454,6 +459,11 @@ bool WidgetEngine::InvokeMenu(const std::wstring& widgetId,
     if (index < 0) return false;
     auto& widget = widgets_[index];
     LuaWidget::BarFrame* barFrame = nullptr;
+    if (snowdesktop::widget_runtime::IsFloatingSurface(menuItem.surface))
+    {
+        const auto* layer = GetFloating(widgetId, menuItem.surface, menuItem.floatingGeneration);
+        if (!layer || layer->window.closing || !layer->window.visible) return false;
+    }
     if (menuItem.surface == "dock" || menuItem.surface == "statusBar")
     {
         auto& frames = menuItem.surface == "dock" ? widget.dockFrames : widget.statusBarFrames;

@@ -286,6 +286,7 @@ DesktopApp::~DesktopApp()
     widgetAccessibilityProvider_.reset();
     ShutdownSettingsInfrastructure();
     if (widgetEngine_) WidgetEngine::SetWidgetPackageCatalogChangeCallback({});
+    luaFloatingWindows_.reset();
     widgetEngine_.reset();
     for (DockRunningAppInfo& app : dockUnpinnedRunningApps_)
     {

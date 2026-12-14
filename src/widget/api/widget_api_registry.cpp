@@ -279,6 +279,8 @@ constexpr auto kHostFeatures = std::to_array<std::string_view>({
     "widget.panel",
     "widget.panel.backgroundPress",
     "widget.panel.options",
+    "widget.floating",
+    "view.surface.floating",
     "widget.popover",
     "widget.bar",
     "widget.invalidate.dockRect",
@@ -1273,7 +1275,7 @@ int LuaDefineWidget(lua_State* state)
     const int descriptor = lua_absindex(state, 1);
     for (const char* callback : {
         "render", "view", "setup", "event", "dispose", "menu",
-        "panel", "dialog", "popover" })
+        "panel", "dialog", "popover", "floating" })
     {
         if (!FieldIsNilOrFunction(state, descriptor, callback))
         {

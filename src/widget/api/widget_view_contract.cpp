@@ -250,13 +250,13 @@ constexpr ViewPropertyEffect PropertyEffects(std::string_view name,
     if (IsNamed(name, { "value", "min", "max", "step", "selectedValue",
             "expanded", "selectAll", "liveUpdate", "readOnly", "required",
             "maxBytes", "checked", "indeterminate", "selected", "enabled",
-            "focusable", "tabIndex", "cursor", "capturePointer",
+            "focusable", "tabIndex", "cursor", "capturePointer", "dragWindow",
             "accessKey", "selectionMode", "initialScrollKey",
             "initialScrollIndex" }))
         add(ViewPropertyEffect::Input);
     if (IsNamed(name, { "expanded", "readOnly", "visible", "visibility",
             "enabled", "focusable", "tabIndex", "cursor",
-            "capturePointer", "accessKey", "zIndex", "clip", "overflow",
+            "capturePointer", "dragWindow", "accessKey", "zIndex", "clip", "overflow",
             "showScrollbar" }))
         add(ViewPropertyEffect::HitTest);
     if (IsNamed(name, { "debugName", "testId", "text", "label", "glyph",
@@ -476,6 +476,7 @@ constexpr auto kProperties = std::to_array<ViewPropertyContract>({
     Property("cursor", ViewPropertyValueKind::String),
     Property("tooltip", ViewPropertyValueKind::Tooltip),
     Property("capturePointer", ViewPropertyValueKind::Boolean),
+    Property("dragWindow", ViewPropertyValueKind::Boolean),
     Property("accessKey", ViewPropertyValueKind::String),
     Property("acceleratorText", ViewPropertyValueKind::String),
     EnumProperty("alignItems", ViewPropertyEnumSet::Alignment),
@@ -1026,7 +1027,7 @@ bool ViewNodeAllowsProperty(
         return IsActionNode(type) &&
             type != ViewNodeType::RadioGroup &&
             type != ViewNodeType::MonthCalendar;
-    if (property == "capturePointer")
+    if (property == "capturePointer" || property == "dragWindow")
         return !IsInput(type) && type != ViewNodeType::Select &&
             type != ViewNodeType::Spacer;
     if (property == "action") return IsActionNode(type);

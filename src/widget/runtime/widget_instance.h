@@ -2,6 +2,8 @@
 
 #include "lua_runtime.h"
 #include "widget_host_requests.h"
+#include "widget_floating.h"
+#include <map>
 #include "widget_layout_context.h"
 #include "widget_logical_slot.h"
 #include "widget_lua_lifecycle.h"
@@ -54,18 +56,7 @@ struct WidgetBarPresentation
     std::uint64_t dockRevision = 0;
 };
 
-/**
- * @struct LuaWidget
- * @brief 运行时小部件实例的完整状态描述
- *
- * 引擎内部维护一组 LuaWidget 实例，每个实例对应一个已加载的 Lua 小部件脚本。
- * 该结构包含了小部件的标识信息、清单元数据、已授予的权限集、Lua 引用、
- * 有效性标志、主题配置、文件时间戳及最后一次渲染的边界矩形。
- *
- * @note ref 字段存储 Lua 注册表引用（LUA_NOREF 表示无效），
- *       用于在沙箱 lua_State 中快速定位小部件的主环境表。
- */
-struct LuaWidget
+struct LuaWidgetPanelState
 {
     using NativeMarqueeText = snowdesktop::widget_runtime::NativeMarqueeText;
 
@@ -81,6 +72,92 @@ struct LuaWidget
         bool requiresLuaRender = true;
         bool compositionManaged = false;
     };
+    struct VariableVirtualMeasurement
+    {
+        float extent = 0.0f;
+        std::uint64_t lastUsed = 0;
+        std::string itemKey;
+    };
+
+    struct VariableVirtualState
+    {
+        std::size_t itemCount = 0;
+        float estimatedItemSize = 0.0f;
+        float mainGap = 0.0f;
+        bool horizontal = false;
+        std::uint64_t layoutRevision = 0;
+        std::uint64_t sequence = 0;
+        std::unordered_map<std::size_t, VariableVirtualMeasurement>
+            measurements;
+    };
+
+    HMONITOR statusBarPanelMonitor = nullptr;
+    UINT statusBarPanelDpi = 0;
+    RECT panelBounds{};                  ///< 最后一次面板渲染时的边界矩形
+    std::unordered_map<std::string, int> panelScrollOffsets;
+    std::unordered_map<std::string, VariableVirtualState>
+        panelVariableVirtualStates;
+    std::string panelViewKeyboardFocusKey;
+    bool panelViewFocusCueVisible = false;
+    snowdesktop::widget_runtime::WidgetInteractionRegions
+        panelInteractionRegions;
+    std::optional<snowdesktop::widget_runtime::ViewNode> panelViewTree;
+    snowdesktop::widget_runtime::ViewLayoutCache panelViewLayoutCache;
+    snowdesktop::widget_runtime::ViewTransitionRuntime panelViewTransitions;
+    bool panelViewTransitionFramePending = false;
+    bool panelIndeterminateProgressActive = false;
+    NativeMarqueeSurface panelMarquee;
+    std::string panelSurface = "panel";
+    bool panelActive = false;
+    bool panelInitialKeyboardFocusPending = false;
+};
+
+struct LuaFloatingPanel : LuaWidgetPanelState
+{
+    snowdesktop::widget_runtime::FloatingWindow window;
+};
+
+/**
+ * @struct LuaWidget
+ * @brief 运行时小部件实例的完整状态描述
+ *
+ * 引擎内部维护一组 LuaWidget 实例，每个实例对应一个已加载的 Lua 小部件脚本。
+ * 该结构包含了小部件的标识信息、清单元数据、已授予的权限集、Lua 引用、
+ * 有效性标志、主题配置、文件时间戳及最后一次渲染的边界矩形。
+ *
+ * @note ref 字段存储 Lua 注册表引用（LUA_NOREF 表示无效），
+ *       用于在沙箱 lua_State 中快速定位小部件的主环境表。
+ */
+struct LuaWidget : LuaWidgetPanelState
+{
+    std::map<std::string, LuaFloatingPanel, std::less<>> floating;
+    const LuaWidgetPanelState& PanelFor(std::string_view surface) const noexcept
+    {
+        if (snowdesktop::widget_runtime::IsFloatingSurface(surface))
+        {
+            const auto it = floating.find(surface);
+            if (it != floating.end()) return it->second;
+        }
+        return *this;
+    }
+    LuaWidgetPanelState& PanelFor(std::string_view surface) noexcept
+    {
+        return const_cast<LuaWidgetPanelState&>(std::as_const(*this).PanelFor(surface));
+    }
+    bool HasVisibleFloating() const noexcept
+    {
+        for (const auto& entry : floating)
+            if (entry.second.window.visible && !entry.second.window.closing) return true;
+        return false;
+    }
+    bool HasFloatingAnimation(bool motion) const noexcept
+    {
+        for (const auto& [key, frame] : floating)
+            if (frame.window.visible && (frame.panelViewTransitions.HasActive() ||
+                (motion && frame.panelIndeterminateProgressActive))) return true;
+        return false;
+    }
+
     struct BarMeasurement
     {
         std::uint64_t revision = 0;
@@ -178,25 +255,6 @@ struct LuaWidget
         std::size_t maximumUtf8Bytes = 0;
     };
 
-    struct VariableVirtualMeasurement
-    {
-        float extent = 0.0f;
-        std::uint64_t lastUsed = 0;
-        std::string itemKey;
-    };
-
-    struct VariableVirtualState
-    {
-        std::size_t itemCount = 0;
-        float estimatedItemSize = 0.0f;
-        float mainGap = 0.0f;
-        bool horizontal = false;
-        std::uint64_t layoutRevision = 0;
-        std::uint64_t sequence = 0;
-        std::unordered_map<std::size_t, VariableVirtualMeasurement>
-            measurements;
-    };
-
     struct LogicalSlotPointerDrag
     {
         std::string sourceSlotId;
@@ -246,8 +304,6 @@ struct LuaWidget
     LuaWidgetPreviewDataState previewDataState =
         LuaWidgetPreviewDataState::Ready; ///< 作者预览的确定性数据状态
     LuaWidgetSurfaceContext surfaceContext; ///< 当前显示器、工作区与 DPI 摘要
-    HMONITOR statusBarPanelMonitor = nullptr;
-    UINT statusBarPanelDpi = 0;
     std::vector<LuaWidgetManifest::Setting> scriptSettings; ///< Lua 顶层声明式设置
     std::vector<LuaWidgetManifest::SettingGroup> scriptSettingGroups; ///< Lua 顶层设置分组
     std::vector<LuaWidgetManifest::SettingPreset> scriptPresets; ///< Lua 顶层声明式预设
@@ -255,15 +311,15 @@ struct LuaWidget
     std::optional<FILETIME> lastReloadAttempt;
     FILETIME lastModified = {};          ///< 脚本文件最后修改时间，用于变更检测
     RECT lastBounds{};                   ///< 最后一次渲染时的边界矩形
-    RECT panelBounds{};                  ///< 最后一次面板渲染时的边界矩形
+    snowdesktop::widget_runtime::LayoutMetrics layoutMetrics;
     int lastColumns = 1;
     int lastRows = 1;
-    snowdesktop::widget_runtime::LayoutMetrics layoutMetrics;
+    std::unordered_map<std::string, std::string> floatingFrames;
     bool desktopVisible = false;
     bool keepRuntimeActiveForHiddenPage = false;
     bool desktopOccluded = false;
     bool desktopOcclusionResumePending = false;
-    bool HasVisibleAuxiliarySurface() const noexcept { return panelActive || barVisible; }
+    bool HasVisibleAuxiliarySurface() const noexcept { return panelActive || barVisible || HasVisibleFloating(); }
     bool hostVisible = false;
     bool hostSamplingPaused = false;
     bool usesSystemSnapshot = false;
@@ -281,11 +337,8 @@ struct LuaWidget
     snowdesktop::widget_runtime::DeferredHostInputFocus
         deferredHostInputFocus;
     std::unordered_map<std::string, int> scrollOffsets;
-    std::unordered_map<std::string, int> panelScrollOffsets;
     std::unordered_map<std::string, VariableVirtualState>
         variableVirtualStates;
-    std::unordered_map<std::string, VariableVirtualState>
-        panelVariableVirtualStates;
     std::unordered_map<std::uint64_t, std::string> dataSubscriptions;
     std::unordered_set<std::uint64_t> taskIds;
     std::unordered_map<std::string, ApplicationReference>
@@ -314,19 +367,6 @@ struct LuaWidget
     bool viewTransitionFramePending = false;
     bool viewIndeterminateProgressActive = false;
     NativeMarqueeSurface desktopMarquee;
-    std::string panelViewKeyboardFocusKey;
-    bool panelViewFocusCueVisible = false;
-    snowdesktop::widget_runtime::WidgetInteractionRegions
-        panelInteractionRegions;
-    std::optional<snowdesktop::widget_runtime::ViewNode> panelViewTree;
-    snowdesktop::widget_runtime::ViewLayoutCache panelViewLayoutCache;
-    snowdesktop::widget_runtime::ViewTransitionRuntime panelViewTransitions;
-    bool panelViewTransitionFramePending = false;
-    bool panelIndeterminateProgressActive = false;
-    NativeMarqueeSurface panelMarquee;
-    std::string panelSurface = "panel";
-    bool panelActive = false;
-    bool panelInitialKeyboardFocusPending = false;
     bool panelFrameOpen = false;
     std::string backgroundLayerError;
     std::uint64_t runtimeToken = 0;

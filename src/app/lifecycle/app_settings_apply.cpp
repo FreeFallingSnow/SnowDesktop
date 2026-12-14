@@ -1,3 +1,4 @@
+#include "app/widgets/lua_floating_windows.h"
 #include "platform/force_restart_hotkey.h"
 #include "ui/input/touch_simulator.h"
 #include "ui/input/private_pointer.h"
@@ -2556,7 +2557,11 @@ void DesktopApp::ApplyCollectionPopupAppearance()
         4.0f, 48.0f);
 
     if (widgetEngine_)
+    {
         widgetEngine_->SetPanelTheme(GetLuaWidgetPanelAppearance());
+        widgetEngine_->SetPanelTheme(collectionPopupAppearance_, true);
+    }
+    if (luaFloatingWindows_) luaFloatingWindows_->Refresh();
     ResetLuaWidgetPanelAnimationCache();
     if (luaWidgetPanelAnimation_.IsAnimating())
         EnsureUiAnimationFrame();
