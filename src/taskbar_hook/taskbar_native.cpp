@@ -579,19 +579,33 @@ bool Restore(HWND window, const std::shared_ptr<WindowState>& state)
 bool UpdateAutoHide(HWND window, const std::shared_ptr<WindowState>& state, bool requested)
 {
     if (!state->primary || state->updatingAutoHide) return true;
+    if (!state->ownsAutoHide)
+    {
+        if (!requested) return true;
+        if (state->classic)
+        {
+            // Win10 pumps sent messages inside TrayUI::OnCreate. ABM_SETSTATE
+            // there can re-enter _ShouldAutoHideTray before its dependencies
+            // exist. Leave ownership and the first attempt untouched until
+            // the show/position notifications or the existing timer retry.
+            DWORD shellProcess = 0;
+            if (!IsWindowVisible(window) ||
+                !GetWindowThreadProcessId(GetShellWindow(), &shellProcess) ||
+                shellProcess != GetCurrentProcessId()) return false;
+        }
+    }
     state->updatingAutoHide = true;
     struct ResetFlag { bool& flag; ~ResetFlag() { flag = false; } } reset{state->updatingAutoHide};
     APPBARDATA data{};
     data.cbSize = sizeof(data);
     data.hWnd = window;
     const UINT_PTR current = state->appBarMessage(ABM_GETSTATE, &data);
-    if (requested && !state->ownsAutoHide)
+    if (!state->ownsAutoHide)
     {
         InterlockedCompareExchange(&state->mapping->autoHideRestore,
             (current & ABS_AUTOHIDE) ? TRUE : FALSE, -1);
         state->ownsAutoHide = true;
     }
-    if (!state->ownsAutoHide) return true;
     const bool wanted = requested || state->mapping->autoHideRestore == TRUE;
     const bool apply = !requested || !state->autoHideEnableAttempted;
     state->autoHideEnableAttempted = requested;
