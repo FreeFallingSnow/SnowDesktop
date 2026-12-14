@@ -14,6 +14,21 @@
 
 // Graphics-device and composition-surface lifecycle.
 
+namespace
+{
+void LogGraphicsAdapter(IDXGIDevice* device, DiagnosticLogLevel level)
+{
+    ComPtr<IDXGIAdapter> adapter;
+    DXGI_ADAPTER_DESC desc{};
+    if (FAILED(device->GetAdapter(&adapter)) || !adapter || FAILED(adapter->GetDesc(&desc)))
+        return;
+    wchar_t message[256]{};
+    swprintf_s(message, L"D3D adapter=%s vendor=0x%04X device=0x%04X",
+        desc.Description, desc.VendorId, desc.DeviceId);
+    WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Rendering, message, level);
+}
+}
+
 HRESULT DesktopApp::InitGraphicsDevices()
 {
     ComPtr<ID3D11Device> d3dDevice;
@@ -24,16 +39,19 @@ HRESULT DesktopApp::InitGraphicsDevices()
     ComPtr<IDCompositionDesktopDevice> dcompDevice;
     // D3D11
     D3D_FEATURE_LEVEL fl{};
-    bool usingWarp = false;
-    HRESULT hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr,
-        D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0, D3D11_SDK_VERSION,
-        &d3dDevice, &fl, nullptr);
-    if (FAILED(hr))
-    {
-        usingWarp = true;
-        hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr,
+    // Hardware creation can succeed even when rendering the first scene
+    // hangs that device. Keep the fallback local to this startup recovery.
+    bool usingWarp = desktopStartupPresentationPending_ && graphicsDeviceRecovery_.Pending();
+    const auto createDevice = [&](D3D_DRIVER_TYPE driver) {
+        return D3D11CreateDevice(nullptr, driver, nullptr,
             D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0, D3D11_SDK_VERSION,
             &d3dDevice, &fl, nullptr);
+    };
+    HRESULT hr = createDevice(usingWarp ? D3D_DRIVER_TYPE_WARP : D3D_DRIVER_TYPE_HARDWARE);
+    if (FAILED(hr) && !usingWarp)
+    {
+        usingWarp = true;
+        hr = createDevice(D3D_DRIVER_TYPE_WARP);
     }
     {
         wchar_t buf[128];
@@ -64,18 +82,7 @@ HRESULT DesktopApp::InitGraphicsDevices()
     ComPtr<IDXGIDevice> dxgiDevice;
     hr = d3dDevice.As(&dxgiDevice);
     if (FAILED(hr)) return hr;
-    {
-        ComPtr<IDXGIAdapter> adapter;
-        DXGI_ADAPTER_DESC desc{};
-        if (SUCCEEDED(dxgiDevice->GetAdapter(&adapter)) && adapter &&
-            SUCCEEDED(adapter->GetDesc(&desc)))
-        {
-            wchar_t buf[256];
-            wsprintfW(buf, L"D3D adapter=%s vendor=0x%04X device=0x%04X",
-                desc.Description, desc.VendorId, desc.DeviceId);
-            WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Rendering, buf);
-        }
-    }
+    LogGraphicsAdapter(dxgiDevice.Get(), DiagnosticLogLevel::Info);
     hr = d2dFactory->CreateDevice(dxgiDevice.Get(), &d2dDevice);
     if (FAILED(hr)) return hr;
     hr = d2dDevice->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, &d2dContext);
@@ -528,6 +535,15 @@ bool DesktopApp::RequestGraphicsDeviceRecovery(const wchar_t* stage, HRESULT hr)
             stage ? stage : L"Graphics", static_cast<unsigned>(hr),
             static_cast<unsigned>(reason));
         WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Rendering, message, DiagnosticLogLevel::Warning);
+        // A failed startup cannot reach the detailed-log switches. Identify
+        // the failing adapter while the original device is still available.
+        if (desktopStartupPresentationPending_ && d3dDevice_ &&
+            !snowdesktop::diagnostics::IsLogEnabled(DiagnosticLogModule::Rendering))
+        {
+            ComPtr<IDXGIDevice> device;
+            if (SUCCEEDED(d3dDevice_.As(&device)))
+                LogGraphicsAdapter(device.Get(), DiagnosticLogLevel::Warning);
+        }
     }
     return true;
 }
@@ -537,8 +553,8 @@ void DesktopApp::ReleaseGraphicsDeviceResources()
     ResetWindowEdgeReveal();
     snowdesktop::window_support::WindowSupport().SetNativeCapability(
         snowdesktop::window_support::Capability::MinimizeAnimation, false);
-    // Run only at the outer message-pump boundary, after every BeginDraw has
-    // unwound. Keep Lua instances, layout and user state intact.
+    // Run only between frames, after every BeginDraw has unwound. Keep Lua
+    // instances, layout and user state intact.
     CancelStatusBarActivation();
     DestroyDragHintWindow();
     EndDesktopPassthrough(false);
@@ -617,18 +633,37 @@ void DesktopApp::ProcessGraphicsDeviceRecovery()
         quickNavigation_->compositionPaintInProgress || IsAnyPersistentDockHostPainting();
     if (!graphicsDeviceRecovery_.Ready(GetTickCount64(), drawing)) return;
 
+    const bool duringStartup = desktopStartupPresentationPending_;
+    if (duringStartup)
+        WriteDiagnosticLogEntry(L"Startup graphics device lost; retrying once with WARP",
+            DiagnosticLogLevel::Warning);
     ReleaseGraphicsDeviceResources();
+    if (duringStartup)
+    {
+        // The hidden desktop and input windows still belong to the startup
+        // handoff. Drop their old WinRT surfaces without changing ownership.
+        desktopBackdropCompositor_.Reset();
+        for (const auto& host : persistentDockHosts_)
+        {
+            if (!host) continue;
+            host->backdrop.Reset();
+            // SyncPersistentDockHosts initializes the hidden pair on resize.
+            host->backdropRecoveryPending = false;
+        }
+    }
     // Rebinding a target to the surviving layered desktop HWND did not restore
     // input after TDR: native Shell menus still received clicks. Retire that
     // HWND through its normal cleanup and rebuild its input/presentation pair.
     // Hidden native-desktop mode keeps its independent Dock window lifecycle.
-    const bool rebuildDesktopWindow = customDesktopVisible_;
+    const bool rebuildDesktopWindow = !duringStartup && customDesktopVisible_;
     if (rebuildDesktopWindow && hwnd_ && IsWindow(hwnd_))
         DestroyWindow(hwnd_);
     HRESULT hr = InitGraphicsDevices();
     // Explorer recovery may temporarily remove the desktop HWND. Rebuild the
     // device even then: CreateDesktopOverlayWindow otherwise keeps retrying
     // target creation on the lost device and can never restore that HWND.
+    if (SUCCEEDED(hr) && duringStartup && !IsWindow(hwnd_))
+        hr = HRESULT_FROM_WIN32(ERROR_INVALID_WINDOW_HANDLE);
     if (SUCCEEDED(hr) && hwnd_ && IsWindow(hwnd_))
     {
         hr = dcompDevice_->CreateTargetForHwnd(hwnd_, FALSE, &dcompTarget_);
@@ -640,14 +675,22 @@ void DesktopApp::ProcessGraphicsDeviceRecovery()
     if (FAILED(hr))
     {
         wchar_t message[192]{};
-        swprintf_s(message, L"Graphics device recovery FAILED hr=0x%08X; retry in 2000 ms",
-            static_cast<unsigned>(hr));
+        swprintf_s(message, L"Graphics device recovery FAILED hr=0x%08X; %s",
+            static_cast<unsigned>(hr), duringStartup ? L"startup WARP retry exhausted" : L"retry in 2000 ms");
         WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Rendering, message, DiagnosticLogLevel::Warning);
         return;
     }
     if (widgetEngine_) widgetEngine_->ResetGraphicsResources(d2dContext_.Get());
     InitializeDockWindowTransition();
     desktopBackdropFullCollectionPending_ = true;
+    if (duringStartup)
+    {
+        // Keep presentation disabled. Run submits the replacement frame
+        // before exposing the tray, the bars or the desktop input window.
+        SyncStatusBarWhenDesktopReady();
+        (void)SyncPersistentDockHosts();
+        return;
+    }
     AddTrayIcon(true);
     if (rebuildDesktopWindow)
     {

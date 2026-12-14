@@ -1904,6 +1904,44 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
     InitializeApplicationControl();
     RefreshTrayNamespaceRegistrations();
     logStartupStage(L"services ready");
+    const auto initializeDesktopBackdrop = [this] {
+        if (startup::Call(L"InitializeDesktopBackdrop", [&] {
+                return desktopBackdropCompositor_.Initialize(hwnd_, false);
+            }))
+        {
+            nativeGlassPanelReadyLogged_ = false;
+            WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Runtime,
+                L"Native desktop CompositionBackdropBrush initialized");
+        }
+        else
+        {
+            const std::wstring message =
+                L"Native desktop CompositionBackdropBrush unavailable: " +
+                desktopBackdropCompositor_.LastError();
+            WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Runtime, message.c_str(), DiagnosticLogLevel::Warning);
+        }
+    };
+    // The message loop cannot service a queued device loss yet. Share one
+    // recovery attempt across both hidden frames, outside all drawing scopes.
+    bool startupGraphicsRetried = false;
+    const auto prepareDesktopFrame = [&](bool withBackdrop) {
+        const auto submit = [&] {
+            if (graphicsDeviceRecovery_.Pending() || exitRequested_) return false;
+            if (withBackdrop) initializeDesktopBackdrop();
+            const wchar_t* stage = withBackdrop ? L"PaintDesktopWithBackdrop" : L"PaintDesktop";
+            const bool submitted = startup::Call(stage, [&] { return OnPaint(); }) &&
+                startup::Call(L"FlushDesktopComposition", [&] { return FlushPendingCompositionCommit(); });
+            // The device can fail asynchronously even if Commit succeeded.
+            return !exitRequested_ && !RequestGraphicsDeviceRecovery(stage, S_OK) && submitted;
+        };
+        if (submit()) return true;
+        if (startupGraphicsRetried || exitRequested_ || !graphicsDeviceRecovery_.Pending())
+            return false;
+
+        startupGraphicsRetried = true;
+        startup::Call(L"RecoverStartupGraphics", [&] { ProcessGraphicsDeviceRecovery(); });
+        return submit();
+    };
     if (customDesktopVisible_)
     {
         startup::Scope prepareFirstFrame(L"PrepareDesktopFirstFrame", true);
@@ -1913,9 +1951,9 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
         startup::Call(L"PollInitialShellRead", [&] { PollInitialShellRead(); });
         startup::Call(L"DrainReadyIcons", [&] { iconWork_.Drain(); });
         startup::Call(L"FinishWidgetGroupTransitions", [&] { FinishWidgetGroupTransitions(); });
-        if (!startup::Call(L"PaintDesktop", [&] { return OnPaint(); }) ||
-            !startup::Call(L"FlushDesktopComposition", [&] { return FlushPendingCompositionCommit(); }))
+        if (!prepareDesktopFrame(false))
         {
+            if (exitRequested_) return ERROR_CANCELLED;
             WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Runtime,
                 L"Startup first frame FAILED; native desktop retained",
                 DiagnosticLogLevel::Error);
@@ -1938,28 +1976,13 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
     });
     if (customDesktopVisible_)
     {
-        if (startup::Call(L"InitializeDesktopBackdrop", [&] {
-                return desktopBackdropCompositor_.Initialize(hwnd_, false);
-            }))
-        {
-            nativeGlassPanelReadyLogged_ = false;
-            WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Runtime,
-                L"Native desktop CompositionBackdropBrush initialized");
-        }
-        else
-        {
-            const std::wstring message =
-                L"Native desktop CompositionBackdropBrush unavailable: " +
-                desktopBackdropCompositor_.LastError();
-            WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Runtime, message.c_str(), DiagnosticLogLevel::Warning);
-        }
         // The first content frame precedes backdrop initialization. Collect
         // all visible panels while both desktop windows are still hidden;
         // WM_PAINT after ShowWindow may cover only part of the virtual screen.
         // A successful submission does not certify the eventual DWM pixels.
-        if (!startup::Call(L"PaintDesktopWithBackdrop", [&] { return OnPaint(); }) ||
-            !startup::Call(L"FlushDesktopComposition", [&] { return FlushPendingCompositionCommit(); }))
+        if (!prepareDesktopFrame(true))
         {
+            if (exitRequested_) return ERROR_CANCELLED;
             LogDesktopWidgetBackdropState(L"prepare-failed");
             WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Runtime,
                 L"Startup glass frame FAILED; native desktop retained",
@@ -1967,6 +1990,8 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
             return static_cast<int>(ERROR_GEN_FAILURE);
         }
         LogDesktopWidgetBackdropState(L"prepared");
+        if (startupGraphicsRetried)
+            WriteDiagnosticLogEntry(L"Startup desktop frames ready after WARP recovery");
     }
     desktopStartupPresentationPending_ = false;
     if (statusBar_) statusBar_->SetPresentationEnabled(true);
