@@ -1,5 +1,6 @@
 #include "app/app.h"
 #include "app/navigation/quick_navigation_state.h"
+#include "app/widgets/lua_floating_windows.h"
 #include "explorer_recovery_overlay.h"
 #include "common/l10n.h"
 #include "common/utils.h"
@@ -55,6 +56,14 @@ bool DesktopApp::BeginExplorerRecovery(DWORD restartProcessId, bool clearDesktop
     explorerRecovery_ = std::move(overlay);
     nextRecoveryDiagnostic = GetTickCount64() + 10000;
 
+    // The classic presentation window can outlive Explorer. Hide the whole
+    // desktop pair without changing the user's desktop or widget settings.
+    EndDesktopPassthrough(false);
+    desktopBackdropCompositor_.SetVisible(false);
+    if (IsWindow(hwnd_)) layer::ShowOverlay(hwnd_, SW_HIDE);
+    if (luaFloatingWindows_) luaFloatingWindows_->Refresh();
+    pendingLuaWidgetPanelOpen_.reset();
+    if (!luaWidgetPanelRequest_.widgetId.empty()) FinalizeCloseLuaWidgetPanel(false);
     CancelStatusBarActivation(nullptr, true);
     if (statusBar_) statusBar_->SetPresentationEnabled(false);
     floatingDockPostCloseAction_ = {};
@@ -113,7 +122,7 @@ void DesktopApp::TryFinishExplorerRecovery()
             return waiting(L"reattach", desktop.host);
         // On the classic desktop Explorer owns the presentation window, which
         // is the render child's direct parent. Match the attachment check.
-        if (!layer::IsOverlayVisibleOnHost(hwnd_, layer::PresentationParent(hwnd_, desktop.host)))
+        if (!layer::IsOverlayAttachedToHost(hwnd_, layer::PresentationParent(hwnd_, desktop.host)))
             return waiting(L"presentation", desktop.host);
         if (!dcompTarget_ || !dcompVisual_ || graphicsDeviceRecovery_.Pending())
             return waiting(L"graphics", desktop.host);
@@ -131,7 +140,8 @@ void DesktopApp::TryFinishExplorerRecovery()
         bool& flag;
         ~ResetFlag() { flag = false; }
     } finishing{desktopHostRecoveryInProgress_};
-    if (customDesktopVisible_)
+    const HWND preparedRender = customDesktopVisible_ ? hwnd_ : nullptr;
+    if (preparedRender)
     {
         if (!OnPaint()) return waiting(L"paint", desktop.host);
         if (!FlushPendingCompositionCommit()) return waiting(L"commit", desktop.host);
@@ -139,14 +149,40 @@ void DesktopApp::TryFinishExplorerRecovery()
     if (exitRequested_ || !explorerRecovery_) return;
     // Shell calls during paint may have dispatched another restart.
     if (snowdesktop::ShellDesktopProcessId() != explorer ||
-        (customDesktopVisible_ && explorerDesktopRecreatePending_))
+        customDesktopVisible_ != (preparedRender != nullptr) ||
+        (preparedRender && (explorerDesktopRecreatePending_ || hwnd_ != preparedRender)))
         return waiting(L"shell-changed", desktop.host);
 
+    if (preparedRender)
+    {
+        const HWND parent = layer::PresentationParent(hwnd_, desktop.host);
+        if (!layer::IsHostReady(desktop.host, desktop.defView, explorer) ||
+            !layer::IsOverlayAttachedToHost(hwnd_, parent) || graphicsDeviceRecovery_.Pending())
+            return waiting(L"presentation-changed", desktop.host);
+        layer::ShowOverlay(hwnd_, SW_SHOWNOACTIVATE);
+        if (exitRequested_ || !explorerRecovery_) return;
+        if (!customDesktopVisible_ || hwnd_ != preparedRender ||
+            !layer::IsOverlayVisibleOnHost(hwnd_, parent) || explorerDesktopRecreatePending_ ||
+            snowdesktop::ShellDesktopProcessId() != explorer)
+        {
+            if (hwnd_ == preparedRender) layer::ShowOverlay(hwnd_, SW_HIDE);
+            return waiting(L"show", desktop.host);
+        }
+        desktopBackdropCompositor_.SetVisible(true);
+        if (IsWindow(inputHwnd_)) ShowWindow(inputHwnd_, SW_SHOWNA);
+    }
+    if (exitRequested_ || !explorerRecovery_) return;
     auto overlay = std::move(explorerRecovery_);
     const bool layoutResetFailed = overlay->LayoutResetFailed();
+    overlay->Finish();
+    if (luaFloatingWindows_) luaFloatingWindows_->Refresh();
     SyncStatusBar();
     UpdatePersistentDockHostVisibility();
-    overlay->Finish();
+    if (customDesktopVisible_ && !ExplorerRecoveryActive() && IsWindow(hwnd_))
+    {
+        ReconcileDesktopHoverState(snowdesktop::desktop_hover_rules::ReconcileMode::AllowImmediateActivation);
+        if (hwnd_ == preparedRender && hwnd_) InvalidateRect(hwnd_, nullptr, FALSE);
+    }
     WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Runtime, L"ExplorerRecovery handoff complete");
     ScheduleReservedLayerSettleCheck();
     ScheduleReservedLayerCheck();

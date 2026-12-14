@@ -2332,7 +2332,7 @@ void DesktopApp::EndDesktopPassthrough(
         return;
     desktopPassthroughActive_ = false;
 
-    if (!restoreDesktop)
+    if (!restoreDesktop || ExplorerRecoveryActive())
         return;
     UpdatePersistentDockHostVisibility();
     if (!customDesktopVisible_ ||
@@ -2352,6 +2352,7 @@ void DesktopApp::EndDesktopPassthrough(
 
 void DesktopApp::ToggleDesktopPassthrough()
 {
+    if (ExplorerRecoveryActive()) return;
     // Do not interrupt an in-flight wallpaper gesture when toggling back.
     if (IsDesktopPassthroughPointerDown())
         return;

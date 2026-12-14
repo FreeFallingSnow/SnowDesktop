@@ -958,7 +958,9 @@ void DesktopApp::InitializeLuaFloatingWindows()
     LuaFloatingWindows::Services services;
     services.device = [this] { return d2dDevice_.Get(); };
     services.modal = [this] { return !luaWidgetPanelRequest_.widgetId.empty() && luaWidgetPanelRequest_.modal; };
-    services.suppressed = [this] { return exitRequested_ || gameMode_.informationMasked; };
+    services.suppressed = [this] {
+        return exitRequested_ || ExplorerRecoveryActive() || gameMode_.informationMasked;
+    };
     services.outside = [this] {
         if (!luaWidgetPanelRequest_.widgetId.empty() && !luaWidgetPanelRequest_.modal &&
             luaWidgetPanelRequest_.dismissOnOutside && luaWidgetPanelAnimation_.IsInteractive())

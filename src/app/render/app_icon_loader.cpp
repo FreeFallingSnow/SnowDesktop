@@ -845,10 +845,10 @@ void DesktopApp::SetSoftwareDesktopPresentation(bool enabled)
         if (!GetWindowRect(presentation, &previous) || !EqualRect(&previous, &bounds))
             AttachWindowToDesktopHost(desktopWindows_.host);
     }
-    layer::ShowOverlay(hwnd_, SW_SHOWNA);
+    if (!ExplorerRecoveryActive()) layer::ShowOverlay(hwnd_, SW_SHOWNA);
     if (!desktopBackdropCompositor_.IsAvailable())
     {
-        if (desktopBackdropCompositor_.Initialize(hwnd_))
+        if (desktopBackdropCompositor_.Initialize(hwnd_, !ExplorerRecoveryActive()))
         {
             nativeGlassPanelReadyLogged_ = false;
             WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Icons,
@@ -861,6 +861,11 @@ void DesktopApp::SetSoftwareDesktopPresentation(bool enabled)
             message += desktopBackdropCompositor_.LastError();
             WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Icons, message.c_str(), DiagnosticLogLevel::Warning);
         }
+    }
+    if (ExplorerRecoveryActive())
+    {
+        ApplyDesktopPassthroughHotkey();
+        return;
     }
     desktopBackdropCompositor_.SetVisible(true);
     ReconcileDesktopHoverState(

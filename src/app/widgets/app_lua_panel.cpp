@@ -78,7 +78,7 @@ const PersonalizationSettings& DesktopApp::GetLuaWidgetPanelAppearance() const
 void DesktopApp::OpenLuaWidgetPanel(
     const LuaWidgetPanelRequest& request)
 {
-    if (request.widgetId.empty() || exitRequested_)
+    if (request.widgetId.empty() || exitRequested_ || ExplorerRecoveryActive())
         return;
     if (request.barPopupEdge)
     {

@@ -600,7 +600,7 @@ void DesktopApp::AttachWindowToDesktopHost(HWND host)
 
     LONG_PTR style = GetWindowLongPtrW(hwnd_, GWL_STYLE);
     const bool showDesktop =
-        !desktopStartupPresentationPending_ && customDesktopVisible_;
+        !desktopStartupPresentationPending_ && customDesktopVisible_ && !ExplorerRecoveryActive();
     style &= ~(WS_POPUP | WS_VISIBLE);
     style |= WS_CHILD | (showDesktop ? WS_VISIBLE : 0);
     SetWindowLongPtrW(hwnd_, GWL_STYLE, style);
@@ -1161,7 +1161,7 @@ bool DesktopApp::CreateDesktopOverlayWindow()
     dcompTarget_->SetRoot(dcompVisual_.Get());
     if (FAILED(EnsureDesktopOutputComposition()))
         return fail();
-    if (desktopBackdropCompositor_.Initialize(hwnd_))
+    if (desktopBackdropCompositor_.Initialize(hwnd_, !ExplorerRecoveryActive()))
     {
         nativeGlassPanelReadyLogged_ = false;
         WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Runtime, L"Native desktop CompositionBackdropBrush initialized");
@@ -1200,6 +1200,8 @@ bool DesktopApp::CreateDesktopOverlayWindow()
     if (widgetEngine_)
         widgetEngine_->RebindHostTimers();
 
+    // Recovery prepares its first frame off screen and reveals it at handoff.
+    if (ExplorerRecoveryActive()) return true;
     layer::ShowOverlay(hwnd_, SW_SHOWNOACTIVATE);
     ReconcileDesktopHoverState(
         snowdesktop::desktop_hover_rules::
@@ -1274,7 +1276,9 @@ void DesktopApp::RecoverDesktopHostAfterExplorerRestart(const DesktopWindows* co
             (current.defView || current.host == fallbackHost || !canKeepPreviousHost());
     };
     const auto isAttached = [this](HWND host) {
-        return layer::IsOverlayVisibleOnHost(hwnd_, layer::PresentationParent(hwnd_, host));
+        const HWND parent = layer::PresentationParent(hwnd_, host);
+        return ExplorerRecoveryActive() ? layer::IsOverlayAttachedToHost(hwnd_, parent)
+                                        : layer::IsOverlayVisibleOnHost(hwnd_, parent);
     };
     const auto report = [&](const wchar_t* outcome, bool attached) {
         if (!snowdesktop::diagnostics::IsLogEnabled(DiagnosticLogModule::Rendering))
@@ -1520,7 +1524,7 @@ void DesktopApp::WatchDesktopHost(HWND settledHost)
                 if (desktopInputCheck.phase != InputPhase::Observe || !controlHwnd_ ||
                     exitRequested_ || !customDesktopVisible_ || desktopPassthroughActive_ ||
                     desktopModifierPassthrough_.IsOpen() || snowdesktop::private_pointer::Active() ||
-                    desktopHostRecoveryInProgress_ || graphicsDeviceRecovery_.Pending() ||
+                    desktopHostRecoveryInProgress_ || ExplorerRecoveryActive() || graphicsDeviceRecovery_.Pending() ||
                     reloading_ || HasActiveContextMenuSession())
                     return;
 
@@ -1558,7 +1562,8 @@ void DesktopApp::WatchDesktopHost(HWND settledHost)
     const bool parentDetached = currentHost && IsWindow(currentHost) &&
         parent != presentation;
     const bool inputMissing = !inputHwnd_ || !IsWindow(inputHwnd_);
-    const bool overlayHidden = !desktopPassthroughActive_ && !IsWindowVisible(hwnd_);
+    const bool overlayHidden = !desktopPassthroughActive_ && !ExplorerRecoveryActive() &&
+        !IsWindowVisible(hwnd_);
     const DWORD currentExplorerPid = layer::WindowProcessId(currentHost);
     const bool explorerChanged = currentExplorerPid && desktopHostExplorerProcessId_ &&
         currentExplorerPid != desktopHostExplorerProcessId_;

@@ -45,10 +45,14 @@ inline bool IsHostReady(HWND host, HWND desktopView, DWORD explorerProcessId) no
             WindowProcessId(desktopView) == explorerProcessId));
 }
 
+inline bool IsOverlayAttachedToHost(HWND render, HWND host) noexcept
+{
+    return render && host && GetAncestor(render, GA_PARENT) == host;
+}
+
 inline bool IsOverlayVisibleOnHost(HWND render, HWND host) noexcept
 {
-    return render && host && GetAncestor(render, GA_PARENT) == host &&
-        IsWindowVisible(render);
+    return IsOverlayAttachedToHost(render, host) && IsWindowVisible(render);
 }
 
 inline HWND ClassicPresentationHost(HWND render) noexcept
