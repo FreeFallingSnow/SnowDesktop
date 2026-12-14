@@ -874,6 +874,7 @@ void DesktopApp::ShowFolderPreviewDirectory(const std::wstring& path, bool fromF
 {
     using namespace snowdesktop::folder_preview;
     const RECT previous = popupRect_;
+    const bool openingStandalone = present && !folderPreview_->inlineBounds && !GetOpenPopupWidget();
     const bool keepTemporaryDisplay = folderPreview_->IsTemporary() && dockFolderPopupOpen_;
     ClearFolderPreviewHeaderFocus();
     if (present && !dragSession_.HasContext() && !dragDropController_.IsTransportActive() &&
@@ -977,11 +978,12 @@ void DesktopApp::ShowFolderPreviewDirectory(const std::wstring& path, bool fromF
     }
     SaveFolderPreviewView();
     SyncFolderChangeNotifications();
-    RefreshDockFolderPopup(nullptr, present && !fromFan);
-    if (fromFan)
+    const bool animateOpening = openingStandalone || fromFan;
+    RefreshDockFolderPopup(nullptr, present && !animateOpening);
+    if (animateOpening)
     {
         RefreshDockFolderPopupGeometry(false);
-        StartCollectionPopupAnimation(false, true);
+        StartCollectionPopupAnimation(false, fromFan);
         InvalidateCollectionPopupDesktopScene(previous);
         UpdateFloatingPopupWindowBounds(true);
     }
