@@ -1,5 +1,7 @@
 #include "app/app.h"
+#include "file_drag_data.h"
 #include "app/drag_drop/ole_drag_drop_adapter.h"
+#include "common/constants.h"
 #include "common/utils.h"
 #include "desktop/folder_mapping_visibility_rules.h"
 #include "desktop/desktop_membership_recovery.h"
@@ -7,14 +9,164 @@
 #include "icons/icon_hbitmap_pixels.h"
 #include "layout/page_mapping.h"
 #include "layout/selected_desktop_move.h"
+#include "shell/shell_file_operation_completion.h"
 #include "desktop_request.h"
 
 #include <algorithm>
 #include <cstdint>
+#include <filesystem>
+#include <shldisp.h>
 #include <shlobj.h>
+#include <utility>
 #include <wrl/implements.h>
 
 // OLE data-object construction and desktop landing bookkeeping.
+
+namespace snowdesktop::file_drag
+{
+// OLE marshals this ClassicCom object back to the originating STA. A fast
+// target may finish inside Drop, before the source has unwound DoDragDrop.
+struct Transfer
+{
+    bool started = false;
+    bool finished = false;
+    DWORD effect = DROPEFFECT_NONE;
+    HWND receiver = nullptr;
+    std::stop_token stop;
+    std::unique_ptr<ShellFileOperationUiCompletion> message;
+
+    void PostIfReady()
+    {
+        if (finished && message && !stop.stop_requested())
+            PostShellFileOperationCompletion(receiver, kShellFileOperationCompletedMessage,
+                std::move(message), effect == DROPEFFECT_MOVE);
+    }
+
+    void Finish(DWORD result)
+    {
+        if (!started || finished) return;
+        finished = true;
+        effect = result;
+        PostIfReady();
+    }
+};
+
+namespace
+{
+// BHID_DataObject can accept SetAsyncMode while continuing to report FALSE.
+// Keep the original Shell formats, drag image and feedback storage intact,
+// but negotiate extraction on the object actually passed to DoDragDrop.
+class FileDataObject final : public Microsoft::WRL::RuntimeClass<
+    Microsoft::WRL::RuntimeClassFlags<Microsoft::WRL::ClassicCom>,
+    IDataObject, IDataObjectAsyncCapability>
+{
+public:
+    FileDataObject(ComPtr<IDataObject> shell, std::shared_ptr<Transfer> transfer)
+        : shell_(std::move(shell)), transfer_(std::move(transfer)) {}
+
+    HRESULT STDMETHODCALLTYPE SetAsyncMode(BOOL enabled) override
+    {
+        if (transfer_->started) return E_UNEXPECTED;
+        enabled_ = enabled != FALSE;
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE GetAsyncMode(BOOL* enabled) override
+    {
+        if (!enabled) return E_POINTER;
+        *enabled = enabled_;
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE StartOperation(IBindCtx*) override
+    {
+        if (!enabled_ || transfer_->started) return E_UNEXPECTED;
+        transfer_->started = true;
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE InOperation(BOOL* active) override
+    {
+        if (!active) return E_POINTER;
+        *active = transfer_->started && !transfer_->finished;
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE EndOperation(HRESULT status, IBindCtx*, DWORD effect) override
+    {
+        transfer_->Finish(status == S_OK ? effect : DROPEFFECT_NONE);
+        return S_OK;
+    }
+
+    HRESULT STDMETHODCALLTYPE SetData(FORMATETC* format, STGMEDIUM* medium, BOOL release) override
+    {
+        // Explorer also completes via Performed DropEffect. Logical Performed
+        // DropEffect can arrive before any bytes have been copied. Inspect the
+        // medium before SetData can take ownership, and forward exactly once.
+        static const auto performed = static_cast<CLIPFORMAT>(
+            RegisterClipboardFormatW(CFSTR_PERFORMEDDROPEFFECT));
+        const bool isPerformedEffect = transfer_->started && !transfer_->finished &&
+            performed && format && format->cfFormat == performed;
+        DWORD effect = DROPEFFECT_NONE;
+        if (isPerformedEffect && medium && medium->tymed == TYMED_HGLOBAL && medium->hGlobal &&
+            GlobalSize(medium->hGlobal) >= sizeof(DWORD))
+        {
+            if (const auto* reportedEffect = static_cast<const DWORD*>(GlobalLock(medium->hGlobal)))
+            {
+                effect = *reportedEffect;
+                GlobalUnlock(medium->hGlobal);
+            }
+        }
+        const HRESULT hr = shell_->SetData(format, medium, release);
+        if (isPerformedEffect && SUCCEEDED(hr)) transfer_->Finish(effect);
+        return hr;
+    }
+
+    HRESULT STDMETHODCALLTYPE GetData(FORMATETC* f, STGMEDIUM* m) override
+    { return shell_->GetData(f, m); }
+    HRESULT STDMETHODCALLTYPE GetDataHere(FORMATETC* f, STGMEDIUM* m) override
+    { return shell_->GetDataHere(f, m); }
+    HRESULT STDMETHODCALLTYPE QueryGetData(FORMATETC* f) override
+    { return shell_->QueryGetData(f); }
+    HRESULT STDMETHODCALLTYPE GetCanonicalFormatEtc(FORMATETC* in, FORMATETC* out) override
+    { return shell_->GetCanonicalFormatEtc(in, out); }
+    HRESULT STDMETHODCALLTYPE EnumFormatEtc(DWORD direction, IEnumFORMATETC** formats) override
+    { return shell_->EnumFormatEtc(direction, formats); }
+    HRESULT STDMETHODCALLTYPE DAdvise(FORMATETC* f, DWORD flags, IAdviseSink* sink, DWORD* connection) override
+    { return shell_->DAdvise(f, flags, sink, connection); }
+    HRESULT STDMETHODCALLTYPE DUnadvise(DWORD connection) override
+    { return shell_->DUnadvise(connection); }
+    HRESULT STDMETHODCALLTYPE EnumDAdvise(IEnumSTATDATA** entries) override
+    { return shell_->EnumDAdvise(entries); }
+
+private:
+    ComPtr<IDataObject> shell_;
+    std::shared_ptr<Transfer> transfer_;
+    BOOL enabled_ = FALSE;
+};
+}
+
+std::shared_ptr<Transfer> OfferAsync(ComPtr<IDataObject>& data)
+{
+    if (!data) return {};
+    auto transfer = std::make_shared<Transfer>();
+    auto source = Microsoft::WRL::Make<FileDataObject>(data, transfer);
+    if (!source || FAILED(source->SetAsyncMode(TRUE))) return {};
+    data = std::move(source);
+    return transfer;
+}
+
+bool PostWhenComplete(const std::shared_ptr<Transfer>& transfer,
+    HWND receiver, std::stop_token stop, std::function<void(bool)> onMoveResult)
+{
+    if (!transfer || !transfer->started) return false;
+    transfer->receiver = receiver;
+    transfer->stop = std::move(stop);
+    transfer->message = std::make_unique<ShellFileOperationUiCompletion>();
+    // Explorer owns the operation. Never decrement the host worker's counter
+    // or restack the desktop when this notification is delivered.
+    transfer->message->fileOperation = false;
+    transfer->message->callback = std::move(onMoveResult);
+    transfer->PostIfReady();
+    return true;
+}
+}
 
 namespace
 {
@@ -315,6 +467,8 @@ ComPtr<IDataObject> DesktopApp::CreateShellItemDragData(
         return nullptr;
     if (data && dragIconSize > 0)
         SetShellItemDragImage(item.Get(), data.Get(), dragIconSize);
+    if (!path.empty() && std::filesystem::path(path).is_absolute())
+        snowdesktop::file_drag::OfferAsync(data);
     return data;
 }
 

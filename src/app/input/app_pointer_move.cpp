@@ -3,6 +3,7 @@
 #include "app/app.h"
 #include "system/status_bar/status_bar.h"
 #include "app/drag_drop/desktop_drop_feedback.h"
+#include "app/drag_drop/file_drag_data.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "common/l10n.h"
 #include "layout/collection_popup_layout.h"
@@ -29,6 +30,8 @@
 #include "widgets/group_tab_drag_preview.h"
 
 #include <algorithm>
+#include <filesystem>
+#include <utility>
 
 // Middle-button behavior and pointer-move drag updates.
 
@@ -1341,15 +1344,38 @@ void DesktopApp::OnMouseMoveAt(
             ComPtr<IDataObject> dataObj = CreateDataObjectForItems(dragSession_.Items());
             if (dataObj)
             {
-                const auto dockFiles = dragSession_.SourceList();
-                const bool storedDockDrag = IsDockFileDrag(dockFiles) &&
-                    std::ranges::any_of(dockFiles.entries, [&](const auto& entry) {
+                const auto& sources = dragSession_.SourceList();
+                const bool storedDockDrag = IsDockFileDrag(sources) &&
+                    std::ranges::any_of(sources.entries, [&](const auto& entry) {
                         return IsStoredDesktopContentPath(entry.filePath);
                     });
-                auto* sourceWidget = dynamic_cast<WidgetContainer*>(dragSession_.Source());
-                DesktopWidget* sourceWidgetData = sourceWidget ? sourceWidget->GetWidgetData() : nullptr;
-                const std::wstring sourceWidgetId =
-                    sourceWidgetData ? sourceWidgetData->id : L"";
+                // Only actual files can outlive this gesture. Namespace items
+                // retain their Shell-specific interfaces and synchronous rules.
+                const bool filesOnly = !payload.filePaths.empty() && payload.filePaths.size() == payload.items.size() &&
+                    std::ranges::all_of(payload.filePaths, [](const auto& path) {
+                        return std::filesystem::path(path).is_absolute();
+                    });
+                const auto transfer = filesOnly ? snowdesktop::file_drag::OfferAsync(dataObj) : nullptr;
+                DragSourceList dockFiles;
+                std::vector<std::wstring> desktopFiles;
+                if (storedDockDrag)
+                {
+                    // Only stable keys and paths are used by CompleteDockFileMove.
+                    for (const auto& entry : sources.entries)
+                        dockFiles.entries.push_back({.desktopKey = entry.desktopKey, .filePath = entry.filePath,
+                            .dockReference = entry.dockReference, .fromDock = entry.fromDock});
+                }
+                else if (payload.hasDesktopIcons)
+                {
+                    for (const auto* source : payload.items)
+                    {
+                        const auto* icon = dynamic_cast<const DesktopIcon*>(source);
+                        const auto* item = icon ? icon->GetDesktopItem() : nullptr;
+                        if (item && item->selected && item->desktopIconClsid.empty() &&
+                            std::filesystem::path(item->parsingName).is_absolute())
+                            desktopFiles.push_back(item->parsingName);
+                    }
+                }
                 const HWND nativeCaptureHwnd = snowdesktop::private_pointer::Capture();
 
                 HideDragHintWindow();
@@ -1514,27 +1540,52 @@ void DesktopApp::OnMouseMoveAt(
                 // the custom ghost, but they must still release objects that
                 // can retain Shell drag UI before any reload or layout work.
                 const bool confirmedExternalDrop = hr == DRAGDROP_S_DROP && !dragDropController_.SelfDragReturned();
-                const bool deleteStoredSources = storedDockDrag && confirmedExternalDrop && oleEffect == DROPEFFECT_MOVE &&
-                    ShellRequestsSourceRemoval(dataObj.Get());
+                const bool move = confirmedExternalDrop && oleEffect == DROPEFFECT_MOVE;
+                const auto settle = [this, storedDockDrag, dockFiles = std::move(dockFiles),
+                    desktopFiles = std::move(desktopFiles)](bool removeSources) {
+                    // The user can change selection while Explorer is working.
+                    // Never use the live selection to finish an earlier move.
+                    if (!storedDockDrag)
+                    {
+                        if (removeSources && !desktopFiles.empty())
+                        {
+                            QueueFileDeletion(desktopFiles, false, FOF_NOCONFIRMATION);
+                            RequestLayoutSave();
+                        }
+                        return;
+                    }
+                    const auto reconcile = [this, dockFiles](bool) {
+                        shellModelWork_.Submit(L"dock-drag-out:" + std::to_wstring(++nativeDesktopDropSerial_),
+                            [paths = dockFiles.FilePaths()]() mutable {
+                                std::erase_if(paths, [](const auto& path) {
+                                    return !snowdesktop::dock_pin_cleanup::IsMissingLocalFile(path);
+                                });
+                                return std::move(paths);
+                            }, [this, dockFiles](const auto& removed) {
+                                if (!removed.empty()) CompleteDockFileMove(dockFiles, removed);
+                            }, controlHwnd_ ? controlHwnd_ : hwnd_, kBackgroundShellReadyMessage);
+                    };
+                    if (!removeSources) return reconcile(true);
+                    std::vector<snowdesktop::ShellFileOperationStep> steps;
+                    steps.push_back({FO_DELETE, dockFiles.FilePaths(), {},
+                        static_cast<FILEOP_FLAGS>(FOF_ALLOWUNDO | FOF_NOCONFIRMATION)});
+                    QueueShellFileOperation(std::move(steps), reconcile);
+                };
+                // StopShellFileOperationWorker cancels this token before draining
+                // the completion window. An optimized move returns NONE even if
+                // the later Shell notification says MOVE. Do not delete twice.
+                const bool asynchronous = confirmedExternalDrop && snowdesktop::file_drag::PostWhenComplete(
+                    transfer, controlHwnd_ ? controlHwnd_ : hwnd_, externalSlotReadStopSource_.get_token(),
+                    [this, move, settle](bool performedMove) {
+                        settle(move && performedMove);
+                        RequestShellRefresh();
+                    });
+                const bool removeNow = !asynchronous && move &&
+                    (!storedDockDrag || ShellRequestsSourceRemoval(dataObj.Get()));
                 dataObj.Reset();
-                if (storedDockDrag && confirmedExternalDrop)
+                if (confirmedExternalDrop && !asynchronous)
                 {
-                    auto paths = dockFiles.FilePaths();
-                    if (deleteStoredSources)
-                    {
-                        std::vector<snowdesktop::ShellFileOperationStep> steps;
-                        steps.push_back({FO_DELETE, paths, {}, static_cast<FILEOP_FLAGS>(FOF_ALLOWUNDO | FOF_NOCONFIRMATION)});
-                        QueueShellFileOperation(std::move(steps), [this, dockFiles, paths](bool) {
-                            auto removed = paths;
-                            std::erase_if(removed, [](const auto& path) { return !snowdesktop::dock_pin_cleanup::IsMissingLocalFile(path); });
-                            if (!removed.empty()) CompleteDockFileMove(dockFiles, removed);
-                        });
-                    }
-                    else
-                    {
-                        std::erase_if(paths, [](const auto& path) { return !snowdesktop::dock_pin_cleanup::IsMissingLocalFile(path); });
-                        if (!paths.empty()) CompleteDockFileMove(dockFiles, paths);
-                    }
+                    settle(removeNow);
                 }
                 POINT finishedOlePoint{};
                 if (dragDropController_.SelfDragReturned() ||
@@ -1544,42 +1595,11 @@ void DesktopApp::OnMouseMoveAt(
                     snowdesktop::private_pointer::Cursor(LoadCursorW(nullptr, IDC_ARROW));
                 }
 
-                if (hr == DRAGDROP_S_DROP && oleEffect == DROPEFFECT_MOVE
-                    && !dragDropController_.SelfDragReturned() &&
-                    payload.hasDesktopIcons && !storedDockDrag)
-                {
-                    for (auto it = items_.rbegin(); it != items_.rend(); ++it)
-                    {
-                        if (it->selected && !it->desktopIconClsid.empty()) continue;
-                        if (!it->selected) continue;
-                        wchar_t path[MAX_PATH]{};
-                        if (SHGetPathFromIDList(it->absolutePidl.get(), path))
-                        {
-                            std::vector<snowdesktop::ShellFileOperationStep>
-                                steps;
-                            steps.push_back({
-                                FO_DELETE,
-                                { path },
-                                {},
-                                static_cast<FILEOP_FLAGS>(
-                                    FOF_ALLOWUNDO |
-                                    FOF_NOCONFIRMATION) });
-                            QueueShellFileOperation(
-                                std::move(steps),
-                                [this](bool succeeded) {
-                                    if (succeeded)
-                                        RequestShellRefresh();
-                                });
-                        }
-                    }
-                    RequestLayoutSave();
-                }
-
                 if (!dragDropController_.SelfDragReturned())
                 {
                     ClearSelection();
                     CancelActiveItemDrag();
-                    RequestShellRefresh();
+                    if (!asynchronous) RequestShellRefresh();
                 }
                 else
                 {
