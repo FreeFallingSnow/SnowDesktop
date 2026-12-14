@@ -8,6 +8,7 @@
 | --- | --- | --- |
 | 内置组件 | `widgets/<slug>/` | 构建输出的 `widgets/<slug>/`，随应用分发 |
 | 官方社区组件 | `developer_assets/workshop_widgets/<slug>/` | 目标构建的 `data/widgets/dev/<slug>/`，独立发布 Workshop |
+| 供用户实机体验的 Lua 测试组件 | 忽略的任务目录中的组件包 | 交付前用 `scripts/widget-dev.bat <组件包目录> -Configuration <Configuration> -Once` 同步到目标构建的 `data/widgets/dev/<slug>/`，核对 UUID、版本和文件哈希，方便用户从“添加组件”直接选用 |
 | 产品 Skill | `widgets/snowdesktop-lua-widget/`、`widgets/snowdesktop-control/` | 随应用分发；分别提供组件开发与对外控制能力，不作为临时文件删除 |
 
 - 仅改组件包及其素材和说明、未改宿主原生代码/公共 API/CMake/共享构建脚本时，复用 `snowwidget lint`、组件测试、包校验和打包等入口，无需宿主构建或宿主全量。记录实际命令和结果；越出边界重新选检查。
