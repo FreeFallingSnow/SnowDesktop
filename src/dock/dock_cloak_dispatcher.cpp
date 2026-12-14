@@ -6,7 +6,50 @@ namespace snowdesktop::dock_minimize
 {
 namespace
 {
-HRESULT ForwardCloakRequest(HWND dispatcher, HWND source, const CloakRequest& request, DWORD timeout) noexcept
+struct DependentWatch
+{
+    HWND dispatcher;
+    HWND source;
+    DWORD process;
+    HMODULE module;
+    HOOKPROC procedure;
+    HookApi api;
+    LPARAM request;
+    ULONGLONG deadline;
+
+    static BOOL CALLBACK Prepare(HWND window, LPARAM parameter) noexcept
+    {
+        const auto& watch = *reinterpret_cast<DependentWatch*>(parameter);
+        const HWND parent = GetWindow(window, GW_OWNER);
+        if (!parent || (parent != watch.source && !OwnedBy(parent, watch.source))) return TRUE;
+        DWORD pid = 0;
+        const DWORD thread = GetWindowThreadProcessId(window, &pid);
+        if (!thread || pid == watch.process) return TRUE;
+
+        // Only the existing controller of a task window may enlist it. If a
+        // visible owned task is not ready yet, leave this operation native.
+        if (GetPropW(window, kCloakDispatcherProperty) != watch.dispatcher ||
+            GetPropW(window, kTargetProperty) != GetPropW(watch.source, kTargetProperty))
+            return !IsWindowVisible(window) || !(GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_APPWINDOW);
+
+        const UINT message = ObserveCloakMessage();
+        if (!message || GetTickCount64() >= watch.deadline) return FALSE;
+        const HHOOK hook = watch.api.install(WH_CALLWNDPROC, watch.procedure, watch.module, thread);
+        if (!hook) return FALSE;
+        const auto now = GetTickCount64();
+        DWORD_PTR ignored = 0;
+        const bool sent = now < watch.deadline && SendMessageTimeoutW(window, message,
+            reinterpret_cast<WPARAM>(watch.dispatcher), watch.request, SMTO_ABORTIFHUNG,
+            static_cast<DWORD>(watch.deadline - now), &ignored);
+        watch.api.remove(hook);
+        return !OwnedBy(window, watch.source) ||
+            (sent && GetPropW(window, kObservedSource) == watch.source &&
+                GetPropW(window, kObservedRequest) == ULongToHandle(static_cast<DWORD>(watch.request)));
+    }
+};
+
+HRESULT ForwardCloakRequest(HWND dispatcher, HWND source, const CloakRequest& request, DWORD timeout,
+    HMODULE module, HOOKPROC procedure, HookApi api) noexcept
 {
     const UINT message = CloakDispatchMessage();
     if (!message) return HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);
@@ -36,6 +79,18 @@ HRESULT ForwardCloakRequest(HWND dispatcher, HWND source, const CloakRequest& re
         return HRESULT_FROM_WIN32(error ? error : ERROR_GEN_FAILURE);
     }
 
+    if (request.cloak == 1 || request.cloak == kPrepareRestoreCloak)
+    {
+        DWORD pid = 0;
+        if (!GetWindowThreadProcessId(source, &pid)) return E_ABORT;
+        const auto started = GetTickCount64();
+        DependentWatch watch{dispatcher, source, pid, module, procedure, api,
+            static_cast<LPARAM>(request.requestId), started + (timeout < 50 ? timeout : 50)};
+        if (!EnumWindows(DependentWatch::Prepare, reinterpret_cast<LPARAM>(&watch))) return E_ABORT;
+        const auto elapsed = GetTickCount64() - started;
+        if (elapsed >= timeout) return E_ABORT;
+        timeout -= static_cast<DWORD>(elapsed);
+    }
     DWORD_PTR ignored = 0;
     SetLastError(0);
     if (SendMessageTimeoutW(source, message, reinterpret_cast<WPARAM>(dispatcher),
@@ -118,7 +173,7 @@ LRESULT CloakDispatcher::Apply(const CloakRequest& request) noexcept
     }
     if (!hook) return HRESULT_FROM_WIN32(error);
     const DWORD timeout = cloak ? CloakSendBudget(owner.window, 120) : 120;
-    const HRESULT sent = timeout ? ForwardCloakRequest(window_, source, request, timeout) :
+    const HRESULT sent = timeout ? ForwardCloakRequest(window_, source, request, timeout, module_, procedure_, api_) :
         HRESULT_FROM_WIN32(ERROR_TIMEOUT);
     api_.remove(hook);
     { std::lock_guard lock(mutex_); --activeHooks_; }

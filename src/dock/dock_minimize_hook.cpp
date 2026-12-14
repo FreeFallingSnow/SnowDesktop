@@ -100,6 +100,21 @@ extern "C" __declspec(dllexport) LRESULT CALLBACK SnowDesktopDockSourceCloakHook
                 snowdesktop::dock_source_cloak::HandleCommand(
                     message->hwnd, request);
         }
+        else if (message->message && message->message == minimize::ObserveCloakMessage())
+        {
+            const HWND dispatcher = reinterpret_cast<HWND>(message->wParam);
+            const HWND source = reinterpret_cast<HWND>(GetPropW(dispatcher, minimize::kForwardedSource));
+            const HWND receiver = reinterpret_cast<HWND>(GetPropW(source, minimize::kTargetProperty));
+            if (source && minimize::ReadForwardedCloakRequest(source, dispatcher,
+                    static_cast<DWORD>(message->lParam), request) &&
+                (request.cloak == 1 || request.cloak == minimize::kPrepareRestoreCloak) &&
+                minimize::HasLiveOwner(receiver) && GetPropW(message->hwnd, minimize::kTargetProperty) == receiver &&
+                GetPropW(message->hwnd, minimize::kCloakDispatcherProperty) == dispatcher &&
+                HandleToULong(GetPropW(receiver, minimize::kOwnerProperty)) == request.process)
+                snowdesktop::dock_source_cloak::ObserveForeignSource(
+                    message->hwnd, source, snowdesktop::dock_source_cloak::RequestOwner(request),
+                    static_cast<DWORD>(request.requestId));
+        }
         else if (message->message == WM_SYSCOMMAND && (message->wParam & 0xfff0u) == SC_MINIMIZE)
         {
             // For Show Desktop, a sent minimize command can announce the

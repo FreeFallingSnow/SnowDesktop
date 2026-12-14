@@ -97,6 +97,7 @@ inline void RemoveOwner(HWND source, Owner owner) noexcept;
 // Only the target-side hook can observe the application's own cloak writes.
 // Keep manual recovery separate from animation ownership.
 #ifdef SNOWDESKTOP_DOCK_CLOAK_OBSERVER
+void ObserveForeignSource(HWND window, HWND source, Owner owner, DWORD request) noexcept;
 HRESULT SetAnimationCloak(HWND source, Owner owner, BOOL cloak, bool preparing = false) noexcept;
 #else
 inline HRESULT SetAnimationCloak(HWND source, Owner, BOOL cloak, bool = false) noexcept
