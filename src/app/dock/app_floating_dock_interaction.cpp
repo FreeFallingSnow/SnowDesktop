@@ -234,7 +234,9 @@ void DesktopApp::ShowFloatingDock(
     targetMonitor = floatingDockHost_->monitor;
     if (FullscreenBlocksDockReveal(source, targetMonitor))
     {
-        WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Dock, L"Floating Dock reveal suppressed: target monitor fullscreen");
+        WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Dock, ExplorerRecoveryActive()
+            ? L"Floating Dock reveal suppressed: Explorer recovery"
+            : L"Floating Dock reveal suppressed: target monitor fullscreen");
         return;
     }
     HideDockWindowPreview();

@@ -630,7 +630,9 @@ UI actions return `status: "accepted"`: this acknowledges the request, not the
 completion of an animation or a successful screen recording. Poll
 `app.getState` with a bounded deadline to observe presentation readiness and
 popup/navigation animation completion. `dock.show` remains subject to the
-existing fullscreen and display policies.
+existing fullscreen and display policies. During Explorer recovery, `dock.show`
+returns `busy`. Retry after the desktop has recovered. Earlier hosts may
+acknowledge the request while the Dock is still suppressed.
 
 Layout placement returns `status: "applied"`, the resulting layout and
 `persistence: "queued"`. This is an in-memory result; asynchronous persistence

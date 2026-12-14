@@ -1452,7 +1452,7 @@ void DesktopApp::UpdateFloatingDockWindowBounds(
         GetWindowRect(dockHostHwnd, &loggedRect);
         wchar_t message[224]{};
         wsprintfW(message,
-            L"Floating Dock shown rect=(%ld,%ld)-(%ld,%ld) exStyle=0x%08X topmost=%d",
+            L"Floating Dock geometry prepared rect=(%ld,%ld)-(%ld,%ld) exStyle=0x%08X topmost=%d",
             loggedRect.left, loggedRect.top,
             loggedRect.right, loggedRect.bottom,
             static_cast<unsigned>(GetWindowLongPtrW(

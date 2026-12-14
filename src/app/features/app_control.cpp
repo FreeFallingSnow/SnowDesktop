@@ -433,6 +433,7 @@ snowdesktop::control::Value DesktopApp::HandleApplicationControl(
     {
         Fields(params, {});
         if (!generalSettings_.dockEnabled) throw Error("disabled", "Dock is disabled");
+        if (ExplorerRecoveryActive()) throw Error("busy", "Explorer recovery is in progress");
         ShowFloatingDock();
     }
     else if (method == "dock.hide") { Fields(params, {}); CloseAllFloatingDocks(); }

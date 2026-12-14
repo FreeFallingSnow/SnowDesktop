@@ -5,15 +5,18 @@
 #include "common/utils.h"
 #include "desktop/desktop_layer_recovery.h"
 #include "desktop/windows_desktop_layout.h"
+#include "diagnostics/diagnostic_log.h"
 #include "platform/explorer_shell_launch.h"
 #include "platform/operation_feedback.h"
 #include "system/status_bar/status_bar.h"
 
+#include <cwchar>
 #include <utility>
 
 namespace
 {
 namespace layer = snowdesktop::desktop_layer_recovery;
+thread_local ULONGLONG nextRecoveryDiagnostic = 0;
 }
 
 bool DesktopApp::ExplorerRecoveryActive() const noexcept
@@ -50,6 +53,7 @@ bool DesktopApp::BeginExplorerRecovery(DWORD restartProcessId, bool clearDesktop
     };
     if (!overlay->Start(instance_, controlHwnd_, std::move(text), restartProcessId, clearDesktopLayout)) return false;
     explorerRecovery_ = std::move(overlay);
+    nextRecoveryDiagnostic = GetTickCount64() + 10000;
 
     CancelStatusBarActivation(nullptr, true);
     if (statusBar_) statusBar_->SetPresentationEnabled(false);
@@ -83,25 +87,42 @@ void DesktopApp::ObserveExplorerRecovery()
 void DesktopApp::TryFinishExplorerRecovery()
 {
     if (!explorerRecovery_ || exitRequested_ || desktopHostRecoveryInProgress_ ||
-        compositionPaintInProgress_ || explorerRecovery_->ShellOperationPending()) return;
+        compositionPaintInProgress_) return;
     const DWORD explorer = snowdesktop::ShellDesktopProcessId();
-    if (!explorer) return;
+    const auto waiting = [&](const wchar_t* reason, HWND host = nullptr) {
+        const auto now = GetTickCount64();
+        if (now < nextRecoveryDiagnostic) return;
+        nextRecoveryDiagnostic = now + 30000;
+        wchar_t message[320]{};
+        swprintf_s(message, L"ExplorerRecovery waiting=%ls explorerPid=%lu attachedPid=%lu "
+            L"render=%p parent=%p host=%p presentation=%p",
+            reason, explorer, desktopHostExplorerProcessId_, hwnd_,
+            hwnd_ ? GetAncestor(hwnd_, GA_PARENT) : nullptr, host,
+            host ? layer::PresentationParent(hwnd_, host) : nullptr);
+        WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Runtime, message, DiagnosticLogLevel::Warning);
+    };
+    if (explorerRecovery_->ShellOperationPending()) return waiting(L"shell-operation");
+    if (!explorer) return waiting(L"shell");
 
     const auto desktop = FindDesktopWindows();
     if (!desktop.defView || !layer::IsHostReady(desktop.host, desktop.defView, explorer))
-        return;
+        return waiting(L"desktop-view", desktop.host);
     if (customDesktopVisible_)
     {
-        if (explorerDesktopRecreatePending_ || explorer != desktopHostExplorerProcessId_ ||
-            !layer::IsOverlayVisibleOnHost(hwnd_, desktop.host) ||
-            !dcompTarget_ || !dcompVisual_ || graphicsDeviceRecovery_.Pending())
-            return;
+        if (explorerDesktopRecreatePending_ || explorer != desktopHostExplorerProcessId_)
+            return waiting(L"reattach", desktop.host);
+        // On the classic desktop Explorer owns the presentation window, which
+        // is the render child's direct parent. Match the attachment check.
+        if (!layer::IsOverlayVisibleOnHost(hwnd_, layer::PresentationParent(hwnd_, desktop.host)))
+            return waiting(L"presentation", desktop.host);
+        if (!dcompTarget_ || !dcompVisual_ || graphicsDeviceRecovery_.Pending())
+            return waiting(L"graphics", desktop.host);
     }
     else if (!IsWindowVisible(desktop.defView) || !desktop.listView ||
         GetAncestor(desktop.listView, GA_PARENT) != desktop.defView ||
         explorerIconVisibility_.RestorePending())
     {
-        return;
+        return waiting(L"native-icons", desktop.host);
     }
 
     desktopHostRecoveryInProgress_ = true;
@@ -110,15 +131,23 @@ void DesktopApp::TryFinishExplorerRecovery()
         bool& flag;
         ~ResetFlag() { flag = false; }
     } finishing{desktopHostRecoveryInProgress_};
-    if (customDesktopVisible_ && (!OnPaint() || !FlushPendingCompositionCommit()))
-        return;
+    if (customDesktopVisible_)
+    {
+        if (!OnPaint()) return waiting(L"paint", desktop.host);
+        if (!FlushPendingCompositionCommit()) return waiting(L"commit", desktop.host);
+    }
     if (exitRequested_ || !explorerRecovery_) return;
+    // Shell calls during paint may have dispatched another restart.
+    if (snowdesktop::ShellDesktopProcessId() != explorer ||
+        (customDesktopVisible_ && explorerDesktopRecreatePending_))
+        return waiting(L"shell-changed", desktop.host);
 
     auto overlay = std::move(explorerRecovery_);
     const bool layoutResetFailed = overlay->LayoutResetFailed();
     SyncStatusBar();
     UpdatePersistentDockHostVisibility();
     overlay->Finish();
+    WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Runtime, L"ExplorerRecovery handoff complete");
     ScheduleReservedLayerSettleCheck();
     ScheduleReservedLayerCheck();
     if (layoutResetFailed)
