@@ -893,6 +893,8 @@
 
 ### CF-042 续修成员通过验证后缺少 Git 检查点
 
+- 2026-12-15，titlefade1215 在续修批次 37d2c763bc43451781347ba908baf169 修订 1（Run fa6841e55855414c9e3df9314d5dc464 通过）执行 commit 同样报 `This frozen registration predates Git checkpoints; begin/claim reviewed changes in a new editing window.`。文件未变，改用首批 39ebafa43bf34d26a2370669d7e7002e 修订 0 的 commit 成功保存 465af64cc，未重编。建议错误提示列出可复用的原检查点。
+
 - **实测（2026-12-03）**。Task `icon-sphere-glass-rear-dec03` 将原样源码和定向计划带入第三次共同候选。批次 `fde8eebd3272465885e34eafdf0e2a0e` 修订 4、Run `0b10b47a8634499b920c1d934fb83a29` 的 Release 已激活，15 项检查通过。对原认领路径执行 `commit` 返回 `This frozen registration predates Git checkpoints; begin/claim reviewed changes in a new editing window.`
 - **源码和影响**。批次回执中该成员缺少 `commitIdentity`，同批负责窗口助手续修的成员有该字段。`Assert-CommitIdentity` 拒绝从原冻结登记保存 Git 提交。按提示在批次 `5ba0feecf0e6457e80cff7f8fec0019f` 开启仅提交的编辑窗口并重新认领。复用原 Run，不追加构建和测试。
 - **后续**。核对继承认领且无源码修改的续修成员进入就绪时是否能生成检查点，保持提交时的文件内容校验和路径归属保护。
