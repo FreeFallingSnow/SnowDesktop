@@ -3343,5 +3343,18 @@
   "app.widget.placeholder.current_version": "Sie verwenden SnowDesktop {0}.",
   "settings.general.thermal.description": "Einem separaten Prozess erlauben, weitere CPU- und GPU-Temperaturen auszulesen. Einige Prozessoren benötigen den PawnIO-Treiber.",
   "settings.general.thermal.title": "Erweiterte Temperaturüberwachung",
-  "settings.general.thermal.driver": "PawnIO herunterladen"
+  "settings.general.thermal.driver": "PawnIO herunterladen",
+  "settings.general.thermal.cpu.title": "CPU-Temperatur",
+  "settings.general.thermal.cpu.description": "Fehlt der übliche Messwert, liest ein separater Prozess die Prozessorsensoren aus.",
+  "settings.general.thermal.gpu.title": "GPU-Temperatur",
+  "settings.general.thermal.gpu.description": "Meldet Windows keine Temperatur, werden die Sensoren der jeweiligen Grafikkarte ausgelesen.",
+  "settings.general.thermal.pawnio.title": "PawnIO-Treiber",
+  "settings.general.thermal.pawnio.description": "Bei einigen Prozessoren ist dieser Treiber für die Temperaturmessung erforderlich.",
+  "settings.general.thermal.unavailable": "Die Berechtigung für die Temperaturüberwachung ist ungültig. Bitte reparieren und erneut versuchen.",
+  "settings.general.thermal.checking": "Temperaturen werden geprüft…",
+  "settings.general.thermal.notRequired": "Temperaturen verfügbar. Keine Freigabe nötig.",
+  "settings.general.thermal.recommendEnable": "Messwerte fehlen. Erweiterte Überwachung empfohlen.",
+  "settings.general.thermal.recommendDriver": "CPU-Temperatur fehlt. PawnIO empfohlen.",
+  "settings.general.thermal.partial": "Aktiviert. Einige Messwerte fehlen weiterhin.",
+  "settings.general.thermal.unknown": "Noch keine Temperaturdaten."
 }

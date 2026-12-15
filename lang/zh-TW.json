@@ -3343,5 +3343,18 @@
   "app.widget.placeholder.current_version": "目前版本為 SnowDesktop {0}。",
   "settings.general.thermal.description": "授權獨立的監測程式讀取更多 CPU 和 GPU 溫度。部分處理器需要安裝 PawnIO 驅動程式。",
   "settings.general.thermal.title": "硬體溫度增強",
-  "settings.general.thermal.driver": "取得 PawnIO"
+  "settings.general.thermal.driver": "取得 PawnIO",
+  "settings.general.thermal.cpu.title": "CPU 溫度",
+  "settings.general.thermal.cpu.description": "一般方式無法取得溫度時，由獨立程式讀取處理器感測器。",
+  "settings.general.thermal.gpu.title": "GPU 溫度",
+  "settings.general.thermal.gpu.description": "Windows 未提供溫度時，從對應顯示卡的感測器讀取。",
+  "settings.general.thermal.pawnio.title": "PawnIO 驅動程式",
+  "settings.general.thermal.pawnio.description": "部分處理器需要安裝此驅動程式才能讀取溫度。",
+  "settings.general.thermal.unavailable": "溫度監測授權無法使用，請修復後再試。",
+  "settings.general.thermal.checking": "正在偵測溫度…",
+  "settings.general.thermal.notRequired": "溫度讀取正常，無需授權。",
+  "settings.general.thermal.recommendEnable": "部分溫度無法讀取，建議啟用增強功能。",
+  "settings.general.thermal.recommendDriver": "無法讀取 CPU 溫度，建議安裝 PawnIO。",
+  "settings.general.thermal.partial": "已啟用，仍有部分溫度無法讀取。",
+  "settings.general.thermal.unknown": "尚未取得溫度資料。"
 }

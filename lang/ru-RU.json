@@ -3343,5 +3343,18 @@
   "app.widget.placeholder.current_version": "Вы используете SnowDesktop {0}.",
   "settings.general.thermal.description": "Разрешите отдельному процессу считывать показания дополнительных датчиков температуры ЦП и ГП. Для некоторых процессоров нужен драйвер PawnIO.",
   "settings.general.thermal.title": "Расширенный мониторинг температуры",
-  "settings.general.thermal.driver": "Скачать PawnIO"
+  "settings.general.thermal.driver": "Скачать PawnIO",
+  "settings.general.thermal.cpu.title": "Температура ЦП",
+  "settings.general.thermal.cpu.description": "Если обычное измерение недоступно, показания датчиков процессора считывает отдельный процесс.",
+  "settings.general.thermal.gpu.title": "Температура ГП",
+  "settings.general.thermal.gpu.description": "Если Windows не сообщает температуру, используются датчики соответствующей видеокарты.",
+  "settings.general.thermal.pawnio.title": "Драйвер PawnIO",
+  "settings.general.thermal.pawnio.description": "Для считывания температуры некоторых процессоров нужен этот драйвер.",
+  "settings.general.thermal.unavailable": "Нет доступа к мониторингу температуры. Восстановите разрешение и повторите попытку.",
+  "settings.general.thermal.checking": "Проверка температуры…",
+  "settings.general.thermal.notRequired": "Температуры доступны. Разрешение не требуется.",
+  "settings.general.thermal.recommendEnable": "Нет части показаний. Включите расширенный мониторинг.",
+  "settings.general.thermal.recommendDriver": "Нет данных о температуре ЦП. Установите PawnIO.",
+  "settings.general.thermal.partial": "Включено. Некоторые температуры по-прежнему недоступны.",
+  "settings.general.thermal.unknown": "Данных о температуре пока нет."
 }

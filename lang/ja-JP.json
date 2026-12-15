@@ -3343,5 +3343,18 @@
   "app.widget.placeholder.current_version": "現在のバージョンは SnowDesktop {0} です。",
   "settings.general.thermal.description": "別のプロセスに CPU と GPU の温度センサーへの追加アクセスを許可します。一部のプロセッサには PawnIO ドライバーが必要です。",
   "settings.general.thermal.title": "温度監視の強化",
-  "settings.general.thermal.driver": "PawnIO を入手"
+  "settings.general.thermal.driver": "PawnIO を入手",
+  "settings.general.thermal.cpu.title": "CPU 温度",
+  "settings.general.thermal.cpu.description": "通常の方法で温度を取得できない場合、別のプロセスが CPU のセンサーを読み取ります。",
+  "settings.general.thermal.gpu.title": "GPU 温度",
+  "settings.general.thermal.gpu.description": "Windows から温度を取得できない場合、該当する GPU のセンサーを読み取ります。",
+  "settings.general.thermal.pawnio.title": "PawnIO ドライバー",
+  "settings.general.thermal.pawnio.description": "一部のプロセッサの温度を取得するには、このドライバーが必要です。",
+  "settings.general.thermal.unavailable": "温度監視の権限が無効です。修復してからもう一度お試しください。",
+  "settings.general.thermal.checking": "温度を確認しています…",
+  "settings.general.thermal.notRequired": "温度を取得できています。追加の許可は不要です。",
+  "settings.general.thermal.recommendEnable": "一部の温度が不明です。監視の強化をおすすめします。",
+  "settings.general.thermal.recommendDriver": "CPU 温度が不明です。PawnIO のインストールをおすすめします。",
+  "settings.general.thermal.partial": "有効ですが、一部の温度を取得できません。",
+  "settings.general.thermal.unknown": "温度データはまだありません。"
 }

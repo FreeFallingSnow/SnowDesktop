@@ -3343,5 +3343,18 @@
   "app.widget.placeholder.current_version": "Você está usando o SnowDesktop {0}.",
   "settings.general.thermal.description": "Autorize um processo separado a ler mais temperaturas da CPU e da GPU. Alguns processadores exigem o driver PawnIO.",
   "settings.general.thermal.title": "Monitoramento avançado de temperatura",
-  "settings.general.thermal.driver": "Obter PawnIO"
+  "settings.general.thermal.driver": "Obter PawnIO",
+  "settings.general.thermal.cpu.title": "Temperatura da CPU",
+  "settings.general.thermal.cpu.description": "Se a leitura habitual estiver indisponível, um processo separado consulta os sensores do processador.",
+  "settings.general.thermal.gpu.title": "Temperatura da GPU",
+  "settings.general.thermal.gpu.description": "Se o Windows não informar a temperatura, serão consultados os sensores da placa de vídeo correspondente.",
+  "settings.general.thermal.pawnio.title": "Driver PawnIO",
+  "settings.general.thermal.pawnio.description": "Alguns processadores precisam deste driver para informar a temperatura.",
+  "settings.general.thermal.unavailable": "A autorização de monitoramento de temperatura está indisponível. Repare a autorização e tente novamente.",
+  "settings.general.thermal.checking": "Verificando temperaturas…",
+  "settings.general.thermal.notRequired": "Temperaturas disponíveis. Não é preciso autorizar.",
+  "settings.general.thermal.recommendEnable": "Faltam leituras. Ative o monitoramento avançado.",
+  "settings.general.thermal.recommendDriver": "Temperatura da CPU indisponível. Instale o PawnIO.",
+  "settings.general.thermal.partial": "Ativado. Algumas temperaturas continuam indisponíveis.",
+  "settings.general.thermal.unknown": "Ainda não há dados de temperatura."
 }

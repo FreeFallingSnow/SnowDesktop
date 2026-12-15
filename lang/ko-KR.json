@@ -3343,5 +3343,18 @@
   "app.widget.placeholder.current_version": "현재 SnowDesktop {0} 버전을 사용 중입니다.",
   "settings.general.thermal.description": "별도 프로세스가 더 많은 CPU 및 GPU 온도 센서를 읽도록 허용합니다. 일부 프로세서에는 PawnIO 드라이버가 필요합니다.",
   "settings.general.thermal.title": "온도 모니터링 강화",
-  "settings.general.thermal.driver": "PawnIO 받기"
+  "settings.general.thermal.driver": "PawnIO 받기",
+  "settings.general.thermal.cpu.title": "CPU 온도",
+  "settings.general.thermal.cpu.description": "일반적인 방법으로 온도를 확인할 수 없으면 별도 프로세스가 프로세서 센서를 읽습니다.",
+  "settings.general.thermal.gpu.title": "GPU 온도",
+  "settings.general.thermal.gpu.description": "Windows가 온도를 제공하지 않으면 해당 그래픽 카드의 센서를 읽습니다.",
+  "settings.general.thermal.pawnio.title": "PawnIO 드라이버",
+  "settings.general.thermal.pawnio.description": "일부 프로세서의 온도를 읽으려면 이 드라이버가 필요합니다.",
+  "settings.general.thermal.unavailable": "온도 모니터링 권한을 사용할 수 없습니다. 복구한 후 다시 시도하세요.",
+  "settings.general.thermal.checking": "온도 확인 중…",
+  "settings.general.thermal.notRequired": "온도를 읽을 수 있어 권한이 필요하지 않습니다.",
+  "settings.general.thermal.recommendEnable": "일부 온도를 읽을 수 없습니다. 모니터링 강화를 권장합니다.",
+  "settings.general.thermal.recommendDriver": "CPU 온도를 읽을 수 없습니다. PawnIO 설치를 권장합니다.",
+  "settings.general.thermal.partial": "활성화했지만 일부 온도를 읽을 수 없습니다.",
+  "settings.general.thermal.unknown": "아직 온도 데이터가 없습니다."
 }

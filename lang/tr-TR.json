@@ -3343,5 +3343,18 @@
   "app.widget.placeholder.current_version": "SnowDesktop {0} kullanıyorsunuz.",
   "settings.general.thermal.description": "Ayrı bir işlemin ek CPU ve GPU sıcaklıklarını okumasına izin verin. Bazı işlemciler için PawnIO sürücüsü gerekir.",
   "settings.general.thermal.title": "Gelişmiş sıcaklık izleme",
-  "settings.general.thermal.driver": "PawnIO'yu indir"
+  "settings.general.thermal.driver": "PawnIO'yu indir",
+  "settings.general.thermal.cpu.title": "CPU sıcaklığı",
+  "settings.general.thermal.cpu.description": "Normal yöntemle sıcaklık alınamazsa ayrı bir işlem, işlemci sensörlerini okur.",
+  "settings.general.thermal.gpu.title": "GPU sıcaklığı",
+  "settings.general.thermal.gpu.description": "Windows sıcaklık bilgisi sağlamazsa ilgili ekran kartının sensörleri okunur.",
+  "settings.general.thermal.pawnio.title": "PawnIO sürücüsü",
+  "settings.general.thermal.pawnio.description": "Bazı işlemcilerin sıcaklığını okumak için bu sürücü gerekir.",
+  "settings.general.thermal.unavailable": "Sıcaklık izleme yetkisi kullanılamıyor. Yetkiyi onarıp tekrar deneyin.",
+  "settings.general.thermal.checking": "Sıcaklıklar kontrol ediliyor…",
+  "settings.general.thermal.notRequired": "Sıcaklıklar okunabiliyor. Yetki gerekmiyor.",
+  "settings.general.thermal.recommendEnable": "Bazı değerler eksik. Gelişmiş izlemeyi etkinleştirin.",
+  "settings.general.thermal.recommendDriver": "CPU sıcaklığı okunamıyor. PawnIO kurulması önerilir.",
+  "settings.general.thermal.partial": "Etkin. Bazı sıcaklıklar hâlâ okunamıyor.",
+  "settings.general.thermal.unknown": "Henüz sıcaklık verisi yok."
 }
