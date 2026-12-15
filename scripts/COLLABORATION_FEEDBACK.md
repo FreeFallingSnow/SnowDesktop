@@ -575,6 +575,8 @@
 - **影响与边界**：人工验收只能在候选全部通过后开始，登记前的自动回收窗口会使实际等待用户验证的候选无法绑定；当前活动程序也已切换为另一候选。证据为本任务忽略目录中的 `artifact-mismatch.json`、原 Run/批次结果及上述 retention 记录。没有为登记重建、补造验收结果或恢复被回收目录。
 - **下一步**：在计划/就绪时允许声明待人工验收意图，按有界保留或引用租约保护该候选；验收回执区分“已被策略回收”与“运行文件被修改”，并支持在源码与运行输入可证明一致时共享后续候选。当前仅登记，不修改保留策略或验收协议，不为反馈增加构建。
 
+- **温度卡片事后登记（2026-12-15）**。Task `thermal-card` 对批次 `f01b70748e584909bb345757421190b8` 修订 0 执行 `acceptance-record -Reporter agent`，返回 `Saved runtime was retired by the retention policy`。Run `22b8cfa0dede4cdcbc28bee074981bee` 的激活进程为 9924，打开设置时 `app.getState` 确认了该 PID。后续 Run `34d330329c314ae781c769cb01204ac9` 已将 9924 替换为 49404。保留设置窗口观察及隔离预览证据，不补造验收回执。后续计划涉及实机观察时，应提前声明候选保留期。
+
 ### CF-017 构建前缺少疑似重复构建提醒
 
 - **Lua 堆叠续修的新证据（2026-11-05）**：Task `lua-widget-stacks` 的批次 `c6fc2053fdb343579fd8efcbd627e7d8`、Run `44d6952728834da9a562f0ca3cee0d4f` 因 `lua_script.cpp:344` 的 C2678 失败；另一参与者随后创建并冻结同源续修 `8e85d4889f2649d4bcee75036717f602`、Run `7dc1a0937f144f819730ca7217c4568e`。本任务申请 repair 时实际返回 `Repair attempt is frozen. Observe it; no edit permission granted.`；该续修中本任务为继承的 finished 成员、ownedFiles 为空，原 const 赋值尚未修正。随后用同 ID begin 取得 `7ed71775714d4abbb631f3aa02ce1786`，认领后才修改原错误。证据在各批次 product.log、repair.json 和任务修订6～7；不估填额外耗时或 token。
