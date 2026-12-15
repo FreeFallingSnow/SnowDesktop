@@ -3340,5 +3340,8 @@
   "app.widget.placeholder.update_title": "SnowDesktop 업데이트 필요",
   "app.widget.placeholder.feature_required": "현재 버전은 이 위젯에 필요한 기능을 지원하지 않습니다.",
   "app.widget.placeholder.missing_features": "지원되지 않는 기능",
-  "app.widget.placeholder.current_version": "현재 SnowDesktop {0} 버전을 사용 중입니다."
+  "app.widget.placeholder.current_version": "현재 SnowDesktop {0} 버전을 사용 중입니다.",
+  "settings.general.thermal.description": "별도 프로세스가 더 많은 CPU 및 GPU 온도 센서를 읽도록 허용합니다. 일부 프로세서에는 PawnIO 드라이버가 필요합니다.",
+  "settings.general.thermal.title": "온도 모니터링 강화",
+  "settings.general.thermal.driver": "PawnIO 받기"
 }

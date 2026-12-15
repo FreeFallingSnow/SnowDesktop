@@ -3340,5 +3340,8 @@
   "app.widget.placeholder.update_title": "Обновите SnowDesktop",
   "app.widget.placeholder.feature_required": "В этой версии нет функций, необходимых виджету.",
   "app.widget.placeholder.missing_features": "Недостающие функции",
-  "app.widget.placeholder.current_version": "Вы используете SnowDesktop {0}."
+  "app.widget.placeholder.current_version": "Вы используете SnowDesktop {0}.",
+  "settings.general.thermal.description": "Разрешите отдельному процессу считывать показания дополнительных датчиков температуры ЦП и ГП. Для некоторых процессоров нужен драйвер PawnIO.",
+  "settings.general.thermal.title": "Расширенный мониторинг температуры",
+  "settings.general.thermal.driver": "Скачать PawnIO"
 }

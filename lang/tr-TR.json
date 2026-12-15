@@ -3340,5 +3340,8 @@
   "app.widget.placeholder.update_title": "SnowDesktop’u güncelleyin",
   "app.widget.placeholder.feature_required": "Bu sürüm, bu bileşenin gerektirdiği özellikleri desteklemiyor.",
   "app.widget.placeholder.missing_features": "Eksik özellikler",
-  "app.widget.placeholder.current_version": "SnowDesktop {0} kullanıyorsunuz."
+  "app.widget.placeholder.current_version": "SnowDesktop {0} kullanıyorsunuz.",
+  "settings.general.thermal.description": "Ayrı bir işlemin ek CPU ve GPU sıcaklıklarını okumasına izin verin. Bazı işlemciler için PawnIO sürücüsü gerekir.",
+  "settings.general.thermal.title": "Gelişmiş sıcaklık izleme",
+  "settings.general.thermal.driver": "PawnIO'yu indir"
 }

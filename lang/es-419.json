@@ -3340,5 +3340,8 @@
   "app.widget.placeholder.update_title": "Actualiza SnowDesktop",
   "app.widget.placeholder.feature_required": "A esta versión le faltan funciones que necesita este widget.",
   "app.widget.placeholder.missing_features": "Funciones que faltan",
-  "app.widget.placeholder.current_version": "Estás usando SnowDesktop {0}."
+  "app.widget.placeholder.current_version": "Estás usando SnowDesktop {0}.",
+  "settings.general.thermal.description": "Autoriza un proceso independiente para leer más temperaturas de CPU y GPU. Algunos procesadores requieren el controlador PawnIO.",
+  "settings.general.thermal.title": "Monitoreo avanzado de temperatura",
+  "settings.general.thermal.driver": "Obtener PawnIO"
 }

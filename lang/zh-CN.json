@@ -3340,5 +3340,8 @@
   "app.widget.placeholder.update_title": "需要更新 SnowDesktop",
   "app.widget.placeholder.feature_required": "当前版本不支持此组件所需的功能。",
   "app.widget.placeholder.missing_features": "缺少的功能",
-  "app.widget.placeholder.current_version": "当前版本为 SnowDesktop {0}。"
+  "app.widget.placeholder.current_version": "当前版本为 SnowDesktop {0}。",
+  "settings.general.thermal.description": "为独立采集程序授权，以读取更多 CPU 和 GPU 温度。部分处理器需要安装 PawnIO 驱动。",
+  "settings.general.thermal.title": "硬件温度增强",
+  "settings.general.thermal.driver": "获取 PawnIO"
 }

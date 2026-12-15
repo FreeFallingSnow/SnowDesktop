@@ -3340,5 +3340,8 @@
   "app.widget.placeholder.update_title": "SnowDesktop の更新が必要です",
   "app.widget.placeholder.feature_required": "このバージョンはウィジェットに必要な機能に対応していません。",
   "app.widget.placeholder.missing_features": "不足している機能",
-  "app.widget.placeholder.current_version": "現在のバージョンは SnowDesktop {0} です。"
+  "app.widget.placeholder.current_version": "現在のバージョンは SnowDesktop {0} です。",
+  "settings.general.thermal.description": "別のプロセスに CPU と GPU の温度センサーへの追加アクセスを許可します。一部のプロセッサには PawnIO ドライバーが必要です。",
+  "settings.general.thermal.title": "温度監視の強化",
+  "settings.general.thermal.driver": "PawnIO を入手"
 }
