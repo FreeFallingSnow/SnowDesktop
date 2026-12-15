@@ -1,4 +1,5 @@
 #include "widget_rive_renderer.h"
+#include "widget_rive_images.h"
 #include "widget/runtime/widget_rive_native.h"
 
 #include <windows.h>
@@ -260,15 +261,13 @@ bool InitializeRenderer(void* factory, unsigned width, unsigned height)
             D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_SOFTWARE,
                 D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96, 96),
             &c.target))) return false;
-    const auto drop = [](Id) {};
+    images::Initialize(wic.Get(), c.target.Get());
     initFactoryCallbacks(factory,
-        [](Handle, Id, const Byte*, size_t) { canvas.failed = true; }, drop, Draw,
-        [](Handle, Id, Byte, float) { canvas.failed = true; },
-        [](Handle, Id, Id, Id, Id, unsigned, unsigned, Byte, float) { canvas.failed = true; },
+        images::Decode, images::DropImage, Draw, images::DrawImage, images::DrawMesh,
         UpdatePath, Clip, Save, Restore, Transform, UpdatePaint,
-        [](Id, std::uint16_t*, size_t) {}, [](Id, Point*, size_t) {},
+        images::UpdateIndices, images::UpdateVertices,
         [](Id id) { canvas.paths.erase(id); }, [](Id id) { canvas.paints.erase(id); },
-        drop, drop, [](Handle) {});
+        images::DropVertices, images::DropIndices, [](Handle) {});
     return true;
 }
 
@@ -283,7 +282,7 @@ bool Render(void* board, void* renderer, float width, float height, unsigned cha
         Matrix::Translation((w - width * scale) * .5f, (h - height * scale) * .5f));
     artboardDraw(board, renderer);
     c.popClips(0);
-    if (FAILED(c.target->EndDraw()) || c.failed || !c.stack.empty()) return false;
+    if (FAILED(c.target->EndDraw()) || c.failed || images::Failed() || !c.stack.empty()) return false;
     return SUCCEEDED(c.bitmap->CopyPixels(nullptr, c.width * 4, c.width * c.height * 4, pixels));
 }
 }

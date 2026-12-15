@@ -13,6 +13,8 @@ add_executable(SnowDesktopRive
     src/widget/runtime/widget_rive_protocol.h
     src/widget/runtime/widget_rive_native.h
     src/widget/view/widget_rive_renderer.cpp
+    src/widget/view/widget_rive_images.cpp
+    src/widget/view/widget_rive_images.h
     src/widget/view/widget_rive_renderer.h
     src/widget/packages/widget_rive_format.h)
 snowdesktop_add_executable_version_resource(SnowDesktopRive "SnowDesktop Rive animation worker")

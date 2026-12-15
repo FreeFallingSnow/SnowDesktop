@@ -15,6 +15,7 @@ using Dispose = void (*)(Id);
 extern "C"
 {
 __declspec(dllimport) Handle makeFlutterFactory();
+__declspec(dllimport) void renderImageSetSize(Handle, unsigned, unsigned);
 __declspec(dllimport) void deleteFlutterFactory(Handle);
 __declspec(dllimport) Handle makeFlutterRenderer(Handle);
 __declspec(dllimport) void deleteFlutterRenderer(Handle);

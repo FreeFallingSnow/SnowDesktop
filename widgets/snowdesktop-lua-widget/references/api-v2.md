@@ -2595,7 +2595,7 @@ local muteTask = task.start("audio.output.setMute", { muted = true })
 构建缺少该 capability 时不得传新参数，应降级为松手提交。此为 API v2 可选增量，
 无需提高 `apiVersion`，不能仅凭 `minHostVersion` 判断支持。
 
-#### Rive 矢量动画（API v2 增量能力）
+#### Rive 动画（API v2 增量能力）
 
 在 `requiredFeatures` 声明 `animation.rive`，在 `resources` 注册 `.riv`。当前开发构建为
 `1.0.21.0`，同版本早期构建和已发布的公开构建可能没有此能力。旧解析器无法识别该类型。
@@ -2611,8 +2611,12 @@ local muteTask = task.start("audio.output.setMute", { muted = true })
 ```
 
 支持 Rive v7 自包含矢量内容，包括路径、填充、描边、线性及径向渐变、剪裁、骨骼、约束、
-时间轴和状态机。使用普通源覆盖混合。首版仅接受已知的矢量对象和属性，单文件不超过
-2 MiB、16384 个对象及 64 个画板。不支持脚本、着色器、图像网格、字体、音频和外部资源。
+时间轴和状态机。使用普通源覆盖混合。单文件不超过 2 MiB、16384 个对象及 64 个画板。
+使用内嵌 PNG、图像网格或位图蒙皮时，须同时声明
+`"requiredFeatures": ["animation.rive", "animation.rive.imageMesh"]`。每个文件最多包含
+16 张静态 PNG，单边不超过 2048 像素，总计不超过 4194304 像素，每个网格最多 4096 个三角形。
+贴图随 `.riv` 内嵌，沿用原有资源和播放接口。导出时选择嵌入资源并禁用 CDN 引用。
+不支持脚本、着色器、字体、音频和外部资源。
 包校验检查格式和结构，具体画板及动作在创建播放器时由独立工作进程导入。
 
 ```lua

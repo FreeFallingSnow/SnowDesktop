@@ -2841,7 +2841,8 @@ function resource.font(name) end
 ---@return SnowAudioResource
 function resource.audio(name) end
 
----Load a declared vector resource during entry evaluation. Requires animation.rive.
+---Load a declared Rive resource during entry evaluation. Requires animation.rive.
+---Embedded PNGs and skinned image meshes also require animation.rive.imageMesh.
 ---@param name string
 ---@return SnowRiveResource
 function resource.rive(name) end

@@ -24,6 +24,7 @@ constexpr auto kHostFeatures = std::to_array<std::string_view>({
     "agent.actions",
     "agent.settingDescriptions",
     "animation.rive",
+    "animation.rive.imageMesh",
     "resource.audio",
     "task.audio.playback",
     "audio.playback.events",

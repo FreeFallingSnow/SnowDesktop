@@ -2,6 +2,7 @@
 #include "widget_rive_native.h"
 #include "widget/packages/widget_rive_format.h"
 #include "widget/view/widget_rive_renderer.h"
+#include "widget/view/widget_rive_images.h"
 
 #include <windows.h>
 #include <objbase.h>
@@ -17,13 +18,14 @@ namespace
 {
 using namespace native;
 
-bool assetRequested = false;
+bool missingAsset = false;
 
-bool RejectAsset(Handle asset, const Byte*, size_t)
+bool EmbeddedAsset(Handle asset, const Byte* bytes, size_t length)
 {
-    assetRequested = true;
     deleteFileAsset(asset);
-    return true; // Suppress the runtime's default decoder as well.
+    if (bytes && length) return false; // Let Rive pass in-band data to our factory.
+    missingAsset = true;
+    return true;
 }
 
 struct Binding
@@ -117,9 +119,9 @@ public:
         renderer = makeFlutterRenderer(factory);
         if (!renderer) return Error::Renderer;
         file = loadRiveFile(reinterpret_cast<const Byte*>(source.data()), source.size(),
-            factory, RejectAsset, nullptr);
+            factory, EmbeddedAsset, nullptr);
         if (!file) return Error::Invalid;
-        if (assetRequested) return Error::Unsupported;
+        if (missingAsset || images::Failed()) return Error::Unsupported;
         board = options.artboard[0] ? riveFileArtboardNamed(file, options.artboard, true)
             : riveFileArtboardDefault(file, true);
         if (!board) return Error::Artboard;
