@@ -195,6 +195,7 @@ constexpr StaticSearchDefinition kStaticSearchDefinitions[] = {
         "settings.general.startup.description"},
     {SettingsPage::General, "general.autoStartPriority",
         "app.settings.auto_start_priority", "app.settings.auto_start_priority_description"},
+    {SettingsPage::General, "general.thermal", "settings.general.thermal.title", "settings.general.thermal.description"},
     {SettingsPage::General, "general.windowSupport", "settings.general.windowSupport.title", "settings.general.windowSupport.disabled"},
     {SettingsPage::General, "general.steamRunningStatus", "settings.general.steamRunningStatus", ""},
     {SettingsPage::General, "general.steamRoom", "settings.general.steamRoom", "settings.general.steamRoom.description"},

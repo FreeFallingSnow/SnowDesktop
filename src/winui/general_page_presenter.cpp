@@ -9,6 +9,8 @@
 #include "quick_navigation_options.h"
 
 #include "general_page_presenter.h"
+#include "system/thermal_authorization.h"
+#include <winrt/Microsoft.UI.Dispatching.h>
 #include "settings_presenter_controls.h"
 #include "number_box_update_rules.h"
 
@@ -200,6 +202,14 @@ struct GeneralPagePresenter::Impl
     muxc::InfoBar nativeDesktopNotice{nullptr};
     muxc::Button enableSoftwareDesktopButton{nullptr};
     SettingsCard startupCard;
+    SettingsCard thermalCard;
+    SettingRow thermalRow;
+    muxc::Button enableThermal{nullptr}, disableThermal{nullptr};
+    muxc::HyperlinkButton thermalDriver{nullptr};
+    winrt::event_token enableThermalToken{}, disableThermalToken{};
+    std::shared_ptr<int> thermalLifetime = std::make_shared<int>(0);
+    DWORD thermalStatus = 0;
+    bool thermalBusy = false, thermalFailed = false;
     SettingsCard windowSupportCard;
     SettingRow windowSupportRow;
     muxc::Expander windowSupportExpander{nullptr};
@@ -502,6 +512,23 @@ struct GeneralPagePresenter::Impl
             if (const auto body = weakFeatures.get()) body.Width(std::max(0.0, static_cast<double>(args.NewSize().Width)));
         });
         windowSupportCard.content.Children().Append(windowSupportExpander);
+
+        InitializeCard(thermalCard, cardStyle, root, false);
+        muxc::StackPanel thermalActions;
+        thermalActions.Spacing(6);
+        enableThermal = muxc::Button{};
+        disableThermal = muxc::Button{};
+        thermalDriver = muxc::HyperlinkButton{};
+        thermalDriver.NavigateUri(winrt::Windows::Foundation::Uri(L"https://pawnio.eu/"));
+        thermalActions.Children().Append(enableThermal);
+        thermalActions.Children().Append(disableThermal);
+        thermalActions.Children().Append(thermalDriver);
+        thermalRow.Initialize(thermalActions, 0.0);
+        thermalRow.SetControlAlignment(mux::HorizontalAlignment::Right);
+        thermalCard.content.Children().Append(thermalRow.root);
+        enableThermalToken = enableThermal.Click([this](const auto&, const auto&) { ConfigureThermal(1); });
+        disableThermalToken = disableThermal.Click([this](const auto&, const auto&) { ConfigureThermal(-1); });
+        ConfigureThermal(0);
 
         InitializeCard(advancedFeaturesCard, cardStyle, root, false);
         advancedFeaturesCard.content.Children().Clear();
@@ -1558,8 +1585,51 @@ struct GeneralPagePresenter::Impl
         dockStorageProgress.Value(status.completed);
     }
 
+    void RefreshThermal()
+    {
+        const bool registered = thermalStatus == 10 || thermalStatus == 11;
+        const char* key = thermalBusy ? "settings.general.windowSupport.configuring"
+            : thermalFailed ? "settings.general.windowSupport.configurationFailed"
+            : thermalStatus == 10 ? "settings.general.windowSupport.helper"
+            : thermalStatus == 11 ? "settings.general.windowSupport.repair"
+            : "settings.general.windowSupport.disabled";
+        thermalRow.SetText(L("settings.general.thermal.title"), L("settings.general.thermal.description") + L" " + L(key));
+        enableThermal.Content(winrt::box_value(L(registered ? "settings.general.windowSupport.repair" :
+            "settings.general.windowSupport.enable")));
+        disableThermal.Content(winrt::box_value(L("settings.general.windowSupport.disable")));
+        thermalDriver.Content(winrt::box_value(L("settings.general.thermal.driver")));
+        disableThermal.Visibility(registered ? mux::Visibility::Visible : mux::Visibility::Collapsed);
+        enableThermal.IsEnabled(!thermalBusy);
+        disableThermal.IsEnabled(!thermalBusy);
+    }
+
+    winrt::fire_and_forget ConfigureThermal(int operation)
+    {
+        try
+        {
+            if (thermalBusy) co_return;
+            const std::weak_ptr<int> lifetime = thermalLifetime;
+            const auto queue = thermalRow.root.DispatcherQueue();
+            thermalBusy = true;
+            RefreshThermal();
+            co_await winrt::resume_background();
+            const bool failed = operation != 0 &&
+                ThermalAuthorizationCommand(operation > 0 ? L"enable" : L"disable") != 0;
+            const DWORD status = ThermalAuthorizationCommand(L"status");
+            queue.TryEnqueue([this, lifetime, status, failed] {
+                if (lifetime.expired()) return;
+                thermalBusy = false;
+                thermalFailed = failed || status == 1;
+                thermalStatus = status;
+                RefreshThermal();
+            });
+        }
+        catch (...) { /* The settings dispatcher may have shut down. */ }
+    }
+
     void RefreshLocalizedText()
     {
+        RefreshThermal();
         dockStorageToggleRow.SetText(L("settings.desktopContentStorage.enabled"), L("settings.desktopContentStorage.description"));
         RefreshDockStorageMigration();
         RefreshDockStorageDirectoryText();
@@ -2126,6 +2196,9 @@ struct GeneralPagePresenter::Impl
             steamRoomToggle.Click(steamRoomToggleToken);
             steamRoomPrimary.Click(steamRoomPrimaryToken);
             steamRoomLeave.Click(steamRoomLeaveToken);
+            thermalLifetime.reset();
+            enableThermal.Click(enableThermalToken);
+            disableThermal.Click(disableThermalToken);
             enableWindowSupport.Click(enableWindowSupportToken);
             disableWindowSupport.Click(disableWindowSupportToken);
             registerAdvancedFeaturesButton.Click(
@@ -2257,6 +2330,7 @@ void GeneralPagePresenter::RegisterFocusTargets(
     registerAliases(impl_->steamPresenceToggle, {"general.steamRunningStatus"});
     registerAliases(impl_->steamRoomRow.root, {"general.steamRoom"});
     registerAliases(impl_->steamRoomToggle, {"general.steamRoom.toggle"});
+    registerAliases(impl_->thermalRow.root, {"general.thermal"});
     registerAliases(impl_->windowSupportExpander, {"general.windowSupport"});
     registerAliases(impl_->advancedFeatureExpander,
         {"general.advancedFeatures", "general.advancedFeatures.unlockRequired"});
@@ -2316,6 +2390,7 @@ mux::FrameworkElement GeneralPagePresenter::FocusTarget(std::string_view focusId
             *prerequisite = {"settings.search.prerequisite.enable", std::wstring(impl_->idleHideRow.label.Text().c_str())};
         return impl_->idleHideToggle;
     }
+    if (focusId == "general.thermal") return impl_->thermalRow.root;
     if (focusId == "general.windowSupport")
     {
         if (reveal) impl_->windowSupportExpander.IsExpanded(true);

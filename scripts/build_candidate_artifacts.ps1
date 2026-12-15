@@ -232,7 +232,7 @@ function Get-CandidateRuntimeFiles($Context,[string]$Action) {
                 [void]$files.Add($name)
             }
         }
-        foreach($name in @('SnowDesktop.Runtime','widgets','lang','licenses')){
+        foreach($name in @('SnowDesktop.Runtime','widgets','lang','licenses','thermal')){
             $directory=Resolve-CandidatePath $output $name
             if(-not [IO.Directory]::Exists($directory)){continue}
             $pending=[Collections.Generic.Stack[string]]::new();$pending.Push($directory)

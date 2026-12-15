@@ -122,3 +122,21 @@ function(snowdesktop_configure_host target)
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${CMAKE_SOURCE_DIR}/third_party/html2md/COPYING" "$<TARGET_FILE_DIR:SnowDesktop>/licenses/html2md-LICENSE.txt")
 endfunction()
+
+# Isolate CLR and vendor sensor failures from the desktop process.
+find_program(THERMAL_DOTNET dotnet REQUIRED)
+file(READ "${CMAKE_SOURCE_DIR}/version.json" thermal_version_json)
+string(JSON thermal_version GET "${thermal_version_json}" version)
+set(thermal_src "${CMAKE_SOURCE_DIR}/src/system/thermal")
+set(thermal_out "${CMAKE_BINARY_DIR}/$<CONFIG>/thermal")
+add_custom_command(OUTPUT "${thermal_out}/SnowDesktop.Thermal.exe"
+    COMMAND "${THERMAL_DOTNET}" build "${thermal_src}/SnowDesktop.Thermal.csproj"
+        -c "$<CONFIG>" -o "${thermal_out}" "-p:Version=${thermal_version}"
+        "-p:BaseIntermediateOutputPath=${CMAKE_BINARY_DIR}/thermal-obj/$<CONFIG>/"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_SOURCE_DIR}/third_party/librehardwaremonitor/LICENSE" "${thermal_out}/LICENSE"
+    DEPENDS "${thermal_src}/SnowDesktop.Thermal.csproj" "${thermal_src}/Monitor.cs" "${thermal_src}/Authorization.cs"
+        "${CMAKE_SOURCE_DIR}/version.json" "${CMAKE_SOURCE_DIR}/third_party/librehardwaremonitor/LICENSE"
+    VERBATIM)
+add_custom_target(SnowDesktopThermal DEPENDS "${thermal_out}/SnowDesktop.Thermal.exe")
+add_dependencies(SnowDesktop SnowDesktopThermal)

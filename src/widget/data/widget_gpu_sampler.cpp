@@ -1,4 +1,5 @@
 #include "widget_gpu_sampler.h"
+#include "system/thermal_reader.h"
 #include "widget_gpu_usage.h"
 #include "widget_gpu_counter_buffer.h"
 #include "widget_gpu_identity.h"
@@ -256,6 +257,7 @@ struct WidgetGpuSampler::Impl
     DWORD cookie = 0;
     bool registered = false;
     std::vector<WidgetGpuAdapterDataSnapshot> topology;
+    ThermalReader thermalReader;
     WidgetGpuIdentityInventory identities;
     HRESULT topologyStatus = S_OK;
     HQUERY query = nullptr;
@@ -294,6 +296,7 @@ struct WidgetGpuSampler::Impl
         nextCounterAttempt = {};
         nextTemperatureSample = {};
         ResetTelemetry();
+        thermalReader.Reset();
         ++statistics.topologyRefreshes;
         topologyStatus = CreateDXGIFactory1(IID_PPV_ARGS(&factory));
         if (FAILED(topologyStatus)) return true;
@@ -399,6 +402,7 @@ struct WidgetGpuSampler::Impl
         {
             for (auto& adapter : topology)
                 adapter.temperatureCelsius = QueryTemperature(adapter.luid);
+            thermalReader.FillMissing(topology);
             nextTemperatureSample = start + std::chrono::seconds(3);
         }
         result.adapters = topology;

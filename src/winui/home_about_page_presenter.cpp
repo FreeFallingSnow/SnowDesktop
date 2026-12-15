@@ -288,6 +288,8 @@ struct HomeAboutPagePresenter::Impl
         // Mirror the project names, licenses and attribution in THIRD_PARTY_NOTICES.md.
         // Keep the full legal text and distribution scope in the notice document.
         using Link = HomeAboutLink;
+        AddAttribution(thirdPartySection, Link::LibreHardwareMonitor, L"LibreHardwareMonitor", L"MPL-2.0",
+            L"LibreHardwareMonitor contributors");
         AddAttribution(thirdPartySection, Link::IntelDptf, L"Intel Dynamic Platform and Thermal Framework",
             L"Apache-2.0", L"Copyright (c) 2013-2023 Intel Corporation");
         AddAttribution(thirdPartySection, Link::Html2Md, L"html2md", L"MIT", L"Copyright (c) 2022 Tim Gromeyer");

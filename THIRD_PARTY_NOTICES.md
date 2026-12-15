@@ -10,6 +10,14 @@ SnowDesktop uses, redistributes, or references the third-party projects and asse
 
 The corresponding source, including third-party modifications and build scripts, is available free of charge from the [official repository](https://github.com/FreeFallingSnow/SnowDesktop). Build instructions and pinned dependencies are documented in `README.md`, `README.en.md`, `CMakeLists.txt`, `CMakePresets.json`, and `scripts/README.md`. Upstream links identify origins; project adaptations are included in the corresponding source.
 
+## LibreHardwareMonitor
+
+[LibreHardwareMonitorLib 0.9.6](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/tree/v0.9.6) · MPL-2.0 · LibreHardwareMonitor contributors
+
+随独立温度采集程序分发未修改的 NuGet 库，用于补充 CPU 和 GPU 温度。源码见上游链接，许可见 `thermal/LICENSE`。未捆绑 PawnIO 驱动。
+
+The temperature helper ships the unmodified NuGet library for supplemental CPU and GPU readings. Source is linked above. See `thermal/LICENSE` for the license. The PawnIO driver is not bundled.
+
 <a id="intel-dptf"></a>
 
 ## Intel Dynamic Platform and Thermal Framework

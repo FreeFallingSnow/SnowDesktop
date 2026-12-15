@@ -164,6 +164,9 @@ function Copy-Payload {
         -Source (Join-Path $buildOutput "widgets") `
         -Destination (Join-Path $Destination "widgets")
     Copy-Directory `
+        -Source (Join-Path $buildOutput "thermal") `
+        -Destination (Join-Path $Destination "thermal")
+    Copy-Directory `
         -Source (Join-Path $buildOutput "lang") `
         -Destination (Join-Path $Destination "lang")
 

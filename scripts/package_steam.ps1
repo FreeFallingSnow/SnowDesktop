@@ -204,6 +204,8 @@ foreach ($name in @("LICENSE", "THIRD_PARTY_NOTICES.md", "README.md", "README.en
 }
 Copy-Item -LiteralPath (Join-Path $buildOutput "widgets") `
     -Destination (Join-Path $distribution "widgets") -Recurse -Force
+Copy-Item -LiteralPath (Join-Path $buildOutput "thermal") `
+    -Destination (Join-Path $distribution "thermal") -Recurse -Force
 Copy-Item -LiteralPath (Join-Path $buildOutput "lang") `
     -Destination (Join-Path $distribution "lang") -Recurse -Force
 $null = Copy-SnowDesktopDeploymentPayload `
