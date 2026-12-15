@@ -365,6 +365,21 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         // child window after a monitor is added at runtime.
         return HTCLIENT;
     case WM_MOUSEACTIVATE:
+        if (hwnd == hwnd_ && LOWORD(lp) == HTCLIENT && !GetCapture() &&
+            !snowdesktop::private_pointer::Active())
+        {
+            const DWORD position = GetMessagePos();
+            const POINT press{GET_X_LPARAM(position), GET_Y_LPARAM(position)};
+            if (CheckClassicDesktopOrder(&press))
+            {
+                // USER already targeted this press. Never start a desktop drag
+                // under a newly uncovered app, or synthesize input into it.
+                const HWND hit = WindowFromPoint(press);
+                DWORD process = 0;
+                if (hit && GetWindowThreadProcessId(hit, &process) && process != GetCurrentProcessId())
+                    return MA_NOACTIVATEANDEAT;
+            }
+        }
         // DefWindowProc forwards activation to the Explorer parent. Pointer
         // handlers explicitly focus our independent input proxy when needed;
         // keep delivering the click without activating the rendering child.

@@ -2,6 +2,7 @@
 #include "diagnostics/diagnostic_log.h"
 #include "common/utils.h"
 #include "app/render/desktop_backdrop_update_rules.h"
+#include "desktop/desktop_layer_recovery.h"
 #include "diagnostics/performance_trace.h"
 #include "settings/animation_settings.h"
 #include "widget/view/widget_surface_retention.h"
@@ -1147,14 +1148,27 @@ bool DesktopApp::FlushPendingDesktopWidgetComposition(bool yieldToPopupResize, b
                 desktopBackdropCompositor_.SetPanelAnimationFence(item.BackdropOwnerKey(), hoverSamplingEnvelope);
             if (showContent)
             {
-                const float fileIconBlur = dynamic_cast<ScrollingItemWidget*>(widgetContainer) &&
+                const auto* scrolling = dynamic_cast<ScrollingItemWidget*>(widgetContainer);
+                const float fileIconBlur = scrolling &&
                     iconBeautifySettings_.enabled && iconBeautifySettings_.glassEnabled
                     ? iconBeautifySettings_.glassBlurRadius : 0.f;
                 item.iconBackdrops.Publish(desktopBackdropCompositor_, item.HoverOpacity(),
                     item.backdropRegistered ? item.BackdropOwnerKey() : 0, d2dDevice_.Get(), fileIconBlur);
+                // Short-lived tooltips can cross a classic desktop panel between
+                // two window observations. Refresh on the boundary only, never
+                // on every icon highlight, scroll tick, or animation frame.
+                const bool inside = scrolling && item.backdropRegistered && PtInRect(&visibleBounds, paintPointer);
+                if (inside != item.pointerInsideGlass && scrolling && item.backdropRegistered &&
+                    !boundsChanged && !animating && !mouseDown_ &&
+                    snowdesktop::desktop_layer_recovery::ClassicPresentationHost(hwnd_))
+                    desktopBackdropCompositor_.RefreshDesktopPanelOnHover(item.BackdropOwnerKey(), inside);
+                item.pointerInsideGlass = inside;
             }
             else
+            {
+                item.pointerInsideGlass = false;
                 item.iconBackdrops.DiscardDraw();
+            }
         }
     }
 

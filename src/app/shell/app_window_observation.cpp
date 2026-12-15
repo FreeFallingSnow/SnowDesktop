@@ -4,6 +4,7 @@
 #include "diagnostics/performance_trace.h"
 #include "dock/dock_appbar.h"
 #include "platform/window_observation.h"
+#include "desktop/desktop_layer_recovery.h"
 #include <dwmapi.h>
 #include <utility>
 
@@ -37,6 +38,19 @@ void DesktopApp::RefreshWindowObservations()
     auto snapshot = snowdesktop::window_observation::Observe(pages, desktopRoot,
         customDesktopVisible_ && desktop ? GetAncestor(desktop, GA_ROOT) : nullptr);
     if (desktop != hwnd_ || left != virtualLeft_ || top != virtualTop_) return;
+
+    // A delayed launch need not take foreground while the desktop owns
+    // capture. Reuse the observation's Z boundary instead of waiting for the
+    // next Explorer watchdog tick or polling from the pointer-move path.
+    if (snapshot.desktopOccludersKnown && snowdesktop::desktop_layer_recovery::ClassicPresentationHost(desktop) &&
+        std::any_of(snapshot.placements.begin(), snapshot.placements.end(), [&](const auto& entry) {
+            return !IsRectEmpty(&entry.second.frame) && !snapshot.desktopOccluders.contains(entry.first);
+        }) && CheckClassicDesktopOrder())
+    {
+        // Do not publish the pre-repair coverage as an exposure.
+        windowObservationRevision_.fetch_add(1, std::memory_order_relaxed);
+        return;
+    }
 
     const bool sceneChanged = snapshot.monitors.size() != observedMonitorWindows_.size() ||
         std::any_of(snapshot.monitors.begin(), snapshot.monitors.end(), [this](const auto& entry) {
@@ -259,14 +273,14 @@ void DesktopApp::PresentDesktopBackdropExposure(HWND desktop,
     const RECT& to = sample.current;
     wchar_t message[768]{};
     swprintf_s(message, L"DesktopBackdropExposure tick=%llu source=%p reason=%ls trigger=%ls eventAgeMaxMs=%ld "
-        L"from=%ld,%ld,%ld,%ld to=%ld,%ld,%ld,%ld changed=%zu rebound=%zu "
+        L"from=%ld,%ld,%ld,%ld to=%ld,%ld,%ld,%ld changed=%zu rebound=%zu glassInputs=%zu "
         L"render=%p parent=%p defView=%p prev=%p next=%p foreground=%p "
         L"brushHr=0x%08X commit=%ls detail=%.128ls",
         now, sample.window, IsRectEmpty(&to) ? L"left-desktop-front" : L"moved-or-resized",
         eventAgeMs ? L"window-location" : L"window-scan",
         eventAgeMs ? static_cast<LONG>(*eventAgeMs) : -1L,
         from.left, from.top, from.right, from.bottom, to.left, to.top, to.right, to.bottom,
-        exposure.size(), result.rebound, desktop, GetParent(desktop), desktopWindows_.defView,
+        exposure.size(), result.rebound, result.glassInputs, desktop, GetParent(desktop), desktopWindows_.defView,
         GetWindow(desktop, GW_HWNDPREV), GetWindow(desktop, GW_HWNDNEXT), GetForegroundWindow(),
         static_cast<unsigned>(result.brushError),
         result.rebound == 0 ? L"none" : result.committed ? L"accepted" : L"failed",

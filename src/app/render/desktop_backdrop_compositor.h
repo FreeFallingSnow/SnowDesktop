@@ -259,6 +259,7 @@ public:
     struct BackdropRefreshResult
     {
         std::size_t rebound = 0;
+        std::size_t glassInputs = 0;
         std::size_t firstExposure = 0;
         HRESULT brushError = S_OK;
         bool committed = true;
@@ -266,6 +267,8 @@ public:
     };
     // Both footprints use content-window client coordinates.
     BackdropRefreshResult RefreshExposedSrgbBackdrop(std::span<const BackdropExposure> exposures);
+    // Stage both live inputs for the widget's existing frame, without committing it early.
+    void RefreshDesktopPanelOnHover(std::uintptr_t key, bool inside);
     // Host-private large-icon silhouettes use the same geometry as the card.
     bool AddLargeIconPanel(const RECT& frame, int shape, float cornerRadius,
         float blurRadius, std::uintptr_t ownerKey, int flagDirection = 0);

@@ -120,6 +120,7 @@ struct DesktopWidgetCompositionItem
     }
     bool backdropRequested = false;
     bool backdropRegistered = false;
+    bool pointerInsideGlass = false;
     bool presentingSrgb = false;
     bool marqueeDamageUnavailable = false;
     Microsoft::WRL::ComPtr<ID2D1Geometry> backdropOutline;

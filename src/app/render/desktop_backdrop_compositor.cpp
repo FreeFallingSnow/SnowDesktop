@@ -922,6 +922,15 @@ struct DesktopBackdropCompositor::Impl
     wuc::CompositionGraphicsDevice maskGraphicsDevice{nullptr};
     std::vector<PanelVisual> panels;
     std::unordered_map<std::uintptr_t, std::size_t> panelOwners;
+    struct HoverRefresh
+    {
+        RECT frame{};
+        std::size_t scenes = 0;
+        std::size_t glassInputs = 0;
+        HRESULT error = S_OK;
+        bool inside = false;
+    } hoverRefresh;
+    ULONGLONG nextHoverTrace = 0, nextHoverError = 0;
     struct DockPlateSample
     {
         struct Outline
@@ -955,6 +964,49 @@ struct DesktopBackdropCompositor::Impl
                 snowdesktop::desktop_backdrop_update_rules::PanelIdentityMatches(
                     panel.ownerKey, panel.frame, ownerKey, frame);
         });
+    }
+
+    void RefreshGlassInputs(std::uintptr_t key, std::size_t& count)
+    {
+        if (!key || popupMode) return;
+        const auto panel = FindPanel({}, key);
+        if (panel == panels.end() || panel->sharedGlass || panel->dockPlateShared) return;
+        // The installed brush can be a masked icon effect rather than baseBlur.
+        // Replace its live input only, preserving the masks and sample extent.
+        const auto refresh = [&](const wuc::SpriteVisual& visual) {
+            if (!visual) return;
+            const auto brush = visual.Brush();
+            if (!brush) return;
+            if (const auto effect = brush.try_as<wuc::CompositionEffectBrush>())
+            {
+                effect.SetSourceParameter(L"backdrop", compositor.CreateBackdropBrush());
+                ++count;
+            }
+        };
+        refresh(panel->sample);
+        for (const auto& extension : panel->extensionSamples) refresh(extension);
+    }
+
+    void TraceHoverCommit(HRESULT status)
+    {
+        if (!hoverRefresh.scenes && SUCCEEDED(hoverRefresh.error)) return;
+        const auto sample = hoverRefresh;
+        hoverRefresh = {};
+        const bool failed = FAILED(status) || FAILED(sample.error);
+        if (!failed && !snowdesktop::diagnostics::IsLogEnabled(DiagnosticLogModule::Rendering)) return;
+        const auto now = GetTickCount64();
+        auto& next = failed ? nextHoverError : nextHoverTrace;
+        if (now < next) return;
+        next = now + (failed ? 2000 : 500);
+        wchar_t line[448]{};
+        swprintf_s(line, L"DesktopGlassHover tick=%llu inside=%d frame=%ld,%ld,%ld,%ld "
+            L"scenes=%zu glassInputs=%zu render=%p glass=%p paired=%d brushHr=0x%08X commitHr=0x%08X",
+            now, sample.inside, sample.frame.left, sample.frame.top, sample.frame.right, sample.frame.bottom,
+            sample.scenes, sample.glassInputs, contentWindow, backdropWindow,
+            backdropWindow && GetWindow(backdropWindow, GW_HWNDPREV) == contentWindow,
+            static_cast<unsigned>(sample.error), static_cast<unsigned>(status));
+        WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Rendering, line,
+            failed ? DiagnosticLogLevel::Warning : DiagnosticLogLevel::Debug);
     }
 
     auto ErasePanel(std::vector<PanelVisual>::iterator panel)
@@ -1562,6 +1614,7 @@ struct DesktopBackdropCompositor::Impl
                 snowdesktop::performance::Scope trace("composition.srgb", "commit");
                 compositorController.Commit();
             }
+            TraceHoverCommit(S_OK);
             frameCommitPending = false;
             // The glass and sRGB visuals share this compositor and were
             // submitted together by this commit.
@@ -1572,6 +1625,7 @@ struct DesktopBackdropCompositor::Impl
         }
         catch (const winrt::hresult_error& error)
         {
+            TraceHoverCommit(error.code());
             SetError(_LW("backdrop.update_panel"), error.code());
             return false;
         }
@@ -1731,6 +1785,7 @@ struct DesktopBackdropCompositor::Impl
         srgbContentRoot = nullptr;
         srgbContentTarget = nullptr;
         srgbContentWindow = nullptr;
+        hoverRefresh = {};
     }
 
     void EnsureSrgbContentTarget(HWND window)
@@ -4765,6 +4820,7 @@ bool DesktopBackdropCompositor::CommitSrgbContent()
     try
     {
         impl_->compositorController.Commit();
+        impl_->TraceHoverCommit(S_OK);
         impl_->srgbContentCommitPending = false;
         if (impl_->srgbContent.empty())
             impl_->srgbPublicationFailed = false;
@@ -4772,9 +4828,31 @@ bool DesktopBackdropCompositor::CommitSrgbContent()
     }
     catch (const winrt::hresult_error& error)
     {
+        impl_->TraceHoverCommit(error.code());
         impl_->lastError = FormatHresult(L"backdrop.srgb_content_commit", error.code());
         impl_->srgbPublicationFailed = true;
         return false;
+    }
+}
+
+void DesktopBackdropCompositor::RefreshDesktopPanelOnHover(std::uintptr_t key, bool inside)
+{
+    if (!impl_->available || impl_->popupMode || !impl_->collectingFrame) return;
+    const auto it = impl_->srgbContent.find(key);
+    if (it == impl_->srgbContent.end() || !it->second.sceneEffect || it->second.retirement) return;
+    auto& trace = impl_->hoverRefresh;
+    trace.frame = it->second.activeFrame;
+    trace.inside = inside;
+    try
+    {
+        it->second.sceneEffect.SetSourceParameter(L"backdrop", impl_->compositor.CreateBackdropBrush());
+        impl_->srgbContentCommitPending = true;
+        ++trace.scenes;
+        impl_->RefreshGlassInputs(key, trace.glassInputs);
+    }
+    catch (const winrt::hresult_error& error)
+    {
+        trace.error = error.code();
     }
 }
 
@@ -4805,6 +4883,7 @@ DesktopBackdropCompositor::RefreshExposedSrgbBackdrop(std::span<const BackdropEx
             impl_->srgbContentCommitPending = true;
             ++result.rebound;
             UnionRect(&reboundBounds, &reboundBounds, &frame.activeFrame);
+            impl_->RefreshGlassInputs(key, result.glassInputs);
         }
         catch (const winrt::hresult_error& error)
         {

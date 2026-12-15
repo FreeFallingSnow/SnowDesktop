@@ -19,6 +19,7 @@
 #include "widget/data/widget_system_data_provider.h"
 #include "common/utils.h"
 #include "dock/dock_settings.h"
+#include "dock/dock_window_rules.h"
 #include "system/panel/system_panel.h"
 #include "dock/dock_appbar.h"
 #include "dock/dock_external_minimize.h"
@@ -127,7 +128,7 @@ HWND CreateClassicDesktopHost(HINSTANCE instance, HWND owner, const RECT& bounds
 
 // Explorer can restore an application between the owned popup and the desktop.
 // Hidden helpers in that gap are normal and must not cause repeated restacking.
-bool ClassicHostCoversApplication(HWND presentation, HWND anchor, const RECT& bounds)
+HWND CoveredClassicApplication(HWND presentation, HWND anchor, const RECT& bounds)
 {
     HWND window = GetWindow(anchor, GW_HWNDPREV);
     for (unsigned remaining = 256; window && window != presentation && remaining; --remaining)
@@ -136,7 +137,9 @@ bool ClassicHostCoversApplication(HWND presentation, HWND anchor, const RECT& bo
         window = GetWindow(candidate, GW_HWNDPREV);
         if (!IsWindowVisible(candidate) || IsIconic(candidate)) continue;
         const LONG_PTR style = GetWindowLongPtrW(candidate, GWL_EXSTYLE);
-        if (style & (WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW)) continue;
+        // Owned dialogs also need to stay above the desktop. Test only the
+        // styles here, including the taskbar's explicit APPWINDOW override.
+        if (!snowdesktop::dock_window_rules::IsTaskWindowStyleEligible(style, false)) continue;
         RECT area{}, overlap{};
         if (!GetWindowRect(candidate, &area) || !IntersectRect(&overlap, &bounds, &area)) continue;
         wchar_t name[64]{};
@@ -147,17 +150,71 @@ bool ClassicHostCoversApplication(HWND presentation, HWND anchor, const RECT& bo
         // An app temporarily cloaked by our restore animation already owns
         // its final stack slot. Shell-cloaked desktops must stay excluded.
         if (SUCCEEDED(DwmGetWindowAttribute(candidate, DWMWA_CLOAKED, &cloak, sizeof(cloak))) &&
-            (!cloak || !snowdesktop::dock_source_cloak::TaskWindowCloakFlags(candidate, cloak)))
-            return layer::IsAbove(presentation, candidate);
+            cloak && snowdesktop::dock_source_cloak::TaskWindowCloakFlags(candidate, cloak))
+            continue;
+        if (layer::IsAbove(presentation, candidate)) return candidate;
     }
-    return false;
+    return nullptr;
 }
 
-bool PositionClassicDesktopHost(HWND presentation, HWND shellHost, const RECT& bounds, bool newlyCreated)
+// A click trace also samples the first external window behind the hit, even
+// when it falls below the Shell anchor and cannot be fixed by moving our HWND.
+void TraceClassicOrder(HWND presentation, HWND anchor, HWND covered, const POINT* press,
+    const wchar_t* trigger, HWND after, DWORD error)
+{
+    if (!error && !snowdesktop::diagnostics::IsLogEnabled(DiagnosticLogModule::Input)) return;
+    static thread_local ULONGLONG nextPress = 0, nextRepair = 0;
+    auto& next = press ? nextPress : nextRepair;
+    const auto now = GetTickCount64();
+    if (now < next) return;
+    next = now + (press ? 350 : 1000);
+    HWND sample = covered;
+    if (press && !covered)
+    {
+        HWND window = GetWindow(presentation, GW_HWNDNEXT);
+        for (unsigned remaining = 256; window && remaining; --remaining)
+        {
+            RECT area{};
+            if (window != anchor && IsWindowVisible(window) && !IsIconic(window) &&
+                GetWindowRect(window, &area) && PtInRect(&area, *press) &&
+                layer::WindowProcessId(window) != GetCurrentProcessId() &&
+                !snowdesktop::fullscreen::IsShellWindow(window))
+            {
+                sample = window;
+                break;
+            }
+            window = GetWindow(window, GW_HWNDNEXT);
+        }
+    }
+    RECT rect{};
+    DWORD cloak = 0;
+    const auto style = sample ? GetWindowLongPtrW(sample, GWL_EXSTYLE) : 0;
+    const HRESULT cloakHr = sample
+        ? DwmGetWindowAttribute(sample, DWMWA_CLOAKED, &cloak, sizeof(cloak)) : S_FALSE;
+    if (sample) GetWindowRect(sample, &rect);
+    wchar_t line[640]{};
+    swprintf_s(line, L"ClassicDesktopOrder trigger=%ls tick=%llu point=%ld,%ld host=%p owner=%p "
+        L"anchor=%p covered=%p insertAfter=%p error=%lu hostAboveAnchor=%d sample=%p pid=%lu sampleOwner=%p "
+        L"rect=%ld,%ld,%ld,%ld ex=0x%08lX styleEligible=%d cloak=%lu cloakHr=0x%08X "
+        L"sampleAboveHost=%d sampleAboveAnchor=%d foreground=%p capture=%p",
+        trigger, now, press ? press->x : LONG_MIN, press ? press->y : LONG_MIN,
+        presentation, GetWindow(presentation, GW_OWNER), anchor, covered, after, error,
+        anchor && layer::IsAbove(presentation, anchor), sample, layer::WindowProcessId(sample),
+        sample ? GetWindow(sample, GW_OWNER) : nullptr,
+        rect.left, rect.top, rect.right, rect.bottom, static_cast<DWORD>(style),
+        sample && snowdesktop::dock_window_rules::IsTaskWindowStyleEligible(style, false),
+        cloak, static_cast<unsigned>(cloakHr), sample && layer::IsAbove(sample, presentation),
+        sample && anchor && layer::IsAbove(sample, anchor), GetForegroundWindow(), GetCapture());
+    WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Input, line,
+        error ? DiagnosticLogLevel::Warning : DiagnosticLogLevel::Debug);
+}
+
+bool PositionClassicDesktopHost(HWND presentation, HWND shellHost, const RECT& bounds, bool newlyCreated,
+    const POINT* press = nullptr, bool* lowered = nullptr)
 {
     HWND anchor = GetAncestor(shellHost, GA_ROOT);
     HWND worker = GetWindow(presentation, GW_OWNER);
-    if (worker && worker != shellHost && worker == GetShellWindow() &&
+    if (!lowered && worker && worker != shellHost && worker == GetShellWindow() &&
         layer::FindClassicDesktopWorker(shellHost, bounds) == shellHost)
     {
         // Change only the top-level popup owner. The render child and its
@@ -172,13 +229,21 @@ bool PositionClassicDesktopHost(HWND presentation, HWND shellHost, const RECT& b
 
     RECT area{};
     const bool sameBounds = GetWindowRect(presentation, &area) && EqualRect(&area, &bounds);
-    const bool placed = !newlyCreated && (!anchor || (layer::IsAbove(presentation, anchor) &&
-        !ClassicHostCoversApplication(presentation, anchor, bounds)));
-    if (sameBounds && placed) return true;
+    const bool anchored = !newlyCreated && (!anchor || layer::IsAbove(presentation, anchor));
+    const HWND covered = anchored && anchor ? CoveredClassicApplication(presentation, anchor, bounds) : nullptr;
+    const bool placed = anchored && !covered;
+    const wchar_t* trigger = press ? L"press" : (lowered ? L"observation" : L"host");
+    // An input or observation checkpoint may only lower an existing host.
+    // Leave geometry, reattachment and promotion to the lifecycle owner.
+    if ((sameBounds && placed) || (lowered && !covered))
+    {
+        if (press) TraceClassicOrder(presentation, anchor, nullptr, press, trigger, nullptr, 0);
+        return true;
+    }
 
     HWND after = nullptr;
     UINT flags = SWP_NOACTIVATE | SWP_NOOWNERZORDER;
-    if (sameBounds) flags |= SWP_NOMOVE | SWP_NOSIZE;
+    if (sameBounds || lowered) flags |= SWP_NOMOVE | SWP_NOSIZE;
     if (placed)
         flags |= SWP_NOZORDER;
     else
@@ -188,12 +253,34 @@ bool PositionClassicDesktopHost(HWND presentation, HWND shellHost, const RECT& b
         if (!after || (GetWindowLongPtrW(after, GWL_EXSTYLE) & WS_EX_TOPMOST))
             after = HWND_NOTOPMOST;
     }
-    return SetWindowPos(presentation, after, bounds.left, bounds.top,
+    const bool moved = SetWindowPos(presentation, after, bounds.left, bounds.top,
         bounds.right - bounds.left, bounds.bottom - bounds.top, flags) != FALSE;
+    DWORD error = moved ? ERROR_SUCCESS : GetLastError();
+    if (!moved && !error) error = ERROR_RETRY;
+    if (lowered && moved && covered) *lowered = layer::IsAbove(covered, presentation);
+    TraceClassicOrder(presentation, anchor, covered, press, trigger, after, error);
+    return moved;
 }
 }
 
 // Desktop host lifecycle.
+
+bool DesktopApp::CheckClassicDesktopOrder(const POINT* press)
+{
+    if (!hwnd_ || !customDesktopVisible_ || desktopPassthroughActive_ || exitRequested_ ||
+        desktopStartupPresentationPending_ || desktopHostRecoveryInProgress_ || ExplorerRecoveryActive() ||
+        updatingDisplayTopology_ || compositionPaintInProgress_ || !IsClassicSystemTaskbar())
+        return false;
+    const HWND host = desktopWindows_.host;
+    const HWND presentation = layer::ClassicPresentationHost(hwnd_);
+    if (!presentation || !IsWindowVisible(presentation) || !host ||
+        layer::PresentationParent(hwnd_, host) != presentation)
+        return false;
+    const RECT bounds{virtualLeft_, virtualTop_, virtualLeft_ + virtualWidth_, virtualTop_ + virtualHeight_};
+    bool lowered = false;
+    PositionClassicDesktopHost(presentation, host, bounds, false, press, &lowered);
+    return lowered;
+}
 
 DesktopApp::DesktopApp()
     : quickNavigation_(std::make_unique<snowdesktop::quick_navigation::State>()),
