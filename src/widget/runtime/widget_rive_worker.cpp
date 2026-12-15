@@ -160,18 +160,20 @@ public:
             if (seek) return Error::InvalidOperation;
             channel.active = stateMachineInstanceAdvanceAndApply(machine, seconds);
         }
+        else if (seek)
+        {
+            animationInstanceSetTime(animation, seconds);
+            animationInstanceApply(animation, 1.f);
+            // Apply alone does not update the board. Resolve the pose without
+            // advancing independent nested clocks (AdvanceNested | Animate | IsRoot | NewFrame).
+            riveArtboardAdvance(board, 0.f, 15);
+            riveArtboardUpdatePass(board);
+            channel.active = true;
+        }
         else
         {
-            if (seek)
-            {
-                animationInstanceSetTime(animation, seconds);
-                animationInstanceApply(animation, 1.f);
-                channel.active = true;
-            }
-            else channel.active = animationInstanceAdvanceAndApply(animation, seconds);
-            // AdvanceNested | Animate | IsRoot | NewFrame
-            riveArtboardAdvance(board, seek ? 0.f : seconds, 15);
-            riveArtboardUpdatePass(board);
+            // Rive advances the artboard and its nested instances inside this call.
+            channel.active = animationInstanceAdvanceAndApply(animation, seconds);
         }
         const bool ok = Render(board, renderer, width, height, channel.buffer);
         processScheduledDeletions(factory);
