@@ -3234,7 +3234,7 @@ bool DockWindowTransition::RestoreGeometryReady(RECT& frame) const
     // Win10 can retain the legacy resize borders in an iconic shared image,
     // then report only the visible frame on restore. Image-size differences
     // are valid: preparation rebinds the live image at the current geometry.
-    // Reject only the recognizable temporary iconic bar after IsIconic clears.
+    // Reject the recognizable temporary iconic bar after IsIconic clears.
     const UINT dpi = GetDpiForWindow(sourceWindow_);
     const int barHeight = GetSystemMetricsForDpi(SM_CYMINIMIZED, dpi ? dpi : 96);
     if (actualWindow.bottom - actualWindow.top <= barHeight &&
@@ -3245,6 +3245,16 @@ bool DockWindowTransition::RestoreGeometryReady(RECT& frame) const
     if (frame.left < actualWindow.left || frame.top < actualWindow.top ||
         frame.right > actualWindow.right || frame.bottom > actualWindow.bottom)
         frame = actualWindow;
+    // A scaled iconic bar can exceed SM_CYMINIMIZED and remain off screen
+    // after IsIconic clears. An edge slide needs a visible destination on
+    // the same monitors used to clip its image host. Let the existing
+    // geometry wait handle that transient frame before rebinding the image.
+    if (effect_ == DesktopEdgeSlideEffect)
+        return std::any_of(animationMonitorRects_.begin(), animationMonitorRects_.end(),
+            [&frame](const RECT& monitor) {
+                RECT visible{};
+                return IntersectRect(&visible, &frame, &monitor) != FALSE;
+            });
     return true;
 }
 
@@ -3386,11 +3396,11 @@ bool DockWindowTransition::PrepareRestoredWindow(double now)
                 wchar_t diagnostic[512]{};
                 swprintf_s(diagnostic,
                     L"Dock animation aborted: stage=restore-rebind substage=%ls hr=0x%08X "
-                    L"window=[%ld,%ld,%ld,%ld] host=[%ld,%ld,%ld,%ld] image=%ldx%ld collapse=%.4f",
+                    L"window=[%ld,%ld,%ld,%ld] host=[%ld,%ld,%ld,%ld] image=%ldx%ld collapse=%.4f hwnd=%p",
                     rebindStage, static_cast<unsigned>(rebindResult),
                     windowRect_.left, windowRect_.top, windowRect_.right, windowRect_.bottom,
                     requestedHost.left, requestedHost.top, requestedHost.right, requestedHost.bottom,
-                    compositionImageSize_.cx, compositionImageSize_.cy, collapseFrom_);
+                    compositionImageSize_.cx, compositionImageSize_.cy, collapseFrom_, static_cast<void*>(sourceWindow_));
                 diagnosticCallback_(diagnostic);
             }
             CompleteRestoreAfterRenderFailure();
