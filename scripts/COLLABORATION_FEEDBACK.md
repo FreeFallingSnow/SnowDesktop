@@ -455,6 +455,8 @@
 
 - **键级提交争用（2026-12-03）**。Task `collection-renderer-menu-visibility-dec02` 在批次 `f1cd94dc867447199bf78764ff813c47` 的十语言提交首次返回 `[Errno 32] Collaboration lease is occupied: ...state.lock`。重试原命令完成提交 `c3ed6b42d`，保留其他键。可将该已知短时争用接入前台提交的租约等待。
 
+- **语言键提交续证（2026-12-15）**。Task `thermal-card` 在批次 `f01b70748e584909bb345757421190b8` 修订 0 提交 13 种语言的 26 个请求时，首次 `commit -ResourceRequests` 返回 `[Errno 32] Collaboration lease is occupied: 'D:\Code\Other\SnowDesktop\.build\collaboration\state.lock'` 并退出 2。原命令重试成功，提交 `627b78d13`。建议键级提交对短时状态租约争用自动等待，仍保留原键摘要校验。
+
 ### CF-014 候选环境失配没有字段差异
 
 - **反馈来源**：`fav-nav-bar` 事件1065（2026-11-04T11:36:20Z）。原产品成功后，候选 `b0578947517d459c8859dc0dc1018b19` 的补验Run `6834bb89369943c3b162a4027e8e47fd` 返回 `Candidate observed tools/environment changed; capture a new context`，未开始编译；反馈称回执没有列出精确变化字段。
@@ -471,6 +473,8 @@
 - **跨工具会话观察续证（2026-12-04）**。Task `win10-menu-black-frame` 的原 `ready-and-wait` 工具会话失效后，`scripts/build.bat wait` 观察批次 `00f77ca7e8be4f7192b2deb9e49a4b79` 修订 0，退出 1 并返回 `Candidate observed tools/environment changed; capture a new context. Changed fields: PATH, tools.`。`status -Batch` 和已归档回执确认原 Run `8a2d766fb96c4e9e931630985b836795` 构建通过。再次出现只读续等需要另查归档结果的情况，建议在该错误上附原回执路径。沿用原构建，无需重提。
 
 - **Codex 更新后续等（2026-12-11）**。Codex Desktop 更新使 Task `task-8c234fa056e240d3a0133355d865ec65` 的原工具会话中断。`scripts/build.bat wait` 续等批次 `ab795e37c8b04578bfa8cb615bda312f` 修订 0、Run `3ac2edb9257f4b95b6db6eee617cec63`，观察到测试结束后以返回码 1 报 `Candidate observed tools/environment changed; capture a new context. Changed fields: PATH.`。另查 `status -Batch` 和原归档 `ab795e37c8b04578bfa8cb615bda312f.json`，确认该 Run 构建、激活和定向测试 3/3 已通过，原检出 EXE 的 SHA-256 与激活回执一致。本次仅复用原构建。只读续等仍需要从原归档区分观察方环境失配与执行结果，建议在失配回执中附归档状态及路径。
+
+- **跨会话续等（2026-12-15）**。Task `thermal-card` 的前台工具连接中断后，`scripts/build.bat wait thermal-card -Batch f01b70748e584909bb345757421190b8 -Revision 0` 在原 Run `22b8cfa0dede4cdcbc28bee074981bee` 测试结束时退出 1，报告 `Candidate observed tools/environment changed; capture a new context. Changed fields: PATH.`。另查该批次归档，结果为 `passed`，激活成功，7 项测试全部通过。当前 Release EXE 的 SHA-256 与激活回执一致，已复用该结果。建议只读续等在提示环境差异时同时列出已归档的执行结果及路径。
 
 ### CF-015 模块计划无法声明临时定向验证
 
