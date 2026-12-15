@@ -76,8 +76,7 @@ std::optional<std::wstring> ResolveResourceHandlePath(
     const auto* handle = TestResourceHandle(state, index);
     if (!handle || handle->type != expected)
         return std::nullopt;
-    const char* type = expected == LuaResourceType::Image
-        ? "image" : expected == LuaResourceType::Audio ? "audio" : "font";
+    const char* type = ResourceKind(expected);
     return CurrentPackageResourcePath(state, handle->name, type);
 }
 
@@ -129,13 +128,13 @@ static int ResourceApiError(
     return luaL_error(state, "%s: %s", functionName, code);
 }
 
-__declspec(noinline) bool AcquirePackageAudioResource(lua_State* state,
-    const char* nameRaw, size_t length)
+__declspec(noinline) bool AcquireNamedResource(lua_State* state,
+    const char* nameRaw, size_t length, LuaResourceType type)
 {
     const std::string name(nameRaw, length);
-    if (!CurrentPackageResourcePath(state, name, "audio"))
+    if (!CurrentPackageResourcePath(state, name, ResourceKind(type)))
         return false;
-    PushResourceHandle(state, LuaResourceType::Audio, name);
+    PushResourceHandle(state, type, name);
     return true;
 }
 
@@ -160,8 +159,21 @@ int lua_ResourceAudio(lua_State* L)
     const char* name = luaL_checklstring(L, 1, &length);
     if (!length || length > 64 || std::memchr(name, '\0', length))
         return ResourceApiError(L, "resource.audio", "invalidName");
-    if (!AcquirePackageAudioResource(L, name, length))
+    if (!AcquireNamedResource(L, name, length, LuaResourceType::Audio))
         return ResourceApiError(L, "resource.audio", "notDeclared");
+    return 1;
+}
+
+int lua_ResourceRive(lua_State* L)
+{
+    if (!ResourceCreationAllowed(L))
+        return ResourceApiError(L, "resource.rive", "loadPhaseRequired");
+    size_t length = 0;
+    const char* name = luaL_checklstring(L, 1, &length);
+    if (!length || length > 64 || std::memchr(name, '\0', length))
+        return ResourceApiError(L, "resource.rive", "invalidName");
+    if (!AcquireNamedResource(L, name, length, LuaResourceType::Rive))
+        return ResourceApiError(L, "resource.rive", "notDeclared");
     return 1;
 }
 
@@ -323,8 +335,7 @@ namespace
 __declspec(noinline) int PushResourceStatus(lua_State* L,
     const LuaResourceHandle& handle, const LuaResourceHost& host)
 {
-    const char* type = handle.type == LuaResourceType::Image
-        ? "image" : handle.type == LuaResourceType::Audio ? "audio" : "font";
+    const char* type = ResourceKind(handle.type);
     const auto* cache = host.imageCache(L);
     const bool runtimeImage = handle.type == LuaResourceType::Image &&
         IsWidgetRuntimeImageToken(handle.name);
@@ -353,7 +364,7 @@ __declspec(noinline) int PushResourceStatus(lua_State* L,
             resident = !cache->Find(*imageContentKey)->pixels.empty();
         }
         else
-            ready = handle.type == LuaResourceType::Audio ||
+            ready = handle.type == LuaResourceType::Audio || handle.type == LuaResourceType::Rive ||
                 (handle.type == LuaResourceType::Font && host.hasPrivateFont(L, *path));
     }
     lua_createtable(L, 0, 3);

@@ -85,7 +85,9 @@ $steamAppId = [uint32]$steamIdentity.appId
 $windowsDepotId = [uint32]$steamIdentity.windowsDepotId
 if ($steamAppId -eq 0 -or $windowsDepotId -eq 0) { throw 'Invalid saved Steam identity.' }
 
-$runtimeFiles = @(
+$riveDependencies = @("rive_native.dll", "msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll")
+$runtimeFiles = $riveDependencies + @(
+    "SnowDesktopRive.exe",
     "SnowDesktopHookEntry.dll",
     "SnowDesktopHookEntry32.dll",
     "SnowDesktopTaskbarHook.dll",
@@ -98,7 +100,8 @@ $runtimeFiles = @(
     "SnowDesktopWallpaperInjector32.exe",
     "steam_api64.dll"
 )
-$required = @(
+$required = $riveDependencies + @(
+    "SnowDesktopRive.exe",
     "SnowDesktop.exe",
     "SnowDesktopHookEntry.dll",
     "SnowDesktopHookEntry32.dll",
@@ -191,7 +194,7 @@ foreach ($name in $required) {
     Copy-Item -LiteralPath $source `
         -Destination $destination -Force
     if ([IO.Path]::GetExtension($name) -in @('.exe', '.dll') -and
-        $name -ne 'steam_api64.dll') {
+        $name -ne 'steam_api64.dll' -and $name -notin $riveDependencies) {
         $signableFiles.Add($destination)
     }
 }

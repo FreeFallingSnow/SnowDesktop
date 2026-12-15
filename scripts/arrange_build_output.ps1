@@ -174,7 +174,12 @@ try {
                 "$runtimeDirectory.manifest") -Force
     }
 
-    $firstPartyRuntimeFiles = @(
+    $requiredRuntimeFiles = @(
+        "SnowDesktopRive.exe",
+        "rive_native.dll",
+        "msvcp140.dll",
+        "vcruntime140.dll",
+        "vcruntime140_1.dll",
         "SnowDesktopWindowHelper.exe",
         "SnowDesktopHookEntry.dll",
         "SnowDesktopHookEntry32.dll",
@@ -186,7 +191,7 @@ try {
         "SnowDesktopWallpaperHook32.dll",
         "SnowDesktopWallpaperInjector32.exe"
     )
-    foreach ($name in $firstPartyRuntimeFiles) {
+    foreach ($name in $requiredRuntimeFiles) {
         $present = Copy-RequiredRuntimeFile `
             -Name $name -Root $BuildOutput `
             -ExistingRuntimeRoot $runtimeRoot -StagingRoot $stagingRoot `
@@ -274,7 +279,7 @@ try {
             -Root $BuildOutput -RelativePath ([string]$entry.path)
         $emptyDirectoryCandidates.Add((Split-Path -Parent $logicalRootSource))
     }
-    foreach ($name in $firstPartyRuntimeFiles +
+    foreach ($name in $requiredRuntimeFiles +
             $additionalRuntimeDlls.ToArray()) {
         $source = Join-Path $BuildOutput $name
         if (Test-Path -LiteralPath $source -PathType Leaf) {

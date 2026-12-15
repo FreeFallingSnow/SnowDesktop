@@ -22,6 +22,7 @@ SNOW_WIDGET_PUBLIC_FUNCTION("draw", "fa", lua_DrawFa, 1, nullptr, 0)
 SNOW_WIDGET_PUBLIC_FUNCTION("draw", "fluent", lua_DrawFluent, 1, nullptr, 0)
 SNOW_WIDGET_PUBLIC_FUNCTION("draw", "glyph", lua_DrawGlyph, 2, nullptr, 0)
 SNOW_WIDGET_PUBLIC_FUNCTION("draw", "image", lua_DrawImage, 1, nullptr, 0)
+SNOW_WIDGET_PUBLIC_FUNCTION("draw", "animation", lua_DrawAnimation, 2, nullptr, 0)
 SNOW_WIDGET_PUBLIC_FUNCTION("draw", "imageFit", lua_DrawImageFit, 2, nullptr, 0)
 SNOW_WIDGET_PUBLIC_FUNCTION("draw", "imageRegion", lua_DrawImageRegion, 2, nullptr, 0)
 SNOW_WIDGET_PUBLIC_FUNCTION("draw", "icon", lua_DrawIcon, 1, "desktop.read", 0)
@@ -125,6 +126,7 @@ SNOW_WIDGET_PUBLIC_FUNCTION("resource", "createImage", lua_ResourceCreateImage, 
 SNOW_WIDGET_PUBLIC_FUNCTION("resource", "updateImage", lua_ResourceUpdateImage, 2, nullptr, 0)
 SNOW_WIDGET_PUBLIC_FUNCTION("resource", "font", lua_ResourceFont, 2, nullptr, 0)
 SNOW_WIDGET_PUBLIC_FUNCTION("resource", "audio", lua_ResourceAudio, 2, nullptr, 0)
+SNOW_WIDGET_PUBLIC_FUNCTION("resource", "rive", lua_ResourceRive, 2, nullptr, 0)
 SNOW_WIDGET_PUBLIC_FUNCTION("resource", "status", lua_ResourceStatus, 2, nullptr, 0)
 
 SNOW_WIDGET_PUBLIC_FUNCTION("ui", "datePicker", lua_UiDatePicker, 2, nullptr, 0)
@@ -206,6 +208,7 @@ SNOW_WIDGET_PUBLIC_FUNCTION("schedule", "timeline", lua_ScheduleTimeline, 2, nul
 SNOW_WIDGET_PUBLIC_FUNCTION("schedule", "cancel", lua_ScheduleCancel, 2, nullptr, 0)
 
 SNOW_WIDGET_PUBLIC_FUNCTION("animation", "requestFrame", lua_AnimationRequestFrame, 2, nullptr, 0)
+SNOW_WIDGET_PUBLIC_FUNCTION("animation", "create", lua_AnimationCreate, 2, nullptr, 0)
 SNOW_WIDGET_PUBLIC_FUNCTION("animation", "cancelFrame", lua_AnimationCancelFrame, 2, nullptr, 0)
 
 SNOW_WIDGET_PUBLIC_FUNCTION("data", "subscribe", lua_DataSubscribe, 2, nullptr, 0)

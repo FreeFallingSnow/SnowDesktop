@@ -2592,6 +2592,74 @@ local muteTask = task.start("audio.output.setMute", { muted = true })
 构建缺少该 capability 时不得传新参数，应降级为松手提交。此为 API v2 可选增量，
 无需提高 `apiVersion`，不能仅凭 `minHostVersion` 判断支持。
 
+#### Rive 矢量动画（API v2 增量能力）
+
+在 `requiredFeatures` 声明 `animation.rive`，在 `resources` 注册 `.riv`。当前开发构建为
+`1.0.21.0`，同版本早期构建和已发布的公开构建可能没有此能力。旧解析器无法识别该类型。
+社区包应等支持该能力的宿主发布后再发布，并以实际首发版本设置 `minHostVersion`。
+
+```json
+{
+  "requiredFeatures": ["animation.rive"],
+  "resources": {
+    "pet": {"type": "rive", "path": "assets/pet.riv"}
+  }
+}
+```
+
+支持 Rive v7 自包含矢量内容，包括路径、填充、描边、线性及径向渐变、剪裁、骨骼、约束、
+时间轴和状态机。使用普通源覆盖混合。首版仅接受已知的矢量对象和属性，单文件不超过
+2 MiB、16384 个对象及 64 个画板。不支持脚本、着色器、图像网格、字体、音频和外部资源。
+包校验检查格式和结构，具体画板及动作在创建播放器时由独立工作进程导入。
+
+```lua
+-- 入口求值期间创建。画板、动作及参数名以作者导出的文件为准。
+local asset = resource.rive("pet")
+local actor = assert(animation.create(asset, {
+    artboard = "Kitten", stateMachine = "Play", width = 384, height = 256
+}))
+
+-- 在动作或帧事件中修改参数。需要继续播放时再申请下一帧。
+local function aim(x, y)
+    assert(actor:set({targetX = x, targetY = y, chasing = true}))
+    assert(actor:trigger("bat"))
+    assert(actor:advance(0))
+    animation.requestFrame("pet.play")
+end
+
+local function onFrame(event)
+    if event.kind == "frame" and event.id == "pet.play" then
+        assert(actor:advance(math.min(event.deltaMs, 1000)))
+        if actor:status().active then animation.requestFrame("pet.play") end
+    end
+end
+
+-- 在桌面或浮层绘制回调中读取当前姿态。重复绘制不会推进时间。
+local function paint(x, y)
+    draw.animation(actor, x, y, 192, 128, 1)
+end
+```
+
+| 接口 | 约定 |
+| --- | --- |
+| `resource.rive(name)` | 入口求值时取得清单句柄。`resource.status` 描述资源是否可用，不表示某个动作已经打开。 |
+| `animation.create(asset, options?)` | 仅入口求值时调用。默认使用主画板，先选默认状态机，缺少时选首条时间轴。可指定 `artboard` 和 `stateMachine` 或 `animation`，后两者互斥。透明画布的 `width`、`height` 均为 1 至 1024 的整数像素，默认 256。每个组件实例最多 4 个播放器，每个宿主进程最多 16 个。 |
+| `player:set(values)` | 一次写入最多 32 个有限数值或布尔值。优先解析默认数据模型的属性路径，其次查找同名同类型状态机输入。先核对所有字段，全部有效才写入。 |
+| `player:trigger(name)` | 触发一次数据模型或状态机触发器。调用 `advance(0)` 应用新参数，不额外推进时间。名称和路径最长 127 个 UTF-8 字节。 |
+| `player:advance(deltaMs)` | 在事件中按显式时间步长推进 0 至 1000 毫秒。按需申请 `animation.requestFrame`，使用独立的帧名并遵守减少动态效果设置。 |
+| `player:seek(timeMs)` | 在 0 至 3600000 毫秒之间采样指定时间轴。状态机不支持跳转。可按实际位移与步长计算循环相位，避免脚掌滑动。 |
+| `player:pause()`、`player:resume()` | 暂停期间忽略时间步进，仍可显式定位时间轴。恢复时不会追补暂停时间。 |
+| `player:status()` | 返回 `paused`、`active`、`stateMachine`、`width`、`height`、`artboardWidth`、`artboardHeight`。静止状态机收到新参数后应主动推进一次。 |
+| `draw.animation(player, x, y, width, height, opacity?)` | 只在绘制回调中使用。画板等比居中到透明画布，画布再映射到目标矩形。保持宽高比可避免拉伸。透明度默认 1。使用宿主现有裁剪、变换和层序，命中区域由组件定义。 |
+| `player:close()` | 释放进程和共享画面，可重复调用。回收句柄、卸载和热重载也会释放。 |
+
+播放器不会自行启动定时器。不同表面可绘制同一姿态，由一个表面推进。跨表面更新使用
+`widget.invalidate` 并指定目标表面。隐藏或关闭浮层会取消对应帧请求，恢复可见后按需再次申请。
+预览可以在入口求值时设参并采样固定时刻。绘制期间禁止修改、推进或关闭播放器。
+创建失败返回 `nil, error`，例如 `invalidRive`、`invalidArtboard`、`invalidPlayback`、
+`playerLimit`、`workerUnavailable`。操作成功返回 `true`，失败返回 `nil, error`，
+例如 `invalidInput`、`rendering`、`invalidOperation`、`timeout` 或 `closed`。
+
 #### 组件音频播放（宿主 1.0.12.0 增量能力）
 
 `resource.audio`、`task.audio.playback`、`audio.playback.events` 是独立 feature。

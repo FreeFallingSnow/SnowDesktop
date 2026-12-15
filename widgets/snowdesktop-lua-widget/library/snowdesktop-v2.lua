@@ -999,7 +999,7 @@
 
 ---@class SnowResourceStatus
 ---@field state SnowResourceState
----@field type 'image'|'font'|'audio'
+---@field type 'image'|'font'|'audio'|'rive'
 ---@field name string
 ---@field resident? boolean Whether an image currently has decoded pixels.
 ---@field error? 'unavailable' Stable when state is error.
@@ -1500,6 +1500,40 @@ function schedule.cancel(id) end
 
 ---@class snow.animation
 animation = {}
+
+---@class SnowRiveResource
+---@class SnowAnimationOptions
+---@field artboard? string
+---@field stateMachine? string Mutually exclusive with animation.
+---@field animation? string Named timeline.
+---@field width? integer Raster width in pixels, 1 to 1024. Defaults to 256.
+---@field height? integer Raster height in pixels, 1 to 1024. Defaults to 256.
+
+---@class SnowAnimationStatus
+---@field active boolean
+---@field paused boolean
+---@field stateMachine boolean
+---@field artboardWidth number
+---@field artboardHeight number
+---@field width integer
+---@field height integer
+
+---@class SnowAnimationPlayer
+---@field advance fun(self:SnowAnimationPlayer, deltaMs:number):boolean?,string? Apply pending inputs and advance by 0 to 1000 ms.
+---@field seek fun(self:SnowAnimationPlayer, timeMs:number):boolean?,string? Sample a timeline at an absolute position.
+---@field set fun(self:SnowAnimationPlayer, values:table<string, number|boolean>):boolean?,string?
+---@field trigger fun(self:SnowAnimationPlayer, name:string):boolean?,string?
+---@field pause fun(self:SnowAnimationPlayer):boolean?,string?
+---@field resume fun(self:SnowAnimationPlayer):boolean?,string?
+---@field status fun(self:SnowAnimationPlayer):SnowAnimationStatus?,string?
+---@field close fun(self:SnowAnimationPlayer):boolean?,string?
+
+---Create once during entry evaluation. Request frame events only while motion is needed.
+---@param asset SnowRiveResource
+---@param options? SnowAnimationOptions
+---@return SnowAnimationPlayer? player
+---@return string? error
+function animation.create(asset, options) end
 
 ---Request one host-coalesced next-frame event. Call again from the frame event to continue.
 ---@param id string
@@ -2802,12 +2836,28 @@ function resource.font(name) end
 ---@return SnowAudioResource
 function resource.audio(name) end
 
----@param handle SnowImageResource|SnowFontResource Invalid handles raise `resource.status: invalidHandle`.
+---Load a declared vector resource during entry evaluation. Requires animation.rive.
+---@param name string
+---@return SnowRiveResource
+function resource.rive(name) end
+
+---@param handle SnowImageResource|SnowFontResource|SnowAudioResource|SnowRiveResource Invalid handles raise `resource.status: invalidHandle`.
 ---@return SnowResourceStatus
 function resource.status(handle) end
 
 ---@class snow.draw
 draw = {}
+
+---Draw the current transparent frame without advancing the player.
+---@param player SnowAnimationPlayer
+---@param x number
+---@param y number
+---@param width number
+---@param height number
+---@param opacity? number
+---@return boolean? drawn
+---@return string? error
+function draw.animation(player, x, y, width, height, opacity) end
 
 ---@param x number
 ---@param y number

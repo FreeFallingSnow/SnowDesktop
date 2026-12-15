@@ -108,6 +108,10 @@ function(snowdesktop_configure_host target)
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${CMAKE_SOURCE_DIR}/third_party/libical/LICENSE.txt" "$<TARGET_FILE_DIR:SnowDesktop>/licenses/libical-NOTICE.txt"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_SOURCE_DIR}/third_party/rive/LICENSE" "$<TARGET_FILE_DIR:SnowDesktop>/licenses/RiveNative-LICENSE.txt"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_SOURCE_DIR}/third_party/rive/runtime-LICENSE" "$<TARGET_FILE_DIR:SnowDesktop>/licenses/RiveRuntime-LICENSE.txt"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${CMAKE_SOURCE_DIR}/third_party/libical/LICENSES/MPL-2.0.txt" "$<TARGET_FILE_DIR:SnowDesktop>/licenses/libical-LICENSE.txt"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${CMAKE_SOURCE_DIR}/third_party/qrcodegen/LICENSE.txt" "$<TARGET_FILE_DIR:SnowDesktop>/licenses/qrcodegen-LICENSE.txt"

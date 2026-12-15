@@ -1,6 +1,7 @@
 # The Steam bridge is a separate MIT-licensed executable. It deliberately does
 # not link SnowDesktop or any other GPL target from this build. Configure it
 # after snowwidget so its Agent Skill bundle can embed the CLI.
+include(cmake/targets/Rive.cmake)
 add_subdirectory(steam_bridge)
 target_link_libraries(SnowDesktop PRIVATE
     SnowDesktopWorkshopManagerSupport)

@@ -303,7 +303,8 @@ LuaWidgetManifest ReadWidgetScriptManifest(const std::wstring& fullPath,
             readString(value, "type", resource.type);
             readString(value, "path", resource.path);
             readString(value, "license", resource.license);
-            if ((resource.type == "image" || resource.type == "font" || resource.type == "audio") &&
+            if ((resource.type == "image" || resource.type == "font" ||
+                resource.type == "audio" || resource.type == "rive") &&
                 !resource.path.empty())
                 manifest.resources.emplace(name, std::move(resource));
         }

@@ -796,6 +796,11 @@ set(SNOWDESKTOP_SOURCES
     src/widget/runtime/widget_logical_slot_lua.h
     src/widget/runtime/widget_calendar_lua.cpp
     src/widget/runtime/widget_calendar_lua.h
+    src/widget/runtime/widget_rive_client.cpp
+    src/widget/runtime/widget_rive_client.h
+    src/widget/runtime/widget_rive_lua.cpp
+    src/widget/runtime/widget_rive_lua.h
+    src/widget/runtime/widget_rive_protocol.h
     src/widget/runtime/widget_schedule_lua.cpp
     src/widget/runtime/widget_schedule_lua.h
     src/widget/runtime/widget_time_lua.cpp
