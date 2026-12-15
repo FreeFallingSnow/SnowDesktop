@@ -11,75 +11,18 @@ local curledEvents = {click = bedEvents.click, contextMenu = bedEvents.contextMe
 local petEvents = {click = {id = "pet"}, contextMenu = {id = "pet.menu"}}
 local petSurface = {surface = "floating", floatingId = petId}
 local pauseHidden = {whenHidden = "pause"}
-local function react(model, kind)
-    local frame = model.away and "pet.motion" or "bed.motion"
-    local duration = kind == "cuddle" and 960 or 360
-    local moving = animation.requestFrame(frame)
-    if not moving then
-        if kind ~= "cuddle" then return end
-        schedule.after("smile.end", duration, pauseHidden)
-    end
-    model.reaction = {
-        kind = kind, frame = frame, start = time.monotonic(),
-        duration = duration, still = not moving,
-    }
-end
 
 local function setup(ctx)
-    if not ctx.accessibility.reducedMotion then
-        schedule.after("blink", 4500, pauseHidden)
-    end
-    return {away = false, held = false, blink = false, glance = 0}
-end
-
-local function poseFor(model, hovered)
-    local reaction = model.reaction
-    local t = reaction and math.min(1, (time.monotonic() - reaction.start) / reaction.duration) or 1
-    local happy = t < 1 and reaction.kind == "cuddle"
-    local lift, swish = 0, model.glance * 0.45
-    if happy and reaction.still then
-        t = 0.25
-    elseif happy then
-        lift = 7 * math.sin(math.min(t * 1.8, 1) * math.pi)
-        swish = swish * t + (1 - t) * math.sin(t * math.pi * 4)
-    elseif t < 1 then
-        -- A brief, damped landing after release or a drag.
-        lift = 7 * (1 - t)^2 * math.cos(t * math.pi * 2)
-    end
-    local eating = model.bites ~= nil
-    local chew = eating and model.bites % 2 == 0
-    local playing = model.playing or model.alert
-    local step = playing and (model.step or -1) or 0
-    if eating then
-        lift, t = chew and -2 or 1, 1 - model.bites / 7
-    elseif playing then
-        lift, swish = 1, step * 0.7
-    end
-    return {
-        happy = happy or eating, held = model.held, chew = chew, playing = playing,
-        left = step == -1, right = step == 1,
-        blink = model.blink and not playing and not model.held and not hovered,
-        gaze = playing and (model.lookX or -3) or (hovered or model.held) and 0 or model.glance,
-        lookY = playing and (model.lookY or -3) or 0,
-        peek = playing and 5 or hovered and 4 or 0,
-        lift = model.held and 7 or lift,
-        swish = swish,
-        progress = t,
-    }
-end
-
-local function affection(c, pose)
-    if not pose.happy then return end
-    local t = pose.progress
-    local opacity = math.min(1, (1 - t) * 4)
-    kitten.heart(c.at(134 + t * 8, 48 - t * 30, 0.85 + 0.3 * t), opacity)
-    kitten.heart(c.at(14 - t * 3, 59 - t * 25, 0.62), opacity)
+    local now = time.monotonic()
+    local model = {away=false, held=false, right=false, stride=0, epoch=now, started=now,
+        reduced=ctx.accessibility.reducedMotion}
+    if not model.reduced then schedule.every("idle",160,pauseHidden) end
+    return model
 end
 
 local function render(_, model)
     local scene = canvas(262, 200)
     local c = scene.at(5,-12)
-    local pose = poseFor(model, interaction.isHovered("bed") or interaction.isHovered("curled"))
     local hint
     if model.failed then
         hint = l10n.tr("lua_widget.desktop_kitten.retry")
@@ -88,12 +31,12 @@ local function render(_, model)
     else
         hint = l10n.tr("lua_widget.desktop_kitten.release")
     end
-    bed(c, pose, model.away)
+    bed(c, model)
     props.jar(scene.at(225,115), model.snack or interaction.isHovered("jar"))
-    if not model.away then affection(c, pose) end
+    if not model.away then kitten.hearts(c.at(1,-15,.84),model) end
     c.region("bed", 100, 115, 182, 106, 44, hint, bedEvents)
     if not model.away then
-        c.region("curled", 95, 91, 140, 76, 33, hint, curledEvents)
+        c.region("curled", 97, 88, 150, 86, 34, hint, curledEvents)
     end
     if not model.playing then
         props.wand(scene.at(5,158), interaction.isHovered("wand"))
@@ -103,148 +46,137 @@ local function render(_, model)
 end
 
 local function floating(ctx, model)
-    local c = canvas()
     if ctx.floatingId == "snack" then
-        props.fish(c.at(100,100,3.1))
+        props.fish(canvas().at(100,100,3.1))
         return
     elseif ctx.floatingId == "wand" then
-        props.lure(c)
+        if model.wand then props.lure(canvas(232,232),model.wand) end
         return
     elseif ctx.floatingId ~= petId then
         return
     end
-    local hovering = interaction.isHovered("head") or interaction.isHovered("body") or interaction.isHovered("haunch")
-    local pose = poseFor(model, hovering)
-    if model.playing and pose.gaze > 0 then
-        c, pose.gaze = c.mirror(200), -pose.gaze
+    local c = canvas(240,200)
+    if not model.held then
+        c.oval(119,179,model.playing and 82 or 62,6,0x241524,nil,nil,0.16)
+        c.oval(112,178,52,3,0x241524,nil,nil,0.10)
     end
-    if model.playing and model.chasing then
-        kitten.chasing(c, pose)
-        return
-    end
-    kitten.sitting(c, pose)
-    affection(c, pose)
-    -- Keep the corners, the heart effects and the swinging tail click-through.
-    local hint = l10n.tr("lua_widget.desktop_kitten.pet")
-    c.region("head", 72, 52, 84, 62, 22, hint, petEvents, true)
-    c.region("body", 76, 125, 54, 111, 20, hint, petEvents, true)
-    c.region("haunch", 116, 142, 64, 69, 28, hint, petEvents, true)
+    kitten.draw(c)
+    kitten.hearts(c,model)
+    if model.right then c=c.mirror(240) end
+    local hint=l10n.tr("lua_widget.desktop_kitten.pet")
+    local low=model.playing or model.action=="alert"
+    c.region("head",low and 62 or 82,low and 80 or 59,79,72,26,hint,petEvents,true)
+    c.region("body",low and 94 or 97,126,62,91,25,hint,petEvents,true)
+    c.region("haunch",143,136,62,74,29,hint,petEvents,true)
 end
 
-local function toggle(model, dragging, fromBed)
-    if model.away then
-        local _, reason = widget.closeFloating(petId)
-        if reason == "notFound" then
-            model.away, model.held, model.reaction = false, false, nil
-        end
-        return
-    end
+local function release(m, dragging, lure)
     local options = {
-        width = 156, height = 156, padding = 0,
-        showHeader = false, background = "none", focus = "none",
-        draggable = true, hitTest = "regions", scope = "instance",
-        placement = {anchor = "bottomRight", inset = 24}, rememberPosition = true,
+        width=180, height=150, padding=0, showHeader=false, background="none", focus="none",
+        draggable=true, hitTest="regions", scope="instance", defaultTopmost=true,
+        placement={anchor="bottomRight", inset=24}, rememberPosition=true,
     }
-    if fromBed then options.placement = {anchor = "widget"} end
-    options.defaultTopmost = true
-    if dragging then options.startDrag = true end
-    local accepted = widget.openFloating(petId, options)
-    model.away = accepted == true
-    model.failed = not accepted
-end
-
--- A schedule belongs to the desktop even when the event came from a
--- short-lived prop. Repaint the pet separately if it has already left.
-local function refresh(model)
-    schedule.after("bed.sync", 1, pauseHidden)
-    if model.away then widget.invalidate(petSurface) end
-end
-
-local function feed(model, reduced)
-    model.bites = reduced and 3 or 6
-    schedule.after("chew", reduced and 920 or 160, pauseHidden)
-    refresh(model)
-end
-
-local function finishPlay(model, cancel)
-    if cancel and model.lured then widget.closeFloating(petId) end
-    model.lured, model.playing, model.alert = nil, nil, nil
-    model.step, model.lookX, model.lookY, model.chasing = nil, nil, nil, nil
-    refresh(model)
-end
-
-local function take(model, id)
-    local wand = id == "wand"
-    if wand and not model.away then
-        toggle(model, false, true)
-        model.lured = model.away
+    if lure then options.placement={anchor="widget"} end
+    if dragging then options.startDrag=true end
+    m.away = widget.openFloating(petId,options)==true
+    m.failed = not m.away
+    if m.away then
+        m.right, m.held = false, dragging or false
+        kitten.act(m,"rise")
     end
-    local size = wand and 124 or 64
-    local accepted = widget.openFloating(id, {
-        width = size, height = size, padding = 0, background = "none",
-        showHeader = false, focus = "none", hitTest = "regions", startDrag = true,
-        defaultTopmost = true,
-        followerId = wand and model.away and petId or nil,
+end
+
+local function home(m, failed)
+    m.away,m.held,m.failed,m.right=false,false,failed,false
+    m.playing,m.attack,m.moved,m.lured=nil,nil,nil,nil
+    kitten.act(m,nil)
+    schedule.after("bed.sync",1,pauseHidden)
+end
+
+local function recall(m)
+    local _,reason=widget.closeFloating(petId)
+    if reason=="notFound" then home(m,false) end
+end
+
+local function finishPlay(m,cancel)
+    if cancel and m.lured and m.away then recall(m) end
+    m.playing,m.wand,m.lured=nil,nil,nil
+    m.attack,m.moved,m.range,m.high,m.strike=nil,nil,nil,nil,nil
+    if m.away then kitten.act(m,"rest") end
+    schedule.after("bed.sync",1,pauseHidden)
+end
+
+local function take(m,id)
+    local wand=id=="wand"
+    if wand and not m.away then
+        release(m,false,true)
+        if not m.away then return end
+        m.lured=true
+    end
+    local size=wand and 232 or 64
+    local accepted=widget.openFloating(id,{
+        width=size,height=size,padding=0,background="none",showHeader=false,focus="none",
+        hitTest="regions",startDrag=true,defaultTopmost=true,
+        followerId=wand and petId or nil,followSpeed=wand and 285 or nil,
     })
-    if wand and accepted then
-        model.playing, model.alert = true, nil
-        if model.away then widget.invalidate(petSurface) end
-    elseif wand then
-        finishPlay(model, true)
+    if not wand then
+        m.snack=accepted==true
+    elseif accepted then
+        m.wand={x=116,y=116,angle=2.55,vx=0,vy=0,tipX=51,tipY=160,endX=38,endY=181}
+        m.playing=true
+        kitten.act(m,m.lured and "wake" or "crouch")
     else
-        model.snack = accepted
+        finishPlay(m,true)
     end
 end
 
-local function propEvent(ctx, model, e)
-    local released = e.action == "dragEnd"
-    local gone = e.action == "closed" or e.action == "failed"
-    if not released and not gone and e.action ~= "dragCancel" and
-        not (e.action == "visibilityChanged" and not e.visible) then return end
-    if e.floatingId == "snack" and model.snack then
-        model.snack = nil
-        local key = e.dropTargetKey
-        local hit = model.away and e.dropFloatingId == petId and
-            (key == "head" or key == "body" or key == "haunch")
-        if released and (hit or (not model.away and not e.dropFloatingId and key == "curled")) then
-            feed(model, ctx.accessibility.reducedMotion)
-        else
-            schedule.after("bed.sync", 1, pauseHidden)
+local function propEvent(m,e)
+    if e.floatingId=="wand" and m.wand and (e.action=="dragStart" or e.action=="dragMove") then
+        props.track(m,e)
+        return false
+    end
+    local released=e.action=="dragEnd"
+    local gone=e.action=="closed" or e.action=="failed"
+    if not released and not gone and e.action~="dragCancel" and
+        not (e.action=="visibilityChanged" and not e.visible) then return false end
+    if e.floatingId=="snack" and m.snack then
+        m.snack=nil
+        local key=e.dropTargetKey
+        local hit=m.away and e.dropFloatingId==petId and
+            (key=="head" or key=="body" or key=="haunch")
+        if released and (hit or (not m.away and not e.dropFloatingId and key=="curled")) then
+            kitten.act(m,"eat")
         end
-    elseif e.floatingId == "wand" and model.playing then
-        finishPlay(model, not released)
+        schedule.after("bed.sync",1,pauseHidden)
+    elseif e.floatingId=="wand" and m.wand then
+        finishPlay(m,not released)
+    else
+        return false
     end
     if not gone then widget.closeFloating(e.floatingId) end
+    return true
 end
 
-local function lifecycle(model, e, reduced)
-    if e.action == "closed" or e.action == "failed" then
-        model.away, model.held, model.reaction = false, false, nil
-        model.failed = e.action == "failed"
-        -- Floating callbacks repaint only their own surface. A one-shot desktop
-        -- event restores the bed even when the user closed the pet via the host.
-        schedule.after("bed.sync", 1, pauseHidden)
-    elseif e.action == "followMove" and model.playing then
-        model.lookX = math.max(-4,math.min(4,e.offsetX / 12))
-        model.lookY = math.max(-3,math.min(3,e.offsetY / 14))
-        model.chasing = not reduced and e.offsetX^2 + e.offsetY^2 > 78^2
-        if not model.chasing then
-            model.step = -1
-        else
-            model.step = math.floor(time.monotonic() / 135) % 2 == 0 and -1 or 1
-        end
-    elseif e.action == "dragEnd" and e.reason == "move" and not e.dropFloatingId and
-        (e.dropTargetKey == "bed" or e.dropTargetKey == "curled") then
-        widget.closeFloating(petId)
-    elseif e.action == "opened" or e.action == "dragEnd" then
-        model.held = false
-        react(model, "land")
-    elseif e.action == "dragStart" then
-        model.held, model.reaction = true, nil
-    elseif e.action == "dragCancel" or
-        (e.action == "visibilityChanged" and not e.visible) then
-        model.held, model.reaction = false, nil
+local function lifecycle(m,e)
+    if e.action=="closed" or e.action=="failed" then
+        home(m,e.action=="failed")
+    elseif e.action=="followMove" and m.playing then
+        kitten.follow(m,e)
+    elseif e.action=="dragEnd" and e.reason=="move" and not e.dropFloatingId and
+        (e.dropTargetKey=="bed" or e.dropTargetKey=="curled") then
+        recall(m)
+    elseif e.action=="dragStart" then
+        m.held=true
+        kitten.act(m,nil)
+    elseif e.action=="dragEnd" or e.action=="dragCancel" then
+        m.held=false
+        kitten.act(m,"land")
+    elseif e.action=="visibilityChanged" and not e.visible then
+        m.held=false
+    elseif e.action~="opened" and e.action~="visibilityChanged" then
+        return false
     end
+    return true
 end
 
 local function menu(_, model, request)
@@ -259,67 +191,53 @@ local function menu(_, model, request)
         icon = utf8.char(0xF126), iconFont = "fluent"}})
 end
 
-local function event(ctx, model, e)
-    if e.kind == "action" and e.id == "toggle" then
-        toggle(model)
-    elseif (e.kind == "action" and e.id == "lift" and not model.away) then
-        toggle(model, true)
-    elseif e.kind == "action" and e.id == "release" and not model.away then
-        toggle(model)
-    elseif e.kind == "action" and e.id == "recall" and model.away then
-        toggle(model)
-    elseif e.kind == "action" and e.id == "pet" and (e.floatingId == petId) then
-        react(model, "cuddle")
-    elseif e.kind == "action" and e.id == "feed" then
-        feed(model, ctx.accessibility.reducedMotion)
-    elseif e.kind == "action" and e.id == "play" then
-        model.alert = true
-        schedule.after("play.end", 900, pauseHidden)
-        if model.away then widget.invalidate(petSurface) end
-    elseif e.kind == "action" and (e.id == "snack.take" or e.id == "wand.take") then
-        take(model, e.id == "snack.take" and "snack" or "wand")
-    elseif e.kind == "floating" and e.floatingId == petId then
-        lifecycle(model, e, ctx.accessibility.reducedMotion)
-    elseif e.kind == "floating" then
-        propEvent(ctx, model, e)
-    elseif e.kind == "schedule" and e.id == "chew" and model.bites then
-        model.bites = model.bites - 1
-        if model.bites == 0 or ctx.accessibility.reducedMotion then
-            model.bites = nil
+local function event(ctx,m,e)
+    if e.kind=="action" then
+        if (e.id=="toggle" or e.id=="recall") and m.away then
+            recall(m)
+        elseif (e.id=="release" or e.id=="toggle" or e.id=="lift") and not m.away then
+            release(m,e.id=="lift",false)
+        elseif e.id=="pet" and e.floatingId==petId then
+            kitten.act(m,"pat")
+        elseif e.id=="feed" then
+            kitten.act(m,"eat")
+        elseif e.id=="play" then
+            kitten.act(m,"alert")
+        elseif e.id=="snack.take" or e.id=="wand.take" then
+            take(m,e.id=="snack.take" and "snack" or "wand")
+        end
+    elseif e.kind=="floating" then
+        if e.floatingId==petId then
+            if not lifecycle(m,e) then return end
+        elseif not propEvent(m,e) then return end
+    elseif e.kind=="environment" then
+        m.reduced=ctx.accessibility.reducedMotion
+        if m.reduced then
+            schedule.cancel("idle")
+            kitten.act(m,nil)
         else
-            schedule.after("chew", 160, pauseHidden)
+            schedule.every("idle",160,pauseHidden)
         end
-        if model.away then widget.invalidate(petSurface) end
-    elseif e.kind == "schedule" and e.id == "play.end" then
-        model.alert = nil
-        if model.away then widget.invalidate(petSurface) end
-    elseif e.kind == "visibility" and not e.visible then
-        model.held, model.reaction = false, nil
-    elseif e.kind == "frame" and model.reaction and not model.reaction.still and e.id == model.reaction.frame then
-        local r = model.reaction
-        if time.monotonic() - r.start >= r.duration or not animation.requestFrame(e.id) then
-            model.reaction = nil
-        end
-    elseif e.kind == "schedule" and e.id == "smile.end" and model.reaction and model.reaction.still then
-        model.reaction = nil
-        if model.away then widget.invalidate(petSurface) end
-    elseif e.kind == "schedule" and e.id == "blink" then
-        model.blink = not model.blink and not ctx.accessibility.reducedMotion
-        if not model.blink then
-            model.glance = model.glance > 0 and -1.6 or 1.6
-        end
-        if not ctx.accessibility.reducedMotion then
-            schedule.after("blink", model.blink and 190 or 5100, pauseHidden)
-        end
-        if model.away then widget.invalidate(petSurface) end
-    elseif e.kind == "environment" then
-        model.blink, model.glance, model.reaction = false, 0, nil
-        if ctx.accessibility.reducedMotion then
-            schedule.cancel("blink")
-        else
-            schedule.after("blink", 4500, pauseHidden)
-        end
-        if model.away then widget.invalidate(petSurface) end
+    elseif e.kind=="frame" then
+        if e.id~=m.driver then return end
+    elseif e.kind~="schedule" and e.kind~="visibility" then
+        return
+    end
+
+    local active=kitten.animate(m)
+    local petEvent=e.floatingId==petId
+    if m.away and not petEvent then widget.invalidate(petSurface) end
+    if m.reduced and m.heart and (e.kind=="action" or e.kind=="floating") then
+        schedule.after("smile.end",920,pauseHidden)
+    end
+    -- A drag prop disappears on release. Never leave the next frame on it.
+    -- The desktop can finish a snack for the floating cat via bed.sync.
+    if not active then
+        m.driver=nil
+    elseif petEvent or (not e.floatingId and (not m.away or m.action=="eat"
+        or m.action=="alert" or m.action=="rest")) then
+        local driver=petEvent and "pet.motion" or "bed.motion"
+        if animation.requestFrame(driver) then m.driver=driver end
     end
 end
 

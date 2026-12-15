@@ -29,7 +29,11 @@ function props.jar(c, raised)
     c.path({{-22,9},{-22,-10,-22,-9,-16,-12}},nil,0xFFFFFF,4,0.89)
     c.dot(-22,15,2,cream)
     c.path({{23,6},{23,23}},nil,0xFFFFFF,2.5,0.6)
-    local lid = c.at(0,raised and -5 or 0)
+    if raised then
+        c.oval(0,-23,21,6,cream,ink,2.6)
+        c.oval(0,-23,17,3.6,0x875437)
+    end
+    local lid = c.at(raised and -13 or 0,raised and -21 or 0)
     lid.path({{-24,-34},{-24,-18},{0,-13,24,-18},{24,-34}},mint,ink,3)
     for x = -17, 17, 8 do
         lid.path({{x,-30},{x,-21}},nil,0x32887F,2)
@@ -84,11 +88,49 @@ function props.wand(c, hover)
     end
 end
 
-function props.lure(c)
-    stick(c,{{182,16},{121,28,85,44}},{{184,15},{155,22}})
-    c.path({{85,44},{66,70,98,87}},nil,ink,4)
-    c.path({{85,44},{66,70,98,87}},nil,cream,1.7)
-    feather(c.at(98,87,1.35))
+-- Filter the recent direction of travel on the unit circle. The mouse always
+-- holds the end of the grip, even when the window is pinned to a screen edge.
+local function clamp(x, hi)
+    return math.max(0, math.min(hi, x))
+end
+
+function props.track(model, e)
+    local w = model.wand
+    local dx, dy = e.travelX or 0, e.travelY or 0
+    local distance = math.sqrt(dx*dx + dy*dy)
+    if distance > 0 then
+        w.vx = w.vx * 0.73 + dx
+        w.vy = w.vy * 0.73 + dy
+        local target = math.atan(-w.vy, -w.vx)
+        local turn = math.atan(math.sin(target-w.angle), math.cos(target-w.angle))
+        w.angle = w.angle + turn * math.min(0.38,0.14+distance*0.01)
+    end
+    w.x, w.y = e.dragX or w.x, e.dragY or w.y
+    local ax, ay = math.cos(w.angle), math.sin(w.angle)
+    -- Compress at the work-area edge; keep the feather inside its own window.
+    w.tipX, w.tipY = clamp(w.x + 79*ax, 232), clamp(w.y + 79*ay, 232)
+    w.endX = math.max(16,math.min(216,w.tipX+ax*16))
+    w.endY = math.max(14,math.min(201,w.tipY+21))
+    if model.away then
+        -- The host stops the centre 45 DIP from its target. Aim just
+        -- inside the feathers so the reaching paw, not the nose, meets them.
+        local inset = model.range and (model.right and -14 or 14) or 0
+        widget.updateFloating("wand", {followPoint = {
+            x = math.floor(w.endX+inset+.5), y = math.floor(w.endY-6.5),
+        }})
+    end
+end
+
+function props.lure(c, w)
+    local gripX = w.x + (w.tipX - w.x) * 0.30
+    local gripY = w.y + (w.tipY - w.y) * 0.30
+    local cord = {{w.tipX,w.tipY},{w.tipX-4,w.endY,w.endX,w.endY}}
+    c.path(cord,nil,ink,3)
+    c.path(cord,nil,cream,1.4)
+    stick(c,{{gripX,gripY},{w.tipX,w.tipY}},{{w.x,w.y},{gripX,gripY}})
+    c.dot(w.x,w.y,6,ink)
+    c.dot(w.x,w.y,3.3,coral)
+    feather(c.at(w.endX,w.endY,.72))
 end
 
 return props

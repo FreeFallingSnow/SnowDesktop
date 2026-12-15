@@ -2,24 +2,6 @@ local kitten = module.require("modules/kitten.lua")
 local ink, plush, lining = 0x4A2C33, 0x63D4BE, 0x29777D
 local cream, thread = 0xFFF5D9, 0xA0EED3
 
-local function yarn(c)
-    local strand = {{98,113},{127,112,150,101,137,95},{118,88,123,121,159,110}}
-    c.path(strand, nil, ink, 7)
-    c.path(strand, nil, 0xFF8B85, 3.5)
-    c.dot(159,110,3.5,ink)
-    c.dot(159,110,1.75,0xFF8B85)
-    local ball = c.at(86, 99)
-    ball.dot(0,0,32,ink)
-    ball.dot(0,0,28,0xEF6170)
-    ball.path({{-26,9},{-34,-15,-7,-36,14,-24},{13,-12,-5,10,-26,9}}, 0xFF9E8F)
-    ball.path({{-26,-10},{-7,-4,6,7,11,25}}, nil, 0xB63255, 3)
-    ball.path({{-20,-19},{1,-10,15,1,20,18}}, nil, 0xFFB39C, 3.6)
-    ball.path({{-27,0},{-9,4,-1,16,3,27}}, nil, 0xFFB39C, 3.6)
-    ball.path({{-12,-25},{6,-19,20,-7,26,6}}, nil, 0xB63255, 3)
-    ball.path({{-16,22},{-13,14,-6,10,-2,9}}, nil, 0xB63255, 3)
-    ball.path({{8,-4},{13,-12,20,-14}}, nil, 0xB63255, 3)
-end
-
 local function cushion(c)
     -- Soft bolster, tucked seams and a shallow dip below the kitten.
     local seam = {
@@ -46,37 +28,20 @@ local function cushion(c)
     badge.path({{2,-5},{6,-1,3,5}},nil,0xDF8636,2.3)
 end
 
-local function glint(c)
-    c.path({{0,-10},{1,-2,7,0},{1,2,0,10},{-1,2,-7,0},{-1,-2,0,-10}},
-        0xFFCE5D, cream, 1.7)
-end
-
-return function(c, pose, away)
+return function(c, model)
     c.oval(100,162,76,10,0x271F32,nil,nil,0.18)
     c.oval(100,113,89,41,plush,ink,3.7)
     c.oval(100,112,81,32,thread)
     c.oval(100,116,79,30,lining,ink,2.8)
     c.oval(100,120,73,25,0xE3C7A4)
     c.oval(101,116,66,19,cream)
-    if away then
-        yarn(c)
-        if pose.peek > 0 then
-            kitten.heart(c.at(108,55,1.1), 1)
-        else
-            glint(c.at(118,59,pose.blink and 0.63 or 1))
-            glint(c.at(133,72,pose.blink and 0.9 or 0.55))
-        end
+    if model.away then
+        c.path({{49,119},{74,105,130,105,152,119}},nil,0xEBD8B4,2)
+        c.path({{68,119},{74,124,80,125},{94,120}},nil,0xEBD8B4,2)
+        for _,x in ipairs({81,120}) do c.oval(x,115,3.2,1.6,0xDFC2A1) end
     else
-        c.oval(99,122,62,15,0x845342,nil,nil,0.3)
-        kitten.curled(c,pose)
-        if not pose.happy then
-            glint(c.at(134,39,pose.peek > 0 and 1.15 or 0.84))
-            glint(c.at(151,51,0.48))
-        end
+        c.oval(99,126,62,12,0x845342,nil,nil,0.30)
+        kitten.draw(c.at(1,-15,0.84))
     end
     cushion(c)
-    if not away then
-        kitten.paw(c.at(53,pose.playing and 111 or 126,0.85))
-        kitten.paw(c.at(88,130,0.85))
-    end
 end

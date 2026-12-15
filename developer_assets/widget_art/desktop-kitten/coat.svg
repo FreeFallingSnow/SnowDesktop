@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 200" stroke-linecap="round" stroke-linejoin="round">
+  <!-- H hip, K stifle, A hock, P paw. -->
+  <g id="hind">
+    <path fill="#ee984c" data-bind="H H H H H A A A P P P P P P P P P P P P A A K K K K H H"
+          d="M144 99 C158 91 175 99 175 116 C175 131 174 147 169 154 C164 162 163 168 161 174 C160 179 157 181 151 181 C143 181 140 180 141 175 C142 171 145 169 149 168 C152 164 154 159 155 155 C143 151 132 146 132 132 C132 116 133 107 144 99 Z"/>
+    <path fill="#fffbec" data-bind="A P P P P P P P P P P P P P A A"
+          d="M165 161 C163 165 162 170 161 174 C160 179 157 181 151 181 C143 181 140 180 141 175 C142 171 145 169 149 168 C150 165 151 162 152 160 Z"/>
+    <path fill="none" stroke="#523127" stroke-width="2.05" data-bind="H H A A A P P P P P P P P P P P P A A"
+          d="M175 116 C175 131 174 147 169 154 C164 162 163 168 161 174 C160 179 157 181 151 181 C143 181 140 180 141 175 C142 171 145 169 149 168 C152 164 154 159 155 155"/>
+    <path fill="none" stroke="#523127" stroke-width="2.05" data-bind="H K K K K K A"
+          d="M145 112 C138 116 131 122 132 132 C132 146 143 151 155 155"/>
+  </g>
+  <!-- C chest, S and R ends of the spine, H hip. Back, belly and the
+       outside of the weight-bearing hind leg share a single silhouette. -->
+  <g id="body">
+    <path fill="#ee984c" stroke="#523127" stroke-width="2.15"
+          data-bind="C C S SR SR R H HA A A A P P P P P P P P P P P P A A A K K SR C C C C C"
+          d="M57 96 C61 77 84 80 107 76 C138 70 171 74 175 116 C179 131 175 146 169 154 C164 162 163 168 161 174 C160 179 157 181 151 181 C143 181 140 180 141 175 C142 171 145 169 149 168 C152 164 154 159 155 155 C143 156 134 147 130 136 C109 125 84 145 65 126 C56 118 51 105 57 96 Z"/>
+    <path fill="#ffedcf" data-bind="C C C C C SR K SR C C C C C" d="M58 96 C61 89 70 89 75 104 C79 136 112 115 130 135 C110 124 84 144 66 125 C56 115 54 105 58 96 Z"/>
+    <path fill="#f1c691" data-bind="C C C C C C C" d="M57 104 C61 119 70 126 83 128 C72 130 59 123 57 104 Z"/>
+    <path fill="#bc572a" data-bind="S S S S S S S" d="M92 80 C92 86 95 92 100 96 C98 91 101 84 100 79 Z"/>
+    <path fill="#bc572a" data-bind="SR SR SR SR SR SR SR" d="M106 77 C106 84 109 91 114 95 C113 87 116 82 115 76 Z"/>
+    <path fill="#bc572a" data-bind="SR SR SR SR SR SR SR" d="M121 76 C121 81 124 88 128 90 C127 84 130 80 129 76 Z"/>
+    <path fill="#bc572a" data-bind="R R R R R R R" d="M135 79 C136 82 139 86 141 87 C141 83 144 81 143 80 Z"/>
+    <path fill="none" stroke="#523127" stroke-width="1.95" data-bind="H H K K" d="M144 103 C131 104 125 126 130 136"/>
+    <path fill="#fffbec" data-bind="A P P P P P P P P P P P P P A A"
+          d="M165 161 C163 165 162 170 161 174 C160 179 157 181 151 181 C143 181 140 180 141 175 C142 171 145 169 149 168 C150 165 151 162 152 160 Z"/>
+    <path fill="none" stroke="#ba7043" stroke-width="1.15" data-bind="P P P P" d="M145 180 C144 178 145 176 146 175"/>
+    <path fill="none" stroke="#ba7043" stroke-width="1.15" data-bind="P P P P" d="M150 180 C149 178 150 176 151 176"/>
+    <path fill="#bc572a" data-bind="H H H H H H H" d="M174 114 C169 111 162 111 157 113 C165 115 168 118 174 120 Z"/>
+    <path fill="#bc572a" data-bind="HA HA HA HA HA HA HA" d="M174 132 C169 129 164 129 160 130 C165 132 170 136 173 138 Z"/>
+    <path fill="none" stroke="#523127" stroke-width="2.05" data-bind="A P P P P P P P P P P P P P A A"
+          d="M165 161 C163 165 162 170 161 174 C160 179 157 181 151 181 C143 181 140 180 141 175 C142 171 145 169 149 168 C150 165 151 162 152 160"/>
+  </g>
+  <!-- U upper arm, E elbow guide, W wrist. The toes stay in wrist space. -->
+  <g id="fore">
+    <path fill="#ee984c" data-bind="U U U U U E E E EW EW EW W W W W W W W W W W W W EW EW EW E E E U U"
+          d="M77 111 C76 99 93 96 97 110 C99 122 96 134 95 143 C94.5 148 94 153 93.6 157 C93.3 161 93 166 94 170 C95 176 93 181 86 181 C78 182 72 181 74 174 C75 171 78 169 80 168 C80 165 79.6 159 79.2 155 C78.9 151 78 147 78 143 C78 131 76 122 77 111 Z"/>
+    <path fill="#fffbec" data-bind="EW EW W W W W W W W W W W W W EW EW EW EW EW"
+          d="M93.6 157 C93.3 161 93 166 94 170 C95 176 93 181 86 181 C78 182 72 181 74 174 C75 171 78 169 80 168 C80 165 79.6 159 79.2 155 C83 153 88 160 93.6 157 Z"/>
+    <path fill="#bc572a" data-bind="UE UE UE UE UE UE UE"
+          d="M96.2 128 C92 128 89 130 86 134 C89 133 93 134 95.6 133 Z"/>
+    <path fill="none" stroke="#523127" stroke-width="2.05" data-bind="U U E E E EW EW EW W W W W W W W W W W W W EW EW EW E E E U U"
+          d="M97 114 C99 122 96 134 95 143 C94.5 148 94 153 93.6 157 C93.3 161 93 166 94 170 C95 176 93 181 86 181 C78 182 72 181 74 174 C75 171 78 169 80 168 C80 165 79.6 159 79.2 155 C78.9 151 78 147 78 143 C78 134 76 126 77 117"/>
+    <path fill="none" stroke="#ba7043" stroke-width="1.15" data-bind="W W W W" d="M78 180 C77 178 78 176 79 175"/>
+    <path fill="none" stroke="#ba7043" stroke-width="1.15" data-bind="W W W W" d="M83 180 C82 179 82 177 83 176"/>
+  </g>
+  <!-- Rest origin at skull centre. L/R ears, H skull, M muzzle, B brow.
+       X/Y orbits, F/N eyes. Each eye can blink inside its own orbit. -->
+  <g transform="translate(54 80)">
+  <g id="face">
+    <path fill="#ffb861" stroke="#523127" stroke-width="2.1" data-bind="L" d="M-32 -7 C-35 -13 -35 -36 -32 -40 C-29 -44 -13 -31 -8 -22 Z"/>
+    <path fill="#d2664b" data-bind="L" d="M-29 -10 C-32 -15 -31 -33 -30 -35 C-26 -35 -17 -25 -16 -19 Z"/>
+    <path fill="#ff9f88" data-bind="L" d="M-28 -12 C-30 -18 -29 -30 -28 -31 C-26 -31 -19 -21 -19 -18 Z"/>
+    <path fill="#ffb861" stroke="#523127" stroke-width="2.1" data-bind="R" d="M7 -23 C14 -34 27 -43 30 -41 C34 -39 35 -17 32 -6 Z"/>
+    <path fill="#d2664b" data-bind="R" d="M13 -21 C17 -29 26 -36 28 -36 C31 -33 31 -17 29 -11 Z"/>
+    <path fill="#ff9f88" data-bind="R" d="M18 -20 C20 -25 25 -31 27 -32 C28 -28 29 -21 27 -14 Z"/>
+    <path fill="#ffbc67" data-bind="H" d="M-33 -6 C-30 -20 -17 -28 0 -28 C18 -28 31 -18 34 -4 L37 2 L34 2 L37 8 L33 8 C29 21 11 27 -2 27 C-16 27 -30 21 -34 11 L-37 10 L-34 5 L-37 5 Z"/>
+    <path fill="#ee984c" data-bind="H" d="M-33 -4 C-25 -22 10 -34 28 -15 L34 -4 L37 2 L34 2 L37 8 L33 8 C29 21 11 27 -2 27 C-16 27 -30 21 -34 11 L-36 10 L-33 2 Z"/>
+    <path fill="#da773b" data-bind="H" d="M22 -19 C28 -17 31 -10 34 -4 L37 2 L34 2 L37 8 L32 8 C26 18 19 21 10 22 C23 14 30 -4 22 -19 Z"/>
+    <path fill="#bc572a" data-bind="HB B B B B B HB" d="M-13 -25 C-12 -21 -10 -15 -7 -13 C-6 -16 -7 -23 -7 -27 Z"/>
+    <path fill="#bc572a" data-bind="B" d="M-4 -27 C-4 -23 -3 -15 -1 -14 C2 -17 3 -23 3 -27 Z"/>
+    <path fill="#bc572a" data-bind="B" d="M5 -27 C5 -20 5 -17 6 -16 C9 -19 11 -23 11 -26 Z"/>
+    <path fill="#bc572a" data-bind="H" d="M-32 -7 C-29 -7 -27 -5 -25 -3 C-28 -3 -31 -2 -33 -2 Z"/>
+    <path fill="#bc572a" data-bind="H HB HB HB HB H H" d="M32 -9 C27 -9 24 -7 20 -4 C24 -4 29 -4 34 -5 Z"/>
+    <path fill="#bc572a" data-bind="H HB HB HB HB H H" d="M34 -1 C29 -1 24 2 21 5 C25 4 32 4 35 2 Z"/>
+    <path fill="#fffbec" data-bind="H H M M M M M M M M M H H H H HM HM H H"
+          d="M-34 10 C-27 9 -19 12 -13 5 C-10 1 -9 -5 -6 -6 C-2 -6 -2 5 5 8 C13 11 25 8 33 9 C29 21 11 27 -2 27 C-16 27 -30 21 -34 10 Z"/>
+    <path fill="none" stroke="#523127" stroke-width="2.05" data-bind="H" d="M-32 -10 C-27 -23 -14 -28 -1 -28 C14 -28 30 -20 34 -4 L37 2 L34 2 L37 8 L33 8 C29 21 11 27 -2 27 C-16 27 -30 21 -34 11 L-37 10 L-34 5 L-37 5 L-33 -7"/>
+    <path fill="#ffead3" data-bind="X" d="M-24 -9 C-25 -11 -20 -12 -18 -10 C-17 -8 -22 -8 -24 -9 Z"/>
+    <path fill="#ffead3" data-bind="Y" d="M8 -10 C8 -12 14 -12 15 -10 C16 -8 10 -8 8 -10 Z"/>
+    <path fill="#ffa68b" data-bind="X" d="M-25 10 C-27 7 -18 7 -17 10 C-16 12 -24 12 -25 10 Z"/>
+    <path fill="#ffa68b" data-bind="Y" d="M8 10 C8 7 18 7 18 10 C17 12 9 12 8 10 Z"/>
+    <path fill="#39222a" data-bind="F" d="M-26 0 C-26 -9 -15 -9 -14 0 C-13 10 -25 11 -26 0 Z"/>
+    <path fill="#ac6141" data-bind="F" d="M-25 2 C-23 5 -17 6 -15 1 C-15 9 -24 10 -25 2 Z"/>
+    <path fill="#fffbec" data-bind="F" d="M-24 -2 C-24 -5 -20 -5 -20 -2 C-20 1 -24 1 -24 -2 Z"/>
+    <path fill="#ffdda1" data-bind="F" d="M-19 4 C-19 2 -16 2 -16 4 C-16 6 -19 6 -19 4 Z"/>
+    <path fill="#39222a" data-bind="N" d="M4 0 C5 -10 18 -10 18 0 C18 11 3 11 4 0 Z"/>
+    <path fill="#ac6141" data-bind="N" d="M5 1 C8 6 14 6 17 1 C17 10 6 10 5 1 Z"/>
+    <path fill="#fffbec" data-bind="N" d="M6 -2 C6 -5 11 -5 11 -2 C11 1 6 1 6 -2 Z"/>
+    <path fill="#ffdda1" data-bind="N" d="M12 4 C12 2 15 2 15 4 C15 6 12 6 12 4 Z"/>
+    <path fill="#f88d77" stroke="#523127" stroke-width="1.3" data-bind="M" d="M-9 9 C-8 7 -2 7 -2 9 C-2 10 -4 12 -5 12 C-6 12 -9 10 -9 9 Z"/>
+    <path fill="none" stroke="#523127" stroke-width="1.45" data-bind="M" d="M-11 14 C-9 16 -6 15 -5 12 C-4 15 -1 16 2 13"/>
+    <path fill="none" stroke="#654035" stroke-width="1.1" data-bind="HM HM H H" d="M-23 13 C-32 11 -37 10 -43 11"/>
+    <path fill="none" stroke="#654035" stroke-width="1.1" data-bind="HM HM H H" d="M-22 16 C-33 16 -37 18 -41 20"/>
+    <path fill="none" stroke="#654035" stroke-width="1.1" data-bind="M M HM H" d="M13 13 C22 10 28 9 36 10"/>
+    <path fill="none" stroke="#654035" stroke-width="1.1" data-bind="M M HM H" d="M13 16 C20 16 29 18 34 21"/>
+  </g>
+  </g>
+</svg>
