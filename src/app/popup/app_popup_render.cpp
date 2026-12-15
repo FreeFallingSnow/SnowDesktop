@@ -572,9 +572,11 @@ void DesktopApp::DrawCollectionPopup(
     }
     std::optional<snowdesktop::ScrollContentClip> scrollClip;
     const float scrollFadeLength = static_cast<float>(ScaleWidgetCu(16.0f, popupMetrics.scale));
+    const int scrollContentHeight = fan ? content.bottom - content.top
+        : GetCollectionPopupContentHeight(widget, popupRect_, targetContent);
     if (fan) ctx->PushAxisAlignedClip(ToD2DRect(content), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
     else scrollClip.emplace(ctx, collectionPopupScrollFadeCache_, content, popupScrollOffset_,
-        GetCollectionPopupContentHeight(widget, popupRect_, targetContent), scrollFadeLength);
+        scrollContentHeight, scrollFadeLength);
     const size_t popupItemCount = GetPopupItemCount(widget);
     const auto& pending = FileDropMemberLayout(widget, nullptr);
     const bool draggingMember = fileDropDrag_.InMemberView(&widget);
@@ -976,7 +978,7 @@ void DesktopApp::DrawCollectionPopup(
     {
         const auto titleClip = snowdesktop::ScrollContentClip::ForExpandedTitles(
             ctx, collectionPopupScrollFadeCache_, content, presentedPanel.bottom,
-            popupScrollOffset_, scrollFadeLength);
+            popupScrollOffset_, scrollContentHeight, scrollFadeLength);
         for (const auto& [index, bounds] : foregroundTitles)
         {
             if (widget.type == DesktopWidgetType::FolderMapping)
