@@ -49,6 +49,7 @@ struct WidgetFilesystemTaskRequest
     bool grantHandles = true;
     std::string name;
     std::size_t maxDimension = 2048;
+    bool animateGif = false;
 };
 
 struct WidgetFilesystemTaskRunResult
@@ -63,6 +64,8 @@ struct WidgetFilesystemTaskRunResult
     std::string encoding = "utf8";
     std::shared_ptr<const WidgetRuntimeImagePixels> image;
     std::string resourceToken;
+    unsigned frameWidth = 0, frameHeight = 0;
+    std::vector<unsigned> frameDelays;
 };
 
 struct WidgetFilesystemTaskCompletion
@@ -80,6 +83,8 @@ struct WidgetFilesystemTaskCompletion
     bool grantHandles = true;
     std::shared_ptr<const WidgetRuntimeImagePixels> image;
     std::string resourceToken;
+    unsigned frameWidth = 0, frameHeight = 0;
+    std::vector<unsigned> frameDelays;
 };
 
 struct WidgetFilesystemTaskStartResult

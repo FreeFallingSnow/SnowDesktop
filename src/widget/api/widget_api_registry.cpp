@@ -255,6 +255,7 @@ constexpr auto kHostFeatures = std::to_array<std::string_view>({
     "task.filesystem.access",
     "task.filesystem.binary",
     "task.filesystem.image",
+    "task.filesystem.image.gif",
     "task.filesystem.list.names",
     "task.filesystem.picker.multiple",
     "task.start",

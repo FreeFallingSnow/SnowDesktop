@@ -2226,10 +2226,14 @@ function data.subscribe(topic, options) end
 ---@field grantHandles? boolean Defaults to true. False requires task.filesystem.list.names and omits child handles without consuming persistent handle quota.
 
 ---@class SnowFilesystemImageArguments: SnowFilesystemHandleArguments
+---@field animateGif? boolean Request a row-major GIF atlas with task.filesystem.image.gif. maxDimension limits each frame.
 ---@field name? string Direct child filename for a folder handle; omit for a file handle. No separators, traversal, alternate streams, or reparse points.
 ---@field maxDimension? integer Longest output edge, 1 through 2048; default 2048. The aspect ratio is preserved without upscaling.
 
 ---@class SnowFilesystemImageTaskValue: SnowFilesystemMetadata
+---@field frameWidth? integer Atlas cell width in pixels
+---@field frameHeight? integer Atlas cell height in pixels
+---@field frameDelays? integer[] One delay in milliseconds per frame in row-major order
 ---@field image SnowImageResource Temporary instance-scoped handle for draw.image, draw.imageFit or view.image. Do not persist; reload if resource.status reports eviction.
 ---@field width integer Decoded width after EXIF orientation and scaling.
 ---@field height integer Decoded height after EXIF orientation and scaling.

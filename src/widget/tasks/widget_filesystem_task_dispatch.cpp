@@ -163,6 +163,19 @@ void FilesystemTaskPayload::PushValue(lua_State* state, std::string_view taskNam
         lua_setfield(state, -2, "image");
         SetInteger(state, "width", result.image->width);
         SetInteger(state, "height", result.image->height);
+        if (!result.frameDelays.empty())
+        {
+            SetInteger(state, "frameWidth", result.frameWidth);
+            SetInteger(state, "frameHeight", result.frameHeight);
+            lua_createtable(state, static_cast<int>(result.frameDelays.size()), 0);
+            lua_Integer index = 1;
+            for (const auto delay : result.frameDelays)
+            {
+                lua_pushinteger(state, delay);
+                lua_rawseti(state, -2, index++);
+            }
+            lua_setfield(state, -2, "frameDelays");
+        }
     }
     else if (taskName == "filesystem.read")
     {

@@ -3049,7 +3049,12 @@ task.start("filesystem.image", { handle = selectedFolder, name = "photo.jpg" })
 `draw.image`、`draw.imageFit`、`view.image`，不得写入 storage。
 最长边默认及最大 2048，可指定 1–2048，保持比例且不放大小图。文件上限 64 MiB、源图最多
 32768×32768 且总像素不超过 64 Mi；WIC 支持的格式按首帧解码，并应用 EXIF 方向。
-GIF/TIFF 不播放动画；WebP 等格式取决于系统解码器。损坏或不支持的文件返回
+默认只读取 GIF/TIFF 首帧。具备 `task.filesystem.image.gif` 时，传入 `animateGif=true`
+可让多帧 GIF 返回按行排列的合成帧图集。此时 `width/height` 为图集尺寸，`maxDimension`
+限制单帧最长边。按 `frameWidth/frameHeight` 用 `draw.imageRegion` 取帧，按
+`frameDelays` 数组（毫秒，低于 20 ms 按 100 ms）自行控制播放与循环。
+图集最大 2048×2048，必要时缩小帧。超过 512 帧、画布超过 8 Mi 像素或累计超过
+256 Mi 像素时回退首帧，静态结果无上述三个帧字段；WebP 等格式取决于系统解码器。损坏或不支持的文件返回
 `imageDecodeFailed`，超尺寸返回 `imageDimensionsInvalid`，打开失败为 `imageOpenFailed`。
 任务受取消、实例销毁、权限撤回和来源句柄约束；禁止跨实例使用图片资源。
 共享运行时图片的 CPU 像素缓存上限 64 MiB，GPU 位图随资源一起淘汰，原有实例/全局数量
