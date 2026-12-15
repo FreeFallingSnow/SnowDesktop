@@ -302,6 +302,9 @@ struct BackendServer::Impl
         SD_OPTION(searchInput, SettingsSearchIndexInput)
         SD_OPTION(startupConflict, GeneralStartupConflict)
         SD_OPTION(windowSupportStatus, window_support::SupportStatus)
+        TypedChannel{channel}.Bind<std::uint32_t, bool>("options.thermalReadings", [this](bool start) {
+            return options.thermalReadings ? options.thermalReadings(start) : 0u;
+        });
         SD_OPTION(appliedFont, app_fonts::Selection)
         SD_OPTION(advancedFeatureStatus, GeneralAdvancedFeatureStatus)
         SD_OPTION(diagnosticLogPath, std::wstring)
@@ -618,6 +621,9 @@ SettingsWindowHostOptions CreateRemoteHostOptions(Channel& channel)
     SD_REMOTE_OPTION(searchInput, SettingsSearchIndexInput)
     SD_REMOTE_OPTION(startupConflict, GeneralStartupConflict)
     SD_REMOTE_OPTION(windowSupportStatus, window_support::SupportStatus)
+    options.thermalReadings = [&channel](bool start) {
+        return TypedChannel{channel}.Call<std::uint32_t>("options.thermalReadings", start);
+    };
     SD_REMOTE_OPTION(appliedFont, app_fonts::Selection)
     SD_REMOTE_OPTION(advancedFeatureStatus, GeneralAdvancedFeatureStatus)
     SD_REMOTE_OPTION(diagnosticLogPath, std::wstring)

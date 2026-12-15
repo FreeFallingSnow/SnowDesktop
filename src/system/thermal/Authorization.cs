@@ -42,14 +42,14 @@ internal static class Authorization
             definition.Triggers.Count == 0;
     }
 
-    // Exit codes 0/10/11 describe disabled, authorized and repair needed.
+    // Keep in sync with ThermalAuthorization in thermal_authorization.h.
     internal static int Status()
     {
         dynamic task = Find(Scheduler().GetFolder("\\"));
         if (task == null) return 0;
-        return Matches(task) && task.Enabled && File.Exists(Installed) &&
-            FileVersionInfo.GetVersionInfo(Installed).FileVersion ==
-            FileVersionInfo.GetVersionInfo(typeof(Authorization).Assembly.Location).FileVersion ? 10 : 11;
+        if (!Matches(task) || !task.Enabled || !File.Exists(Installed)) return 11;
+        return FileVersionInfo.GetVersionInfo(Installed).FileVersion ==
+            FileVersionInfo.GetVersionInfo(typeof(Authorization).Assembly.Location).FileVersion ? 10 : 12;
     }
 
     internal static int Configure(bool enable, string sid)

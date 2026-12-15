@@ -44,6 +44,7 @@ struct GeneralPageActions
         setAutoStart;
     std::function<bool(std::uint64_t generation, int priority)> setAutoStartPriority;
     std::function<GeneralStartupConflict()> queryStartupConflict;
+    std::function<std::uint32_t(bool start)> thermalReadings;
     std::function<window_support::SupportStatus()> queryWindowSupport;
     std::function<void(bool)> configureWindowSupport;
     std::function<GeneralAdvancedFeatureStatus()> queryAdvancedFeatureStatus;

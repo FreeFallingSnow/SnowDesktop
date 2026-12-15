@@ -2115,6 +2115,11 @@ struct SettingsWindowHost::Impl
             }
             return state->owner->options.startupConflict();
         };
+        general.thermalReadings = [weak](bool start) {
+            const auto state = weak.lock();
+            return state && state->alive.load() && state->owner && state->owner->options.thermalReadings
+                ? state->owner->options.thermalReadings(start) : 0u;
+        };
         general.queryWindowSupport = [weak]() {
             const auto state = weak.lock();
             return state && state->alive.load() && state->owner && state->owner->options.windowSupportStatus
@@ -4314,7 +4319,7 @@ bool SettingsWindowHost::Open(const SettingsRoute& route)
     // Reopening the same destination must replay its locator after the HWND
     // is visible, including when a previous visit already consumed the pulse.
     if (impl_->shell && route.page == SettingsPage::General &&
-        (route.focusId == "general.windowSupport" || route.focusId == "general.steamRoom"))
+        (route.focusId == "general.windowSupport" || route.focusId == "general.thermal" || route.focusId == "general.steamRoom"))
         (void)impl_->shell->Navigate(route, false);
 
     if (snapshot && impl_->shell &&

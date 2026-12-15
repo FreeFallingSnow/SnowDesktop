@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <chrono>
 #include <cstring>
 #include <ctime>
 #include <filesystem>
@@ -133,6 +134,110 @@ void UseInlineDisclosureStyle(const muxc::Expander& expander)
     });
 }
 
+// The two authorization surfaces share their layout and action policy.
+struct AuthorizationCard
+{
+    SettingsCard card;
+    SettingRow row;
+    muxc::Expander expander{nullptr};
+    muxc::Button enable{nullptr}, revoke{nullptr};
+    std::array<muxc::TextBlock, 3> titles{nullptr, nullptr, nullptr};
+    std::array<muxc::TextBlock, 3> descriptions{nullptr, nullptr, nullptr};
+
+    void Initialize(const mux::Style& style, const muxc::StackPanel& page,
+        const muxc::HyperlinkButton& detailsLink = nullptr)
+    {
+        InitializeCard(card, style, page, false);
+        expander = muxc::Expander{};
+        expander.HorizontalAlignment(mux::HorizontalAlignment::Stretch);
+        expander.HorizontalContentAlignment(mux::HorizontalAlignment::Stretch);
+        UseInlineDisclosureStyle(expander);
+        muxc::StackPanel buttons;
+        buttons.Orientation(muxc::Orientation::Horizontal);
+        buttons.Spacing(8);
+        buttons.HorizontalAlignment(mux::HorizontalAlignment::Right);
+        buttons.VerticalAlignment(mux::VerticalAlignment::Center);
+        enable = muxc::Button{};
+        revoke = muxc::Button{};
+        buttons.Children().Append(enable);
+        buttons.Children().Append(revoke);
+        row.Initialize(buttons, 0.0);
+        row.SetControlAlignment(mux::HorizontalAlignment::Right);
+        row.root.MinHeight(34.0);
+        expander.Header(row.root);
+        muxc::StackPanel features;
+        features.Spacing(12.0);
+        features.Margin({0.0, 12.0, 0.0, 0.0});
+        for (std::size_t i = 0; i < titles.size(); ++i)
+        {
+            muxc::StackPanel feature;
+            feature.Spacing(4.0);
+            auto& title = titles[i];
+            title = muxc::TextBlock{};
+            title.FontWeight(winrt::Windows::UI::Text::FontWeights::SemiBold());
+            title.TextWrapping(mux::TextWrapping::Wrap);
+            auto& description = descriptions[i];
+            description = muxc::TextBlock{};
+            description.FontSize(12.0);
+            description.Opacity(0.68);
+            description.TextWrapping(mux::TextWrapping::Wrap);
+            feature.Children().Append(title);
+            feature.Children().Append(description);
+            if (detailsLink && i + 1 == titles.size())
+            {
+                muxc::Grid line;
+                line.ColumnSpacing(8);
+                muxc::ColumnDefinition linkColumn;
+                linkColumn.Width(mux::GridLengthHelper::Auto());
+                line.ColumnDefinitions().Append(muxc::ColumnDefinition{});
+                line.ColumnDefinitions().Append(linkColumn);
+                muxc::Grid::SetColumn(detailsLink, 1);
+                detailsLink.VerticalAlignment(mux::VerticalAlignment::Center);
+                line.Children().Append(feature);
+                line.Children().Append(detailsLink);
+                features.Children().Append(line);
+            }
+            else features.Children().Append(feature);
+        }
+        expander.Content(features);
+        const auto weakFeatures = winrt::make_weak(features);
+        expander.SizeChanged([weakFeatures](const auto&, const mux::SizeChangedEventArgs& args) {
+            if (const auto body = weakFeatures.get()) body.Width(std::max(0.0, static_cast<double>(args.NewSize().Width)));
+        });
+        card.content.Children().Append(expander);
+    }
+
+    void SetFeature(std::size_t index, const std::wstring& title, const std::wstring& description)
+    {
+        titles[index].Text(title);
+        descriptions[index].Text(description);
+    }
+
+    struct State
+    {
+        bool registered, ready, elevated, updateAvailable, canEnable, canRevoke;
+    };
+
+    void Refresh(const std::wstring& title, const std::wstring& status, const State& state, const auto& localize)
+    {
+        row.SetText(title, status);
+        const auto enableText = localize(state.updateAvailable ? "settings.general.windowSupport.update" :
+            state.registered ? "settings.general.windowSupport.repair" : "settings.general.windowSupport.enable");
+        const auto revokeText = localize("settings.general.windowSupport.disable");
+        enable.Content(winrt::box_value(enableText));
+        revoke.Content(winrt::box_value(revokeText));
+        enable.Visibility(state.elevated || (state.ready && !state.updateAvailable)
+            ? mux::Visibility::Collapsed : mux::Visibility::Visible);
+        revoke.Visibility(state.registered ? mux::Visibility::Visible : mux::Visibility::Collapsed);
+        enable.IsEnabled(state.canEnable);
+        revoke.IsEnabled(state.canRevoke);
+        muxa::AutomationProperties::SetName(expander, title);
+        muxa::AutomationProperties::SetHelpText(expander, status);
+        muxa::AutomationProperties::SetName(enable, enableText);
+        muxa::AutomationProperties::SetName(revoke, revokeText);
+    }
+};
+
 struct HotkeySettingRow
 {
     SettingRow row;
@@ -202,20 +307,15 @@ struct GeneralPagePresenter::Impl
     muxc::InfoBar nativeDesktopNotice{nullptr};
     muxc::Button enableSoftwareDesktopButton{nullptr};
     SettingsCard startupCard;
-    SettingsCard thermalCard;
-    SettingRow thermalRow;
-    muxc::Button enableThermal{nullptr}, disableThermal{nullptr};
+    AuthorizationCard thermalCard, windowSupportCard;
     muxc::HyperlinkButton thermalDriver{nullptr};
-    winrt::event_token enableThermalToken{}, disableThermalToken{};
+    winrt::event_token enableThermalToken{}, disableThermalToken{}, thermalTick{}, thermalLoaded{};
     std::shared_ptr<int> thermalLifetime = std::make_shared<int>(0);
-    DWORD thermalStatus = 0;
-    bool thermalBusy = false, thermalFailed = false;
-    SettingsCard windowSupportCard;
-    SettingRow windowSupportRow;
-    muxc::Expander windowSupportExpander{nullptr};
-    std::array<muxc::TextBlock, 3> windowSupportFeatureTitles{nullptr, nullptr, nullptr};
-    std::array<muxc::TextBlock, 3> windowSupportFeatureDescriptions{nullptr, nullptr, nullptr};
-    muxc::Button enableWindowSupport{nullptr}, disableWindowSupport{nullptr};
+    ThermalAuthorization thermalStatus = ThermalAuthorization::Disabled;
+    ThermalReading thermalReading = ThermalReading::Unknown;
+    mux::DispatcherTimer thermalTimer{nullptr};
+    ULONGLONG thermalDeadline = 0;
+    bool thermalBusy = false, thermalQuery = false, thermalFailed = false, hostElevated = false;
     winrt::event_token enableWindowSupportToken{}, disableWindowSupportToken{};
     SettingsCard advancedFeaturesCard;
     SettingsCard steamRoomCard;
@@ -460,75 +560,29 @@ struct GeneralPagePresenter::Impl
         presenter_controls::BindInfoBarVisibility(startupOwnershipNotice);
         startupCard.content.Children().Append(startupOwnershipNotice);
 
-        InitializeCard(windowSupportCard, cardStyle, root, false);
-        windowSupportExpander = muxc::Expander{};
-        windowSupportExpander.HorizontalAlignment(mux::HorizontalAlignment::Stretch);
-        windowSupportExpander.HorizontalContentAlignment(mux::HorizontalAlignment::Stretch);
-        UseInlineDisclosureStyle(windowSupportExpander);
-        muxc::StackPanel windowSupportActions;
-        windowSupportActions.Orientation(muxc::Orientation::Horizontal);
-        windowSupportActions.Spacing(8);
-        windowSupportActions.HorizontalAlignment(mux::HorizontalAlignment::Right);
-        windowSupportActions.VerticalAlignment(mux::VerticalAlignment::Center);
-        enableWindowSupport = muxc::Button{};
-        disableWindowSupport = muxc::Button{};
-        enableWindowSupportToken = enableWindowSupport.Click([this](const auto&, const auto&) {
+        windowSupportCard.Initialize(cardStyle, root);
+        enableWindowSupportToken = windowSupportCard.enable.Click([this](const auto&, const auto&) {
             if (actions.configureWindowSupport) actions.configureWindowSupport(true);
             RefreshWindowSupport();
         });
-        disableWindowSupportToken = disableWindowSupport.Click([this](const auto&, const auto&) {
+        disableWindowSupportToken = windowSupportCard.revoke.Click([this](const auto&, const auto&) {
             if (actions.configureWindowSupport) actions.configureWindowSupport(false);
             RefreshWindowSupport();
         });
-        windowSupportActions.Children().Append(enableWindowSupport);
-        windowSupportActions.Children().Append(disableWindowSupport);
-        windowSupportRow.Initialize(windowSupportActions, 0.0);
-        windowSupportRow.SetControlAlignment(mux::HorizontalAlignment::Right);
-        windowSupportRow.root.MinHeight(34.0);
-        windowSupportExpander.Header(windowSupportRow.root);
-        muxc::StackPanel windowSupportFeatures;
-        windowSupportFeatures.Spacing(12.0);
-        windowSupportFeatures.Margin({0.0, 12.0, 0.0, 0.0});
-        for (std::size_t i = 0; i < windowSupportFeatureTitles.size(); ++i)
-        {
-            muxc::StackPanel feature;
-            feature.Spacing(4.0);
-            auto& title = windowSupportFeatureTitles[i];
-            title = muxc::TextBlock{};
-            title.FontWeight(winrt::Windows::UI::Text::FontWeights::SemiBold());
-            title.TextWrapping(mux::TextWrapping::Wrap);
-            auto& description = windowSupportFeatureDescriptions[i];
-            description = muxc::TextBlock{};
-            description.FontSize(12.0);
-            description.Opacity(0.68);
-            description.TextWrapping(mux::TextWrapping::Wrap);
-            feature.Children().Append(title);
-            feature.Children().Append(description);
-            windowSupportFeatures.Children().Append(feature);
-        }
-        windowSupportExpander.Content(windowSupportFeatures);
-        const auto weakFeatures = winrt::make_weak(windowSupportFeatures);
-        windowSupportExpander.SizeChanged([weakFeatures](const auto&, const mux::SizeChangedEventArgs& args) {
-            if (const auto body = weakFeatures.get()) body.Width(std::max(0.0, static_cast<double>(args.NewSize().Width)));
-        });
-        windowSupportCard.content.Children().Append(windowSupportExpander);
 
-        InitializeCard(thermalCard, cardStyle, root, false);
-        muxc::StackPanel thermalActions;
-        thermalActions.Spacing(6);
-        enableThermal = muxc::Button{};
-        disableThermal = muxc::Button{};
         thermalDriver = muxc::HyperlinkButton{};
         thermalDriver.NavigateUri(winrt::Windows::Foundation::Uri(L"https://pawnio.eu/"));
-        thermalActions.Children().Append(enableThermal);
-        thermalActions.Children().Append(disableThermal);
-        thermalActions.Children().Append(thermalDriver);
-        thermalRow.Initialize(thermalActions, 0.0);
-        thermalRow.SetControlAlignment(mux::HorizontalAlignment::Right);
-        thermalCard.content.Children().Append(thermalRow.root);
-        enableThermalToken = enableThermal.Click([this](const auto&, const auto&) { ConfigureThermal(1); });
-        disableThermalToken = disableThermal.Click([this](const auto&, const auto&) { ConfigureThermal(-1); });
-        ConfigureThermal(0);
+        thermalCard.Initialize(cardStyle, root, thermalDriver);
+        enableThermalToken = thermalCard.enable.Click([this](const auto&, const auto&) { ConfigureThermal(1); });
+        disableThermalToken = thermalCard.revoke.Click([this](const auto&, const auto&) { ConfigureThermal(-1); });
+        thermalTimer = mux::DispatcherTimer{};
+        thermalTimer.Interval(std::chrono::milliseconds(750));
+        thermalTick = thermalTimer.Tick([this](const auto&, const auto&) { CheckTemperatures(false); });
+        thermalLoaded = thermalCard.expander.Loaded([this](const auto&, const auto&) {
+            if (closed) return;
+            ConfigureThermal(0);
+            CheckTemperatures(true);
+        });
 
         InitializeCard(advancedFeaturesCard, cardStyle, root, false);
         advancedFeaturesCard.content.Children().Clear();
@@ -1587,20 +1641,53 @@ struct GeneralPagePresenter::Impl
 
     void RefreshThermal()
     {
-        const bool registered = thermalStatus == 10 || thermalStatus == 11;
-        const char* key = thermalBusy ? "settings.general.windowSupport.configuring"
+        const bool authorized = thermalStatus == ThermalAuthorization::Enabled;
+        const bool update = thermalStatus == ThermalAuthorization::Update;
+        const bool repair = thermalStatus == ThermalAuthorization::Repair;
+        const bool registered = authorized || repair || update;
+        const char* key = thermalQuery ? "settings.general.thermal.checking"
+            : thermalBusy ? "settings.general.windowSupport.configuring"
             : thermalFailed ? "settings.general.windowSupport.configurationFailed"
-            : thermalStatus == 10 ? "settings.general.windowSupport.helper"
-            : thermalStatus == 11 ? "settings.general.windowSupport.repair"
-            : "settings.general.windowSupport.disabled";
-        thermalRow.SetText(L("settings.general.thermal.title"), L("settings.general.thermal.description") + L" " + L(key));
-        enableThermal.Content(winrt::box_value(L(registered ? "settings.general.windowSupport.repair" :
-            "settings.general.windowSupport.enable")));
-        disableThermal.Content(winrt::box_value(L("settings.general.windowSupport.disable")));
+            : !hostElevated && repair ? "settings.general.thermal.unavailable"
+            : !hostElevated && update ? "settings.general.windowSupport.updateAvailable"
+            : thermalReading == ThermalReading::DriverMissing ? "settings.general.thermal.recommendDriver"
+            : thermalReading == ThermalReading::Incomplete ? (authorized || hostElevated
+                ? "settings.general.thermal.partial" : "settings.general.thermal.recommendEnable")
+            : authorized || hostElevated ? "settings.general.windowSupport.helper"
+            : thermalReading == ThermalReading::Checking ? "settings.general.thermal.checking"
+            : thermalReading == ThermalReading::Available ? "settings.general.thermal.notRequired"
+            : actions.thermalReadings ? "settings.general.thermal.unknown" : "settings.general.windowSupport.disabled";
+        thermalCard.Refresh(L("settings.general.thermal.title"), L(key),
+            {registered, authorized, hostElevated, update, !thermalBusy, !thermalBusy},
+            [this](const char* name) { return L(name); });
+        thermalCard.SetFeature(0, L("settings.general.thermal.cpu.title"), L("settings.general.thermal.cpu.description"));
+        thermalCard.SetFeature(1, L("settings.general.thermal.gpu.title"), L("settings.general.thermal.gpu.description"));
+        thermalCard.SetFeature(2, L("settings.general.thermal.pawnio.title"), L("settings.general.thermal.pawnio.description"));
         thermalDriver.Content(winrt::box_value(L("settings.general.thermal.driver")));
-        disableThermal.Visibility(registered ? mux::Visibility::Visible : mux::Visibility::Collapsed);
-        enableThermal.IsEnabled(!thermalBusy);
-        disableThermal.IsEnabled(!thermalBusy);
+    }
+
+    void CheckTemperatures(bool start)
+    {
+        if (start)
+        {
+            thermalTimer.Stop();
+            thermalDeadline = GetTickCount64() + 8000;
+        }
+        if (closed || !thermalCard.expander.IsLoaded() || !actions.thermalReadings)
+        {
+            thermalTimer.Stop();
+            return;
+        }
+        try
+        {
+            thermalReading = static_cast<ThermalReading>(actions.thermalReadings(start));
+        }
+        catch (...) { thermalReading = ThermalReading::Unknown; }
+        if (thermalReading == ThermalReading::Checking && GetTickCount64() >= thermalDeadline)
+            thermalReading = ThermalReading::Unknown;
+        if (thermalReading != ThermalReading::Checking) thermalTimer.Stop();
+        else if (start) thermalTimer.Start();
+        RefreshThermal();
     }
 
     winrt::fire_and_forget ConfigureThermal(int operation)
@@ -1609,18 +1696,21 @@ struct GeneralPagePresenter::Impl
         {
             if (thermalBusy) co_return;
             const std::weak_ptr<int> lifetime = thermalLifetime;
-            const auto queue = thermalRow.root.DispatcherQueue();
+            const auto queue = thermalCard.row.root.DispatcherQueue();
+            thermalQuery = operation == 0;
             thermalBusy = true;
             RefreshThermal();
             co_await winrt::resume_background();
             const bool failed = operation != 0 &&
                 ThermalAuthorizationCommand(operation > 0 ? L"enable" : L"disable") != 0;
-            const DWORD status = ThermalAuthorizationCommand(L"status");
-            queue.TryEnqueue([this, lifetime, status, failed] {
+            const auto status = static_cast<ThermalAuthorization>(ThermalAuthorizationCommand(L"status"));
+            queue.TryEnqueue([this, lifetime, status, failed, operation] {
                 if (lifetime.expired()) return;
+                thermalQuery = false;
                 thermalBusy = false;
-                thermalFailed = failed || status == 1;
+                thermalFailed = failed || status == ThermalAuthorization::Failed;
                 thermalStatus = status;
+                if (operation != 0 && !thermalFailed) CheckTemperatures(true);
                 RefreshThermal();
             });
         }
@@ -1629,7 +1719,6 @@ struct GeneralPagePresenter::Impl
 
     void RefreshLocalizedText()
     {
-        RefreshThermal();
         dockStorageToggleRow.SetText(L("settings.desktopContentStorage.enabled"), L("settings.desktopContentStorage.description"));
         RefreshDockStorageMigration();
         RefreshDockStorageDirectoryText();
@@ -1818,30 +1907,19 @@ struct GeneralPagePresenter::Impl
         if ((helper || status.hostElevated) && !complete) description += L" " + L("settings.general.windowSupport.partial");
         if (!configuring && !starting && status.error && status.error != ERROR_CANCELLED)
             description += L" (" + std::to_wstring(status.error) + L")";
-        windowSupportRow.SetText(L("settings.general.windowSupport.title"), description);
-        const std::array titles{L("settings.general.windowSupport.features.pin.title"),
-            L("settings.general.windowSupport.features.animation.title"), L("settings.general.windowSupport.features.dock.title")};
-        const std::array descriptions{L("settings.general.windowSupport.features.pin.description"),
-            L("settings.general.windowSupport.features.animation.description"), L("settings.general.windowSupport.features.dock.description")};
-        for (std::size_t i = 0; i < windowSupportFeatureTitles.size(); ++i)
-        {
-            windowSupportFeatureTitles[i].Text(titles[i]);
-            windowSupportFeatureDescriptions[i].Text(descriptions[i]);
-        }
-        const auto enableText = status.updateAvailable ? L("settings.general.windowSupport.update") :
-            L(registered || status.authorization == AuthorizationState::Invalid
-                ? "settings.general.windowSupport.repair" : "settings.general.windowSupport.enable");
-        enableWindowSupport.Content(winrt::box_value(enableText));
-        disableWindowSupport.Content(winrt::box_value(L("settings.general.windowSupport.disable")));
-        enableWindowSupport.Visibility(status.hostElevated || (helper && complete && !status.updateAvailable)
-            ? mux::Visibility::Collapsed : mux::Visibility::Visible);
-        disableWindowSupport.Visibility(registered || status.authorization == AuthorizationState::Invalid
-            ? mux::Visibility::Visible : mux::Visibility::Collapsed);
-        enableWindowSupport.IsEnabled(!configuring && !starting && static_cast<bool>(actions.configureWindowSupport));
-        disableWindowSupport.IsEnabled(!configuring && static_cast<bool>(actions.configureWindowSupport));
-        muxa::AutomationProperties::SetName(windowSupportExpander, L("settings.general.windowSupport.title"));
-        muxa::AutomationProperties::SetName(enableWindowSupport, enableText);
-        muxa::AutomationProperties::SetName(disableWindowSupport, L("settings.general.windowSupport.disable"));
+        windowSupportCard.SetFeature(0, L("settings.general.windowSupport.features.pin.title"),
+            L("settings.general.windowSupport.features.pin.description"));
+        windowSupportCard.SetFeature(1, L("settings.general.windowSupport.features.animation.title"),
+            L("settings.general.windowSupport.features.animation.description"));
+        windowSupportCard.SetFeature(2, L("settings.general.windowSupport.features.dock.title"),
+            L("settings.general.windowSupport.features.dock.description"));
+        const bool canConfigure = !configuring && static_cast<bool>(actions.configureWindowSupport);
+        windowSupportCard.Refresh(L("settings.general.windowSupport.title"), description,
+            {registered || status.authorization == AuthorizationState::Invalid, helper && complete,
+                status.hostElevated, status.updateAvailable, canConfigure && !starting, canConfigure},
+            [this](const char* name) { return L(name); });
+        hostElevated = status.hostElevated;
+        RefreshThermal();
     }
 
     void RefreshStartupConflict()
@@ -2197,10 +2275,13 @@ struct GeneralPagePresenter::Impl
             steamRoomPrimary.Click(steamRoomPrimaryToken);
             steamRoomLeave.Click(steamRoomLeaveToken);
             thermalLifetime.reset();
-            enableThermal.Click(enableThermalToken);
-            disableThermal.Click(disableThermalToken);
-            enableWindowSupport.Click(enableWindowSupportToken);
-            disableWindowSupport.Click(disableWindowSupportToken);
+            thermalCard.expander.Loaded(thermalLoaded);
+            thermalTimer.Stop();
+            thermalTimer.Tick(thermalTick);
+            thermalCard.enable.Click(enableThermalToken);
+            thermalCard.revoke.Click(disableThermalToken);
+            windowSupportCard.enable.Click(enableWindowSupportToken);
+            windowSupportCard.revoke.Click(disableWindowSupportToken);
             registerAdvancedFeaturesButton.Click(
                 registerAdvancedFeaturesToken);
             retryAdvancedFeaturesButton.Click(retryAdvancedFeaturesToken);
@@ -2330,8 +2411,8 @@ void GeneralPagePresenter::RegisterFocusTargets(
     registerAliases(impl_->steamPresenceToggle, {"general.steamRunningStatus"});
     registerAliases(impl_->steamRoomRow.root, {"general.steamRoom"});
     registerAliases(impl_->steamRoomToggle, {"general.steamRoom.toggle"});
-    registerAliases(impl_->thermalRow.root, {"general.thermal"});
-    registerAliases(impl_->windowSupportExpander, {"general.windowSupport"});
+    registerAliases(impl_->thermalCard.expander, {"general.thermal"});
+    registerAliases(impl_->windowSupportCard.expander, {"general.windowSupport"});
     registerAliases(impl_->advancedFeatureExpander,
         {"general.advancedFeatures", "general.advancedFeatures.unlockRequired"});
     registerAliases(impl_->softwareDesktopToggle,
@@ -2390,11 +2471,11 @@ mux::FrameworkElement GeneralPagePresenter::FocusTarget(std::string_view focusId
             *prerequisite = {"settings.search.prerequisite.enable", std::wstring(impl_->idleHideRow.label.Text().c_str())};
         return impl_->idleHideToggle;
     }
-    if (focusId == "general.thermal") return impl_->thermalRow.root;
-    if (focusId == "general.windowSupport")
+    if (focusId == "general.thermal" || focusId == "general.windowSupport")
     {
-        if (reveal) impl_->windowSupportExpander.IsExpanded(true);
-        return impl_->windowSupportExpander;
+        const auto& card = focusId == "general.thermal" ? impl_->thermalCard : impl_->windowSupportCard;
+        if (reveal) card.expander.IsExpanded(true);
+        return card.expander;
     }
     if (focusId == "general.steamRoom" || focusId == "general.steamRoom.toggle")
     {
@@ -2478,6 +2559,7 @@ void GeneralPagePresenter::Deactivate() noexcept
 {
     if (!impl_ || impl_->closed) return;
     impl_->active = false;
+    impl_->thermalTimer.Stop();
     impl_->dockStorageConfirmation.reset();
     impl_->SetSteamRoomListening(false);
     impl_->onboarding->Activate(false);

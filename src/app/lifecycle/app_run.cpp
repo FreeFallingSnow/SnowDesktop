@@ -58,6 +58,7 @@
 #include "widget/settings/widget_engine_settings_backend.h"
 #include "widget/settings/widget_settings_service.h"
 #include "widget/data/widget_system_data_provider.h"
+#include "system/thermal_detection.h"
 
 #include "diagnostics/slow_call_limiter.h"
 #include "diagnostics/performance_trace.h"
@@ -1067,6 +1068,9 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
                 GeneralStartupConflictKind::InstalledVersionOwnsStartup;
         }
         return conflict;
+    };
+    settingsHostOptions.thermalReadings = [this, detection = std::make_shared<snowdesktop::ThermalDetection>()](bool start) {
+        return detection->Query(systemDataProvider_, generalSettings_.statusBar.gpuAdapterId, start);
     };
     settingsHostOptions.windowSupportStatus = [] {
         return snowdesktop::window_support::WindowSupport().Status();

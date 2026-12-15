@@ -195,8 +195,8 @@ constexpr StaticSearchDefinition kStaticSearchDefinitions[] = {
         "settings.general.startup.description"},
     {SettingsPage::General, "general.autoStartPriority",
         "app.settings.auto_start_priority", "app.settings.auto_start_priority_description"},
-    {SettingsPage::General, "general.thermal", "settings.general.thermal.title", "settings.general.thermal.description"},
     {SettingsPage::General, "general.windowSupport", "settings.general.windowSupport.title", "settings.general.windowSupport.disabled"},
+    {SettingsPage::General, "general.thermal", "settings.general.thermal.title", "settings.general.thermal.description"},
     {SettingsPage::General, "general.steamRunningStatus", "settings.general.steamRunningStatus", ""},
     {SettingsPage::General, "general.steamRoom", "settings.general.steamRoom", "settings.general.steamRoom.description"},
     {SettingsPage::General, "general.advancedFeatures",
@@ -861,6 +861,10 @@ inline void PopulateSettingsSearchCatalog(SettingsSearchIndexInput& input,
                 if (definition.descriptionKey[0] != '\0')
                     descriptor.description = L(definition.descriptionKey);
                 descriptor.context = pageContext(descriptor.page);
+                if (descriptor.focusId == "general.thermal")
+                    for (const auto* key : {"settings.general.thermal.cpu.title", "settings.general.thermal.gpu.title",
+                             "settings.general.thermal.pawnio.title", "settings.general.thermal.driver"})
+                        descriptor.keywords.push_back(L(key));
                 if (descriptor.focusId == "general.windowSupport")
                     for (const auto* key : {"settings.general.windowSupport.features.pin.title",
                              "settings.general.windowSupport.features.animation.title",
