@@ -29,6 +29,8 @@ struct FloatingOptions
     bool draggable = true;
     bool defaultTopmost = false;
     bool startDrag = false;
+    bool dragMotion = false;
+    int followSpeed = 360;
     std::uint64_t followerGeneration = 0;
     bool resizable = false;
     bool focusable = true;
@@ -62,6 +64,8 @@ struct FloatingWindow
     bool dragging = false;
     bool focused = false;
     POINT followOffset{};
+    std::optional<POINT> travel, dragPoint;
+    std::optional<POINT> followPoint;
     int cornerRadius = 0; // Effective radius after layout, in physical pixels.
     POINT position{};
     SIZE size{};

@@ -61,7 +61,7 @@ bool ReadLocation(const InteractionValue& value, FloatingOptions& options, bool 
 }
 
 bool ReadOptions(lua_State* state, FloatingOptions& options, bool& reposition, bool create,
-    std::string& followerId)
+    std::string& followerId, std::optional<POINT>& followPoint)
 {
     if (lua_isnoneornil(state, 2)) return true;
     InteractionValue input;
@@ -74,7 +74,18 @@ bool ReadOptions(lua_State* state, FloatingOptions& options, bool& reposition, b
         return false;
     for (const auto& [name, value] : input.object)
     {
-        if (name == "placement" || name == "position")
+        if (name == "followPoint" && !create && input.object.size() == 1)
+        {
+            FloatingOptions point;
+            if (!ReadLocation(value, point, true)) return false;
+            followPoint = point.position;
+        }
+        else if (name == "followSpeed" && create)
+        {
+            if (!ReadInteger(value, options.followSpeed, 64, 1200)) return false;
+            options.dragMotion = true;
+        }
+        else if (name == "placement" || name == "position")
         {
             if (reposition || !ReadLocation(value, options, name == "position")) return false;
             reposition = true;
@@ -261,7 +272,23 @@ int WidgetEngine::RuntimeFloatingLua(lua_State* state, std::string_view operatio
         if (create) options.title = Utf8ToWide(widget.name);
         bool reposition = false;
         std::string followerId;
-        if (!ReadOptions(state, options, reposition, create, followerId)) return fail("invalidOptions");
+        std::optional<POINT> followPoint;
+        if (!ReadOptions(state, options, reposition, create, followerId, followPoint)) return fail("invalidOptions");
+        if (options.dragMotion && !WidgetDeclaresFeature(widget, "widget.floating.dragMotion"))
+            return fail("featureNotDeclared");
+        if (options.dragMotion && !options.startDrag) return fail("invalidOptions");
+        if (followPoint)
+        {
+            auto& window = it->second.window;
+            if (!options.dragMotion || !options.followerGeneration || !window.dragPoint ||
+                followPoint->x < 0 || followPoint->y < 0 ||
+                followPoint->x > window.size.cx || followPoint->y > window.size.cy)
+                return fail("invalidOptions");
+            // Consumed by the active drag timer. No option revision or layout pass.
+            window.followPoint = followPoint;
+            lua_pushboolean(state, true);
+            return 1;
+        }
         if ((options.anchor == "widget" || !followerId.empty()) &&
             !WidgetDeclaresFeature(widget, "widget.floating.followDrag")) return fail("featureNotDeclared");
         if (!followerId.empty())
@@ -353,6 +380,8 @@ void WidgetEngine::ReportFloating(const std::wstring& id, const std::string& sur
     state.opened = actual.opened && !ending;
     state.focused = actual.focused && state.visible;
     state.dragging = actual.dragging && state.visible;
+    state.dragPoint = state.dragging ? actual.dragPoint : std::nullopt;
+    if (!state.dragging) state.followPoint.reset();
     state.closing |= ending;
     if (hiding || ending)
     {
@@ -397,7 +426,18 @@ void WidgetEngine::ReportFloating(const std::wstring& id, const std::string& sur
                     lua_pushstring(L, drop->surface.c_str() + 9); lua_setfield(L, -2, "dropFloatingId");
                 }
             }
-            if (std::string_view(action) == "followMove")
+            const std::string_view eventName(action);
+            if (actual.dragPoint && (eventName == "dragStart" || eventName == "dragMove"))
+            {
+                lua_pushinteger(L, actual.dragPoint->x); lua_setfield(L, -2, "dragX");
+                lua_pushinteger(L, actual.dragPoint->y); lua_setfield(L, -2, "dragY");
+            }
+            if (actual.travel && (eventName == "dragMove" || eventName == "followMove"))
+            {
+                lua_pushinteger(L, actual.travel->x); lua_setfield(L, -2, "travelX");
+                lua_pushinteger(L, actual.travel->y); lua_setfield(L, -2, "travelY");
+            }
+            if (eventName == "followMove")
             {
                 lua_pushinteger(L, actual.followOffset.x); lua_setfield(L, -2, "offsetX");
                 lua_pushinteger(L, actual.followOffset.y); lua_setfield(L, -2, "offsetY");

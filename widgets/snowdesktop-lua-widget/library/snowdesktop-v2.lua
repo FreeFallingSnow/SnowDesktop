@@ -785,8 +785,12 @@
 ---@field floatingId? string
 ---@field dropTargetKey? string Region of the same instance under the pointer on a floating dragEnd (move only). Requires widget.floating.dragDrop.
 ---@field dropFloatingId? string Present for sibling floating targets. A drop key without this ID targets the desktop.
----@field offsetX? integer Horizontal pointer offset from the follower center in DIPs on floating followMove.
----@field offsetY? integer Vertical pointer offset from the follower center in DIPs on floating followMove.
+---@field offsetX? integer Horizontal target offset from the follower center in DIPs on floating followMove.
+---@field offsetY? integer Vertical target offset from the follower center in DIPs on floating followMove.
+---@field dragX? integer Grip position in DIPs from the left window edge on a dragMotion dragStart or dragMove.
+---@field dragY? integer Grip position in DIPs from the top window edge on a dragMotion dragStart or dragMove.
+---@field travelX? integer Horizontal DIP movement of the pointer (dragMove) or follower (followMove).
+---@field travelY? integer Vertical DIP movement of the pointer (dragMove) or follower (followMove).
 ---@field dragging? boolean
 ---@field cornerRadius? integer Effective floating radius in physical pixels.
 ---@field position? {x:integer,y:integer}
@@ -1387,6 +1391,8 @@ function widget.closePopover() end
 ---@field defaultTopmost? boolean Create only. Initial pin state, subject to user controls and fullscreen policy. Probe widget.floating.defaultTopmost.
 ---@field startDrag? boolean Create only, in an immediate desktop dragStart action. Probe widget.floating.dragDrop.
 ---@field followerId? string Create only with startDrag. ID of a movable sibling to follow this drag. Probe widget.floating.followDrag.
+---@field followSpeed? integer Create with startDrag to enable dragMotion. Maximum 64..1200 DIPs per second. Probe widget.floating.dragMotion.
+---@field followPoint? {x:integer,y:integer} Update alone during a dragMotion drag with a follower. Target within the dragged outer window in DIPs.
 ---@field cornerRadius? integer Physical pixels, 0..2048, default 18. Probe widget.floating.cornerRadius. Ignored for transparent backgrounds.
 ---@field title? string
 ---@field width? integer Outer dimensions in DIPs, 32..2048. Default 320.

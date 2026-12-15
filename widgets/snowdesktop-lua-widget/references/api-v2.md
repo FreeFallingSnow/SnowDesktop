@@ -475,7 +475,7 @@ end
 | 调用 | 行为 |
 | --- | --- |
 | `widget.openFloating(id, options?)` | 仅新建时需要用户可信操作。重复打开同一 ID 保留现有窗口和选项。 |
-| `widget.updateFloating(id, changes)` | 仅修改传入的配置。拖动中返回 `nil, "dragging"`。 |
+| `widget.updateFloating(id, changes)` | 仅修改传入的配置。拖动中仅允许单独更新下述 `followPoint`，修改普通配置会返回 `nil, "dragging"`。 |
 | `widget.closeFloating(id)` | 异步关闭指定窗口。组件卸载或重载时宿主回收全部所属窗口。 |
 | `widget.floatingInfo(id)` | 返回 `opened/visible/focused/dragging/position/width/height/cornerRadius`。等到 opened 再读实际尺寸。 |
 | `widget.listFloating()` | 当前实例的 ID 数组，排除关闭中的窗口。 |
@@ -503,7 +503,7 @@ end
 使用 `widget.define` 的 `floating(context, model)` 绘制内容。和事件一样，`context.surface`
 为 `"floating"`，`context.floatingId` 指定窗口。各窗共享实例模型，各自维护内容尺寸、命中、滚动和焦点。
 普通动作的 `event.surface` 和 `event.floatingId` 指明来源。生命周期使用 `event.kind == "floating"`，
-`event.action` 为 `opened/failed/closed/visibilityChanged/focusChanged/dragStart/dragEnd/dragCancel/boundsChanged/followMove`。
+`event.action` 为 `opened/failed/closed/visibilityChanged/focusChanged/dragStart/dragMove/dragEnd/dragCancel/boundsChanged/followMove`。
 拖动与缩放分别用 `reason="move"` 和 `"resize"`。窗口事件本身不授予可信操作。
 在浮层事件中调用 `animation.requestFrame` 时为每个窗口使用独立帧名，隐藏或关闭会取消该窗口待处理的帧。
 
@@ -515,9 +515,21 @@ end
 `dropFloatingId`，命中桌面区域时只有键。未命中、取消或缩放时都没有这两个字段。
 取消从桌面接续的拖动会关闭新拖动窗，临时道具应在正常松手时自行关闭。
 
-跟随窗在拖动期间接收 `followMove`，`offsetX/offsetY` 是指针相对其中心的 DIP 偏移。
+跟随窗在拖动期间接收 `followMove`，`offsetX/offsetY` 是目标相对其中心的 DIP 偏移，默认目标为指针。
 跟随仅限可见、可拖动、位置未锁定的原窗口。松手、取消或关闭即停止，同 ID 重建不会接手。
 旧宿主上按能力分别省略这些选项与事件绑定，保留单击操作。
+
+需要跟踪拖动轨迹时，额外声明并探测 `widget.floating.dragMotion`。创建拖动窗时传
+`startDrag=true, followSpeed=290` 即可启用。速度范围 64–1200 DIP/秒，跟随窗会逐步加速，
+接近目标时减速，在距离目标约 45 DIP 处停止。省略时保持原有速度和 56 DIP 间距。
+
+- 拖动窗的 `dragStart` 和合并投递的 `dragMove` 会给出 `dragX/dragY`，单位为相对外框左上角的 DIP。
+  贴近屏幕边缘时窗口受工作区限制，按此处坐标绘制抓手。只有指针移动时才投递 `dragMove`。
+- `dragMove` 的 `travelX/travelY` 是指针位移，`followMove` 的同名字段是跟随窗实际移动的 DIP 数。
+  跨屏切换时跟随窗位移重置为零。按位移推进步幅，静止时可按需用窗口独立的动画帧。
+- 传有 `followerId` 时，可在本次拖动过程中调用
+  `widget.updateFloating(id, {followPoint={x=48,y=80}})` 指定跟随目标，坐标为当前拖动窗外框内的 DIP。
+  不可混传其他更新项。松手即清除。此调用不移动拖动窗，也不触发重新布局。
 
 即时模式在 `interaction.region` 注册 `dragWindow=true`，声明式模式可在支持该属性的节点上设置。
 按下后超过系统拖动阈值才移动窗口，拖动结束不会再执行点击。输入框、受控控件、捕获指针和图片拖动优先。

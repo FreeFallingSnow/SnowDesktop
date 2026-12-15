@@ -285,6 +285,7 @@ constexpr auto kHostFeatures = std::to_array<std::string_view>({
     "widget.floating.defaultTopmost",
     "widget.floating.dragDrop",
     "widget.floating.followDrag",
+    "widget.floating.dragMotion",
     "view.surface.floating",
     "widget.popover",
     "widget.bar",

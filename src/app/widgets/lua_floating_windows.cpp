@@ -222,13 +222,11 @@ struct LuaFloatingWindows::Impl
                 dirty = geometryDirty = true;
             }
             if (!changed || !visual || !input) return;
-            HDWP batch = BeginDeferWindowPos(2);
+            // The input window is owned by the visual. On affected desktops
+            // ending a deferred move of this pair fails with ERROR_INVALID_DWP_HANDLE
+            // and strands one USER object per pointer sample. Keep the Z order.
             for (const HWND window : {visual, input})
-                if (batch) batch = DeferWindowPos(batch, window, nullptr,
-                    origin.x, origin.y, w, h, kMoveFlags | SWP_NOZORDER);
-            if (!batch || !EndDeferWindowPos(batch))
-                for (const HWND window : {visual, input})
-                    SetWindowPos(window, nullptr, origin.x, origin.y, w, h, kMoveFlags | SWP_NOZORDER);
+                SetWindowPos(window, nullptr, origin.x, origin.y, w, h, kMoveFlags | SWP_NOZORDER);
             scene.Reattach(visual);
         }
 
@@ -554,10 +552,30 @@ struct LuaFloatingWindows::Impl
         UINT pressDpi = 96;
         SIZE initialSize{};
         ULONGLONG lastFollow = 0, lastPose = 0;
+        POINT lastSample{};
+        double followVelocity = 0;
+
+        void SampleDrag(POINT pointer)
+        {
+            if (!desktopDrag || !actual.options.dragMotion ||
+                (pointer.x == lastSample.x && pointer.y == lastSample.y)) return;
+            actual.travel = POINT{display.Dip(pointer.x - lastSample.x), display.Dip(pointer.y - lastSample.y)};
+            actual.dragPoint = POINT{display.Dip(pointer.x - bounds.left), display.Dip(pointer.y - bounds.top)};
+            lastSample = pointer;
+            Notify("dragMove", "move");
+        }
 
         void Follow(POINT pointer)
         {
             if (!desktopDrag || !actual.options.followerGeneration) return;
+            const bool motion = actual.options.dragMotion;
+            if (motion)
+            {
+                const auto* source = Frame();
+                if (!source || source->window.closing) return;
+                if (const auto& point = source->window.followPoint)
+                    pointer = {bounds.left + display.Px(point->x), bounds.top + display.Px(point->y)};
+            }
             const auto it = owner.layers.find(actual.options.followerGeneration);
             if (it == owner.layers.end()) return;
             auto& follower = *it->second;
@@ -569,13 +587,26 @@ struct LuaFloatingWindows::Impl
             const double elapsed = static_cast<double>(std::min<ULONGLONG>(now - lastFollow, 64));
             lastFollow = now;
             const RECT rect = follower.bounds;
+            const POINT oldPosition = follower.actual.position;
+            const auto oldMonitor = follower.display.monitor;
             const POINT center{(rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2};
             const LONG dx = pointer.x - center.x, dy = pointer.y - center.y;
             const double distance = std::hypot(static_cast<double>(dx), static_cast<double>(dy));
-            const double gap = follower.display.Px(56);
+            const double gap = follower.display.Px(motion ? 45 : 56);
             if (distance > gap)
             {
-                const double step = std::min(distance - gap, elapsed * follower.display.Px(850) / 1000.);
+                double step = elapsed * follower.display.Px(850) / 1000.;
+                if (motion)
+                {
+                    // Ramp up over 120 ms and brake over the last fraction of a stride.
+                    const double seconds = elapsed / 1000.;
+                    const double maximum = follower.display.Px(actual.options.followSpeed);
+                    const double acceleration = maximum / 0.12;
+                    followVelocity = std::min({maximum, followVelocity + seconds * acceleration,
+                        std::sqrt(2. * acceleration * (distance - gap))});
+                    step = std::max(1., seconds * followVelocity);
+                }
+                step = std::min(distance - gap, step);
                 POINT next{center.x + std::lround(dx * step / distance), center.y + std::lround(dy * step / distance)};
                 Display target(next);
                 // Traverse a monitor boundary without getting stuck against the work-area clamp.
@@ -588,18 +619,26 @@ struct LuaFloatingWindows::Impl
                 follower.Layout(target, {next.x - target.Px(size.cx) / 2, next.y - target.Px(size.cy) / 2}, size);
                 if (follower.dirty) owner.Wake();
             }
+            else followVelocity = 0;
             const RECT moved = follower.bounds;
             const POINT offset{follower.display.Dip(pointer.x - (moved.left + moved.right) / 2),
                 follower.display.Dip(pointer.y - (moved.top + moved.bottom) / 2)};
             const auto previous = follower.actual.followOffset;
-            const bool pose = now - lastPose >= 65 &&
-                (offset.x != previous.x || offset.y != previous.y || !lastPose);
+            const bool changed = !EqualRect(&rect, &moved);
+            const bool pose = (motion || now - lastPose >= 65) &&
+                (offset.x != previous.x || offset.y != previous.y || !lastPose || (motion && changed));
             if (pose)
             {
                 follower.actual.followOffset = offset;
+                // Difference of rounded positions preserves sub-DIP movement over a whole stride.
+                follower.actual.travel.reset();
+                if (motion)
+                    follower.actual.travel = oldMonitor == follower.display.monitor ?
+                        POINT{follower.actual.position.x - oldPosition.x,
+                            follower.actual.position.y - oldPosition.y} : POINT{};
                 lastPose = now;
             }
-            if (pose || !EqualRect(&rect, &follower.bounds)) follower.Notify(pose ? "followMove" : nullptr);
+            if (pose || changed) follower.Notify(pose ? "followMove" : nullptr);
         }
 
         FloatingDrop DropAt(POINT screen) const
@@ -631,6 +670,11 @@ struct LuaFloatingWindows::Impl
             grab = {(bounds.right - bounds.left) / 2, (bounds.bottom - bounds.top) / 2};
             original = bounds;
             down = moving = actual.dragging = desktopDrag = true;
+            if (actual.options.dragMotion)
+            {
+                lastSample = press;
+                actual.dragPoint = POINT{display.Dip(press.x - bounds.left), display.Dip(press.y - bounds.top)};
+            }
             lastFollow = GetTickCount64();
             Notify("dragStart", "move");
             if (!(GetAsyncKeyState(VK_LBUTTON) & 0x8000))
@@ -653,6 +697,8 @@ struct LuaFloatingWindows::Impl
             if (moving)
             {
                 moving = actual.dragging = false;
+                actual.dragPoint.reset();
+                actual.travel.reset();
                 if (cancel && !desktopDrag)
                     Layout(Display({original.left, original.top}), {original.left, original.top}, initialSize);
                 const auto drop = !cancel && !sizing ? DropAt(screen) : FloatingDrop{};
@@ -759,6 +805,7 @@ struct LuaFloatingWindows::Impl
                     else if (moving || dragCandidate || sizing)
                     {
                         Move(screen);
+                        SampleDrag(screen);
                         Follow(screen);
                     }
                 }
