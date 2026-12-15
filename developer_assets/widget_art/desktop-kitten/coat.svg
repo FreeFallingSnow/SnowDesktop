@@ -45,6 +45,87 @@
     <path fill="none" stroke="#ba7043" stroke-width="1.15" data-bind="W W W W" d="M78 180 C77 178 78 176 79 175"/>
     <path fill="none" stroke="#ba7043" stroke-width="1.15" data-bind="W W W W" d="M83 180 C82 179 82 177 83 176"/>
   </g>
+  <defs>
+  <!-- Lying on the cushion. The chin rests on the folded paws, the
+       haunch and tucked tail remain together when the head moves. -->
+  <g id="nest">
+    <path fill="#ed9349" stroke="#523127" stroke-width="2.35" data-bind="B" d="M78 139 C75 114 96 90 133 88 C168 84 192 98 194 124 C196 147 173 161 133 161 C97 162 78 155 78 139 Z"/>
+    <path fill="#ffb964" data-bind="B" d="M108 99 C125 86 163 84 181 102 C156 90 126 96 108 99 Z"/>
+    <path fill="#bd582b" data-bind="B" d="M129 90 C128 94 131 103 138 107 C136 100 139 93 138 89 Z"/>
+    <path fill="#bd582b" data-bind="B" d="M145 89 C145 96 149 102 153 104 C152 98 155 94 154 90 Z"/>
+    <path fill="#bd582b" data-bind="B" d="M161 91 C161 96 163 99 166 101 C166 98 170 96 169 94 Z"/>
+    <path fill="#ffedce" data-bind="B" d="M64 134 C79 127 103 110 114 119 C123 128 129 148 145 158 C99 164 75 149 64 134 Z"/>
+    <path fill="#fffbec" stroke="#523127" stroke-width="2" data-bind="B" d="M56 143 C57 136 67 134 81 137 C91 139 91 149 84 152 C73 155 53 154 56 143 Z"/>
+    <path fill="none" stroke="#bc764c" stroke-width="1.45" data-bind="B" d="M62 151 C61 149 61 147 63 145"/>
+    <path fill="#ee984c" stroke="#523127" stroke-width="2.1" data-bind="B" d="M119 126 C119 137 109 139 99 140 C82 140 80 154 90 156 C113 160 131 151 137 139"/>
+    <path fill="#fffbec" data-bind="B" d="M103 142 C107 145 111 149 110 155 C101 156 87 158 86 152 C84 146 92 140 103 142 Z"/>
+    <path fill="none" stroke="#bc764c" stroke-width="1.45" data-bind="B" d="M92 155 C91 153 91 151 93 149"/>
+    <path fill="none" stroke="#bc764c" stroke-width="1.45" data-bind="B" d="M98 156 C97 154 97 152 99 150"/>
+    <path fill="none" stroke="#975029" stroke-width="1.9" data-bind="B" d="M156 111 C139 111 131 122 135 135"/>
+    <path fill="#d7793a" stroke="#523127" stroke-width="2.25" data-bind="B" d="M185 119 C209 127 205 153 173 160 C153 165 119 164 119 151 C119 141 132 141 146 142 C171 143 187 136 185 119 Z"/>
+    <path fill="#ba542a" data-bind="B" d="M186 130 C191 130 197 132 199 136 C199 141 196 144 194 146 C193 139 186 137 182 136 Z"/>
+    <path fill="#ffad5b" data-bind="B" d="M170 141 C175 143 180 151 178 157 L169 160 C170 154 164 146 159 143 Z"/>
+    <path fill="#ae4d27" data-bind="B" d="M152 143 C159 147 161 156 159 161 L150 161 C154 154 149 146 145 143 Z"/>
+    <path fill="#fff3d4" data-bind="B" d="M140 143 C145 148 145 155 141 161 C127 160 119 156 120 151 C121 144 127 142 140 143 Z"/>
+  </g>
+  <g id="nape">
+    <path fill="#e78641" stroke="#523127" stroke-width="2.1" data-bind="B" d="M-33 -4 C-35 -18 -34 -36 -31 -39 C-28 -42 -16 -33 -11 -26 C-5 -28 5 -28 11 -26 C18 -35 28 -41 31 -39 C35 -35 35 -16 33 -4 L37 5 L34 5 L36 11 L32 11 C22 33 -22 33 -32 11 L-36 11 L-34 5 L-37 5 Z"/>
+    <path fill="#ffac5a" data-bind="B" d="M-32 -5 C-31 -19 -16 -26 0 -26 C18 -26 31 -18 32 -5 C21 19 -21 19 -32 -5 Z"/>
+    <path fill="#bd5626" data-bind="B" d="M-16 -23 C-16 -15 -11 -8 -7 -7 C-10 -12 -8 -19 -10 -25 Z"/>
+    <path fill="#bd5626" data-bind="B" d="M-4 -26 C-4 -18 -3 -10 0 -5 C3 -10 4 -19 4 -26 Z"/>
+    <path fill="#bd5626" data-bind="B" d="M16 -23 C16 -15 11 -8 7 -7 C10 -12 8 -19 10 -25 Z"/>
+  </g>
+  <!-- A lifted kitten hangs from the chest. Each paw has a separate
+       pivot so the distal ends can lag behind a change in direction. -->
+  <g id="lift">
+    <path fill="#ee984c" stroke="#523127" stroke-width="2.2" data-bind="T" d="M142 130 C153 145 172 154 181 141 C188 130 180 119 187 115 C196 109 204 123 201 139 C198 167 167 179 139 153 Z"/>
+    <path fill="#b64f25" data-bind="T" d="M157 145 C161 149 159 158 156 162 L163 164 C169 160 170 153 168 149 Z"/>
+    <path fill="#bc572a" data-bind="T" d="M176 148 C182 151 184 157 182 161 L189 157 C191 151 187 146 181 142 Z"/>
+    <path fill="#ffefcd" data-bind="T" d="M185 134 C185 125 182 119 188 116 C196 111 202 124 200 136 C194 132 189 132 185 134 Z"/>
+    <path fill="#ca7439" stroke="#523127" stroke-width="2" data-bind="H" d="M108 131 C107 144 110 170 110 178 C110 189 126 190 127 179 L133 137 Z"/>
+    <path fill="#f4d9b1" data-bind="H" d="M111 173 C116 170 122 171 126 174 C128 190 110 188 111 177 Z"/>
+    <path fill="#ee984c" stroke="#523127" stroke-width="2.1" data-bind="B" d="M95 80 C86 96 90 127 106 145 C115 155 138 157 149 149 C167 135 152 90 136 77 Z"/>
+    <path fill="#ffefd2" data-bind="B" d="M98 84 C87 102 99 139 116 147 C136 156 142 141 134 125 C124 111 125 93 126 81 Z"/>
+    <path fill="#bc572a" data-bind="B" d="M145 96 C140 95 136 100 134 104 C140 102 143 103 149 103 Z"/>
+    <path fill="#bc572a" data-bind="B" d="M151 110 C143 110 140 114 137 118 C145 116 150 118 154 119 Z"/>
+    <path fill="#ee984c" data-bind="J" d="M132 130 C137 143 134 154 136 163 C139 177 151 179 154 167 C153 157 161 136 153 126 Z"/>
+    <path fill="#fffbec" data-bind="J" d="M136 157 C141 154 149 156 154 159 C154 180 135 179 136 157 Z"/>
+    <path fill="none" stroke="#523127" stroke-width="2.1" data-bind="J" d="M134 132 C131 144 135 159 136 164 C139 177 152 179 154 167 C154 157 159 140 155 126"/>
+    <path fill="#c9783c" stroke="#523127" stroke-width="2.05" data-bind="F" d="M94 85 C88 100 83 121 84 138 C86 148 98 149 101 139 L109 91 Z"/>
+    <path fill="#f7e0c1" data-bind="F" d="M85 128 C90 127 97 128 101 131 L100 138 C97 149 84 147 85 134 Z"/>
+    <path fill="#ee984c" data-bind="N" d="M115 94 C110 111 111 133 111 145 C111 157 127 159 129 146 C130 126 136 111 134 96 Z"/>
+    <path fill="#fffbec" data-bind="N" d="M111 134 C117 131 124 132 130 136 C131 163 108 160 111 134 Z"/>
+    <path fill="none" stroke="#523127" stroke-width="2.1" data-bind="N" d="M115 97 C110 111 111 133 111 145 C111 157 127 159 129 146 C130 126 136 111 134 99"/>
+    <path fill="#bc572a" data-bind="N" d="M133 112 C127 111 124 113 121 116 C126 115 129 118 132 118 Z"/>
+    <path fill="none" stroke="#ba7043" stroke-width="1.25" data-bind="N" d="M117 153 L117 150"/>
+    <path fill="none" stroke="#ba7043" stroke-width="1.25" data-bind="N" d="M122 153 L122 150"/>
+    <path fill="#d54435" stroke="#523127" stroke-width="1.7" data-bind="B" d="M92 78 C100 83 121 85 138 78 L140 85 C128 91 110 94 92 86 Z"/>
+  </g>
+  <g id="profile">
+    <path fill="#e38741" stroke="#523127" stroke-width="2" data-bind="B" d="M-21 -13 C-24 -20 -23 -35 -21 -36 C-17 -37 -9 -32 -6 -24 Z"/>
+    <path fill="#ff9582" data-bind="B" d="M-19 -24 L-20 -32 L-12 -26 Z"/>
+    <path fill="#f39b4a" stroke="#523127" stroke-width="2.1" data-bind="B" d="M-34 3 C-32 -16 -19 -28 -1 -28 C19 -28 30 -17 31 0 L35 5 L32 6 L35 10 C24 16 11 26 -5 27 C-23 28 -36 19 -38 10 C-40 7 -34 6 -34 3 Z"/>
+    <path fill="#ffbd63" data-bind="B" d="M-32 0 C-32 -16 -16 -29 3 -26 C-13 -24 -25 -16 -32 0 Z"/>
+    <path fill="#fffbeb" data-bind="B" d="M-37 9 C-30 7 -33 -4 -29 -5 C-25 -5 -27 9 -17 10 C-7 12 4 5 26 13 C17 18 7 25 -5 26 C-21 27 -35 18 -37 9 Z"/>
+    <path fill="#bc572a" data-bind="B" d="M-22 -20 C-20 -17 -18 -15 -15 -14 C-17 -17 -16 -21 -17 -23 Z"/>
+    <path fill="#bc572a" data-bind="B" d="M-13 -25 C-11 -20 -9 -18 -6 -17 C-7 -20 -6 -24 -7 -26 Z"/>
+    <path fill="#bc572a" data-bind="B" d="M28 -8 C21 -9 13 -7 7 -3 C16 -4 23 0 30 -2 Z"/>
+    <path fill="#bc572a" data-bind="B" d="M31 3 C24 1 15 3 10 6 C18 6 25 10 32 8 Z"/>
+    <path fill="#ffb960" data-bind="B" d="M-2 -19 C-1 -30 8 -41 12 -41 C17 -40 25 -24 25 -10 Z"/>
+    <path fill="none" stroke="#523127" stroke-width="2.1" data-bind="B" d="M-2 -20 C-1 -30 8 -41 12 -41 C17 -40 25 -24 25 -10"/>
+    <path fill="#eb8062" data-bind="B" d="M3 -21 C4 -26 9 -34 12 -35 C16 -32 20 -21 19 -14 Z"/>
+    <path fill="#ffac8c" data-bind="B" d="M4 -21 C6 -26 9 -31 12 -32 C15 -27 16 -23 16 -17 Z"/>
+    <path fill="#39222a" data-bind="B" d="M-23 1 C-22 -10 -11 -10 -9 0 C-7 12 -24 13 -23 1 Z"/>
+    <path fill="#b6653a" data-bind="B" d="M-22 2 C-19 7 -13 7 -10 1 C-10 10 -22 11 -22 2 Z"/>
+    <path fill="#fffbec" data-bind="B" d="M-21 -2 C-21 -5 -17 -5 -17 -2 C-17 1 -21 1 -21 -2 Z"/>
+    <path fill="#ffdda1" data-bind="B" d="M-16 5 C-16 3 -13 3 -13 5 C-13 7 -16 7 -16 5 Z"/>
+    <path fill="#fff1d6" data-bind="B" d="M-21 -11 C-22 -13 -15 -15 -15 -12 C-15 -11 -20 -9 -21 -11 Z"/>
+    <path fill="#ff8d76" stroke="#523127" stroke-width="1.4" data-bind="B" d="M-38 8 C-37 6 -33 6 -33 8 L-36 11 Z"/>
+    <path fill="none" stroke="#523127" stroke-width="1.4" data-bind="B" d="M-35 13 C-33 16 -29 16 -27 13"/>
+    <path fill="none" stroke="#654035" stroke-width="1.15" data-bind="B" d="M-11 13 C-5 10 5 10 13 12"/>
+    <path fill="none" stroke="#654035" stroke-width="1.15" data-bind="B" d="M-11 15 C-4 15 3 17 9 21"/>
+  </g>
+  </defs>
   <!-- Rest origin at skull centre. L/R ears, H skull, M muzzle, B brow.
        X/Y orbits, F/N eyes. Each eye can blink inside its own orbit. -->
   <g transform="translate(54 80)">

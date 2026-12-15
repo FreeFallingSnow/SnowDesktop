@@ -32,8 +32,8 @@ local function render(_, model)
         hint = l10n.tr("lua_widget.desktop_kitten.release")
     end
     bed(c, model)
-    props.jar(scene.at(225,115), model.snack or interaction.isHovered("jar"))
-    if not model.away then kitten.hearts(c.at(1,-15,.84),model) end
+    props.jar(scene.at(225,115), model.lid or 1)
+    if not model.away then kitten.hearts(c.at(1,-4,.84),model) end
     c.region("bed", 100, 115, 182, 106, 44, hint, bedEvents)
     if not model.away then
         c.region("curled", 97, 88, 150, 86, 34, hint, curledEvents)
@@ -56,12 +56,20 @@ local function floating(ctx, model)
         return
     end
     local c = canvas(240,200)
-    if not model.held then
+    if not model.held and not model.hunt then
         c.oval(119,179,model.playing and 82 or 62,6,0x241524,nil,nil,0.16)
         c.oval(112,178,52,3,0x241524,nil,nil,0.10)
     end
-    kitten.draw(c)
+    kitten.draw(c,model)
     kitten.hearts(c,model)
+    if model.hunt then
+        local h=model.hunt
+        local hint=l10n.tr("lua_widget.desktop_kitten.pet")
+        c.region("head",h.head[1],h.head[2]-4,77,73,29,hint,petEvents,true)
+        c.region("body",120,h.chest[2]+6,78,67,30,hint,petEvents,true)
+        c.region("haunch",h.hip[1],h.hip[2]+9,64,70,26,hint,petEvents,true)
+        return
+    end
     if model.right then c=c.mirror(240) end
     local hint=l10n.tr("lua_widget.desktop_kitten.pet")
     local low=model.playing or model.action=="alert"
@@ -121,10 +129,11 @@ local function take(m,id)
     })
     if not wand then
         m.snack=accepted==true
+        if m.snack then props.lid(m,true) end
     elseif accepted then
         m.wand={x=116,y=116,angle=2.55,vx=0,vy=0,tipX=51,tipY=160,endX=38,endY=181}
         m.playing=true
-        kitten.act(m,m.lured and "wake" or "crouch")
+        kitten.act(m,"crouch")
     else
         finishPlay(m,true)
     end
@@ -141,6 +150,7 @@ local function propEvent(m,e)
         not (e.action=="visibilityChanged" and not e.visible) then return false end
     if e.floatingId=="snack" and m.snack then
         m.snack=nil
+        props.lid(m,false)
         local key=e.dropTargetKey
         local hit=m.away and e.dropFloatingId==petId and
             (key=="head" or key=="body" or key=="haunch")
@@ -167,9 +177,13 @@ local function lifecycle(m,e)
         recall(m)
     elseif e.action=="dragStart" then
         m.held=true
+        m.pull,m.pullTime=0,nil
         kitten.act(m,nil)
+    elseif e.action=="dragMove" and m.held then
+        m.pullTime=time.monotonic()
+        m.pull=(m.pull or 0)*.72+math.max(-1,math.min(1,(e.travelX or 0)/11))*.28
     elseif e.action=="dragEnd" or e.action=="dragCancel" then
-        m.held=false
+        m.held,m.pull,m.pullTime=false,nil,nil
         kitten.act(m,"land")
     elseif e.action=="visibilityChanged" and not e.visible then
         m.held=false
@@ -192,6 +206,15 @@ local function menu(_, model, request)
 end
 
 local function event(ctx,m,e)
+    if e.kind=="frame" and e.id=="lid.fade" then
+        props.fade(m)
+        return
+    elseif e.kind=="schedule" and e.id=="lid.close" then
+        if not m.snack then props.lid(m,false) props.fade(m) end
+        return
+    elseif e.kind=="schedule" and e.id=="bed.sync" then
+        props.fade(m)
+    end
     if e.kind=="action" then
         if (e.id=="toggle" or e.id=="recall") and m.away then
             recall(m)
@@ -200,6 +223,8 @@ local function event(ctx,m,e)
         elseif e.id=="pet" and e.floatingId==petId then
             kitten.act(m,"pat")
         elseif e.id=="feed" then
+            props.lid(m,true)
+            schedule.after("lid.close",460,pauseHidden)
             kitten.act(m,"eat")
         elseif e.id=="play" then
             kitten.act(m,"alert")
@@ -212,6 +237,7 @@ local function event(ctx,m,e)
         elseif not propEvent(m,e) then return end
     elseif e.kind=="environment" then
         m.reduced=ctx.accessibility.reducedMotion
+        props.fade(m)
         if m.reduced then
             schedule.cancel("idle")
             kitten.act(m,nil)

@@ -24,7 +24,7 @@ for (const [,name,group] of svg.matchAll(/<g id="(\w+)">([\s\S]*?)<\/g>/g)) {
     pieces.set(name,parts)
 }
 
-export function coat(name,bindings,near=true) {
+export function coat(name,bindings,near=true,layer=0) {
     for (const {points,fill,edge,width,weights} of pieces.get(name)) {
         const pigment=near || fill==null ? fill : fill===fur ? 0xce793f : 0xf3d6ad
         if (!near && (fill===stripe || (edge && edge!==ink))) continue
@@ -32,13 +32,13 @@ export function coat(name,bindings,near=true) {
             const [parent,x,y]=bindings[weights[0][0]]
             const local=points.map(p=>p.map((v,i)=>v-(i%2 ? y : x)))
             path(parent,local,pigment,edge,width)
-        } else path(0,points,pigment,edge,width,{bindings,weights})
+        } else path(layer,points,pigment,edge,width,{bindings,weights})
     }
 }
 
 // Tail rings share the same deforming edge as the coat. Blend across each
 // pivot to keep the tangent smooth on both sides, including a tight curl.
-export function plume(tail) {
+export function plume(tail,layer) {
     const bindings=tail.map((id,i)=>[id,9*i,0])
     const radius=i=>6.1+Math.min(5,i)*.38
     const at=i=>i<=0 ? [0] : i>=10 ? [9] : [i-1,i]
@@ -61,7 +61,7 @@ export function plume(tail) {
         for (let i=hi;i>lo;i--) side(i,i-1,1)
         points.push([lo*9-3,r*.4,lo*9-3,-r*.5,lo*9,-radius(lo)])
         weights.push(at(lo),at(lo),at(lo))
-        path(0,points,fill,outline,2.1,{bindings,weights})
+        path(layer,points,fill,outline,2.1,{bindings,weights})
     }
     segment(0,10,fur)
     for (const i of [1,3,5,7]) segment(i,i+1,stripe)

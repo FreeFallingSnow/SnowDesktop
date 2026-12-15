@@ -11,7 +11,26 @@ function props.fish(c)
     c.oval(-2,-5,3,1.4,cream)
 end
 
-function props.jar(c, raised)
+-- The cap stays seated on the neck. A fast cancel reverses the fade from
+-- its current opacity. Only the bed requests frames for this transition.
+function props.fade(m)
+    if not m.cap then return end
+    local cap=m.cap
+    local u=m.reduced and 1 or math.min(1,(time.monotonic()-cap.start)/165)
+    m.lid=cap.from+(cap.to-cap.from)*u*u*(3-2*u)
+    if u>=1 or not animation.requestFrame("lid.fade") then
+        m.lid,m.cap=cap.to,nil
+    end
+end
+
+function props.lid(m,open)
+    m.cap={from=m.lid or 1,to=open and 0 or 1,start=time.monotonic()}
+    -- A drop is delivered on the temporary floating surface. bed.sync
+    -- resumes this fade on the persistent component after the prop closes.
+    if open or m.reduced then props.fade(m) end
+end
+
+function props.jar(c, alpha)
     c.oval(0,38,29,5,0x271F32,nil,nil,0.22)
     local glass = {{-19,-25},{-20,-14,-28,-20,-28,-5},{-28,25},
         {-28,41,28,41,28,25},{28,-5},{28,-20,20,-14,19,-25}}
@@ -29,17 +48,18 @@ function props.jar(c, raised)
     c.path({{-22,9},{-22,-10,-22,-9,-16,-12}},nil,0xFFFFFF,4,0.89)
     c.dot(-22,15,2,cream)
     c.path({{23,6},{23,23}},nil,0xFFFFFF,2.5,0.6)
-    if raised then
+    if alpha<1 then
         c.oval(0,-23,21,6,cream,ink,2.6)
         c.oval(0,-23,17,3.6,0x875437)
     end
-    local lid = c.at(raised and -13 or 0,raised and -21 or 0)
-    lid.path({{-24,-34},{-24,-18},{0,-13,24,-18},{24,-34}},mint,ink,3)
+    if alpha<=0 then return end
+    local lid = c
+    lid.path({{-24,-34},{-24,-18},{0,-13,24,-18},{24,-34}},mint,ink,3,alpha)
     for x = -17, 17, 8 do
-        lid.path({{x,-30},{x,-21}},nil,0x32887F,2)
+        lid.path({{x,-30},{x,-21}},nil,0x32887F,2,alpha)
     end
-    lid.oval(0,-34,24,5.2,0xABF6D6,ink,3)
-    lid.oval(-8,-35,8,1.6,cream)
+    lid.oval(0,-34,24,5.2,0xABF6D6,ink,3,alpha)
+    lid.oval(-8,-35,8,1.6,cream,nil,nil,alpha)
 end
 
 local function feather(c)
@@ -112,11 +132,9 @@ function props.track(model, e)
     w.endX = math.max(16,math.min(216,w.tipX+ax*16))
     w.endY = math.max(14,math.min(201,w.tipY+21))
     if model.away then
-        -- The host stops the centre 45 DIP from its target. Aim just
-        -- inside the feathers so the reaching paw, not the nose, meets them.
-        local inset = model.range and (model.right and -14 or 14) or 0
+        -- Match the centre of the bead painted by feather().
         widget.updateFloating("wand", {followPoint = {
-            x = math.floor(w.endX+inset+.5), y = math.floor(w.endY-6.5),
+            x = math.floor(w.endX+.5), y = math.floor(w.endY+.5),
         }})
     end
 end
