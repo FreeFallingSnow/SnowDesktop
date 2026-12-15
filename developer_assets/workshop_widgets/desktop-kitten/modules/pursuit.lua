@@ -110,25 +110,23 @@ function hunt.pose(m,now)
         return point(center+p[1]*dx+v*dy,ground+.45*(p[1]*dy-v*dx)+p[2])
     end
     local pose={dx=dx,dy=dy,center=center,yaw=yaw,ground=ground,legs={},run=run,
-        phase=t,pulse=sin(now*.004),reach=reach}
+        phase=t,pulse=sin(now*.004),reach=reach,side=side}
     pose.hip=project(point(-24,-54-wave),0)
     pose.chest=project(point(25,-49-wave-press),0)
     pose.back=abs(yaw)>=pi*.7
-    pose.front=dy>=.73
-    local headLift=reach*(4+4*high)
-    pose.head=project(point(45-3*reach,-75-.48*wave-press-headLift),0)
+    pose.front=dy>=.68
+    local headLift=reach*(5+4*high+10*abs(dx))
+    pose.head=project(point(45-17*reach,-77-.48*wave-press-headLift),0)
     pose.head[2]=max(55,pose.head[2])
     if pose.back then
-        pose.head[1]=center+42*dx
-        pose.head[2]=max(56,ground-92+6*abs(dx)-wave*.5-6*reach)
+        pose.head[1]=center+36*dx
+        pose.head[2]=max(56,ground-96+6*abs(dx)-wave*.5-6*reach)
     end
     for _,s in ipairs({-1,1}) do
         for _,front in ipairs({false,true}) do
             local phase=t+(s==1 and 0 or .5)+(front and 0 or .5)
             local moving=front and s==side and reach>0
             local limb=leg(project,front,s,phase,run,1-run,front and press or 0,wave)
-            limb.near=(front and dy or -dy)-s*dx>0
-            if pose.back or pose.front then limb.near=(front==pose.front) end
             if moving then
                 -- The returned offset is already relative to the moving pet
                 -- centre. Keep the short contact hold on the actual bead.

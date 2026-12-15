@@ -10,7 +10,7 @@
   "license": "GPL-3.0-only",
   "name": "Desktop Kitten",
   "nameKey": "lua_widget.desktop_kitten.name",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "description": "Drag the kitten out of bed or back in. Drag a treat from the jar to feed it, or pick up the wand to lead it around.",
   "descriptionKey": "lua_widget.desktop_kitten.description",
   "locales": {
@@ -165,6 +165,7 @@
   "requiredFeatures": [
     "animation.frame",
     "animation.rive",
+    "animation.rive.imageMesh",
     "draw.advanced",
     "draw.immediate",
     "interaction.contextMenu",
@@ -188,6 +189,7 @@
   ],
   "optionalFeatures": [],
   "resources": {
+    "stride": {"type": "rive", "path": "assets/stride.riv"},
     "marmalade": {"type": "rive", "path": "assets/marmalade.riv"}
   },
   "slots": {},

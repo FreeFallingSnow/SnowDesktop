@@ -1,5 +1,5 @@
 local hunt=module.require("modules/pursuit.lua")
-local drawHunt=module.require("modules/gait.lua")
+local gait=module.require("modules/gait.lua")
 local clips = module.require("modules/clips.lua")
 local actor = assert(animation.create(resource.rive("marmalade"), {
     artboard = "Marmalade", animation = "Movement", width = 360, height = 300,
@@ -19,7 +19,7 @@ local function sample(model, name, progress, mirror)
 end
 
 function kitten.draw(c,m)
-    if m.hunt then return drawHunt(c,m.hunt,actor) end
+    if m.hunt then return gait.draw(c,m.hunt,actor) end
     draw.animation(actor, c.x, c.y, 240*c.scale, 200*c.scale, 1)
 end
 
@@ -78,6 +78,7 @@ end
 local function play(m,now)
     local active=hunt.pose(m,now)
     local yaw=m.hunt.yaw
+    gait.pose(m.hunt)
     sample(m,"yaw",math.abs(yaw)/math.pi,yaw>0)
     return active
 end

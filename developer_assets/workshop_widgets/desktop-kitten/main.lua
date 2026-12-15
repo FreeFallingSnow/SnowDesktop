@@ -65,15 +65,15 @@ local function floating(ctx, model)
     if model.hunt then
         local h=model.hunt
         local hint=l10n.tr("lua_widget.desktop_kitten.pet")
-        c.region("head",h.head[1],h.head[2]-4,77,73,29,hint,petEvents,true)
-        c.region("body",120,h.chest[2]+6,78,67,30,hint,petEvents,true)
+        c.region("head",h.head[1],h.head[2],81,74,29,hint,petEvents,true)
+        c.region("body",h.center,h.chest[2]+6,78,67,30,hint,petEvents,true)
         c.region("haunch",h.hip[1],h.hip[2]+9,64,70,26,hint,petEvents,true)
         return
     end
     if model.right then c=c.mirror(240) end
     local hint=l10n.tr("lua_widget.desktop_kitten.pet")
     local low=model.playing or model.action=="alert"
-    c.region("head",low and 62 or 82,low and 80 or 59,79,72,26,hint,petEvents,true)
+    c.region("head",low and 75 or 91,low and 76 or 55,95,82,31,hint,petEvents,true)
     c.region("body",low and 94 or 97,126,62,91,25,hint,petEvents,true)
     c.region("haunch",143,136,62,74,29,hint,petEvents,true)
 end
