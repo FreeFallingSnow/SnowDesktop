@@ -43,6 +43,27 @@ inline bool IsHostReady(HWND host, HWND desktopView, DWORD explorerProcessId) no
             WindowProcessId(desktopView) == explorerProcessId));
 }
 
+// Classic Explorer transfers the entire DefView tree between Progman and
+// WorkerW on Show Desktop. A child of the view follows without SetParent.
+// Keep the sibling placement for layered views and partial desktop areas.
+inline HWND OverlayParent(HWND host, HWND view) noexcept
+{
+    if (!host || !view || (GetWindowLongPtrW(host, GWL_EXSTYLE) & WS_EX_NOREDIRECTIONBITMAP) ||
+        (GetWindowLongPtrW(view, GWL_EXSTYLE) & WS_EX_LAYERED) ||
+        !(GetWindowLongPtrW(view, GWL_STYLE) & WS_VISIBLE) ||
+        GetAncestor(view, GA_PARENT) != host || WindowProcessId(view) != WindowProcessId(host))
+        return host;
+
+    RECT area{}, bounds{};
+    return GetWindowRect(host, &area) && GetWindowRect(view, &bounds) &&
+        !IsRectEmpty(&area) && EqualRect(&area, &bounds) ? view : host;
+}
+
+inline HWND OverlayParent(HWND host) noexcept
+{
+    return host ? OverlayParent(host, FindWindowExW(host, nullptr, L"SHELLDLL_DefView", nullptr)) : nullptr;
+}
+
 inline bool IsOverlayAttachedToHost(HWND render, HWND host) noexcept
 {
     return render && host && GetAncestor(render, GA_PARENT) == host;
@@ -107,16 +128,19 @@ inline bool IsAbove(HWND window, HWND sibling) noexcept
 
 inline InputTarget ProbeInputTarget(HWND render, HWND host, HWND desktopView, POINT point) noexcept
 {
+    const HWND parent = OverlayParent(host, desktopView);
     RECT bounds{};
-    if (!desktopView || !IsOverlayVisibleOnHost(render, host) ||
+    if (!desktopView || !IsOverlayVisibleOnHost(render, parent) ||
         !IsWindowEnabled(render) || !IsWindowVisible(desktopView) ||
-        GetAncestor(desktopView, GA_PARENT) != host || !IsAbove(render, desktopView) ||
+        GetAncestor(desktopView, GA_PARENT) != host ||
+        (parent != desktopView && !IsAbove(render, desktopView)) ||
         !GetWindowRect(render, &bounds) || !PtInRect(&bounds, point))
         return InputTarget::Unknown;
 
     const HWND hit = WindowFromPoint(point);
     if (hit == render || IsChild(render, hit)) return InputTarget::Overlay;
-    if (hit == desktopView || IsChild(desktopView, hit)) return InputTarget::Explorer;
+    if (hit == desktopView || (IsChild(desktopView, hit) &&
+        WindowProcessId(hit) == WindowProcessId(desktopView))) return InputTarget::Explorer;
     return InputTarget::Unknown;
 }
 

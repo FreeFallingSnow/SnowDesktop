@@ -444,9 +444,9 @@ void DesktopApp::ResetDesktopWindowResources()
 /**
  * @brief 将桌面覆盖层窗口附加到指定桌面宿主窗口
  *
- * @param host 目标桌面宿主窗口句柄（通常是 WorkerW 或 Progman）
+ * @param host Explorer 桌面宿主，或显示器变化时复用的当前父窗口
  *
- * 将主窗口样式改为 WS_CHILD 并设置 parent 为 host，
+ * 将主窗口样式改为 WS_CHILD 并挂在适用的桌面视图或其宿主下，
  * 同时调整位置到虚拟屏幕原点；启动首帧就绪前保持窗口隐藏。
  */
 void DesktopApp::AttachWindowToDesktopHost(HWND host)
@@ -456,10 +456,11 @@ void DesktopApp::AttachWindowToDesktopHost(HWND host)
 
     // Keep the desktop in Explorer's child list. Only the input proxy
     // needs an independent top-level window.
-    if (!layer::IsOverlayAttachedToHost(hwnd_, host))
+    const HWND parent = layer::OverlayParent(host);
+    if (!layer::IsOverlayAttachedToHost(hwnd_, parent))
     {
-        SetParent(hwnd_, host);
-        if (!layer::IsOverlayAttachedToHost(hwnd_, host)) return;
+        SetParent(hwnd_, parent);
+        if (!layer::IsOverlayAttachedToHost(hwnd_, parent)) return;
     }
 
     LONG_PTR style = GetWindowLongPtrW(hwnd_, GWL_STYLE);
@@ -470,7 +471,7 @@ void DesktopApp::AttachWindowToDesktopHost(HWND host)
     SetWindowLongPtrW(hwnd_, GWL_STYLE, style);
 
     POINT origin{ virtualLeft_, virtualTop_ };
-    ScreenToClient(host, &origin);
+    ScreenToClient(parent, &origin);
     SetWindowPos(hwnd_, HWND_TOP, origin.x, origin.y, virtualWidth_, virtualHeight_,
         SWP_FRAMECHANGED | SWP_NOACTIVATE |
             (showDesktop ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
@@ -1124,8 +1125,9 @@ void DesktopApp::RecoverDesktopHostAfterExplorerRestart(const DesktopWindows* co
     const DWORD candidatePid = layer::WindowProcessId(current.host);
     // Explorer may already have moved the overlay to another usable desktop
     // layer since the last successful snapshot.
-    const HWND fallbackHost = layer::IsVisibleHost(previousParent, desktopHostExplorerProcessId_) &&
-        layer::IsOverlayVisibleOnHost(previousRender, previousParent) ? previousParent : previous.host;
+    const HWND previousRoot = previousRender ? GetAncestor(previousRender, GA_ROOT) : nullptr;
+    const HWND fallbackHost = layer::IsVisibleHost(previousRoot, desktopHostExplorerProcessId_) &&
+        IsWindowVisible(previousRender) ? previousRoot : previous.host;
     const bool explorerChanged = candidatePid && desktopHostExplorerProcessId_ &&
         candidatePid != desktopHostExplorerProcessId_;
     const auto canKeepPreviousHost = [&] {
@@ -1137,8 +1139,9 @@ void DesktopApp::RecoverDesktopHostAfterExplorerRestart(const DesktopWindows* co
             (current.defView || current.host == fallbackHost || !canKeepPreviousHost());
     };
     const auto isAttached = [this](HWND host) {
-        return ExplorerRecoveryActive() ? layer::IsOverlayAttachedToHost(hwnd_, host)
-                                        : layer::IsOverlayVisibleOnHost(hwnd_, host);
+        const HWND parent = layer::OverlayParent(host);
+        return ExplorerRecoveryActive() ? layer::IsOverlayAttachedToHost(hwnd_, parent)
+                                        : layer::IsOverlayVisibleOnHost(hwnd_, parent);
     };
     const auto report = [&](const wchar_t* outcome, bool attached) {
         if (!snowdesktop::diagnostics::IsLogEnabled(DiagnosticLogModule::Rendering))
@@ -1166,7 +1169,8 @@ void DesktopApp::RecoverDesktopHostAfterExplorerRestart(const DesktopWindows* co
         // input proxy, and Shell subscriptions while synchronizing the pair.
         const RECT bounds{ virtualLeft_, virtualTop_,
             virtualLeft_ + virtualWidth_, virtualTop_ + virtualHeight_ };
-        if (layer::SyncOverlayHost(previousRender, current.host, bounds))
+        const HWND parent = layer::OverlayParent(current.host, current.defView);
+        if (layer::SyncOverlayHost(previousRender, parent, bounds))
         {
             desktopBackdropCompositor_.Reattach(previousRender);
             if (exitRequested_ || !customDesktopVisible_ || hwnd_ != previousRender ||
@@ -1176,7 +1180,8 @@ void DesktopApp::RecoverDesktopHostAfterExplorerRestart(const DesktopWindows* co
                 return;
             }
             desktopWindows_ = current;
-            report(previousParent == current.host ? L"retained-host" : L"moved-live-host", true);
+            if (previous.host != current.host) ApplyFloatingDockLayerPolicy();
+            report(previousParent == parent ? L"retained-host" : L"moved-live-host", true);
             return;
         }
         report(L"host-sync-failed", false);
@@ -1416,14 +1421,22 @@ void DesktopApp::WatchDesktopHost(HWND settledHost)
         !IsWindow(desktopWindows_.listView);
     const bool hostChanged = currentHost && IsWindow(currentHost) &&
         currentHost != desktopWindows_.host;
+    const HWND targetParent = layer::OverlayParent(currentHost, current.defView);
     const bool parentDetached = currentHost && IsWindow(currentHost) &&
-        parent != currentHost;
+        parent != targetParent;
     const bool inputMissing = !inputHwnd_ || !IsWindow(inputHwnd_);
     const bool overlayHidden = !desktopPassthroughActive_ && !ExplorerRecoveryActive() &&
         !IsWindowVisible(hwnd_);
     const DWORD currentExplorerPid = layer::WindowProcessId(currentHost);
     const bool explorerChanged = currentExplorerPid && desktopHostExplorerProcessId_ &&
         currentExplorerPid != desktopHostExplorerProcessId_;
+
+    // Discovery can land between removal from one root and insertion into
+    // the other. Don't detach a live child from the view during that gap.
+    if (!current.defView && !parentMissing && parent == desktopWindows_.defView &&
+        !explorerChanged && layer::WindowProcessId(parent) == desktopHostExplorerProcessId_ &&
+        IsWindowVisible(hwnd_))
+        return;
 
     const bool needsImmediateRecovery = parentMissing || knownHostMissing || knownListViewMissing ||
         inputMissing || overlayHidden || explorerChanged;
@@ -1466,7 +1479,7 @@ void DesktopApp::WatchDesktopHost(HWND settledHost)
             return;
         }
         RecoverDesktopHostAfterExplorerRestart(&current);
-        if (desktopWindows_.host != currentHost || !layer::IsOverlayVisibleOnHost(hwnd_, currentHost))
+        if (desktopWindows_.host != currentHost || !layer::IsOverlayVisibleOnHost(hwnd_, targetParent))
             return;
         // Continue with the normal relative Z-order and input checks.
     }

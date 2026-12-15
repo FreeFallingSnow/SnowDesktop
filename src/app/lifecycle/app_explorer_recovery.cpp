@@ -114,11 +114,12 @@ void DesktopApp::TryFinishExplorerRecovery()
     const auto desktop = FindDesktopWindows();
     if (!desktop.defView || !layer::IsHostReady(desktop.host, desktop.defView, explorer))
         return waiting(L"desktop-view", desktop.host);
+    const HWND parent = layer::OverlayParent(desktop.host, desktop.defView);
     if (customDesktopVisible_)
     {
         if (explorerDesktopRecreatePending_ || explorer != desktopHostExplorerProcessId_)
             return waiting(L"reattach", desktop.host);
-        if (!layer::IsOverlayAttachedToHost(hwnd_, desktop.host))
+        if (!layer::IsOverlayAttachedToHost(hwnd_, parent))
             return waiting(L"presentation", desktop.host);
         if (!dcompTarget_ || !dcompVisual_ || graphicsDeviceRecovery_.Pending())
             return waiting(L"graphics", desktop.host);
@@ -152,12 +153,13 @@ void DesktopApp::TryFinishExplorerRecovery()
     if (preparedRender)
     {
         if (!layer::IsHostReady(desktop.host, desktop.defView, explorer) ||
-            !layer::IsOverlayAttachedToHost(hwnd_, desktop.host) || graphicsDeviceRecovery_.Pending())
+            parent != layer::OverlayParent(desktop.host, desktop.defView) ||
+            !layer::IsOverlayAttachedToHost(hwnd_, parent) || graphicsDeviceRecovery_.Pending())
             return waiting(L"presentation-changed", desktop.host);
         ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
         if (exitRequested_ || !explorerRecovery_) return;
         if (!customDesktopVisible_ || hwnd_ != preparedRender ||
-            !layer::IsOverlayVisibleOnHost(hwnd_, desktop.host) || explorerDesktopRecreatePending_ ||
+            !layer::IsOverlayVisibleOnHost(hwnd_, parent) || explorerDesktopRecreatePending_ ||
             snowdesktop::ShellDesktopProcessId() != explorer)
         {
             if (hwnd_ == preparedRender) ShowWindow(hwnd_, SW_HIDE);
