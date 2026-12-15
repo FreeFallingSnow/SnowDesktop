@@ -614,9 +614,13 @@ void DesktopApp::RebindDragSourceAfterRebuild()
             ToUpperInvariant(entry.filePath), ToUpperInvariant(entry.dockReference)};
     };
     using Identity = decltype(identity(oldSourceList.entries.front()));
+    // A hosted drag starts on the group. BuildDragSourceList needs that view
+    // to record each child's ID, while its logical origin remains the child.
+    Container* sourceView = sourceFileGroup && !oldSourceList.entries.front().widgetId.empty()
+        ? sourceFileGroup : source;
     const auto resolveRecorded = [&](const std::vector<Item*>& candidates) {
         std::vector<Item*> resolved;
-        const auto current = BuildDragSourceList(candidates, source);
+        const auto current = BuildDragSourceList(candidates, sourceView);
         if (current.SourceSurfaceKind() != oldSourceList.SourceSurfaceKind() ||
             current.hasOriginWidget != oldSourceList.hasOriginWidget ||
             (current.hasOriginWidget && (current.originWidgetId != oldSourceList.originWidgetId ||
@@ -636,6 +640,35 @@ void DesktopApp::RebindDragSourceAfterRebuild()
         return resolved;
     };
     auto recordedItems = resolveRecorded(reboundItems);
+    if (recordedItems.empty() && oldSourceList.hasDesktopIcons)
+    {
+        // Filtered views use display indices, not indices in the backing model.
+        // A page turn can leave the view without any materialized slots.
+        const std::vector<std::wstring>* keys = nullptr;
+        if (auto* categories = dynamic_cast<FileCategories*>(source))
+            keys = &categories->GetSearchResultKeys();
+        else if (auto* group = dynamic_cast<CollectionGroup*>(source))
+            keys = &group->GetVisibleItemKeys();
+        if (keys)
+        {
+            std::vector<size_t> indices;
+            for (const auto& entry : oldSourceList.entries)
+            {
+                const auto it = std::ranges::find_if(*keys, [&](const auto& key) {
+                    return PathsEqualInsensitive(key, entry.desktopKey);
+                });
+                if (it == keys->end()) break;
+                indices.push_back(static_cast<size_t>(it - keys->begin()));
+            }
+            if (indices.size() == oldSourceList.entries.size())
+            {
+                std::vector<Item*> members;
+                for (const auto index : indices)
+                    if (auto* item = widgetSource->GetMemberItem(index)) members.push_back(item);
+                recordedItems = resolveRecorded(members);
+            }
+        }
+    }
     if (recordedItems.empty())
     {
         // An original member may no longer be highlighted but still be a live
@@ -655,10 +688,10 @@ void DesktopApp::RebindDragSourceAfterRebuild()
         EndDragSession();
         return;
     }
-    DragSourceList reboundList = BuildDragSourceList(recordedItems, source);
+    DragSourceList reboundList = BuildDragSourceList(recordedItems, sourceView);
     for (size_t i = 0; i < reboundList.entries.size(); ++i)
         reboundList.entries[i].sourceIndex = oldSourceList.entries[i].sourceIndex;
-    dragSession_.RebindSource(source, std::move(recordedItems), std::move(reboundList));
+    dragSession_.RebindSource(sourceView, std::move(recordedItems), std::move(reboundList));
 }
 
 /**
