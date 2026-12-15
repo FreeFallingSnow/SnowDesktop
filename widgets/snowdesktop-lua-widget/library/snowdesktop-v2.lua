@@ -551,6 +551,7 @@
 ---@field radius? number Required for circle; optional corner radius for roundedRect.
 
 ---@class SnowInteractionEvents
+---@field dragStart? SnowInteractionAction Immediate desktop region only. Probe widget.floating.dragDrop. Consumes the click after crossing the drag threshold.
 ---@field pointerEnter? SnowInteractionAction
 ---@field pointerLeave? SnowInteractionAction
 ---@field pointerDown? SnowInteractionAction
@@ -782,6 +783,10 @@
 ---@field clickCount? integer
 ---@field trustedGesture? boolean
 ---@field floatingId? string
+---@field dropTargetKey? string Region of the same instance under the pointer on a floating dragEnd (move only). Requires widget.floating.dragDrop.
+---@field dropFloatingId? string Present for sibling floating targets. A drop key without this ID targets the desktop.
+---@field offsetX? integer Horizontal pointer offset from the follower center in DIPs on floating followMove.
+---@field offsetY? integer Vertical pointer offset from the follower center in DIPs on floating followMove.
 ---@field dragging? boolean
 ---@field cornerRadius? integer Effective floating radius in physical pixels.
 ---@field position? {x:integer,y:integer}
@@ -1379,6 +1384,9 @@ function widget.openPopover(options) end
 function widget.closePopover() end
 
 ---@class SnowFloatingOptions
+---@field defaultTopmost? boolean Create only. Initial pin state, subject to user controls and fullscreen policy. Probe widget.floating.defaultTopmost.
+---@field startDrag? boolean Create only, in an immediate desktop dragStart action. Probe widget.floating.dragDrop.
+---@field followerId? string Create only with startDrag. ID of a movable sibling to follow this drag. Probe widget.floating.followDrag.
 ---@field cornerRadius? integer Physical pixels, 0..2048, default 18. Probe widget.floating.cornerRadius. Ignored for transparent backgrounds.
 ---@field title? string
 ---@field width? integer Outer dimensions in DIPs, 32..2048. Default 320.
@@ -1398,7 +1406,7 @@ function widget.closePopover() end
 ---@field rememberPosition? boolean
 ---@field rememberSize? boolean
 ---@field position? {x:integer,y:integer} Relative to monitor work area in DIPs.
----@field placement? {anchor?:'center'|'cursor'|'topLeft'|'topRight'|'bottomLeft'|'bottomRight',inset?:integer,offsetX?:integer,offsetY?:integer}
+---@field placement? {anchor?:'center'|'cursor'|'widget'|'topLeft'|'topRight'|'bottomLeft'|'bottomRight',inset?:integer,offsetX?:integer,offsetY?:integer} The widget anchor requires widget.floating.followDrag.
 
 ---@class SnowFloatingInfo
 ---@field cornerRadius integer Effective radius in physical pixels after fitting the window.

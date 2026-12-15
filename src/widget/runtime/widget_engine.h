@@ -1247,11 +1247,13 @@ public:
     void RuntimeOpenWidgetSettings(const std::wstring& widgetId);
     int RuntimeFloatingLua(lua_State* state, std::string_view operation, int idIndex = 1);
     void SetFloatingWake(std::function<void()> wake) { floatingWake_ = std::move(wake); }
+    bool BeginDesktopFloatingDrag(const std::wstring& widgetId, int x, int y);
     const LuaFloatingPanel* GetFloating(const std::wstring& id, std::string_view surface,
         std::uint64_t generation) const;
     void ReportFloating(const std::wstring& id, const std::string& surface,
         const snowdesktop::widget_runtime::FloatingWindow& actual,
-        const char* action = nullptr, const char* reason = nullptr, std::string_view key = {});
+        const char* action = nullptr, const char* reason = nullptr, std::string_view key = {},
+        const snowdesktop::widget_runtime::FloatingDrop* drop = nullptr);
     bool FloatingHasInput(const std::wstring& id, std::string_view surface) const;
     void CancelFloatingPress(const std::wstring& id, std::string_view surface);
     void RuntimeOpenWidgetPanel(LuaWidgetPanelRequest request);
@@ -1787,6 +1789,11 @@ private:
     const snowdesktop::widget_runtime::HostInputSubmitFocusScope*
         hostInputSubmitFocus_ = nullptr;
     std::function<void()> floatingWake_;
+    struct FloatingDragGesture
+    {
+        lua_State* source = nullptr;
+        bool openedCompanion = false;
+    } floatingDrag_;
     std::uint64_t nextFloatingGeneration_ = 0;
     std::uint64_t nextWidgetRuntimeToken_ = 0;
     std::unique_ptr<snowdesktop::widget_runtime::WidgetSharedWork> sharedWork_;

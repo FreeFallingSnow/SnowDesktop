@@ -357,6 +357,7 @@ bool DesktopApp::TryStartWidgetContentDrag(POINT point, WPARAM keys)
         }
     }
     ComPtr<IDataObject> imageData;
+    bool floatingDrag = false;
     if (!captured && widgetEngine_)
     {
         std::shared_ptr<const snowdesktop::widget_runtime::WidgetRuntimeImagePixels> image;
@@ -367,16 +368,23 @@ bool DesktopApp::TryStartWidgetContentDrag(POINT point, WPARAM keys)
             IsLuaDesktopSurface(widgets_[mouseDownWidgetIndex_]))
         {
             if (const auto* content = ResolveLuaWidgetContent(&widgets_[mouseDownWidgetIndex_]))
+            {
                 image = widgetEngine_->TakeInteractionImageDrag(content->id, "desktop");
+                if (!image)
+                {
+                    const auto frame = GetStandaloneWidgetFrameRect(widgets_[mouseDownWidgetIndex_]);
+                    floatingDrag = widgetEngine_->BeginDesktopFloatingDrag(
+                        content->id, point.x - frame.left, point.y - frame.top);
+                }
+            }
         }
         if (image)
             (void)snowdesktop::drop_image_data::CreateDragDataObject(
                 std::move(image), imageData.GetAddressOf());
     }
-    if (!captured && !imageData) return false;
+    if (!captured && !imageData && !floatingDrag) return false;
 
-    // DoDragDrop pumps a nested window loop and takes capture itself. The
-    // original gesture is already consumed; it cannot become an item drag.
+    // Release desktop capture before OLE or the new floating window takes it.
     mouseDown_ = false;
     mouseDownHit_ = nullptr;
     mouseDownWidgetIndex_ = static_cast<size_t>(-1);
@@ -384,6 +392,7 @@ bool DesktopApp::TryStartWidgetContentDrag(POINT point, WPARAM keys)
     luaWidgetPanelMouseDown_ = false;
     luaWidgetPanelCaptureHwnd_ = nullptr;
     ReleaseCapturePreservingPointerState();
+    if (floatingDrag) return true;
     if (imageData) RunWidgetImageDrag(imageData.Get());
     else RunWidgetTextDrag(std::move(source));
     return true;

@@ -465,7 +465,11 @@ end
 每个实例可同时打开 8 个浮层，宿主共 32 个。ID 为 1 至 128 字节的 UTF-8 字符串，不能含 NUL。
 不同实例可使用相同 ID。浮层不占用普通面板的打开名额，点击外面不会关闭它。
 原弹窗仍遵守自己的外部点击规则。模态对话框期间暂停浮层输入。
-用户可从组件右键菜单管理各窗口，包括置顶、锁定位置、穿透、复位和关闭。
+用户可从桌面或栏入口的组件总菜单管理各窗口，包括置顶、锁定位置、穿透、复位和关闭。
+只有一个窗口时，在“悬浮层”下直接列出操作。多个窗口时按窗口分组。
+浮层内右键仅展示作者通过 `contextMenu` 和 `menu` 返回的项目。没有可见项就不弹菜单。
+两种 scope 都不会附加组件设置、删除、悬浮层管理、组件面板快捷入口或桌面可见性选项。
+回调可用 `request.surface == "floating"` 和 `context.floatingId` 区分各窗。
 即使窗口完全穿透或不带标题栏，也要给用户保留易发现的组件入口。
 
 | 调用 | 行为 |
@@ -492,13 +496,28 @@ end
 | `focus/closeOnEscape` | 默认 `"onClick"` 点击激活，`"none"` 适合宠物。Esc 默认不关闭，设为 true 后可在窗口获得焦点时关闭。 |
 | `scope/opacity` | 默认 `"page"` 跟随桌面或栏入口显示，`"instance"` 跨页保留到实例卸载。整体不透明度为 0.05 至 1，默认 1。 |
 | `rememberPosition/rememberSize` | 均默认 false。启用后用户拖动或缩放结束时保存，按实例和 ID 在下次打开时恢复。不会在启动时自行开窗。 |
+| `defaultTopmost` | 仅创建时可用，默认 false。声明并探测 `widget.floating.defaultTopmost`。用户可取消置顶，同一窗口再次打开或更新不覆盖用户选择。全屏、模态及隐藏策略仍生效。 |
+| `startDrag` | 仅创建时可用，默认 false。声明并探测 `widget.floating.dragDrop`。在桌面区域的 `dragStart` 动作中接续当前拖动，初始居中于指针，须允许拖动且不能整窗穿透。 |
+| `followerId` | 仅创建且配合 `startDrag=true` 使用。声明并探测 `widget.floating.followDrag`。指向同实例内另一个已创建的浮层。此能力还提供 `placement.anchor="widget"`，以桌面组件中心为起点，优先于记忆位置。 |
 
 使用 `widget.define` 的 `floating(context, model)` 绘制内容。和事件一样，`context.surface`
 为 `"floating"`，`context.floatingId` 指定窗口。各窗共享实例模型，各自维护内容尺寸、命中、滚动和焦点。
 普通动作的 `event.surface` 和 `event.floatingId` 指明来源。生命周期使用 `event.kind == "floating"`，
-`event.action` 为 `opened/failed/closed/visibilityChanged/focusChanged/dragStart/dragEnd/dragCancel/boundsChanged`。
+`event.action` 为 `opened/failed/closed/visibilityChanged/focusChanged/dragStart/dragEnd/dragCancel/boundsChanged/followMove`。
 拖动与缩放分别用 `reason="move"` 和 `"resize"`。窗口事件本身不授予可信操作。
 在浮层事件中调用 `animation.requestFrame` 时为每个窗口使用独立帧名，隐藏或关闭会取消该窗口待处理的帧。
+
+桌面即时模式可在 `interaction.region` 绑定 `events.dragStart={id="take"}`。
+左键移过系统阈值后派发一次 `kind="action", action="dragStart"`，消耗这次点击。
+不要同时绑定指针捕获、控件或图片拖动。该回调可先创建一个锚在 `widget` 的跟随窗，再创建
+一个 `startDrag=true` 的新窗口。已有 ID 不会重新发起拖动。手势不可延迟或用于其他受限操作。
+松手时，在拖动窗的 `dragEnd` 读取 `dropTargetKey`。命中同实例其他浮层的区域时另有
+`dropFloatingId`，命中桌面区域时只有键。未命中、取消或缩放时都没有这两个字段。
+取消从桌面接续的拖动会关闭新拖动窗，临时道具应在正常松手时自行关闭。
+
+跟随窗在拖动期间接收 `followMove`，`offsetX/offsetY` 是指针相对其中心的 DIP 偏移。
+跟随仅限可见、可拖动、位置未锁定的原窗口。松手、取消或关闭即停止，同 ID 重建不会接手。
+旧宿主上按能力分别省略这些选项与事件绑定，保留单击操作。
 
 即时模式在 `interaction.region` 注册 `dragWindow=true`，声明式模式可在支持该属性的节点上设置。
 按下后超过系统拖动阈值才移动窗口，拖动结束不会再执行点击。输入框、受控控件、捕获指针和图片拖动优先。
@@ -816,6 +835,7 @@ end
 `textAlign`；基础样式支持 RGB 前景/背景/边框、边框宽度、圆角、0–1 opacity 及
 hover/pressed 覆盖。按钮 `action` 是 click 简写；events 还支持 pointer enter/leave/
 down/up、doubleClick 和 contextMenu，动作通过 `event.kind == "action"` 投递。
+以下合并规则适用于浮层以外的入口。浮层内始终只显示作者项目，详见“独立悬浮层”。
 `contextMenu` 动作默认 `scope="element"`：命中后菜单只显示该元素返回的操作，不混入组件
 设置、悬浮和移除等总菜单，但宿主会固定追加“打开组件面板”入口，确保组件总菜单始终可达。
 组件总菜单应显式写 `{ id="component.menu", scope="component" }`。只要当前 surface 的任意启用
@@ -1819,6 +1839,7 @@ end
 shape 首版支持 `rect`、`roundedRect` 和 `circle`；cursor 支持 `default`、`hand`、
 `text`、`crosshair`。events 支持 `pointerEnter`、`pointerLeave`、`pointerDown`、
 `pointerUp`、`pointerMove`、`click`、`doubleClick`、`wheel` 和 `contextMenu`。
+桌面即时区域还可按“独立悬浮层”的约定绑定 `dragStart`。
 动作 `value` 会被深拷贝，只允许 nil、布尔、有限数字、字符串、连续数组和字符串键
 对象，限制 8 层、256 个节点和合计 16 KiB 字符串。普通 hover/click 不需要权限。
 
@@ -1924,14 +1945,14 @@ end
 `event.kind == "action"`，其中 `id` 为菜单项 ID，`source == "contextMenu"`，并带
 原 region 的 `targetKey` 与 `value`。动作投递时会核对原组件运行实例和目标。
 `request.scope` 为 `element` 或
-`component`；元素级菜单独立显示，组件级菜单才与 SnowDesktop 的设置、授权、诊断和
+`component`。浮层内两者只显示作者项目。其他入口的元素级菜单独立显示，组件级菜单才与 SnowDesktop 的设置、授权、诊断和
 移除入口合并。该 API 不要求 `ui.contextMenu` 权限；对应 feature 为
 `interaction.region`、`interaction.pointerActions` 和 `interaction.contextMenu`；嵌套菜单另需
 `interaction.contextMenu.submenu`，包内图片另需 `interaction.contextMenu.resourceImage`。
 
 作者可在普通菜单项、子菜单父项或分隔线上设置 `visibleOn`，例如
 `{ id = "item.pin", label = pinTitle, visibleOn = { "statusBar", "dock" } }`。
-列表可包含 `desktop`、`statusBar`、`dock`、`panel`、`dialog` 和 `popover`，每个名称最多出现一次。
+列表可包含 `desktop`、`statusBar`、`dock`、`panel`、`dialog`、`popover` 和 `floating`，每个名称最多出现一次。
 省略时在所有原有位置显示，空列表在所有位置隐藏。父项隐藏时其整组隐藏，宿主也会省略过滤后无选项的子菜单。
 该字段只作用于作者在 `ui.menu` 返回的项目。旧宿主忽略它，需要兼容时可用
 `widget.hasFeature("widget.menuItemVisibility")` 探测，或按回调的 `request.surface` 构造项目列表。

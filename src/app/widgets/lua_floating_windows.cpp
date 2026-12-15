@@ -21,6 +21,7 @@
 #include <vector>
 
 using snowdesktop::widget_runtime::FloatingOptions;
+using snowdesktop::widget_runtime::FloatingDrop;
 using snowdesktop::widget_runtime::FloatingWindow;
 
 namespace
@@ -118,7 +119,7 @@ struct LuaFloatingWindows::Impl
         bool dirty = true, shown = false, pinned = false, locked = false;
         bool topmost = false, reset = false, busy = false, closing = false;
         bool down = false, moving = false, sizing = false, pressedClose = false;
-        bool dragCandidate = false, control = false;
+        bool dragCandidate = false, control = false, desktopDrag = false;
         std::optional<bool> through;
         POINT press{}, grab{}, lastMotion{};
         RECT original{};
@@ -129,7 +130,7 @@ struct LuaFloatingWindows::Impl
         ID2D1Device* renderedDevice = nullptr;
 
         Layer(Impl& host, const std::wstring& widgetId, const std::string& key, const FloatingWindow& request)
-            : owner(host), id(widgetId), surface(key), actual(request),
+            : owner(host), id(widgetId), surface(key), actual(request), pinned(request.options.defaultTopmost),
               preference(WideToUtf8(id) + ".__host.floating." + key.substr(9))
         {
             actual.visible = actual.opened = actual.focused = actual.dragging = false;
@@ -238,6 +239,9 @@ struct LuaFloatingWindows::Impl
             Display next(first || reset ? cursor : POINT{bounds.left, bounds.top});
             SIZE size = first || sizeChanged ? SIZE{o.width, o.height} : actual.size;
             auto position = o.position;
+            const auto center = (first || place || reset) && o.anchor == "widget" && !position
+                ? owner.services.desktopCenter(id) : std::nullopt;
+            if (center) next = Display(*center);
             if (first && (o.rememberPosition || o.rememberSize))
             {
                 const auto& storage = snowdesktop::widget_runtime::PersistentStorage();
@@ -248,7 +252,7 @@ struct LuaFloatingWindows::Impl
                     std::istringstream data(it->second);
                     if (data >> monitor.x >> monitor.y >> location.x >> location.y >> saved.cx >> saved.cy)
                     {
-                        if (o.rememberPosition)
+                        if (o.rememberPosition && !o.startDrag && !center)
                         {
                             next = Display(monitor);
                             position = location;
@@ -268,11 +272,14 @@ struct LuaFloatingWindows::Impl
                     Remember(true);
                     position.reset();
                 }
-                if (position)
+                if (first && o.startDrag)
+                    origin = {cursor.x - w / 2, cursor.y - h / 2};
+                else if (position)
                     origin = {work.left + next.Px(position->x), work.top + next.Px(position->y)};
                 else
                 {
                     origin = {(work.left + work.right - w) / 2, (work.top + work.bottom - h) / 2};
+                    if (center) origin = {center->x - w / 2, center->y - h / 2};
                     if (o.anchor == "cursor") origin = cursor;
                     if (o.anchor.starts_with("top")) origin.y = work.top + gap;
                     if (o.anchor.starts_with("bottom")) origin.y = work.bottom - gap - h;
@@ -546,6 +553,94 @@ struct LuaFloatingWindows::Impl
 
         UINT pressDpi = 96;
         SIZE initialSize{};
+        ULONGLONG lastFollow = 0, lastPose = 0;
+
+        void Follow(POINT pointer)
+        {
+            if (!desktopDrag || !actual.options.followerGeneration) return;
+            const auto it = owner.layers.find(actual.options.followerGeneration);
+            if (it == owner.layers.end()) return;
+            auto& follower = *it->second;
+            const auto* frame = follower.Frame();
+            if (!frame || frame->window.closing || !follower.shown || follower.closing ||
+                follower.id != id || follower.down || !follower.CanDrag()) return;
+
+            const ULONGLONG now = GetTickCount64();
+            const double elapsed = static_cast<double>(std::min<ULONGLONG>(now - lastFollow, 64));
+            lastFollow = now;
+            const RECT rect = follower.bounds;
+            const POINT center{(rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2};
+            const LONG dx = pointer.x - center.x, dy = pointer.y - center.y;
+            const double distance = std::hypot(static_cast<double>(dx), static_cast<double>(dy));
+            const double gap = follower.display.Px(56);
+            if (distance > gap)
+            {
+                const double step = std::min(distance - gap, elapsed * follower.display.Px(850) / 1000.);
+                POINT next{center.x + std::lround(dx * step / distance), center.y + std::lround(dy * step / distance)};
+                Display target(next);
+                // Traverse a monitor boundary without getting stuck against the work-area clamp.
+                const auto& work = follower.display.work;
+                if (target.monitor == follower.display.monitor &&
+                    ((dx < 0 && rect.left <= work.left) || (dx > 0 && rect.right >= work.right) ||
+                     (dy < 0 && rect.top <= work.top) || (dy > 0 && rect.bottom >= work.bottom)))
+                    target = Display(pointer);
+                const auto size = follower.actual.size;
+                follower.Layout(target, {next.x - target.Px(size.cx) / 2, next.y - target.Px(size.cy) / 2}, size);
+                if (follower.dirty) owner.Wake();
+            }
+            const RECT moved = follower.bounds;
+            const POINT offset{follower.display.Dip(pointer.x - (moved.left + moved.right) / 2),
+                follower.display.Dip(pointer.y - (moved.top + moved.bottom) / 2)};
+            const auto previous = follower.actual.followOffset;
+            const bool pose = now - lastPose >= 65 &&
+                (offset.x != previous.x || offset.y != previous.y || !lastPose);
+            if (pose)
+            {
+                follower.actual.followOffset = offset;
+                lastPose = now;
+            }
+            if (pose || !EqualRect(&rect, &follower.bounds)) follower.Notify(pose ? "followMove" : nullptr);
+        }
+
+        FloatingDrop DropAt(POINT screen) const
+        {
+            // Never return the dragged layer itself or a different widget's keys.
+            for (auto it = owner.layers.rbegin(); it != owner.layers.rend(); ++it)
+            {
+                const auto& layer = *it->second;
+                if (&layer == this || layer.id != id || !layer.shown || layer.closing || layer.Through()) continue;
+                const auto* frame = layer.Frame();
+                if (!frame || frame->window.closing) continue;
+                const POINT point{screen.x - layer.bounds.left, screen.y - layer.bounds.top};
+                if (!PtInRect(&layer.content, point)) continue;
+                const POINT local{point.x - layer.content.left, point.y - layer.content.top};
+                if (!frame->panelInteractionRegions.TargetAt(static_cast<float>(local.x), static_cast<float>(local.y)).empty())
+                    return {layer.surface, local};
+            }
+            if (const auto local = owner.services.desktopDrop(id, screen)) return {"desktop", *local};
+            return {};
+        }
+
+        void ContinueDesktopDrag()
+        {
+            const auto* frame = Frame();
+            if (!frame || frame->window.closing) return;
+            press = lastMotion = Cursor();
+            pressDpi = display.dpi;
+            initialSize = actual.size;
+            grab = {(bounds.right - bounds.left) / 2, (bounds.bottom - bounds.top) / 2};
+            original = bounds;
+            down = moving = actual.dragging = desktopDrag = true;
+            lastFollow = GetTickCount64();
+            Notify("dragStart", "move");
+            if (!(GetAsyncKeyState(VK_LBUTTON) & 0x8000))
+            {
+                Release(false, press);
+                return;
+            }
+            SetCapture(input);
+            if (!SetTimer(input, kDragTimer, 16, nullptr)) Release(true, press);
+        }
 
         void Release(bool cancel, POINT screen)
         {
@@ -558,11 +653,20 @@ struct LuaFloatingWindows::Impl
             if (moving)
             {
                 moving = actual.dragging = false;
-                if (cancel)
+                if (cancel && !desktopDrag)
                     Layout(Display({original.left, original.top}), {original.left, original.top}, initialSize);
-                else Remember(false);
-                Notify(cancel ? "dragCancel" : "dragEnd", sizing ? "resize" : "move");
-                if (!cancel) Notify("boundsChanged", sizing ? "resize" : "move");
+                const auto drop = !cancel && !sizing ? DropAt(screen) : FloatingDrop{};
+                owner.engine.ReportFloating(id, surface, actual, cancel ? "dragCancel" : "dragEnd",
+                    sizing ? "resize" : "move", dragKey, drop.surface.empty() ? nullptr : &drop);
+                if (cancel && desktopDrag) RequestClose();
+                desktopDrag = false;
+                // Dropping onto the originating component can close the layer.
+                // Preserve its last free position in that case.
+                if (const auto* frame = Frame(); !cancel && frame && !frame->window.closing)
+                {
+                    Remember(false);
+                    Notify("boundsChanged", sizing ? "resize" : "move");
+                }
                 owner.Wake();
             }
             else if (cancel) owner.engine.CancelFloatingPress(id, surface);
@@ -650,8 +754,13 @@ struct LuaFloatingWindows::Impl
             case WM_TIMER:
                 if (wp == kDragTimer && down)
                 {
-                    if (!(GetAsyncKeyState(VK_LBUTTON) & 0x8000)) Release(false, screen);
-                    else if (moving || dragCandidate || sizing) Move(screen);
+                    if (moving && (GetAsyncKeyState(VK_ESCAPE) & 0x8000)) Release(true, screen);
+                    else if (!(GetAsyncKeyState(VK_LBUTTON) & 0x8000)) Release(false, screen);
+                    else if (moving || dragCandidate || sizing)
+                    {
+                        Move(screen);
+                        Follow(screen);
+                    }
                 }
                 return 0;
             case WM_MOUSEWHEEL:
@@ -784,6 +893,12 @@ struct LuaFloatingWindows::Impl
                 layers.erase(window.generation);
                 continue;
             }
+            if (first && window.options.startDrag && (!request.visible || modal))
+            {
+                layer.Notify("failed", "hidden");
+                layers.erase(window.generation);
+                continue;
+            }
             if (first && !layer.Create())
             {
                 layer.Notify("failed", "window");
@@ -843,6 +958,7 @@ struct LuaFloatingWindows::Impl
                 layer.Raise(true);
                 layer.actual.visible = layer.actual.opened = true;
                 layer.Notify(window.opened ? "visibilityChanged" : "opened");
+                if (first && window.options.startDrag) layer.ContinueDesktopDrag();
             }
             else layer.Raise(false);
         }
@@ -897,22 +1013,29 @@ std::function<bool(UINT)> LuaFloatingWindows::AppendLayerMenu(HMENU menu, const 
     for (const auto token : tokens)
     {
         const auto& layer = *impl_->layers.at(token);
-        HMENU child = CreatePopupMenu();
-        if (!child) { DestroyMenu(group); return {}; }
-        const auto& title = layer.actual.options.title;
-        std::wstring caption = Utf8ToWide(layer.surface.substr(9));
-        if (!title.empty() && caption != title) caption = title + L"  ·  " + caption;
-        std::replace_if(caption.begin(), caption.end(), [](wchar_t c) { return c < 32 || c == L'&'; }, L' ');
-        AppendMenuW(group, MF_POPUP, reinterpret_cast<UINT_PTR>(child), caption.c_str());
-        icon(group, reinterpret_cast<UINT_PTR>(child), L"\uF8BC");
+        HMENU child = group;
+        if (tokens.size() > 1)
+        {
+            child = CreatePopupMenu();
+            if (!child) { DestroyMenu(group); return {}; }
+            const auto& title = layer.actual.options.title;
+            std::wstring caption = Utf8ToWide(layer.surface.substr(9));
+            if (!title.empty() && caption != title) caption = title + L"  ·  " + caption;
+            std::replace_if(caption.begin(), caption.end(), [](wchar_t c) { return c < 32 || c == L'&'; }, L' ');
+            AppendMenuW(group, MF_POPUP, reinterpret_cast<UINT_PTR>(child), caption.c_str());
+            icon(group, reinterpret_cast<UINT_PTR>(child), L"\uF8BC");
+        }
         item(child, command++, layer.pinned ? "app.floating.unpin" : "app.floating.pin", glyph::kPin);
         item(child, command++, layer.locked ? "app.floating.unlock" : "app.floating.lock", layer.locked ? glyph::kWidgetPrivacyOff : glyph::kWidgetPrivacyOn);
         item(child, command++, layer.Through() ? "app.floating.interactive" : "app.floating.through", glyph::kBarHover);
         item(child, command++, "app.floating.reset", glyph::kBarPosition);
         item(child, command++, "app.floating.close", L"\uF369");
     }
-    AppendMenuW(group, MF_SEPARATOR, 0, nullptr);
-    item(group, command, "app.floating.close_all", L"\uF369");
+    if (tokens.size() > 1)
+    {
+        AppendMenuW(group, MF_SEPARATOR, 0, nullptr);
+        item(group, command, "app.floating.close_all", L"\uF369");
+    }
     if (!AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(group), _LW("app.floating.windows")))
     {
         DestroyMenu(group);
@@ -920,7 +1043,7 @@ std::function<bool(UINT)> LuaFloatingWindows::AppendLayerMenu(HMENU menu, const 
     }
     icon(menu, reinterpret_cast<UINT_PTR>(group), L"\uF8BC");
     return [this, tokens, command](UINT choice) {
-        if (choice < kFirstCommand || choice > command) return false;
+        if (choice < kFirstCommand || choice > command || (choice == command && tokens.size() == 1)) return false;
         const auto index = (choice - kFirstCommand) / 5;
         for (std::size_t i = 0; i < tokens.size(); ++i)
         {
@@ -970,6 +1093,25 @@ void DesktopApp::InitializeLuaFloatingWindows()
     services.menu = [this](const std::wstring& id, POINT screen, POINT local, std::string_view surface) {
         const auto index = FindWidgetIndexById(id);
         if (index < widgets_.size()) ShowWidgetContextMenu(screen, index, std::nullopt, local, surface);
+    };
+    services.desktopDrop = [this](const std::wstring& id, POINT point) -> std::optional<POINT> {
+        if (!ScreenToClient(hwnd_, &point) || IsPointOccludedByOpenPopup(point)) return std::nullopt;
+        const auto index = HitTestStandaloneWidgetIndex(point);
+        if (index >= widgets_.size() || HitTestStandaloneWidget(index, point) != WidgetHit::Content)
+            return std::nullopt;
+        const auto* content = ResolveLuaWidgetContent(&widgets_[index]);
+        if (!content || content->id != id) return std::nullopt;
+        const RECT frame = GetStandaloneWidgetFrameRect(widgets_[index]);
+        return POINT{point.x - frame.left, point.y - frame.top};
+    };
+    services.desktopCenter = [this](const std::wstring& id) -> std::optional<POINT> {
+        const auto index = FindWidgetIndexById(id);
+        if (index >= widgets_.size()) return std::nullopt;
+        const RECT frame = GetStandaloneWidgetFrameRect(widgets_[index]);
+        if (IsRectEmpty(&frame)) return std::nullopt;
+        POINT center{(frame.left + frame.right) / 2, (frame.top + frame.bottom) / 2};
+        if (!ClientToScreen(hwnd_, &center)) return std::nullopt;
+        return center;
     };
     services.blur = [this] {
         return collectionPopupAppearance_.glassEnabled ?

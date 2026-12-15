@@ -98,7 +98,7 @@ bool IsSupportedEvent(std::string_view eventName) noexcept
 {
     return eventName == "pointerEnter" || eventName == "pointerLeave" ||
         eventName == "pointerDown" || eventName == "pointerUp" ||
-        eventName == "pointerMove" || eventName == "click" ||
+        eventName == "pointerMove" || eventName == "click" || eventName == "dragStart" ||
         eventName == "doubleClick" || eventName == "fileDrop" || eventName == "wheel" ||
         eventName == "contextMenu" || eventName == "keyDown" ||
         eventName == "keyUp" || eventName == "change" ||

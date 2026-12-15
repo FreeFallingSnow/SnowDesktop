@@ -10,137 +10,176 @@
   "license": "GPL-3.0-only",
   "name": "Desktop Kitten",
   "nameKey": "lua_widget.desktop_kitten.name",
-  "version": "1.0.0",
-  "description": "Click the bed to let your kitten out or call it home. Pet or drag the floating kitten.",
+  "version": "1.0.1",
+  "description": "Drag the kitten out of bed or back in. Drag a treat from the jar to feed it, or pick up the wand to lead it around.",
   "descriptionKey": "lua_widget.desktop_kitten.description",
-  "preview": "workshop-preview.png",
   "locales": {
     "en-US": {
       "lua_widget.desktop_kitten.name": "Desktop Kitten",
-      "lua_widget.desktop_kitten.description": "Click the bed to let your kitten out or call it home. Pet or drag the floating kitten.",
+      "lua_widget.desktop_kitten.description": "Drag the kitten out of bed or back in. Drag a treat from the jar to feed it, or pick up the wand to lead it around.",
       "lua_widget.desktop_kitten.release": "Let the kitten out",
       "lua_widget.desktop_kitten.recall": "Call the kitten home",
       "lua_widget.desktop_kitten.pet": "Click to pet. Drag to move.",
       "lua_widget.desktop_kitten.stay": "Pet the kitten here. Update SnowDesktop to let it out.",
-      "lua_widget.desktop_kitten.retry": "Couldn’t open the floating kitten. Click to try again."
+      "lua_widget.desktop_kitten.retry": "Couldn’t open the floating kitten. Click to try again.",
+      "lua_widget.desktop_kitten.stroke": "Pet the kitten",
+      "lua_widget.desktop_kitten.jar": "Drag a treat to the kitten",
+      "lua_widget.desktop_kitten.wand": "Drag the wand to play"
     },
     "zh-CN": {
       "lua_widget.desktop_kitten.name": "桌面小猫",
-      "lua_widget.desktop_kitten.description": "点猫窝放小猫出来，再点空窝叫它回家。点小猫摸摸它，拖动它就能换个地方。",
+      "lua_widget.desktop_kitten.description": "把小猫拖出窝或抱回去。从罐子里拖出零食喂它，拿起逗猫棒，它就会爬出窝跟着你跑。",
       "lua_widget.desktop_kitten.release": "放小猫出来",
       "lua_widget.desktop_kitten.recall": "叫小猫回家",
       "lua_widget.desktop_kitten.pet": "点一下摸摸，拖动换位置",
       "lua_widget.desktop_kitten.stay": "点一下摸摸小猫。更新 SnowDesktop 后就能放它出来。",
-      "lua_widget.desktop_kitten.retry": "小猫没能出来，点一下再试。"
+      "lua_widget.desktop_kitten.retry": "小猫没能出来，点一下再试。",
+      "lua_widget.desktop_kitten.stroke": "摸摸小猫",
+      "lua_widget.desktop_kitten.jar": "拖出零食喂小猫",
+      "lua_widget.desktop_kitten.wand": "拖动逗猫棒引小猫跟随"
     },
     "zh-TW": {
       "lua_widget.desktop_kitten.name": "桌面小貓",
-      "lua_widget.desktop_kitten.description": "點貓窩放小貓出來，再點空窩叫牠回家。點小貓摸摸牠，拖曳就能換個地方。",
+      "lua_widget.desktop_kitten.description": "把小貓拖出窩或抱回去。從罐子裡拖出零食餵牠，拿起逗貓棒，牠就會爬出窩跟著你跑。",
       "lua_widget.desktop_kitten.release": "放小貓出來",
       "lua_widget.desktop_kitten.recall": "叫小貓回家",
       "lua_widget.desktop_kitten.pet": "點一下摸摸，拖曳換位置",
       "lua_widget.desktop_kitten.stay": "點一下摸摸小貓。更新 SnowDesktop 後就能放牠出來。",
-      "lua_widget.desktop_kitten.retry": "小貓沒能出來，點一下再試。"
+      "lua_widget.desktop_kitten.retry": "小貓沒能出來，點一下再試。",
+      "lua_widget.desktop_kitten.stroke": "摸摸小貓",
+      "lua_widget.desktop_kitten.jar": "拖出零食餵小貓",
+      "lua_widget.desktop_kitten.wand": "拖曳逗貓棒引小貓跟隨"
     },
     "ja-JP": {
       "lua_widget.desktop_kitten.name": "デスクトップの子猫",
-      "lua_widget.desktop_kitten.description": "ベッドをクリックすると子猫が飛び出し、もう一度クリックすると戻ります。子猫はクリックでなでたり、ドラッグで移動したりできます。",
+      "lua_widget.desktop_kitten.description": "子猫をドラッグしてベッドから出したり戻したりできます。瓶からおやつをドラッグしてあげたり、猫じゃらしで誘ったりしてみましょう。",
       "lua_widget.desktop_kitten.release": "子猫を外に出す",
       "lua_widget.desktop_kitten.recall": "子猫を呼び戻す",
       "lua_widget.desktop_kitten.pet": "クリックでなでる、ドラッグで移動",
       "lua_widget.desktop_kitten.stay": "ここで子猫をなでられます。外に出すには SnowDesktop を更新してください。",
-      "lua_widget.desktop_kitten.retry": "子猫を外に出せませんでした。クリックしてもう一度お試しください。"
+      "lua_widget.desktop_kitten.retry": "子猫を外に出せませんでした。クリックしてもう一度お試しください。",
+      "lua_widget.desktop_kitten.stroke": "子猫をなでる",
+      "lua_widget.desktop_kitten.jar": "おやつを子猫にドラッグ",
+      "lua_widget.desktop_kitten.wand": "猫じゃらしをドラッグして遊ぶ"
     },
     "ko-KR": {
       "lua_widget.desktop_kitten.name": "바탕 화면 아기 고양이",
-      "lua_widget.desktop_kitten.description": "침대를 클릭하면 아기 고양이가 나오고, 다시 클릭하면 돌아가요. 고양이를 클릭해 쓰다듬거나 드래그해 옮겨 보세요.",
+      "lua_widget.desktop_kitten.description": "고양이를 드래그해 침대에서 꺼내거나 돌려보내세요. 통에서 간식을 끌어다 주거나 낚싯대를 들면 고양이가 따라와요.",
       "lua_widget.desktop_kitten.release": "아기 고양이 내보내기",
       "lua_widget.desktop_kitten.recall": "아기 고양이 불러들이기",
       "lua_widget.desktop_kitten.pet": "클릭해서 쓰다듬고 드래그해서 옮겨요",
       "lua_widget.desktop_kitten.stay": "여기서 고양이를 쓰다듬을 수 있어요. 밖으로 내보내려면 SnowDesktop을 업데이트하세요.",
-      "lua_widget.desktop_kitten.retry": "고양이가 나오지 못했어요. 클릭해서 다시 시도하세요."
+      "lua_widget.desktop_kitten.retry": "고양이가 나오지 못했어요. 클릭해서 다시 시도하세요.",
+      "lua_widget.desktop_kitten.stroke": "아기 고양이 쓰다듬기",
+      "lua_widget.desktop_kitten.jar": "간식을 고양이에게 드래그하세요",
+      "lua_widget.desktop_kitten.wand": "낚싯대를 드래그해 놀아 주세요"
     },
     "de-DE": {
       "lua_widget.desktop_kitten.name": "Desktop-Kätzchen",
-      "lua_widget.desktop_kitten.description": "Klicke auf das Körbchen, um dein Kätzchen herauszulassen oder zurückzurufen. Klicke zum Streicheln oder ziehe es an einen anderen Platz.",
+      "lua_widget.desktop_kitten.description": "Ziehe das Kätzchen aus dem Körbchen oder wieder hinein. Füttere es mit einem Leckerli aus dem Glas oder locke es mit der Katzenangel.",
       "lua_widget.desktop_kitten.release": "Kätzchen herauslassen",
       "lua_widget.desktop_kitten.recall": "Kätzchen zurückrufen",
       "lua_widget.desktop_kitten.pet": "Zum Streicheln klicken, zum Verschieben ziehen",
       "lua_widget.desktop_kitten.stay": "Hier kannst du dein Kätzchen streicheln. Aktualisiere SnowDesktop, um es herauszulassen.",
-      "lua_widget.desktop_kitten.retry": "Das Kätzchen konnte nicht herauskommen. Klicke, um es erneut zu versuchen."
+      "lua_widget.desktop_kitten.retry": "Das Kätzchen konnte nicht herauskommen. Klicke, um es erneut zu versuchen.",
+      "lua_widget.desktop_kitten.stroke": "Kätzchen streicheln",
+      "lua_widget.desktop_kitten.jar": "Ziehe ein Leckerli zum Kätzchen",
+      "lua_widget.desktop_kitten.wand": "Ziehe die Katzenangel zum Spielen"
     },
     "fr-FR": {
       "lua_widget.desktop_kitten.name": "Chaton de bureau",
-      "lua_widget.desktop_kitten.description": "Cliquez sur le panier pour laisser sortir le chaton ou le rappeler. Cliquez sur le chaton pour le caresser ou faites-le glisser pour le déplacer.",
+      "lua_widget.desktop_kitten.description": "Faites glisser le chaton hors de son panier ou remettez-le dedans. Donnez-lui une friandise du bocal ou attirez-le avec le plumeau.",
       "lua_widget.desktop_kitten.release": "Laisser sortir le chaton",
       "lua_widget.desktop_kitten.recall": "Rappeler le chaton",
       "lua_widget.desktop_kitten.pet": "Cliquez pour caresser le chaton, faites-le glisser pour le déplacer",
       "lua_widget.desktop_kitten.stay": "Vous pouvez caresser le chaton ici. Mettez SnowDesktop à jour pour le laisser sortir.",
-      "lua_widget.desktop_kitten.retry": "Le chaton n’a pas pu sortir. Cliquez pour réessayer."
+      "lua_widget.desktop_kitten.retry": "Le chaton n’a pas pu sortir. Cliquez pour réessayer.",
+      "lua_widget.desktop_kitten.stroke": "Caresser le chaton",
+      "lua_widget.desktop_kitten.jar": "Faites glisser une friandise vers le chaton",
+      "lua_widget.desktop_kitten.wand": "Faites glisser le plumeau pour jouer"
     },
     "es-ES": {
       "lua_widget.desktop_kitten.name": "Gatito de escritorio",
-      "lua_widget.desktop_kitten.description": "Haz clic en la cama para que el gatito salga o vuelva a casa. Haz clic en el gatito para acariciarlo o arrástralo para moverlo.",
+      "lua_widget.desktop_kitten.description": "Arrastra al gatito para sacarlo de la cama o devolverlo. Dale una golosina del tarro o mueve la caña con plumas para que te siga.",
       "lua_widget.desktop_kitten.release": "Dejar salir al gatito",
       "lua_widget.desktop_kitten.recall": "Llamar al gatito para que vuelva",
       "lua_widget.desktop_kitten.pet": "Haz clic para acariciarlo o arrástralo para moverlo",
       "lua_widget.desktop_kitten.stay": "Puedes acariciarlo aquí. Actualiza SnowDesktop para dejarlo salir.",
-      "lua_widget.desktop_kitten.retry": "El gatito no ha podido salir. Haz clic para volver a intentarlo."
+      "lua_widget.desktop_kitten.retry": "El gatito no ha podido salir. Haz clic para volver a intentarlo.",
+      "lua_widget.desktop_kitten.stroke": "Acariciar al gatito",
+      "lua_widget.desktop_kitten.jar": "Arrastra una golosina hasta el gatito",
+      "lua_widget.desktop_kitten.wand": "Arrastra la caña para jugar"
     },
     "es-419": {
       "lua_widget.desktop_kitten.name": "Gatito de escritorio",
-      "lua_widget.desktop_kitten.description": "Haz clic en la camita para que el gatito salga o vuelva a casa. Haz clic en él para acariciarlo o arrástralo para cambiarlo de lugar.",
+      "lua_widget.desktop_kitten.description": "Arrastra al gatito para sacarlo de la cama o devolverlo. Dale un premio del frasco o mueve la varita con plumas para que te siga.",
       "lua_widget.desktop_kitten.release": "Dejar salir al gatito",
       "lua_widget.desktop_kitten.recall": "Llamar al gatito para que regrese",
       "lua_widget.desktop_kitten.pet": "Haz clic para acariciarlo o arrástralo para cambiarlo de lugar",
       "lua_widget.desktop_kitten.stay": "Puedes acariciarlo aquí. Actualiza SnowDesktop para dejarlo salir.",
-      "lua_widget.desktop_kitten.retry": "El gatito no pudo salir. Haz clic para intentarlo de nuevo."
+      "lua_widget.desktop_kitten.retry": "El gatito no pudo salir. Haz clic para intentarlo de nuevo.",
+      "lua_widget.desktop_kitten.stroke": "Acariciar al gatito",
+      "lua_widget.desktop_kitten.jar": "Arrastra un premio hasta el gatito",
+      "lua_widget.desktop_kitten.wand": "Arrastra la varita para jugar"
     },
     "pt-BR": {
       "lua_widget.desktop_kitten.name": "Gatinho da área de trabalho",
-      "lua_widget.desktop_kitten.description": "Clique na caminha para soltar o gatinho ou chamá-lo de volta. Clique nele para fazer carinho ou arraste-o para outro lugar.",
+      "lua_widget.desktop_kitten.description": "Arraste o gatinho para fora ou para dentro da caminha. Dê um petisco do pote ou mova a varinha de penas para ele seguir você.",
       "lua_widget.desktop_kitten.release": "Soltar o gatinho",
       "lua_widget.desktop_kitten.recall": "Chamar o gatinho de volta",
       "lua_widget.desktop_kitten.pet": "Clique para fazer carinho ou arraste para mover",
       "lua_widget.desktop_kitten.stay": "Você pode fazer carinho aqui. Atualize o SnowDesktop para soltar o gatinho.",
-      "lua_widget.desktop_kitten.retry": "O gatinho não conseguiu sair. Clique para tentar novamente."
+      "lua_widget.desktop_kitten.retry": "O gatinho não conseguiu sair. Clique para tentar novamente.",
+      "lua_widget.desktop_kitten.stroke": "Fazer carinho no gatinho",
+      "lua_widget.desktop_kitten.jar": "Arraste um petisco até o gatinho",
+      "lua_widget.desktop_kitten.wand": "Arraste a varinha para brincar"
     },
     "ru-RU": {
       "lua_widget.desktop_kitten.name": "Котёнок на рабочем столе",
-      "lua_widget.desktop_kitten.description": "Нажмите на лежанку, чтобы выпустить котёнка или позвать его домой. Нажмите на котёнка, чтобы погладить его, или перетащите в другое место.",
+      "lua_widget.desktop_kitten.description": "Перетащите котёнка из лежанки или обратно. Угостите его лакомством из банки или поманите удочкой с перьями.",
       "lua_widget.desktop_kitten.release": "Выпустить котёнка",
       "lua_widget.desktop_kitten.recall": "Позвать котёнка домой",
       "lua_widget.desktop_kitten.pet": "Нажмите, чтобы погладить, или перетащите в другое место",
       "lua_widget.desktop_kitten.stay": "Здесь можно погладить котёнка. Обновите SnowDesktop, чтобы выпустить его.",
-      "lua_widget.desktop_kitten.retry": "Не удалось выпустить котёнка. Нажмите, чтобы повторить попытку."
+      "lua_widget.desktop_kitten.retry": "Не удалось выпустить котёнка. Нажмите, чтобы повторить попытку.",
+      "lua_widget.desktop_kitten.stroke": "Погладить котёнка",
+      "lua_widget.desktop_kitten.jar": "Перетащите лакомство к котёнку",
+      "lua_widget.desktop_kitten.wand": "Потяните удочку, чтобы поиграть"
     },
     "pl-PL": {
       "lua_widget.desktop_kitten.name": "Kotek na pulpicie",
-      "lua_widget.desktop_kitten.description": "Kliknij legowisko, aby wypuścić kotka lub zawołać go do domu. Kliknij kotka, aby go pogłaskać, lub przeciągnij go w inne miejsce.",
+      "lua_widget.desktop_kitten.description": "Przeciągnij kotka z legowiska lub z powrotem. Daj mu przysmak ze słoika albo zachęć go do podążania za wędką.",
       "lua_widget.desktop_kitten.release": "Wypuść kotka",
       "lua_widget.desktop_kitten.recall": "Zawołaj kotka do domu",
       "lua_widget.desktop_kitten.pet": "Kliknij, aby pogłaskać, lub przeciągnij, aby przenieść",
       "lua_widget.desktop_kitten.stay": "Tutaj możesz pogłaskać kotka. Zaktualizuj SnowDesktop, aby go wypuścić.",
-      "lua_widget.desktop_kitten.retry": "Nie udało się wypuścić kotka. Kliknij, aby spróbować ponownie."
+      "lua_widget.desktop_kitten.retry": "Nie udało się wypuścić kotka. Kliknij, aby spróbować ponownie.",
+      "lua_widget.desktop_kitten.stroke": "Pogłaszcz kotka",
+      "lua_widget.desktop_kitten.jar": "Przeciągnij przysmak do kotka",
+      "lua_widget.desktop_kitten.wand": "Przeciągnij wędkę, aby się pobawić"
     },
     "tr-TR": {
       "lua_widget.desktop_kitten.name": "Masaüstü kediciği",
-      "lua_widget.desktop_kitten.description": "Yavru kediyi dışarı çıkarmak veya eve çağırmak için yatağına tıklayın. Sevmek için kediye tıklayın, taşımak için sürükleyin.",
+      "lua_widget.desktop_kitten.description": "Yavru kediyi sürükleyerek yatağından çıkarın veya geri koyun. Kavanozdan bir ödül maması verin ya da peşinizden gelmesi için kedi oltasını hareket ettirin.",
       "lua_widget.desktop_kitten.release": "Yavru kediyi dışarı çıkar",
       "lua_widget.desktop_kitten.recall": "Yavru kediyi eve çağır",
       "lua_widget.desktop_kitten.pet": "Sevmek için tıklayın, taşımak için sürükleyin",
       "lua_widget.desktop_kitten.stay": "Yavru kediyi burada sevebilirsiniz. Dışarı çıkarmak için SnowDesktop’ı güncelleyin.",
-      "lua_widget.desktop_kitten.retry": "Yavru kedi dışarı çıkamadı. Tekrar denemek için tıklayın."
+      "lua_widget.desktop_kitten.retry": "Yavru kedi dışarı çıkamadı. Tekrar denemek için tıklayın.",
+      "lua_widget.desktop_kitten.stroke": "Yavru kediyi sev",
+      "lua_widget.desktop_kitten.jar": "Ödül mamasını yavru kediye sürükleyin",
+      "lua_widget.desktop_kitten.wand": "Oynamak için kedi oltasını sürükleyin"
     }
   },
   "defaultSize": {
-    "rows": 2,
-    "aspectRatio": 1
+    "columns": 3,
+    "rows": 2
   },
   "requiredFeatures": [
     "animation.frame",
     "draw.advanced",
     "draw.immediate",
+    "interaction.contextMenu",
     "interaction.pointerActions",
     "interaction.region",
     "l10n.basic",
@@ -151,15 +190,18 @@
     "schedule.basic",
     "schedule.visibility",
     "time.basic",
-    "widget.context",
-    "widget.size.aspectRatio"
+    "widget.context"
   ],
   "optionalFeatures": [
     "interaction.tooltip",
-    "widget.floating"
+    "widget.floating",
+    "widget.floating.defaultTopmost",
+    "widget.floating.dragDrop",
+    "widget.floating.followDrag"
   ],
   "resources": {},
   "slots": {},
   "permissions": [],
-  "optionalPermissions": []
+  "optionalPermissions": [],
+  "preview": "workshop-preview.png"
 }

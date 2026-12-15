@@ -873,10 +873,17 @@ void DesktopApp::ShowWidgetContextMenu(
         }
     }
     namespace menuContract = snowdesktop::right_click_contract;
+    const bool floating = snowdesktop::widget_runtime::IsFloatingSurface(luaSurface);
     const auto luaMenuScope = menuContract::ResolveLuaWidgetMenuScope(
-        menuContract::HasLuaElementMenuAction(luaMenuItems));
-    const bool luaElementMenu = luaMenuScope == menuContract::LuaWidgetMenuScope::Element;
-    if (clipboardTarget && !luaElementMenu) AppendClipboardMenuActions(menu);
+        menuContract::HasLuaElementMenuAction(luaMenuItems), floating);
+    const bool showWidgetCommands = luaMenuScope == menuContract::LuaWidgetMenuScope::Widget;
+    if (floating && luaMenuItems.empty())
+    {
+        DestroyMenu(menu);
+        ClearMenuIcons();
+        return;
+    }
+    if (clipboardTarget && showWidgetCommands) AppendClipboardMenuActions(menu);
     const auto statusLabel = [](const wchar_t* title,
                                 const wchar_t* status) {
         std::wstring label = title;
@@ -1023,7 +1030,7 @@ void DesktopApp::ShowWidgetContextMenu(
     std::vector<std::unique_ptr<MenuIconEntry>> luaRefreshIcons;
     HMENU demoCategoryMenu = nullptr;
 
-    if (!luaElementMenu && collectionMenu.singleCellDisplay &&
+    if (showWidgetCommands && collectionMenu.singleCellDisplay &&
         snowdesktop::single_cell_widget::IsSingleCell(widget) && widget.gridCell.pageId != kDockPageId)
     {
         const auto label = statusLabel(_LW("app.interact.single_cell_display"),
@@ -1034,7 +1041,7 @@ void DesktopApp::ShowWidgetContextMenu(
             snowdesktop::menu_fluent_glyphs::kCollection);
     }
 
-    if (widget.type == DesktopWidgetType::Collection && !luaElementMenu)
+    if (widget.type == DesktopWidgetType::Collection && showWidgetCommands)
     {
         AppendMenuW(menu, MF_STRING, kContextWidgetOpen, _LW("app.interact.open_all"));
         appendFanToggle();
@@ -1082,13 +1089,13 @@ void DesktopApp::ShowWidgetContextMenu(
         appendContentView();
         appendDetailsMenu();
     }
-    else if (!luaElementMenu && widget.type == DesktopWidgetType::CollectionGroup)
+    else if (showWidgetCommands && widget.type == DesktopWidgetType::CollectionGroup)
     {
         appendContentView();
         appendDetailsMenu();
         appendFilterToggle(kContextWidgetToggleSearchBox, searchVisibilityLabel);
     }
-    else if (!luaElementMenu && widget.type == DesktopWidgetType::FileGroup)
+    else if (showWidgetCommands && widget.type == DesktopWidgetType::FileGroup)
     {
         if (effectiveSource.type ==
             DesktopWidgetType::FileCategories)
@@ -1121,7 +1128,7 @@ void DesktopApp::ShowWidgetContextMenu(
                 _LW("app.menu.more_options"));
         }
     }
-    else if (!luaElementMenu && widget.type == DesktopWidgetType::FileCategories)
+    else if (showWidgetCommands && widget.type == DesktopWidgetType::FileCategories)
     {
         AppendShellNewSubmenu(menu, newItemDirectory);
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
@@ -1133,7 +1140,7 @@ void DesktopApp::ShowWidgetContextMenu(
         appendFilterToggle(kContextWidgetToggleSearchBox, searchVisibilityLabel);
         appendFilterToggle(kContextWidgetToggleDateGroup, dateVisibilityLabel);
     }
-    else if (!luaElementMenu && widget.type == DesktopWidgetType::FolderMapping)
+    else if (showWidgetCommands && widget.type == DesktopWidgetType::FolderMapping)
     {
         AppendMenuW(menu, MF_STRING, kContextWidgetOpenFolder, _LW("app.interact.open_folder"));
         appendFanToggle();
@@ -1147,7 +1154,7 @@ void DesktopApp::ShowWidgetContextMenu(
     }
     if (!luaWidgetId.empty() && widgetEngine_)
     {
-        if (!luaElementMenu)
+        if (showWidgetCommands)
         {
             AppendWidgetContextMenuQuickAction(menu, kContextWidgetEdit,
                 _LW("app.interact.detailed_settings"), L"\uF6A9");
@@ -1158,7 +1165,7 @@ void DesktopApp::ShowWidgetContextMenu(
             ClearMenuIcons();
             return;
         }
-        floatingCommand = AppendFloatingMenu(menu, luaWidgetId);
+        if (showWidgetCommands) floatingCommand = AppendFloatingMenu(menu, luaWidgetId);
         if (menuContract::ShouldOfferComponentPanelShortcut(luaMenuScope))
         {
             AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
@@ -1168,7 +1175,7 @@ void DesktopApp::ShowWidgetContextMenu(
     }
 
     HMENU sortMenu = nullptr;
-    if (!luaElementMenu && (widget.type == DesktopWidgetType::FileCategories ||
+    if (showWidgetCommands && (widget.type == DesktopWidgetType::FileCategories ||
         widget.type == DesktopWidgetType::FolderMapping ||
         widget.type == DesktopWidgetType::Collection ||
         widget.type == DesktopWidgetType::CollectionGroup ||
@@ -1200,7 +1207,7 @@ void DesktopApp::ShowWidgetContextMenu(
     const bool showExpandOnHoverOption = collectionMenu.expandOnHover && snowdesktop::storage_title_bar::UsesTop(
         widget, CurrentPersonalization().scrollableTitleBarOnTop);
     snowdesktop::LuaStackSwitchMenu stackSwitch;
-    if (!luaElementMenu)
+    if (showWidgetCommands)
     {
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         if (CanRenameWidget(widget))
@@ -1325,7 +1332,7 @@ void DesktopApp::ShowWidgetContextMenu(
         setFluentIcon(menu,
             reinterpret_cast<UINT_PTR>(demoCategoryMenu), L"\uF18B");
 
-    if (dockIconMenu && !luaElementMenu)
+    if (dockIconMenu && showWidgetCommands)
     {
         const auto iconMenu = CreatePopupMenu();
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
@@ -1494,7 +1501,7 @@ void DesktopApp::ShowWidgetContextMenu(
                 luaMenuActions, luaRefreshIcons, items)) return closeMenu();
         return true;
     };
-    if (!luaElementMenu) snowdesktop::background_menu_order::Mark(menu);
+    if (showWidgetCommands) snowdesktop::background_menu_order::Mark(menu);
     std::function<void()> applyDockMenu;
     const UINT command = dockRenameAnchor && widget.gridCell.pageId == kDockPageId
         ? ShowDockItemContextMenu(menu, screenPoint, hwnd_, applyDockMenu,
@@ -1628,7 +1635,7 @@ void DesktopApp::ShowWidgetContextMenu(
         return;
     }
 
-    if (command == kContextWidgetOpenComponentPanel && luaElementMenu)
+    if (command == kContextWidgetOpenComponentPanel && menuContract::ShouldOfferComponentPanelShortcut(luaMenuScope))
     {
         RestoreDesktopWindowLayer();
         ShowWidgetContextMenu(screenPoint, currentLuaOwner(),
@@ -1648,7 +1655,7 @@ void DesktopApp::ShowWidgetContextMenu(
         if (itemIndex < luaMenuActions.size() && widgetEngine_ && currentLuaOwner() < widgets_.size())
         {
             widgetEngine_->InvokeMenu(luaWidgetId, luaMenuActions[itemIndex]);
-            InvalidateRect(hwnd_, nullptr, FALSE);
+            if (!floating) InvalidateRect(hwnd_, nullptr, FALSE);
         }
         return;
     }

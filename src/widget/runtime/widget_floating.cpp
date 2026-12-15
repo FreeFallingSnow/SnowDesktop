@@ -43,7 +43,7 @@ bool ReadLocation(const InteractionValue& value, FloatingOptions& options, bool 
         {
             if (field.type != Type::String) return false;
             options.anchor = field.string;
-            if (field.string != "center" && field.string != "topLeft" && field.string != "topRight" &&
+            if (field.string != "center" && field.string != "widget" && field.string != "topLeft" && field.string != "topRight" &&
                 field.string != "bottomLeft" && field.string != "bottomRight" && field.string != "cursor")
                 return false;
         }
@@ -60,7 +60,8 @@ bool ReadLocation(const InteractionValue& value, FloatingOptions& options, bool 
     return true;
 }
 
-bool ReadOptions(lua_State* state, FloatingOptions& options, bool& reposition)
+bool ReadOptions(lua_State* state, FloatingOptions& options, bool& reposition, bool create,
+    std::string& followerId)
 {
     if (lua_isnoneornil(state, 2)) return true;
     InteractionValue input;
@@ -104,6 +105,8 @@ bool ReadOptions(lua_State* state, FloatingOptions& options, bool& reposition)
         {
             if (name == "showHeader") options.header = value.boolean;
             else if (name == "draggable") options.draggable = value.boolean;
+            else if (create && name == "defaultTopmost") options.defaultTopmost = value.boolean;
+            else if (create && name == "startDrag") options.startDrag = value.boolean;
             else if (name == "resizable") options.resizable = value.boolean;
             else if (name == "rememberPosition") options.rememberPosition = value.boolean;
             else if (name == "rememberSize") options.rememberSize = value.boolean;
@@ -114,6 +117,7 @@ bool ReadOptions(lua_State* state, FloatingOptions& options, bool& reposition)
         {
             const auto& text = value.string;
             if (name == "title" && text.size() <= 512) options.title = Utf8ToWide(text);
+            else if (create && name == "followerId" && !text.empty() && text.size() <= 128) followerId = text;
             else if (name == "background" && (text == "popup" || text == "none"))
                 options.popup = text == "popup";
             else if (name == "focus" && (text == "onClick" || text == "none"))
@@ -165,6 +169,35 @@ int lua_WidgetCloseFloating(lua_State* state) { return FloatingCall(state, "clos
 int lua_WidgetUpdateFloating(lua_State* state) { return FloatingCall(state, "update"); }
 int lua_WidgetFloatingInfo(lua_State* state) { return FloatingCall(state, "info"); }
 int lua_WidgetListFloating(lua_State* state) { return FloatingCall(state, "list"); }
+
+bool WidgetEngine::BeginDesktopFloatingDrag(const std::wstring& id, int x, int y)
+{
+    const int index = FindWidget(id);
+    if (index < 0 || !floatingWake_ || floatingDrag_.source) return false;
+    auto& widget = widgets_[index];
+    auto& regions = widget.interactionRegions;
+    const auto key = regions.PressedKey();
+    if (key.empty() || !regions.IsPressed(key) || !widget.valid || widget.preview ||
+        !WidgetDeclaresFeature(widget, "widget.floating") ||
+        !WidgetDeclaresFeature(widget, "widget.floating.dragDrop")) return false;
+    const auto* region = regions.Find(key);
+    if (!region || !region->enabled || !region->events.contains("dragStart") ||
+        region->capturePointer || !region->dragImage.empty() ||
+        region->controlKind != InteractionControlKind::None) return false;
+
+    // Consume the desktop press once. Only the originating VM may take this
+    // drag, and it grants no general gesture privilege to unrelated APIs.
+    regions.CancelPointerPress();
+    WidgetTrustedGestureScope gesture(trustedGestureState_, false);
+    struct DragScope
+    {
+        FloatingDragGesture& drag;
+        ~DragScope() { drag = {}; }
+    } scope{floatingDrag_};
+    floatingDrag_.source = widget.state;
+    DispatchInteractionAction(widget, key, "dragStart", x, y, 1, 0);
+    return true;
+}
 
 int WidgetEngine::RuntimeFloatingLua(lua_State* state, std::string_view operation, int idIndex)
 {
@@ -219,7 +252,7 @@ int WidgetEngine::RuntimeFloatingLua(lua_State* state, std::string_view operatio
         const bool create = it == widget.floating.end();
         if (create)
         {
-            if (!trustedGestureState_.Active()) return fail("gestureRequired");
+            if (!trustedGestureState_.Active() && floatingDrag_.source != state) return fail("gestureRequired");
             std::size_t total = 0;
             for (const auto& owner : widgets_) total += owner.floating.size();
             if (widget.floating.size() >= 8 || total >= 32) return fail("quotaExceeded");
@@ -227,7 +260,30 @@ int WidgetEngine::RuntimeFloatingLua(lua_State* state, std::string_view operatio
         auto options = create ? FloatingOptions{} : it->second.window.options;
         if (create) options.title = Utf8ToWide(widget.name);
         bool reposition = false;
-        if (!ReadOptions(state, options, reposition)) return fail("invalidOptions");
+        std::string followerId;
+        if (!ReadOptions(state, options, reposition, create, followerId)) return fail("invalidOptions");
+        if ((options.anchor == "widget" || !followerId.empty()) &&
+            !WidgetDeclaresFeature(widget, "widget.floating.followDrag")) return fail("featureNotDeclared");
+        if (!followerId.empty())
+        {
+            if (!options.startDrag) return fail("invalidOptions");
+            const auto follower = widget.floating.find("floating:" + followerId);
+            if (follower == widget.floating.end() || follower->second.window.closing) return fail("notFound");
+            options.followerGeneration = follower->second.window.generation;
+        }
+        if (create && options.defaultTopmost && !WidgetDeclaresFeature(widget, "widget.floating.defaultTopmost"))
+            return fail("featureNotDeclared");
+        if (create && options.startDrag)
+        {
+            if (floatingDrag_.source != state) return fail("gestureRequired");
+            if (!options.draggable || options.hit == FloatingOptions::Hit::None) return fail("invalidOptions");
+            floatingDrag_.source = nullptr;
+        }
+        else if (create && !trustedGestureState_.Active())
+        {
+            if (options.anchor != "widget" || floatingDrag_.openedCompanion) return fail("gestureRequired");
+            floatingDrag_.openedCompanion = true;
+        }
         if (!create && it->second.window.dragging) return fail("dragging");
         if (create)
         {
@@ -278,7 +334,8 @@ void WidgetEngine::CancelFloatingPress(const std::wstring& id, std::string_view 
 }
 
 void WidgetEngine::ReportFloating(const std::wstring& id, const std::string& surface,
-    const FloatingWindow& actual, const char* action, const char* reason, std::string_view key)
+    const FloatingWindow& actual, const char* action, const char* reason, std::string_view key,
+    const FloatingDrop* drop)
 {
     const int index = FindWidget(id);
     if (index < 0) return;
@@ -314,12 +371,37 @@ void WidgetEngine::ReportFloating(const std::wstring& id, const std::string& sur
         widget.keepRuntimeActiveForHiddenPage);
     if (action && widget.valid)
     {
+        std::string dropKey;
+        if (drop && WidgetDeclaresFeature(widget, "widget.floating.dragDrop"))
+        {
+            const auto* regions = widget.desktopVisible ? &widget.interactionRegions : nullptr;
+            if (IsFloatingSurface(drop->surface))
+            {
+                const auto other = widget.floating.find(drop->surface);
+                regions = other != widget.floating.end() && other->second.window.visible &&
+                    !other->second.window.closing ? &other->second.panelInteractionRegions : nullptr;
+            }
+            if (regions) dropKey = regions->TargetAt(static_cast<float>(drop->local.x), static_cast<float>(drop->local.y));
+        }
         WidgetSurfaceScope scope(d2dState_, surface.c_str());
         WidgetTrustedGestureScope gesture(trustedGestureState_, false);
         (void)InvokeLifecycleEvent(widget, "floating", [&](lua_State* L) {
             lua_pushstring(L, action); lua_setfield(L, -2, "action");
             if (reason) { lua_pushstring(L, reason); lua_setfield(L, -2, "reason"); }
             if (!key.empty()) { lua_pushlstring(L, key.data(), key.size()); lua_setfield(L, -2, "targetKey"); }
+            if (!dropKey.empty())
+            {
+                lua_pushlstring(L, dropKey.data(), dropKey.size()); lua_setfield(L, -2, "dropTargetKey");
+                if (IsFloatingSurface(drop->surface))
+                {
+                    lua_pushstring(L, drop->surface.c_str() + 9); lua_setfield(L, -2, "dropFloatingId");
+                }
+            }
+            if (std::string_view(action) == "followMove")
+            {
+                lua_pushinteger(L, actual.followOffset.x); lua_setfield(L, -2, "offsetX");
+                lua_pushinteger(L, actual.followOffset.y); lua_setfield(L, -2, "offsetY");
+            }
             PushState(L, state);
         });
     }

@@ -337,7 +337,7 @@ int lua_InteractionRegion(lua_State* state)
     {
         const int events = lua_absindex(state, -1);
         for (const char* eventName : { "pointerEnter", "pointerLeave",
-            "pointerDown", "pointerUp", "pointerMove", "click",
+            "pointerDown", "pointerUp", "pointerMove", "click", "dragStart",
             "doubleClick", "fileDrop", "wheel", "contextMenu", "keyDown", "keyUp" })
         {
             lua_getfield(state, events, eventName);

@@ -27,6 +27,9 @@ struct FloatingOptions
     bool popup = true;
     bool header = true;
     bool draggable = true;
+    bool defaultTopmost = false;
+    bool startDrag = false;
+    std::uint64_t followerGeneration = 0;
     bool resizable = false;
     bool focusable = true;
     bool rememberPosition = false;
@@ -41,6 +44,12 @@ struct FloatingOptions
     std::optional<POINT> position;
 };
 
+struct FloatingDrop
+{
+    std::string surface;
+    POINT local{};
+};
+
 struct FloatingWindow
 {
     std::uint64_t generation = 0;
@@ -52,6 +61,7 @@ struct FloatingWindow
     bool visible = false;
     bool dragging = false;
     bool focused = false;
+    POINT followOffset{};
     int cornerRadius = 0; // Effective radius after layout, in physical pixels.
     POINT position{};
     SIZE size{};

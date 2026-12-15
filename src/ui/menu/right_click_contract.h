@@ -38,11 +38,13 @@ enum class LuaWidgetMenuScope : std::uint8_t
 {
     Widget,
     Element,
+    Floating,
 };
 
 constexpr LuaWidgetMenuScope ResolveLuaWidgetMenuScope(
-    bool hasElementAction) noexcept
+    bool hasElementAction, bool floating = false) noexcept
 {
+    if (floating) return LuaWidgetMenuScope::Floating;
     return hasElementAction
         ? LuaWidgetMenuScope::Element
         : LuaWidgetMenuScope::Widget;

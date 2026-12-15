@@ -21,24 +21,29 @@ local function yarn(c)
 end
 
 local function cushion(c)
-    c.path({{14,119},{16,175,41,181,100,181},{159,181,184,175,186,119}},
-        0x329698, ink, 4)
-    c.path({{19,128},{26,160,46,170,98,171},{150,173,174,156,181,127}}, 0x4FBCB0)
-    c.path({{10,102},{4,135,40,150,100,150},{160,150,196,135,190,102},
-        {184,116,147,128,100,128},{53,128,16,116,10,102}}, plush, ink, 4)
-    c.path({{15,113},{34,130,60,130,76,131}}, nil, thread, 4)
-    c.path({{185,113},{166,130,140,130,124,131}}, nil, thread, 4)
-    for _, side in ipairs({-1,1}) do
-        for i = 0, 3 do
-            local x, y = 100 + side * (31 + 12*i), 161 - 1.5*i*i
-            c.path({{x,y},{x + side*6,y-i*1.3}}, nil, 0xD7FADA, 2.5)
-        end
+    -- Soft bolster, tucked seams and a shallow dip below the kitten.
+    local seam = {
+        {10,117},{13,94,46,109,70,126},{88,136,133,136,158,114},
+        {173,101,189,108,191,119},{197,152,153,168,101,168},
+        {47,168,2,150,10,117},
+    }
+    c.path(seam,plush,ink,3.5)
+    c.path({{11,122},{12,150,71,159,110,155},{151,153,185,142,190,119},
+        {196,149,151,166,103,166},{61,166,10,155,11,122}},0x359E98)
+    c.path({{17,114},{31,100,62,129,77,132},{47,132,31,110,17,114}},thread)
+    c.path({{100,137},{159,133,166,96,186,116},{172,108,162,142,100,137}},thread)
+    c.path({{15,129},{39,158,162,162,185,127}},nil,lining,2.3)
+    for _, s in ipairs({-1,1}) do
+        local x = 100 + s*59
+        c.path({{x,143},{x-s*6,148,x-s*5,159}},nil,lining,2)
+        c.path({{x+s*4,143},{x,152,x+s,157}},nil,thread,2)
+        c.path({{x+s*19,133},{x+s*12,138,x+s*17,149}},nil,lining,1.8)
     end
-    -- Sewn fish badge on the front of the bed.
-    c.path({{111,150},{122,144},{121,160},{111,155},
-        {104,165,86,164,80,152},{87,140,104,140,111,150}}, 0xFFCF68, ink, 3)
-    c.dot(92,151,2.3,ink)
-    c.path({{101,147},{106,152,101,157}}, nil, 0xE5893C, 2.5)
+    local badge = c.at(125,149,0.7)
+    badge.path({{-17,0},{-9,-11,4,-10,11,-3},{20,-9},{20,7},{11,2},
+        {4,11,-9,9,-17,0}}, 0xFFCF68, ink, 3)
+    badge.dot(-8,-1,2.3,ink)
+    badge.path({{2,-5},{6,-1,3,5}},nil,0xDF8636,2.3)
 end
 
 local function glint(c)
@@ -47,31 +52,31 @@ local function glint(c)
 end
 
 return function(c, pose, away)
-    c.oval(100,177,77,10,0x271F32,nil,nil,0.19)
-    c.oval(100,105,90,44,plush,ink,4)
-    c.oval(100,105,79,33,lining,ink,3)
-    c.oval(100,117,68,22,0x358C8F)
+    c.oval(100,162,76,10,0x271F32,nil,nil,0.18)
+    c.oval(100,113,89,41,plush,ink,3.7)
+    c.oval(100,112,81,32,thread)
+    c.oval(100,116,79,30,lining,ink,2.8)
+    c.oval(100,120,73,25,0xE3C7A4)
+    c.oval(101,116,66,19,cream)
     if away then
         yarn(c)
         if pose.peek > 0 then
-            kitten.heart(c.at(103,48,1.1), 1)
+            kitten.heart(c.at(108,55,1.1), 1)
         else
-            glint(c.at(118,55,pose.blink and 0.63 or 1))
-            glint(c.at(133,66,pose.blink and 0.9 or 0.55))
+            glint(c.at(118,59,pose.blink and 0.63 or 1))
+            glint(c.at(133,72,pose.blink and 0.9 or 0.55))
         end
     else
-        local headY = 85 - pose.peek - pose.lift
-        c.oval(100,113,49,26,0xFFAD50,ink,3)
-        kitten.head(c.at(100,headY), pose)
+        c.oval(99,122,62,15,0x845342,nil,nil,0.3)
+        kitten.curled(c,pose)
         if not pose.happy then
-            glint(c.at(23,51,pose.peek > 0 and 1.15 or 0.84))
-            glint(c.at(178,65,0.75))
-            glint(c.at(188,49,0.42))
+            glint(c.at(134,39,pose.peek > 0 and 1.15 or 0.84))
+            glint(c.at(151,51,0.48))
         end
     end
     cushion(c)
     if not away then
-        kitten.paw(c.at(66,129))
-        kitten.paw(c.at(134,129))
+        kitten.paw(c.at(53,pose.playing and 111 or 126,0.85))
+        kitten.paw(c.at(88,130,0.85))
     end
 end
