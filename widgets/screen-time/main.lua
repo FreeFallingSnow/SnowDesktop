@@ -1,8 +1,6 @@
 -- screen-time/main.lua - today's foreground app usage
 local usage
 local hourly = false
-local hasDock = widget.hasFeature("widget.bar") and widget.hasFeature("widget.panel") and
-    widget.hasFeature("draw.text.inkAlignment")
 
 local function payload()
     if not usage then return nil end
@@ -130,7 +128,7 @@ end
 
 local function drawViewSwitch(x, y, hitSize, unit, colors)
     local key = "screenTime.switch"
-    local focused = widget.hasFeature("interaction.keyboard") and interaction.isFocused(key)
+    local focused = interaction.isFocused(key)
     local size = math.min(28 * unit, 0.9 * hitSize)
     local buttonX, buttonY = x + hitSize - size, y + (hitSize - size) / 2
     unit = math.min(0.9 * unit, size / 25)
@@ -158,10 +156,8 @@ local function drawViewSwitch(x, y, hitSize, unit, colors)
     }
     local target = hourly and l10n.tr("lua_widget.screen_time.top_apps")
         or l10n.tr("lua_widget.screen_time.hourly")
-    if widget.hasFeature("interaction.tooltip") then region.tooltip = target end
-    if widget.hasFeature("interaction.accessibility.metadata") then
-        region.accessibility = { role = "button", label = target }
-    end
+    region.tooltip = target
+    region.accessibility = { role = "button", label = target }
     interaction.region(region)
 end
 
@@ -174,8 +170,7 @@ local function drawReport(data, width, height, colors, inPanel)
     local innerWidth = width - 2 * pad
     local usableHeight = height - topPad - bottomPad
     local sectionGap = 6 * unit
-    local contentRowHeight = widget.hasFeature("ui.semanticMetrics.rowUnit")
-        and ui.metrics().layoutRowHeight or 28
+    local contentRowHeight = ui.metrics().layoutRowHeight
     local headerHeight = math.min(1.5 * contentRowHeight, usableHeight)
     local switchSize = math.min(headerHeight, innerWidth / 3)
     local valueWidth = innerWidth - switchSize - 8 * unit
@@ -246,7 +241,7 @@ end
 local function render()
     local data, available = payload()
     local width, height = layout.width(), layout.height()
-    local context = widget.hasFeature("widget.context") and widget.context() or nil
+    local context = widget.context()
     local content = context and context.layoutSize
     local inPanel = context and (context.surface == "panel" or context.surface == "popover")
     interaction.region({
@@ -278,7 +273,7 @@ local function event(_, _, value)
         hourly = not hourly
         storage.set("reportView", hourly and "hours" or "apps")
         widget.invalidate()
-    elseif value.id == "screenTime.open" and widget.hasFeature("task.system.openSettings") then
+    elseif value.id == "screenTime.open" then
         task.start("system.openSettings", { page = "screenTime" })
     elseif value.id == "screenTime.openBarPanel" then
         widget.openPanel({
@@ -348,10 +343,10 @@ local function renderDock(context)
             click = { id = "screenTime.openBarPanel" },
             contextMenu = { id = "screenTime.menu", scope = "component" },
         },
-        accessibility = widget.hasFeature("interaction.accessibility.metadata") and {
+        accessibility = {
             role = "button", label = l10n.tr("lua_widget.screen_time.name"),
-        } or nil,
-        tooltip = widget.hasFeature("interaction.tooltip") and tooltip or nil,
+        },
+        tooltip = tooltip,
     })
 end
 
@@ -366,15 +361,15 @@ return widget.define({
     setup = setup,
     render = render,
     panel = render,
-    dock = hasDock and { size = dockSize, render = renderDock } or nil,
-    statusBar = widget.hasFeature("widget.bar") and {
+    dock = { size = dockSize, render = renderDock },
+    statusBar = {
         mode = "placement",
         icon = renderStatusIcon,
         glyph = utf8.char(0xF74B), -- tab_desktop_clock_20_regular
         panel = render,
         panelWidth = 380,
         panelHeight = 260,
-    } or nil,
+    },
     event = event,
     menu = menu,
 })

@@ -5,12 +5,12 @@
   "apiVersion": 2,
   "dataVersion": 1,
   "entry": "main.lua",
-  "minHostVersion": "1.0.14.0",
+  "minHostVersion": "1.0.17.0",
   "author": "SnowDesktop",
   "license": "MIT",
   "name": "Little Whale Balance Checker",
   "nameKey": "lua_widget.api_balance_whale.name",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "description": "View API balances and key quotas in whale or data mode.",
   "descriptionKey": "lua_widget.api_balance_whale.description",
   "locales": {
@@ -974,9 +974,7 @@
     "time.calendar",
     "widget.context",
     "ui.semanticMetrics.rowUnit",
-    "widget.size.aspectRatio"
-  ],
-  "optionalFeatures": [
+    "widget.size.aspectRatio",
     "draw.text.inkAlignment",
     "draw.glyph",
     "task.shell.openUri",
@@ -984,6 +982,7 @@
     "task.filesystem.image",
     "agent.settingDescriptions"
   ],
+  "optionalFeatures": [],
   "resources": {
     "whale": {
       "type": "image",

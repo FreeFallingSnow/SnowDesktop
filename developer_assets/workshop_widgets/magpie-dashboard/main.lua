@@ -6,9 +6,7 @@ local bar = module.require("modules/bar.lua")
 local summary = module.require("modules/summary.lua")
 local readings = module.require("modules/readouts.lua")
 local display = module.require("modules/display_settings.lua")
-local hasBar = widget.hasFeature("widget.bar")
-local panelOptions = widget.hasFeature("widget.panel.options") and { showHeader = false } or nil
-local nativeBarSettings = hasBar and widget.hasFeature("settings.dynamicOptions")
+local panelOptions = { showHeader = false }
 
 local requests = {
     quota = { path = "/v1/magpie/quotas/cards", read = api.quota, interval = 45 },
@@ -56,7 +54,7 @@ local function status(error, httpStatus)
 end
 
 local function armBar(model)
-    if model.preview or not hasBar then return end
+    if model.preview then return end
     local seconds = #model.barItems > 1 and model.barSeconds or nil
     if model.barTimer == seconds then return end
     model.barTimer = seconds
@@ -137,7 +135,7 @@ local function arm(model)
     else
         for _, id in ipairs(readings.groups[model.overviewMode]) do add(readings.sources[id]) end
     end
-    if hasBar then add("quota") end
+    add("quota")
     model.needs = needs
     for id, slot in pairs(model.slots) do
         if not present[id] and (slot.task or slot.parse) then
@@ -226,7 +224,6 @@ local function setup(context)
     local previewDetails = context.preview and storage.get("previewDetails")
     local model = {
         preview = context.preview, page = pageSlots[initialPage] and initialPage or "quota",
-        nativeBarSettings = nativeBarSettings,
         previewDetails = previewDetails == true or previewDetails == "true",
         port = port(), cardTone = cardTone(), period = "today", provider = "", metric = "tokens",
         group = "providers", quotaGroup = 1, slots = newSlots(), providerChoices = {}, needs = {},
@@ -534,8 +531,8 @@ local function desktop(context, model)
     return summary.build(context, model)
 end
 
-local fields, groups = display.fields(hasBar, nativeBarSettings)
-local advanced = groups and "advanced" or nil
+local fields, groups = display.fields()
+local advanced = "advanced"
 fields[#fields + 1] = {
     key = "gatewayPort", type = "int", group = advanced, label = l10n.tr("lua_widget.magpie_dashboard.port"),
     default = 3425, min = 1, max = 65535,
@@ -564,11 +561,11 @@ return widget.define({
     view = desktop,
     popover = popup,
     panel = detail.bar,
-    statusBar = hasBar and {
+    statusBar = {
         mode = "placement", size = bar.size, render = bar.render,
         panelWidth = 456, panelHeight = 510, panelOptions = panelOptions, panel = detail.bar,
-    } or nil,
-    dock = hasBar and { size = bar.size, render = bar.render } or nil,
+    },
+    dock = { size = bar.size, render = bar.render },
     event = event,
     settings = { fields = fields, groups = groups },
 })

@@ -1,6 +1,5 @@
 local logic=module.require("modules/countdown.lua")
 local navigation=module.require("modules/navigation.lua")
-local INK_TEXT=widget.hasFeature("view.text.inkAlignment")
 local function copyText()
     return {
         name=l10n.tr("countdown.name"),empty=l10n.tr("countdown.empty"),deleted=l10n.tr("countdown.deleted"),
@@ -8,7 +7,7 @@ local function copyText()
         choose=l10n.tr("countdown.choose"),create=l10n.tr("countdown.create"),unlink=l10n.tr("countdown.unlink"),
         manage=l10n.tr("countdown.manage"),title=l10n.tr("countdown.title"),date=l10n.tr("countdown.date"),
         pick=l10n.tr("countdown.pick"),filter=l10n.tr("countdown.filter"),previous=l10n.tr("countdown.previous"),
-        next=l10n.tr("countdown.next"),no_events=l10n.tr("countdown.no_events"),truncated=l10n.tr("countdown.truncated"),
+        next=l10n.tr("countdown.next"),no_events=l10n.tr("countdown.no_events"),
         write_permission=l10n.tr("countdown.write_permission"),save_failed=l10n.tr("countdown.save_failed"),
         invalid_title=l10n.tr("countdown.invalid_title"),invalid_date=l10n.tr("countdown.invalid_date"),
         saving=l10n.tr("countdown.saving"),today=l10n.tr("countdown.today"),remaining=l10n.tr("countdown.remaining"),
@@ -37,7 +36,7 @@ local function browse(m,date,keepPage)
     if m.browse then m.browse:unsubscribe() end
     m.first,m.last=first,last
     local options={fromDate=m.first,toDate=m.last,whenHidden="pause",maxAgeMs=86400000}
-    if m.queryCap then options.query=m.filter;options.offset=m.offset or 0;options.limit=40 end
+    options.query=m.filter;options.offset=m.offset or 0;options.limit=40
     m.browse=data.subscribe("calendar.events",options)
 end
 local function leavePage(m)
@@ -45,8 +44,7 @@ local function leavePage(m)
     if m.browse then m.browse:unsubscribe();m.browse=nil end
 end
 local function setup()
-    local m={mode="manage",title="",date=today(),filter="",today=today(),alive=true,
-        queryCap=widget.hasFeature("data.calendar.events.query")}
+    local m={mode="manage",title="",date=today(),filter="",today=today(),alive=true}
     m.navigation=navigation.new({
         changePage=function(page)
             leavePage(m);m.mode=page;m.error=nil
@@ -76,7 +74,7 @@ local function desktop(context,m)
             local number=text("event.days",value,unit*0.38,false)
             number.fontSize=delta==0 and unit*0.16 or math.min(unit*0.34,(w-pad*2)/math.max(1,#value)*1.3)
             number.bold=true;number.textAlign="center";number.overflowText="clip"
-            if INK_TEXT then number.textInkAligned=true end
+            number.textInkAligned=true
             local state=delta>0 and c.remaining or c.elapsed
             local date=text("event.date",item.date,unit*0.14,false);date.fontSize=title.fontSize;date.textAlign="center"
             local sideHeight=math.max(0,(h-pad*2-unit*0.38)/2)
@@ -102,7 +100,6 @@ local function desktop(context,m)
                 -- Reserve the full font line before centering; large digits otherwise overflow below it.
                 number.height=math.max(number.height,number.fontSize*1.5)
                 -- Segoe UI numerals sit slightly below the center of their line box.
-                if not INK_TEXT then number.padding={bottom=number.fontSize*0.10} end
                 -- Segoe UI numeral ink is about 0.7em high; place label centers 20% above its bottom.
                 local labelOffset=number.fontSize*0.70*0.30
                 -- A centered child's top margin moves its center by half that margin without squeezing the text.
@@ -115,7 +112,7 @@ local function desktop(context,m)
                 children={heading,countRow,footer}
             else children={heading,number,footer} end
             -- Balance the visible glyph, whose baseline sits below the text line center.
-            local opticalOffset=INK_TEXT and 0 or number.fontSize*(delta==0 and 0.10 or 0.22)
+            local opticalOffset=0
             heading.height=math.max(0,sideHeight-opticalOffset)
             footer.height=sideHeight+opticalOffset
         end
@@ -158,18 +155,10 @@ local function panel(context,m)
         if not widget.hasPermission("calendar.read") then children[#children+1]=text("permission",c.permission,r,true)
         elseif not s or not s.available or not s.value then children[#children+1]=text("unavailable",c.unavailable,r,true)
         else
-            local matches={}
-            for _,item in ipairs(s.value.events or {}) do
-                if m.queryCap or m.filter=="" or item.title:lower():find(m.filter:lower(),1,true) then
-                    matches[#matches+1]=item
-                end
-            end
-            local pages=math.max(1,math.ceil((m.queryCap and s.value.total or #matches)/40))
-            m.page=m.queryCap and math.floor((m.offset or 0)/40)+1 or math.max(1,math.min(m.page or 1,pages))
-            local first=m.queryCap and 1 or (m.page-1)*40+1
-            local last=m.queryCap and #matches or math.min(m.page*40,#matches)
-            for i=first,last do
-                local item=matches[i]
+            local matches=s.value.events or {}
+            local pages=math.max(1,math.ceil((s.value.total or #matches)/40))
+            m.page=math.floor((m.offset or 0)/40)+1
+            for _,item in ipairs(matches) do
                 children[#children+1]=button("bind:"..item.id,item.date.."  "..item.title,r)
             end
             if #matches==0 then children[#children+1]=text("no.events",c.no_events,r,true) end
@@ -177,11 +166,6 @@ local function panel(context,m)
                 button("page.previous",c.page_previous,r,m.page>1),
                 text("page.number",tostring(m.page).." / "..tostring(pages),r,true),
                 button("page.next",c.page_next,r,m.page<pages)}}) end
-            if s.value.truncated and not m.queryCap then
-                local hint=text("truncated",c.truncated,r,true)
-                hint.height=r*3;hint.textWrap="wrap";hint.maxLines=3
-                children[#children+1]=hint
-            end
         end
     else
         local status,item=m.link:current()
@@ -242,7 +226,7 @@ local function event(context,m,e)
         if e.kind=="visibility" and e.visible then m.link:refresh() end
     elseif e.kind=="panel" and e.action=="closed" then
         m.navigation:closed()
-    elseif e.kind=="data.change" and m.queryCap and m.browse then
+    elseif e.kind=="data.change" and m.browse then
         local s=m.browse:value()
         if s and s.available and s.value and (m.offset or 0)>0 and m.offset>=s.value.total then
             m.offset=math.max(0,math.floor((s.value.total-1)/40)*40);browse(m,m.first,true)
@@ -258,17 +242,16 @@ local function event(context,m,e)
         elseif id=="date" then m.date=e.text or m.date
         elseif id=="filter" then
             m.filter=e.text or m.filter;m.page=1;m.listRevision=(m.listRevision or 0)+1
-            if m.queryCap then browse(m,m.first) end
+            browse(m,m.first)
         elseif id=="page.previous" then
-            if m.queryCap then m.offset=math.max(0,(m.offset or 0)-40);browse(m,m.first,true)
-            else m.page=math.max(1,(m.page or 1)-1);m.listRevision=(m.listRevision or 0)+1 end
+            m.offset=math.max(0,(m.offset or 0)-40);browse(m,m.first,true)
         elseif id=="page.next" then
-            if m.queryCap then
+            do
                 local s=m.browse and m.browse:value()
                 if s and s.available and s.value and s.value.hasMore then
                     m.offset=s.value.nextOffset;browse(m,m.first,true)
                 end
-            else m.page=(m.page or 1)+1;m.listRevision=(m.listRevision or 0)+1 end
+            end
         elseif id=="pick.create" or id=="pick.month" then
             m.pickerTarget=id=="pick.month" and "month" or "create"
             m.picker=ui.datePicker({key="countdown.date",value=m.pickerTarget=="month" and m.first or m.date,todayDate=today(),allowClear=false})

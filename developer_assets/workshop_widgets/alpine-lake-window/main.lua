@@ -176,7 +176,7 @@ local function render(_, model)
     scenery.drawFrame(atlas, width, height, geometry.frame)
 
     if geometry.region then
-        local label = l10n.tr("lua_widget.neon_rain_window.jump")
+        local label = l10n.tr("lua_widget.alpine_lake_window.jump")
         if label ~= geometry.regionLabel then
             geometry.regionLabel = label
             geometry.region.accessibility = { role = "button", label = label }
@@ -184,7 +184,7 @@ local function render(_, model)
         interaction.region(geometry.region)
     end
     if geometry.primarySky then
-        local label = l10n.tr("lua_widget.neon_rain_window.birds")
+        local label = l10n.tr("lua_widget.alpine_lake_window.birds")
         if label ~= geometry.skyLabel then
             geometry.skyLabel = label
             geometry.primarySky.accessibility = { role = "button", label = label }
@@ -387,7 +387,7 @@ local function event(context, model, value)
 end
 
 return widget.define({
-    name = l10n.tr("lua_widget.neon_rain_window.name"),
+    name = l10n.tr("lua_widget.alpine_lake_window.name"),
     showTitle = false,
     outline = {
         path = {
@@ -405,14 +405,14 @@ return widget.define({
         fields = {
             {
                 key = FIXED_TIME_ENABLED,
-                label = l10n.tr("lua_widget.neon_rain_window.fixed_time_enabled"),
+                label = l10n.tr("lua_widget.alpine_lake_window.fixed_time_enabled"),
                 type = "bool",
                 default = false,
                 agentDescription = "Keeps the lake and sky lighting at the selected fixed time. Turning this off resumes the previous local-time or 20-minute cycle preference and keeps the selected time for later use. Fish, bird and ripple animations continue at their normal pace.",
             },
             {
                 key = FIXED_TIME,
-                label = l10n.tr("lua_widget.neon_rain_window.fixed_time"),
+                label = l10n.tr("lua_widget.alpine_lake_window.fixed_time"),
                 type = "time",
                 default = DEFAULT_FIXED_TIME,
                 showWhen = { key = FIXED_TIME_ENABLED, operator = "truthy" },
@@ -420,7 +420,7 @@ return widget.define({
             },
             {
                 key = REAL_TIME,
-                label = l10n.tr("lua_widget.neon_rain_window.sync_real_time"),
+                label = l10n.tr("lua_widget.alpine_lake_window.sync_real_time"),
                 type = "bool",
                 default = false,
                 showWhen = { key = FIXED_TIME_ENABLED, operator = "falsy" },

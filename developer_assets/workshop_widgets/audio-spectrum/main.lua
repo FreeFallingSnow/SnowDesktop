@@ -3,8 +3,6 @@ local audioAnalysis
 
 local DEFAULT_COLOR = 0xFFFFFF
 local CAPTURE_BINS = 128
-local settingsEvents = widget.hasFeature("settings.changeEvent")
-local hasDock = widget.hasFeature("widget.bar") and widget.hasFeature("draw.immediate")
 
 local settings = {
     presets = {
@@ -164,7 +162,7 @@ local function setup(context)
     })
     local model = {
         color = config.color,
-        defaultColor = hasDock and not hasSavedColor(),
+        defaultColor = not hasSavedColor(),
         barCount = config.barCount,
         alignment = config.alignment,
         sensitivity = config.sensitivity,
@@ -293,7 +291,7 @@ end
 
 local function refreshSpectrum(model)
     local force, reset = false, false
-    if not settingsEvents or model.configChanged then
+    if model.configChanged then
         force, reset = applyConfig(model)
         model.configChanged = false
     end
@@ -363,7 +361,7 @@ local function event(_context, model, value)
         widget.setTitle(l10n.tr("workshop.audio_spectrum.name"))
     elseif value.kind == "settings.changed" then
         model.configChanged = true
-        if hasDock then model.defaultColor = not hasSavedColor() end
+        model.defaultColor = not hasSavedColor()
     end
 end
 
@@ -387,10 +385,10 @@ return widget.define({
     settings = settings,
     setup = setup,
     view = viewTree,
-    dock = hasDock and {
+    dock = {
         size = measureDock,
         render = renderDock,
-    } or nil,
+    },
     event = event,
     dispose = dispose,
 })

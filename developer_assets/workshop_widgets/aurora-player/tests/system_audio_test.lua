@@ -1,9 +1,8 @@
 local systemAudio=module.require("modules/system_audio.lua")
 
 local function fixture()
-    local f={snapshots={},features={},permissions={},calls={},unsubscribed={},now=1000,opened=0}
+    local f={snapshots={},permissions={},calls={},unsubscribed={},now=1000,opened=0}
     local api={
-        hasFeature=function(k) return f.features[k]~=false end,
         hasPermission=function(k) return f.permissions[k]~=false end,
         subscribe=function(k,options)
             assert(options.maxAgeMs==1000 and options.whenHidden=="pause")
@@ -78,7 +77,7 @@ return {
         assert(#f.calls==0)
         f:action("close");assert(f.closed=="popover")
         systemAudio.event(f.model,{kind="popover",action="closed"})
-        f.features["widget.popover"]=false;f:open()
+        f.allowPopover=false;f:open()
         assert(f.model.surface=="panel" and f.panel.width==372)
         f:action("close");assert(f.closed=="panel")
     end,
@@ -119,20 +118,6 @@ return {
         f:action("volume",{controlValue=0.2});f:action("mute",{checked=true})
         f:action("device",{selection="gone"});f:action("device",{selection="microphone"})
         assert(#f.calls==0)
-    end,
-    ["legacy hosts commit pointer volume on release without sending the new parameter"] = function()
-        local f=fixture();f:open()
-        f.features["task.audio.output.coalescedVolume"]=false
-        f:action("volume",{source="pointer",controlValue=0.4})
-        f:action("volume",{source="pointer",controlValue=0.3});assert(#f.calls==0)
-        f:action("volume.commit")
-        assert(#f.calls==1 and f.calls[1].name=="audio.output.setVolume" and f.calls[1].args.volume==0.3)
-        assert(f.calls[1].args.coalesce==nil)
-        f:complete(true)
-        f:action("volume",{source="pointer",controlValue=0.1})
-        f:set("audio.output.default",{id="headphones"})
-        f:set("audio.output.volume",{endpointId="headphones",volume=0.8})
-        f:action("volume.commit");assert(#f.calls==1)
     end,
     ["keyboard volume mute and device actions use typed shared system tasks"] = function()
         local f=fixture();f:open();f:action("volume",{source="keyboard",controlValue=0.8})

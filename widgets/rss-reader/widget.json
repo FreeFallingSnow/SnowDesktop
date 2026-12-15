@@ -5,12 +5,12 @@
   "apiVersion": 2,
   "dataVersion": 1,
   "entry": "main.lua",
-  "minHostVersion": "1.0.11.0",
+  "minHostVersion": "1.0.17.0",
   "author": "SnowDesktop",
   "license": "GPL-3.0-only",
   "name": "RSS Reader",
   "nameKey": "lua_widget.rss_reader.name",
-  "version": "3.0.18",
+  "version": "3.0.19",
   "description": "Subscribes to RSS and Atom feeds, lists headlines and dates, and opens articles on double-click.",
   "descriptionKey": "lua_widget.rss_reader.description",
   "locales": {
@@ -449,7 +449,11 @@
     "task.shell.openUri",
     "task.start",
     "time.basic",
-    "ui.semanticMetrics.rowUnit"
+    "ui.semanticMetrics.rowUnit",
+    "draw.clip.edgeFade",
+    "task.network.headers",
+    "task.network.largeResponse",
+    "task.network.retryDirect"
   ],
-  "optionalFeatures": ["draw.clip.edgeFade", "task.network.headers", "task.network.largeResponse", "task.network.retryDirect"]
+  "optionalFeatures": []
 }

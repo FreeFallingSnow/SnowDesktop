@@ -90,12 +90,11 @@ end
 local function setup(context)
     local model = { axes = {{x=1,y=0,z=0}, {x=0,y=1,z=0}, {x=0,y=0,z=1}},
         points = {}, projected = {}, preview = context.preview, iconScale = 0, iconSizePercent = iconSizePercent(),
-        canShowTooltip = not context.preview and widget.hasFeature("interaction.tooltip"),
-        canAnchorTooltip = widget.hasFeature("interaction.tooltip.anchor"),
-        canSwitchGroup = not context.preview and widget.hasFeature("collection.renderer.groupSources"),
-        canBeautify = not context.preview and widget.hasFeature("draw.icon.desktopAppearance"),
-        canSampleRear = not context.preview and widget.hasFeature("draw.icon.sceneBackdrop"),
-        canSampleDepth = not context.preview and widget.hasFeature("draw.icon.depthBackdrop") }
+        canShowTooltip = not context.preview,
+        canSwitchGroup = not context.preview,
+        canBeautify = not context.preview,
+        canSampleRear = not context.preview,
+        canSampleDepth = not context.preview }
     model.iconAppearance = iconAppearanceOptions(model)
     return model
 end
@@ -534,7 +533,7 @@ local function render(context, model)
     local hovered = hoveredItem(model)
     model.tooltip = hovered
     local tooltip = hovered and hovered.point.item.title or nil
-    local anchor = hovered and model.canAnchorTooltip and {
+    local anchor = hovered and {
         x=hovered.x-hovered.size/2, y=hovered.y-hovered.size/2,
         width=hovered.size, height=hovered.size,
     } or nil
@@ -731,7 +730,7 @@ end
 local function menu(_, model, request)
     model.hoverX, model.hoverY = nil, nil
     hideTooltip(model)
-    if not model.groupTransition and request and request.x and request.y and widget.hasFeature("collection.renderer.itemMenu") then
+    if (not model.groupTransition and request and request.x and request.y) then
         local hit = iconAt(model, request.x, request.y)
         local reference = hit and hit.point.item and hit.point.item.reference
         if model.selectedRef ~= reference then
@@ -741,7 +740,7 @@ local function menu(_, model, request)
         if reference then
             stop(model)
             local menu = {collectionItem=reference}
-            if widget.hasFeature("collection.renderer.itemMenuAnchor") then
+            do
                 local radius = hit.size/2
                 menu.collectionItemAnchor = {hit.x-radius, hit.y-radius, hit.x+radius, hit.y+radius}
             end
@@ -749,10 +748,9 @@ local function menu(_, model, request)
         end
     end
     local choices = {}
-    local keepOpen = widget.hasFeature("interaction.contextMenu.keepOpen")
     for _, percent in ipairs(sizePresets) do
         choices[#choices+1] = {id="size." .. percent, label=percent .. "%",
-            checked=model.iconSizePercent == percent, keepOpen=keepOpen}
+            checked=model.iconSizePercent == percent, keepOpen=true}
     end
     local entries = {{label=l10n.tr("lua_widget.icon_sphere.icon_size") .. "\t" .. model.iconSizePercent .. "%",
         icon=utf8.char(0xF065), children=choices}}
@@ -760,7 +758,7 @@ local function menu(_, model, request)
         local stateKey = iconAppearanceOptions(model) and "lua_widget.icon_sphere.on" or "lua_widget.icon_sphere.off"
         entries[#entries+1] = {id="appearance.toggle",
             label=l10n.tr("lua_widget.icon_sphere.native_icon_appearance") .. "\t" .. l10n.tr(stateKey),
-            icon=utf8.char(0xF0D0), keepOpen=keepOpen}
+            icon=utf8.char(0xF0D0), keepOpen=true}
     end
     return ui.menu(entries)
 end

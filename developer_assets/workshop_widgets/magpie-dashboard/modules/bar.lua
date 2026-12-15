@@ -56,7 +56,6 @@ local function saveSelection(model, selected)
 end
 
 local function syncSettings(model, automatic, copy)
-    if not model.nativeBarSettings then return end
     local options, labels, seen, missing = {}, {}, {}, {}
     for _, choice in ipairs(model.barChoices) do
         options[#options + 1], labels[#labels + 1] = choice.key, choice.name .. " · " .. choice.period

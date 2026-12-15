@@ -5,12 +5,12 @@
   "apiVersion": 2,
   "dataVersion": 1,
   "entry": "main.lua",
-  "minHostVersion": "1.0.14.0",
+  "minHostVersion": "1.0.18.0",
   "author": "SnowDesktop",
   "license": "GPL-3.0-only",
   "name": "Analog Clock",
   "nameKey": "lua_widget.analog_clock.name",
-  "version": "2.1.4",
+  "version": "2.1.5",
   "description": "Displays a responsive analog clock.",
   "descriptionKey": "lua_widget.analog_clock.description",
   "locales": {
@@ -175,10 +175,9 @@
     "storage.transaction",
     "storage.typed",
     "time.basic",
-    "widget.size.aspectRatio"
-  ],
-  "optionalFeatures": [
+    "widget.size.aspectRatio",
     "settings.presets.showWhen",
     "widget.outline.condition"
-  ]
+  ],
+  "optionalFeatures": []
 }

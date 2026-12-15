@@ -11,6 +11,9 @@
 #include "diagnostics/performance_trace.h"
 #include "widget/runtime/widget_engine.h"
 #include "common/utils.h"
+#include "common/l10n.h"
+#include "platform/application_version.h"
+#include "platform/operation_feedback.h"
 #include "app/dock/persistent_dock_host.h"
 #include "dock/dock_settings.h"
 #include "app/popup/categorized_popup_scope.h"
@@ -1789,6 +1792,7 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
         if (previewMarquee) UpdateMarqueeSelection(upPoint);
         bool inlinePreviewSelected = false;
         std::wstring inlinePreviewPopupOwner;
+        std::wstring widgetRequirements;
         if (!marqueeActive_ && marqueeDockFolderPopup_ && mouseDown_ && !mouseDownHit_ &&
             folderPreview_ && folderPreview_->inlineBounds && !rightButtonRelease &&
             !(wp & (MK_CONTROL | MK_SHIFT)))
@@ -1837,6 +1841,24 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
                 PtInRect(&hostActionRect, mouseDownPoint_) &&
                 PtInRect(&hostActionRect, upPoint);
             if (!loaded && hostActionClicked &&
+                hostAction == snowdesktop::widget_runtime::WidgetHostAction::ShowHostRequirements)
+            {
+                widgetRequirements = _LFW("app.widget.placeholder.current_version",
+                    snowdesktop::ApplicationVersionWide());
+                widgetRequirements += L"\n";
+                widgetRequirements += hostState.minimumHostVersion.empty()
+                    ? std::wstring(_LW("app.widget.placeholder.feature_required"))
+                    : _LFW("settings.widgets.workshop.minimumHostVersion", Utf8ToWide(hostState.minimumHostVersion));
+                if (!hostState.missingFeatures.empty())
+                {
+                    widgetRequirements += L"\n\n";
+                    widgetRequirements += _LW("app.widget.placeholder.missing_features");
+                    widgetRequirements += L"\n";
+                    widgetRequirements += Utf8ToWide(hostState.missingFeatures);
+                }
+                luaDamage = frame;
+            }
+            else if (!loaded && hostActionClicked &&
                 hostAction == snowdesktop::widget_runtime::
                     WidgetHostAction::OpenPackageSource)
             {
@@ -1948,6 +1970,10 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
             InflateRect(&luaDamage, 4, 4);
             InvalidateRect(hwnd_, &luaDamage, FALSE);
         }
+        // Open the modal dialog after releasing capture and clearing the press.
+        if (!widgetRequirements.empty())
+            snowdesktop::operation_feedback::ShowMessageBox(hwnd_, widgetRequirements.c_str(),
+                _LW("app.widget.placeholder.update_title"), MB_OK | MB_ICONINFORMATION);
         return;
     }
 

@@ -5,12 +5,12 @@
   "apiVersion": 2,
   "dataVersion": 2,
   "entry": "main.lua",
-  "minHostVersion": "1.0.5.0",
+  "minHostVersion": "1.0.17.0",
   "author": "SnowDesktop",
   "license": "GPL-3.0-only",
   "name": "Month Calendar",
   "nameKey": "lua_widget.month_calendar.name",
-  "version": "2.1.4",
+  "version": "2.1.5",
   "description": "A local month calendar linked with SnowDesktop schedules.",
   "descriptionKey": "lua_widget.month_calendar.description",
   "locales": {
@@ -479,7 +479,9 @@
     "layout.relativeUnits",
     "settings.select.localizedOptions",
     "time.basic",
-    "ui.semanticMetrics.rowUnit"
+    "ui.semanticMetrics.rowUnit",
+    "calendar.annotations",
+    "interaction.tooltip"
   ],
-  "optionalFeatures": ["calendar.annotations", "interaction.tooltip"]
+  "optionalFeatures": []
 }

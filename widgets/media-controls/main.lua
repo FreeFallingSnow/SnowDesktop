@@ -2,13 +2,8 @@
 local mediaCurrent
 local mediaArtwork
 local launcherBinding
-local hasBar = widget.hasFeature("widget.bar")
-local hasInkAlignment = widget.hasFeature("draw.text.inkAlignment")
-local hasTitleScroll = widget.hasFeature("animation.frame") and widget.hasFeature("time.basic")
 local titleFrame = "media.dock.title"
 local titleStart = "media.dock.title.start"
-local nativeDockTitle = widget.hasFeature("draw.marqueeText.dock")
-local titleDelay = nativeDockTitle and widget.hasFeature("schedule.basic")
 
 local fluent = {
     settings = utf8.char(0xF6A9),
@@ -82,12 +77,10 @@ local barDisplaySettings = {
         agentDescription = "Shows the next-track button in the Dock and in the status bar panel.",
     },
 }
-if hasBar then
-    for _, field in ipairs(barDisplaySettings) do
-        field.type = "bool"
-        field.default = true
-        settings.fields[#settings.fields + 1] = field
-    end
+for _, field in ipairs(barDisplaySettings) do
+    field.type = "bool"
+    field.default = true
+    settings.fields[#settings.fields + 1] = field
 end
 
 local function displays(key)
@@ -162,8 +155,7 @@ local function startLauncher(model)
         widget.log("warn", "bound launcher is unavailable")
         return
     end
-    if not widget.hasFeature("task.app.launch") or
-        not widget.hasPermission("app.launch") then
+    if not widget.hasPermission("app.launch") then
         widget.openSettings()
         return
     end
@@ -299,16 +291,10 @@ local function render(_context, model)
     })
 
     if not available then
-        local semanticMetrics = widget.hasFeature("ui.semanticMetrics.rowUnit") and
-            ui.metrics() or nil
-        local semanticScale = semanticMetrics and
-            semanticMetrics.layoutRowHeight / 28 or nil
-        local emptyTitleFont = semanticMetrics and
-            14 * semanticScale or layout.fontCu(14)
-        local emptyHintFont = semanticMetrics and
-            10 * semanticScale or layout.fontCu(10)
-        local emptyGap = semanticMetrics and
-            4 * semanticScale or layout.cu(4)
+        local semanticScale = ui.metrics().layoutRowHeight / 28
+        local emptyTitleFont = 14 * semanticScale
+        local emptyHintFont = 10 * semanticScale
+        local emptyGap = 4 * semanticScale
         local titleMetrics = draw.measureText(
             title, emptyTitleFont, 0, true)
         local subtitleMetrics = draw.measureText(
@@ -432,15 +418,9 @@ local function render(_context, model)
 
     if artworkSize > 0 then
         if artwork then
-            if widget.hasFeature("draw.imageFit.roundedClip") then
-                draw.imageFit(artwork.image, artworkX, artworkY,
-                    artworkSize, artworkSize, "cover", "center",
-                    1.0, "linear", 0, 0.5, 0.5, artworkSize * 0.10)
-            else
-                draw.imageFit(artwork.image, artworkX, artworkY,
-                    artworkSize, artworkSize, "cover", "center",
-                    1.0, "linear")
-            end
+            draw.imageFit(artwork.image, artworkX, artworkY,
+                artworkSize, artworkSize, "cover", "center",
+                1.0, "linear", 0, 0.5, 0.5, artworkSize * 0.10)
             draw.strokeRect(artworkX, artworkY, artworkSize, artworkSize,
                 palette.btnText, artworkSize * 0.10,
                 artworkSize * 0.012, 0.16)
@@ -541,13 +521,8 @@ local function drawBarArtwork(session, x, y, size, palette)
         drawArtworkPlaceholder(x, y, size, palette)
         return
     end
-    if widget.hasFeature("draw.imageFit.roundedClip") then
-        draw.imageFit(artwork.image, x, y, size, size, "cover", "center",
-            1.0, "linear", 0, 0.5, 0.5, size * 0.10)
-    else
-        draw.imageFit(artwork.image, x, y, size, size, "cover", "center",
-            1.0, "linear")
-    end
+    draw.imageFit(artwork.image, x, y, size, size, "cover", "center",
+        1.0, "linear", 0, 0.5, 0.5, size * 0.10)
 end
 
 local function mediaTitle(session)
@@ -580,14 +555,8 @@ end
 
 local function drawCenteredLabel(centerX, centerY, text, font, color, width, bold)
     if width < 1 then return end
-    if hasInkAlignment then
-        draw.text(centerX, centerY, text, font, color, width, bold, true,
-            nil, nil, nil, { x = "center", y = "center" })
-    else
-        local measured = measureBarLabel(text, font, bold)
-        local left = centerX - math.min(width, measured.width) / 2
-        draw.text(left, centerY - measured.height / 2, text, font, color, width, bold, true)
-    end
+    draw.text(centerX, centerY, text, font, color, width, bold, true,
+        nil, nil, nil, { x = "center", y = "center" })
 end
 
 local function controlsLength(count, size, gap)
@@ -627,23 +596,23 @@ end
 local function drawDockTitle(context, model, title, x, y, width, height, font, color)
     if width < 1 then return end
     local measured = measureBarLabel(title, font, true)
-    if nativeDockTitle and measured.width > width and #title <= 4096 then
+    if measured.width > width and #title <= 4096 then
         local scale = context.dpi.scaleX
         local scroll = model.dockTitle
         if not scroll or scroll.title ~= title then
             model.dockTitleRevision = (model.dockTitleRevision or 0) + 1
             scroll = {title = title, key = "title." .. model.dockTitleRevision,
-                ready = context.preview or not titleDelay}
+                ready = context.preview}
             model.dockTitle = scroll
             if not scroll.ready then schedule.after(titleStart, 800) end
         end
         if scroll.ready then
             draw.marqueeText({key = scroll.key, text = title, x = x, y = y, width = width,
                 height = height, size = font, color = color, bold = true,
-                inkCentered = hasInkAlignment, speed = 24 * scale, gap = 24 * scale})
+                inkCentered = true, speed = 24 * scale, gap = 24 * scale})
         else
-            local ink = hasInkAlignment and {y = "center"} or nil
-            local top = y + (hasInkAlignment and height or height - measured.height) / 2
+            local ink = {y = "center"}
+            local top = y + height / 2
             draw.pushClip(x, y, width, height)
             draw.text(x, top, title, font, color, math.ceil(measured.width + 2 * scale),
                 true, true, nil, nil, nil, ink)
@@ -651,7 +620,7 @@ local function drawDockTitle(context, model, title, x, y, width, height, font, c
         end
         return
     end
-    local canScroll = measured.width > width and hasTitleScroll and not context.preview
+    local canScroll = measured.width > width and not context.preview
     if canScroll and animation.requestFrame(titleFrame) then
         local now = time.monotonic()
         local scroll = model.dockTitle
@@ -664,8 +633,8 @@ local function drawDockTitle(context, model, title, x, y, width, height, font, c
         local offset = (math.max(0, now - scroll.started - 800) * 0.024 * scale) % cycle
         local left = x - offset
         local function paint(at)
-            local ink = hasInkAlignment and {y = "center"} or nil
-            local top = y + (hasInkAlignment and height or height - measured.height) / 2
+            local ink = {y = "center"}
+            local top = y + height / 2
             draw.text(at, top, title, font, color, math.ceil(measured.width + 2 * scale),
                 true, true, nil, nil, nil, ink)
         end
@@ -941,18 +910,16 @@ local function event(_context, model, value)
     end
 
     if value.kind ~= "action" then return end
-    if hasBar then
-        if value.id == "display.showArtwork" then
-            storage.set("showArtwork", displays("showArtwork") and "0" or "1")
+    if value.id == "display.showArtwork" then
+        storage.set("showArtwork", displays("showArtwork") and "0" or "1")
+        widget.invalidate()
+        return
+    end
+    for _, field in ipairs(barDisplaySettings) do
+        if value.id == "display." .. field.key then
+            storage.set(field.key, displays(field.key) and "0" or "1")
             widget.invalidate()
             return
-        end
-        for _, field in ipairs(barDisplaySettings) do
-            if value.id == "display." .. field.key then
-                storage.set(field.key, displays(field.key) and "0" or "1")
-                widget.invalidate()
-                return
-            end
         end
     end
     if value.id == "media.previous" then
@@ -994,7 +961,7 @@ local function menu(_context, _model, request)
             iconFont = "fluent",
         }
     end
-    if hasBar then
+    do
         local options = {
             {
                 id = "display.showArtwork",
@@ -1039,7 +1006,7 @@ return widget.define({
     settings = settings,
     setup = setup,
     render = render,
-    statusBar = hasBar and {
+    statusBar = {
         mode = "placement",
         glyph = statusGlyph,
         size = measureBar,
@@ -1047,8 +1014,8 @@ return widget.define({
         panelWidth = 370,
         panelHeight = 170,
         panel = renderStatusPanel,
-    } or nil,
-    dock = hasBar and { size = measureBar, render = renderBar } or nil,
+    },
+    dock = { size = measureBar, render = renderBar },
     event = event,
     menu = menu,
     migrateStorage = migrateStorage,

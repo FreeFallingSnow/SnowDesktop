@@ -1,5 +1,4 @@
 local logic = module.require("modules/timer.lua")
-local CENTER_GLYPH = widget.hasFeature("view.icon.glyphInk")
 local function copy()
     return { name=l10n.tr("timer.name"), countdown=l10n.tr("timer.countdown"), stopwatch=l10n.tr("timer.stopwatch"),
         custom=l10n.tr("timer.custom"), start=l10n.tr("timer.start"), pause=l10n.tr("timer.pause"), resume=l10n.tr("timer.resume"),
@@ -44,11 +43,8 @@ local function desktop(_,m)
     local function icon(id,glyph,label,size,primary,headerIcon)
         return (primary and view.iconButton or view.icon)({key=id,glyph=utf8.char(glyph),iconFont="fa",width=size,height=size,
             fontSize=size*0.43,flexShrink=0,textAlign="center",verticalAlign="center",
-            glyphInkCentered=CENTER_GLYPH or nil,
-            padding=not CENTER_GLYPH and {
-                left=glyph==0xF04B and size*0.05 or 0,
-                top=headerIcon and size*0.08 or 0,
-            } or nil,
+            glyphInkCentered=true,
+            padding=nil,
             events={click={id=id}},accessibility={label=label},
             style={background=primary and accent or nil,
                 foreground=primary and 0xFFFFFF or "textPrimary",cornerRadius=size/2},
@@ -137,7 +133,7 @@ local function startCountdown(m,duration)
 end
 local function event(_,m,e)
     if logic.tick(m.countdown,time.monotonic()) then
-        if widget.hasFeature("task.notification.show") and widget.hasFeature("task.start") and widget.hasPermission("notification.post") then
+        if widget.hasPermission("notification.post") then
             task.start("notification.show",{title=copy().name,message=copy().done})
         end
         refresh(m)
@@ -161,10 +157,8 @@ local function event(_,m,e)
         elseif id=="settings" then widget.openSettings()
         elseif id=="custom" then
             m.error=false;m.picker=nil
-            if widget.hasFeature("ui.durationPicker") and widget.hasFeature("view.pointer.events") then
-                m.picker=ui.durationPicker({key="timer.duration",value=(logic.parse(m.draft) or 300000)/1000,
-                    minSeconds=1,maxSeconds=359999,needConfirm=false})
-            end
+            m.picker=ui.durationPicker({key="timer.duration",value=(logic.parse(m.draft) or 300000)/1000,
+                minSeconds=1,maxSeconds=359999,needConfirm=false})
             widget.openPanel({title=copy().custom,width=420,height=m.picker and 360 or 220})
         elseif id=="duration" then m.draft=e.text or m.draft;m.error=false
         elseif id=="custom.start" then

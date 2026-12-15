@@ -4,7 +4,7 @@
   "apiVersion": 2,
   "dataVersion": 1,
   "entry": "main.lua",
-  "minHostVersion": "1.0.13.0",
+  "minHostVersion": "1.0.19.0",
   "author": "SnowDesktop",
   "license": "GPL-3.0-only",
   "slug": "desktop-lyrics",
@@ -12,7 +12,7 @@
   "nameKey": "lua_widget.desktop_lyrics.name",
   "description": "Read-only lyrics synchronized to Windows SMTC, on a transparent background.",
   "descriptionKey": "lua_widget.desktop_lyrics.description",
-  "version": "1.1.24",
+  "version": "1.1.25",
   "locales": {
     "en-US": {
       "lua_widget.desktop_lyrics.dock_dots": "Show Dock lyric dots",
@@ -676,9 +676,21 @@
     "view.text.typography",
     "view.transform.basic",
     "view.transform.affine",
-    "view.theme.tokens"
+    "view.theme.tokens",
+    "interaction.contextMenu.keepOpen",
+    "shared.work",
+    "shared.work.recentCache",
+    "widget.bar",
+    "draw.text.inkAlignment",
+    "draw.textInkMetrics",
+    "settings.showWhen",
+    "settings.groups",
+    "settings.dependencies",
+    "interaction.contextMenu.submenu",
+    "agent.settingDescriptions",
+    "view.textGlow"
   ],
-  "optionalFeatures": ["interaction.contextMenu.keepOpen", "shared.work", "shared.work.recentCache", "widget.bar", "draw.text.inkAlignment", "draw.textInkMetrics", "settings.showWhen", "settings.groups", "settings.dependencies", "interaction.contextMenu.submenu", "agent.settingDescriptions"],
+  "optionalFeatures": [],
   "permissions": [
     "media.read",
     "network.internet"

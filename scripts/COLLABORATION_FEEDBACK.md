@@ -135,6 +135,7 @@
 - **原始反馈**：第一次认领 27 个路径，第二次只认领一个文件，原集合被替换，随后写入报 `Unclaimed write path`。
 - **源码确认**：`Set-Ownership` 整体替换 `ownedFiles`，旧回执未提示替换语义。
 - **处理方向**：通用 CLI 增加 `-Add`，保留默认替换的兼容行为；回执明确模式和完整集合。DSH 默认追加，显式 `claimMode=set` 才替换；新增脏路径仍须审阅并显式接手。
+- **续证（2026-12-15）**　Task `kitten-pounce` 在批次 `0ccab69ae85e44e2ae818899df6b3afc` 补认领单个文件时漏传 `-Add`。Run `a6eac71ae7924146abc4bbdd95fe1471` 的七项输入均在计划内，但提交时返回 `Unclaimed commit path: src/app/widgets/lua_floating_windows.cpp`。同任务下一批核对改动后用完整清单和 `-AdoptExistingChanges` 恢复，提交 `937d36e7c`，未为此重编。现有回执已标注替换语义。可考虑在就绪时提示历史归属仍是自己、却不在本次提交范围内的改动。
 
 ### CF-005 共享候选阻塞本任务关闭
 

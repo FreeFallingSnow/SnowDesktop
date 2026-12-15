@@ -19,6 +19,8 @@ constexpr WidgetHostPlaceholderText WidgetHostPlaceholderTextFor(
     {
     case WidgetHostStateKind::PackageMissing:
         return {L10N_KEY("app.widget.missing_component"), L10N_KEY("app.widget.missing_local_hint")};
+    case WidgetHostStateKind::HostUpdateRequired:
+        return {L10N_KEY("app.widget.placeholder.update_title"), L10N_KEY("app.widget.placeholder.feature_required")};
     case WidgetHostStateKind::PermissionPending:
         return {L10N_KEY("app.widget.placeholder.permission_title"), L10N_KEY("app.widget.placeholder.permission_pending")};
     case WidgetHostStateKind::PermissionDenied:

@@ -638,9 +638,9 @@ void WidgetEngine::DisposeWidgetLifecycle(
 
 bool WidgetEngine::EnsureWidgetLoaded(const std::wstring& widgetId, const std::wstring& packageId)
 {
+    using snowdesktop::widget_runtime::WidgetHostStateKind;
     if (const int index = FindWidget(widgetId); index >= 0)
     {
-        using snowdesktop::widget_runtime::WidgetHostStateKind;
         const auto state = GetWidgetHostState(widgetId, packageId).kind;
         if (state == WidgetHostStateKind::PermissionPending ||
             state == WidgetHostStateKind::PermissionDenied)
@@ -690,9 +690,11 @@ bool WidgetEngine::EnsureWidgetLoaded(const std::wstring& widgetId, const std::w
     }
     if (LoadWidget(path, widgetId))
         return true;
+    // Loading an existing instance must not uninstall an intact package just
+    // because this host lacks a feature. Candidate updates own their rollback.
     if (const auto failure = GetWidgetRuntimeFailure(widgetId);
-        failure && failure->kind ==
-            snowdesktop::widget_runtime::WidgetHostStateKind::PackageImageQuotaExceeded)
+        failure && (failure->kind == WidgetHostStateKind::PackageImageQuotaExceeded ||
+            failure->kind == WidgetHostStateKind::HostUpdateRequired))
         return false;
     const std::string id = WideToUtf8(packageId);
     if (!RecoverWidgetPackage(id))
@@ -915,12 +917,29 @@ bool WidgetEngine::LoadWidget(const std::wstring& path,
         RuntimeRecordError(widgetId, "Widget signature validation failed");
         return false;
     }
+    const auto reportHostRequirement = [&](bool versionTooLow, const std::vector<std::string>& missing) {
+        markDeterministicFailure();
+        std::string names;
+        for (const auto& name : missing)
+        {
+            if (!names.empty()) names += ", ";
+            names += name;
+        }
+        // Preserve the original diagnostic for author tools and package rollback.
+        RuntimeRecordError(widgetId, versionTooLow
+            ? "Widget requires SnowDesktop " + pending.manifest.minHostVersion + " or newer"
+            : std::string("Widget requires unsupported host feature") +
+                (missing.size() > 1 ? "s: " : ": ") + names);
+        auto& failure = widgetHostFailures_[widgetId];
+        failure.kind = snowdesktop::widget_runtime::WidgetHostStateKind::HostUpdateRequired;
+        if (versionTooLow) failure.minimumHostVersion = pending.manifest.minHostVersion;
+        failure.missingFeatures = std::move(names);
+    };
     if (!snowdesktop::widget::MeetsWidgetMinimumHostVersion(
             snowdesktop::ApplicationVersion(), pending.manifest.minHostVersion))
     {
-        markDeterministicFailure();
-        RuntimeRecordError(widgetId, "Widget requires SnowDesktop " +
-            pending.manifest.minHostVersion + " or newer");
+        reportHostRequirement(true, snowdesktop::widget_api::MissingFeatures(
+            pending.manifest.requiredFeatures));
         return false;
     }
     std::string sharedPackageHash;
@@ -1007,16 +1026,7 @@ bool WidgetEngine::LoadWidget(const std::wstring& path,
         pending.manifest.requiredFeatures);
     if (!missing.empty())
     {
-        markDeterministicFailure();
-        std::string message = "Widget requires unsupported host feature";
-        if (missing.size() > 1) message += "s";
-        message += ": ";
-        for (std::size_t index = 0; index < missing.size(); ++index)
-        {
-            if (index) message += ", ";
-            message += missing[index];
-        }
-        RuntimeRecordError(widgetId, message);
+        reportHostRequirement(false, missing);
         return false;
     }
     luaL_requiref(state, "_G", luaopen_base, 1); lua_pop(state, 1);

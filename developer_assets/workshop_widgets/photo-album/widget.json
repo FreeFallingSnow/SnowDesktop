@@ -5,12 +5,12 @@
   "apiVersion": 2,
   "dataVersion": 1,
   "entry": "main.lua",
-  "minHostVersion": "1.0.14.0",
+  "minHostVersion": "1.0.17.0",
   "author": "SnowDesktop Workshop Lab",
   "license": "GPL-3.0-only",
   "name": "Photo Album",
   "nameKey": "album.name",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "description": "Create a slideshow from multiple folders or images, or display a single photo.",
   "descriptionKey": "album.description",
   "locales": {
@@ -649,9 +649,11 @@
     "interaction.fileDrop",
     "interaction.fileDrop.async",
     "interaction.contextMenu",
-    "widget.size.aspectRatio"
+    "widget.size.aspectRatio",
+    "view.icon.glyphInk",
+    "interaction.contextMenu.keepOpen"
   ],
-  "optionalFeatures": ["view.icon.glyphInk", "interaction.contextMenu.keepOpen"],
+  "optionalFeatures": [],
   "resources": {
     "sample": {
       "type": "image",

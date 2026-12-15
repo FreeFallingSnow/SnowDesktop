@@ -1,12 +1,11 @@
 local sources = module.require("modules/monitor_sources.lua")
 
 local function fixture()
-    local f = { handles = {}, cards = {}, denied = {}, missing = {},
+    local f = { handles = {}, cards = {}, denied = {},
         created = {}, removed = {} }
     function f.reconcile()
-        f.gpuDetails = sources.reconcile(f.handles,
+        sources.reconcile(f.handles,
             function(card) return f.cards[card] == true end,
-            function(feature) return not f.missing[feature] end,
             function(permission) return not f.denied[permission] end,
             function(topic, options)
                 f.created[topic] = (f.created[topic] or 0) + 1
@@ -16,7 +15,7 @@ local function fixture()
                         f.removed[topic] = (f.removed[topic] or 0) + 1
                     end,
                 }
-            end, f.gpuDetails)
+            end)
     end
     return f
 end
@@ -60,60 +59,16 @@ return {
         assert(f.removed["system.network.traffic"] == 1)
         assert(f.removed["system.network.status"] == 1)
     end,
-    ["GPU details are probed and an environment change replaces the options"] = function()
-        local f = fixture()
-        f.cards.vram = true
-        f.missing["data.system.gpu.details"] = true
-        f.reconcile()
-        assert(f.handles.gpu.options.includeDetails == nil)
-        f.missing["data.system.gpu.details"] = nil
-        f.reconcile()
-        assert(f.removed["system.gpu"] == 1 and f.created["system.gpu"] == 2)
-        assert(f.handles.gpu.options.includeDetails == true)
-        f.reconcile()
-        assert(f.created["system.gpu"] == 2)
-        f.missing["data.system.gpu.details"] = true
-        f.reconcile()
-        assert(f.removed["system.gpu"] == 2 and f.created["system.gpu"] == 3)
-        assert(f.handles.gpu.options.includeDetails == nil)
-    end,
-    ["independent subscription sets retain their own GPU capability state"] = function()
-        local detailed, legacy = fixture(), fixture()
-        detailed.cards.gpu, legacy.cards.gpu = true, true
-        legacy.missing["data.system.gpu.details"] = true
-        detailed.reconcile()
-        legacy.reconcile()
-        detailed.reconcile()
-        legacy.reconcile()
-        assert(detailed.created["system.gpu"] == 1)
-        assert(legacy.created["system.gpu"] == 1)
-        assert(detailed.handles.gpu.options.includeDetails == true)
-        assert(legacy.handles.gpu.options.includeDetails == nil)
-        legacy.missing["data.system.gpu.details"] = nil
-        legacy.reconcile()
-        detailed.reconcile()
-        assert(legacy.created["system.gpu"] == 2)
-        assert(legacy.removed["system.gpu"] == 1)
-        assert(detailed.created["system.gpu"] == 1)
-        assert(not detailed.removed["system.gpu"])
-        -- The handle table contains no capability metadata for dispose to
-        -- mistake for a live subscription.
-        for _, handle in pairs(detailed.handles) do
-            handle:unsubscribe()
-        end
-        assert(detailed.removed["system.gpu"] == 1)
-    end,
     ["a disposed subscription set leaves no state in a replacement instance"] = function()
         local first = fixture()
         first.cards.gpu = true
         first.reconcile()
         for _, handle in pairs(first.handles) do handle:unsubscribe() end
-        first.handles, first.gpuDetails = {}, nil
-        first.missing["data.system.gpu.details"] = true
+        first.handles = {}
         first.reconcile()
         assert(first.created["system.gpu"] == 2)
         assert(first.removed["system.gpu"] == 1)
-        assert(first.handles.gpu.options.includeDetails == nil)
+        assert(first.handles.gpu.options.includeDetails == true)
         local replacement = fixture()
         replacement.cards.gpu = true
         replacement.reconcile()
@@ -122,7 +77,7 @@ return {
         first.reconcile()
         assert(first.created["system.gpu"] == 2)
     end,
-    ["permission and capability changes reconcile active sources"] = function()
+    ["permission changes reconcile active sources"] = function()
         local f = fixture()
         f.cards.disk_io = true
         f.reconcile()
@@ -131,10 +86,6 @@ return {
         f.reconcile()
         assert(not f.handles.diskIo)
         f.denied["system.storage.read"] = false
-        f.missing["data.system.storage.io"] = true
-        f.reconcile()
-        assert(not f.handles.diskIo)
-        f.missing["data.system.storage.io"] = false
         f.reconcile()
         assert(f.created["system.storage.io"] == 2)
     end,

@@ -55,7 +55,7 @@ local function canvas(x, y, scale, direction)
             shape = {type = "roundedRect", x = x + cx * sx - w * scale / 2, y = y + (cy - h / 2) * scale,
                 width = w * scale, height = h * scale, radius = radius * scale},
             events = events,
-            tooltip = not drag and widget.hasFeature("interaction.tooltip") and label or nil,
+            tooltip = not drag and label or nil,
             accessibility = {role = "button", label = label},
         })
     end

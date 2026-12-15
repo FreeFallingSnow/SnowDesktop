@@ -73,7 +73,7 @@ function M.volume(value, selected)
     return best
 end
 
-function M.read(mode, snapshot, selected, details)
+function M.read(mode, snapshot, selected)
     selected = selected or ""
     if not snapshot then return { status = "unavailable" } end
     if not snapshot.available then
@@ -94,12 +94,12 @@ function M.read(mode, snapshot, selected, details)
         if not item then return { status = selected ~= "" and "device_missing" or "not_present" } end
         out.source, out.deviceId = item.name, item.id
         if mode == "gpu" then
-            if details and item.usageAvailable == true then out.percent = M.percent(item.usagePercent) end
+            if item.usageAvailable == true then out.percent = M.percent(item.usagePercent) end
         else
             if M.number(item.dedicatedMemoryBytes) and item.dedicatedMemoryBytes == 0 then
                 return { status = "no_vram", source = item.name }
             end
-            if details and item.dedicatedUsageAvailable == true then
+            if item.dedicatedUsageAvailable == true then
                 out.percent = M.ratio(item.dedicatedUsedBytes, item.dedicatedMemoryBytes)
                 out.used, out.total = item.dedicatedUsedBytes, item.dedicatedMemoryBytes
             end

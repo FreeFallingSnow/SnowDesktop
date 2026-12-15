@@ -193,8 +193,8 @@ function M.canControl(session, permission, capability)
     return session.controls[capability] == true
 end
 
-function M.shouldAnalyze(setting, hasFeature, hasPermission, reducedMotion)
-    return setting == true and hasFeature == true and hasPermission == true and
+function M.shouldAnalyze(setting, hasPermission, reducedMotion)
+    return setting == true and hasPermission == true and
         reducedMotion ~= true
 end
 

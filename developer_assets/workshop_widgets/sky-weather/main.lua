@@ -8,12 +8,8 @@ local fluent={
 }
 -- Reserve the fixed controls plus three complete city results in the panel.
 local cityPanelRows=14
-local lazyImages=widget.hasFeature("resource.image.lazy")
-local hasStatusBar=widget.hasFeature("widget.bar") and widget.hasFeature("widget.statusBar.optionalPanel")
-    and widget.hasFeature("draw.glyph")
 local function skyImage(name)
-    if lazyImages then return resource.image(name,{lazy=true}) end
-    return resource.image(name)
+    return resource.image(name,{lazy=true})
 end
 local skies={sky=skyImage("sky"),cloudy=skyImage("cloudy"),rain=skyImage("rain"),
     snow=skyImage("snow"),fog=skyImage("fog"),night=skyImage("night")}
@@ -42,7 +38,6 @@ local function palette()
     return {primary=light and 0x161616 or 0xFFFFFF,secondary=light and 0x565656 or 0xD0D0D0,
         card=light and 0x161616 or 0xFFFFFF,cardAlpha=light and 0.05 or 0.08}
 end
-local INK_TEXT=widget.hasFeature("draw.text.inkAlignment")
 local CENTER_X={x="center"}
 local TOP_Y={y="start"}
 local CENTER_Y={y="center"}
@@ -51,23 +46,18 @@ local function text(x,y,value,size,color,width,bold,height,anchors)
         height or size*1.5,nil,nil,anchors)
 end
 local function center(x,y,width,value,size,color,bold)
-    if INK_TEXT then
-        text(x+width/2,y,value,size,color,width,bold,nil,CENTER_X)
-        return
-    end
-    local measured=draw.measureText(tostring(value),size,width,bold or false)
-    text(x+math.max(0,(width-measured.width)*0.5),y,value,size,color,width,bold)
+    text(x+width/2,y,value,size,color,width,bold,nil,CENTER_X)
 end
 local function textAtInkTop(x,y,value,size,color,width,bold,measured,height)
     measured=measured or draw.measureText(tostring(value),size,0,bold or false)
-    text(x,INK_TEXT and y or y-measured.ink.top,value,size,color,width,bold,
-        height or measured.height,INK_TEXT and TOP_Y or nil)
+    text(x,y,value,size,color,width,bold,
+        height or measured.height,TOP_Y)
     return measured
 end
 local function textAtInkCenter(x,y,value,size,color,width,bold,measured)
     measured=measured or draw.measureText(tostring(value),size,0,bold or false)
-    text(x,INK_TEXT and y or y-measured.ink.top-measured.ink.height*0.5,
-        value,size,color,width,bold,measured.height,INK_TEXT and CENTER_Y or nil)
+    text(x,y,
+        value,size,color,width,bold,measured.height,CENTER_Y)
 end
 local function forecastLabel(day,data)
     return day.date==data.localTime:sub(1,10) and l10n.tr("lua_widget.sky_weather.today") or l10n.tr(weekdayKeys[(weather.weekday(day.date) or 0)+1])
@@ -213,7 +203,7 @@ local function renderStatusWeather(context, model)
     end
     local data = model.weather.weather
     local tooltip
-    if data and widget.hasFeature("interaction.tooltip") then
+    if data then
         local unit = storage.get("unit") == "f" and "f" or "c"
         local details = row.condition .. " " .. row.temperature
         if weather.finite(data.feels) then
@@ -242,7 +232,7 @@ local function background(_context,m)
         -- Drawing requests only this scene's decode. Keep the previous scene
         -- while the host prepares its replacement on the background worker.
         draw.imageFit(bitmap,0,0,w,h,"cover","center",1)
-        local imageStatus=lazyImages and resource.status(bitmap) or nil
+        local imageStatus=resource.status(bitmap)
         if imageStatus and (imageStatus.state~="ready" or imageStatus.resident==false) then
             if previousSky and previousSky~=bitmap then
                 draw.imageFit(previousSky,0,0,w,h,"cover","center",1)
@@ -510,12 +500,11 @@ end
 
 local function setup(context)
     local m={preview=context.preview,query="",results={},searchLoading=false,locationTask=nil,locating=false}
-    local retryDirect=widget.hasFeature("task.network.retryDirect") and true or nil
     m.citySearch=cities.search({start=function(args)return task.start("network.request",args)end,cancel=task.cancel,
-        retryDirect=retryDirect,
+        retryDirect=true,
         decode=json.decode,encode=weather.encode,language=function()return weather.geocodingLanguage(l10n.language())end})
     m.weather=weather.new({config=config,permission=function() return widget.hasPermission("network.internet") end,
-        retryDirect=retryDirect,
+        retryDirect=true,
         language=l10n.language,now=time.now,monotonic=time.monotonic,decode=json.decode,
         start=function(args) return task.start("network.request",args) end,cancel=task.cancel,
         save=function(snapshot) storage.set("snapshot",snapshot) end})
@@ -612,7 +601,7 @@ local function dispose(_context,m)
 end
 return widget.define({name=l10n.tr("lua_widget.sky_weather.name"),useCustomStyle=true,followPersonalizationDefault=true,showTitle=false,
     backgroundLayer={render=background,blurRadius=0},render=render,panel=panel,setup=setup,event=event,dispose=dispose,
-    statusBar=hasStatusBar and {mode="shortcut",size=measureStatusWeather,render=renderStatusWeather} or nil,
+    statusBar={mode="shortcut",size=measureStatusWeather,render=renderStatusWeather},
     menu=function() return ui.menu({{id="cities",label=l10n.tr("lua_widget.sky_weather.choose_city"),icon=fluent.city,iconFont="fluent"},
         {id="refresh",label=l10n.tr("lua_widget.sky_weather.refresh"),icon=fluent.refresh,iconFont="fluent"},
         {id="settings",label=l10n.tr("lua_widget.sky_weather.settings"),icon=fluent.settings,iconFont="fluent"}}) end,

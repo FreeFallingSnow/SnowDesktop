@@ -5,12 +5,12 @@
   "apiVersion": 2,
   "dataVersion": 1,
   "entry": "main.lua",
-  "minHostVersion": "1.0.6.0",
+  "minHostVersion": "1.0.20.0",
   "author": "SnowDesktop",
   "license": "GPL-3.0-only",
   "name": "Schedule",
   "nameKey": "lua_widget.agenda.name",
-  "version": "2.1.4",
+  "version": "2.1.5",
   "description": "A local schedule linked with the month calendar, including notes and reminders.",
   "descriptionKey": "lua_widget.agenda.description",
   "locales": {
@@ -1166,16 +1166,16 @@
     "view.theme.tokens",
     "view.keyboardNavigation.basic",
     "view.actionControls",
-    "ui.timePicker"
-  ],
-  "optionalFeatures": [
-    "draw.clip.edgeFade", "view.scroll.edgeFade",
+    "ui.timePicker",
+    "draw.clip.edgeFade",
+    "view.scroll.edgeFade",
     "calendar.series",
     "calendar.feishu.binding",
     "calendar.feishu.linkLocal",
     "task.calendar.series",
     "ui.datePicker.multiple"
   ],
+  "optionalFeatures": [],
   "preview": "assets/preview.png",
   "previewGallery": [
     "previews/zh-CN.png"

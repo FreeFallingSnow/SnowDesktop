@@ -81,7 +81,7 @@ local function storeSoundEnabled(enabled)
 end
 
 local function playSound()
-    if soundEnabled() and widget.hasFeature("task.audio.playback") and widget.hasPermission("audio.playback") then
+    if soundEnabled() and widget.hasPermission("audio.playback") then
         local id, err = task.start("audio.play", { source = sound, volume = 0.65 })
         if not id then widget.log("warn", "audio.play: " .. tostring(err)) end
     end
@@ -383,7 +383,7 @@ local function event(_context, model, value)
     end
 
     if value.kind == "action" and value.id == "wooden-fish.sound" then
-        if not soundEnabled() and widget.hasFeature("settings.permissionOnEnable") and
+        if not soundEnabled() and
             not widget.hasPermission("audio.playback") then
             widget.openSettings()
             return
@@ -444,7 +444,7 @@ local function menu(_context, _model, request)
         { id = "wooden-fish.sound", label = l10n.tr("lua_widget.wooden_fish.sound") .. "\t" ..
             (soundEnabled() and l10n.tr("menu.status.on") or l10n.tr("menu.status.off")),
             icon = utf8.char(0xEB42), iconFont = "fluent", -- speaker_2_20_regular
-            keepOpen = widget.hasFeature("interaction.contextMenu.keepOpen") },
+            keepOpen = true },
         {
             id = "wooden-fish.reset",
             label = l10n.tr("lua_widget.wooden_fish.reset"),

@@ -1,6 +1,5 @@
 local album = module.require("modules/album.lua")
 local sample = resource.image("sample")
-local CENTER_GLYPH = widget.hasFeature("view.icon.glyphInk")
 local fluent={
     fill=utf8.char(0xE42B), -- crop_20_regular
     remove=utf8.char(0xF369), -- dismiss_20_regular
@@ -55,7 +54,7 @@ local function button(key, label, row, active, icon)
         options.label = nil
         options.glyph = utf8.char(glyphs[icon])
         options.iconFont = "fa"
-        options.glyphInkCentered = CENTER_GLYPH or nil
+        options.glyphInkCentered = true
         return view.iconButton(options)
     end
     options.padding={horizontal=row*0.32}
@@ -352,7 +351,7 @@ return widget.define({name=l10n.tr("album.name"),useCustomStyle=true,followPerso
         local a=m.album
         local fillStatus=enabled("fill",true) and l10n.tr("menu.status.on") or l10n.tr("menu.status.off")
         return ui.menu({{id="fill",label=l10n.tr("album.fill").."\t"..fillStatus,icon=fluent.fill,iconFont="fluent",
-                keepOpen=widget.hasFeature("interaction.contextMenu.keepOpen")},
+                keepOpen=true},
             {id="removePhoto",label=copy().removePhoto,icon=fluent.remove,iconFont="fluent",enabled=request.value~=nil and not m.preview},
             {id="clear",label=copy().clearAll,icon=fluent.clear,iconFont="fluent",enabled=not m.preview and (#a.sources>0 or a.importing~=nil or a.picking~=nil)},
             {id="manage",label=copy().manage,icon=fluent.manage,iconFont="fluent"}})

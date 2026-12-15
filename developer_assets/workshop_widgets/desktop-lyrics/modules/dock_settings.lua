@@ -1,9 +1,4 @@
 local enabled = module.require("modules/visual.lua").enabled
-local canGroupFields = widget.hasFeature("settings.groups")
-local canHideFields = widget.hasFeature("settings.showWhen")
-local canDisableFields = widget.hasFeature("settings.dependencies")
-local hasSubmenus = widget.hasFeature("interaction.contextMenu.submenu")
-local keepOpen = widget.hasFeature("interaction.contextMenu.keepOpen")
 
 local M = {}
 local alignments = {"left", "center", "right"}
@@ -71,11 +66,9 @@ function M.fixedExtent(default, minimum, maximum)
 end
 
 function M.addSettings(settings, labels)
-    if canGroupFields then
-        settings.groups[#settings.groups + 1] = {id = "dock", label = labels.group_dock}
-    end
+    settings.groups[#settings.groups + 1] = {id = "dock", label = labels.group_dock}
     local fields = settings.fields
-    local group = canGroupFields and "dock" or nil
+    local group = "dock"
     fields[#fields + 1] = {
         key = "dockAlignment", type = "select", label = labels.dock_alignment, default = "center", group = group,
         options = alignments, optionLabels = {labels.align_start, labels.align_center, labels.align_end},
@@ -83,8 +76,8 @@ function M.addSettings(settings, labels)
     }
     fields[#fields + 1] = {
         key = "dockDots", type = "bool", label = labels.dock_dots, default = true, group = group,
-        enabledWhen = canDisableFields and {key = "dockAlignment", operator = "equals", value = "center"} or nil,
-        showWhen = canHideFields and {key = "dockSizeMode", operator = "equals", value = "fixed"} or nil,
+        enabledWhen = {key = "dockAlignment", operator = "equals", value = "center"},
+        showWhen = {key = "dockSizeMode", operator = "equals", value = "fixed"},
         agentDescription = "Shows three faint dots at each end of centered, fixed-size Dock lyrics when space permits. Adaptive hides this setting and its Dock menu entry. Start and End disable the setting. The saved preference is restored when Fixed and Center are selected again.",
     }
     fields[#fields + 1] = {
@@ -95,7 +88,7 @@ function M.addSettings(settings, labels)
     fields[#fields + 1] = {
         key = "dockWidthScale", type = "int", label = labels.dock_width_scale, default = 100, group = group,
         min = minScale, max = maxScale, step = 5,
-        showWhen = canHideFields and {key = "dockSizeMode", operator = "equals", value = "fixed"} or nil,
+        showWhen = {key = "dockSizeMode", operator = "equals", value = "fixed"},
         agentDescription = "Scales Fixed Dock width (horizontal) or height (vertical) from 50% to 200%. At 100% the slot uses its base size derived from Dock thickness, or a previously saved explicit fixed pixel size. The result is bounded to 48–480 logical pixels. Adaptive sizing ignores this setting.",
     }
 end
@@ -111,7 +104,7 @@ function M.menu(labels, current, vertical)
     local alignIcons = vertical and verticalAlignmentIcons or icons
     for _, value in ipairs(alignments) do
         local item = entry("dock.align." .. value, labels[alignmentLabels[value]], alignIcons[value], align == value, current)
-        item.keepOpen = keepOpen
+        item.keepOpen = true
         alignItems[#alignItems + 1] = item
     end
     local dots
@@ -123,13 +116,6 @@ function M.menu(labels, current, vertical)
         entry("dock.size.fixed", labels.dock_fixed, icons.fixed, mode == "fixed", current),
         entry("dock.size.adaptive", labels.dock_adaptive, icons.adaptive, mode == "adaptive", current),
     }
-    if not hasSubmenus then
-        alignItems[#alignItems + 1] = {type = "separator"}
-        if dots then alignItems[#alignItems + 1] = dots end
-        alignItems[#alignItems + 1] = sizing[1]
-        alignItems[#alignItems + 1] = sizing[2]
-        return alignItems
-    end
 
     sizing[#sizing + 1] = {type = "separator"}
     local percent = widthScale()

@@ -7,9 +7,8 @@ local V=module.require("modules/visual.lua")
 local strings=module.require("modules/strings.lua")
 local Text=module.require("modules/text_layout.lua")
 local FRAME="lyrics.frame"
-local hasBar=widget.hasFeature("widget.bar")
-local Dock=hasBar and module.require("modules/dock.lua") or nil
-local DockSettings=hasBar and module.require("modules/dock_settings.lua") or nil
+local Dock=module.require("modules/dock.lua")
+local DockSettings=module.require("modules/dock_settings.lua")
 local function previewPosition(lines)
     local position=tonumber(storage.get("previewPositionMs"))
     if position then return position end
@@ -51,9 +50,9 @@ local function setup(context)
     m.client=client.new({permission=networkAllowed,
         start=function(args)return task.start("network.request",args)end,cancel=task.cancel,monotonic=time.monotonic,
         decode=json.decode})
-    if not m.preview and widget.hasFeature("shared.work") then
+    if not m.preview then
         m.client.sharedWork=sharedWork.new(shared,m.client,networkAllowed,time.monotonic,m.visible,
-            widget.hasFeature("shared.work.recentCache"))
+            true)
     end
     if m.preview then
         local c=strings();local lines={};local values={c.preview_before,c.preview_previous,c.preview_current,c.preview_next,
@@ -126,13 +125,12 @@ local function event(context,m,e)
 end
 local function settings()
     local c=strings()
-    local grouped=widget.hasFeature("settings.groups")
     local display,sync
-    if grouped then display,sync="display","sync" end
+    display,sync="display","sync"
     local settings={presets={{id="transparent",label=c.preset_transparent,default=true,
         values={followPersonalization=false,bg=0,border=0,alpha=0,borderAlpha=0,gradientEndA=0,
             glassEnabled=false,acrylicEnabled=false,__contentTheme=0}}},
-        groups=grouped and {{id="display",label=c.group_display},{id="sync",label=c.group_sync}} or nil,
+        groups={{id="display",label=c.group_display},{id="sync",label=c.group_sync}},
         fields={
         {key="lyricMode",type="select",label=c.lyric_mode,default="scroll",options={"scroll","dynamic"},
             optionLabels={c.mode_scroll,c.mode_dynamic},group=display},
@@ -152,7 +150,6 @@ return widget.define({name=strings().name,useCustomStyle=true,followPersonalizat
     menu=function(context,_model,request)
         local c=strings();local mode=storage.get("lyricMode")=="dynamic" and "dynamic" or "scroll"
         local current="\t"..l10n.tr("menu.status.current")
-        local keepOpen=widget.hasFeature("interaction.contextMenu.keepOpen")
         local items
         if DockSettings and request and request.surface=="dock" then
             items=DockSettings.menu(c,current,context.orientation=="vertical")
@@ -160,9 +157,9 @@ return widget.define({name=strings().name,useCustomStyle=true,followPersonalizat
             items={
             -- Fluent System Icons Regular: text_continuous_24, text_effects_20.
             {id="mode.scroll",label=c.mode_scroll..(mode=="scroll" and current or ""),
-                icon=utf8.char(0xECFD),iconFont="fluent",keepOpen=keepOpen},
+                icon=utf8.char(0xECFD),iconFont="fluent",keepOpen=true},
             {id="mode.dynamic",label=c.mode_dynamic..(mode=="dynamic" and current or ""),
-                icon=utf8.char(0xF7DB),iconFont="fluent",keepOpen=keepOpen}}
+                icon=utf8.char(0xF7DB),iconFont="fluent",keepOpen=true}}
         end
         items[#items+1]={type="separator"}
         items[#items+1]={id="retry",label=c.retry,icon=utf8.char(0xF13D),iconFont="fluent"}

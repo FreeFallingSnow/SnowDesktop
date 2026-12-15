@@ -1,6 +1,5 @@
 -- system-monitor/main.lua - API v2 system data subscriptions
 local subscriptions = {}
-local gpuSubscriptionDetails
 local gpuSelection = {}
 local cardLayout = module.require("modules/card_layout.lua")
 local cardPreferences = module.require("modules/card_preferences.lua")
@@ -349,7 +348,7 @@ local function gauge(x, y, width, height, info, palette)
         end
         centeredText(x, top + h + layout.cu(5), width, side * 0.32,
             info.value, math.min(mainFont(32), side * 0.30 * mainScale), palette.cardText, true)
-    elseif widget.hasFeature("draw.advanced") then
+    else
         local radius = side * 0.43
         local thickness = math.max(layout.cu(3), side * 0.065)
         draw.arc(cx, cy, radius, 135, 270, thickness, palette.cardBd, 0.14)
@@ -358,15 +357,6 @@ local function gauge(x, y, width, height, info, palette)
         end
         centeredText(cx - side * 0.34, cy - side * 0.18, side * 0.68, side * 0.36,
             info.value, math.min(mainFont(32), side * 0.30 * mainScale), palette.cardText, true)
-    else
-        -- The existing immediate API still gives older hosts a useful layout.
-        centeredText(x, y, width, height * 0.75, info.value,
-            mainFont(24), palette.cardText, true)
-        draw.rect(x, y + height * 0.82, width, layout.cu(5), palette.trackBg, layout.cu(2))
-        if info.progress ~= nil and info.progress > 0 then
-            draw.rect(x, y + height * 0.82, width * info.progress,
-                layout.cu(5), color, layout.cu(2))
-        end
     end
 end
 
@@ -698,9 +688,7 @@ local function drawCard(x, y, width, height, info, palette, columns, rows)
 end
 
 local function reconcileSubscriptions()
-    gpuSubscriptionDetails = monitorSources.reconcile(subscriptions, showCard,
-        widget.hasFeature, widget.hasPermission, data.subscribe,
-        gpuSubscriptionDetails)
+    monitorSources.reconcile(subscriptions, showCard, widget.hasPermission, data.subscribe)
 end
 
 local function selectedGpu(value)
@@ -751,9 +739,7 @@ local function recordNetworkDaily(model)
 end
 
 local function refreshNetworkStatistics(model)
-    if not widget.hasFeature("schedule.basic") then return end
-    local active = subscriptions.network ~= nil and widget.hasFeature("time.calendar") and
-        widget.hasFeature("data.system.network.traffic.interfaces")
+    local active = (subscriptions.network ~= nil)
     if active ~= model.networkTimer then
         model.networkTimer = active
         if active then schedule.every("system.networkDaily", 2500, { whenHidden = "pause" })
@@ -782,13 +768,11 @@ local function setup()
     return model
 end
 
-local function cardHistory(key, feature, adapterId)
+local function cardHistory(key, adapterId)
     local subscriptionKey = key == "vram" and "gpu" or key == "battery" and "power" or key == "disk_io" and "diskIo" or key
     local handle = subscriptions[subscriptionKey]
     local size = storage.get("size_" .. key)
-    if not handle or not size or size:sub(-1) ~= "2" or
-        not widget.hasFeature("data.subscription.history") or
-        (feature and not widget.hasFeature(feature)) then return nil end
+    if not handle or not size or size:sub(-1) ~= "2" then return nil end
     if subscriptionKey == "gpu" and not adapterId then return nil end
     local points, reason = handle:history(adapterId and { adapterId = adapterId } or nil)
     if reason then return nil end
@@ -811,8 +795,7 @@ local function buildCards(model)
     local gpuValue, gpuState = subscriptionValue(subscriptions.gpu)
     local gpuTelemetry = subscriptionValue(subscriptions.gpuTelemetry)
     local gpuId, gpuIdentity = selectedGpu(gpuValue)
-    local gpuDetails = widget.hasFeature("data.system.gpu.details")
-    local gpu = monitorData.summarizeGpu(gpuValue, gpuId, gpuDetails)
+    local gpu = monitorData.summarizeGpu(gpuValue, gpuId)
     local adapter = gpuValue and hardware.device(gpuValue.adapters, gpuId)
     if not gpu and not gpuState then gpuState = "notPresent" end
     if gpu then
@@ -879,7 +862,7 @@ local function buildCards(model)
             progress = percent and percent / 100 or nil,
             color = usageColor(percent or 0, palette),
             metrics = metrics,
-            history = cardHistory("memory", "data.system.memory.history"),
+            history = cardHistory("memory"),
             capacity = memory and memory.totalBytes and memory.totalBytes > 0 and {
                 used = formatBytes(memory.usedBytes), total = formatBytes(memory.totalBytes),
             } or nil,
@@ -914,9 +897,9 @@ local function buildCards(model)
             progress = percent and percent / 100 or nil,
             color = usageColor(percent or 0, palette),
             metrics = metrics,
-            history = cardHistory("gpu", "data.system.gpu.history", adapter and adapter.id),
+            history = cardHistory("gpu", adapter and adapter.id),
             sub = detailsWithStatus(gpuIdentity,
-                gpuState or (gpu and gpuDetails and not percent and "unavailable")),
+                gpuState or (gpu and not percent and "unavailable")),
         }
     end
 
@@ -937,14 +920,14 @@ local function buildCards(model)
             progress = percent and percent / 100 or nil,
             color = usageColor(percent or 0, palette),
             metrics = metrics,
-            history = cardHistory("vram", "data.system.gpu.history", adapter and adapter.id),
+            history = cardHistory("vram", adapter and adapter.id),
             capacity = total > 0 and {
                 used = used and formatBytes(used) or "—", total = formatBytes(total),
             } or nil,
-            expandedSub = statusText(gpuState or (gpu and gpuDetails and not percent and "unavailable")),
-            expandedStatus = statusText(gpuState or (gpu and gpuDetails and not percent and "unavailable")),
+            expandedSub = statusText(gpuState or (gpu and not percent and "unavailable")),
+            expandedStatus = statusText(gpuState or (gpu and not percent and "unavailable")),
             sub = detailsWithStatus(details,
-                gpuState or (gpu and gpuDetails and not percent and "unavailable")),
+                gpuState or (gpu and not percent and "unavailable")),
         }
     end
 
@@ -1140,16 +1123,11 @@ local function buildCards(model)
 end
 
 local function horizontalGrid()
-    return cardPreferences.orientation(storage.get("layout")) == "horizontal" and
-        widget.hasFeature("interaction.scroll.orientation")
-end
-
-local function canDragCards()
-    return widget.hasFeature("interaction.pointerCapture")
+    return cardPreferences.orientation(storage.get("layout")) == "horizontal"
 end
 
 local function cancelDrag(model)
-    if model.dragScrolling and widget.hasFeature("schedule.basic") then
+    if model.dragScrolling then
         schedule.cancel("system.dragScroll")
     end
     model.drag = nil
@@ -1184,16 +1162,13 @@ local function updateDrag(model, value)
         return
     end
     drag.active = true
-    if widget.hasFeature("schedule.basic") then
-        model.dragScrolling = true
-        schedule.every("system.dragScroll", 100, { whenHidden = "pause" })
-    end
+    model.dragScrolling = true
+    schedule.every("system.dragScroll", 100, { whenHidden = "pause" })
 end
 
 local function render(_context, model)
     mainScale = cardPreferences.fontScale(storage.get("main_font_scale"))
-    if model.drag and (not canDragCards() or
-        not interaction.isPressed("system.card." .. model.drag.id)) then
+    if model.drag and (not interaction.isPressed("system.card." .. model.drag.id)) then
         cancelDrag(model)
     end
     local width = layout.contentWidth()
@@ -1343,17 +1318,11 @@ local function render(_context, model)
                         key = "system.card." .. card.id,
                         shape = { type = "rect", x = left, y = top,
                             width = right - left, height = bottom - top },
-                        events = canDragCards() and dragEvents(card.id) or {
-                            contextMenu = { id = "system.menu",
-                                scope = "component",
-                                value = { cardId = card.id } },
-                        },
+                        events = dragEvents(card.id),
                         accessibility = { role = "group", label = card.title },
                     }
-                    if canDragCards() then
-                        region.cursor = "hand"
-                        region.capturePointer = true
-                    end
+                    region.cursor = "hand"
+                    region.capturePointer = true
                     interaction.region(region)
                 end
             end
@@ -1421,8 +1390,7 @@ local function event(_context, model, value)
     if value.kind ~= "action" then return end
     local cardId = value.value
     if type(cardId) ~= "string" then cardId = nil end
-    if value.id == "system.dragStart" and cardId and value.button == 1 and
-        canDragCards() and cardTitles[cardId] then
+    if (value.id == "system.dragStart" and cardId and value.button == 1) and cardTitles[cardId] then
         cancelDrag(model)
         if containsPoint(model.viewport, value.x, value.y) then
             model.drag = { id = cardId, startX = value.x, startY = value.y,
@@ -1519,17 +1487,7 @@ end
 local function menu(_context, model, request)
     if request.id ~= "system.menu" then return nil end
     persistGpuSelection()
-    local keepOpen = widget.hasFeature("interaction.contextMenu.keepOpen")
     local items = {}
-    local function appendFlatChoices(choices)
-        for _, item in ipairs(choices) do
-            if item.checked then
-                item.label = item.label .. "\t" .. l10n.tr("menu.status.current")
-            end
-            item.checked = nil
-            items[#items + 1] = item
-        end
-    end
     local cardId = request.value and request.value.cardId
     if cardId and cardTitles[cardId] and showCard(cardId) then
         local selectedSize = cardLayout.size(storage.get("size_" .. cardId))
@@ -1537,16 +1495,11 @@ local function menu(_context, model, request)
         for _, size in ipairs(cardLayout.sizes) do
             sizes[#sizes + 1] = { id = "system.size." .. cardId .. "." .. size,
                 label = size:gsub("x", " × "), checked = size == selectedSize,
-                keepOpen = keepOpen }
+                keepOpen = true }
         end
         local heading = l10n.tr("lua_widget.system_monitor.card_size", cardTitles[cardId])
-        if widget.hasFeature("interaction.contextMenu.submenu") then
-            items[#items + 1] = { label = heading, children = sizes,
-                icon = fluent.size, iconFont = "fluent" }
-        else
-            items[#items + 1] = { id = "system.size.heading", label = heading, enabled = false }
-            appendFlatChoices(sizes)
-        end
+        items[#items + 1] = { label = heading, children = sizes,
+            icon = fluent.size, iconFont = "fluent" }
         items[#items + 1] = { type = "separator" }
         local saved = storage.get("card_order")
         local moves = {
@@ -1564,25 +1517,19 @@ local function menu(_context, model, request)
         end
         items[#items + 1] = { type = "separator" }
     end
-    if widget.hasFeature("interaction.scroll.orientation") then
+    do
         local orientation = cardPreferences.orientation(storage.get("layout"))
         local directions = {
             { id = "system.orientation.vertical",
                 label = l10n.tr("lua_widget.system_monitor.orientation_vertical"),
-                checked = orientation == "vertical", keepOpen = keepOpen },
+                checked = orientation == "vertical", keepOpen = true },
             { id = "system.orientation.horizontal",
                 label = l10n.tr("lua_widget.system_monitor.orientation_horizontal"),
-                checked = orientation == "horizontal", keepOpen = keepOpen },
+                checked = orientation == "horizontal", keepOpen = true },
         }
         local heading = l10n.tr("lua_widget.system_monitor.orientation")
-        if widget.hasFeature("interaction.contextMenu.submenu") then
-            items[#items + 1] = { label = heading, children = directions,
-                icon = fluent.orientation, iconFont = "fluent" }
-        else
-            items[#items + 1] = { id = "system.orientation.heading",
-                label = heading, enabled = false }
-            appendFlatChoices(directions)
-        end
+        items[#items + 1] = { label = heading, children = directions,
+            icon = fluent.orientation, iconFont = "fluent" }
         items[#items + 1] = { type = "separator" }
     end
     items[#items + 1] = { id = "system.order.reset",
@@ -1602,7 +1549,7 @@ local function menu(_context, model, request)
                 id = "system.gpu.select." .. choice.id,
                 label = choice.label,
                 checked = choice.id == selectedId,
-                keepOpen = keepOpen,
+                keepOpen = true,
             }
         end
         if selectedId and selectedId ~= "" and not found then
@@ -1620,38 +1567,23 @@ local function menu(_context, model, request)
                 label = statusText(gpuState or "notPresent"), enabled = false,
             }
         end
-        if widget.hasFeature("interaction.contextMenu.submenu") then
-            items[#items + 1] = {
-                label = l10n.tr("lua_widget.system_monitor.gpu_choose"),
-                children = gpuItems,
-                icon = fluent.gpu, iconFont = "fluent",
-            }
-        else
-            -- Older hosts still expose selection as ordinary menu items.
-            items[#items + 1] = {
-                id = "system.gpu.heading",
-                label = l10n.tr("lua_widget.system_monitor.gpu_choose"),
-                enabled = false,
-            }
-            appendFlatChoices(gpuItems)
-        end
+        items[#items + 1] = {
+            label = l10n.tr("lua_widget.system_monitor.gpu_choose"),
+            children = gpuItems,
+            icon = fluent.gpu, iconFont = "fluent",
+        }
         items[#items + 1] = { type = "separator" }
     end
     local function deviceChoices(kind, title, devices, chosen)
         if type(devices) ~= "table" or #devices == 0 and not chosen then return end
         local prefix = "system.device." .. kind .. "."
-        local choices = { { id = prefix .. "all", checked = not chosen, keepOpen = keepOpen,
+        local choices = { { id = prefix .. "all", checked = not chosen, keepOpen = true,
             label = l10n.tr("lua_widget.system_monitor.all_devices") } }
         for _, device in ipairs(devices) do
             choices[#choices + 1] = { id = prefix .. device.id, checked = device.id == chosen,
-                label = device.name ~= "" and device.name or device.id, keepOpen = keepOpen }
+                label = device.name ~= "" and device.name or device.id, keepOpen = true }
         end
-        if widget.hasFeature("interaction.contextMenu.submenu") then
-            items[#items + 1] = { label = title, children = choices }
-        else
-            items[#items + 1] = { id = prefix .. "heading", label = title, enabled = false }
-            appendFlatChoices(choices)
-        end
+        items[#items + 1] = { label = title, children = choices }
         items[#items + 1] = { type = "separator" }
     end
     if showCard("network") and (not cardId or cardId == "network") then
@@ -1691,7 +1623,6 @@ local function dispose(_context, model)
         handle:unsubscribe()
     end
     subscriptions = {}
-    gpuSubscriptionDetails = nil
     gpuSelection = {}
 end
 

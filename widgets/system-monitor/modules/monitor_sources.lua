@@ -36,30 +36,18 @@ local sources = {
         age = 1000, hidden = "pause", permission = "system.storage.read" },
 }
 
--- The caller owns this capability value alongside its handles. Keeping it out
--- of the handle table lets disposal iterate only subscriptions, and needs no
--- weak tables or metatable functions unavailable in the widget sandbox.
-function M.reconcile(handles, cardShown, hasFeature, hasPermission, subscribe,
-        previousGpuDetails)
-    local details = hasFeature("data.system.gpu.details") == true
-    if handles.gpu and previousGpuDetails ~= details then
-        handles.gpu:unsubscribe()
-        handles.gpu = nil
-    end
+function M.reconcile(handles, cardShown, hasPermission, subscribe)
     for _, source in ipairs(sources) do
         local shown = source.card and cardShown(source.card)
         for _, card in ipairs(source.cards or {}) do shown = shown or cardShown(card) end
         local wanted = shown and
-            hasFeature("data." .. source.topic) and
             hasPermission(source.permission)
         if wanted and not handles[source.key] then
             local options = {
                 maxAgeMs = source.age,
                 whenHidden = source.hidden or "throttle",
             }
-            -- Old hosts reject unknown subscription options. Only request
-            -- per-channel validity and engine details after the feature probe.
-            if source.key == "gpu" and details then
+            if source.key == "gpu" then
                 options.includeDetails = true
             end
             handles[source.key] = subscribe(source.topic, options)
@@ -68,7 +56,6 @@ function M.reconcile(handles, cardShown, hasFeature, hasPermission, subscribe,
             handles[source.key] = nil
         end
     end
-    return details
 end
 
 return M

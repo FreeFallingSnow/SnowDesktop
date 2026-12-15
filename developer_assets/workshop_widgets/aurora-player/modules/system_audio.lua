@@ -1,9 +1,9 @@
 local panel=module.require("modules/panel_ui.lua")
 local M = {}
 local topics = {
-    {"audio.output.default", "data.audio.output.default", "audio.output.read"},
-    {"audio.output.volume", "data.audio.output.volume", "audio.output.read"},
-    {"audio.devices", "data.audio.devices", "audio.devices.read"},
+    {"audio.output.default", "audio.output.read"},
+    {"audio.output.volume", "audio.output.read"},
+    {"audio.devices", "audio.devices.read"},
 }
 
 local function finite(value)
@@ -24,7 +24,7 @@ function M.sync(model, active)
     model.opened=active==true
     for _,spec in ipairs(topics) do
         local needed=model.opened or (spec[1]~="audio.devices" and model.visible)
-        local allowed=needed and model.api.hasFeature(spec[2]) and model.api.hasPermission(spec[3])
+        local allowed=needed and model.api.hasPermission(spec[2])
         if allowed and not model.subscriptions[spec[1]] then
             model.subscriptions[spec[1]]=model.api.subscribe(spec[1],{maxAgeMs=1000,whenHidden="pause"})
         elseif not allowed and model.subscriptions[spec[1]] then
@@ -37,7 +37,6 @@ end
 function M.new(context, api)
     local model={subscriptions={},pending={},visible=true,deviceKeys={},nextDeviceKey=0,preview=context.preview==true,
         api=api or {
-            hasFeature=function(name) return widget.hasFeature(name) end,
             hasPermission=function(name) return widget.hasPermission(name) end,
             subscribe=function(name,options) return data.subscribe(name,options) end,
             start=function(name,args) return task.start(name,args) end,
@@ -102,25 +101,21 @@ function M.state(model)
         end
     end
     local busy=next(model.pending)~=nil
-    local volumeBusy,muteBusy,deviceBusy=false,false,false
+    local muteBusy,deviceBusy=false,false
     for _,pending in pairs(model.pending) do
         if not pending.superseded then
-            volumeBusy=volumeBusy or pending.name=="audio.output.setVolume"
             muteBusy=muteBusy or pending.name=="audio.output.setMute"
             deviceBusy=deviceBusy or pending.name=="audio.output.selectDevice"
         end
     end
-    local coalesced=api.hasFeature("task.audio.output.coalescedVolume")
-    local canVolume=matched and api.hasFeature("task.audio.output.control") and
-        api.hasPermission("audio.output.control") and not deviceBusy and (coalesced or not volumeBusy)
+    local canVolume=(matched and
+        api.hasPermission("audio.output.control") and not deviceBusy)
     if #devices>0 then model.lastDeviceCount=#devices end
     return {
         id=id,name=endpoint and endpoint.name,volume=scalar,muted=muted,devices=devices,
-        selected=id or "",busy=busy,coalesced=coalesced,canMute=canVolume and not muteBusy,
-        volumeSupported=api.hasFeature("data.audio.output.default") and api.hasFeature("data.audio.output.volume"),
-        devicesSupported=api.hasFeature("data.audio.devices"),
+        selected=id or "",busy=busy,canMute=canVolume and not muteBusy,
         canVolume=canVolume,
-        canChoose=api.hasFeature("task.audio.devices.control") and api.hasPermission("audio.devices.control") and #devices>0 and not deviceBusy,
+        canChoose=api.hasPermission("audio.devices.control") and #devices>0 and not deviceBusy,
         needsPermission=not api.hasPermission("audio.output.read") or not api.hasPermission("audio.output.control") or
             not api.hasPermission("audio.devices.read") or not api.hasPermission("audio.devices.control"),
     }
@@ -128,7 +123,7 @@ end
 
 local function send(model, name, args, endpoint)
     if model.preview then return false end
-    if name=="audio.output.setVolume" and model.api.hasFeature("task.audio.output.coalescedVolume") then
+    if name=="audio.output.setVolume" then
         args.coalesce=true
     elseif name=="audio.output.selectDevice" then
         for id,pending in pairs(model.pending) do
@@ -172,8 +167,7 @@ function M.open(model,anchor,localActive)
     local options={anchorKey=anchor,placement="bottomEnd",width=math.floor(row*12+28+0.5),height=math.floor(height+0.5),
         dismissOnOutside=true,dismissOnEscape=true}
     model.surface="popover"
-    if not (model.api.hasFeature("widget.popover") and model.api.hasFeature("view.surface.popover") and
-        model.api.openPopover(options)) then
+    if not model.api.openPopover(options) then
         model.surface="panel"
         model.api.openPanel({title=model.api.translate("shared.audio"),width=options.width+8,
             height=math.floor(options.height+46-row*1.6)})
@@ -236,7 +230,7 @@ function M.event(model, event,localModel)
                 model.draft=nil;model.dragAborted=true;return true
             end
             model.draft={volume=scalar,endpoint=state.id}
-            if state.coalesced and event.trustedGesture~=false then send(model,"audio.output.setVolume",{volume=scalar},state.id) end
+            if event.trustedGesture~=false then send(model,"audio.output.setVolume",{volume=scalar},state.id) end
         else send(model,"audio.output.setVolume",{volume=scalar},state.id) end
     elseif event.id=="system.audio.volume.commit" then
         local draft=model.draft;model.draft=nil
@@ -269,7 +263,7 @@ function M.view(model,localModel)
         alignItems="center",children={
             panel.text("system.audio.title",l10n.tr("shared.audio"),row,{fontSize=row*0.68,fontWeight=700,height=row}),
             panel.iconButton("system.audio.close",0xF00D,l10n.tr("shared.close"),row*0.85,"system.audio.close")}}) end
-    if state.volumeSupported then
+    do
         local scalar=state.volume
         if model.draft and model.draft.endpoint==state.id then scalar=model.draft.volume end
         children[#children+1]=panel.volume("system.audio.volume",l10n.tr("shared.system_volume"),scalar,row,
@@ -281,7 +275,7 @@ function M.view(model,localModel)
         children[#children+1]=panel.volume("music.volume",l10n.tr("music.volume"),localModel.player.volume,row,
             "local.volume","local.volume.commit",nil,widget.hasPermission("audio.playback"))
     end
-    if state.devicesSupported then
+    do
         children[#children+1]=view.column({key="system.audio.output.heading",width="fill",height="auto",gap=row*0.08,children={
             panel.text("system.audio.output.label",l10n.tr("shared.output_devices"),row,{fontWeight=600,fontSize=row*0.49}),
             panel.text("system.audio.output.scope",l10n.tr("shared.output_scope"),row,{fontSize=row*0.36,
@@ -291,24 +285,20 @@ function M.view(model,localModel)
             local key=model.deviceKeys[device.id]
             local chosen=device.id==state.selected
             local label=device.name~="" and device.name or device.id
-            if model.api.hasFeature("view.collection.basic") then
-                devices[#devices+1]=view.listItem({key=key,width="fill",height=row*1.65,enabled=state.canChoose,
-                    padding={horizontal=row*0.4},style={background=chosen and c.selected or c.surface,
-                        cornerRadius=row*0.38,borderWidth=0},events={click={id="system.audio.device",value=device.id}},
-                    accessibility={role="button",label=label..(chosen and " · "..l10n.tr("shared.current") or "")},children={
-                        view.row({key=key..".row",width="fill",height="fill",gap=row*0.28,alignItems="center",children={
-                            panel.icon(key..".icon",0xF028,row,chosen and c.accent or c.secondary),
-                            panel.text(key..".name",label,row,{fontSize=row*0.46}),
-                            chosen and panel.icon(key..".check",0xF00C,row*0.7,c.accent) or
-                                view.spacer({key=key..".space",width=row*0.7,height=row*0.7}),
-                        }})}})
-            else
-                devices[#devices+1]=panel.choice(key,label,row,"system.audio.device",chosen,state.canChoose,device.id)
-            end
+            devices[#devices+1]=view.listItem({key=key,width="fill",height=row*1.65,enabled=state.canChoose,
+                padding={horizontal=row*0.4},style={background=chosen and c.selected or c.surface,
+                    cornerRadius=row*0.38,borderWidth=0},events={click={id="system.audio.device",value=device.id}},
+                accessibility={role="button",label=label..(chosen and " · "..l10n.tr("shared.current") or "")},children={
+                    view.row({key=key..".row",width="fill",height="fill",gap=row*0.28,alignItems="center",children={
+                        panel.icon(key..".icon",0xF028,row,chosen and c.accent or c.secondary),
+                        panel.text(key..".name",label,row,{fontSize=row*0.46}),
+                        chosen and panel.icon(key..".check",0xF00C,row*0.7,c.accent) or
+                            view.spacer({key=key..".space",width=row*0.7,height=row*0.7}),
+                    }})}})
         end
         if #devices==0 then devices[1]=panel.text("system.audio.devices.empty",l10n.tr("shared.unavailable"),row,
             {height=row*1.65,style={foreground=c.secondary}}) end
-        if #state.devices>0 and model.api.hasFeature("view.collection.basic") then
+        if #state.devices>0 then
             children[#children+1]=view.list({key="system.audio.devices",width="fill",height=row*(#devices*1.85-0.2),
                 gap=row*0.2,children=devices})
         else

@@ -9,8 +9,6 @@ local LAUNCH_FRAME = "carousel.launch"
 local HOVER_FRAME = "carousel.hover"
 local LAUNCH_MS = 340
 local HOVER_MS = 130
-local EDGE_FADE = widget.hasFeature("draw.clip.edgeFade")
-local HOVER_MOVE = widget.hasFeature("interaction.pointerHoverMove")
 local centerInk = {x="center",y="center"}
 local chooseCoverIcon = utf8.char(0xE71A) -- image_add_20_regular
 local clearCoverIcon = utf8.char(0xF19F) -- arrow_reset_20_regular
@@ -116,7 +114,7 @@ local function render(_, model)
             events={click={id="collection.open"},wheel={id="carousel.wheel"},
                 pointerEnter={id="carousel.pointer"},pointerLeave={id="carousel.leave"},
                 contextMenu={id="carousel.menu",scope="component"},
-                pointerMove=HOVER_MOVE and {id="carousel.pointer"} or nil},
+                pointerMove={id="carousel.pointer"}},
             accessibility={role="button",label=l10n.tr("lua_widget.game_cover_carousel.open")},
         })
     end
@@ -139,7 +137,7 @@ local function render(_, model)
     local geometry = carousel.layout(w,h,{
         format=preference,mode=storage.get("layoutMode"),count=count,
         horizontal=storage.get("horizontalAlignment"),vertical=storage.get("verticalAlignment"),
-        scale=tonumber(storage.get("coverScale")),fadeEdges=EDGE_FADE,uniformSize=uniformSize,
+        scale=tonumber(storage.get("coverScale")),fadeEdges=true,uniformSize=uniformSize,
     })
     local images, pending = {}, {}
     if not model.preview then artwork.readPermissions(model.covers) end
@@ -265,7 +263,7 @@ local function action(model, event)
             (format == "portrait" or format == "landscape") then
         local item = menuItem(model,event.value)
         if not item then return end
-        if id == "cover.search" and online.supported then
+        if id == "cover.search" then
             online.cancel(model.online)
             model.online = online.open(item,model.hitLayout and model.hitLayout.format)
         elseif edit == "choose" then
@@ -349,10 +347,8 @@ local function menu(_, model, request)
     local entries = {}
     local item = menuItem(model,request.value)
     if item then
-        if online.supported then
-            entries[#entries+1] = {id="cover.search",label=l10n.tr("lua_widget.game_cover_carousel.online_search"),
-                icon=searchCoverIcon,iconFont="fluent-regular"}
-        end
+        entries[#entries+1] = {id="cover.search",label=l10n.tr("lua_widget.game_cover_carousel.online_search"),
+            icon=searchCoverIcon,iconFont="fluent-regular"}
         local canChoose = widget.hasPermission("filesystem.userSelected.read")
         for _,entry in ipairs(coverMenu) do
             entries[#entries+1] = {id="cover.choose."..entry.format,label=entry.choose,
@@ -371,7 +367,7 @@ local function menu(_, model, request)
 end
 
 local fields = {table.unpack(preferences.fields)}
-if online.supported then fields[#fields+1] = online.settings end
+fields[#fields+1] = online.settings
 
 return widget.define({
     name=l10n.tr("lua_widget.game_cover_carousel.name"),
@@ -384,5 +380,5 @@ return widget.define({
         artwork.migrate(oldVersion)
     end,
     setup=setup,render=render,event=event,menu=menu,
-    panel=online.supported and function(_,model) return online.panel(model.online) end or nil,
+    panel=function(_,model) return online.panel(model.online) end,
 })

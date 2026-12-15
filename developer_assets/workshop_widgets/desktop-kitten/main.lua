@@ -4,12 +4,8 @@ local kitten = module.require("modules/kitten.lua")
 
 local props = module.require("modules/treats.lua")
 local petId = "kitten"
-local canFloat = widget.hasFeature("widget.floating")
-local canDragOut = canFloat and widget.hasFeature("widget.floating.dragDrop")
-local canPin = canFloat and widget.hasFeature("widget.floating.defaultTopmost")
-local canFollow = canDragOut and widget.hasFeature("widget.floating.followDrag")
-local jarEvents = {click = {id = "feed"}, dragStart = canDragOut and {id = "snack.take"} or nil}
-local wandEvents = {click = {id = "play"}, dragStart = canDragOut and {id = "wand.take"} or nil}
+local jarEvents = {click = {id = "feed"}, dragStart = {id = "snack.take"}}
+local wandEvents = {click = {id = "play"}, dragStart = {id = "wand.take"}}
 local bedEvents = {click = {id = "toggle"}, contextMenu = {id = "bed.menu", scope = "component"}}
 local curledEvents = {click = bedEvents.click, contextMenu = bedEvents.contextMenu, dragStart = {id = "lift"}}
 local petEvents = {click = {id = "pet"}, contextMenu = {id = "pet.menu"}}
@@ -85,9 +81,7 @@ local function render(_, model)
     local c = scene.at(5,-12)
     local pose = poseFor(model, interaction.isHovered("bed") or interaction.isHovered("curled"))
     local hint
-    if not canFloat then
-        hint = l10n.tr("lua_widget.desktop_kitten.stay")
-    elseif model.failed then
+    if model.failed then
         hint = l10n.tr("lua_widget.desktop_kitten.retry")
     elseif model.away then
         hint = l10n.tr("lua_widget.desktop_kitten.recall")
@@ -99,7 +93,7 @@ local function render(_, model)
     if not model.away then affection(c, pose) end
     c.region("bed", 100, 115, 182, 106, 44, hint, bedEvents)
     if not model.away then
-        c.region("curled", 95, 91, 140, 76, 33, hint, canDragOut and curledEvents or bedEvents)
+        c.region("curled", 95, 91, 140, 76, 33, hint, curledEvents)
     end
     if not model.playing then
         props.wand(scene.at(5,158), interaction.isHovered("wand"))
@@ -138,10 +132,6 @@ local function floating(ctx, model)
 end
 
 local function toggle(model, dragging, fromBed)
-    if not canFloat then
-        react(model, "cuddle")
-        return
-    end
     if model.away then
         local _, reason = widget.closeFloating(petId)
         if reason == "notFound" then
@@ -156,8 +146,8 @@ local function toggle(model, dragging, fromBed)
         placement = {anchor = "bottomRight", inset = 24}, rememberPosition = true,
     }
     if fromBed then options.placement = {anchor = "widget"} end
-    if canPin then options.defaultTopmost = true end
-    if dragging and canDragOut then options.startDrag = true end
+    options.defaultTopmost = true
+    if dragging then options.startDrag = true end
     local accepted = widget.openFloating(petId, options)
     model.away = accepted == true
     model.failed = not accepted
@@ -185,7 +175,7 @@ end
 
 local function take(model, id)
     local wand = id == "wand"
-    if wand and canFollow and not model.away then
+    if wand and not model.away then
         toggle(model, false, true)
         model.lured = model.away
     end
@@ -193,8 +183,8 @@ local function take(model, id)
     local accepted = widget.openFloating(id, {
         width = size, height = size, padding = 0, background = "none",
         showHeader = false, focus = "none", hitTest = "regions", startDrag = true,
-        defaultTopmost = canPin or nil,
-        followerId = wand and canFollow and model.away and petId or nil,
+        defaultTopmost = true,
+        followerId = wand and model.away and petId or nil,
     })
     if wand and accepted then
         model.playing, model.alert = true, nil
@@ -264,7 +254,6 @@ local function menu(_, model, request)
         icon = utf8.char(0xF479), iconFont = "fluent"}
     if request.id == "pet.menu" then return ui.menu({pet, recall}) end
     if request.id ~= "bed.menu" then return end
-    if not canFloat then return ui.menu({pet}) end
     if model.away then return ui.menu({recall}) end
     return ui.menu({{id = "release", label = l10n.tr("lua_widget.desktop_kitten.release"),
         icon = utf8.char(0xF126), iconFont = "fluent"}})
@@ -273,13 +262,13 @@ end
 local function event(ctx, model, e)
     if e.kind == "action" and e.id == "toggle" then
         toggle(model)
-    elseif e.kind == "action" and e.id == "lift" and not model.away and canDragOut then
+    elseif (e.kind == "action" and e.id == "lift" and not model.away) then
         toggle(model, true)
     elseif e.kind == "action" and e.id == "release" and not model.away then
         toggle(model)
     elseif e.kind == "action" and e.id == "recall" and model.away then
         toggle(model)
-    elseif e.kind == "action" and e.id == "pet" and (not canFloat or e.floatingId == petId) then
+    elseif e.kind == "action" and e.id == "pet" and (e.floatingId == petId) then
         react(model, "cuddle")
     elseif e.kind == "action" and e.id == "feed" then
         feed(model, ctx.accessibility.reducedMotion)
@@ -287,7 +276,7 @@ local function event(ctx, model, e)
         model.alert = true
         schedule.after("play.end", 900, pauseHidden)
         if model.away then widget.invalidate(petSurface) end
-    elseif e.kind == "action" and canDragOut and (e.id == "snack.take" or e.id == "wand.take") then
+    elseif e.kind == "action" and (e.id == "snack.take" or e.id == "wand.take") then
         take(model, e.id == "snack.take" and "snack" or "wand")
     elseif e.kind == "floating" and e.floatingId == petId then
         lifecycle(model, e, ctx.accessibility.reducedMotion)
@@ -340,5 +329,5 @@ return widget.define({
     alpha = 0, borderAlpha = 0, gradientEndA = 0,
     glassEnabled = false, acrylicEnabled = false, edgeHighlightEnabled = false,
     setup = setup, render = render, event = event, menu = menu,
-    floating = canFloat and floating or nil,
+    floating = floating,
 })

@@ -6,7 +6,7 @@
   "dataVersion": 3,
   "confirmRemoval": true,
   "entry": "main.lua",
-  "minHostVersion": "1.0.7.0",
+  "minHostVersion": "1.0.21.0",
   "author": "SnowDesktop",
   "license": "GPL-3.0-only",
   "name": "ToDo List",
@@ -14,7 +14,7 @@
   "titleKeys": [
     "lua_widget.reminders.legacy_name"
   ],
-  "version": "2.1.3",
+  "version": "2.1.4",
   "description": "An interactive local ToDo list with quick add, completion, editing, and filtering.",
   "descriptionKey": "lua_widget.reminders.description",
   "locales": {
@@ -487,9 +487,7 @@
     "schedule.basic",
     "storage.transaction",
     "ui.semanticMetrics.rowUnit",
-    "widget.confirmRemoval"
-  ],
-  "optionalFeatures": [
+    "widget.confirmRemoval",
     "draw.clip.edgeFade",
     "draw.text.inkAlignment",
     "interaction.contextMenu.keepOpen",
@@ -497,6 +495,8 @@
     "l10n.format",
     "widget.bar",
     "widget.panel",
-    "widget.panel.backgroundPress"
-  ]
+    "widget.panel.backgroundPress",
+    "interaction.keyboard"
+  ],
+  "optionalFeatures": []
 }

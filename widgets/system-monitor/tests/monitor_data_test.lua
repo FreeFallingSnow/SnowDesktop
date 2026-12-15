@@ -16,7 +16,7 @@ return {
         local value = monitorData.summarizeGpu({ adapters = {
             adapter("adapter-1", "A", 30, 4 * gib, 3 * gib),
             adapter("adapter-2", "B", 50, 8 * gib, 5 * gib),
-        } }, nil, true)
+        } }, nil)
         assert(value.dedicatedMemoryBytes == 8 * gib)
         assert(value.dedicatedUsedBytes == 5 * gib)
         assert(value.usagePercent == 50 and value.busiestName == "B")
@@ -33,46 +33,42 @@ return {
             assert(choices[1].id == a.id and choices[2].id == b.id)
             assert(choices[1].label ~= choices[2].label)
         end
-        assert(monitorData.summarizeGpu({ adapters = { b } }, a.id, true) == nil)
-        assert(monitorData.summarizeGpu({ adapters = { a, b } }, "", true).name == b.name)
+        assert(monitorData.summarizeGpu({ adapters = { b } }, a.id) == nil)
+        assert(monitorData.summarizeGpu({ adapters = { a, b } }, "").name == b.name)
     end,
     ["unknown usage does not hide independently valid memory or become zero"] = function()
         local a = adapter("adapter-1", "A", 0, 800, 400)
         local b = adapter("adapter-2", "B", 50, 800, 500)
         a.usageAvailable = false
-        local value = monitorData.summarizeGpu({ adapters = { a, b } }, nil, true)
+        local value = monitorData.summarizeGpu({ adapters = { a, b } }, nil)
         assert(value.usagePercent == nil and value.busiestName == nil)
         assert(value.dedicatedUsedBytes == 400)
         a.usageAvailable, b.dedicatedUsageAvailable = true, false
-        value = monitorData.summarizeGpu({ adapters = { a, b } }, nil, true)
+        value = monitorData.summarizeGpu({ adapters = { a, b } }, nil)
         assert(value.usagePercent == 0 and value.dedicatedUsedBytes == 400)
         assert(value.sharedUsedBytes == 100)
-        local selectedB = monitorData.summarizeGpu({ adapters = { a, b } }, b.id, true)
+        local selectedB = monitorData.summarizeGpu({ adapters = { a, b } }, b.id)
         assert(selectedB.usagePercent == 50 and selectedB.dedicatedUsedBytes == nil)
-        local idle = monitorData.summarizeGpu({ adapters = { a } }, a.id, true)
+        local idle = monitorData.summarizeGpu({ adapters = { a } }, a.id)
         assert(idle.usagePercent == 0)
     end,
-    ["old hosts never advertise missing channel validity as idle"] = function()
+    ["missing channel validity is not reported as idle"] = function()
         local a = adapter("adapter-1", "A", 0, 800, 0)
-        local value = monitorData.summarizeGpu({ adapters = { a } }, nil, false)
-        assert(value.name == "A" and value.dedicatedMemoryBytes == 800)
-        assert(value.usagePercent == nil and value.dedicatedUsedBytes == nil)
-        assert(value.sharedUsedBytes == nil)
         a.usageAvailable, a.dedicatedUsageAvailable, a.sharedUsageAvailable = nil, nil, nil
-        value = monitorData.summarizeGpu({ adapters = { a } }, nil, true)
+        local value = monitorData.summarizeGpu({ adapters = { a } }, nil)
         assert(value.usagePercent == nil and value.dedicatedUsedBytes == nil)
     end,
     ["UMA does not invent dedicated memory or duplicate shared capacity"] = function()
         local a = adapter("adapter-1", "UMA", 20, 0, 0)
         a.dedicatedUsageAvailable = false
-        local value = monitorData.summarizeGpu({ adapters = { a } }, nil, true)
+        local value = monitorData.summarizeGpu({ adapters = { a } }, nil)
         assert(value.dedicatedMemoryBytes == 0 and value.dedicatedUsedBytes == nil)
         local b = adapter("adapter-2", "dedicated", 40, 800, 200)
-        value = monitorData.summarizeGpu({ adapters = { a, b } }, nil, true)
+        value = monitorData.summarizeGpu({ adapters = { a, b } }, nil)
         assert(value.dedicatedMemoryBytes == 800 and value.dedicatedUsedBytes == 200)
         assert(value.sharedMemoryBytes == 1000 and value.sharedUsedBytes == 100)
         assert(monitorData.summarizeGpu(nil, nil, true) == nil)
-        assert(monitorData.summarizeGpu({ adapters = {} }, nil, true) == nil)
+        assert(monitorData.summarizeGpu({ adapters = {} }, nil) == nil)
     end,
     ["default selection survives reorder and counter availability changes"] = function()
         local integrated = adapter("adapter-1", "Integrated", 90, 0, 0)

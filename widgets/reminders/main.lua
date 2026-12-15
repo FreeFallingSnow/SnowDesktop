@@ -4,9 +4,6 @@ local taskLayout = module.require("modules/task_layout.lua")
 local taskPriority = module.require("modules/task_priority.lua")
 local taskOrder = module.require("modules/task_order.lua")
 
-local EDGE_FADE = widget.hasFeature("draw.clip.edgeFade")
-local hasKeyboardFocus = widget.hasFeature("interaction.keyboard")
-local hasBar = widget.hasFeature("widget.bar") and widget.hasFeature("draw.text.inkAlignment")
 local PANEL_WIDTH = 360
 local PANEL_HEIGHT = 336
 
@@ -405,12 +402,12 @@ local function render(context, model)
     end
     -- A newly requested editor receives focus only after its first frame.
     -- Subsequent clicks can move focus without dispatching a task action.
-    if model.editingTaskId and not model.editFocusPending and hasKeyboardFocus
+    if (model.editingTaskId and not model.editFocusPending)
         and not interaction.isFocused("edit-task-" .. model.editingTaskId) then
         model.editingTaskId = nil
     end
     model.editFocusPending = nil
-    if model.selectedId and not model.editingTaskId and hasKeyboardFocus
+    if (model.selectedId and not model.editingTaskId)
         and interaction.isFocused("new-task") then
         model.selectedId = nil
     end
@@ -588,7 +585,7 @@ local function render(context, model)
     local selectedId = model.selectedId
 
     draw.pushClip(0, listTop, w, viewportH,
-        EDGE_FADE and { scroll = scroll, fadeLength = metrics.layoutRowHeight * 0.5 } or nil)
+        { scroll = scroll, fadeLength = metrics.layoutRowHeight * 0.5 })
     for index = first, last do
         local row = rows[index]
         local task = row.task
@@ -901,7 +898,6 @@ end
 local function menu(_context, model, request)
     if request.id ~= "task.menu" then return nil end
     cancelDrag(model)
-    local keepOpen = widget.hasFeature("interaction.contextMenu.keepOpen")
     local total, completed = taskCounts()
     local taskId = request.value and tostring(request.value) or nil
     if taskId and storage.get(taskTextKey(taskId)) ~= nil then
@@ -913,7 +909,7 @@ local function menu(_context, model, request)
                 id = "task.priority." .. level,
                 label = labels[level],
                 checked = currentPriority == level,
-                keepOpen = keepOpen,
+                keepOpen = true,
             }
         end
         local items = {
@@ -936,7 +932,7 @@ local function menu(_context, model, request)
                 iconFont = "fluent",
             },
         }
-        appendSortMenu(items, total, keepOpen)
+        appendSortMenu(items, total, true)
         return ui.menu(items)
     end
     local items = {
@@ -947,7 +943,7 @@ local function menu(_context, model, request)
             iconFont = "fluent",
         },
     }
-    appendSortMenu(items, total, keepOpen)
+    appendSortMenu(items, total, true)
     items[#items + 1] = { type = "separator" }
     items[#items + 1] = {
         id = "task.clearCompleted",
@@ -1014,7 +1010,7 @@ local function renderBar(context)
         shape = { type = "rect", x = 0, y = 0, width = width, height = height },
         events = events,
         accessibility = accessibility,
-        tooltip = widget.hasFeature("interaction.tooltip") and tooltip or nil,
+        tooltip = tooltip,
     })
 end
 
@@ -1033,18 +1029,18 @@ descriptor = {
     setup = setup,
     render = render,
     panel = render,
-    statusBar = hasBar and {
+    statusBar = {
         glyph = fluent.taskList,
         size = barSize,
         render = renderBar,
         panel = render,
         panelWidth = PANEL_WIDTH,
         panelHeight = PANEL_HEIGHT,
-    } or nil,
-    dock = hasBar and widget.hasFeature("widget.panel") and {
+    },
+    dock = {
         size = barSize,
         render = renderBar,
-    } or nil,
+    },
     event = event,
     menu = menu,
     migrateStorage = migrateStorage,

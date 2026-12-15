@@ -1695,10 +1695,12 @@ mux::UIElement SettingsShell::RenderUnavailableWidgetSettings()
     const auto text = WidgetHostPlaceholderTextFor(kind,
         status ? status->imageQuota : PackageImageQuota::None);
     const auto nativeAction = HostActionFor(kind);
-    const auto action = nativeAction == WidgetHostAction::RequestPermission ||
+    const bool updateRequired = nativeAction == WidgetHostAction::ShowHostRequirements;
+    const auto action = updateRequired || nativeAction == WidgetHostAction::RequestPermission ||
         nativeAction == WidgetHostAction::OpenPackageSource
         ? nativeAction : WidgetHostAction::Reload;
-    const auto button = action == WidgetHostAction::RequestPermission
+    const auto button = updateRequired ? "settings.about.version" :
+        action == WidgetHostAction::RequestPermission
         ? "app.widget.placeholder.reauthorize"
         : action == WidgetHostAction::OpenPackageSource
             ? "settings.nav.widgets" : "app.widget.placeholder.reload";
@@ -1709,7 +1711,7 @@ mux::UIElement SettingsShell::RenderUnavailableWidgetSettings()
     problem.Title(Localize(text.title));
     if (*text.message)
         problem.Message(Localize(text.message));
-    if (action == WidgetHostAction::OpenPackageSource || unavailableWidgetSettings_->recover)
+    if (updateRequired || action == WidgetHostAction::OpenPackageSource || unavailableWidgetSettings_->recover)
     {
         muxc::Button fix;
         fix.Content(winrt::box_value(Localize(button)));
@@ -1721,7 +1723,9 @@ mux::UIElement SettingsShell::RenderUnavailableWidgetSettings()
             if (!self || self->closed_ || !self->HasUnavailableWidgetSettings() ||
                 self->navigation_.Route().widgetInstanceId != instanceId)
                 return;
-            if (action == WidgetHostAction::OpenPackageSource)
+            if (action == WidgetHostAction::ShowHostRequirements)
+                self->RequestRoute(SettingsRoute::ForPage(SettingsPage::About));
+            else if (action == WidgetHostAction::OpenPackageSource)
                 self->RequestRoute(SettingsRoute::ForPage(SettingsPage::Widgets));
             else if (auto recover = self->unavailableWidgetSettings_->recover)
                 recover(action);

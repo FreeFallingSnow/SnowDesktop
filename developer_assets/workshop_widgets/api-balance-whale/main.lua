@@ -2,16 +2,10 @@ local providers=module.require("modules/providers.lua")
 local client=module.require("modules/client.lua")
 local json=module.require("modules/json.lua")
 local whale=resource.image("whale")
-local canPickImage=widget.hasFeature("settings.fileHandle") and widget.hasFeature("task.filesystem.image")
 local DEFAULT_ACCENT=0x2865C9
-local CENTER_GLYPH = widget.hasFeature("draw.glyph")
 
 local function drawFa(glyph, cx, cy, size, color)
-    if CENTER_GLYPH then
-        draw.glyph(glyph, cx, cy, size, color, "fa")
-    else
-        draw.fa(glyph, cx - size / 2, cy - size / 2, size, color)
-    end
+    draw.glyph(glyph, cx, cy, size, color, "fa")
 end
 
 local fluent={
@@ -84,7 +78,7 @@ local function palette()
         accent=accent or (darkText and DEFAULT_ACCENT or 0x92BEFF),green=darkText and 0x197352 or 0x8DDBB5,
         orange=darkText and 0xA55319 or 0xFFC18B}
 end
-local CENTER_TEXT = widget.hasFeature("draw.text.inkAlignment") and {y="center"} or nil
+local CENTER_TEXT = {y="center"}
 
 local function text(x,y,value,size,color,width,bold,height)
     local measured=draw.measureText(tostring(value),size,0,bold or false)
@@ -348,7 +342,7 @@ local function render(_context,m)
     end
 end
 local function loadPortrait(m)
-    if not canPickImage or m.preview then return end
+    if m.preview then return end
     if m.imageTask then task.cancel(m.imageTask) end
     m.imageTask=nil
     m.portrait=nil
@@ -416,7 +410,7 @@ local function event(_context,m,e)
         elseif id=="mode.whale" then storage.set("mode","whale")
         elseif id=="mode.data" then storage.set("mode","data")
         elseif id=="console" and not m.preview then
-            if widget.hasFeature("task.shell.openUri") and widget.hasPermission("shell.launch") and config().console then
+            if widget.hasPermission("shell.launch") and config().console then
                 if m.openTask then task.cancel(m.openTask) end
                 m.openTask=task.start("shell.openUri",{url=config().console})
             else widget.openSettings() end
@@ -437,12 +431,10 @@ local function settings()
         if provider then field.showWhen={key="provider",operator="equals",value=provider} end
         fields[#fields+1]=field
     end
-    if canPickImage then
-        add({key="portrait",type="fileHandle",access="read",extensions={"png","jpg","jpeg","webp","bmp","gif"},
-            label=l10n.tr("lua_widget.api_balance_whale.portrait"),
-            description=l10n.tr("lua_widget.api_balance_whale.portrait_hint"),
-            agentDescription="Select a local image for whale mode. It fits without cropping and remains clickable to refresh. Clearing the selection, denying read access or a decode failure restores the whale. Data mode hides the image."})
-    end
+    add({key="portrait",type="fileHandle",access="read",extensions={"png","jpg","jpeg","webp","bmp","gif"},
+        label=l10n.tr("lua_widget.api_balance_whale.portrait"),
+        description=l10n.tr("lua_widget.api_balance_whale.portrait_hint"),
+        agentDescription="Select a local image for whale mode. It fits without cropping and remains clickable to refresh. Clearing the selection, denying read access or a decode failure restores the whale. Data mode hides the image."})
     add({key="customAccent",type="bool",default=false,label=l10n.tr("lua_widget.api_balance_whale.custom_accent"),
         agentDescription="Use the selected accent in both modes. Turn off to restore adaptive blue without losing the chosen color."})
     add({key="accent",type="color",default=DEFAULT_ACCENT,label=l10n.tr("lua_widget.api_balance_whale.accent"),

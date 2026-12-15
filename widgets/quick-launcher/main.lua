@@ -3,7 +3,6 @@ local descriptor
 local desktopChanges
 local appIndexStatus
 
-local EDGE_FADE = widget.hasFeature("draw.clip.edgeFade")
 
 local function componentMetrics()
     local row = ui.metrics().layoutRowHeight
@@ -156,12 +155,10 @@ local function beginSearch(model)
     if model.query == "" then return end
 
     startSearchTask(model, "desktop.search", "desktop", 100)
-    if widget.hasFeature("task.app.search") and
-        widget.hasPermission("app.discovery") and appIndexReady() then
+    if widget.hasPermission("app.discovery") and appIndexReady() then
         startSearchTask(model, "app.search", "app", 40)
     end
-    if widget.hasFeature("task.everything.search") and
-        widget.hasPermission("everything.search") then
+    if widget.hasPermission("everything.search") then
         startSearchTask(model, "everything.search", "everything", 40)
     end
 end
@@ -181,8 +178,7 @@ local function setup(context)
     desktopChanges = data.subscribe("desktop.changes", {
         maxAgeMs = 1000, whenHidden = "pause",
     })
-    if widget.hasFeature("data.app.indexStatus") and
-        widget.hasPermission("app.discovery") then
+    if widget.hasPermission("app.discovery") then
         appIndexStatus = data.subscribe("app.indexStatus", {
             maxAgeMs = 1000, whenHidden = "throttle",
         })
@@ -361,7 +357,7 @@ local function render(context, model)
         metrics.spacingLg)
     draw.pushClip(contentInset, listTop,
         width - contentInset * 2, viewportHeight,
-        EDGE_FADE and { scroll = scroll, fadeLength = itemHeight * 0.5 } or nil)
+        { scroll = scroll, fadeLength = itemHeight * 0.5 })
     for index, row in ipairs(model.rows) do
         local rowHeight = row.kind == "header" and headerHeight or itemStride
         local y = listTop + offsets[index] - scroll.offset
@@ -438,14 +434,12 @@ local function openItem(model, value)
     if not value or not value.ref then return end
     model.selectedRef = value.ref
     if value.kind == "app" then
-        if not widget.hasFeature("task.app.launch") then return end
         if not widget.hasPermission("app.launch") then
             widget.openSettings()
             return
         end
         startAction(model, "app.launch", value.ref)
     else
-        if not widget.hasFeature("task.shell.item") then return end
         if not widget.hasPermission("desktop.action") then
             widget.openSettings()
             return
@@ -502,15 +496,13 @@ local function event(_context, model, value)
     elseif value.id == "quick.reveal" and value.value and
         value.value.kind ~= "app" then
         model.selectedRef = value.value.ref
-        if widget.hasFeature("task.shell.item") and
-            widget.hasPermission("desktop.action") then
+        if widget.hasPermission("desktop.action") then
             startAction(model, "shell.revealItem", value.value.ref)
         else
             widget.openSettings()
         end
     elseif value.id == "quick.refresh" then
-        if widget.hasFeature("task.desktop.refresh") and
-            widget.hasPermission("desktop.action") then
+        if widget.hasPermission("desktop.action") then
             startAction(model, "desktop.refresh")
         else
             widget.openSettings()
@@ -525,9 +517,9 @@ local function menu(_context, model, request)
     local value = request.value
     local canDesktopAction = widget.hasPermission("desktop.action")
     local canOpen = value and value.ref and
-        ((value.kind == "app" and widget.hasFeature("task.app.launch") and
+        ((value.kind == "app" and
             widget.hasPermission("app.launch")) or
-            (value.kind ~= "app" and widget.hasFeature("task.shell.item") and
+            (value.kind ~= "app" and
                 canDesktopAction))
     local items = {}
     if value and value.ref then
@@ -538,8 +530,7 @@ local function menu(_context, model, request)
             items[#items + 1] = { id = "quick.reveal",
                 label = l10n.tr("lua_widget.quick_launcher.reveal_match"),
                 icon = fluent.folderOpen, iconFont = "fluent",
-                enabled = canDesktopAction and
-                    widget.hasFeature("task.shell.item") }
+                enabled = canDesktopAction }
         end
         return ui.menu(items)
     end
@@ -549,8 +540,7 @@ local function menu(_context, model, request)
     items[#items + 1] = { id = "quick.refresh",
         label = l10n.tr("lua_widget.quick_launcher.refresh_desktop"),
         icon = fluent.refresh, iconFont = "fluent",
-        enabled = canDesktopAction and
-            widget.hasFeature("task.desktop.refresh") }
+        enabled = canDesktopAction }
     if #model.rows > 0 then
         local count = 0
         for _, row in ipairs(model.rows) do

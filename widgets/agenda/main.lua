@@ -3,8 +3,6 @@ local draft = module.require("modules/editor_draft.lua")
 local draftKeys = draft.keys
 local descriptor
 
-local EDGE_FADE = widget.hasFeature("draw.clip.edgeFade")
-local VIEW_EDGE_FADE = widget.hasFeature("view.scroll.edgeFade")
 
 local function componentMetrics()
     local row = ui.metrics().layoutRowHeight
@@ -41,19 +39,10 @@ local reminderValues = { -1, 0, 5, 15, 30, 60, 1440 }
 
 local function writableCalendars()
     local targets = {}
-    if widget.hasFeature("calendar.feishu.binding") and type(calendar.feishuCalendars) == "function" then
-        for _, entry in ipairs(calendar.feishuCalendars() or {}) do
-            if entry.writable then targets[#targets + 1] = entry end
-        end
+    for _, entry in ipairs(calendar.feishuCalendars() or {}) do
+        if entry.writable then targets[#targets + 1] = entry end
     end
     return targets
-end
-
-local function supportsSeries()
-    return widget.hasFeature("calendar.series") and
-        widget.hasFeature("task.calendar.series") and
-        widget.hasFeature("ui.datePicker.multiple") and
-        type(calendar.seriesById)=="function"
 end
 
 local settings = {
@@ -252,7 +241,7 @@ local function startNew(model)
     end
     local date = selectedDate(model)
     draft.startNew(date, todayDate())
-    model.rule=supportsSeries() and draft.defaultRule(date) or nil
+    model.rule=draft.defaultRule(date)
     model.scope="single"
     model.mode="single"
     model.targets = writableCalendars()
@@ -268,7 +257,7 @@ local function startEdit(model, item, wholeSeries, upload)
     end
     draft.startEdit(item)
     model.occurrenceItem=item
-    model.seriesDefinition=item.seriesId and supportsSeries() and calendar.seriesById(item.seriesId) or nil
+    model.seriesDefinition=item.seriesId and calendar.seriesById(item.seriesId) or nil
     model.scope=model.seriesDefinition and (wholeSeries and "series" or "occurrence") or "single"
     model.mode=model.scope=="series" and model.seriesDefinition.rule.kind or "single"
     if model.seriesDefinition then
@@ -311,7 +300,7 @@ local function deleteEvent(model, item, wholeSeries)
     if not item or isReadOnly(item) or model.pendingDeleteTask then return end
     local name="calendar.remove"
     local arguments={id=item.id}
-    if wholeSeries and item.seriesId and supportsSeries() then
+    if (wholeSeries and item.seriesId) then
         local series=calendar.seriesById(item.seriesId)
         if not series then return end
         name="calendar.series.remove"
@@ -558,7 +547,7 @@ local function render(context, model)
         math.ceil((scroll.offset + viewportHeight) / rowHeight))
     local selectedId = storage.get(SELECTED_ID)
     draw.pushClip(pad, listTop, width - pad * 2, viewportHeight,
-        EDGE_FADE and { scroll = scroll, fadeLength = metrics.layoutRowHeight * 0.5 } or nil)
+        { scroll = scroll, fadeLength = metrics.layoutRowHeight * 0.5 })
     for index = first, last do
         local item = items[index]
         local readOnly = isReadOnly(item)
@@ -693,7 +682,7 @@ local function panel(context, model)
             end
             selectField("destination",l10n.tr("lua_widget.agenda.destination"),model.destination or "local",options)
         end
-        if supportsSeries() and (storage.get(draftKeys.mode)=="new" or model.seriesDefinition) then
+        if (storage.get(draftKeys.mode)=="new" or model.seriesDefinition) then
             if model.seriesDefinition then
                 selectField("scope",l10n.tr("lua_widget.agenda.scope"),model.scope,{
                     {key="occurrence",value="occurrence",label=l10n.tr("lua_widget.agenda.scope_occurrence")},
@@ -835,7 +824,7 @@ local function panel(context, model)
     local page=model.linkFailure and "link" or model.confirmDelete and "delete" or details and "details" or model.timePicker and "time"
         or model.datePicker and "date" or "editor"
     return view.scroll({key="agenda.panel.scroll."..page,width="fill",height="fill",
-        edgeFade=VIEW_EDGE_FADE and row * 0.5 or nil,children={
+        edgeFade=row * 0.5,children={
         view.column({key="agenda.form",width="fill",height="auto",padding=row*0.2,gap=row*0.25,children=children})}})
 end
 
@@ -1169,7 +1158,7 @@ local function menu(_context, model, request)
                 enabled = canWrite,
             },
         }
-        if item.seriesId and supportsSeries() then
+        if item.seriesId then
             actions[#actions+1]={type="separator"}
             actions[#actions+1]={id="agenda.editSeries",label=l10n.tr("lua_widget.agenda.edit_series"),
                 icon=fluent.edit,iconFont="fluent",enabled=canWrite}
@@ -1181,7 +1170,7 @@ local function menu(_context, model, request)
             table.insert(actions, 2, {id="agenda.upload",label=l10n.tr("lua_widget.agenda.upload"),
                 icon=fluent.upload,iconFont="fluent"})
         end
-        if canWrite and item.canLinkLocal and widget.hasFeature("calendar.feishu.linkLocal") then
+        if (canWrite and item.canLinkLocal) then
             table.insert(actions, 2, {id="agenda.linkLocal",label=l10n.tr("lua_widget.agenda.link_local"),
                 icon=fluent.upload,iconFont="fluent",enabled=not model.pendingLinkTask})
         end

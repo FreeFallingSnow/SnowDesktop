@@ -1,7 +1,6 @@
 -- rss-reader/main.lua - API v2 bounded network task and virtual feed list
 local descriptor
 
-local EDGE_FADE = widget.hasFeature("draw.clip.edgeFade")
 
 local function componentMetrics()
     local row = ui.metrics().layoutRowHeight
@@ -30,8 +29,7 @@ local fluent = {
 
 local DEFAULT_URL = "https://www.ithome.com/rss/"
 local function responseLimit()
-    return widget.hasFeature("task.network.largeResponse") and
-        4 * 1024 * 1024 or 1024 * 1024
+    return 4 * 1024 * 1024
 end
 
 local settings = {
@@ -187,19 +185,15 @@ local function fetch(model, bypassCache, useBrowserAgent)
         cacheSeconds = bypassCache and 0 or 120,
         maxBytes = responseLimit(),
     }
-    if widget.hasFeature("task.network.retryDirect") then
-        arguments.retryDirect = true
-    end
-    if widget.hasFeature("task.network.headers") then
-        arguments.headers = {
-            Accept = "application/rss+xml, application/atom+xml, " ..
-                "application/xml, text/xml, */*",
-        }
-        if useBrowserAgent then
-            arguments.headers["User-Agent"] =
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) " ..
-                "AppleWebKit/537.36 (KHTML, like Gecko) SnowDesktopRSS/1.0"
-        end
+    arguments.retryDirect = true
+    arguments.headers = {
+        Accept = "application/rss+xml, application/atom+xml, " ..
+            "application/xml, text/xml, */*",
+    }
+    if useBrowserAgent then
+        arguments.headers["User-Agent"] =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) " ..
+            "AppleWebKit/537.36 (KHTML, like Gecko) SnowDesktopRSS/1.0"
     end
     local requestId, requestError = task.start("network.request", arguments)
     model.responseLimitMiB = arguments.maxBytes / (1024 * 1024)
@@ -400,7 +394,7 @@ local function render(context, model)
     local fadeTop = math.min(fadeLimit, scroll.offset)
     local fadeBottom = math.min(fadeLimit, scroll.maximum - scroll.offset)
     draw.pushClip(viewport.x, listTop, viewport.width, viewportHeight,
-        EDGE_FADE and { scroll = scroll, fadeLength = fadeLength } or nil)
+        { scroll = scroll, fadeLength = fadeLength })
     for index = first, last do
         local article = model.articles[index]
         local y = listTop + (index - 1) * rowHeight - scroll.offset
@@ -420,10 +414,8 @@ local function render(context, model)
         }, article.title, article.link ~= "", scrollViewport)
         local titleY = y + rowPadding
         -- The native marquee paints separately, so draw edge titles in the mask.
-        if hovered and (not EDGE_FADE or (
-            (fadeTop == 0 or titleY >= listTop + fadeTop) and
-            (fadeBottom == 0 or titleY + bodyMetrics.height <= listTop + viewportHeight - fadeBottom)
-        )) then
+        if hovered and (((fadeTop == 0 or titleY >= listTop + fadeTop) and
+            (fadeBottom == 0 or titleY + bodyMetrics.height <= listTop + viewportHeight - fadeBottom))) then
             draw.marqueeText({
                 key = key .. ".title",
                 x = textX,
@@ -513,10 +505,9 @@ local function event(_context, model, value)
             else
                 model.error = value.error or "networkError"
                 model.errorStatus = tonumber(value.status)
-                if model.error == "httpStatus" and
+                if (model.error == "httpStatus" and
                     (model.errorStatus == 403 or model.errorStatus == 406) and
-                    not model.requestUsedBrowserAgent and
-                    widget.hasFeature("task.network.headers") then
+                    not model.requestUsedBrowserAgent) then
                     fetch(model, true, true)
                 end
             end

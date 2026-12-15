@@ -5,12 +5,12 @@
   "apiVersion": 2,
   "dataVersion": 1,
   "entry": "main.lua",
-  "minHostVersion": "1.0.14.0",
+  "minHostVersion": "1.0.17.0",
   "author": "FreeFallingSnow Studio",
   "license": "MIT",
   "name": "Habit Tracker",
   "nameKey": "lua_widget.habit_tracker.name",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "description": "Track your habits on the desktop in a view that fits the widget: today, the last three days, or the full week. Select a habit to see its history and streak, log missed days, or reorder your habits.",
   "descriptionKey": "lua_widget.habit_tracker.description",
   "preview": "workshop-preview.png",
@@ -695,7 +695,7 @@
       }
     ]
   },
-  "optionalFeatures": ["view.icon.glyphInk"],
+  "optionalFeatures": [],
   "requiredFeatures": [
     "calendar.dateMath",
     "l10n.basic",
@@ -722,7 +722,8 @@
     "view.tree.core",
     "widget.context",
     "widget.panel",
-    "widget.size.aspectRatio"
+    "widget.size.aspectRatio",
+    "view.icon.glyphInk"
   ],
   "permissions": []
 }

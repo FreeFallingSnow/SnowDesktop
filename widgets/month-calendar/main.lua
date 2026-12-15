@@ -231,7 +231,6 @@ local function monthCells(model)
 end
 
 local function annotations(model)
-    if not widget.hasFeature("calendar.annotations") then return {} end
     local preferences = calendar.preferences()
     if not preferences.enabled then return {} end
     local first = calendar.addDays(monthDate(model.viewYear, model.viewMonth), -6) or MIN_DATE
@@ -249,7 +248,7 @@ local function annotations(model)
 end
 
 local function annotationTooltip(date, item)
-    if not item or not widget.hasFeature("interaction.tooltip") then return nil end
+    if not item then return nil end
     local text = item.fullDate or ""
     if text == "" then text = item.secondary or "" end
     if text == "" then return nil end

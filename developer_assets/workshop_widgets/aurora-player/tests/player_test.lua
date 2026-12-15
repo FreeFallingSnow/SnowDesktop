@@ -210,11 +210,10 @@ return {
     end,
 
     ["visualizer honors every opt in gate and bounds samples"] = function()
-        assert(player.shouldAnalyze(true, true, true, false))
-        assert(not player.shouldAnalyze(false, true, true, false))
-        assert(not player.shouldAnalyze(true, false, true, false))
-        assert(not player.shouldAnalyze(true, true, false, false))
-        assert(not player.shouldAnalyze(true, true, true, true))
+        assert(player.shouldAnalyze(true, true, false))
+        assert(not player.shouldAnalyze(false, true, false))
+        assert(not player.shouldAnalyze(true, false, false))
+        assert(not player.shouldAnalyze(true, true, true))
         local values = player.spectrum({ available = true, value = {
             spectrum = { -1, 0.5, 2, math.huge },
         } }, 8, false)

@@ -1,10 +1,9 @@
 local moon = module.require("modules/moon.lua")
 
 local frames = {}
-local lazy = widget.hasFeature("resource.image.lazy")
 for index = 0, moon.frameCount - 1 do
     local name = string.format("moon%02d", index)
-    frames[index] = lazy and resource.image(name, { lazy = true }) or resource.image(name)
+    frames[index] = resource.image(name, { lazy = true })
 end
 
 local function isMoonOnly()
@@ -77,7 +76,7 @@ local function menu(_context, _model, request)
             label = l10n.tr("lua_widget.moon_phase.moon_only") .. "\t" .. status,
             icon = utf8.char(0xF87D), -- Fluent System Icons Regular: weather_moon_20.
             iconFont = "fluent",
-            keepOpen = widget.hasFeature("interaction.contextMenu.keepOpen"),
+            keepOpen = true,
         },
     })
 end

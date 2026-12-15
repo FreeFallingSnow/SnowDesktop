@@ -18,6 +18,7 @@ enum class WidgetHostStateKind
     PackageImageQuotaExceeded,
     RuntimeSuspended,
     LoadFailed,
+    HostUpdateRequired,
 };
 
 enum class WidgetHostAction
@@ -27,6 +28,7 @@ enum class WidgetHostAction
     RequestPermission,
     Reload,
     IgnorePackageImageQuota,
+    ShowHostRequirements,
 };
 
 enum class WidgetConsentSessionAction
@@ -85,6 +87,8 @@ struct WidgetHostState
     WidgetHostStateKind kind = WidgetHostStateKind::Ready;
     std::string detail;
     PackageImageQuota imageQuota = PackageImageQuota::None;
+    std::string minimumHostVersion{};
+    std::string missingFeatures{};
 };
 
 constexpr bool ShowsHostPlaceholder(WidgetHostStateKind kind) noexcept
@@ -104,6 +108,8 @@ constexpr WidgetHostAction HostActionFor(
         return WidgetHostAction::RequestPermission;
     case WidgetHostStateKind::PackageImageQuotaExceeded:
         return WidgetHostAction::IgnorePackageImageQuota;
+    case WidgetHostStateKind::HostUpdateRequired:
+        return WidgetHostAction::ShowHostRequirements;
     case WidgetHostStateKind::QuotaExceeded:
     case WidgetHostStateKind::RuntimeSuspended:
     case WidgetHostStateKind::LoadFailed:

@@ -640,6 +640,13 @@ void LuaScript::DrawInternal(ID2D1DeviceContext* context, RECT rect,
         std::wstring action;
         switch (hostState.kind)
         {
+        case WidgetHostStateKind::HostUpdateRequired:
+            title = _LW("app.widget.placeholder.update_title");
+            body = hostState.minimumHostVersion.empty()
+                ? std::wstring(_LW("app.widget.placeholder.feature_required"))
+                : _LFW("settings.widgets.workshop.minimumHostVersion", Utf8ToWide(hostState.minimumHostVersion));
+            action = _LW("app.interact.show_details");
+            break;
         case WidgetHostStateKind::PermissionPending:
             title = _LW("app.widget.placeholder.permission_title");
             body = _LW("app.widget.placeholder.permission_pending");
@@ -713,6 +720,14 @@ void LuaScript::DrawInternal(ID2D1DeviceContext* context, RECT rect,
             titleRect.right,
             actionRect.top - Cu(7.0f),
         };
+        if (!incompatibleSize && hostState.kind == WidgetHostStateKind::HostUpdateRequired &&
+            bodyRect.bottom - bodyRect.top < Cu(25.0f))
+        {
+            // Keep the actionable reason visible even on one-cell widgets.
+            body = std::move(title);
+            title.clear();
+            bodyRect.top = frame.top + Cu(4.0f);
+        }
         if (hostState.kind == WidgetHostStateKind::PackageImageQuotaExceeded &&
             bodyRect.bottom - bodyRect.top < Cu(25.0f))
         {

@@ -2,7 +2,6 @@ local player = module.require("modules/player.lua")
 local localPlayback = module.require("modules/local_playback.lua")
 local systemAudio = module.require("modules/system_audio.lua")
 local responsive = module.require("modules/responsive.lua")
-local CENTER_GLYPH = widget.hasFeature("view.icon.glyphInk")
 
 local mediaCurrent
 local mediaArtwork
@@ -179,8 +178,6 @@ end
 local function shouldAnalyze(context)
     return player.shouldAnalyze(
         settingEnabled("show_visualizer", true),
-        widget.hasFeature("data.audio.output.analysis") and
-            widget.hasFeature("view.dataSeries"),
         widget.hasPermission("audio.output.analyze"),
         context.accessibility.reducedMotion)
 end
@@ -392,8 +389,7 @@ local function startLauncher(model)
         widget.log("warn", "bound launcher is unavailable")
         return
     end
-    if not widget.hasFeature("task.app.launch") or
-        not widget.hasPermission("app.launch") then
+    if not widget.hasPermission("app.launch") then
         widget.openSettings()
         return
     end
@@ -427,21 +423,21 @@ local function controlButton(key, glyph, label, enabled, colors, primary,
     plan, tooltip)
     local size = primary and plan.primaryButton or plan.secondaryButton
     local events={pointerEnter={id="media.hover"},pointerLeave={id="media.hover"}}
-    if key=="system.audio.open" and widget.hasFeature("view.pointer.events") then
+    if key=="system.audio.open" then
         events.wheel={id="system.audio.volume.wheel"}
     end
     return view.iconButton({
         key = key,
         glyph = glyph,
         iconFont = "fa",
-        glyphInkCentered = CENTER_GLYPH or nil,
+        glyphInkCentered = true,
         width = size,
         height = size,
         fontSize = size * (primary and 0.38 or 0.36),
         enabled = enabled,
         action = { id = key },
         events = events,
-        tooltip = widget.hasFeature("view.tooltip") and tooltip or nil,
+        tooltip = tooltip,
         accessibility = { role = "button", label = label },
         style = {
             background = primary and colors.button or colors.secondaryButton,
@@ -531,7 +527,7 @@ local function coverNode(artwork, size, colors, rotation, spinSpeed)
                     key = "aurora.record.placeholder.icon",
                     glyph = glyphs.music,
                     iconFont = "fa",
-                    glyphInkCentered = CENTER_GLYPH or nil,
+                    glyphInkCentered = true,
                     width = "fill",
                     height = "fill",
                     fontSize = size * 0.18,
@@ -552,13 +548,13 @@ local function coverNode(artwork, size, colors, rotation, spinSpeed)
 end
 
 local function visualizerNode(model, colors, plan)
-    if not model.visualizer or not widget.hasFeature("view.dataSeries") then
+    if not model.visualizer then
         return nil
     end
     local snapshot = audioAnalysis and audioAnalysis:value() or nil
     return view.spectrum({
         key = "aurora.visualizer",
-        localRefresh = widget.hasFeature("view.localRefresh") or nil,
+        localRefresh = true,
         values = player.spectrum(snapshot, 36, model.preview),
         width = "fill",
         height = "fill",
@@ -594,7 +590,7 @@ local function viewTree(context, model)
     local spinRecord = player.shouldSpinRecord(artwork ~= nil,
         playing and "playing" or "paused", model.reducedMotion,
         model.visible, model.preview)
-    local nativeSpin = not model.preview and widget.hasFeature("view.imageSpin")
+    local nativeSpin = not model.preview
     local luaSpin = spinRecord and not nativeSpin
     if luaSpin and not model.recordFramePending then
         local accepted = animation.requestFrame(RECORD_FRAME)
@@ -684,7 +680,6 @@ local function viewTree(context, model)
     })
 
     local progressHeight = plan.progressHeight
-    local localRefresh = widget.hasFeature("view.localRefresh") or nil
     local progressNode = hasTimeline and view.column({
         key = "aurora.progress.group",
         width = "fill",
@@ -693,7 +688,7 @@ local function viewTree(context, model)
         children = {
             view.slider({
                 key = "aurora.progress",
-                localRefresh = localRefresh,
+                localRefresh = true,
                 value = progress,
                 min = 0,
                 max = 1,
@@ -701,7 +696,7 @@ local function viewTree(context, model)
                 width = "fill",
                 height = plan.sliderHeight,
                 enabled = seekEnabled,
-                capturePointer = widget.hasFeature("interaction.pointerCapture"),
+                capturePointer = true,
                 events = {
                     pointerEnter = { id = "media.hover" },
                     pointerLeave = { id = "media.hover" },
@@ -725,7 +720,7 @@ local function viewTree(context, model)
                 children = {
                     view.text({
                         key = "aurora.progress.current",
-                        localRefresh = localRefresh,
+                        localRefresh = true,
                         text = player.formatTime(position),
                         width = plan.detailWidth * 0.30,
                         height = "fill",
@@ -734,7 +729,7 @@ local function viewTree(context, model)
                     }),
                     view.text({
                         key = "aurora.progress.duration",
-                        localRefresh = localRefresh,
+                        localRefresh = true,
                         text = player.formatTime(duration),
                         width = plan.detailWidth * 0.30,
                         height = "fill",
@@ -855,18 +850,16 @@ local function viewTree(context, model)
     children[#children + 1] = content
     local utilitySize=plan.secondaryButton*0.68
     local utilities={controlButton("system.audio.open",glyphs.sound,l10n.tr("shared.audio"),
-        widget.hasFeature("widget.panel"),colors,false,{secondaryButton=utilitySize},systemAudio.tooltip(model.systemAudio)),controlButton("local.options",glyphs.options,
-        l10n.tr("music.options"),widget.hasFeature("widget.panel"),colors,false,
+        true,colors,false,{secondaryButton=utilitySize},systemAudio.tooltip(model.systemAudio)),controlButton("local.options",glyphs.options,
+        l10n.tr("music.options"),true,colors,false,
         {secondaryButton=utilitySize})}
     if localActive then table.insert(utilities,1,controlButton("local.playlist",glyphs.playlist,
         l10n.tr("music.playlist"),true,colors,false,{secondaryButton=utilitySize})) end
     local showUtilities=model.auxiliarySurface~=nil or model.systemAudio.surface~=nil or localActive and
         (playing or model.localPlayback.player.status=="loading")
-    if widget.hasFeature("interaction.pointerActions") then
-        for _,key in ipairs({"aurora.surface","media.previous","media.toggle","media.next",
-            "aurora.progress","local.options","local.playlist","system.audio.open"}) do
-            if interaction.isHovered(key) then showUtilities=true;break end
-        end
+    for _,key in ipairs({"aurora.surface","media.previous","media.toggle","media.next",
+        "aurora.progress","local.options","local.playlist","system.audio.open"}) do
+        if interaction.isHovered(key) then showUtilities=true;break end
     end
     if showUtilities then
         children[#children+1]=view.column({key="aurora.utilities",width="fill",height="fill",
@@ -995,15 +988,6 @@ local function event(context, model, value)
         local playing = session and session.playbackStatus == "playing"
         if model.pendingPlayback == "playing" then playing = true end
         if model.pendingPlayback == "paused" then playing = false end
-        if not widget.hasFeature("view.imageSpin") and
-            player.shouldSpinRecord(artwork ~= nil,
-                playing and "playing" or "paused", model.reducedMotion,
-                model.visible, model.preview) then
-            model.recordRotation = player.advanceRecordRotation(
-                model.recordRotation, value.deltaMs)
-            local accepted = animation.requestFrame(RECORD_FRAME)
-            model.recordFramePending = accepted == true
-        end
         widget.invalidate()
         return
     end
@@ -1124,8 +1108,7 @@ local function menu(_context, model, request)
     local timeline = currentTimeline(model, session)
     local permission = controlAllowed(model)
     local modes=playbackOptions.state(session,permission)
-    local keepOpen = localPlayback.isLocal(model.localPlayback) and
-        widget.hasFeature("interaction.contextMenu.keepOpen")
+    local keepOpen = localPlayback.isLocal(model.localPlayback)
     model.menuSessionId=session and session.id
     model.menuSource=model.localPlayback.source
     local function allowed(capability)

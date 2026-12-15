@@ -5,11 +5,11 @@ local settings = {
             id = "transparent",
             label = l10n.tr("lua_widget.analog_clock.preset_transparent"),
             default = true,
-            showWhen = widget.hasFeature("settings.presets.showWhen") and {
+            showWhen = {
                 key = "faceTheme",
                 operator = "notEquals",
                 value = "theme",
-            } or nil,
+            },
             values = {
                 bg = 0x000000,
                 border = 0x000000,
@@ -287,7 +287,7 @@ end
 
 return widget.define({
     useCustomStyle = true,
-    outline = widget.hasFeature("widget.outline.condition") and circularOutline() or nil,
+    outline = circularOutline(),
     bg = 0x000000,
     border = 0x000000,
     alpha = 0,
