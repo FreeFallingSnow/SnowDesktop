@@ -1308,7 +1308,7 @@ public:
     bool RuntimeCancelTimer(const std::wstring& widgetId,
         std::uint64_t ownerToken, const std::string& name);
     std::string RuntimeRequestAnimationFrame(
-        const std::wstring& widgetId, const std::string& name);
+        const std::wstring& widgetId, const std::string& name, int delayMs = 0);
     bool RuntimeCancelAnimationFrame(
         const std::wstring& widgetId, const std::string& name);
     int RuntimeHttpRequest(const std::wstring& widgetId, HttpRequestOptions options);

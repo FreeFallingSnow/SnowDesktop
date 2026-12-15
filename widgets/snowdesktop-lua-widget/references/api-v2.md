@@ -2112,6 +2112,9 @@ timeline 跨过多个条目时也只分发最新到期值，并额外返回 `val
 ### `animation`
 
 - `animation.requestFrame(id)` 请求一次宿主合并的下一帧事件，成功返回 `(true, nil)`。
+  具备 `animation.frame.delay` 时可传第二个参数 `delayMs`（整数 0–3600000），
+  指定最短等待毫秒数。同名请求采用最早截止时间，省略或传 0 仍请求下一帧。
+  长间隔计时请使用 `time.monotonic()`，事件的 `deltaMs` 仍有上限。
 - `animation.cancelFrame(id)` 取消尚未分发的同名请求；确有请求被取消时返回 `true`。
 
 ID 必须是 1–128 字节有效 UTF-8；同名请求在同一帧内合并，每实例最多同时保留 16 个

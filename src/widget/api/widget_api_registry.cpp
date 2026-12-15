@@ -40,6 +40,7 @@ constexpr auto kHostFeatures = std::to_array<std::string_view>({
     "multiplayer.room.settings",
     "multiplayer.room.participation",
     "animation.frame",
+    "animation.frame.delay",
     "calendar.annotations",
     "calendar.dateMath",
     "calendar.feishu",

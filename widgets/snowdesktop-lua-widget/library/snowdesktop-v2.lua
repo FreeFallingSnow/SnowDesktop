@@ -1539,7 +1539,8 @@ function animation.create(asset, options) end
 ---@param id string
 ---@return boolean accepted
 ---@return nil|'hidden'|'reducedMotion'|'previewUnavailable'|'quotaExceeded'|'hostUnavailable'|'apiVersion' error
-function animation.requestFrame(id) end
+---@param delayMs? integer Minimum delay from 0 to 3600000 ms with animation.frame.delay. Earliest request wins.
+function animation.requestFrame(id, delayMs) end
 
 ---Cancel a pending named next-frame request.
 ---@param id string

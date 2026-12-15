@@ -252,7 +252,7 @@ bool WidgetEngine::RuntimeCancelTimer(const std::wstring& widgetId,
 }
 
 std::string WidgetEngine::RuntimeRequestAnimationFrame(
-    const std::wstring& widgetId, const std::string& name)
+    const std::wstring& widgetId, const std::string& name, int delayMs)
 {
     if (snowdesktop::widget_runtime::IsDryLoad())
         return "previewUnavailable";
@@ -274,7 +274,7 @@ std::string WidgetEngine::RuntimeRequestAnimationFrame(
         if (it == widget.floating.end() || !it->second.window.visible || it->second.window.closing)
             return "hidden";
     }
-    if (!widget.animationFrames.Request(name))
+    if (!widget.animationFrames.Request(name, false, delayMs))
         return "quotaExceeded";
     if (floating) widget.floatingFrames[name] = surface;
     else widget.floatingFrames.erase(name);
@@ -371,8 +371,6 @@ bool WidgetEngine::ScheduleAnimationFrame(LuaWidget& widget)
 {
     if ((widget.desktopOccluded || widget.desktopOcclusionResumePending) && !widget.HasVisibleAuxiliarySurface())
         return false;
-    if (widget.animationTimerId)
-        return true;
     const bool motionEnabled = !HostManagedAnimationsSuppressed();
     const bool indeterminateProgressActive =
         motionEnabled &&
@@ -384,13 +382,13 @@ bool WidgetEngine::ScheduleAnimationFrame(LuaWidget& widget)
         motionEnabled && widget.desktopVisible && !widget.desktopOccluded &&
         !widget.desktopMarquee.compositionManaged &&
         HasActiveNativeMarquee(widget.desktopMarquee);
-    const bool highRateAnimationPending =
+    const bool nativeAnimationPending =
         widget.HasFloatingAnimation(motionEnabled) ||
         (motionEnabled && HasRunnableDockMarquee(widget)) ||
-        widget.animationFrames.HasPending() ||
         widget.viewTransitions.HasActive() ||
         (widget.panelActive && widget.panelViewTransitions.HasActive()) ||
         indeterminateProgressActive;
+    const bool highRateAnimationPending = nativeAnimationPending || widget.animationFrames.HasPending();
     const bool pending = highRateAnimationPending || desktopMarqueeActive;
     if ((widget.preview && (!previewOnly_ || !widgetTimerRequestCallback_)) || (!widget.hostVisible && !widget.panelActive) ||
         !pending ||
@@ -398,13 +396,24 @@ bool WidgetEngine::ScheduleAnimationFrame(LuaWidget& widget)
         return false;
     const int frameLimit = snowdesktop::animation::RuntimeFrameLimit();
     const UINT baseInterval = highRateAnimationPending ? 16 : 33;
-    const UINT interval = frameLimit > 0
+    UINT interval = frameLimit > 0
         ? std::max(baseInterval, static_cast<UINT>((1000 + frameLimit - 1) / frameLimit))
         : baseInterval;
+    const auto now = std::chrono::steady_clock::now();
+    if (!nativeAnimationPending && !desktopMarqueeActive)
+        interval = std::max(interval, static_cast<UINT>(widget.animationFrames.NextDelayMs(now)));
+    const auto due = now + std::chrono::milliseconds(interval);
+    // A later Lua deadline must never defer a newly requested native animation.
+    if (widget.animationTimerId && widget.animationTimerDue <= due) return true;
     const auto& requestFrame = widgetAnimationTimerRequestCallback_
         ? widgetAnimationTimerRequestCallback_ : widgetTimerRequestCallback_;
-    widget.animationTimerId = requestFrame(widget.widgetId, interval);
-    return widget.animationTimerId != 0;
+    const auto token = requestFrame(widget.widgetId, interval);
+    if (!token) return widget.animationTimerId != 0;
+    if (widget.animationTimerId && widgetTimerKillCallback_)
+        widgetTimerKillCallback_(widget.animationTimerId);
+    widget.animationTimerId = token;
+    widget.animationTimerDue = due;
+    return true;
 }
 
 void WidgetEngine::StopAnimationFrames(LuaWidget& widget)

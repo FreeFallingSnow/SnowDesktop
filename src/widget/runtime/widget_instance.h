@@ -330,6 +330,7 @@ struct LuaWidget : LuaWidgetPanelState
     std::uint32_t notificationsInWindow = 0;
     UINT_PTR refreshTimerId = 0;        ///< 宿主统一截止时间队列分配的周期令牌（0 = 未开）
     UINT_PTR namedTimerId = 0;          ///< v2 schedule 命名计划共用的下一次唤醒令牌
+    std::chrono::steady_clock::time_point animationTimerDue{};
     UINT_PTR animationTimerId = 0;      ///< animation.requestFrame 共用的单次下一帧令牌
     snowdesktop::widget_runtime::NamedTimerSchedule namedTimers;
     snowdesktop::widget_runtime::AnimationFrameRequests animationFrames;

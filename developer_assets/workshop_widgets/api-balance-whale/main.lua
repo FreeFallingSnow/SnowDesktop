@@ -354,8 +354,12 @@ local function render(_context,m)
 end
 local function syncPlayback(m)
     if m.gif and m.visible~=false and storage.get("mode")~="data" then
-        animation.requestFrame("portrait")
+        if not m.frameDue then
+            local delay=m.gif.frameDelays[m.frame]
+            if animation.requestFrame("portrait",delay) then m.frameDue=time.monotonic()+delay end
+        end
     else
+        m.frameDue=nil
         animation.cancelFrame("portrait")
     end
 end
@@ -411,14 +415,17 @@ local function event(_context,m,e)
     if e.kind=="frame" and e.id=="portrait" then
         local gif=m.gif
         if not gif or m.visible==false or storage.get("mode")=="data" then return end
-        local before=m.frame
-        m.elapsed=m.elapsed+e.deltaMs
-        while m.elapsed>=gif.frameDelays[m.frame] do
-            m.elapsed=m.elapsed-gif.frameDelays[m.frame]
+        if not m.frameDue then return end
+        local now=time.monotonic()
+        -- Skip missed frames after a stall without accumulating timer drift.
+        local late=now-m.frameDue
+        if late>=m.cycle then m.frameDue=m.frameDue+(late//m.cycle)*m.cycle end
+        while m.frameDue<=now do
             m.frame=m.frame%#gif.frameDelays+1
+            m.frameDue=m.frameDue+gif.frameDelays[m.frame]
         end
-        animation.requestFrame("portrait")
-        if before~=m.frame then widget.invalidate() end
+        if not animation.requestFrame("portrait",m.frameDue-now) then m.frameDue=nil end
+        -- Successful lifecycle events already invalidate the widget.
         return
     end
     if e.kind=="visibility" then m.visible=e.visible;syncPlayback(m) end
@@ -428,7 +435,8 @@ local function event(_context,m,e)
             if e.ok and e.value then
                 m.portrait=e.value.image
                 if e.value.frameDelays then
-                    m.gif,m.frame,m.elapsed=e.value,1,0
+                    m.gif,m.frame,m.cycle=e.value,1,0
+                    for _,delay in ipairs(m.gif.frameDelays) do m.cycle=m.cycle+delay end
                     syncPlayback(m)
                 end
             end

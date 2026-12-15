@@ -10,7 +10,7 @@
   "license": "MIT",
   "name": "Little Whale Balance Checker",
   "nameKey": "lua_widget.api_balance_whale.name",
-  "version": "1.0.9",
+  "version": "1.0.10",
   "description": "View API balances and key quotas in whale or data mode.",
   "descriptionKey": "lua_widget.api_balance_whale.description",
   "locales": {
@@ -982,6 +982,7 @@
     "task.filesystem.image",
     "task.filesystem.image.gif",
     "animation.frame",
+    "animation.frame.delay",
     "draw.imageRegion",
     "agent.settingDescriptions"
   ],
