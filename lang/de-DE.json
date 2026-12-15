@@ -3336,5 +3336,9 @@
   "app.floating.lock": "Position sperren",
   "app.floating.unlock": "Position entsperren",
   "app.floating.through": "Klicks durchlassen",
-  "app.floating.interactive": "Klicks abfangen"
+  "app.floating.interactive": "Klicks abfangen",
+  "app.widget.placeholder.update_title": "SnowDesktop aktualisieren",
+  "app.widget.placeholder.feature_required": "In dieser Version fehlen Funktionen, die dieses Widget benötigt.",
+  "app.widget.placeholder.missing_features": "Fehlende Funktionen",
+  "app.widget.placeholder.current_version": "Sie verwenden SnowDesktop {0}."
 }

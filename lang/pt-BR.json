@@ -3336,5 +3336,9 @@
   "app.floating.lock": "Bloquear posição",
   "app.floating.unlock": "Desbloquear posição",
   "app.floating.through": "Permitir cliques através da janela",
-  "app.floating.interactive": "Interceptar cliques"
+  "app.floating.interactive": "Interceptar cliques",
+  "app.widget.placeholder.update_title": "Atualize o SnowDesktop",
+  "app.widget.placeholder.feature_required": "Esta versão não tem todos os recursos necessários para este widget.",
+  "app.widget.placeholder.missing_features": "Recursos ausentes",
+  "app.widget.placeholder.current_version": "Você está usando o SnowDesktop {0}."
 }

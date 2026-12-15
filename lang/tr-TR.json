@@ -3336,5 +3336,9 @@
   "app.floating.lock": "Konumu kilitle",
   "app.floating.unlock": "Konum kilidini aç",
   "app.floating.through": "Tıklamaları alttaki pencereye ilet",
-  "app.floating.interactive": "Tıklamaları yakala"
+  "app.floating.interactive": "Tıklamaları yakala",
+  "app.widget.placeholder.update_title": "SnowDesktop’u güncelleyin",
+  "app.widget.placeholder.feature_required": "Bu sürüm, bu bileşenin gerektirdiği özellikleri desteklemiyor.",
+  "app.widget.placeholder.missing_features": "Eksik özellikler",
+  "app.widget.placeholder.current_version": "SnowDesktop {0} kullanıyorsunuz."
 }

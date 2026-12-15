@@ -3336,5 +3336,9 @@
   "app.floating.lock": "锁定位置",
   "app.floating.unlock": "解锁位置",
   "app.floating.through": "开启鼠标穿透",
-  "app.floating.interactive": "关闭鼠标穿透"
+  "app.floating.interactive": "关闭鼠标穿透",
+  "app.widget.placeholder.update_title": "需要更新 SnowDesktop",
+  "app.widget.placeholder.feature_required": "当前版本不支持此组件所需的功能。",
+  "app.widget.placeholder.missing_features": "缺少的功能",
+  "app.widget.placeholder.current_version": "当前版本为 SnowDesktop {0}。"
 }

@@ -3336,5 +3336,9 @@
   "app.floating.lock": "位置を固定",
   "app.floating.unlock": "位置の固定を解除",
   "app.floating.through": "クリックを透過する",
-  "app.floating.interactive": "クリックの透過を解除"
+  "app.floating.interactive": "クリックの透過を解除",
+  "app.widget.placeholder.update_title": "SnowDesktop の更新が必要です",
+  "app.widget.placeholder.feature_required": "このバージョンはウィジェットに必要な機能に対応していません。",
+  "app.widget.placeholder.missing_features": "不足している機能",
+  "app.widget.placeholder.current_version": "現在のバージョンは SnowDesktop {0} です。"
 }

@@ -3336,5 +3336,9 @@
   "app.floating.lock": "위치 잠금",
   "app.floating.unlock": "위치 잠금 해제",
   "app.floating.through": "클릭 통과 켜기",
-  "app.floating.interactive": "클릭 통과 끄기"
+  "app.floating.interactive": "클릭 통과 끄기",
+  "app.widget.placeholder.update_title": "SnowDesktop 업데이트 필요",
+  "app.widget.placeholder.feature_required": "현재 버전은 이 위젯에 필요한 기능을 지원하지 않습니다.",
+  "app.widget.placeholder.missing_features": "지원되지 않는 기능",
+  "app.widget.placeholder.current_version": "현재 SnowDesktop {0} 버전을 사용 중입니다."
 }

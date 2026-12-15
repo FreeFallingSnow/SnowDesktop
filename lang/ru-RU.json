@@ -3336,5 +3336,9 @@
   "app.floating.lock": "Закрепить положение",
   "app.floating.unlock": "Снять фиксацию положения",
   "app.floating.through": "Пропускать щелчки мыши",
-  "app.floating.interactive": "Перехватывать щелчки мыши"
+  "app.floating.interactive": "Перехватывать щелчки мыши",
+  "app.widget.placeholder.update_title": "Обновите SnowDesktop",
+  "app.widget.placeholder.feature_required": "В этой версии нет функций, необходимых виджету.",
+  "app.widget.placeholder.missing_features": "Недостающие функции",
+  "app.widget.placeholder.current_version": "Вы используете SnowDesktop {0}."
 }

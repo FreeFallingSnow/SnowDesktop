@@ -3336,5 +3336,9 @@
   "app.floating.lock": "Lock position",
   "app.floating.unlock": "Unlock position",
   "app.floating.through": "Enable click-through",
-  "app.floating.interactive": "Disable click-through"
+  "app.floating.interactive": "Disable click-through",
+  "app.widget.placeholder.update_title": "Update SnowDesktop",
+  "app.widget.placeholder.feature_required": "This build lacks features required by this widget.",
+  "app.widget.placeholder.missing_features": "Missing features",
+  "app.widget.placeholder.current_version": "You’re using SnowDesktop {0}."
 }
