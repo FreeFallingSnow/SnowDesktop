@@ -133,8 +133,11 @@ bool ReadOptions(lua_State* state, FloatingOptions& options, bool& reposition, b
                 options.popup = text == "popup";
             else if (name == "focus" && (text == "onClick" || text == "none"))
                 options.focusable = text == "onClick";
-            else if (name == "scope" && (text == "page" || text == "instance"))
-                options.acrossPages = text == "instance";
+            else if (name == "scope")
+            {
+                // Both legacy values now follow the lifetime of the instance.
+                if (text != "page" && text != "instance") return false;
+            }
             else if (name == "hitTest")
             {
                 if (text == "regions") options.hit = FloatingOptions::Hit::Regions;

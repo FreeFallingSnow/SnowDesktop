@@ -142,7 +142,7 @@ local function toggle(model, dragging, fromBed)
     local options = {
         width = 156, height = 156, padding = 0,
         showHeader = false, background = "none", focus = "none",
-        draggable = true, hitTest = "regions", scope = "page",
+        draggable = true, hitTest = "regions", scope = "instance",
         placement = {anchor = "bottomRight", inset = 24}, rememberPosition = true,
     }
     if fromBed then options.placement = {anchor = "widget"} end

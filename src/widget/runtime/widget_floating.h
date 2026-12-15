@@ -36,7 +36,6 @@ struct FloatingOptions
     bool focusable = true;
     bool rememberPosition = false;
     bool rememberSize = false;
-    bool acrossPages = false;
     bool closeOnEscape = false;
     float opacity = 1.f;
     enum class Hit { Bounds, Regions, None } hit = Hit::Bounds;

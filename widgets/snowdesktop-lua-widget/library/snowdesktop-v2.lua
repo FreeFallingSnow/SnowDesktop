@@ -1403,7 +1403,7 @@ function widget.closePopover() end
 ---@field showHeader? boolean
 ---@field background? 'popup'|'none'
 ---@field focus? 'onClick'|'none'
----@field scope? 'page'|'instance'
+---@field scope? 'page'|'instance' Both values keep the window open across pages. Game mode temporarily hides it.
 ---@field opacity? number 0.05..1
 ---@field hitTest? 'bounds'|'regions'|'none'
 ---@field draggable? boolean

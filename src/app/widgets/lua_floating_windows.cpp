@@ -918,14 +918,12 @@ struct LuaFloatingWindows::Impl
             std::wstring id;
             std::string surface;
             FloatingWindow window;
-            bool visible;
         };
         std::vector<Request> requests;
         for (const auto& widget : engine.GetWidgets())
             if (widget.valid)
                 for (const auto& [key, frame] : widget.floating)
-                    requests.push_back({widget.widgetId, key, frame.window, !suppressed &&
-                        (frame.window.options.acrossPages || widget.desktopVisible || widget.barVisible)});
+                    requests.push_back({widget.widgetId, key, frame.window});
         std::erase_if(layers, [](const auto& item) { return !item.second->Frame(); });
         for (const auto& request : requests)
         {
@@ -940,7 +938,7 @@ struct LuaFloatingWindows::Impl
                 layers.erase(window.generation);
                 continue;
             }
-            if (first && window.options.startDrag && (!request.visible || modal))
+            if (first && window.options.startDrag && (suppressed || modal))
             {
                 layer.Notify("failed", "hidden");
                 layers.erase(window.generation);
@@ -952,7 +950,7 @@ struct LuaFloatingWindows::Impl
                 layers.erase(window.generation);
                 continue;
             }
-            if (!request.visible)
+            if (suppressed)
             {
                 layer.Hide();
                 continue;
@@ -1129,7 +1127,7 @@ void DesktopApp::InitializeLuaFloatingWindows()
     services.device = [this] { return d2dDevice_.Get(); };
     services.modal = [this] { return !luaWidgetPanelRequest_.widgetId.empty() && luaWidgetPanelRequest_.modal; };
     services.suppressed = [this] {
-        return exitRequested_ || ExplorerRecoveryActive() || gameMode_.informationMasked;
+        return exitRequested_ || ExplorerRecoveryActive() || gameMode_.active;
     };
     services.outside = [this] {
         if (!luaWidgetPanelRequest_.widgetId.empty() && !luaWidgetPanelRequest_.modal &&

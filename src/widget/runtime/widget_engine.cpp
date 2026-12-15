@@ -1555,6 +1555,11 @@ void WidgetEngine::TickRuntime()
 void WidgetEngine::ApplyWidgetHostVisibility(
     LuaWidget& widget, bool visible)
 {
+    // Opening and temporarily suppressed floating windows still own a live
+    // runtime. A closing window can remain in the map during its final callback.
+    if (!visible)
+        visible = std::any_of(widget.floating.begin(), widget.floating.end(),
+            [](const auto& entry) { return !entry.second.window.closing; });
     if (!widget.valid || widget.hostVisible == visible)
         return;
 
@@ -1605,7 +1610,6 @@ void WidgetEngine::SetWidgetDesktopVisible(
         return;
     widget.keepRuntimeActiveForHiddenPage =
         !visible && keepRuntimeActive;
-    if (widget.desktopVisible != visible && !widget.floating.empty() && floatingWake_) floatingWake_();
     widget.desktopVisible = visible;
     if (!visible)
         widget.desktopOccluded = widget.desktopOcclusionResumePending = false;
@@ -1625,7 +1629,6 @@ void WidgetEngine::SetWidgetBarVisible(const std::wstring& widgetId, bool visibl
     auto& widget = widgets_[index];
     if (widget.barVisible == visible) return;
     widget.barVisible = visible;
-    if (!widget.floating.empty() && floatingWake_) floatingWake_();
     if (visible && widget.hostVisible)
         (void)ScheduleAnimationFrame(widget);
     if (!visible)
@@ -1697,7 +1700,6 @@ void WidgetEngine::SetAllWidgetDesktopVisible(bool visible)
         if (!widget.valid || widget.preview)
             continue;
         widget.keepRuntimeActiveForHiddenPage = false;
-        if (widget.desktopVisible != visible && !widget.floating.empty() && floatingWake_) floatingWake_();
         widget.desktopVisible = visible;
         if (!visible)
             widget.desktopOccluded = widget.desktopOcclusionResumePending = false;

@@ -2,6 +2,7 @@
 #include "common/l10n.h"
 #include "common/utils.h"
 #include "app/dock/dock_platform_helpers.h"
+#include "app/widgets/lua_floating_windows.h"
 #include "diagnostics/diagnostic_log.h"
 #include "diagnostics/performance_trace.h"
 #include "dock/dock_fullscreen_policy.h"
@@ -223,6 +224,7 @@ void DesktopApp::ApplyGameModePresentation(GameModeTrigger trigger)
     if (triggerChanged && hwnd_) InvalidateRect(hwnd_, nullptr, FALSE);
     if (desktopChanged)
     {
+        if (luaFloatingWindows_) luaFloatingWindows_->Refresh();
         if (active)
         {
             if (widgetEngine_)
