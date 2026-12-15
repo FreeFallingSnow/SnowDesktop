@@ -19,7 +19,6 @@
 #include "widget/data/widget_system_data_provider.h"
 #include "common/utils.h"
 #include "dock/dock_settings.h"
-#include "dock/dock_window_rules.h"
 #include "system/panel/system_panel.h"
 #include "dock/dock_appbar.h"
 #include "dock/dock_external_minimize.h"
@@ -53,7 +52,6 @@
 #include "shell/shell_extension_service.h"
 
 #include <algorithm>
-#include <dwmapi.h>
 
 namespace
 {
@@ -86,201 +84,9 @@ bool DesktopInputRecoveryIdle()
         if (GetAsyncKeyState(button) & 0x8000) return false;
     return true;
 }
-
-LRESULT CALLBACK ClassicDesktopHostProc(HWND window, UINT message, WPARAM wp, LPARAM lp)
-{
-    if (message == WM_MOUSEACTIVATE) return MA_NOACTIVATE;
-    if (message == WM_ERASEBKGND) return 1;
-    if (message == WM_PARENTNOTIFY && LOWORD(wp) == WM_DESTROY &&
-        lp == GetWindowLongPtrW(window, GWLP_USERDATA))
-        PostMessageW(window, WM_CLOSE, 0, 0);
-    return DefWindowProcW(window, message, wp, lp);
-}
-
-HWND ClassicDesktopOwner(HWND host, const RECT& bounds)
-{
-    if (const HWND worker = layer::FindClassicDesktopWorker(host, bounds))
-        return worker;
-    // At sign-in Explorer may not create its full-screen WorkerW until
-    // the very first Show Desktop. Keep the renderer out of DefView's
-    // sibling list even then, so Explorer cannot move it with the icons.
-    return host && host == GetShellWindow() &&
-        FindWindowExW(host, nullptr, L"SHELLDLL_DefView", nullptr) ? host : nullptr;
-}
-
-HWND CreateClassicDesktopHost(HINSTANCE instance, HWND owner, const RECT& bounds)
-{
-    WNDCLASSEXW windowClass{sizeof(windowClass)};
-    windowClass.hInstance = instance;
-    windowClass.lpfnWndProc = ClassicDesktopHostProc;
-    windowClass.lpszClassName = layer::kClassicPresentationClass;
-    if (!RegisterClassExW(&windowClass) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS)
-        return nullptr;
-
-    // An owned popup follows its Shell owner in Z order. Its render children
-    // keep their own visibility when Explorer hides the worker itself.
-    return snowdesktop::CreateShellOverlayWindowEx(
-        WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP,
-        layer::kClassicPresentationClass, L"", WS_POPUP | WS_CLIPCHILDREN | WS_CLIPSIBLINGS,
-        bounds.left, bounds.top, bounds.right - bounds.left, bounds.bottom - bounds.top,
-        owner, nullptr, instance, nullptr);
-}
-
-// Explorer can restore an application between the owned popup and the desktop.
-// Hidden helpers in that gap are normal and must not cause repeated restacking.
-HWND CoveredClassicApplication(HWND presentation, HWND anchor, const RECT& bounds)
-{
-    HWND window = GetWindow(anchor, GW_HWNDPREV);
-    for (unsigned remaining = 256; window && window != presentation && remaining; --remaining)
-    {
-        const HWND candidate = window;
-        window = GetWindow(candidate, GW_HWNDPREV);
-        if (!IsWindowVisible(candidate) || IsIconic(candidate)) continue;
-        const LONG_PTR style = GetWindowLongPtrW(candidate, GWL_EXSTYLE);
-        // Owned dialogs also need to stay above the desktop. Test only the
-        // styles here, including the taskbar's explicit APPWINDOW override.
-        if (!snowdesktop::dock_window_rules::IsTaskWindowStyleEligible(style, false)) continue;
-        RECT area{}, overlap{};
-        if (!GetWindowRect(candidate, &area) || !IntersectRect(&overlap, &bounds, &area)) continue;
-        wchar_t name[64]{};
-        if (!GetClassNameW(candidate, name, 64) ||
-            lstrcmpW(name, L"Progman") == 0 || lstrcmpW(name, L"WorkerW") == 0)
-            continue;
-        DWORD cloak = 0;
-        // An app temporarily cloaked by our restore animation already owns
-        // its final stack slot. Shell-cloaked desktops must stay excluded.
-        if (SUCCEEDED(DwmGetWindowAttribute(candidate, DWMWA_CLOAKED, &cloak, sizeof(cloak))) &&
-            cloak && snowdesktop::dock_source_cloak::TaskWindowCloakFlags(candidate, cloak))
-            continue;
-        if (layer::IsAbove(presentation, candidate)) return candidate;
-    }
-    return nullptr;
-}
-
-// A click trace also samples the first external window behind the hit, even
-// when it falls below the Shell anchor and cannot be fixed by moving our HWND.
-void TraceClassicOrder(HWND presentation, HWND anchor, HWND covered, const POINT* press,
-    const wchar_t* trigger, HWND after, DWORD error)
-{
-    if (!error && !snowdesktop::diagnostics::IsLogEnabled(DiagnosticLogModule::Input)) return;
-    static thread_local ULONGLONG nextPress = 0, nextRepair = 0;
-    auto& next = press ? nextPress : nextRepair;
-    const auto now = GetTickCount64();
-    if (now < next) return;
-    next = now + (press ? 350 : 1000);
-    HWND sample = covered;
-    if (press && !covered)
-    {
-        HWND window = GetWindow(presentation, GW_HWNDNEXT);
-        for (unsigned remaining = 256; window && remaining; --remaining)
-        {
-            RECT area{};
-            if (window != anchor && IsWindowVisible(window) && !IsIconic(window) &&
-                GetWindowRect(window, &area) && PtInRect(&area, *press) &&
-                layer::WindowProcessId(window) != GetCurrentProcessId() &&
-                !snowdesktop::fullscreen::IsShellWindow(window))
-            {
-                sample = window;
-                break;
-            }
-            window = GetWindow(window, GW_HWNDNEXT);
-        }
-    }
-    RECT rect{};
-    DWORD cloak = 0;
-    const auto style = sample ? GetWindowLongPtrW(sample, GWL_EXSTYLE) : 0;
-    const HRESULT cloakHr = sample
-        ? DwmGetWindowAttribute(sample, DWMWA_CLOAKED, &cloak, sizeof(cloak)) : S_FALSE;
-    if (sample) GetWindowRect(sample, &rect);
-    wchar_t line[640]{};
-    swprintf_s(line, L"ClassicDesktopOrder trigger=%ls tick=%llu point=%ld,%ld host=%p owner=%p "
-        L"anchor=%p covered=%p insertAfter=%p error=%lu hostAboveAnchor=%d sample=%p pid=%lu sampleOwner=%p "
-        L"rect=%ld,%ld,%ld,%ld ex=0x%08lX styleEligible=%d cloak=%lu cloakHr=0x%08X "
-        L"sampleAboveHost=%d sampleAboveAnchor=%d foreground=%p capture=%p",
-        trigger, now, press ? press->x : LONG_MIN, press ? press->y : LONG_MIN,
-        presentation, GetWindow(presentation, GW_OWNER), anchor, covered, after, error,
-        anchor && layer::IsAbove(presentation, anchor), sample, layer::WindowProcessId(sample),
-        sample ? GetWindow(sample, GW_OWNER) : nullptr,
-        rect.left, rect.top, rect.right, rect.bottom, static_cast<DWORD>(style),
-        sample && snowdesktop::dock_window_rules::IsTaskWindowStyleEligible(style, false),
-        cloak, static_cast<unsigned>(cloakHr), sample && layer::IsAbove(sample, presentation),
-        sample && anchor && layer::IsAbove(sample, anchor), GetForegroundWindow(), GetCapture());
-    WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Input, line,
-        error ? DiagnosticLogLevel::Warning : DiagnosticLogLevel::Debug);
-}
-
-bool PositionClassicDesktopHost(HWND presentation, HWND shellHost, const RECT& bounds, bool newlyCreated,
-    const POINT* press = nullptr, bool* lowered = nullptr)
-{
-    HWND anchor = GetAncestor(shellHost, GA_ROOT);
-    HWND worker = GetWindow(presentation, GW_OWNER);
-    if (!lowered && worker && worker != shellHost && worker == GetShellWindow() &&
-        layer::FindClassicDesktopWorker(shellHost, bounds) == shellHost)
-    {
-        // Change only the top-level popup owner. The render child and its
-        // composition target remain attached throughout the first Win+D.
-        SetWindowLongPtrW(presentation, GWLP_HWNDPARENT, reinterpret_cast<LONG_PTR>(shellHost));
-        worker = GetWindow(presentation, GW_OWNER);
-    }
-    if (!IsWindowVisible(anchor)) anchor = nullptr;
-    if (worker && IsWindowVisible(worker) && (!anchor || layer::IsAbove(worker, anchor)))
-        anchor = worker;
-    if (!anchor && newlyCreated) return false;
-
-    RECT area{};
-    const bool sameBounds = GetWindowRect(presentation, &area) && EqualRect(&area, &bounds);
-    const bool anchored = !newlyCreated && (!anchor || layer::IsAbove(presentation, anchor));
-    const HWND covered = anchored && anchor ? CoveredClassicApplication(presentation, anchor, bounds) : nullptr;
-    const bool placed = anchored && !covered;
-    const wchar_t* trigger = press ? L"press" : (lowered ? L"observation" : L"host");
-    // An input or observation checkpoint may only lower an existing host.
-    // Leave geometry, reattachment and promotion to the lifecycle owner.
-    if ((sameBounds && placed) || (lowered && !covered))
-    {
-        if (press) TraceClassicOrder(presentation, anchor, nullptr, press, trigger, nullptr, 0);
-        return true;
-    }
-
-    HWND after = nullptr;
-    UINT flags = SWP_NOACTIVATE | SWP_NOOWNERZORDER;
-    if (sameBounds || lowered) flags |= SWP_NOMOVE | SWP_NOSIZE;
-    if (placed)
-        flags |= SWP_NOZORDER;
-    else
-    {
-        after = GetWindow(anchor, GW_HWNDPREV);
-        if (after == presentation) after = GetWindow(after, GW_HWNDPREV);
-        if (!after || (GetWindowLongPtrW(after, GWL_EXSTYLE) & WS_EX_TOPMOST))
-            after = HWND_NOTOPMOST;
-    }
-    const bool moved = SetWindowPos(presentation, after, bounds.left, bounds.top,
-        bounds.right - bounds.left, bounds.bottom - bounds.top, flags) != FALSE;
-    DWORD error = moved ? ERROR_SUCCESS : GetLastError();
-    if (!moved && !error) error = ERROR_RETRY;
-    if (lowered && moved && covered) *lowered = layer::IsAbove(covered, presentation);
-    TraceClassicOrder(presentation, anchor, covered, press, trigger, after, error);
-    return moved;
-}
 }
 
 // Desktop host lifecycle.
-
-bool DesktopApp::CheckClassicDesktopOrder(const POINT* press)
-{
-    if (!hwnd_ || !customDesktopVisible_ || desktopPassthroughActive_ || exitRequested_ ||
-        desktopStartupPresentationPending_ || desktopHostRecoveryInProgress_ || ExplorerRecoveryActive() ||
-        updatingDisplayTopology_ || compositionPaintInProgress_ || !IsClassicSystemTaskbar())
-        return false;
-    const HWND host = desktopWindows_.host;
-    const HWND presentation = layer::ClassicPresentationHost(hwnd_);
-    if (!presentation || !IsWindowVisible(presentation) || !host ||
-        layer::PresentationParent(hwnd_, host) != presentation)
-        return false;
-    const RECT bounds{virtualLeft_, virtualTop_, virtualLeft_ + virtualWidth_, virtualTop_ + virtualHeight_};
-    bool lowered = false;
-    PositionClassicDesktopHost(presentation, host, bounds, false, press, &lowered);
-    return lowered;
-}
 
 DesktopApp::DesktopApp()
     : quickNavigation_(std::make_unique<snowdesktop::quick_navigation::State>()),
@@ -402,8 +208,7 @@ DesktopApp::~DesktopApp()
         oleDragDropAdapter_->Detach();
     // Startup can fail before the control window exists. Retire every host
     // window before the startup failure dialog starts another message loop.
-    HWND classicHost = layer::ClassicPresentationHost(hwnd_);
-    snowdesktop::RetireOwnedWindows({ &inputHwnd_, &hwnd_, &classicHost, &controlHwnd_ });
+    snowdesktop::RetireOwnedWindows({ &inputHwnd_, &hwnd_, &controlHwnd_ });
 }
 
 void DesktopApp::ShutdownSettingsInfrastructure() noexcept
@@ -521,7 +326,6 @@ void DesktopApp::RegisterOleDropTarget()
 
 void DesktopApp::ResetDesktopWindowResources()
 {
-    const HWND classicHost = layer::ClassicPresentationHost(hwnd_);
     // Dock hosts are application-owned top-level windows. Recreating the
     // desktop overlay must not retire their monitor-local reveal state
     // or reset the shared strip to hidden. Device recovery and exit still
@@ -635,11 +439,6 @@ void DesktopApp::ResetDesktopWindowResources()
     dcompVisual_.Reset();
     dcompTarget_.Reset();
     hwnd_ = nullptr;
-    if (classicHost)
-    {
-        ShowWindow(classicHost, SW_HIDE);
-        PostMessageW(classicHost, WM_CLOSE, 0, 0);
-    }
 }
 
 /**
@@ -655,35 +454,13 @@ void DesktopApp::AttachWindowToDesktopHost(HWND host)
     if (!hwnd_ || !IsWindow(hwnd_) || !host || !IsWindow(host))
         return;
 
-    const HWND previousPresentation = layer::ClassicPresentationHost(hwnd_);
-    if (host == previousPresentation) host = desktopWindows_.host;
-    if (!host || !IsWindow(host)) return;
-
-    const RECT bounds{virtualLeft_, virtualTop_,
-        virtualLeft_ + virtualWidth_, virtualTop_ + virtualHeight_};
-    HWND parent = layer::PresentationParent(hwnd_, host);
-    if (parent == host && IsClassicSystemTaskbar())
-        if (const HWND owner = ClassicDesktopOwner(host, bounds))
-            if (const HWND presentation = CreateClassicDesktopHost(instance_, owner, bounds))
-                parent = presentation;
-
-    if (parent != host && !PositionClassicDesktopHost(parent, host, bounds, parent != previousPresentation))
+    // Keep the desktop in Explorer's child list. Only the input proxy
+    // needs an independent top-level window.
+    if (!layer::IsOverlayAttachedToHost(hwnd_, host))
     {
-        if (parent != previousPresentation) DestroyWindow(parent);
-        parent = host;
+        SetParent(hwnd_, host);
+        if (!layer::IsOverlayAttachedToHost(hwnd_, host)) return;
     }
-    if (GetAncestor(hwnd_, GA_PARENT) != parent)
-    {
-        SetParent(hwnd_, parent);
-        if (GetAncestor(hwnd_, GA_PARENT) != parent && parent != host)
-        {
-            if (parent != previousPresentation) DestroyWindow(parent);
-            parent = host;
-            SetParent(hwnd_, parent);
-        }
-    }
-    if (GetAncestor(hwnd_, GA_PARENT) != parent) return;
-    if (parent != host) SetWindowLongPtrW(parent, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(hwnd_));
 
     LONG_PTR style = GetWindowLongPtrW(hwnd_, GWL_STYLE);
     const bool showDesktop =
@@ -693,14 +470,11 @@ void DesktopApp::AttachWindowToDesktopHost(HWND host)
     SetWindowLongPtrW(hwnd_, GWL_STYLE, style);
 
     POINT origin{ virtualLeft_, virtualTop_ };
-    ScreenToClient(parent, &origin);
+    ScreenToClient(host, &origin);
     SetWindowPos(hwnd_, HWND_TOP, origin.x, origin.y, virtualWidth_, virtualHeight_,
         SWP_FRAMECHANGED | SWP_NOACTIVATE |
             (showDesktop ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
     desktopBackdropCompositor_.Reattach(hwnd_);
-    if (parent != host) layer::ShowOverlay(hwnd_, showDesktop ? SW_SHOWNOACTIVATE : SW_HIDE);
-    if (previousPresentation && previousPresentation != parent)
-        DestroyWindow(previousPresentation);
     if (inputHwnd_ && IsWindow(inputHwnd_))
         AttachInputWindowToDesktopHost(host);
     else
@@ -1289,7 +1063,7 @@ bool DesktopApp::CreateDesktopOverlayWindow()
 
     // Recovery prepares its first frame off screen and reveals it at handoff.
     if (ExplorerRecoveryActive()) return true;
-    layer::ShowOverlay(hwnd_, SW_SHOWNOACTIVATE);
+    ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
     ReconcileDesktopHoverState(
         snowdesktop::desktop_hover_rules::
             ReconcileMode::AllowImmediateActivation);
@@ -1363,9 +1137,8 @@ void DesktopApp::RecoverDesktopHostAfterExplorerRestart(const DesktopWindows* co
             (current.defView || current.host == fallbackHost || !canKeepPreviousHost());
     };
     const auto isAttached = [this](HWND host) {
-        const HWND parent = layer::PresentationParent(hwnd_, host);
-        return ExplorerRecoveryActive() ? layer::IsOverlayAttachedToHost(hwnd_, parent)
-                                        : layer::IsOverlayVisibleOnHost(hwnd_, parent);
+        return ExplorerRecoveryActive() ? layer::IsOverlayAttachedToHost(hwnd_, host)
+                                        : layer::IsOverlayVisibleOnHost(hwnd_, host);
     };
     const auto report = [&](const wchar_t* outcome, bool attached) {
         if (!snowdesktop::diagnostics::IsLogEnabled(DiagnosticLogModule::Rendering))
@@ -1393,8 +1166,7 @@ void DesktopApp::RecoverDesktopHostAfterExplorerRestart(const DesktopWindows* co
         // input proxy, and Shell subscriptions while synchronizing the pair.
         const RECT bounds{ virtualLeft_, virtualTop_,
             virtualLeft_ + virtualWidth_, virtualTop_ + virtualHeight_ };
-        const HWND target = layer::PresentationParent(previousRender, current.host);
-        if (layer::SyncOverlayHost(previousRender, target, bounds))
+        if (layer::SyncOverlayHost(previousRender, current.host, bounds))
         {
             desktopBackdropCompositor_.Reattach(previousRender);
             if (exitRequested_ || !customDesktopVisible_ || hwnd_ != previousRender ||
@@ -1404,7 +1176,7 @@ void DesktopApp::RecoverDesktopHostAfterExplorerRestart(const DesktopWindows* co
                 return;
             }
             desktopWindows_ = current;
-            report(previousParent == target ? L"retained-host" : L"moved-live-host", true);
+            report(previousParent == current.host ? L"retained-host" : L"moved-live-host", true);
             return;
         }
         report(L"host-sync-failed", false);
@@ -1638,8 +1410,6 @@ void DesktopApp::WatchDesktopHost(HWND settledHost)
     DesktopWindows current = FindDesktopWindows();
     HWND currentHost = current.host;
     HWND parent = GetAncestor(hwnd_, GA_PARENT);
-    const HWND presentation = layer::PresentationParent(hwnd_, currentHost);
-    const bool separatePresentation = presentation && presentation != currentHost && presentation == parent;
     const bool parentMissing = parent == nullptr || !IsWindow(parent);
     const bool knownHostMissing = desktopWindows_.host == nullptr || !IsWindow(desktopWindows_.host);
     const bool knownListViewMissing = desktopWindows_.listView != nullptr &&
@@ -1647,7 +1417,7 @@ void DesktopApp::WatchDesktopHost(HWND settledHost)
     const bool hostChanged = currentHost && IsWindow(currentHost) &&
         currentHost != desktopWindows_.host;
     const bool parentDetached = currentHost && IsWindow(currentHost) &&
-        parent != presentation;
+        parent != currentHost;
     const bool inputMissing = !inputHwnd_ || !IsWindow(inputHwnd_);
     const bool overlayHidden = !desktopPassthroughActive_ && !ExplorerRecoveryActive() &&
         !IsWindowVisible(hwnd_);
@@ -1657,46 +1427,7 @@ void DesktopApp::WatchDesktopHost(HWND settledHost)
 
     const bool needsImmediateRecovery = parentMissing || knownHostMissing || knownListViewMissing ||
         inputMissing || overlayHidden || explorerChanged;
-    // At logon Explorer may create its desktop WorkerW after our first
-    // frame. A healthy direct attachment would otherwise stay in the live
-    // host sync path forever, moving with DefView on every Win+D.
-    if (!needsImmediateRecovery && parent == currentHost && !separatePresentation &&
-        !desktopPassthroughActive_ && !ExplorerRecoveryActive() && !reloading_ &&
-        !compositionPaintInProgress_ && !updatingDisplayTopology_ &&
-        !graphicsDeviceRecovery_.Pending() && IsClassicSystemTaskbar() &&
-        current.defView && layer::IsHostReady(currentHost, current.defView, currentExplorerPid))
-    {
-        const RECT bounds{virtualLeft_, virtualTop_,
-            virtualLeft_ + virtualWidth_, virtualTop_ + virtualHeight_};
-        if (ClassicDesktopOwner(currentHost, bounds))
-        {
-            desktopHostRecoveryInProgress_ = true;
-            AttachWindowToDesktopHost(currentHost);
-            desktopHostRecoveryInProgress_ = false;
-            if (layer::ClassicPresentationHost(hwnd_))
-            {
-                desktopWindows_ = current;
-                cancelHostSettleCheck();
-                ApplyFloatingDockLayerPolicy();
-                return;
-            }
-        }
-    }
-    if (separatePresentation && !needsImmediateRecovery)
-    {
-        // DefView can migrate between two Explorer windows while the owned
-        // render host is still valid. Update the shell view only.
-        if (hostChanged && current.defView) desktopWindows_ = current;
-        if (!desktopPassthroughActive_)
-        {
-            const RECT bounds{virtualLeft_, virtualTop_,
-                virtualLeft_ + virtualWidth_, virtualTop_ + virtualHeight_};
-            PositionClassicDesktopHost(presentation, currentHost, bounds, false);
-            if (hostChanged && current.defView)
-                ApplyFloatingDockLayerPolicy();
-        }
-    }
-    else if (needsImmediateRecovery || hostChanged || parentDetached)
+    if (needsImmediateRecovery || hostChanged || parentDetached)
     {
         const bool canSyncLiveHost = !needsImmediateRecovery && !ExplorerRecoveryActive() &&
             !desktopPassthroughActive_ && current.defView && current.defView == desktopWindows_.defView &&
@@ -1735,8 +1466,7 @@ void DesktopApp::WatchDesktopHost(HWND settledHost)
             return;
         }
         RecoverDesktopHostAfterExplorerRestart(&current);
-        if (desktopWindows_.host != currentHost ||
-            !layer::IsOverlayVisibleOnHost(hwnd_, layer::PresentationParent(hwnd_, currentHost)))
+        if (desktopWindows_.host != currentHost || !layer::IsOverlayVisibleOnHost(hwnd_, currentHost))
             return;
         // Continue with the normal relative Z-order and input checks.
     }

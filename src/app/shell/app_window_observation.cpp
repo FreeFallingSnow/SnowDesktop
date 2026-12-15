@@ -4,7 +4,6 @@
 #include "diagnostics/performance_trace.h"
 #include "dock/dock_appbar.h"
 #include "platform/window_observation.h"
-#include "desktop/desktop_layer_recovery.h"
 #include <dwmapi.h>
 #include <utility>
 
@@ -38,19 +37,6 @@ void DesktopApp::RefreshWindowObservations()
     auto snapshot = snowdesktop::window_observation::Observe(pages, desktopRoot,
         customDesktopVisible_ && desktop ? GetAncestor(desktop, GA_ROOT) : nullptr);
     if (desktop != hwnd_ || left != virtualLeft_ || top != virtualTop_) return;
-
-    // A delayed launch need not take foreground while the desktop owns
-    // capture. Reuse the observation's Z boundary instead of waiting for the
-    // next Explorer watchdog tick or polling from the pointer-move path.
-    if (snapshot.desktopOccludersKnown && snowdesktop::desktop_layer_recovery::ClassicPresentationHost(desktop) &&
-        std::any_of(snapshot.placements.begin(), snapshot.placements.end(), [&](const auto& entry) {
-            return !IsRectEmpty(&entry.second.frame) && !snapshot.desktopOccluders.contains(entry.first);
-        }) && CheckClassicDesktopOrder())
-    {
-        // Do not publish the pre-repair coverage as an exposure.
-        windowObservationRevision_.fetch_add(1, std::memory_order_relaxed);
-        return;
-    }
 
     const bool sceneChanged = snapshot.monitors.size() != observedMonitorWindows_.size() ||
         std::any_of(snapshot.monitors.begin(), snapshot.monitors.end(), [this](const auto& entry) {

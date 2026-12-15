@@ -56,11 +56,10 @@ bool DesktopApp::BeginExplorerRecovery(DWORD restartProcessId, bool clearDesktop
     explorerRecovery_ = std::move(overlay);
     nextRecoveryDiagnostic = GetTickCount64() + 10000;
 
-    // The classic presentation window can outlive Explorer. Hide the whole
-    // desktop pair without changing the user's desktop or widget settings.
+    // Suspend the desktop without changing the user's desktop or widget settings.
     EndDesktopPassthrough(false);
     desktopBackdropCompositor_.SetVisible(false);
-    if (IsWindow(hwnd_)) layer::ShowOverlay(hwnd_, SW_HIDE);
+    if (IsWindow(hwnd_)) ShowWindow(hwnd_, SW_HIDE);
     if (luaFloatingWindows_) luaFloatingWindows_->Refresh();
     pendingLuaWidgetPanelOpen_.reset();
     if (!luaWidgetPanelRequest_.widgetId.empty()) FinalizeCloseLuaWidgetPanel(false);
@@ -104,10 +103,9 @@ void DesktopApp::TryFinishExplorerRecovery()
         nextRecoveryDiagnostic = now + 30000;
         wchar_t message[320]{};
         swprintf_s(message, L"ExplorerRecovery waiting=%ls explorerPid=%lu attachedPid=%lu "
-            L"render=%p parent=%p host=%p presentation=%p",
+            L"render=%p parent=%p host=%p",
             reason, explorer, desktopHostExplorerProcessId_, hwnd_,
-            hwnd_ ? GetAncestor(hwnd_, GA_PARENT) : nullptr, host,
-            host ? layer::PresentationParent(hwnd_, host) : nullptr);
+            hwnd_ ? GetAncestor(hwnd_, GA_PARENT) : nullptr, host);
         WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Runtime, message, DiagnosticLogLevel::Warning);
     };
     if (explorerRecovery_->ShellOperationPending()) return waiting(L"shell-operation");
@@ -120,9 +118,7 @@ void DesktopApp::TryFinishExplorerRecovery()
     {
         if (explorerDesktopRecreatePending_ || explorer != desktopHostExplorerProcessId_)
             return waiting(L"reattach", desktop.host);
-        // On the classic desktop Explorer owns the presentation window, which
-        // is the render child's direct parent. Match the attachment check.
-        if (!layer::IsOverlayAttachedToHost(hwnd_, layer::PresentationParent(hwnd_, desktop.host)))
+        if (!layer::IsOverlayAttachedToHost(hwnd_, desktop.host))
             return waiting(L"presentation", desktop.host);
         if (!dcompTarget_ || !dcompVisual_ || graphicsDeviceRecovery_.Pending())
             return waiting(L"graphics", desktop.host);
@@ -155,17 +151,16 @@ void DesktopApp::TryFinishExplorerRecovery()
 
     if (preparedRender)
     {
-        const HWND parent = layer::PresentationParent(hwnd_, desktop.host);
         if (!layer::IsHostReady(desktop.host, desktop.defView, explorer) ||
-            !layer::IsOverlayAttachedToHost(hwnd_, parent) || graphicsDeviceRecovery_.Pending())
+            !layer::IsOverlayAttachedToHost(hwnd_, desktop.host) || graphicsDeviceRecovery_.Pending())
             return waiting(L"presentation-changed", desktop.host);
-        layer::ShowOverlay(hwnd_, SW_SHOWNOACTIVATE);
+        ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
         if (exitRequested_ || !explorerRecovery_) return;
         if (!customDesktopVisible_ || hwnd_ != preparedRender ||
-            !layer::IsOverlayVisibleOnHost(hwnd_, parent) || explorerDesktopRecreatePending_ ||
+            !layer::IsOverlayVisibleOnHost(hwnd_, desktop.host) || explorerDesktopRecreatePending_ ||
             snowdesktop::ShellDesktopProcessId() != explorer)
         {
-            if (hwnd_ == preparedRender) layer::ShowOverlay(hwnd_, SW_HIDE);
+            if (hwnd_ == preparedRender) ShowWindow(hwnd_, SW_HIDE);
             return waiting(L"show", desktop.host);
         }
         desktopBackdropCompositor_.SetVisible(true);

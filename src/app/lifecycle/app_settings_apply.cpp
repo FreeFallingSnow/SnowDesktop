@@ -7,7 +7,6 @@
 #include "dock/dock_fullscreen_policy.h"
 #include "shell/shell_extension_service.h"
 #include "app/app.h"
-#include "desktop/desktop_layer_recovery.h"
 #include "app/features/app_control_runtime.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "platform/usage_guide.h"
@@ -2339,7 +2338,7 @@ void DesktopApp::EndDesktopPassthrough(
         !hwnd_ || !IsWindow(hwnd_))
         return;
 
-    snowdesktop::desktop_layer_recovery::ShowOverlay(hwnd_, SW_SHOWNOACTIVATE);
+    ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
     if (inputHwnd_ && IsWindow(inputHwnd_))
         ShowWindow(inputHwnd_, SW_SHOWNA);
     desktopBackdropCompositor_.SetVisible(true);
@@ -2407,7 +2406,7 @@ void DesktopApp::ToggleDesktopPassthrough()
     ResetPageNotify();
     ClearOperationHint(operationHintKind_);
     desktopBackdropCompositor_.SetVisible(false);
-    snowdesktop::desktop_layer_recovery::ShowOverlay(hwnd_, SW_HIDE);
+    ShowWindow(hwnd_, SW_HIDE);
     if (inputHwnd_ && IsWindow(inputHwnd_))
         ShowWindow(inputHwnd_, SW_HIDE);
 }

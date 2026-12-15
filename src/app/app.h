@@ -522,7 +522,6 @@ private:
     void RecoverDesktopHostAfterExplorerRestart(const DesktopWindows* confirmedDesktop = nullptr);
     /** @brief 监听桌面宿主窗口状态，检测 Explorer 重启事件。 */
     void WatchDesktopHost(HWND settledHost = nullptr);
-    bool CheckClassicDesktopOrder(const POINT* press = nullptr);
     bool RestartExplorerWithRecovery(bool clearDesktopLayout = false);
     bool BeginExplorerRecovery(DWORD restartProcessId, bool clearDesktopLayout = false);
     void ObserveExplorerRecovery();

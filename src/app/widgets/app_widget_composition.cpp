@@ -2,7 +2,7 @@
 #include "diagnostics/diagnostic_log.h"
 #include "common/utils.h"
 #include "app/render/desktop_backdrop_update_rules.h"
-#include "desktop/desktop_layer_recovery.h"
+#include "dock/dock_settings.h"
 #include "diagnostics/performance_trace.h"
 #include "settings/animation_settings.h"
 #include "widget/view/widget_surface_retention.h"
@@ -1159,8 +1159,7 @@ bool DesktopApp::FlushPendingDesktopWidgetComposition(bool yieldToPopupResize, b
                 // on every icon highlight, scroll tick, or animation frame.
                 const bool inside = scrolling && item.backdropRegistered && PtInRect(&visibleBounds, paintPointer);
                 if (inside != item.pointerInsideGlass && scrolling && item.backdropRegistered &&
-                    !boundsChanged && !animating && !mouseDown_ &&
-                    snowdesktop::desktop_layer_recovery::ClassicPresentationHost(hwnd_))
+                    !boundsChanged && !animating && !mouseDown_ && IsClassicSystemTaskbar())
                     desktopBackdropCompositor_.RefreshDesktopPanelOnHover(item.BackdropOwnerKey(), inside);
                 item.pointerInsideGlass = inside;
             }
