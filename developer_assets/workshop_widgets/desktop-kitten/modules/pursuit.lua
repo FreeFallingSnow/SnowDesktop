@@ -3,6 +3,8 @@
 local hunt = {}
 local abs, sin, cos, pi, sqrt = math.abs, math.sin, math.cos, math.pi, math.sqrt
 local min, max = math.min, math.max
+local strideLength=84
+local shoulderHeight,hipHeight=50,52
 local function lerp(a,b,t) return a+(b-a)*t end
 local function smooth(t)
     t=max(0,min(1,t))
@@ -32,21 +34,23 @@ end
 local function stride(t)
     t=t%1
     local stance=.43
-    if t<=stance then return 84*(stance*.5-t),0,0 end
+    if t<=stance then return strideLength*(stance*.5-t),0,0 end
     local w=(t-stance)/(1-stance)
-    local travel=84*(stance*(smooth(w)-.5)-(1-stance)*w*(1-w)*(1-2*w))
+    local travel=strideLength*(stance*(smooth(w)-.5)-(1-stance)*w*(1-w)*(1-2*w))
     return travel,sin(pi*w)^1.45,sin(2*pi*w)
 end
 
 function hunt.follow(m,e,now)
     local x,y=e.offsetX,e.offsetY
     m.range=length(x,y)
-    m.aim=point(120+x/.75,100+y/.75)
+    -- The host brakes at a fixed DIP distance. Only the skeletal target
+    -- and foot travel belong in the artboard coordinate system.
+    m.aim=point(120+x/m.petScale,100+y/m.petScale)
     if m.range>5 then m.goal=math.atan(x,y) end
     -- Preserve the complete target direction when the follower brakes.
     local distance=length(e.travelX,e.travelY)
     if distance>0 then
-        m.stride=(m.stride+distance)%63
+        m.stride=(m.stride+distance/m.petScale)%strideLength
         m.moved=now
         if m.range>49 then m.action=nil end
     end
@@ -61,7 +65,7 @@ local function leg(project,front,side,t,run,press,step)
     local start=front and 30 or -33
     local pad=front and 37 or -36
     local x=start+u*(front and .35 or .17)
-    local height=(front and 53 or 55)+3*run+step+press
+    local height=(front and shoulderHeight or hipHeight)+3*run+step+press
     local root=point(x,-height)
     local foot=point(pad+u,-lift*(front and 14 or 12))
     local angle=front and (.31+.015*u-.87*lift*roll) or (.23+.013*u+.25*lift)
@@ -96,7 +100,7 @@ function hunt.pose(m,now)
     local threshold=m.axial and .62 or .72
     m.axial=abs(dy)>threshold
     local frontView,backView=m.axial and dy>0,m.axial and dy<0
-    local t=m.stride/63
+    local t=m.stride/strideLength
     local running=m.moved and now-m.moved<95 and m.range>49
     if running then
         m.attack,m.stopped=nil,nil
@@ -113,8 +117,8 @@ function hunt.pose(m,now)
     local reach=active and smooth((w-.05)/.36)*(1-smooth((w-.55)/.41)) or 0
     local side=elapsed<750 and 1 or -1
     local lift=active and sin(pi*w)^2 or 0
-    local room=min(29,max(0,64-(m.range or 60)/.75))
-    local center=120
+    local room=m.aim and max(0,64-length(m.aim[1]-120,m.aim[2]-100)) or 0
+    local center,shift=120,0
     local settle=m.aim and (1-run)*smooth((55-m.range)/6)*smooth(m.range/5) or 0
     if settle>0 then
         -- Step under the chosen paw when facing the viewer. In profile,
@@ -125,12 +129,16 @@ function hunt.pose(m,now)
         elseif backView then
             align=m.aim[1]+side*3*reach
         else
-            local clearance=83+9*max(0,-dy)
+            local clearance=94+5*max(0,-dy)
             align=m.aim[1]-(dx>0 and 1 or -1)*clearance
         end
         -- The preparatory step happens once as we brake. Do not slide
         -- every planted paw back and forth during each swat.
-        center=lerp(120,min(152,max(88,align)),settle)
+        local desired=lerp(120,min(176,max(64,align)),settle)
+        center=min(152,max(88,desired))
+        -- The stop distance is fixed in DIPs. On large beds, move the
+        -- artboard within its margin so the bead stays clear of the face.
+        shift=desired-center
     end
     local ground=164-12*abs(dy)-min(10,room)*dy*settle
     if backView then ground=ground-6*settle end
@@ -144,10 +152,10 @@ function hunt.pose(m,now)
     local function project(p,v)
         return point(center+p[1]*dx+v*dy,ground+.35*(p[1]*dy-v*dx)+p[2])
     end
-    local pose={dx=dx,dy=dy,center=center,yaw=yaw,ground=ground,legs={},run=run,
+    local pose={dx=dx,dy=dy,center=center,shift=shift,yaw=yaw,ground=ground,legs={},run=run,
         phase=t,pulse=sin(now*.004),reach=reach,side=side}
-    pose.hip=project(point(-33,-55-3*run-hips),0)
-    pose.chest=project(point(30,-53-3*run-wave-press),0)
+    pose.hip=project(point(-33,-hipHeight-3*run-hips),0)
+    pose.chest=project(point(30,-shoulderHeight-3*run-wave-press),0)
     pose.back=backView
     pose.front=frontView
     for _,s in ipairs({-1,1}) do
@@ -158,7 +166,7 @@ function hunt.pose(m,now)
             if moving then
                 -- The returned offset is already relative to the moving pet
                 -- centre. Keep the short contact hold on the actual bead.
-                local aim=tween(limb.foot,m.aim,reach)
+                local aim=tween(limb.foot,point(m.aim[1]-shift,m.aim[2]),reach)
                 aim[2]=aim[2]-13*lift*(1-reach)
                 local bend=abs(dx)<.46 and -side*(dy>0 and 1 or -1) or (dx>0 and 1 or -1)
                 local d=length(aim[1]-limb.root[1],aim[2]-limb.root[2])

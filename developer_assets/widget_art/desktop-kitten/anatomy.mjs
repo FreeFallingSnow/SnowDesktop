@@ -36,7 +36,7 @@ export function pose(ms,p,flip) {
     k(sit,{18:nest||lift?0:1})
     k(curl,{18:nest?1:0})
     k(carry,{18:lift?1:0})
-    k(chest,{90:91-14*lean,91:95+breath+18*lean})
+    k(chest,{90:91-18*lean,91:95+breath+6*lean})
     const [tx,ty]=seat(191,406)
     k(tail,{90:tx,91:ty,15:.22*wave+.08*lean})
     k(ribs,{90:123,91:103+breath})

@@ -23,7 +23,7 @@ function gait.pose(p)
     -- At either end of the spine foreshorten the far pair under the ribs.
     local neck={p.center-sign*36,p.chest[2]+4}
     local hip={p.center+sign*34,p.hip[2]+3}
-    local head={neck[1]-sign*(13-8*p.reach),neck[2]-46+3*p.reach}
+    local head={neck[1]-sign*(17-8*p.reach),neck[2]-41+3*p.reach}
     if axial then
         local direction=p.back and -1 or 1
         local cx=p.center+direction*p.dx*7

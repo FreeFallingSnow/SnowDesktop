@@ -11,6 +11,17 @@ local curledEvents = {click = bedEvents.click, contextMenu = bedEvents.contextMe
 local petEvents = {click = {id = "pet"}, contextMenu = {id = "pet.menu"}}
 local petSurface = {surface = "floating", floatingId = petId}
 local pauseHidden = {whenHidden = "pause"}
+local sceneWidth,sceneHeight=262,200
+-- Give a large kitten room to step back from the toy. The extra space
+-- is transparent and outside the interaction regions.
+local petWidth,petHeight=288,200
+
+-- The floating API uses DIPs. Use the desktop action's logical bounds
+-- before opening either surface, so both inherit the actual bed scale.
+local function sceneScale(ctx)
+    local size=ctx.logicalSize
+    return math.min(size.width/sceneWidth,size.height/sceneHeight)
+end
 
 local function setup(ctx)
     local now = time.monotonic()
@@ -21,7 +32,7 @@ local function setup(ctx)
 end
 
 local function render(_, model)
-    local scene = canvas(262, 200)
+    local scene = canvas(sceneWidth, sceneHeight)
     local c = scene.at(5,-12)
     local hint
     if model.failed then
@@ -33,7 +44,7 @@ local function render(_, model)
     end
     bed(c, model)
     props.jar(scene.at(225,115), model.lid or 1)
-    if not model.away then kitten.hearts(c.at(1,-4,.84),model) end
+    if not model.away then kitten.hearts(kitten.surface(c,model),model) end
     c.region("bed", 100, 115, 182, 106, 44, hint, bedEvents)
     if not model.away then
         c.region("curled", 97, 88, 150, 86, 34, hint, curledEvents)
@@ -50,12 +61,15 @@ local function floating(ctx, model)
         props.fish(canvas().at(100,100,3.1))
         return
     elseif ctx.floatingId == "wand" then
-        if model.wand then props.lure(canvas(232,232),model.wand) end
+        local w=model.wand
+        if w then props.lure(canvas(w.width,w.height),w) end
         return
     elseif ctx.floatingId ~= petId then
         return
     end
-    local c = canvas(240,200)
+    local shift=model.hunt and model.hunt.shift or 0
+    local frame=canvas(petWidth,petHeight).at((petWidth-240)/2+shift,0)
+    local c = kitten.surface(frame,model)
     if not model.held and not model.hunt then
         c.oval(119,179,model.playing and 82 or 62,6,0x241524,nil,nil,0.16)
         c.oval(112,178,52,3,0x241524,nil,nil,0.10)
@@ -72,15 +86,17 @@ local function floating(ctx, model)
     end
     if model.right then c=c.mirror(240) end
     local hint=l10n.tr("lua_widget.desktop_kitten.pet")
-    local low=model.playing or model.action=="alert"
-    c.region("head",low and 75 or 91,low and 76 or 55,95,82,31,hint,petEvents,true)
-    c.region("body",low and 94 or 97,126,62,91,25,hint,petEvents,true)
+    local lean=model.action=="crouch" or model.action=="rise" or model.action=="rest"
+    c.region("head",lean and 79 or 91,lean and 58 or 55,90,78,31,hint,petEvents,true)
+    c.region("body",lean and 94 or 97,126,62,91,25,hint,petEvents,true)
     c.region("haunch",143,136,62,74,29,hint,petEvents,true)
 end
 
-local function release(m, dragging, lure)
+local function release(m, dragging, lure, scale)
+    local height=math.max(32,math.min(math.floor(2048*petHeight/petWidth),math.floor(petHeight*scale+.5)))
+    local width=math.ceil(petWidth*height/petHeight)
     local options = {
-        width=180, height=150, padding=0, showHeader=false, background="none", focus="none",
+        width=width, height=height, padding=0, showHeader=false, background="none", focus="none",
         draggable=true, hitTest="regions", scope="instance", defaultTopmost=true,
         placement={anchor="bottomRight", inset=24}, rememberPosition=true,
     }
@@ -89,6 +105,7 @@ local function release(m, dragging, lure)
     m.away = widget.openFloating(petId,options)==true
     m.failed = not m.away
     if m.away then
+        m.petScale=height/petHeight
         m.right, m.held = false, dragging or false
         kitten.act(m,"rise")
     end
@@ -114,14 +131,15 @@ local function finishPlay(m,cancel)
     schedule.after("bed.sync",1,pauseHidden)
 end
 
-local function take(m,id)
+local function take(m,id,scale)
     local wand=id=="wand"
     if wand and not m.away then
-        release(m,false,true)
+        release(m,false,true,scale)
         if not m.away then return end
         m.lured=true
     end
-    local size=wand and 232 or 64
+    local held=wand and props.pickup(scale)
+    local size=wand and held.width or 64
     local accepted=widget.openFloating(id,{
         width=size,height=size,padding=0,background="none",showHeader=false,focus="none",
         hitTest="regions",startDrag=true,defaultTopmost=true,
@@ -131,7 +149,7 @@ local function take(m,id)
         m.snack=accepted==true
         if m.snack then props.lid(m,true) end
     elseif accepted then
-        m.wand={x=116,y=116,angle=2.55,vx=0,vy=0,tipX=51,tipY=160,endX=38,endY=181}
+        m.wand=held
         m.playing=true
         kitten.act(m,"crouch")
     else
@@ -168,6 +186,10 @@ local function propEvent(m,e)
 end
 
 local function lifecycle(m,e)
+    if e.action=="opened" or e.action=="boundsChanged" then
+        m.petScale=math.min(e.width/petWidth,e.height/petHeight)
+        return true
+    end
     if e.action=="closed" or e.action=="failed" then
         home(m,e.action=="failed")
     elseif e.action=="followMove" and m.playing then
@@ -187,7 +209,7 @@ local function lifecycle(m,e)
         kitten.act(m,"land")
     elseif e.action=="visibilityChanged" and not e.visible then
         m.held=false
-    elseif e.action~="opened" and e.action~="visibilityChanged" then
+    elseif e.action~="visibilityChanged" then
         return false
     end
     return true
@@ -219,7 +241,7 @@ local function event(ctx,m,e)
         if (e.id=="toggle" or e.id=="recall") and m.away then
             recall(m)
         elseif (e.id=="release" or e.id=="toggle" or e.id=="lift") and not m.away then
-            release(m,e.id=="lift",false)
+            release(m,e.id=="lift",false,sceneScale(ctx))
         elseif e.id=="pet" and e.floatingId==petId then
             kitten.act(m,"pat")
         elseif e.id=="feed" then
@@ -229,7 +251,7 @@ local function event(ctx,m,e)
         elseif e.id=="play" then
             kitten.act(m,"alert")
         elseif e.id=="snack.take" or e.id=="wand.take" then
-            take(m,e.id=="snack.take" and "snack" or "wand")
+            take(m,e.id=="snack.take" and "snack" or "wand",sceneScale(ctx))
         end
     elseif e.kind=="floating" then
         if e.floatingId==petId then

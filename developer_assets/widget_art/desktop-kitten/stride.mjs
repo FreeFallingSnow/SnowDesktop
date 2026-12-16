@@ -3,7 +3,7 @@ import {bone,node,mesh,machine} from './rive.mjs'
 // One full painting per view, all in a 1086 x 362 atlas. Branch the mesh
 // below the belly so a bent wrist cannot drag the opposite leg across it.
 // A matching copy of the hidden side is drawn behind the continuous skin.
-export function stride(dir) {
+export function stride(dir,skullWidth) {
     const controls=[]
     const bind=(name,id,prop,lo,hi,value)=>controls.push([name,id,prop,lo,hi,value])
     const root=node('Heading')
@@ -24,10 +24,23 @@ export function stride(dir) {
         return id
     }
     const size=[1086,362]
-    const layer=(parent,xs,ys,rest,weights,sx,sy)=>{
+    const layer=(parent,xs,ys,rest,weights,sx,sy,headWidth)=>{
         const names=Object.keys(rest)
         const guides=names.map(name=>[joints[name],rest[name][0]*sx,rest[name][1]*sy])
-        mesh(parent,0,xs,ys,(x,y)=>[x*sx,y*sy],guides,(x,y)=>{
+        // Measure the skull, not the sprite bounds (the tail changes both).
+        // Fade the correction into the neck with the existing skin weights.
+        const sample=(x,y)=>{
+            if (headWidth) {
+                const head=weights(x,y).find(([name])=>name==='head')
+                if (head) {
+                    const gain=(skullWidth/(headWidth*sx)-1)*head[1]/255
+                    x+=(x-rest.head[0])*gain
+                    y+=(y-rest.head[1])*gain
+                }
+            }
+            return [x*sx,y*sy]
+        }
+        mesh(parent,0,xs,ys,sample,guides,(x,y)=>{
             const w=weights(x,y)
             return w.map(([name,k])=>[names.indexOf(name),k/255])
         },size)
@@ -88,7 +101,7 @@ export function stride(dir) {
     const xFore=[48,106,124,146,165,181,201,216]
     const xHind=[302,322,337,357,375,388,410,446]
     const top=[3,42,75,104,128,146,165,176,190,205,221,239,251,262]
-    layer(profile,[...xFore,237,264,283,...xHind],top,side,sideWeights,sx,sy)
+    layer(profile,[...xFore,237,264,283,...xHind],top,side,sideWeights,sx,sy,148)
     layer(profile,xFore,foreY.slice(3),side,sideWeights,sx,sy)
     layer(profile,xHind,hindY.slice(3),side,sideWeights,sx,sy)
 
@@ -120,7 +133,7 @@ export function stride(dir) {
         }
         const L=[-87,-62,-44,-29,-13,-5].map(x=>center+x)
         const R=[5,13,29,44,62,87,101].map(x=>center+x)
-        const draw=(xs,ys)=>layer(parent,xs,ys,rest,weights,.46,.422)
+        const draw=(xs,ys)=>layer(parent,xs,ys,rest,weights,.46,.422,rear?135:157)
         draw([...L,center,...R],[6,46,78,103,125,144,166,185,197,220,240,255,267])
         draw(L,[267,279,293,305,317,329,354])
         draw(R,[267,279,293,305,317,329,354])

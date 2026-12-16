@@ -41,7 +41,7 @@ return function(c, model)
         for _,x in ipairs({81,120}) do c.oval(x,115,3.2,1.6,0xDFC2A1) end
     else
         c.oval(99,126,62,12,0x845342,nil,nil,0.30)
-        kitten.draw(c.at(1,-4,0.84),model)
+        kitten.draw(kitten.surface(c,model),model)
     end
     cushion(c)
 end

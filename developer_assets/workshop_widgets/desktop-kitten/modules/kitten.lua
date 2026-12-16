@@ -18,6 +18,15 @@ local function sample(model, name, progress, mirror)
     lastSample = ms
 end
 
+-- Use the same transform for the drawing, hearts and pointer regions.
+-- The seated rig pivots about its paws, the lifted rig about the grip.
+function kitten.surface(c,m)
+    if not m.away then return c.at(1,-4,clips.nestScale) end
+    if m.hunt then return c end
+    local s=clips.seatedScale
+    return c.at(120*(1-s),(m.held and 100 or 178)*(1-s),s)
+end
+
 function kitten.draw(c,m)
     if m.hunt then return gait.draw(c,m.hunt) end
     draw.animation(actor, c.x, c.y, 240*c.scale, 200*c.scale, 1)
