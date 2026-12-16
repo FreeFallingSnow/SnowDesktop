@@ -1,5 +1,5 @@
--- The pursuit solver places paws in screen space. Feed the joints to a
--- skinned Rive body, with one update after all inputs have been assigned.
+-- One Rive state machine draws the entire moving kitten. Pose all joints
+-- before advancing it, so changing view never exposes a previous frame.
 local abs,sin,atan,pi=math.abs,math.sin,math.atan,math.pi
 local body=assert(animation.create(resource.rive("stride"),{
     artboard="Stride",stateMachine="Follow",width=360,height=300,
@@ -10,62 +10,115 @@ local function angle(a,b)
 end
 
 function gait.pose(p)
-    local mirrored=p.dx>0
+    local axial=p.front or p.back
+    local mirrored=not axial and p.dx>0
     local sign=mirrored and -1 or 1
     local origin=mirrored and 240 or 0
-    local function x(v) return origin+v*sign end
     local function joint(data,name,position,a)
-        data[name.."X"]=x(position[1])
+        data[name.."X"]=origin+position[1]*sign
         data[name.."Y"]=position[2]
         data[name.."A"]=a*sign
     end
-    local showFore=not p.back or abs(p.dx)>.59
-    local front={fFar=not p.front and showFore and 1 or 0,
-        fNear=p.front and 1 or 0, FFar=showFore and 1 or 0}
-    local rear={hFar=1,HFar=1}
+    -- The view perpendicular to the spine has the full projected stride.
+    -- At either end of the spine foreshorten the far pair under the ribs.
+    local neck={p.center-sign*36,p.chest[2]+4}
+    local hip={p.center+sign*34,p.hip[2]+3}
+    local head={neck[1]-sign*(13-8*p.reach),neck[2]-46+3*p.reach}
+    if axial then
+        local direction=p.back and -1 or 1
+        local cx=p.center+direction*p.dx*7
+        local shoulderY=(p.front and p.chest[2] or p.hip[2])+4
+        neck={cx,shoulderY-4}
+        hip={cx,shoulderY+6}
+        head={cx+p.dx*9,shoulderY-41}
+    end
+    head[2]=math.max(50,head[2])
+    local front,rear={fBehind=0,FBehind=0},{}
+    local width={19,15,13,12}
+    local vertical={0,21,40,56}
     for _,leg in ipairs(p.legs) do
-        local near=leg.side*sign>0
+        local near=leg.side*sign*(axial and -1 or 1)>0
         local name=leg.front and (near and "F" or "f") or (near and "H" or "h")
         local data=leg.front and front or rear
-        local pins={leg.root,leg.joint,leg.ankle or leg.foot,leg.ankle and leg.foot}
+        local pins={leg.root,leg.joint,leg.wrist,leg.foot}
+        if not leg.front then
+            rear[name.."Pad"]=p.back and math.max(0,math.min(1,(leg.lift-.38)*2.3)) or 0
+        end
+        local toward=leg.front==p.front
+        local reaching=leg.front and leg.side==p.side and p.reach>0
+        if p.back and leg.front then
+            -- At the peak the extended foreleg is wholly occluded by the
+            -- back and head. Do not project it above the ears.
+            front[name.."Behind"]=reaching and math.max(0,1-3*p.reach) or 1
+        end
+        if axial then
+            local lateral=leg.side*(p.back and -1 or 1)
+            local anchor=neck[1]
+            local y=p.front and neck[2]+8 or hip[2]-4
+            for i,pin in ipairs(pins) do
+                local separation=toward and width[i] or width[i]*(i<3 and .55 or .74)
+                local ideal=anchor+lateral*separation
+                local depth=toward and (i-1)*.21 or math.max(0,i-2)*.29
+                local ax=ideal+math.max(-18,math.min(18,(pin[1]-ideal)*depth))
+                local ay=y+vertical[i]
+                local delta=math.max(-12,math.min(14,pin[2]-ay))
+                ay=ay+delta*(i-1)/3
+                if not toward then ay=ay-math.max(0,i-2)*3 end
+                if p.front and p.reach>0 then
+                    -- Both limbs share weight transfer, with the supporting
+                    -- wrist kept out of the path of the paw in the air.
+                    ax=ax+(ideal-ax)*p.reach
+                end
+                if reaching then
+                    local pull=p.reach*(i-1)/3
+                    ax=ax+(pin[1]-ax)*pull
+                    ay=ay+(pin[2]-ay)*pull
+                end
+                pins[i]={ax,ay}
+            end
+        else
+            local anchor=leg.front and neck or hip
+            local base=anchor[1]+(leg.front and 5 or 2)*sign
+            local h=anchor[2]+(near and 1 or -4)
+            pins[1]={base,h}
+            -- The shoulder blade slides a little while the upper arm folds
+            -- against the chest. Keep the belly side of the thigh supported.
+            local pull=leg.front and .44 or .33
+            if reaching then pull=pull+(.93-pull)*p.reach end
+            local joint=pins[2]
+            local offset=leg.front and 0 or -1
+            pins[2]={base+offset*sign+(joint[1]-base)*pull,
+                h+21+(joint[2]-h-21)*pull}
+            if not reaching then
+                local middle=(pins[2][1]+pins[4][1])*.5
+                pins[3]={middle+(pins[3][1]-middle)*.74,pins[3][2]}
+            end
+        end
         for i,pos in ipairs(pins) do
-            local prev,nextPos=pins[i-1],pins[i+1]
-            local a
-            if prev and nextPos then
-                a=angle(prev,nextPos)
-            elseif nextPos then
-                a=angle(pos,nextPos)*.55
-            else
-                a=angle(prev,pos)*(.12+((leg.front and leg.side==p.side) and .78*p.reach or 0))
+            local a=0
+            if i==2 or i==3 then
+                a=angle(pins[i-1],pins[i+1])*(axial and .35 or .72)
+            elseif i==4 then
+                a=axial and 0 or -sign*leg.roll*leg.lift*.38
+                if leg.front and leg.side==p.side then a=a+angle(leg.wrist,pos)*.82*p.reach end
             end
             joint(data,name..(i-1),pos,a)
         end
     end
-    local dx=abs(p.dx)
-    local tilt=atan(p.hip[2]-p.chest[2],math.max(38,49*dx))
-    local trunk={mirror=sign,origin=origin,bodyV=p.back and 0 or 1,bodyW=.60+.40*dx,
-        bibV=p.front and 1 or 0,bibW=.86,backV=p.back and 1 or 0,backW=.99+.15*dx,
-        tailVisible=(dx>.30 or p.back) and 1 or 0,tailX=x(p.hip[1])+14*dx,tailY=p.hip[2]+4}
-    joint(trunk,"body",{p.center,(p.hip[2]+p.chest[2])*.5},tilt*sign*dx)
-    joint(trunk,"bib",p.chest,0)
-    joint(trunk,"back",{p.center-16*p.dx,p.hip[2]-4},0)
-    local flick=.20*p.pulse+.1*p.run*sin(2*pi*p.phase)
-    trunk.t0=.37
-    trunk.t1=-.14
-    trunk.t2=-.5
-    trunk.t3=-.57
-    trunk.t4=-.5+.22*p.run
-    trunk.t5=-.40+flick
-    trunk.t6=-.23+flick
+    local trunk={mirror=sign,origin=origin,profile=axial and 0 or 1,
+        toward=p.front and 1 or 0,away=p.back and 1 or 0}
+    local flick=.12*p.pulse*(1-p.run)+.10*p.run*sin(2*pi*p.phase)
+    p.head,p.chest,p.hip=head,neck,hip
+    joint(trunk,"head",head,-.13*sign*p.reach)
+    joint(trunk,"neck",neck,0)
+    joint(trunk,"hip",hip,0)
+    local x,y=hip[1],hip[2]
     if p.back then
-        trunk.tailX=x(p.hip[1])+13
-        trunk.tailY=p.hip[2]+2
-        trunk.t0=.78
-        trunk.t1=-.25
-        trunk.t2=-.38
-        trunk.t3=-.48
-        trunk.t4=-.50
-        trunk.t5=-.43+flick
+        joint(trunk,"tail",{x+13,y-32},flick*.22)
+        joint(trunk,"tip",{head[1]+24+21*flick,head[2]-6},flick)
+    else
+        joint(trunk,"tail",{x+(29-8*p.reach)*sign,y-30},flick*.6)
+        joint(trunk,"tip",{x+(25+27*flick-9*p.reach)*sign,y-63},flick)
     end
     assert(body:set(front))
     assert(body:set(rear))
@@ -73,14 +126,8 @@ function gait.pose(p)
     assert(body:advance(0))
 end
 
-function gait.draw(c,p,actor)
-    c.oval(p.center,p.ground+5,42+25*abs(p.dx),7+11*abs(p.dy),0x241524,nil,nil,.16)
-    local function head()
-        local scale=p.back and .9 or .99
-        draw.animation(actor,c.x+(p.head[1]-120*scale)*c.scale,c.y+(p.head[2]-100*scale)*c.scale,
-            240*c.scale*scale,200*c.scale*scale,1)
-    end
+function gait.draw(c,p)
+    c.oval(p.center,p.ground+5,40+30*abs(p.dx),6+10*abs(p.dy),0x241524,nil,nil,.16)
     draw.animation(body,c.x,c.y,240*c.scale,200*c.scale,1)
-    head()
 end
 return gait

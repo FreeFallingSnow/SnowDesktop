@@ -1,90 +1,137 @@
 import {bone,node,mesh,machine} from './rive.mjs'
 
-// Leg joints are projected in Lua. A ring of vertices follows the orientation
-// of each joint, with overlapping weights either side of the bend.
+// One full painting per view, all in a 1086 x 362 atlas. Branch the mesh
+// below the belly so a bent wrist cannot drag the opposite leg across it.
+// A matching copy of the hidden side is drawn behind the continuous skin.
 export function stride(dir) {
     const controls=[]
-    const bind=(name,id,prop,low,high,initial)=>controls.push([name,id,prop,low,high,initial])
-    const pivot=(name,parent)=>{
-        const id=bone(name,parent,0)
+    const bind=(name,id,prop,lo,hi,value)=>controls.push([name,id,prop,lo,hi,value])
+    const root=node('Heading')
+    bind('mirror',root,16,-1,1,1)
+    bind('origin',root,13,0,240,0)
+    const joints={}
+    for(const name of ['head','neck','hip','tail','tip',...['f','F','h','H'].flatMap(
+        leg=>[0,1,2,3].map(i=>leg+i))]) {
+        const id=bone(name,root,0)
+        joints[name]=id
         bind(name+'X',id,90,-32,272,120)
         bind(name+'Y',id,91,-32,232,100)
         bind(name+'A',id,15,-3.2,3.2,0)
+    }
+    function surface(name,visible=0) {
+        const id=node(name,root)
+        bind(name,id,18,0,1,visible)
         return id
     }
-    const facing=node('Direction')
-    bind('mirror',facing,16,-1,1,1)
-    bind('origin',facing,13,0,240,0)
-    const bindings=new Map()
-    function leg(name,front,repeat=false) {
-        const xs=front?[346,397,470]:[571,658,735]
-        const rows=front?[83,144,224]:[81,127,171,225]
-        const axis=front?[415,406,393]:[659,643,659,617]
-        const rest=front?[0,25,59]:[0,23,49,67]
-        const layer=node(name+' depth',facing)
-        bind(name+(repeat?'Near':'Far'),layer,18,0,1,0)
-        // Give the ring centre to the joint chain. Retain a short rest
-        // offset for rounding the elbow without folding the inner contour.
-        const rounding=front ? .23 : .45
-        const parts=repeat?bindings.get(name):rows.map((_,i)=>[pivot(name+i,facing),0,rest[i]*rounding])
-        bindings.set(name,parts)
-        const bands=front?[28,80,106,128,144,161,185,206,225,253]:
-            [28,73,99,114,127,142,155,171,187,204,225,253]
-        function at(y) {
-            const i=Math.max(0,rows.findLastIndex((v,j)=>v<=y && j<rows.length-1))
-            return [i,(y-rows[i])/(rows[i+1]-rows[i])]
+    const size=[1086,362]
+    const layer=(parent,xs,ys,rest,weights,sx,sy)=>{
+        const names=Object.keys(rest)
+        const guides=names.map(name=>[joints[name],rest[name][0]*sx,rest[name][1]*sy])
+        mesh(parent,0,xs,ys,(x,y)=>[x*sx,y*sy],guides,(x,y)=>{
+            const w=weights(x,y)
+            return w.map(([name,k])=>[names.indexOf(name),k/255])
+        },size)
+    }
+    const single=name=>[[name,255]]
+    const mix=(a,b,t)=>{
+        const v=Math.min(255,Math.max(0,Math.round(255*t)))
+        return [[a,255-v],[b,v]]
+    }
+    const ramp=(value,stops,names)=>{
+        const i=stops.findIndex(v=>value<v)
+        if(i<0) return single(names.at(-1))
+        if(!i) return single(names[0])
+        return mix(names[i-1],names[i],(value-stops[i-1])/(stops[i]-stops[i-1]))
+    }
+    function limb(name,anchors) {
+        return Object.fromEntries(anchors.map((p,i)=>[name+i,p]))
+    }
+    function flex(name,y,anchors) {
+        // Spread the inside of a bend across adjacent bones, retaining
+        // full weight at the foot so the supporting toes stay planted.
+        const j=y<(anchors[1][1]+anchors[2][1])/2?1:2
+        const distance=y-anchors[j][1]
+        const radius=Math.min(18,(anchors[j+1][1]-anchors[j][1])*.44)
+        if(Math.abs(distance)<radius) {
+            const t=(distance+radius)/(2*radius)
+            const a=Math.round(255*radius*(1-t)**2/(anchors[j][1]-anchors[j-1][1]))
+            const b=Math.round(255*radius*t*t/(anchors[j+1][1]-anchors[j][1]))
+            return [[name+(j-1),a],[name+j,255-a-b],[name+(j+1),b]]
         }
-        mesh(layer,0,xs,bands,(x,y)=>{
-            const [i,t]=at(y)
-            const v=Math.min(1,Math.max(0,t))
-            const mid=axis[i]*(1-v)+axis[i+1]*v
-            const offset=(rest[i+1]-rest[i])*(t-v)
-            return [(x-mid)*(front ? .35 : .32),
-                (rest[i]+(rest[i+1]-rest[i])*v)*rounding+offset]
-        },parts,(_,y)=>{
-            const [i,t]=at(y)
-            // A quadratic blend through the elbow rounds both edges of
-            // the forearm, even when the wrist comes back toward the chest.
-            if (front && Math.abs(i+t-1)<.52) {
-                const u=(i+t-.48)/1.04
-                const a=Math.round(.52*(1-u)**2*255), b=Math.round(.52*u*u*255)
-                return [[0,a/255],[1,(255-a-b)/255],[2,b/255]]
-            }
-            const w=Math.round(Math.max(0,Math.min(1,t))*255)/255
-            return [[i,1-w],[i+1,w]]
-        })
+        return ramp(y,anchors.map(p=>p[1]),anchors.map((_,i)=>name+i))
     }
-    function torso(name,x1,y1,x2,y2,w,h) {
-        const id=pivot(name,facing)
-        bind(name+'W',id,16,.4,1.6,1)
-        bind(name+'V',id,18,0,1,0)
-        mesh(id,0,[x1,x2],[y1,y2],(x,y)=>[(x===x1?-1:1)*w/2,
-            (y===y1?-1:1)*h/2],[[id]],()=>[[0,1]])
+    const arm=[[180,201],[181,254],[174,301],[164,330]]
+    const leg=[[339,199],[337,244],[358,281],[351,330]]
+    const profile=surface('profile',1)
+    const sx=.44,sy=.442
+    const foreY=[223,238,251,262,278,293,306,319,332,353]
+    const hindY=[221,239,251,262,272,284,300,318,330,352]
+    for(const [name,anchors,xs,ys] of [
+        ['f',arm,[124,148,169,192,207],foreY],
+        ['h',leg,[318,338,355,375,392],hindY]]) {
+        layer(profile,xs,ys,limb(name,anchors),(_,y)=>flex(name,y,anchors),sx,sy)
     }
-    const tail=node('Tail',facing)
-    bind('tailVisible',tail,18,0,1,1)
-    const chain=[]
-    for(let i=0;i<7;i++){
-        const id=bone('Tail'+i,i?chain[i-1][0]:tail,12,i>0)
-        chain.push([id,12*i,0])
-        bind('t'+i,id,15,-2,2,0)
-        if(!i) {
-            bind('tailX',id,90,0,240,120)
-            bind('tailY',id,91,0,200,110)
+    const side={head:[141,98],neck:[168,202],hip:[335,198],
+        tail:[399,128],tip:[390,55],...limb('F',arm),...limb('H',leg)}
+    function sideWeights(x,y) {
+        if(x>=353 && y<=176) {
+            const t=(x-353)/35+(150-y)/54
+            if(t<1) return mix('hip','tail',t)
+            return mix('tail','tip',(138-y)/65)
         }
+        if(x>=306 && y<=104) return single('tip')
+        if(y<=165 && x<226) return mix('head','neck',(y-137)/36)
+        if(x<=216 && y>=190 && (x>=146 || y>222)) return flex('F',y,arm)
+        if(x>=302 && y>=190) return flex('H',y,leg)
+        return mix('neck','hip',(x-190)/123)
     }
-    mesh(tail,0,Array.from({length:15},(_,i)=>16+19*i),[348,432],
-        (x,y)=>[(x-35)*12/38,(y-390)*.33],chain,(x)=>{
-            const u=(x-35)/38,i=Math.floor(u)
-            return i<0?[[0,1]]:i>=6?[[6,1]]:i===u?[[i,1]]:[[i,128/255],[i+1,127/255]]
-        })
-    leg('h',false)
-    leg('f',true)
-    torso('body',20,49,284,241,120,73)
-    leg('f',true,true)
-    leg('H',false)
-    leg('F',true)
-    torso('bib',309,279,490,475,68,69)
-    torso('back',521,282,754,477,85,71)
+    const xFore=[48,106,124,146,165,181,201,216]
+    const xHind=[302,322,337,357,375,388,410,446]
+    const top=[3,42,75,104,128,146,165,176,190,205,221,239,251,262]
+    layer(profile,[...xFore,237,264,283,...xHind],top,side,sideWeights,sx,sy)
+    layer(profile,xFore,foreY.slice(3),side,sideWeights,sx,sy)
+    layer(profile,xHind,hindY.slice(3),side,sideWeights,sx,sy)
+
+    function endView(rear) {
+        const parent=surface(rear?'away':'toward')
+        const center=rear?883:604
+        const ground=rear?331:330
+        const widths=rear?[40,33,28,29]:[44,32,26,25]
+        const rows=rear?[195,246,287,ground]:[198,249,300,ground]
+        const left=rear?'h':'F',right=rear?'H':'f'
+        const anchors=sign=>rows.map((v,i)=>[center+sign*widths[i],v])
+        const l=anchors(-1),r=anchors(1)
+        const rest={head:[center,94],neck:[center,179],hip:[center,205],
+            tail:[912,130],tip:[936,81],...limb(left,l),...limb(right,r)}
+        const weights=(x,y)=>{
+            if(rear && x>=895 && y<=166)
+                return ramp(y,[78,127,183],['tip','tail','hip'])
+            if(y<=185) return mix('head',rear?'hip':'neck',(y-111)/74)
+            if(x===center) return single(rear?'hip':'neck')
+            return flex(x<center?left:right,y,l)
+        }
+        // The far paws are narrower in perspective. Leave them behind the
+        // belly instead of exposing them by shifting the near pair sideways.
+        for(const [name,x] of [[rear?'f':'h',center-widths[3]],[rear?'F':'H',center+widths[3]]]){
+            const base=x<center?l:r
+            const behind=rear?surface(name+'Behind'):parent
+            layer(behind,[x-27,x,x+27],[238,262,285,303,319,332,353],
+                limb(name,base),(_,y)=>flex(name,y,base),.355,.39)
+        }
+        const L=[-87,-62,-44,-29,-13,-5].map(x=>center+x)
+        const R=[5,13,29,44,62,87,101].map(x=>center+x)
+        const draw=(xs,ys)=>layer(parent,xs,ys,rest,weights,.46,.422)
+        draw([...L,center,...R],[6,46,78,103,125,144,166,185,197,220,240,255,267])
+        draw(L,[267,279,293,305,317,329,354])
+        draw(R,[267,279,293,305,317,329,354])
+    }
+    endView(false)
+    endView(true)
+    // The sole is on the back of the raised foot, never on its planted edge.
+    for(const leg of ['h','H']) {
+        const pad=surface(leg+'Pad')
+        mesh(pad,1,[60,87,115],[305,320,336],
+            (x,y)=>[(x-87)*.385,(y-317)*.43],[[joints[leg+'3']]],()=>[[0,1]],[352,352])
+    }
     machine(new URL('assets/stride.riv',dir),controls)
 }

@@ -26,13 +26,16 @@ local function hinge(a,b,upper,lower,sign)
         point(a[1]+d*x,a[2]+d*y)
 end
 
--- Stance covers half a cycle. Ease through the toe-off and landing
--- velocities while the paw is in the air, with the wrist trailing the elbow.
+-- The diagonal pair supports the kitten for 43% of a cycle. The toe
+-- rolls off the ground, passes under the chest and reaches before contact.
+-- Ground-relative speed is zero throughout stance and at both boundaries.
 local function stride(t)
     t=t%1
-    if t<=.5 then return 84*(.25-t),0,0 end
-    local w=2*t-1
-    return -21+42*smooth(w)-42*w*(1-w)*(1-2*w),sin(pi*w)^2,sin(2*pi*w)
+    local stance=.43
+    if t<=stance then return 84*(stance*.5-t),0,0 end
+    local w=(t-stance)/(1-stance)
+    local travel=84*(stance*(smooth(w)-.5)-(1-stance)*w*(1-w)*(1-2*w))
+    return travel,sin(pi*w)^1.45,sin(2*pi*w)
 end
 
 function hunt.follow(m,e,now)
@@ -49,26 +52,31 @@ function hunt.follow(m,e,now)
     end
 end
 
-local function leg(project,front,side,t,run,brace,press,step)
+-- Solve the wrist (or hock) before the upper two segments. In stance
+-- the pad travels at ground speed. Toe-off folds the paw under the forearm.
+local function leg(project,front,side,t,run,press,step)
     local u,lift,roll=stride(t)
-    local v=side*(front and 13 or 15)
-    local start=front and 25 or -24
-    local pad=front and 35 or -27
-    local x=lerp(start, start+u*(front and .28 or .14),run)
-    local elevation=(front and 48 or 52)+step+(front and -5 or 0)*brace+press
-    local root=point(x,-elevation)
-    local foot=point(pad+u*run,-lift*run*(front and 14 or 12))
-    local joint,ankle
+    u,lift,roll=u*run,lift*run,roll*run
+    local v=side*(front and 12 or 14)
+    local start=front and 30 or -33
+    local pad=front and 37 or -36
+    local x=start+u*(front and .35 or .17)
+    local height=(front and 53 or 55)+3*run+step+press
+    local root=point(x,-height)
+    local foot=point(pad+u,-lift*(front and 14 or 12))
+    local angle=front and (.31+.015*u-.87*lift*roll) or (.23+.013*u+.25*lift)
+    local pawLength=front and 12 or 19
+    local distal=point(pawLength*sin(angle),pawLength*cos(angle))
+    local wrist=point(foot[1]-distal[1],foot[2]-distal[2])
+    local joint
     if front then
-        joint,foot=hinge(root,foot,25,34,1)
+        joint,wrist=hinge(root,wrist,24,28,1)
     else
-        local angle=.40+.015*u*run+.38*run*lift
-        ankle=point(foot[1]-18*sin(angle),foot[2]-18*cos(angle))
-        joint,ankle=hinge(root,ankle,23,26,-1)
-        foot=point(ankle[1]+18*sin(angle),ankle[2]+18*cos(angle))
+        joint,wrist=hinge(root,wrist,23,26,-1)
     end
+    foot=point(wrist[1]+distal[1],wrist[2]+distal[2])
     return {front=front,side=side,root=project(root,v),joint=project(joint,v),
-        ankle=ankle and project(ankle,v),foot=project(foot,v),roll=roll*run}
+        wrist=project(wrist,v),foot=project(foot,v),roll=roll,lift=lift}
 end
 
 function hunt.pose(m,now)
@@ -83,6 +91,11 @@ function hunt.pose(m,now)
     m.heading=yaw
     if abs(sin(yaw))>.12 then m.right=sin(yaw)>0 end
     local dx,dy=sin(yaw),cos(yaw)
+    -- Keep a small angular dead band across silhouettes. Otherwise a
+    -- stationary lure near a diagonal can switch the drawing every tick.
+    local threshold=m.axial and .62 or .72
+    m.axial=abs(dy)>threshold
+    local frontView,backView=m.axial and dy>0,m.axial and dy<0
     local t=m.stride/63
     local running=m.moved and now-m.moved<95 and m.range>49
     if running then
@@ -101,32 +114,47 @@ function hunt.pose(m,now)
     local side=elapsed<750 and 1 or -1
     local lift=active and sin(pi*w)^2 or 0
     local room=min(29,max(0,64-(m.range or 60)/.75))
-    local center=120-min(17,11+room)*dx*reach
-    local ground=164-12*abs(dy)-min(10,room)*dy*reach
-    local wave=run*(1.9*cos(4*pi*t))
+    local center=120
+    local settle=m.aim and (1-run)*smooth((55-m.range)/6)*smooth(m.range/5) or 0
+    if settle>0 then
+        -- Step under the chosen paw when facing the viewer. In profile,
+        -- give the paw room in front of the muzzle before reaching up.
+        local align
+        if frontView then
+            align=m.aim[1]-side*6*reach
+        elseif backView then
+            align=m.aim[1]+side*3*reach
+        else
+            local clearance=83+9*max(0,-dy)
+            align=m.aim[1]-(dx>0 and 1 or -1)*clearance
+        end
+        -- The preparatory step happens once as we brake. Do not slide
+        -- every planted paw back and forth during each swat.
+        center=lerp(120,min(152,max(88,align)),settle)
+    end
+    local ground=164-12*abs(dy)-min(10,room)*dy*settle
+    if backView then ground=ground-6*settle end
+    -- The chest drops as weight transfers onto the support pair and
+    -- rises at push-off. The pelvis trails it slightly, the head stays level.
+    local cycle=4*pi*t
+    local wave=run*2.7*cos(cycle+.42)
+    local hips=run*2.6*cos(cycle-.09)
     local high=m.aim and max(0,min(1,(135-m.aim[2])/82)) or 0
-    local press=reach*(5+15*high)
+    local press=reach*(2+8*high)
     local function project(p,v)
-        return point(center+p[1]*dx+v*dy,ground+.45*(p[1]*dy-v*dx)+p[2])
+        return point(center+p[1]*dx+v*dy,ground+.35*(p[1]*dy-v*dx)+p[2])
     end
     local pose={dx=dx,dy=dy,center=center,yaw=yaw,ground=ground,legs={},run=run,
         phase=t,pulse=sin(now*.004),reach=reach,side=side}
-    pose.hip=project(point(-24,-54-wave),0)
-    pose.chest=project(point(25,-49-wave-press),0)
-    pose.back=abs(yaw)>=pi*.7
-    pose.front=dy>=.68
-    local headLift=reach*(5+4*high+10*abs(dx))
-    pose.head=project(point(45-17*reach,-77-.48*wave-press-headLift),0)
-    pose.head[2]=max(55,pose.head[2])
-    if pose.back then
-        pose.head[1]=center+36*dx
-        pose.head[2]=max(56,ground-96+6*abs(dx)-wave*.5-6*reach)
-    end
+    pose.hip=project(point(-33,-55-3*run-hips),0)
+    pose.chest=project(point(30,-53-3*run-wave-press),0)
+    pose.back=backView
+    pose.front=frontView
     for _,s in ipairs({-1,1}) do
         for _,front in ipairs({false,true}) do
             local phase=t+(s==1 and 0 or .5)+(front and 0 or .5)
             local moving=front and s==side and reach>0
-            local limb=leg(project,front,s,phase,run,1-run,front and press or 0,wave)
+            local limb=leg(project,front,s,phase,run,front and press or 0,front and wave or hips)
             if moving then
                 -- The returned offset is already relative to the moving pet
                 -- centre. Keep the short contact hold on the actual bead.
@@ -134,12 +162,23 @@ function hunt.pose(m,now)
                 aim[2]=aim[2]-13*lift*(1-reach)
                 local bend=abs(dx)<.46 and -side*(dy>0 and 1 or -1) or (dx>0 and 1 or -1)
                 local d=length(aim[1]-limb.root[1],aim[2]-limb.root[2])
-                if d>59 then
-                    limb.root=tween(limb.root,aim,min(15,d-59)/d)
+                -- Slide the shoulder with the rib cage at full extension.
+                -- A close target can be nearer than the difference in upper
+                -- arm and forearm lengths. Fold the wrist for the last 12 units.
+                if d>63 then
+                    limb.root=tween(limb.root,aim,(d-63)/d)
+                    d=63
                 end
-                local joint,pad=hinge(limb.root,aim,25,34,bend)
-                limb.joint=tween(limb.joint,joint,smooth(reach*2))
-                limb.foot=pad
+                local rx,ry=aim[1]-limb.root[1],aim[2]-limb.root[2]
+                local ux,uy=0,1
+                if d>.001 then ux,uy=rx/d,ry/d end
+                local span=min(12,.55*d)
+                local flex=bend*sqrt(max(0,144-span*span))
+                local wrist=point(aim[1]-span*ux-flex*uy,aim[2]-span*uy+flex*ux)
+                local elbow=hinge(limb.root,wrist,24,28,bend)
+                limb.joint=tween(limb.joint,elbow,smooth(reach*2))
+                limb.wrist=tween(limb.wrist,wrist,smooth(reach*2))
+                limb.foot=aim
             end
             pose.legs[#pose.legs+1]=limb
         end

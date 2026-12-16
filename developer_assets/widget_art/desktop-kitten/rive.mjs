@@ -91,7 +91,7 @@ export function path(parent, points, color, edge, thickness) {
 // Coordinates are relative to the unposed part. Each guide supplies its
 // rest-space origin and a Rive transform component. Rive computes the
 // inverse bind and deforms the painted surface at runtime.
-export function mesh(parent, atlas, xs, ys, sample, guides, weights) {
+export function mesh(parent, atlas, xs, ys, sample, guides, weights, size=[768,512]) {
     layers.push(()=>{
         const image=component(100,parent,{206:atlas,380:0,381:0})
         const bytes=[]
@@ -110,7 +110,7 @@ export function mesh(parent, atlas, xs, ys, sample, guides, weights) {
             component(44,skin,{95:id,96:1,99:1,100:x,101:y})
         for (const v of ys) for (const u of xs) {
             const [x,y]=sample(u,v)
-            const point=component(108,grid,{24:x,25:y,215:u/768,216:v/512})
+            const point=component(108,grid,{24:x,25:y,215:u/size[0],216:v/size[1]})
             const parts=weights(u,v)
             let values=0, slots=0, total=0, i=0
             for (const [slot,w] of parts) {
@@ -186,6 +186,8 @@ export function machine(file, controls) {
     record(23)
     record(105,{203:'Stride',204:1})
     record(106,{212:readFileSync(new URL('stride.png',import.meta.url))})
+    record(105,{203:'Pads',204:2})
+    record(106,{212:readFileSync(new URL('paws.png',import.meta.url))})
     // Reset every blend to its low endpoint, so a new input is independent
     // of the preceding pose, even when frames were skipped.
     for (const [,id,prop,low] of controls) components[id-1].attrs[prop]=low

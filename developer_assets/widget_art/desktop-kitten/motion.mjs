@@ -56,10 +56,6 @@ clip('land',340,10,t=>{
 })
 clip('crouch',330,10,transition)
 clip('held',800,10,t=>({lift:true,sway:2*t-1,face:[111,52,.07*(2*t-1),1.04]}))
-// During pursuit the runtime projects the skeleton at the actual heading.
-// Sample the head separately, with zero yaw facing the viewer.
-clip('yaw',1800,40,t=>({hunt:true,back:t>=.70,profile:t>=.40 && t<.70,turn:-.4+1.62*sin(t*PI*.78),
-    face:[120,100,-.06*sin(PI*t),1]}))
 mkdirSync(new URL('assets/',dir),{recursive:true})
 save(new URL('assets/marmalade.riv',dir),start)
 const rows=Object.entries(clips).map(([name,c])=>'    '+name+' = {start = '+c.start+

@@ -12,5 +12,4 @@ return {
     land = {start = 17480, duration = 340, right = 17830},
     crouch = {start = 18180, duration = 330, right = 18520},
     held = {start = 18860, duration = 800, right = 19670},
-    yaw = {start = 20480, duration = 1800, right = 22290},
 }

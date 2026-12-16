@@ -31,9 +31,9 @@ const head=node('Head',facing)
 const expression=portrait(head)
 export function pose(ms,p,flip) {
     const k=(id,attrs)=>key(ms,id,attrs)
-    const {nest,lift,hunt,lean=0,breath=0,wave=0,sway=0,face:[x,y,r,s]}=p
+    const {nest,lift,lean=0,breath=0,wave=0,sway=0,face:[x,y,r,s]}=p
     k(facing,{13:flip?240:0,16:flip?-1:1})
-    k(sit,{18:nest||lift||hunt?0:1})
+    k(sit,{18:nest||lift?0:1})
     k(curl,{18:nest?1:0})
     k(carry,{18:lift?1:0})
     k(chest,{90:91-14*lean,91:95+breath+18*lean})
