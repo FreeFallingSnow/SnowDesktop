@@ -3,6 +3,7 @@ local bed = module.require("modules/bed.lua")
 local kitten = module.require("modules/kitten.lua")
 
 local props = module.require("modules/treats.lua")
+local wand = module.require("modules/wand.lua")
 local petId = "kitten"
 local jarEvents = {click = {id = "feed"}, dragStart = {id = "snack.take"}}
 local wandEvents = {click = {id = "play"}, dragStart = {id = "wand.take"}}
@@ -50,7 +51,7 @@ local function render(_, model)
         c.region("curled", 97, 88, 150, 86, 34, hint, curledEvents)
     end
     if not model.playing then
-        props.wand(scene.at(5,158), interaction.isHovered("wand"))
+        wand.floor(scene.at(5,158), interaction.isHovered("wand"))
         scene.region("wand",126,173,233,31,13,l10n.tr("lua_widget.desktop_kitten.wand"),wandEvents)
     end
     scene.region("jar",225,115,58,83,14,l10n.tr("lua_widget.desktop_kitten.jar"),jarEvents)
@@ -62,7 +63,7 @@ local function floating(ctx, model)
         return
     elseif ctx.floatingId == "wand" then
         local w=model.wand
-        if w then props.lure(canvas(w.width,w.height),w) end
+        if w then wand.draw(canvas(w.width,w.height),w) end
         return
     elseif ctx.floatingId ~= petId then
         return
@@ -132,20 +133,20 @@ local function finishPlay(m,cancel)
 end
 
 local function take(m,id,scale)
-    local wand=id=="wand"
-    if wand and not m.away then
+    local playing=id=="wand"
+    if playing and not m.away then
         release(m,false,true,scale)
         if not m.away then return end
         m.lured=true
     end
-    local held=wand and props.pickup(scale)
-    local size=wand and held.width or 64
+    local held=playing and wand.pickup(scale)
+    local size=playing and held.width or 64
     local accepted=widget.openFloating(id,{
         width=size,height=size,padding=0,background="none",showHeader=false,focus="none",
         hitTest="regions",startDrag=true,defaultTopmost=true,
-        followerId=wand and petId or nil,followSpeed=wand and 285 or nil,
+        followerId=playing and petId or nil,followSpeed=playing and 285 or nil,
     })
-    if not wand then
+    if not playing then
         m.snack=accepted==true
         if m.snack then props.lid(m,true) end
     elseif accepted then
@@ -159,7 +160,7 @@ end
 
 local function propEvent(m,e)
     if e.floatingId=="wand" and m.wand and (e.action=="dragStart" or e.action=="dragMove") then
-        props.track(m,e)
+        wand.track(m,e)
         return false
     end
     local released=e.action=="dragEnd"
@@ -228,7 +229,13 @@ local function menu(_, model, request)
 end
 
 local function event(ctx,m,e)
-    if e.kind=="frame" and e.id=="lid.fade" then
+    if e.kind=="frame" and e.id=="wand.swing" then
+        wand.advance(m)
+        return
+    elseif e.kind=="action" and e.id=="wand.turn" then
+        if m.wand and e.floatingId=="wand" then wand.turn(m,e.delta) end
+        return
+    elseif e.kind=="frame" and e.id=="lid.fade" then
         props.fade(m)
         return
     elseif e.kind=="schedule" and e.id=="lid.close" then
@@ -262,6 +269,10 @@ local function event(ctx,m,e)
         props.fade(m)
         if m.reduced then
             schedule.cancel("idle")
+            if m.wand then
+                wand.settle(m)
+                widget.invalidate({surface="floating",floatingId="wand"})
+            end
             kitten.act(m,nil)
         else
             schedule.every("idle",160,pauseHidden)

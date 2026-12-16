@@ -10,7 +10,7 @@
   "license": "GPL-3.0-only",
   "name": "Desktop Kitten",
   "nameKey": "lua_widget.desktop_kitten.name",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "description": "Drag the kitten out of bed or back in. Drag a treat from the jar to feed it, or pick up the wand to lead it around.",
   "descriptionKey": "lua_widget.desktop_kitten.description",
   "locales": {
@@ -23,7 +23,7 @@
       "lua_widget.desktop_kitten.retry": "Couldn’t open the floating kitten. Click to try again.",
       "lua_widget.desktop_kitten.stroke": "Pet the kitten",
       "lua_widget.desktop_kitten.jar": "Drag a treat to the kitten",
-      "lua_widget.desktop_kitten.wand": "Drag the wand to play"
+      "lua_widget.desktop_kitten.wand": "Drag the wand to play. Scroll while holding it to rotate."
     },
     "zh-CN": {
       "lua_widget.desktop_kitten.name": "桌面小猫",
@@ -34,7 +34,7 @@
       "lua_widget.desktop_kitten.retry": "小猫没能出来，点一下再试。",
       "lua_widget.desktop_kitten.stroke": "摸摸小猫",
       "lua_widget.desktop_kitten.jar": "拖出零食喂小猫",
-      "lua_widget.desktop_kitten.wand": "拖动逗猫棒引小猫跟随"
+      "lua_widget.desktop_kitten.wand": "拖动逗猫棒引小猫跟随，按住时滚动滚轮调整角度"
     },
     "zh-TW": {
       "lua_widget.desktop_kitten.name": "桌面小貓",
@@ -45,7 +45,7 @@
       "lua_widget.desktop_kitten.retry": "小貓沒能出來，點一下再試。",
       "lua_widget.desktop_kitten.stroke": "摸摸小貓",
       "lua_widget.desktop_kitten.jar": "拖出零食餵小貓",
-      "lua_widget.desktop_kitten.wand": "拖曳逗貓棒引小貓跟隨"
+      "lua_widget.desktop_kitten.wand": "拖曳逗貓棒引小貓跟隨，按住時捲動滾輪調整角度"
     },
     "ja-JP": {
       "lua_widget.desktop_kitten.name": "デスクトップの子猫",
@@ -56,7 +56,7 @@
       "lua_widget.desktop_kitten.retry": "子猫を外に出せませんでした。クリックしてもう一度お試しください。",
       "lua_widget.desktop_kitten.stroke": "子猫をなでる",
       "lua_widget.desktop_kitten.jar": "おやつを子猫にドラッグ",
-      "lua_widget.desktop_kitten.wand": "猫じゃらしをドラッグして遊ぶ"
+      "lua_widget.desktop_kitten.wand": "猫じゃらしをドラッグして遊ぶ。ドラッグ中にホイールで角度を調整"
     },
     "ko-KR": {
       "lua_widget.desktop_kitten.name": "바탕 화면 아기 고양이",
@@ -67,7 +67,7 @@
       "lua_widget.desktop_kitten.retry": "고양이가 나오지 못했어요. 클릭해서 다시 시도하세요.",
       "lua_widget.desktop_kitten.stroke": "아기 고양이 쓰다듬기",
       "lua_widget.desktop_kitten.jar": "간식을 고양이에게 드래그하세요",
-      "lua_widget.desktop_kitten.wand": "낚싯대를 드래그해 놀아 주세요"
+      "lua_widget.desktop_kitten.wand": "낚싯대를 드래그해 놀아 주세요. 드래그 중 휠을 굴리면 각도가 바뀝니다."
     },
     "de-DE": {
       "lua_widget.desktop_kitten.name": "Desktop-Kätzchen",
@@ -78,7 +78,7 @@
       "lua_widget.desktop_kitten.retry": "Das Kätzchen konnte nicht herauskommen. Klicke, um es erneut zu versuchen.",
       "lua_widget.desktop_kitten.stroke": "Kätzchen streicheln",
       "lua_widget.desktop_kitten.jar": "Ziehe ein Leckerli zum Kätzchen",
-      "lua_widget.desktop_kitten.wand": "Ziehe die Katzenangel zum Spielen"
+      "lua_widget.desktop_kitten.wand": "Ziehe die Katzenangel zum Spielen. Drehe sie beim Ziehen mit dem Mausrad."
     },
     "fr-FR": {
       "lua_widget.desktop_kitten.name": "Chaton de bureau",
@@ -89,7 +89,7 @@
       "lua_widget.desktop_kitten.retry": "Le chaton n’a pas pu sortir. Cliquez pour réessayer.",
       "lua_widget.desktop_kitten.stroke": "Caresser le chaton",
       "lua_widget.desktop_kitten.jar": "Faites glisser une friandise vers le chaton",
-      "lua_widget.desktop_kitten.wand": "Faites glisser le plumeau pour jouer"
+      "lua_widget.desktop_kitten.wand": "Faites glisser le plumeau pour jouer. Utilisez la molette pendant le glissement pour régler son angle."
     },
     "es-ES": {
       "lua_widget.desktop_kitten.name": "Gatito de escritorio",
@@ -100,7 +100,7 @@
       "lua_widget.desktop_kitten.retry": "El gatito no ha podido salir. Haz clic para volver a intentarlo.",
       "lua_widget.desktop_kitten.stroke": "Acariciar al gatito",
       "lua_widget.desktop_kitten.jar": "Arrastra una golosina hasta el gatito",
-      "lua_widget.desktop_kitten.wand": "Arrastra la caña para jugar"
+      "lua_widget.desktop_kitten.wand": "Arrastra la caña para jugar. Gira la rueda del ratón mientras la arrastras para ajustar el ángulo."
     },
     "es-419": {
       "lua_widget.desktop_kitten.name": "Gatito de escritorio",
@@ -111,7 +111,7 @@
       "lua_widget.desktop_kitten.retry": "El gatito no pudo salir. Haz clic para intentarlo de nuevo.",
       "lua_widget.desktop_kitten.stroke": "Acariciar al gatito",
       "lua_widget.desktop_kitten.jar": "Arrastra un premio hasta el gatito",
-      "lua_widget.desktop_kitten.wand": "Arrastra la varita para jugar"
+      "lua_widget.desktop_kitten.wand": "Arrastra la varita para jugar. Usa la rueda del mouse mientras la arrastras para ajustar el ángulo."
     },
     "pt-BR": {
       "lua_widget.desktop_kitten.name": "Gatinho da área de trabalho",
@@ -122,7 +122,7 @@
       "lua_widget.desktop_kitten.retry": "O gatinho não conseguiu sair. Clique para tentar novamente.",
       "lua_widget.desktop_kitten.stroke": "Fazer carinho no gatinho",
       "lua_widget.desktop_kitten.jar": "Arraste um petisco até o gatinho",
-      "lua_widget.desktop_kitten.wand": "Arraste a varinha para brincar"
+      "lua_widget.desktop_kitten.wand": "Arraste a varinha para brincar. Use a roda do mouse ao arrastar para ajustar o ângulo."
     },
     "ru-RU": {
       "lua_widget.desktop_kitten.name": "Котёнок на рабочем столе",
@@ -133,7 +133,7 @@
       "lua_widget.desktop_kitten.retry": "Не удалось выпустить котёнка. Нажмите, чтобы повторить попытку.",
       "lua_widget.desktop_kitten.stroke": "Погладить котёнка",
       "lua_widget.desktop_kitten.jar": "Перетащите лакомство к котёнку",
-      "lua_widget.desktop_kitten.wand": "Потяните удочку, чтобы поиграть"
+      "lua_widget.desktop_kitten.wand": "Перетаскивайте удочку для игры. Во время перетаскивания крутите колёсико мыши, чтобы менять угол."
     },
     "pl-PL": {
       "lua_widget.desktop_kitten.name": "Kotek na pulpicie",
@@ -144,7 +144,7 @@
       "lua_widget.desktop_kitten.retry": "Nie udało się wypuścić kotka. Kliknij, aby spróbować ponownie.",
       "lua_widget.desktop_kitten.stroke": "Pogłaszcz kotka",
       "lua_widget.desktop_kitten.jar": "Przeciągnij przysmak do kotka",
-      "lua_widget.desktop_kitten.wand": "Przeciągnij wędkę, aby się pobawić"
+      "lua_widget.desktop_kitten.wand": "Przeciągnij wędkę, aby się pobawić. Podczas przeciągania zmieniaj kąt kółkiem myszy."
     },
     "tr-TR": {
       "lua_widget.desktop_kitten.name": "Masaüstü kediciği",
@@ -155,7 +155,7 @@
       "lua_widget.desktop_kitten.retry": "Yavru kedi dışarı çıkamadı. Tekrar denemek için tıklayın.",
       "lua_widget.desktop_kitten.stroke": "Yavru kediyi sev",
       "lua_widget.desktop_kitten.jar": "Ödül mamasını yavru kediye sürükleyin",
-      "lua_widget.desktop_kitten.wand": "Oynamak için kedi oltasını sürükleyin"
+      "lua_widget.desktop_kitten.wand": "Oynamak için kedi oltasını sürükleyin. Sürüklerken fare tekerleğiyle açıyı ayarlayın."
     }
   },
   "defaultSize": {
