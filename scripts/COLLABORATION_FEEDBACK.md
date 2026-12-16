@@ -678,6 +678,8 @@
 
 ### CF-024 同一候选槽的局部续修重编多个宿主模块
 
+- **Dock 悬停绘制续证（2026-12-16）**。Task `dock-video-1216` 通过 `ready-and-wait` 执行批次 `44c46479290a4ceca94fbea0f2871d51` 修订 0。Run `3839977d22854457854d547ebdade307` 与前次激活的 `49bbdb917d3c48e38745d6de2165defb` 使用同一候选槽。按冻结清单的路径和 SHA-256 比对，除小猫开发资产和社区包外只有 `src/core/dock.cpp` 变化。本轮产品日志重新识别 MSVC，并列出 `app_keyboard_input.cpp`、`widget_folder_search.cpp` 和 `main.cpp` 的编译。Release、激活和定向回归通过。缓存失效原因待核对，下一步检查候选槽配置缓存的保留条件。未为取证重建。
+
 - **菜单提示局部修改重编其他模块（2026-12-11）**。Task `task-b656ee67c0de4459a817832dd691b231` 的批次 `3b746c68b3c041c3833cfd833827862f` 修订 0、Run `1dffb442d38741859b97477d168a02eb` 与前次已激活 Run `506b07f1d9c5401db096256cc09f7089` 使用同一候选槽。比较冻结清单，内容差异只有 `modern_menu.cpp` 和本反馈文档。产品日志仍列出了 `app_keyboard_input.cpp`、`widget_folder_search.cpp`、`main.cpp` 等编译项。Release 和激活通过，保留两次日志；待核对具体缓存失效来源，没有为记录重跑构建。
 
 - **弹窗输入遮挡续证（2026-11-30）**：Task `widget-popup-input`、批次 `b7d2d483ad954d02839e065591beec98`、Run `480c3503b2604186a195607d8db3fbae`，入口为 `ready-and-wait`。本任务在 `app/app.h` 增加一处私有遮挡判断声明。产品日志 `b7d2d483ad954d02839e065591beec98.log.product.log` 记录候选槽生成 `SnowDesktopHostPch.lib`，并编译本任务未修改的 `app_clipboard_interaction.cpp` 和 `app_menu_icons.cpp`。沿用原 Run，Release 和两项定向测试通过。公共 PCH 的单独重编成本待测。后续可评估将纯弹窗几何判定移到使用文件的依赖范围。
