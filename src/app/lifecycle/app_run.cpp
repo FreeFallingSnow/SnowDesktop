@@ -16,6 +16,7 @@
 #include "icons/icon_library.h"
 #include "ui/render/app_font.h"
 #include "diagnostics/diagnostic_log.h"
+#include "diagnostics/window_order_log.h"
 #include "widget/packages/widget_package_host.h"
 #include "widget/runtime/widget_engine.h"
 #include "platform/single_instance.h"
@@ -832,6 +833,9 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
         // A touch can replace its menu before the global observer delivers the press.
         if (touchPress && snowdesktop::modern_menu::ActiveMenuOpenedAfterObservedPress(event.time))
             return;
+        if (event.message == WM_LBUTTONDOWN)
+            snowdesktop::diagnostics::window_order::ObservePress(
+                uiAnimationScheduler_, statusBar_.get(), event.point, event.time);
         // Local events only wake the original live sampler. Replaying their
         // queued positions/buttons can turn a completed gesture into a fresh
         // outside click. Remote events supply otherwise inaccessible input.

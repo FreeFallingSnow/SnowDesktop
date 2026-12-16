@@ -2,6 +2,7 @@
 #include "dock/dock_settings_rules.h"
 #include "platform/runtime_module_policy.h"
 #include "diagnostics/diagnostic_log.h"
+#include "diagnostics/window_order_log.h"
 #include "desktop/window_edge_reveal.h"
 #include "shell/native_start_menu.h"
 #include "theme/taskbar_appearance.h"
@@ -193,6 +194,9 @@ void DesktopApp::HandleDockForegroundInteractionChanged(HWND window, DWORD event
     }
     RefreshDockForegroundState();
     ScheduleReservedLayerCheck();
+    if (window)
+        snowdesktop::diagnostics::window_order::ObserveForeground(
+            uiAnimationScheduler_, statusBar_.get(), window, eventTime);
 
     namespace minimize = snowdesktop::dock_minimize;
     const DWORD desktopAction = minimize::CurrentShowDesktopAction(controlHwnd_);

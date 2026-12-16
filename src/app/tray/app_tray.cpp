@@ -4,6 +4,8 @@
 #include "desktop/desktop_icon_settings.h"
 #include "common/l10n.h"
 #include "common/utils.h"
+#include "diagnostics/diagnostic_log.h"
+#include "diagnostics/window_order_log.h"
 #include "dock/dock_settings.h"
 #include "platform/operation_feedback.h"
 #include "settings/general_settings.h"
@@ -154,6 +156,8 @@ void DesktopApp::ShowTrayMenu(POINT screenPoint)
     // Capture the anchor before SetForegroundWindow can close the flyout.
     const auto trayRow = systemPanel_
         ? systemPanel_->TrayRowAtPoint(screenPoint) : std::nullopt;
+    const HWND trayPanel = trayRow && snowdesktop::diagnostics::IsLogEnabled(DiagnosticLogModule::System)
+        ? GetAncestor(WindowFromPoint(screenPoint), GA_ROOT) : nullptr;
     RECT traySurface{};
     const bool hasTraySurface = !trayRow && CaptureTraySurfaceAtPoint(screenPoint, traySurface);
     PrepareMenuIconsForPoint(screenPoint);
@@ -400,6 +404,8 @@ void DesktopApp::ShowTrayMenu(POINT screenPoint)
         ? ShowModernMenu(menu, screenPoint, menuOwner, [&, row = *trayRow](auto& options) {
             snowdesktop::tray_context_menu::ConfigureTrayRowMenu(options, screenPoint, row);
             options.onCommand = keepOpen;
+            if (trayPanel)
+                snowdesktop::diagnostics::window_order::ObserveTrayMenu(options.eventPump, trayPanel);
         })
         : ShowModernMenu(menu, screenPoint, menuOwner, false, true,
             hasTraySurface ? &traySurface : nullptr, keepOpen);

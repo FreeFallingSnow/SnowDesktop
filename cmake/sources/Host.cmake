@@ -451,6 +451,8 @@ set(SNOWDESKTOP_SOURCES
     src/diagnostics/diagnostic_log.cpp
     src/diagnostics/diagnostic_log_export.cpp
     src/diagnostics/diagnostic_log_export.h
+    src/diagnostics/window_order_log.cpp
+    src/diagnostics/window_order_log.h
     src/platform/operation_feedback.cpp
     src/desktop/desktop_display_settings.h
     src/settings/settings_controller.cpp

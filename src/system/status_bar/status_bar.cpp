@@ -624,6 +624,13 @@ struct StatusBar::Impl
             if (hwnd) { KillTimer(hwnd, kClockTimer); KillTimer(hwnd, kPlacementTimer); }
             if (hwnd) KillTimer(hwnd, kIndependentSlideTimer);
             tooltip.Close();
+            if (hwnd && diagnostics::IsLogEnabled(DiagnosticLogModule::System))
+            {
+                wchar_t message[160]{};
+                swprintf_s(message, L"[WindowOrder] event=bar-close monitor=%p bar=%p registered=%d",
+                    monitor, hwnd, appbar.Registered());
+                WriteModuleDiagnosticLogEntry(DiagnosticLogModule::System, message);
+            }
             appbar.Remove();
             backdrop.Reset();
             if (hwnd) DestroyWindow(hwnd);
@@ -1090,6 +1097,13 @@ struct StatusBar::Impl
             backdrop.SetPopupWindowPairZOrder(hwnd, dock ? dock : HWND_TOPMOST, true, nullptr, !dock);
 
             const bool restored = isOrdered();
+            if (diagnostics::IsLogEnabled(DiagnosticLogModule::System))
+            {
+                wchar_t message[192]{};
+                swprintf_s(message, L"[WindowOrder] event=bar-restack monitor=%p bar=%p dock=%p retry=%d restored=%d",
+                    monitor, hwnd, dock, reenterBand, restored);
+                WriteModuleDiagnosticLogEntry(DiagnosticLogModule::System, message);
+            }
             if (restored) reservedLayerRestackPending = false;
             return restored;
         }
