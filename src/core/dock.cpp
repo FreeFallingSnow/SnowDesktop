@@ -5349,6 +5349,9 @@ void DockContainer::DrawContents(ID2D1DeviceContext* context, const RECT* damage
         }
     }
     auto isVisibleInViewport = [&](const RECT& rect) {
+        // Without overflow the panel follows the magnified cells. An end cell
+        // can move completely outside the resting viewport and still be visible.
+        if (!hasOverflow) return !IsRectEmpty(&rect);
         RECT intersection{};
         return IntersectRect(&intersection, &rect, &scrollViewport) != FALSE;
     };
@@ -5587,8 +5590,9 @@ HitRegion DockContainer::HitTestDrag(POINT pt, Slot*& outSlot)
         resetDwell();
         return RedirectDragToNearestInsertion(pt, outSlot);
     }
-    const bool pointInScrollViewport = IsPointInScrollViewport(pt);
-    const bool scrollsFiles = GetMagnificationLayout().scrollsFiles;
+    const auto& layout = GetMagnificationLayout();
+    const bool pointInScrollViewport = layout.maxScrollOffset <= 0 || IsPointInScrollViewport(pt);
+    const bool scrollsFiles = layout.scrollsFiles;
     const bool freeOrder = app_->dockSettings_.freeItemOrder;
     const auto& sources = app_->dragSession_.SourceList().entries;
     const bool layoutDrag = IsRecycleBinDrag() ||
@@ -5886,7 +5890,8 @@ DockEntryItem* DockContainer::EntryAtPoint(POINT pt) const
     const size_t fixedCount = SortableEntryCount();
     const auto& layout = GetMagnificationLayout();
     const RECT focus = ResolveMagnificationFocusRect(pt, layout);
-    const bool inViewport = IsPointInScrollViewport(pt, GetVisualScrollViewport(pt, layout, focus));
+    const bool inViewport = layout.maxScrollOffset <= 0 ||
+        IsPointInScrollViewport(pt, GetVisualScrollViewport(pt, layout, focus));
     if (inViewport)
     {
         for (size_t i = 0; i < fixedCount && i < slots.size(); ++i)
@@ -5914,7 +5919,8 @@ DockRunningItem* DockContainer::RunningItemAtPoint(POINT pt) const
 {
     const auto& layout = GetMagnificationLayout();
     const RECT focus = ResolveMagnificationFocusRect(pt, layout);
-    if (!IsPointInScrollViewport(pt, GetVisualScrollViewport(pt, layout, focus))) return nullptr;
+    if (layout.maxScrollOffset > 0 &&
+        !IsPointInScrollViewport(pt, GetVisualScrollViewport(pt, layout, focus))) return nullptr;
     for (const auto& item : runningItems_)
     {
         if (!item) continue;
@@ -5929,7 +5935,8 @@ DockFrequentItem* DockContainer::FrequentItemAtPoint(POINT pt) const
 {
     const auto& layout = GetMagnificationLayout();
     const RECT focus = ResolveMagnificationFocusRect(pt, layout);
-    if (!IsPointInScrollViewport(pt, GetVisualScrollViewport(pt, layout, focus))) return nullptr;
+    if (layout.maxScrollOffset > 0 &&
+        !IsPointInScrollViewport(pt, GetVisualScrollViewport(pt, layout, focus))) return nullptr;
     for (const auto& item : frequentItems_)
     {
         if (!item) continue;
