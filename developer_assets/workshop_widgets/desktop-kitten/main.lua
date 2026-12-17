@@ -321,8 +321,15 @@ end
 return widget.define({
     name = l10n.tr("lua_widget.desktop_kitten.name"),
     showTitle = false, useCustomStyle = true, followPersonalizationDefault = false,
-    alpha = 0, borderAlpha = 0, gradientEndA = 0,
-    glassEnabled = false, acrylicEnabled = false, edgeHighlightEnabled = false,
+    settings = {
+        presets = {{
+            id = "transparent", label = l10n.tr("lua_widget.desktop_kitten.transparent"), default = true,
+            values = {
+                bg = 0, border = 0, alpha = 0, borderAlpha = 0, gradientEndA = 0,
+                glassEnabled = false, acrylicEnabled = false, edgeHighlightEnabled = false,
+            },
+        }},
+    },
     setup = setup, render = render, event = event, menu = menu,
     floating = floating,
 })

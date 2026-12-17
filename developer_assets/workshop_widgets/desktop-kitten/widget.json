@@ -10,12 +10,13 @@
   "license": "GPL-3.0-only",
   "name": "Desktop Kitten",
   "nameKey": "lua_widget.desktop_kitten.name",
-  "version": "1.2.7",
+  "version": "1.2.8",
   "description": "Drag the kitten out of bed or back in. Drag a treat from the jar to feed it, or pick up the wand to lead it around.",
   "descriptionKey": "lua_widget.desktop_kitten.description",
   "locales": {
     "en-US": {
       "lua_widget.desktop_kitten.name": "Desktop Kitten",
+      "lua_widget.desktop_kitten.transparent": "Transparent",
       "lua_widget.desktop_kitten.description": "Drag the kitten out of bed or back in. Drag a treat from the jar to feed it, or pick up the wand to lead it around.",
       "lua_widget.desktop_kitten.release": "Let the kitten out",
       "lua_widget.desktop_kitten.recall": "Call the kitten home",
@@ -28,6 +29,7 @@
     },
     "zh-CN": {
       "lua_widget.desktop_kitten.name": "桌面小猫",
+      "lua_widget.desktop_kitten.transparent": "透明",
       "lua_widget.desktop_kitten.description": "把小猫拖出窝或抱回去。从罐子里拖出零食喂它，拿起逗猫棒，它就会爬出窝跟着你跑。",
       "lua_widget.desktop_kitten.release": "放小猫出来",
       "lua_widget.desktop_kitten.recall": "叫小猫回家",
@@ -40,6 +42,7 @@
     },
     "zh-TW": {
       "lua_widget.desktop_kitten.name": "桌面小貓",
+      "lua_widget.desktop_kitten.transparent": "透明",
       "lua_widget.desktop_kitten.description": "把小貓拖出窩或抱回去。從罐子裡拖出零食餵牠，拿起逗貓棒，牠就會爬出窩跟著你跑。",
       "lua_widget.desktop_kitten.release": "放小貓出來",
       "lua_widget.desktop_kitten.recall": "叫小貓回家",
@@ -52,6 +55,7 @@
     },
     "ja-JP": {
       "lua_widget.desktop_kitten.name": "デスクトップの子猫",
+      "lua_widget.desktop_kitten.transparent": "透明",
       "lua_widget.desktop_kitten.description": "子猫をドラッグしてベッドから出したり戻したりできます。瓶からおやつをドラッグしてあげたり、猫じゃらしで誘ったりしてみましょう。",
       "lua_widget.desktop_kitten.release": "子猫を外に出す",
       "lua_widget.desktop_kitten.recall": "子猫を呼び戻す",
@@ -64,6 +68,7 @@
     },
     "ko-KR": {
       "lua_widget.desktop_kitten.name": "바탕 화면 아기 고양이",
+      "lua_widget.desktop_kitten.transparent": "투명",
       "lua_widget.desktop_kitten.description": "고양이를 드래그해 침대에서 꺼내거나 돌려보내세요. 통에서 간식을 끌어다 주거나 낚싯대를 들면 고양이가 따라와요.",
       "lua_widget.desktop_kitten.release": "아기 고양이 내보내기",
       "lua_widget.desktop_kitten.recall": "아기 고양이 불러들이기",
@@ -76,6 +81,7 @@
     },
     "de-DE": {
       "lua_widget.desktop_kitten.name": "Desktop-Kätzchen",
+      "lua_widget.desktop_kitten.transparent": "Transparent",
       "lua_widget.desktop_kitten.description": "Ziehe das Kätzchen aus dem Körbchen oder wieder hinein. Füttere es mit einem Leckerli aus dem Glas oder locke es mit der Katzenangel.",
       "lua_widget.desktop_kitten.release": "Kätzchen herauslassen",
       "lua_widget.desktop_kitten.recall": "Kätzchen zurückrufen",
@@ -88,6 +94,7 @@
     },
     "fr-FR": {
       "lua_widget.desktop_kitten.name": "Chaton de bureau",
+      "lua_widget.desktop_kitten.transparent": "Transparent",
       "lua_widget.desktop_kitten.description": "Faites glisser le chaton hors de son panier ou remettez-le dedans. Donnez-lui une friandise du bocal ou attirez-le avec le plumeau.",
       "lua_widget.desktop_kitten.release": "Laisser sortir le chaton",
       "lua_widget.desktop_kitten.recall": "Rappeler le chaton",
@@ -100,6 +107,7 @@
     },
     "es-ES": {
       "lua_widget.desktop_kitten.name": "Gatito de escritorio",
+      "lua_widget.desktop_kitten.transparent": "Transparente",
       "lua_widget.desktop_kitten.description": "Arrastra al gatito para sacarlo de la cama o devolverlo. Dale una golosina del tarro o mueve la caña con plumas para que te siga.",
       "lua_widget.desktop_kitten.release": "Dejar salir al gatito",
       "lua_widget.desktop_kitten.recall": "Llamar al gatito para que vuelva",
@@ -112,6 +120,7 @@
     },
     "es-419": {
       "lua_widget.desktop_kitten.name": "Gatito de escritorio",
+      "lua_widget.desktop_kitten.transparent": "Transparente",
       "lua_widget.desktop_kitten.description": "Arrastra al gatito para sacarlo de la cama o devolverlo. Dale un premio del frasco o mueve la varita con plumas para que te siga.",
       "lua_widget.desktop_kitten.release": "Dejar salir al gatito",
       "lua_widget.desktop_kitten.recall": "Llamar al gatito para que regrese",
@@ -124,6 +133,7 @@
     },
     "pt-BR": {
       "lua_widget.desktop_kitten.name": "Gatinho da área de trabalho",
+      "lua_widget.desktop_kitten.transparent": "Transparente",
       "lua_widget.desktop_kitten.description": "Arraste o gatinho para fora ou para dentro da caminha. Dê um petisco do pote ou mova a varinha de penas para ele seguir você.",
       "lua_widget.desktop_kitten.release": "Soltar o gatinho",
       "lua_widget.desktop_kitten.recall": "Chamar o gatinho de volta",
@@ -136,6 +146,7 @@
     },
     "ru-RU": {
       "lua_widget.desktop_kitten.name": "Котёнок на рабочем столе",
+      "lua_widget.desktop_kitten.transparent": "Прозрачная",
       "lua_widget.desktop_kitten.description": "Перетащите котёнка из лежанки или обратно. Угостите его лакомством из банки или поманите удочкой с перьями.",
       "lua_widget.desktop_kitten.release": "Выпустить котёнка",
       "lua_widget.desktop_kitten.recall": "Позвать котёнка домой",
@@ -148,6 +159,7 @@
     },
     "pl-PL": {
       "lua_widget.desktop_kitten.name": "Kotek na pulpicie",
+      "lua_widget.desktop_kitten.transparent": "Przezroczysty",
       "lua_widget.desktop_kitten.description": "Przeciągnij kotka z legowiska lub z powrotem. Daj mu przysmak ze słoika albo zachęć go do podążania za wędką.",
       "lua_widget.desktop_kitten.release": "Wypuść kotka",
       "lua_widget.desktop_kitten.recall": "Zawołaj kotka do domu",
@@ -160,6 +172,7 @@
     },
     "tr-TR": {
       "lua_widget.desktop_kitten.name": "Masaüstü kediciği",
+      "lua_widget.desktop_kitten.transparent": "Şeffaf",
       "lua_widget.desktop_kitten.description": "Yavru kediyi sürükleyerek yatağından çıkarın veya geri koyun. Kavanozdan bir ödül maması verin ya da peşinizden gelmesi için kedi oltasını hareket ettirin.",
       "lua_widget.desktop_kitten.release": "Yavru kediyi dışarı çıkar",
       "lua_widget.desktop_kitten.recall": "Yavru kediyi eve çağır",
