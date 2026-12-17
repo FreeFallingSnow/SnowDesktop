@@ -212,8 +212,10 @@ bool DockWindowHelperAnimation::Configure(const wire::Request& request)
     impl_->UpdateHooks();
     return true;
 }
-bool DockWindowHelperAnimation::Start(const wire::Target& target, bool restore)
+bool DockWindowHelperAnimation::Start(const wire::Request& request)
 {
+    const auto& target = request.animation;
+    const bool restore = request.command == wire::Command::StartRestore;
     if (!Available() || !wire::Current(target.identity) || IsRectEmpty(&target.anchor) || !target.animate) return false;
     const HWND window = wire::Window(target.identity);
     if (snowdesktop::dock_minimize::UsesNativeTransition(window)) return false;
@@ -230,12 +232,22 @@ bool DockWindowHelperAnimation::Start(const wire::Target& target, bool restore)
     if (!restore) return impl_->transition.StartMinimize(window, target.anchor, below, [](HWND source) {
         PostMessageW(source, WM_SYSCOMMAND, SC_MINIMIZE, 0);
     });
+    using snowdesktop::dock_window_rules::ActivationIntent;
+    const bool hostActivates = request.targetCount != 0;
+    if (hostActivates && !ActivationIntent::MayStartRestore(request)) return false;
+    // With a guarded request only the host's completion may take foreground.
+    // Older hosts send no metadata and expect the original helper handoff.
+    const auto legacy = hostActivates ? nullptr : std::make_shared<ActivationIntent>(window);
     return impl_->transition.StartRestore(window, target.anchor,
-        [intent = snowdesktop::dock_window_rules::ActivationIntent(window)](HWND source, DockWindowRestoreTransitionPhase phase) {
-        if (source != intent.Target() || intent.Superseded(GetForegroundWindow())) return;
-        if ((phase == DockWindowRestoreTransitionPhase::RequestRestore || phase == DockWindowRestoreTransitionPhase::FallbackWithoutAnimation) && IsIconic(source))
-            ShowWindowAsync(source, SW_RESTORE);
-        if (phase == DockWindowRestoreTransitionPhase::ActivateRestored) SetForegroundWindow(source);
+        [identity = target.identity, legacy](HWND source, DockWindowRestoreTransitionPhase phase) {
+        if (source != wire::Window(identity) || !wire::Current(identity)) return;
+        const bool activate = legacy && !legacy->Superseded(GetForegroundWindow());
+        if (phase == DockWindowRestoreTransitionPhase::ActivateRestored)
+        {
+            if (activate) SetForegroundWindow(source);
+        }
+        else if (IsIconic(source))
+            ShowWindowAsync(source, activate ? SW_RESTORE : SW_SHOWNOACTIVATE);
     }, below);
 }
 bool DockWindowHelperAnimation::PrepareShowDesktop(const wire::ShowDesktopPreparation& preparation, bool alignOnly)

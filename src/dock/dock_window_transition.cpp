@@ -1,4 +1,5 @@
 #include "dock_window_transition.h"
+#include "dock_activation_intent.h"
 #include "diagnostics/performance_trace.h"
 #include "dock_attraction_timeline.h"
 #include "dock_genie_timeline.h"
@@ -767,7 +768,8 @@ DockWindowTransition::AnimationPreferences DockWindowTransition::AnimationPrefer
     return {snowdesktop::animation::RuntimeWindowEffect(), snowdesktop::animation::RuntimeDockPosition()};
 }
 
-bool DockWindowTransition::StartHelperAnimation(HWND source, RECT anchor, HWND below, bool restore, RestoreCallback callback)
+bool DockWindowTransition::StartHelperAnimation(HWND source, RECT anchor, HWND below, bool restore, RestoreCallback callback,
+    snowdesktop::dock_window_rules::ActivationIntent* intent)
 {
     namespace support = snowdesktop::window_support;
     namespace wire = support::protocol;
@@ -784,6 +786,10 @@ bool DockWindowTransition::StartHelperAnimation(HWND source, RECT anchor, HWND b
     wire::Request request;
     request.command = restore ? wire::Command::StartRestore : wire::Command::StartMinimize;
     request.target = wire::Capture(source);
+    // Older helpers independently activate the window after animation. Use the
+    // existing native fallback until the installed helper understands cancellation.
+    if (restore && intent && (!support::Contains(runtime.HelperSnapshot().capabilities,
+        support::Capability::HostRestoreActivation) || !intent->AttachToRestore(request))) return false;
     request.animation = {request.target, anchor, reinterpret_cast<UINT_PTR>(below),
         static_cast<std::uint32_t>(preferences.effect),
         snowdesktop::animation::RuntimeAnimationsEnabled() ? 1u : 0u,
@@ -972,10 +978,10 @@ void DockWindowTransition::CancelExternalMinimize(HWND sourceWindow, DWORD deadl
 bool DockWindowTransition::StartRestore(
     HWND sourceWindow, RECT dockRect,
     RestoreCallback restoreCallback,
-    HWND keepBelowWindow)
+    HWND keepBelowWindow, snowdesktop::dock_window_rules::ActivationIntent* intent)
 {
     if (snowdesktop::dock_minimize::UsesNativeTransition(sourceWindow)) return false;
-    if (StartHelperAnimation(sourceWindow, dockRect, keepBelowWindow, true, restoreCallback)) return true;
+    if (StartHelperAnimation(sourceWindow, dockRect, keepBelowWindow, true, restoreCallback, intent)) return true;
     if (helperRouting_ && snowdesktop::window_support::WindowSupport().Resolve(
             snowdesktop::window_support::Capability::MinimizeAnimation, sourceWindow).provider !=
             snowdesktop::window_support::Provider::InProcess) return false;
@@ -990,7 +996,7 @@ bool DockWindowTransition::StartRestore(
     {
         snowdesktop::window_support::WindowSupport().RecordFailure(snowdesktop::window_support::Capability::MinimizeAnimation,
             sourceWindow, snowdesktop::window_support::Provider::InProcess, ERROR_NOT_SUPPORTED);
-        return StartHelperAnimation(sourceWindow, dockRect, keepBelowWindow, true, std::move(restoreCallback));
+        return StartHelperAnimation(sourceWindow, dockRect, keepBelowWindow, true, std::move(restoreCallback), intent);
     }
     return started;
 }

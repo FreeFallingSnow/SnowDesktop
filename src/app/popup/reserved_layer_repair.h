@@ -79,7 +79,9 @@ public:
         if (order.issue == LayerIssue::Backdrop || order.issue == LayerIssue::Unavailable ||
             order.issue == LayerIssue::Unknown || !current()) return false;
 
-        Failure failure{pass.token, monitor, content, helper, dock, thread, order};
+        // A preview/menu check has no token. It may confirm the same failure
+        // but cannot authorize a demotion or start a new retry on its own.
+        Failure failure{pass.token ? pass.token : previous.token, monitor, content, helper, dock, thread, order};
         if (order.obstruction)
         {
             failure.obstructionThread = GetWindowThreadProcessId(order.obstruction, &failure.obstructionProcess);
@@ -108,7 +110,8 @@ public:
         backdrop.SetPopupWindowPairZOrder(content, dock ? dock : HWND_TOPMOST, true, nullptr, !dock);
         if (!current()) return false;
         const auto after = InspectReservedLayer(monitor, content, helper, dock);
-        if (after.issue == LayerIssue::OrdinaryAbove && after == order && pass.token && !pass.retry)
+        if (after.issue == LayerIssue::OrdinaryAbove && after == order && !pass.retry &&
+            (pass.token || (previous.token && initial == order && previous == failure)))
             pending_ = failure;
         if (diagnostics::IsLogEnabled(DiagnosticLogModule::System))
         {

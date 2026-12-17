@@ -184,13 +184,47 @@ void RequestDockWindowShow(HWND target, bool wasMinimized)
             });
 }
 
+void FinishBackgroundRestore(snowdesktop::dock_window_rules::ActivationIntent& intent)
+{
+    // A reversal or render failure can still owe a restore even after another
+    // app took foreground. Never switch, repeat an accepted SC_RESTORE, or
+    // register a foreground retry for this request.
+    if (!intent.TakeBackgroundRestore()) return;
+    const HWND target = intent.Target();
+    const BOOL accepted = ShowWindowAsync(target, SW_SHOWNOACTIVATE);
+    const DWORD error = accepted ? ERROR_SUCCESS : GetLastError();
+    LogDockWindowActivation(target, L"background-restore", SW_SHOWNOACTIVATE, accepted, error);
+}
+
 } // namespace
 
 void DesktopApp::ObserveDockActivationSelection(HWND window, DWORD eventTime, bool press)
 {
     const auto intent = dockActivationIntent_.lock();
-    if (!intent || !intent->Superseded(window, eventTime, press) || dockActivationIntent_.lock() != intent)
+    if (!intent) return;
+    const HWND target = intent->Target();
+    const auto observation = dockWindowActivationObservations_.find(target);
+    const bool observing = observation != dockWindowActivationObservations_.end();
+    // A native SC_RESTORE can hand foreground to another independent root
+    // on the same thread. Recognize it before the generic cancellation both
+    // on WinEvent delivery and when polling. An explicit press takes priority.
+    if (!press && observing && intent->AcceptsEvent(eventTime) &&
+        window && window == GetForegroundWindow() && intent->Current() &&
+        observation->second.foregroundBeforeNativeRestore &&
+        snowdesktop::dock_window_rules::HasDockRestoreForegroundHandoff(
+            target, *observation->second.foregroundBeforeNativeRestore))
+    {
+        intent->Revoke();
+        dockActivationIntent_.reset();
+        CancelDockWindowActivationObservation(target);
+        LogDockWindowActivation(target, L"native-restore-handoff");
+        const bool restored = !IsIconic(target);
+        UpdateDockWindowActivationState(target, restored, restored);
         return;
+    }
+    if (!intent->Superseded(window, eventTime, press) || dockActivationIntent_.lock() != intent)
+        return;
+    intent->CancelActivation(!observing);
     dockActivationIntent_.reset();
     CancelAllDockWindowActivationObservations();
     LogDockWindowActivation(intent->Target(), press ? L"superseded-press" : L"superseded-foreground");
@@ -198,18 +232,28 @@ void DesktopApp::ObserveDockActivationSelection(HWND window, DWORD eventTime, bo
 
 bool DesktopApp::StartDockRestore(HWND target, RECT anchor, HWND keepBelow)
 {
+    if (const auto previous = dockActivationIntent_.lock()) previous->Revoke();
     CancelAllDockWindowActivationObservations();
-    const auto intent = std::make_shared<snowdesktop::dock_window_rules::ActivationIntent>(target);
+    const auto intent = std::make_shared<snowdesktop::dock_window_rules::ActivationIntent>(target, controlHwnd_);
     dockActivationIntent_ = intent;
     const bool started = dockWindowTransition_->StartRestore(target, anchor,
         [this, intent](HWND window, DockWindowRestoreTransitionPhase phase) {
-            if (window != intent->Target() || dockActivationIntent_.lock() != intent) return;
-            ObserveDockActivationSelection(GetForegroundWindow(), 0, false);
+            if (window != intent->Target() || !intent->Current()) return;
             if (dockActivationIntent_.lock() == intent)
-                HandleDockWindowRestoreTransition(window, phase);
-        }, keepBelow);
-    // Synchronous callbacks can supersede the request. Don't run a fallback
-    // for the old target in that case.
+                ObserveDockActivationSelection(GetForegroundWindow(), 0, false);
+            if (dockActivationIntent_.lock() != intent)
+            {
+                if (phase != DockWindowRestoreTransitionPhase::ActivateRestored)
+                    FinishBackgroundRestore(*intent);
+                return;
+            }
+            // A helper fallback may just have queued a non-activating show.
+            // Observe completion without dispatching another native restore.
+            if (phase == DockWindowRestoreTransitionPhase::ActivateRestored && intent->HelperRestore())
+                BeginDockWindowActivationObservation(window, IsIconic(window) != FALSE);
+            HandleDockWindowRestoreTransition(window, phase);
+        }, keepBelow, intent.get());
+    if (!started && dockActivationIntent_.lock() != intent) FinishBackgroundRestore(*intent);
     return started || dockActivationIntent_.lock() != intent;
 }
 
@@ -252,6 +296,8 @@ DesktopApp::RequestDockWindowActivation(
     const auto intent = continuingRestore ? dockActivationIntent_.lock() :
         std::make_shared<snowdesktop::dock_window_rules::ActivationIntent>(target);
     if (!intent || intent->Target() != target) return {};
+    if (const auto previous = dockActivationIntent_.lock(); previous && previous != intent)
+        previous->Revoke();
     dockActivationIntent_ = intent;
     CancelAllDockWindowActivationObservations();
     if (IsDockConsentActivationProxy(target))
@@ -453,15 +499,6 @@ void DesktopApp::OnDockWindowActivationObservationTimer(
         const bool rootWindowSafe = valid &&
             !ShouldSkipSynchronousWindowActivation(target);
         const bool iconic = valid && IsIconic(target);
-        const auto& nativeForeground = found->second.foregroundBeforeNativeRestore;
-        if (valid && nativeForeground &&
-            snowdesktop::dock_window_rules::HasDockRestoreForegroundHandoff(target, *nativeForeground))
-        {
-            LogDockWindowActivation(target, L"native-restore-handoff");
-            UpdateDockWindowActivationState(target, !iconic, !iconic);
-            CancelDockWindowActivationObservation(target);
-            continue;
-        }
         const bool retryExpired = found->second.Expired(now);
         const auto action =
             snowdesktop::dock_window_rules::
@@ -1556,6 +1593,8 @@ bool DesktopApp::ActivateOrToggleDockItem(
         !dockWindowTransition_->IsActiveFor(
             target))
     {
+        // Cancel can synchronously deliver the previous restore's fallback.
+        ObserveDockActivationSelection(target, 0, true);
         dockWindowTransition_->Cancel();
     }
     found->second.window = target;
@@ -1686,6 +1725,7 @@ bool DesktopApp::ActivateOrToggleDockWindow(
         !dockWindowTransition_->IsActiveFor(
             target))
     {
+        ObserveDockActivationSelection(target, 0, true);
         dockWindowTransition_->Cancel();
     }
 

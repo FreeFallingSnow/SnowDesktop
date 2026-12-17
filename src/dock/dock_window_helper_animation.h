@@ -15,7 +15,7 @@ public:
     bool Available() const noexcept;
     snowdesktop::UiAnimationScheduler& Scheduler();
     bool Configure(const snowdesktop::window_support::protocol::Request& request);
-    bool Start(const snowdesktop::window_support::protocol::Target& target, bool restore);
+    bool Start(const snowdesktop::window_support::protocol::Request& request);
     bool PrepareShowDesktop(const snowdesktop::window_support::protocol::ShowDesktopPreparation& preparation, bool alignOnly);
     void Cancel(bool complete);
     void Snapshot(snowdesktop::window_support::protocol::Response& response);
