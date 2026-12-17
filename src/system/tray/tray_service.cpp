@@ -17,6 +17,7 @@
 #include <winternl.h>
 #include <atomic>
 #include <bit>
+#include <chrono>
 #include <cwchar>
 #include <future>
 #include <string_view>
@@ -170,7 +171,9 @@ bool CompatibilityEnabled(const wchar_t* disableFile)
     return attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_DIRECTORY);
 }
 
-void ArmPopup32(HWND receiver, DWORD process, DWORD owner, DWORD serial)
+using PopupClock = std::chrono::steady_clock;
+
+void ArmPopup32(HWND receiver, DWORD process, DWORD owner, DWORD serial, PopupClock::time_point deadline)
 {
     if (deployment::GetInjectableRuntimeFilePath(L"SnowDesktopDockMinimizeHook32.dll").empty()) return;
     const auto library = hook_entry::CurrentImplementation(hook_entry::Payload::Dock32);
@@ -182,6 +185,7 @@ void ArmPopup32(HWND receiver, DWORD process, DWORD owner, DWORD serial)
         L" \"" + library.wstring() + L"\"";
     STARTUPINFOW startup{sizeof(startup)};
     PROCESS_INFORMATION child{};
+    if (PopupClock::now() >= deadline) return;
     if (CreateProcessW(helper.c_str(), command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW,
         nullptr, nullptr, &startup, &child))
     {
@@ -191,8 +195,9 @@ void ArmPopup32(HWND receiver, DWORD process, DWORD owner, DWORD serial)
     }
 }
 
-bool ArmPopup(HWND receiver, first_show::Request request)
+bool ArmPopup(HWND receiver, first_show::Request request, PopupClock::time_point deadline)
 {
+    if (PopupClock::now() >= deadline) return false;
     if (!request.process || request.process == GetCurrentProcessId()) return false;
     const auto process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, request.process);
     if (!process) return false;
@@ -227,14 +232,15 @@ bool ArmPopup(HWND receiver, first_show::Request request)
     request.expires = GetTickCount64() + first_show::kLifetimeMs;
     *view = request;
     if (machine == IMAGE_FILE_MACHINE_I386)
-        ArmPopup32(receiver, request.process, owner, serial);
+        ArmPopup32(receiver, request.process, owner, serial, deadline);
     else
     {
         const auto path = deployment::GetTaskbarHookPath();
         if (const auto module = LoadLibraryExW(path.c_str(), nullptr,
             LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS))
         {
-            first_show::SendArm(module, receiver, request.process, owner, serial);
+            if (PopupClock::now() < deadline)
+                first_show::SendArm(module, receiver, request.process, owner, serial);
             FreeLibrary(module);
         }
     }
@@ -300,6 +306,39 @@ struct BitmapBootstrap
 }
 struct Service::Impl
 {
+    // Keep the future alive after a timeout. Destroying an unfinished async
+    // future on the input path would wait for the helper/hook anyway.
+    std::mutex popupMutex;
+    std::future<bool> popupPreparation;
+
+    bool PreparePopup(HWND target, first_show::Request request)
+    {
+        using namespace std::chrono_literals;
+        std::unique_lock lock(popupMutex, std::try_to_lock);
+        if (!lock || (popupPreparation.valid() &&
+            popupPreparation.wait_for(0ms) != std::future_status::ready))
+            return false; // Never queue stale hover or button events.
+
+        const auto started = PopupClock::now();
+        const auto deadline = started + 32ms;
+        popupPreparation = std::async(std::launch::async, [target, request, started, deadline] {
+            const bool armed = ArmPopup(target, request, deadline);
+            const auto finished = PopupClock::now();
+            if (finished >= deadline && ShouldWriteDiagnosticLog(DiagnosticLogModule::Tray, DiagnosticLogLevel::Debug))
+            {
+                wchar_t message[160]{};
+                swprintf_s(message, L"Tray popup preparation slow pid=%lu surface=%u elapsedMs=%lld armed=%u",
+                    request.process, static_cast<unsigned>(request.surface),
+                    std::chrono::duration_cast<std::chrono::milliseconds>(finished - started).count(),
+                    static_cast<unsigned>(armed));
+                WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Tray, message, DiagnosticLogLevel::Debug);
+            }
+            return armed;
+        });
+        return popupPreparation.wait_until(deadline) == std::future_status::ready &&
+            popupPreparation.get();
+    }
+
     mutable std::mutex mutex;
     Snapshot snapshot;
     bool nativeTooltipsRequested = false;
@@ -827,7 +866,7 @@ void Service::BeginHover(const std::string& key, HWND receiver, HWND bar, RECT b
             request.preferAbove = preferAbove; request.surface = surface; request.process = identity.process;
             request.presenter = reinterpret_cast<UINT_PTR>(receiver);
             if (appbarEnabled) request.bar = reinterpret_cast<UINT_PTR>(bar);
-            armed = ArmPopup(target, request);
+            armed = impl_->PreparePopup(target, request);
         }
         catch (...) { /* Keep the original hover if optional preparation fails. */ }
     }
@@ -925,7 +964,7 @@ ActivationDelivery Service::DispatchActivation(const std::string& key, Activatio
                 request.anchor = anchor; request.icon = geometry; request.process = pid;
                 request.bar = reinterpret_cast<UINT_PTR>(origin.target);
                 request.preferAbove = *origin.barAtBottom;
-                ArmPopup(target, request);
+                impl_->PreparePopup(target, request);
             }
             catch (...) { /* Keep dispatching the original gesture if optional preparation fails. */ }
         }
