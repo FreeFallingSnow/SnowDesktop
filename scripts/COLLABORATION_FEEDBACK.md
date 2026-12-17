@@ -546,6 +546,8 @@
 
 ### CF-016 候选回收与人工验收登记存在竞争
 
+- **托盘右键延迟（2026-12-17）**。后继 Task `task-abb05783c63b4fa3991e40a7175d8b53` 收到用户反馈问题解决，对 `trayasync1217` 批次 `4a5a95850b704acfbe3ad79f80c1a34f` 修订 0、Run `7f6df6b7dcec4862809a30a00ad9020e` 执行 `acceptance-record` 返回 `Saved runtime was retired by the retention policy`。改用独立 verify 记录反馈，不重编。后续建议允许按保留的清单登记事后反馈，并标明运行文件已回收。
+
 - **Dock 确认窗验收（2026-12-11）**。Task `task-aa14d72dedcb4332bf6a3fe8229727dd` 的批次 `e691c58b2a69465a9de04bc9c2920360`、Run `d30ba631340a41849e181fb0ffe1b267` 通过构建、激活与 `behavior_dock`。尝试 `acceptance-start` 时运行文件已回收，返回 `Saved runtime was retired by the retention policy`。下一次活跃 Run `e3227129cb014a7dbe9b329ff03fe174` 的 Hook SHA-256 相同，主程序不同。原始探针与生产入口补测分别关联实际 Run。本任务的后续计划声明验收保留期；未为登记重编旧候选。
 
 - **彩色 Emoji 事后复审（2026-12-09）**。用户收到 `b2c455336` 对应的实测说明后回复「没问题了，你再审阅下」，未逐项报告测试范围。后继 Task `task-5e0dfd716efc4afa851d1fea0592a84c` 先确认 Run `39373e09ffa946949da952c750d6ef1c` 已保存的主程序与激活路径 SHA-256 一致，再对批次 `abd1f70d61a84967b47ddc904bc6fcd8` 修订 2 执行 `acceptance-record`，收到 `Saved runtime was retired by the retention policy`。在任务和本条记录用户反馈。续修候选声明验收保留期，旧候选的实测反馈仍归原候选。
