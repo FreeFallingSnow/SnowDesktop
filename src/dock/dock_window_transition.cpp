@@ -1530,16 +1530,20 @@ std::optional<LARGE_INTEGER> DockWindowTransition::BeginDesktopSlideOut(LARGE_IN
 {
     if (!IsWaitingForDesktopSlideOut()) return std::nullopt;
     LARGE_INTEGER frequency{};
-    if (QueryPerformanceFrequency(&frequency) && frequency.QuadPart > 0 && HasDesktopSlideSource() &&
-        (!minimizeObserved_ || IsIconic(sourceWindow_)) &&
-        snowdesktop::animation::RuntimeAnimationsEnabled() && ScheduleAnimationWake(beginTime))
+    if (!QueryPerformanceFrequency(&frequency) || frequency.QuadPart <= 0)
+        LogAbort(L"desktop-slide-clock");
+    else if (!HasDesktopSlideSource() || (minimizeObserved_ && !IsIconic(sourceWindow_)))
+        LogAbort(L"desktop-slide-source");
+    else if (!snowdesktop::animation::RuntimeAnimationsEnabled())
+        LogAbort(L"desktop-slide-disabled");
+    else if (ScheduleAnimationWake(beginTime))
     {
         // Propagate the actual compositor start to windows joining this slide.
         LARGE_INTEGER actualStart{};
         actualStart.QuadPart = std::llround(animationStartTimeMs_ * static_cast<double>(frequency.QuadPart) / 1000.0);
         return actualStart;
     }
-    LogAbort(L"desktop-slide-start");
+    else LogAbort(L"desktop-slide-start");
     Finish();
     return std::nullopt;
 }
@@ -1573,7 +1577,8 @@ bool DockWindowTransition::AcquireSourceCloak(bool nativeRestorePending)
     const bool restoreWithCloak = !nativeRestorePending &&
         direction_ == DockWindowTransitionDirection::Restore && IsIconic(sourceWindow_);
     const HRESULT cloakHr = snowdesktop::dock_source_cloak::Acquire(
-        sourceWindow_, hwnd_, acquired, restoreWithCloak);
+        sourceWindow_, hwnd_, acquired, restoreWithCloak,
+        nativeRestorePending && effect_ == DesktopEdgeSlideEffect);
     if (acquired)
     {
         sourceCloaked_ = true;
@@ -3519,7 +3524,7 @@ void DockWindowTransition::ReleaseSourceCloak()
     if (sourceCloakWindow_ && IsWindow(sourceCloakWindow_))
     {
         const HRESULT hr = sourceRelease_ ? sourceRelease_(sourceCloakWindow_, hwnd_) :
-            snowdesktop::dock_source_cloak::Release(sourceCloakWindow_, hwnd_);
+            snowdesktop::dock_source_cloak::Release(sourceCloakWindow_, hwnd_, effect_ == DesktopEdgeSlideEffect);
         if (FAILED(hr))
         {
             if (diagnosticCallback_) diagnosticCallback_(L"Dock source uncloak failed");

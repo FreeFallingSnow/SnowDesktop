@@ -336,7 +336,7 @@ inline HRESULT RequestManualUncloak(HWND source) noexcept
 }
 
 inline HRESULT ApplyCloak(HWND source, Owner owner, std::uint32_t operation, bool& confirmed,
-    ULONGLONG restoreAckDeadline = 0) noexcept
+    ULONGLONG restoreAckDeadline = 0, bool blockReentry = false) noexcept
 {
     confirmed = true;
     DWORD process = 0;
@@ -368,7 +368,7 @@ inline HRESULT ApplyCloak(HWND source, Owner owner, std::uint32_t operation, boo
     const auto request = MakeRequest(source, owner, operation, requestId);
     bool sent = true;
     if (process == GetCurrentProcessId()) HandleCommand(source, request);
-    else sent = dock_minimize::SendCloakDispatchRequest(dispatcher, request, timeout, ignored);
+    else sent = dock_minimize::SendCloakDispatchRequest(dispatcher, request, timeout, ignored, blockReentry);
     const DWORD error = GetLastError();
     HRESULT acknowledgedResult = E_ABORT;
     const auto consumeAcknowledgement = [&]() noexcept {
@@ -489,14 +489,16 @@ inline HRESULT Reserve(HWND source, Owner owner, bool& reserved, bool restore) n
     return S_OK;
 }
 
-inline HRESULT Acquire(HWND source, HWND host, bool& acquired, bool restore = false) noexcept
+inline HRESULT Acquire(HWND source, HWND host, bool& acquired, bool restore = false,
+    bool blockReentry = false) noexcept
 {
     const std::lock_guard lock(LocalLeaseMutex());
     const auto owner = CaptureOwner(host);
     HRESULT hr = Reserve(source, owner, acquired, restore);
     if (FAILED(hr) || !acquired) return hr;
     bool confirmed = false;
-    hr = ApplyCloak(source, owner, restore ? dock_minimize::kPrepareRestoreCloak : 1u, confirmed);
+    hr = ApplyCloak(source, owner, restore ? dock_minimize::kPrepareRestoreCloak : 1u, confirmed,
+        0, blockReentry && !restore);
     if (FAILED(hr) && confirmed && !restore && GetPropW(source, RecoveryProperty) != owner.token)
     {
         RemoveOwner(source, owner);
@@ -505,7 +507,7 @@ inline HRESULT Acquire(HWND source, HWND host, bool& acquired, bool restore = fa
     return hr;
 }
 
-inline HRESULT Release(HWND source, Owner owner) noexcept
+inline HRESULT Release(HWND source, Owner owner, bool blockReentry = false) noexcept
 {
     {
         const std::lock_guard lock(LocalLeaseMutex());
@@ -518,7 +520,7 @@ inline HRESULT Release(HWND source, Owner owner) noexcept
         }
     }
     bool confirmed = false;
-    const HRESULT hr = ApplyCloak(source, owner, 0, confirmed);
+    const HRESULT hr = ApplyCloak(source, owner, 0, confirmed, 0, blockReentry);
     if (SUCCEEDED(hr))
     {
         const std::lock_guard lock(LocalLeaseMutex());
@@ -526,7 +528,7 @@ inline HRESULT Release(HWND source, Owner owner) noexcept
     }
     return hr;
 }
-inline HRESULT Release(HWND source, HWND host) noexcept
+inline HRESULT Release(HWND source, HWND host, bool blockReentry = false) noexcept
 {
     Owner owner;
     {
@@ -534,6 +536,6 @@ inline HRESULT Release(HWND source, HWND host) noexcept
         owner = ReadOwner(source);
         if (owner.window != host || owner.process != ULongToHandle(GetCurrentProcessId())) return S_FALSE;
     }
-    return Release(source, owner);
+    return Release(source, owner, blockReentry);
 }
 }

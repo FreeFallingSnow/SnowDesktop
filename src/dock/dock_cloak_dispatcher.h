@@ -35,11 +35,16 @@ inline bool ReadCloakRequest(const COPYDATASTRUCT* data, CloakRequest& request) 
         request.source <= maximum && request.owner <= maximum && request.process <= MAXDWORD && request.token <= maximum &&
         request.requestId && request.requestId <= MAXDWORD && (request.requestId & 3u) == request.cloak;
 }
-inline bool SendCloakDispatchRequest(HWND dispatcher, const CloakRequest& request, DWORD timeout, DWORD_PTR& result) noexcept
+inline bool SendCloakDispatchRequest(HWND dispatcher, const CloakRequest& request, DWORD timeout,
+    DWORD_PTR& result, bool blockReentry = false) noexcept
 {
     COPYDATASTRUCT data{kCloakRequestTag, sizeof(request), const_cast<CloakRequest*>(&request)};
+    // A nested CBT request can consume the outer request's deadline or see
+    // its lease half released. Only serialize the bounded edge handoff on
+    // the sender. The source thread must still service the dispatcher.
+    const UINT flags = SMTO_ABORTIFHUNG | (blockReentry ? SMTO_BLOCK : SMTO_NORMAL);
     return SendMessageTimeoutW(dispatcher, WM_COPYDATA, static_cast<WPARAM>(request.owner),
-        reinterpret_cast<LPARAM>(&data), SMTO_ABORTIFHUNG, timeout, &result) != 0;
+        reinterpret_cast<LPARAM>(&data), flags, timeout, &result) != 0;
 }
 inline constexpr wchar_t kCloakDispatcherProperty[] = L"SnowDesktop.Dock.CloakDispatcher.v1";
 inline constexpr wchar_t kCloakDispatchMessage[] = L"SnowDesktop.Dock.DispatchCloak.v1";
