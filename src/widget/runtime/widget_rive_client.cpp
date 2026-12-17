@@ -13,6 +13,8 @@ namespace snowdesktop::widget_runtime::rive
 namespace
 {
 std::atomic<unsigned> workers{0};
+constexpr DWORD RequestTimeoutMs = 48;
+constexpr ULONGLONG RetryIntervalMs = 2000;
 
 std::filesystem::path WorkerPath()
 {
@@ -55,7 +57,13 @@ bool Launch(const std::filesystem::path& path, HANDLE job, HANDLE mapping,
 }
 }
 
-void Client::close()
+Client::~Client()
+{
+    disconnect();
+    if (reserved_) --workers;
+}
+
+void Client::disconnect()
 {
     if (channel_) UnmapViewOfFile(channel_);
     channel_ = nullptr;
@@ -64,8 +72,6 @@ void Client::close()
         if (*handle) CloseHandle(*handle);
         *handle = nullptr;
     }
-    if (reserved_) --workers;
-    reserved_ = false;
 }
 
 Error Client::open(const Options& options, std::string_view bytes)
@@ -75,8 +81,18 @@ Error Client::open(const Options& options, std::string_view bytes)
         !widget::rive_format::Validate(bytes)) return Error::Invalid;
     reserved_ = true;
     if (++workers > 16) return Error::Limit;
-    width_ = options.width;
-    height_ = options.height;
+    // Never reopen a changed package path or trust initialization data from
+    // a failed worker. The same bounded player slot lives until Lua disposal.
+    options_ = options;
+    asset_.assign(bytes);
+    frame_.pixels.resize(width() * height() * 4u);
+    const auto result = start(1500);
+    if (result == Error::None) publish();
+    return result;
+}
+
+Error Client::start(DWORD milliseconds)
+{
     job_ = CreateJobObjectW(nullptr, nullptr);
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
     limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE |
@@ -95,11 +111,20 @@ Error Client::open(const Options& options, std::string_view bytes)
     channel_ = static_cast<Channel*>(MapViewOfFile(mapping_, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(Channel)));
     if (!channel_) return Error::Worker;
     channel_->protocol = Protocol;
-    channel_->options = options;
-    channel_->length = static_cast<unsigned>(bytes.size());
-    std::memcpy(channel_->buffer, bytes.data(), bytes.size());
+    channel_->options = options_;
+    channel_->length = static_cast<unsigned>(asset_.size());
+    std::memcpy(channel_->buffer, asset_.data(), asset_.size());
     if (!Launch(WorkerPath(), job_, mapping_, request_, done_, process_)) return Error::Worker;
-    return wait(1500);
+    return wait(milliseconds);
+}
+
+void Client::publish()
+{
+    frame_.machine = channel_->machine;
+    frame_.active = channel_->active;
+    frame_.artboardWidth = channel_->artboardWidth;
+    frame_.artboardHeight = channel_->artboardHeight;
+    std::memcpy(frame_.pixels.data(), channel_->buffer, frame_.pixels.size());
 }
 
 Error Client::wait(DWORD milliseconds)
@@ -107,18 +132,37 @@ Error Client::wait(DWORD milliseconds)
     HANDLE handles[]{done_, process_};
     const DWORD result = WaitForMultipleObjects(2, handles, FALSE, milliseconds);
     if (result == WAIT_OBJECT_0) return channel_->error;
-    close();
     return result == WAIT_TIMEOUT ? Error::Timeout : Error::Worker;
 }
 
 Error Client::submit(const Request& request)
 {
-    if (!channel_) return Error::Closed;
     if (paused && request.op == Op::Advance) return Error::None;
+    if (!channel_)
+    {
+        if (!reserved_) return Error::Closed;
+        // Reconnect only on the next mutation. Do not retry a trigger or
+        // advance whose reply was lost, or restart a worker on every tick.
+        const auto now = GetTickCount64();
+        if (now < nextRetry_) return failure_;
+        nextRetry_ = now + RetryIntervalMs;
+        try { failure_ = start(RequestTimeoutMs); }
+        catch (...) { failure_ = Error::Worker; }
+        if (failure_ != Error::None)
+        {
+            disconnect();
+            return failure_;
+        }
+    }
     channel_->request = request;
-    if (!SetEvent(request_)) { close(); return Error::Worker; }
-    const auto error = wait(48);
-    if (error == Error::Renderer) close();
+    const auto error = SetEvent(request_) ? wait(RequestTimeoutMs) : Error::Worker;
+    if (error == Error::Timeout || error == Error::Worker || error == Error::Renderer)
+    {
+        failure_ = error;
+        disconnect();
+    }
+    else if (error == Error::None && (request.op == Op::Advance || request.op == Op::Seek))
+        publish();
     return error;
 }
 

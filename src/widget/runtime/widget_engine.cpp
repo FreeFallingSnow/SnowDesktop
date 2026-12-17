@@ -511,6 +511,10 @@ bool WidgetEngine::InvokeLifecycleEvent(LuaWidget& widget,
         widget.preview ? &widget.previewStorage : nullptr);
     WidgetExecutionContextGuard contextGuard(d2dState_, widget.widgetId);
     snowdesktop::lua_runtime::StackGuard stackGuard(widget.state);
+    // First visibility and resize can be dispatched from the paint path,
+    // before the render callback. Events may sample a player but cannot draw.
+    // The execution guard restores the enclosing target on return.
+    if (d2dState_) d2dState_->ctx = nullptr;
     if (!d2dState_ || !d2dState_->barSurface)
         SetWidgetRectContext(d2dState_, BoundsForSurface(
             widget, CurrentWidgetSurface(d2dState_)));

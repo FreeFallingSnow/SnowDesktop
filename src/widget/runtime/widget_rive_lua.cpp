@@ -129,14 +129,14 @@ int Close(lua_State* state)
 int Status(lua_State* state)
 {
     const auto* client = CheckActor(state)->client;
-    const auto* frame = client ? client->frame() : nullptr;
-    if (!frame) return Failure(state, "closed");
+    if (!client) return Failure(state, "closed");
+    const auto& frame = client->frame();
     lua_createtable(state, 0, 7);
     lua_pushboolean(state, client->paused); lua_setfield(state, -2, "paused");
-    lua_pushboolean(state, frame->machine); lua_setfield(state, -2, "stateMachine");
-    lua_pushboolean(state, frame->active && !client->paused); lua_setfield(state, -2, "active");
-    lua_pushnumber(state, frame->artboardWidth); lua_setfield(state, -2, "artboardWidth");
-    lua_pushnumber(state, frame->artboardHeight); lua_setfield(state, -2, "artboardHeight");
+    lua_pushboolean(state, frame.machine); lua_setfield(state, -2, "stateMachine");
+    lua_pushboolean(state, frame.active && !client->paused); lua_setfield(state, -2, "active");
+    lua_pushnumber(state, frame.artboardWidth); lua_setfield(state, -2, "artboardWidth");
+    lua_pushnumber(state, frame.artboardHeight); lua_setfield(state, -2, "artboardHeight");
     lua_pushinteger(state, client->width()); lua_setfield(state, -2, "width");
     lua_pushinteger(state, client->height()); lua_setfield(state, -2, "height");
     return 1;
@@ -146,7 +146,7 @@ template<bool Paused>
 int Pause(lua_State* state)
 {
     auto* client = CheckActor(state)->client;
-    if (!client || !client->frame()) return Failure(state, "closed");
+    if (!client) return Failure(state, "closed");
     if (!Mutable(state)) return Failure(state, "rendering");
     client->paused = Paused;
     lua_pushboolean(state, true);
@@ -157,7 +157,7 @@ template<Op operation>
 int Submit(lua_State* state)
 {
     auto* client = CheckActor(state)->client;
-    if (!client || !client->frame()) return Failure(state, "closed");
+    if (!client) return Failure(state, "closed");
     if (!Mutable(state)) return Failure(state, "rendering");
     Request request{};
     request.op = operation;
@@ -256,8 +256,7 @@ int lua_AnimationCreate(lua_State* state)
 int lua_DrawAnimation(lua_State* state)
 {
     const auto* client = CheckActor(state)->client;
-    const auto* frame = client ? client->frame() : nullptr;
-    if (!frame) return Failure(state, "closed");
+    if (!client) return Failure(state, "closed");
     const float x = static_cast<float>(luaL_checknumber(state, 2));
     const float y = static_cast<float>(luaL_checknumber(state, 3));
     const float w = static_cast<float>(luaL_checknumber(state, 4));
@@ -272,7 +271,7 @@ int lua_DrawAnimation(lua_State* state)
     const auto properties = D2D1::BitmapProperties(D2D1::PixelFormat(
         DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96, 96);
     ID2D1Bitmap* bitmap = nullptr;
-    if (FAILED(draw->ctx->CreateBitmap(size, frame->buffer, size.width * 4, properties, &bitmap)))
+    if (FAILED(draw->ctx->CreateBitmap(size, client->frame().pixels.data(), size.width * 4, properties, &bitmap)))
         return Failure(state, "bitmapUnavailable");
     const float left = x + draw->widgetRect.left;
     const float top = y + draw->widgetRect.top;

@@ -2,32 +2,49 @@
 
 #include "widget_rive_protocol.h"
 #include <windows.h>
+#include <string>
 #include <string_view>
+#include <vector>
 
 namespace snowdesktop::widget_runtime::rive
 {
+// The transport buffer belongs to the worker until its reply. Keep only the
+// completed pixels and metadata needed by draw.animation and player:status.
+struct Frame
+{
+    std::vector<std::uint8_t> pixels;
+    bool machine = false, active = false;
+    float artboardWidth = 0, artboardHeight = 0;
+};
+
 class Client
 {
 public:
     Client() = default;
     Client(const Client&) = delete;
     Client& operator=(const Client&) = delete;
-    ~Client() { close(); }
+    ~Client();
 
     Error open(const Options& options, std::string_view bytes);
     Error submit(const Request& request);
-    void close();
-    const Channel* frame() const { return channel_; }
-    unsigned width() const { return width_; }
-    unsigned height() const { return height_; }
+    const Frame& frame() const { return frame_; }
+    unsigned width() const { return options_.width; }
+    unsigned height() const { return options_.height; }
     bool paused = false;
 
 private:
+    Error start(DWORD milliseconds);
+    void disconnect();
+    void publish();
     Error wait(DWORD milliseconds);
     HANDLE job_ = nullptr, process_ = nullptr, mapping_ = nullptr;
     HANDLE request_ = nullptr, done_ = nullptr;
     Channel* channel_ = nullptr;
-    unsigned width_ = 0, height_ = 0;
+    Options options_{};
+    std::string asset_;
+    Frame frame_;
+    ULONGLONG nextRetry_ = 0;
+    Error failure_ = Error::None;
     bool reserved_ = false;
 };
 const char* Message(Error error);
