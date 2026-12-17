@@ -286,6 +286,7 @@
 - 2026-12-02，任务 `dock-first-cross-section-drop` 的 `scripts/test.bat list` 在缺少生成清单时已输出 `cmake/testing/Tests.cmake` 的测试声明，同时提示标签与实际可用性需由 CTest 确认。已据此选择 Dock 和拖放检查，未为枚举另行配置。声明级枚举在此环境可用。
 
 - 2026-12-09，Task `status-bell-align` 的 `scripts/test.bat list` 提示 `The checkout has no generated test inventory with BUILD_TESTING enabled.`，未返回声明级清单。已核对 CMake 和状态栏预览入口，定位现有像素对齐检查，未为查询配置或编译。缺少生成清单时的声明回退仍需核对触发条件。
+- 2026-12-17，Task `win10-steam-trial-1217`、批次 `10c0c3f95dc346f5975e755d772183d3` 运行 `scripts/test.bat list` 提示 `The checkout has no generated test inventory with BUILD_TESTING enabled.`。筛选可见 Dock 条目，启动和恢复条目另查同链路批次 `d159dcb4c57246dab866ee706588490d` 的冻结计划，未为查询另起构建。待核对声明清单回退的覆盖范围。
 
 - **工具检查晚于产品同行就绪（2026-11-19）**：Task `task-28099fa5e95f43ada8803915dff41370` 在批次 `a7803f4dc2394a50832f7057081330f3` 修订 0 申报 `tool/none -Independent`。候选路径 CLI 与看板日志夹具已通过，另一成员已 `finished`，因此 `ready-and-wait` 按已有行为进入 Run `5228547cd7684d9eaddc9ffd40a80297` 的共享等待。冻结计划只执行另一成员的产品构建和测试，工具计划未添加构建或 CTest。新 Run 的 `pathProjection` 已经由新版看板用真实记录核对。工具按冻结检查点提交为 `32c7b9b5`。后续仍可让已通过自身检查的空计划独立归档，同时保留产品成员的同一 Run。
 

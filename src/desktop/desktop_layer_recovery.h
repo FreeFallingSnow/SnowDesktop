@@ -4,15 +4,6 @@
 
 namespace snowdesktop::desktop_layer_recovery
 {
-// Process-local experiment. Never request a split during ordinary startup
-// or as part of periodic desktop discovery / recovery.
-inline bool ShowDesktopTrialEnabled() noexcept
-{
-    wchar_t value[2]{};
-    return GetEnvironmentVariableW(L"SNOWDESKTOP_TRIAL_WIN10_SHOW_DESKTOP", value, 2) == 1 &&
-        value[0] == L'1';
-}
-
 enum class Status { Unchanged, Deferred, Restored, Failed };
 enum class InputTarget { Unknown, Overlay, Explorer };
 

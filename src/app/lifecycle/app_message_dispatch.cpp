@@ -27,7 +27,6 @@
 #include "layout/layout_scroll_save_rules.h"
 #include "layout/page_navigation_rules.h"
 #include "desktop/desktop_hover_rules.h"
-#include "desktop/desktop_layer_recovery.h"
 #include "dock/floating_dock_rules.h"
 #include "app/shell/shell_change_notification.h"
 #include "desktop/desktop_keyboard_rules.h"
@@ -208,7 +207,7 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             // Protect only confirmed outgoing requests, before computing the
             // animation boundary. Arm cleanup first in case focus never moves.
             if (action && !systemShowDesktopLayerGuardActive_ && customDesktopVisible_ &&
-                !desktopPassthroughActive_ && snowdesktop::desktop_layer_recovery::ShowDesktopTrialEnabled())
+                !desktopPassthroughActive_)
             {
                 constexpr auto timeout = snowdesktop::floating_dock_rules::kSystemShowDesktopEvidenceWindowMs;
                 const auto cleanup = uiAnimationScheduler_.ScheduleOnce(static_cast<UINT>(timeout),

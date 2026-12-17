@@ -102,7 +102,7 @@ DesktopWindows SeparateStartupDesktop(const DesktopWindows& current, bool afterH
     const DWORD error = sent ? ERROR_SUCCESS : GetLastError();
     const auto observed = FindDesktopWindows();
     wchar_t message[256]{};
-    swprintf_s(message, L"Desktop separation trial: %ls progman=%p view=%p host=%p sent=%d error=%lu separated=%d",
+    swprintf_s(message, L"Desktop separation: %ls progman=%p view=%p host=%p sent=%d error=%lu separated=%d",
         afterHandoff ? L"settled" : L"initial", current.progman, observed.defView, observed.host,
         sent, error, StartupDesktopSeparated(current, observed));
     WriteDiagnosticLogEntry(message);
@@ -615,9 +615,9 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
 
     // Discover Explorer now, but retain its icons until our first complete
     // composition frame has been prepared. Bootstrap can take several seconds.
-    // Keep ordinary startup passive for wallpaper hosts (issue #29).
-    const bool separateDesktop = customDesktopVisible_ &&
-        snowdesktop::desktop_layer_recovery::ShowDesktopTrialEnabled() && IsClassicSystemTaskbar();
+    // Limit separation to classic Explorer startup. Leave existing wallpaper
+    // hosts and periodic desktop discovery alone (issue #29).
+    const bool separateDesktop = customDesktopVisible_ && IsClassicSystemTaskbar();
     desktopWindows_ = startup::Call(L"FindDesktopWindows", [separateDesktop] {
         const auto current = FindDesktopWindows();
         return separateDesktop && CanSeparateStartupDesktop(current)
@@ -2110,8 +2110,8 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
                             if (exitRequested_ || !customDesktopVisible_ || ExplorerRecoveryActive()) return;
                             const auto latest = FindDesktopWindows();
                             WriteDiagnosticLogEntry(StartupDesktopSeparated(current, latest)
-                                ? L"Desktop separation trial: delayed separation confirmed"
-                                : L"Desktop separation trial: unconfirmed; keeping existing desktop host");
+                                ? L"Desktop separation: delayed separation confirmed"
+                                : L"Desktop separation: unconfirmed; keeping existing desktop host");
                         });
                 }
             });
