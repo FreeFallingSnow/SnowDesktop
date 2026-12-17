@@ -215,6 +215,41 @@ double MonotonicTimeMilliseconds() noexcept
         counter.QuadPart) / ticksPerMillisecond;
 }
 
+// A maximized frame under a top appbar can include the top resize border
+// even though DWM supplies exactly the work-area pixels. Use the same
+// screen rectangle for the destination and the HWND-relative source crop.
+struct MaximizedImage
+{
+    RECT frame;
+    RECT crop;
+};
+
+std::optional<MaximizedImage> MaximizedWorkImage(HWND source, const SIZE* knownSize = nullptr)
+{
+    if (!IsZoomed(source) || IsIconic(source)) return std::nullopt;
+    MONITORINFO monitor{sizeof(monitor)};
+    RECT bounds{};
+    if (!GetMonitorInfoW(MonitorFromWindow(source, MONITOR_DEFAULTTONEAREST), &monitor) ||
+        !GetWindowRect(source, &bounds)) return std::nullopt;
+    const RECT work = monitor.rcWork;
+    if (work.left < bounds.left || work.top < bounds.top ||
+        work.right > bounds.right || work.bottom > bounds.bottom) return std::nullopt;
+    SIZE size{};
+    if (knownSize) size = *knownSize;
+    else if (FAILED(snowdesktop::dock_thumbnail::SourceSize(source, size))) return std::nullopt;
+    if (work.right - work.left != size.cx || work.bottom - work.top != size.cy)
+        return std::nullopt;
+    RECT crop = work;
+    OffsetRect(&crop, -bounds.left, -bounds.top);
+    return MaximizedImage{work, crop};
+}
+
+RECT TransitionSourceRegion(HWND source, SIZE size)
+{
+    if (const auto image = MaximizedWorkImage(source, &size)) return image->crop;
+    return snowdesktop::dock_thumbnail::SourceRegion(source, size);
+}
+
 enum class RestoreImageMatch { Unavailable, Changed, Current };
 
 RestoreImageMatch CheckRestoreImage(HWND source, SIZE boundSize, const RECT& boundRegion) noexcept
@@ -224,7 +259,7 @@ RestoreImageMatch CheckRestoreImage(HWND source, SIZE boundSize, const RECT& bou
         return RestoreImageMatch::Unavailable;
     if (size.cx != boundSize.cx || size.cy != boundSize.cy)
         return RestoreImageMatch::Changed;
-    const RECT region = snowdesktop::dock_thumbnail::SourceRegion(source, size);
+    const RECT region = TransitionSourceRegion(source, size);
     return EqualRect(&region, &boundRegion) ? RestoreImageMatch::Current : RestoreImageMatch::Changed;
 }
 } // namespace
@@ -1976,6 +2011,11 @@ bool DockWindowTransition::Reverse(
 bool DockWindowTransition::ResolveVisibleWindowRect(
     HWND window, RECT& rect) const
 {
+    if (const auto image = MaximizedWorkImage(window))
+    {
+        rect = image->frame;
+        return true;
+    }
     if (SUCCEEDED(DwmGetWindowAttribute(
             window, DWMWA_EXTENDED_FRAME_BOUNDS,
             &rect, sizeof(rect))) &&
@@ -2101,7 +2141,7 @@ bool DockWindowTransition::CreateSharedWindowImage(bool staged)
         imageResult_ = snowdesktop::dock_thumbnail::SourceSize(sourceWindow_, size);
         if (FAILED(imageResult_) || !EnsureCompositionVisuals()) return false;
         compositionImageSize_ = size;
-        compositionSourceRegion_ = snowdesktop::dock_thumbnail::SourceRegion(sourceWindow_, size);
+        compositionSourceRegion_ = TransitionSourceRegion(sourceWindow_, size);
         hr = compositionVisual_->SetContent(nullptr);
         if (SUCCEEDED(hr)) hr = compositionEffect_->SetOpacity(0.0f);
         if (SUCCEEDED(hr)) hr = compositionClip_->SetLeft(0.0f);
