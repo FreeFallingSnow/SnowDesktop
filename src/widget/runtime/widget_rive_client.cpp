@@ -2,6 +2,7 @@
 #include "widget/packages/widget_rive_format.h"
 
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstring>
 #include <filesystem>
@@ -13,6 +14,7 @@ namespace snowdesktop::widget_runtime::rive
 namespace
 {
 std::atomic<unsigned> workers{0};
+constexpr DWORD StartupTimeoutMs = 1500;
 constexpr DWORD RequestTimeoutMs = 48;
 constexpr ULONGLONG RetryIntervalMs = 2000;
 
@@ -65,9 +67,18 @@ Client::~Client()
 
 void Client::disconnect()
 {
+    // Dropping the kill-on-close job wakes an outstanding startup wait.
+    // Keep the process, completion event and mapping alive until it returns.
+    if (job_) CloseHandle(job_);
+    job_ = nullptr;
+    if (opening_.valid())
+    {
+        opening_.wait();
+        opening_ = {};
+    }
     if (channel_) UnmapViewOfFile(channel_);
     channel_ = nullptr;
-    for (HANDLE* handle : {&job_, &process_, &mapping_, &request_, &done_})
+    for (HANDLE* handle : {&process_, &mapping_, &request_, &done_})
     {
         if (*handle) CloseHandle(*handle);
         *handle = nullptr;
@@ -86,12 +97,14 @@ Error Client::open(const Options& options, std::string_view bytes)
     options_ = options;
     asset_.assign(bytes);
     frame_.pixels.resize(width() * height() * 4u);
-    const auto result = start(1500);
+    const auto started = launch();
+    if (started != Error::None) return started;
+    const auto result = wait(StartupTimeoutMs);
     if (result == Error::None) publish();
     return result;
 }
 
-Error Client::start(DWORD milliseconds)
+Error Client::launch()
 {
     job_ = CreateJobObjectW(nullptr, nullptr);
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
@@ -115,7 +128,32 @@ Error Client::start(DWORD milliseconds)
     channel_->length = static_cast<unsigned>(asset_.size());
     std::memcpy(channel_->buffer, asset_.data(), asset_.size());
     if (!Launch(WorkerPath(), job_, mapping_, request_, done_, process_)) return Error::Worker;
-    return wait(milliseconds);
+    return Error::None;
+}
+
+void Client::reconnect()
+{
+    const auto now = GetTickCount64();
+    if (now < nextRetry_) return;
+    nextRetry_ = now + RetryIntervalMs;
+    // Import may take longer than a normal frame. Start it immediately after
+    // transport loss, without blocking a Lua event on the full open timeout.
+    try
+    {
+        const auto started = launch();
+        if (started == Error::None)
+        {
+            opening_ = std::async(std::launch::async, [this] {
+                const auto result = wait(StartupTimeoutMs);
+                if (result == Error::Timeout) TerminateProcess(process_, 1);
+                return result;
+            });
+            return;
+        }
+        failure_ = started;
+    }
+    catch (...) { failure_ = Error::Worker; }
+    disconnect();
 }
 
 void Client::publish()
@@ -141,13 +179,14 @@ Error Client::submit(const Request& request)
     if (!channel_)
     {
         if (!reserved_) return Error::Closed;
-        // Reconnect only on the next mutation. Do not retry a trigger or
-        // advance whose reply was lost, or restart a worker on every tick.
-        const auto now = GetTickCount64();
-        if (now < nextRetry_) return failure_;
-        nextRetry_ = now + RetryIntervalMs;
-        try { failure_ = start(RequestTimeoutMs); }
-        catch (...) { failure_ = Error::Worker; }
+        reconnect();
+        if (!channel_) return failure_;
+    }
+    if (opening_.valid())
+    {
+        if (opening_.wait_for(std::chrono::milliseconds(0)) != std::future_status::ready)
+            return Error::Timeout;
+        failure_ = opening_.get();
         if (failure_ != Error::None)
         {
             disconnect();
@@ -158,8 +197,10 @@ Error Client::submit(const Request& request)
     const auto error = SetEvent(request_) ? wait(RequestTimeoutMs) : Error::Worker;
     if (error == Error::Timeout || error == Error::Worker || error == Error::Renderer)
     {
+        // Do not replay a trigger or advance whose reply was lost.
         failure_ = error;
         disconnect();
+        reconnect();
     }
     else if (error == Error::None && (request.op == Op::Advance || request.op == Op::Seek))
         publish();

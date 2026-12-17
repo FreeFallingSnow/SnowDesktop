@@ -596,6 +596,8 @@
 
 ### CF-018 固定内存估算限制编译并行且缺少动态调整
 
+- **后序候选未显示内存等待来源（2026-12-17）**：Task `kitten-visibility` 批次 `21219a15c51440bd8e84fba738311532` 的 Run `e69139b1e5ef4987850968d31dcd477f` 显示 `memory-headroom`，冻结请求 4352 MiB，系统余量 4027 MiB，当时可用 5041 MiB。Task `kitten-wand-wheel` 批次 `65905c6ff2f24aa6abd8fe0f4ace6ba7` 的 Run `ea4721c0ad184d0c9048d8d7c2f8e07a` 仅显示 `Candidate slot is busy`，需对照两个等待进程才能定位依赖。按用户要求保留队列和运行中的虚拟机，前序 Run 随后通过，未重交。建议槽位等待摘要附上前序 Run 的准入原因及内存缺口。
+
 - **实机验证与构建相互等待（2026-12-17）**：Task `task-4f955245d5ba4a2687c687def3c63763` 等待前序批次 `744f3c51c52a4fd1842e5425addeefbe` 提交同一启动文件。Run `873229a98a004dd6910916fdaebec452` 回执为 `Shared project resources busy: memory-headroom; requested 18 CPU slots / 3072 MiB`。宿主当时可用物理内存 5133736 KiB，验收用 Win10 虚拟机仍运行。挂起该虚拟机后原 Run 进入 running，未重交或降低准入条件。建议在等待同一路径时显示前序 Run 的资源等待原因，以便区分编辑占用和可释放的实机资源。
 
 - **同任务修订遇到冻结申报（2026-12-09）**：Task `desktop-idle-auto-restore`、批次 `604e056f819f4685bd34f71b492cd4cb` 修订 0、Run `905bbb2e31984a24aa5405804246879f` 申请 18 CPU / 3072 MiB，系统余量要求 4027 MiB。准入回执显示队首无其他 Run 占用，曾观察到可用物理内存 6265344000 字节，原因为 `memory-headroom`。用户补充缺陷后确认只有本任务参与，Run 在资源准入前撤回，保留 `cancelled` 回执，未执行产品编译或测试。同 Task 已切到新批次，按实际宿主和定向测试需求显式申报。后续继续核对 `plan` 是否能在冻结前提示普通产品的默认最低申报与当前余量冲突。

@@ -2,6 +2,7 @@
 
 #include "widget_rive_protocol.h"
 #include <windows.h>
+#include <future>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -33,7 +34,8 @@ public:
     bool paused = false;
 
 private:
-    Error start(DWORD milliseconds);
+    Error launch();
+    void reconnect();
     void disconnect();
     void publish();
     Error wait(DWORD milliseconds);
@@ -43,6 +45,7 @@ private:
     Options options_{};
     std::string asset_;
     Frame frame_;
+    std::future<Error> opening_;
     ULONGLONG nextRetry_ = 0;
     Error failure_ = Error::None;
     bool reserved_ = false;
