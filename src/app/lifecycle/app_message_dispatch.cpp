@@ -12,7 +12,6 @@
 #include "dock/dock_window_transition.h"
 #include "dock/dock_external_minimize.h"
 #include "desktop/window_edge_reveal.h"
-#include "desktop/desktop_layer_recovery.h"
 #include "diagnostics/diagnostic_log.h"
 #include "widget/runtime/widget_engine.h"
 #include "shell/native_start_menu.h"
@@ -296,27 +295,23 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         return HandleDockExternalMinimize(reinterpret_cast<HWND>(wp), static_cast<DWORD>(lp)) ? 1 : 0;
     if (msg >= 0xC000 && msg == snowdesktop::dock_minimize::RestoreRequestMessage())
     {
+        namespace minimize = snowdesktop::dock_minimize;
         const HWND window = reinterpret_cast<HWND>(wp);
-        const DWORD showDesktop = snowdesktop::dock_minimize::CurrentShowDesktopAction(hwnd);
-        if (!showDesktop || !windowEdgeReveal_ ||
-            !GetPropW(hwnd, snowdesktop::dock_minimize::kShowDesktopSlideEnabledProperty) ||
+        if (minimize::EdgeRestoreHandoff::Active()) return minimize::kRetryEdgeRestore;
+        const DWORD showDesktop = minimize::CurrentShowDesktopAction(hwnd);
+        if (!showDesktop || !windowEdgeReveal_ || !GetPropW(hwnd, minimize::kShowDesktopSlideEnabledProperty) ||
             !snowdesktop::taskbar_hook::show_desktop::HasObserver(hwnd) ||
             !dockExternalMinimize_ || !dockExternalMinimize_->OwnsTarget(window) ||
             reloading_ || graphicsDeviceRecovery_.Pending() || dragSession_.HasContext() ||
             (dockWindowTransition_ && dockWindowTransition_->IsActiveFor(window)))
             return 0;
         const DWORD deadline = static_cast<DWORD>(lp);
-        if (generalSettings_.nativeWindowSlideAnimationEnabled && customDesktopVisible_ &&
-            !desktopPassthroughActive_ && IsClassicSystemTaskbar() &&
-            !desktopHostRecoveryInProgress_ && !ExplorerRecoveryActive() && IsIconic(window) &&
-            snowdesktop::dock_minimize::EdgeRestoreWorkDeadline(deadline, GetTickCount()) &&
-            snowdesktop::desktop_layer_recovery::LowerObscuringWallpaper(
-                hwnd_, desktopWindows_.host, desktopWindows_.defView, desktopWindows_.progman))
-            WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Dock,
-                L"Show Desktop: requested classic wallpaper order before restore", DiagnosticLogLevel::Debug);
+        const bool slide = generalSettings_.nativeWindowSlideAnimationEnabled;
+        const minimize::EdgeRestoreHandoff handoff(hwnd, window, deadline,
+            slide && IsClassicSystemTaskbar() && IsIconic(window) &&
+            minimize::EdgeRestoreWorkDeadline(deadline, GetTickCount()));
         return windowEdgeReveal_->Start(window, snowdesktop::WindowEdgeReveal::Phase::BeforeRestore,
-            deadline, showDesktop, d2dDevice_.Get(), dcompDevice_.Get(),
-            generalSettings_.nativeWindowSlideAnimationEnabled);
+            deadline, showDesktop, d2dDevice_.Get(), dcompDevice_.Get(), slide);
     }
     if (msg >= 0xC000 && msg == snowdesktop::dock_minimize::CancelMessage())
     {

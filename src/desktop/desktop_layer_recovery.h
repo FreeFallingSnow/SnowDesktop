@@ -132,43 +132,6 @@ inline bool IsAbove(HWND window, HWND sibling) noexcept
     return false;
 }
 
-// On classic Show Desktop restore Explorer can lower the DefView WorkerW
-// directly onto Progman before lowering its wallpaper WorkerW. The next
-// synchronous restore callback then keeps the wallpaper in front for the
-// entire animation setup. Only lower the empty wallpaper, never raise the
-// desktop above an application or change the order of a live wallpaper.
-inline bool LowerObscuringWallpaper(HWND render, HWND host, HWND view, HWND progman) noexcept
-{
-    if (!progman || !host || !view || host == progman || GetWindow(host, GW_HWNDNEXT) != progman ||
-        GetShellWindow() != progman || GetForegroundWindow() != host ||
-        !IsOverlayVisibleOnHost(render, view) || GetAncestor(view, GA_PARENT) != host)
-        return false;
-
-    const DWORD thread = GetWindowThreadProcessId(progman, nullptr);
-    const auto worker = [thread](HWND window) {
-        wchar_t name[32]{};
-        return thread && GetWindowThreadProcessId(window, nullptr) == thread &&
-            GetClassNameW(window, name, 32) && lstrcmpW(name, L"WorkerW") == 0;
-    };
-    if (!worker(host) || GetWindowThreadProcessId(view, nullptr) != thread) return false;
-
-    // Hidden tooltip and IME windows may separate the two workers.
-    HWND wall = GetWindow(host, GW_HWNDPREV);
-    for (unsigned i = 0; wall && i < 64; ++i, wall = GetWindow(wall, GW_HWNDPREV))
-    {
-        if (GetWindow(wall, GW_OWNER) != progman || !worker(wall) || !IsWindowVisible(wall)) continue;
-        RECT desktop{}, wallpaper{};
-        if (GetWindow(wall, GW_CHILD) || !GetWindowRect(host, &desktop) || IsRectEmpty(&desktop) ||
-            !GetWindowRect(wall, &wallpaper) || !EqualRect(&desktop, &wallpaper) ||
-            (GetWindowLongPtrW(wall, GWL_EXSTYLE) & WS_EX_TOPMOST) ||
-            GetWindow(host, GW_HWNDNEXT) != progman || !IsAbove(wall, host))
-            return false;
-        return SetWindowPos(wall, host, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE |
-            SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS) != FALSE;
-    }
-    return false;
-}
-
 inline InputTarget ProbeInputTarget(HWND render, HWND host, HWND desktopView, POINT point) noexcept
 {
     const HWND parent = OverlayParent(host, desktopView);

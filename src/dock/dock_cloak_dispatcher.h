@@ -39,10 +39,12 @@ inline bool SendCloakDispatchRequest(HWND dispatcher, const CloakRequest& reques
     DWORD_PTR& result, bool blockReentry = false) noexcept
 {
     COPYDATASTRUCT data{kCloakRequestTag, sizeof(request), const_cast<CloakRequest*>(&request)};
-    // A nested CBT request can consume the outer request's deadline or see
-    // its lease half released. Only serialize the bounded edge handoff on
-    // the sender. The source thread must still service the dispatcher.
-    const UINT flags = SMTO_ABORTIFHUNG | (blockReentry ? SMTO_BLOCK : SMTO_NORMAL);
+    // Classic Explorer and the attached desktop need to exchange messages
+    // during restore. A retryable acquisition serializes at the host entry
+    // instead. Releases and all other protected sends remain non-reentrant.
+    const bool retryable = request.cloak == 1 && EdgeRestoreHandoff::Active() &&
+        request.source == reinterpret_cast<UINT_PTR>(EdgeRestoreHandoff::Active());
+    const UINT flags = SMTO_ABORTIFHUNG | (blockReentry && !retryable ? SMTO_BLOCK : SMTO_NORMAL);
     return SendMessageTimeoutW(dispatcher, WM_COPYDATA, static_cast<WPARAM>(request.owner),
         reinterpret_cast<LPARAM>(&data), flags, timeout, &result) != 0;
 }
