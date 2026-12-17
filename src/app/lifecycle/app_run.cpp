@@ -54,6 +54,7 @@
 #include "desktop/desktop_hover_rules.h"
 #include "common/types.h"
 #include "desktop/desktop_layer_recovery.h"
+#include "dock/dock_minimize_protocol.h"
 #include "dock/dock_settings.h"
 #include "steam/steam_app_identity.h"
 #include "steam/steam_child_environment.h"
@@ -74,23 +75,27 @@
 
 namespace
 {
-DesktopWindows FindStartupDesktop(bool customDesktop)
+bool CanSeparateStartupDesktop(const DesktopWindows& current)
 {
     namespace layer = snowdesktop::desktop_layer_recovery;
-    const DesktopWindows current = FindDesktopWindows();
-    if (!customDesktop || !layer::ShowDesktopTrialEnabled() || !IsClassicSystemTaskbar() ||
-        !current.progman || current.host != current.progman || !current.defView || !current.listView ||
-        !IsWindowVisible(current.host) || current.progman != GetShellWindow() ||
-        layer::OverlayParent(current.host, current.defView) != current.defView)
-        return current;
+    return current.progman && current.host == current.progman && current.defView && current.listView &&
+        IsWindowVisible(current.host) && current.progman == GetShellWindow() &&
+        layer::OverlayParent(current.host, current.defView) == current.defView;
+}
 
+DesktopWindows SeparateStartupDesktop(const DesktopWindows& current, bool afterHandoff)
+{
     // Classic Explorer can temporarily hide DefView when moving it out of
-    // Progman for Win+D. Ask once before attaching any of our own surfaces.
-    // This private Shell message has no reliable success indication.
+    // Progman for Win+D. Check the actual parent after this private message.
     DWORD_PTR result = 0;
     SendMessageTimeoutW(current.progman, 0x052C, 0xD, 1,
         SMTO_ABORTIFHUNG | SMTO_ERRORONEXIT, 350, &result);
-    return FindDesktopWindows();
+    const auto observed = FindDesktopWindows();
+    wchar_t message[192]{};
+    swprintf_s(message, L"Desktop separation trial: %ls progman=%p view=%p host=%p",
+        afterHandoff ? L"settled" : L"initial", current.progman, observed.defView, observed.host);
+    WriteDiagnosticLogEntry(message);
+    return observed;
 }
 
 snowdesktop::SlowCallLimiter slowCallLimiter;
@@ -600,8 +605,12 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
     // Discover Explorer now, but retain its icons until our first complete
     // composition frame has been prepared. Bootstrap can take several seconds.
     // Keep ordinary startup passive for wallpaper hosts (issue #29).
-    desktopWindows_ = startup::Call(L"FindDesktopWindows", [this] {
-        return FindStartupDesktop(customDesktopVisible_);
+    const bool separateDesktop = customDesktopVisible_ &&
+        snowdesktop::desktop_layer_recovery::ShowDesktopTrialEnabled() && IsClassicSystemTaskbar();
+    desktopWindows_ = startup::Call(L"FindDesktopWindows", [separateDesktop] {
+        const auto current = FindDesktopWindows();
+        return separateDesktop && CanSeparateStartupDesktop(current)
+            ? SeparateStartupDesktop(current, false) : current;
     });
     if (desktopWindows_.host && IsWindow(desktopWindows_.host))
         GetWindowThreadProcessId(desktopWindows_.host,
@@ -2040,6 +2049,37 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
         LogDesktopWidgetBackdropState(L"shown");
     }
     startupAnimation.Finish();
+    // At logon Explorer may still be creating its desktop, or may move the
+    // same view back to Progman after our initial discovery. Recheck only
+    // during startup, sending at most one additional request while idle.
+    if (separateDesktop)
+    {
+        const auto deadline = GetTickCount64() + 10'000;
+        uiAnimationScheduler_.ScheduleInterval(kDesktopHostWatchIntervalMs,
+            [this, deadline](snowdesktop::UiScheduleToken token) {
+                namespace layer = snowdesktop::desktop_layer_recovery;
+                namespace minimize = snowdesktop::dock_minimize;
+                if (exitRequested_ || !customDesktopVisible_ || GetTickCount64() >= deadline)
+                {
+                    uiAnimationScheduler_.Cancel(token);
+                    return;
+                }
+                if (desktopPassthroughActive_ || desktopHostRecoveryInProgress_ || ExplorerRecoveryActive() ||
+                    mouseDown_ || dragSession_.IsActive() || HasActiveContextMenuSession() ||
+                    minimize::CurrentShowDesktopAction(controlHwnd_) ||
+                    minimize::CurrentMinimizeAllAction(controlHwnd_))
+                    return;
+
+                const auto current = FindDesktopWindows();
+                if (!CanSeparateStartupDesktop(current) ||
+                    layer::WindowProcessId(current.host) != desktopHostExplorerProcessId_ ||
+                    !layer::IsOverlayVisibleOnHost(hwnd_, current.defView))
+                    return;
+
+                uiAnimationScheduler_.Cancel(token);
+                SeparateStartupDesktop(current, true);
+            });
+    }
     // Queue background blur-factory work after the first frame. Only the
     // hidden HWND and host-device binding remain on their owning UI thread.
     uiAnimationScheduler_.ScheduleOnce(250u, [this](snowdesktop::UiScheduleToken) {
