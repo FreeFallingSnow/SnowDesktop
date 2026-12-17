@@ -855,6 +855,8 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
         // A touch can replace its menu before the global observer delivers the press.
         if (touchPress && snowdesktop::modern_menu::ActiveMenuOpenedAfterObservedPress(event.time))
             return;
+        if ((touchPress || event.message == WM_LBUTTONDOWN) && !dockActivationIntent_.expired())
+            ObserveDockActivationSelection(WindowFromPoint(event.point), event.time, true);
         if (event.message == WM_LBUTTONDOWN)
             snowdesktop::diagnostics::window_order::ObservePress(
                 uiAnimationScheduler_, statusBar_.get(), event.point, event.time);

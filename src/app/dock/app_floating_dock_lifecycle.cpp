@@ -13,6 +13,7 @@
 #include "system/panel/system_panel.h"
 #include "dock/dock_external_minimize.h"
 #include "app/dock/persistent_dock_host.h"
+#include "app/popup/reserved_layer_repair.h"
 #include "platform/window_observation.h"
 #include "platform/window_support/window_support_runtime.h"
 #include "platform/window_support/window_support_pointer_metadata.h"
@@ -44,7 +45,7 @@ void DesktopApp::ScheduleReservedLayerSettleCheck(unsigned sample)
         });
 }
 
-void DesktopApp::ScheduleReservedLayerCheck(bool retry)
+void DesktopApp::ScheduleReservedLayerCheck(snowdesktop::UiScheduleToken retryOf)
 {
     if (exitRequested_ || desktopStartupPresentationPending_ || reservedLayerCheckActive_ ||
         reservedLayerCheckToken_ || (!dockAppBars_ && !statusBar_) ||
@@ -54,17 +55,17 @@ void DesktopApp::ScheduleReservedLayerCheck(bool retry)
 
     // Coalesce Shell and window events. A failed placement gets one delayed
     // retry, so a competing window cannot cause a continuous restack loop.
-    reservedLayerCheckToken_ = uiAnimationScheduler_.ScheduleOnce(retry ? 240u : 100u,
-        [this, retry](snowdesktop::UiScheduleToken) {
+    reservedLayerCheckToken_ = uiAnimationScheduler_.ScheduleOnce(retryOf ? 240u : 100u,
+        [this, retryOf](snowdesktop::UiScheduleToken token) {
             reservedLayerCheckToken_ = 0;
-            if (RepairReservedLayers(nullptr, retry)) return;
-            if (!retry) ScheduleReservedLayerCheck(true);
+            if (RepairReservedLayers(nullptr, {retryOf ? retryOf : token, retryOf != 0})) return;
+            if (!retryOf) ScheduleReservedLayerCheck(token);
             // Native reorder events from the repair can arrive asynchronously.
             else reservedLayerCheckCooldownUntil_ = GetTickCount64() + 1000;
         });
 }
 
-bool DesktopApp::RepairReservedLayers(HMONITOR monitor, bool reenterBand)
+bool DesktopApp::RepairReservedLayers(HMONITOR monitor, snowdesktop::window_observation::ReservedLayerPass pass)
 {
     if (exitRequested_ || desktopStartupPresentationPending_ || ExplorerRecoveryActive() ||
         desktopPassthroughActive_ || reservedLayerCheckActive_ || HasActiveContextMenuSession())
@@ -73,24 +74,17 @@ bool DesktopApp::RepairReservedLayers(HMONITOR monitor, bool reenterBand)
     reservedLayerCheckActive_ = true;
     struct ResetCheck { bool& active; ~ResetCheck() { active = false; } } reset{reservedLayerCheckActive_};
     namespace order = snowdesktop::window_observation;
-    bool restored = !statusBar_ || statusBar_->RepairReservedLayers(monitor, reenterBand);
+    bool restored = !statusBar_ || statusBar_->RepairReservedLayers(monitor, pass);
     for (const auto& host : persistentDockHosts_)
     {
         if (!host || (monitor && monitor != host->monitor) || !host->frameReady ||
             !IsWindowVisible(host->hwnd) || !host->ShouldKeepReservedFloatingLayer())
             continue;
 
-        const auto isOrdered = [&] {
-            return order::IsReservedLayerOrdered(
-                host->monitor, host->hwnd, host->backdrop.PopupBackdropWindow());
-        };
-        if (isOrdered() || RecheckFullscreenSource(host->monitor)) continue;
-
-        if (reenterBand)
-            host->backdrop.SetPopupWindowPairZOrder(host->hwnd, HWND_NOTOPMOST, false);
-        host->backdrop.SetPopupWindowPairZOrder(host->hwnd, HWND_TOPMOST, true, nullptr, true);
-        if (isOrdered()) host->reservedLayerRestackPending = false;
-        else restored = false;
+        if (!host->reservedLayerRepair.Run(snowdesktop::reserved_layer::Surface::Dock, pass, host->monitor, host->hwnd,
+            host->backdrop, nullptr, host->reservedLayerRestackPending,
+            [&] { return RecheckFullscreenSource(host->monitor).has_value(); }))
+            restored = false;
     }
 
     const auto* dock = collectionPopupDockHost_;
@@ -99,14 +93,21 @@ bool DesktopApp::RepairReservedLayers(HMONITOR monitor, bool reenterBand)
         (dock->ShouldKeepReservedFloatingLayer() ||
             (dock->presentationMerged && statusBar_ && statusBar_->RegisteredAppBarWindow(dock->monitor))))
     {
-        const auto isOrdered = [&] {
-            return order::IsReservedLayerOrdered(dock->monitor, floatingPopupHwnd_,
+        const auto inspect = [&] {
+            return order::InspectReservedLayer(dock->monitor, floatingPopupHwnd_,
                 collectionPopupBackdropCompositor_.PopupBackdropWindow());
         };
-        if (!isOrdered() && !RecheckFullscreenSource(dock->monitor))
+        auto result = inspect();
+        if (result.issue != order::LayerIssue::None && !RecheckFullscreenSource(dock->monitor))
         {
-            ApplyFloatingPopupLayerPolicy();
-            if (!isOrdered()) restored = false;
+            result = snowdesktop::reserved_layer::RepairBackdrop(dock->monitor, floatingPopupHwnd_,
+                collectionPopupBackdropCompositor_, nullptr, result);
+            if (result.issue == order::LayerIssue::ContentBand || result.issue == order::LayerIssue::OrdinaryAbove)
+            {
+                ApplyFloatingPopupLayerPolicy();
+                result = inspect();
+            }
+            if (result.issue != order::LayerIssue::None) restored = false;
         }
     }
     return restored;

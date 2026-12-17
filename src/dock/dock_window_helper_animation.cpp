@@ -1,4 +1,5 @@
 #include "dock_window_helper_animation.h"
+#include "dock_activation_intent.h"
 #include "dock_external_minimize.h"
 #include "dock_minimize_protocol.h"
 #include "dock_minimize_target_policy.h"
@@ -229,7 +230,9 @@ bool DockWindowHelperAnimation::Start(const wire::Target& target, bool restore)
     if (!restore) return impl_->transition.StartMinimize(window, target.anchor, below, [](HWND source) {
         PostMessageW(source, WM_SYSCOMMAND, SC_MINIMIZE, 0);
     });
-    return impl_->transition.StartRestore(window, target.anchor, [](HWND source, DockWindowRestoreTransitionPhase phase) {
+    return impl_->transition.StartRestore(window, target.anchor,
+        [intent = snowdesktop::dock_window_rules::ActivationIntent(window)](HWND source, DockWindowRestoreTransitionPhase phase) {
+        if (source != intent.Target() || intent.Superseded(GetForegroundWindow())) return;
         if ((phase == DockWindowRestoreTransitionPhase::RequestRestore || phase == DockWindowRestoreTransitionPhase::FallbackWithoutAnimation) && IsIconic(source))
             ShowWindowAsync(source, SW_RESTORE);
         if (phase == DockWindowRestoreTransitionPhase::ActivateRestored) SetForegroundWindow(source);

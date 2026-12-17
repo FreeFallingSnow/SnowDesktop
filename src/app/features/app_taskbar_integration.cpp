@@ -169,6 +169,8 @@ bool DesktopApp::IsShellDesktopForegroundWindow(HWND window) const
 
 void DesktopApp::HandleDockForegroundInteractionChanged(HWND window, DWORD eventTime)
 {
+    if (!dockActivationIntent_.expired() && window && window == GetForegroundWindow())
+        ObserveDockActivationSelection(window, eventTime, false);
     if (window)
         snowdesktop::diagnostics::window_order::ObserveForeground(
             uiAnimationScheduler_, statusBar_.get(), window, eventTime);

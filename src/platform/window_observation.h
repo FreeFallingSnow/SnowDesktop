@@ -1,6 +1,7 @@
 #pragma once
 
 #include "platform/foreground_fullscreen.h"
+#include <cstdint>
 #include <unordered_map>
 
 namespace snowdesktop::window_observation
@@ -43,8 +44,22 @@ struct Snapshot
 Snapshot Observe(std::span<const RECT> pages, HWND desktopRoot, HWND coverageRoot);
 std::optional<WindowPlacement> ObservePlacement(HWND window) noexcept;
 bool IsBehindDesktop(HWND window, HWND desktopRoot, const RECT& monitor) noexcept;
-bool IsReservedLayerOrdered(HMONITOR monitor, HWND content, HWND backdrop = nullptr,
+enum class LayerIssue { None, Unavailable, ContentBand, Backdrop, DockAnchor, OrdinaryAbove, Unknown };
+struct ReservedLayerOrder
+{
+    LayerIssue issue;
+    HWND obstruction = nullptr;
+    bool operator==(const ReservedLayerOrder&) const = default;
+};
+ReservedLayerOrder InspectReservedLayer(HMONITOR monitor, HWND content, HWND backdrop,
     HWND dockAnchor = nullptr) noexcept;
+
+// A synchronous check has no token and cannot authorize a delayed demotion.
+struct ReservedLayerPass
+{
+    std::uint64_t token = 0;
+    bool retry = false;
+};
 
 // Recheck the known source and foreground at an interaction boundary without
 // starting a second enumeration or applying a stale app's exception.

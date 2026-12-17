@@ -8,6 +8,7 @@
 #include "system/status_bar/status_bar.h"
 #include "ui/render/ui_animation_scheduler.h"
 #include "app/render/desktop_backdrop_compositor.h"
+#include "app/popup/reserved_layer_repair.h"
 
 #include <vector>
 
@@ -118,6 +119,7 @@ struct DesktopApp::PersistentDockHost
     bool windowRegionPending = false;
     bool backdropRecoveryPending = false;
     bool reservedLayerRestackPending = true;
+    snowdesktop::reserved_layer::Repair reservedLayerRepair;
     bool topmostLayerExpected = false;
     // An outgoing Shell request can precede the desktop foreground change.
     DWORD preparingShowDesktopAction = 0;

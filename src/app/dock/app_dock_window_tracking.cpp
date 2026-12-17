@@ -1,5 +1,6 @@
 #include "app/app.h"
 #include "dock/dock_window_rules.h"
+#include "dock/dock_activation_intent.h"
 #include "dock/dock_minimize_target_policy.h"
 #include "dock/dock_window_thumbnail.h"
 #include "dock/dock_window_preview.h"
@@ -185,6 +186,33 @@ void RequestDockWindowShow(HWND target, bool wasMinimized)
 
 } // namespace
 
+void DesktopApp::ObserveDockActivationSelection(HWND window, DWORD eventTime, bool press)
+{
+    const auto intent = dockActivationIntent_.lock();
+    if (!intent || !intent->Superseded(window, eventTime, press) || dockActivationIntent_.lock() != intent)
+        return;
+    dockActivationIntent_.reset();
+    CancelAllDockWindowActivationObservations();
+    LogDockWindowActivation(intent->Target(), press ? L"superseded-press" : L"superseded-foreground");
+}
+
+bool DesktopApp::StartDockRestore(HWND target, RECT anchor, HWND keepBelow)
+{
+    CancelAllDockWindowActivationObservations();
+    const auto intent = std::make_shared<snowdesktop::dock_window_rules::ActivationIntent>(target);
+    dockActivationIntent_ = intent;
+    const bool started = dockWindowTransition_->StartRestore(target, anchor,
+        [this, intent](HWND window, DockWindowRestoreTransitionPhase phase) {
+            if (window != intent->Target() || dockActivationIntent_.lock() != intent) return;
+            ObserveDockActivationSelection(GetForegroundWindow(), 0, false);
+            if (dockActivationIntent_.lock() == intent)
+                HandleDockWindowRestoreTransition(window, phase);
+        }, keepBelow);
+    // Synchronous callbacks can supersede the request. Don't run a fallback
+    // for the old target in that case.
+    return started || dockActivationIntent_.lock() != intent;
+}
+
 DesktopApp::DockWindowActivationOutcome
 DesktopApp::ActivateDockWindowAfterShow(
     HWND target, bool wasMinimized)
@@ -206,7 +234,9 @@ DesktopApp::ActivateDockWindowAfterShow(
                 !ShouldSkipSynchronousWindowActivation(target),
                 !ShouldSkipSynchronousWindowActivation(
                     activationTarget));
-    if (snowdesktop::dock_window_rules::
+    const auto intent = dockActivationIntent_.lock();
+    if (intent && intent->Target() == target && !intent->Superseded(GetForegroundWindow()) &&
+        dockActivationIntent_.lock() == intent && snowdesktop::dock_window_rules::
             ShouldSwitchDockWindowAfterShow(
                 wasMinimized, outcome.restored))
     {
@@ -217,8 +247,12 @@ DesktopApp::ActivateDockWindowAfterShow(
 
 DesktopApp::DockWindowActivationOutcome
 DesktopApp::RequestDockWindowActivation(
-    HWND target, bool wasMinimized)
+    HWND target, bool wasMinimized, bool continuingRestore)
 {
+    const auto intent = continuingRestore ? dockActivationIntent_.lock() :
+        std::make_shared<snowdesktop::dock_window_rules::ActivationIntent>(target);
+    if (!intent || intent->Target() != target) return {};
+    dockActivationIntent_ = intent;
     CancelAllDockWindowActivationObservations();
     if (IsDockConsentActivationProxy(target))
     {
@@ -272,8 +306,11 @@ DesktopApp::RequestDockWindowActivation(
             return {};
         }
     }
-    if (!wasMinimized || IsIconic(target))
+    // SW_SHOW can enqueue a second activation which we cannot retract once
+    // the user selects another window. Visible windows need only foreground.
+    if (wasMinimized ? IsIconic(target) : !IsWindowVisible(target))
         RequestDockWindowShow(target, wasMinimized);
+    if (dockActivationIntent_.lock() != intent) return {};
     const DockWindowActivationOutcome outcome =
         ActivateDockWindowAfterShow(target, wasMinimized);
     UpdateDockWindowActivationObservation(target, outcome);
@@ -283,7 +320,8 @@ DesktopApp::RequestDockWindowActivation(
 void DesktopApp::BeginDockWindowActivationObservation(
     HWND target, bool awaitingRestore)
 {
-    if (!target || !IsWindow(target))
+    const auto intent = dockActivationIntent_.lock();
+    if (!intent || intent->Target() != target || !IsWindow(target))
         return;
     DWORD process = 0;
     const DWORD thread = GetWindowThreadProcessId(target, &process);
@@ -296,8 +334,9 @@ void DesktopApp::BeginDockWindowActivationObservation(
     dockWindowActivationObservationToken_ =
         uiAnimationScheduler_.ScheduleInterval(
             kDockWindowActivationObservationIntervalMs,
-            [this](snowdesktop::UiScheduleToken token) {
-                OnDockWindowActivationObservationTimer(token);
+            [this, intent](snowdesktop::UiScheduleToken token) {
+                if (dockActivationIntent_.lock() == intent)
+                    OnDockWindowActivationObservationTimer(token);
             });
     if (!dockWindowActivationObservationToken_)
         dockWindowActivationObservations_.clear();
@@ -388,6 +427,8 @@ void DesktopApp::OnDockWindowActivationObservationTimer(
     }
 
     const ULONGLONG now = GetTickCount64();
+    ObserveDockActivationSelection(GetForegroundWindow(), 0, false);
+    if (token != dockWindowActivationObservationToken_) return;
     std::vector<HWND> targets;
     targets.reserve(dockWindowActivationObservations_.size());
     for (const auto& [target, observation] :
@@ -1602,12 +1643,7 @@ bool DesktopApp::ActivateOrToggleDockItem(
             (minimized || reverseMinimize) &&
             dockWindowTransition_ &&
             pressedAnchorScreen &&
-            dockWindowTransition_->StartRestore(
-                target, *pressedAnchorScreen,
-                [this](HWND restoreTarget, DockWindowRestoreTransitionPhase phase) {
-                    HandleDockWindowRestoreTransition(restoreTarget, phase);
-                },
-                transitionKeepBelowWindow))
+            StartDockRestore(target, *pressedAnchorScreen, transitionKeepBelowWindow))
         {
             if (!dockSettings_.minimizeWindowsIntoApplicationIcon)
                 EnsureUiAnimationFrame();
@@ -1743,12 +1779,7 @@ bool DesktopApp::ActivateOrToggleDockWindow(
                     pressedAnchorScreen.has_value());
         if (action == DockClickAction::Restore &&
             animateRestore &&
-            dockWindowTransition_->StartRestore(
-                target, *pressedAnchorScreen,
-                [this](HWND restoreTarget, DockWindowRestoreTransitionPhase phase) {
-                    HandleDockWindowRestoreTransition(restoreTarget, phase);
-                },
-                transitionKeepBelowWindow))
+            StartDockRestore(target, *pressedAnchorScreen, transitionKeepBelowWindow))
         {
             if (!dockSettings_.minimizeWindowsIntoApplicationIcon)
                 EnsureUiAnimationFrame();
@@ -1927,7 +1958,7 @@ void DesktopApp::HandleDockWindowRestoreTransition(
     if (phase == DockWindowRestoreTransitionPhase::
             FallbackWithoutAnimation)
     {
-        const auto outcome = RequestDockWindowActivation(target, IsIconic(target) != FALSE);
+        const auto outcome = RequestDockWindowActivation(target, IsIconic(target) != FALSE, true);
         UpdateDockWindowActivationState(target, outcome.restored, outcome.foreground);
         return;
     }
@@ -1936,9 +1967,11 @@ void DesktopApp::HandleDockWindowRestoreTransition(
         // The transition normally restores on the source thread before
         // expansion. A second SW_RESTORE can undo maximized placement.
         const bool minimized = IsIconic(target) != FALSE;
+        const auto intent = dockActivationIntent_.lock();
         const DockWindowActivationOutcome outcome = minimized
-            ? RequestDockWindowActivation(target, true)
+            ? RequestDockWindowActivation(target, true, true)
             : ActivateDockWindowAfterShow(target, true);
+        if (dockActivationIntent_.lock() != intent) return;
         if (!minimized)
         {
             CancelAllDockWindowActivationObservations();

@@ -197,7 +197,8 @@ inline RECT AppBarReservedWorkArea(RECT before, RECT after, UINT edge)
 inline void ConstrainHiddenStatusBarPosition(bool hidden, WINDOWPOS& position)
 {
     if (!hidden) return;
-    position.flags = (position.flags & ~SWP_SHOWWINDOW) | SWP_HIDEWINDOW | SWP_NOACTIVATE;
+    // WM_WINDOWPOSCHANGING cannot add SWP_NOACTIVATE to the caller's request.
+    position.flags = (position.flags & ~SWP_SHOWWINDOW) | SWP_HIDEWINDOW;
     if (!(position.flags & SWP_NOZORDER)) position.hwndInsertAfter = HWND_NOTOPMOST;
 }
 

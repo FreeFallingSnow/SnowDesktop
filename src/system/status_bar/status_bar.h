@@ -21,6 +21,7 @@ class DesktopBackdropCompositor;
 namespace snowdesktop
 {
 struct PanelBackdropIcon;
+namespace window_observation { struct ReservedLayerPass; }
 namespace widget_runtime { class WidgetSystemDataProvider; }
 namespace tray { class Service; struct Icon; }
 // One application-owned drag surface shared with Dock. Only the captured
@@ -185,7 +186,7 @@ public:
     void ApplyMergedDockIconGlass(HMONITOR monitor, ID2D1Device* drawDevice,
         std::vector<PanelBackdropIcon>& screenIcons);
     void SetDockChanged(std::function<void(bool geometry)> changed);
-    bool RepairReservedLayers(HMONITOR monitor, bool reenterBand);
+    bool RepairReservedLayers(HMONITOR monitor, window_observation::ReservedLayerPass pass);
     void SetMergedDockContentBounds(HMONITOR monitor, RECT screenBounds);
     void RefreshAdjacentDockEdge(HMONITOR monitor);
     HWND RegisteredAppBarWindow(HMONITOR monitor) const;

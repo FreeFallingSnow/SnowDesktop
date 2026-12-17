@@ -92,18 +92,19 @@ bool IsBehindDesktop(HWND window, HWND desktopRoot, const RECT& monitor) noexcep
     return false;
 }
 
-bool IsReservedLayerOrdered(HMONITOR monitor, HWND content, HWND backdrop, HWND dockAnchor) noexcept
+ReservedLayerOrder InspectReservedLayer(HMONITOR monitor, HWND content, HWND backdrop, HWND dockAnchor) noexcept
 {
-    if (!monitor || !IsWindowVisible(content) || IsIconic(content) ||
-        !(GetWindowLongPtrW(content, GWL_EXSTYLE) & WS_EX_TOPMOST))
-        return false;
+    if (!monitor || !IsWindowVisible(content) || IsIconic(content))
+        return {LayerIssue::Unavailable};
+    if (!(GetWindowLongPtrW(content, GWL_EXSTYLE) & WS_EX_TOPMOST))
+        return {LayerIssue::ContentBand};
     const bool hasVisibleBackdrop = backdrop && IsWindowVisible(backdrop);
     if (hasVisibleBackdrop && (!(GetWindowLongPtrW(backdrop, GWL_EXSTYLE) & WS_EX_TOPMOST) ||
         GetWindow(backdrop, GW_HWNDPREV) != content))
-        return false;
+        return {LayerIssue::Backdrop};
     if (dockAnchor && (!IsWindowVisible(dockAnchor) ||
         !(GetWindowLongPtrW(dockAnchor, GWL_EXSTYLE) & WS_EX_TOPMOST)))
-        return false;
+        return {LayerIssue::DockAnchor};
 
     // Walk from the desktop's front, including windows before a surface
     // whose TOPMOST style no longer agrees with its native position.
@@ -113,7 +114,7 @@ bool IsReservedLayerOrdered(HMONITOR monitor, HWND content, HWND backdrop, HWND 
     for (unsigned visited = 0; window && visited < 4096; ++visited, window = GetWindow(window, GW_HWNDNEXT))
     {
         if (window == dockAnchor) anchorSeen = true;
-        if (window == last) return anchorSeen;
+        if (window == last) return {anchorSeen ? LayerIssue::None : LayerIssue::DockAnchor};
         const auto* kind = OrdinaryWindowKind(window);
         if (!kind) continue;
         DWORD cloaked = 0;
@@ -132,9 +133,9 @@ bool IsReservedLayerOrdered(HMONITOR monitor, HWND content, HWND backdrop, HWND 
                 window, MonitorFromWindow(window, MONITOR_DEFAULTTONULL), kind);
             WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Dock, message, DiagnosticLogLevel::Warning);
         }
-        return false;
+        return {LayerIssue::OrdinaryAbove, window};
     }
-    return false;
+    return {LayerIssue::Unknown};
 }
 
 std::optional<WindowPlacement> ObservePlacement(HWND window) noexcept

@@ -14,6 +14,7 @@
 #include "status_bar_shell_shortcut.h"
 #include "widget/data/widget_system_data_provider.h"
 #include "app/popup/popup_window_pair_z_order.h"
+#include "app/popup/reserved_layer_repair.h"
 #include "app/render/desktop_backdrop_compositor.h"
 #include "ui/menu/modern_menu.h"
 #include "ui/menu/keyboard_context_menu.h"
@@ -355,6 +356,7 @@ struct StatusBar::Impl
         int mergedDockHeight = 0;
         bool reserveSpace = true, positioned = false;
         bool reservedLayerRestackPending = false;
+        reserved_layer::Repair reservedLayerRepair;
         RECT placedBounds{};
         RECT glassPadding{};
         DWORD explorerPid = 0;
@@ -362,6 +364,7 @@ struct StatusBar::Impl
         // Only the bar's own hide may take the surface away. WM_WINDOWPOSCHANGING
         // uses this to tell an external Shell request apart.
         bool hidingWindow = false;
+        bool deferredExternalHide = false;
         bool presentationCheckQueued = false;
         ULONGLONG showDesktopTraceTick = 0;
         bool fullscreenObserved = false; // fullscreen is the effective hide/input gate.
@@ -783,6 +786,8 @@ struct StatusBar::Impl
         }
         void Hide(bool notify = true)
         {
+            deferredExternalHide = false;
+            reservedLayerRepair.Reset();
             activation.Cancel();
             RouteWidgetPointer(WM_MOUSELEAVE, 0, {}, {});
             CancelTrayMenu();
@@ -864,7 +869,16 @@ struct StatusBar::Impl
         {
             if (!(position.flags & SWP_HIDEWINDOW) || hidingWindow ||
                 !WantsPresentation()) return;
-            position.flags = (position.flags & ~SWP_HIDEWINDOW) | SWP_NOACTIVATE;
+            // USER32 ignores changes to SWP_NOACTIVATE in WM_WINDOWPOSCHANGING.
+            // Let an activating hide finish and restore presentation in a
+            // separate, explicitly non-activating request after it settles.
+            if (!(position.flags & SWP_NOACTIVATE))
+            {
+                deferredExternalHide = true;
+                QueuePresentationCheck();
+                return;
+            }
+            position.flags &= ~SWP_HIDEWINDOW;
             // A hide request can carry the same transition's band change (for
             // example HWND_BOTTOM). Refusing only the hide would leave the bar
             // visible but demoted, so independent bars keep their TOPMOST band
@@ -1068,7 +1082,7 @@ struct StatusBar::Impl
         {
             return reservedLayerRestackPending && CanRestackReservedLayer();
         }
-        bool RepairReservedLayer(bool reenterBand)
+        bool RepairReservedLayer(window_observation::ReservedLayerPass pass)
         {
             if (!CanRestackReservedLayer() || !appbar.Registered() ||
                 !WantsPresentation() || !IsWindowVisible(hwnd))
@@ -1079,36 +1093,10 @@ struct StatusBar::Impl
                 !IsWindowVisible(dock)))
                 return true;
 
-            const auto isOrdered = [&] {
-                return window_observation::IsReservedLayerOrdered(
-                    monitor, hwnd, backdrop.PopupBackdropWindow(), dock);
-            };
-            if (isOrdered() ||
-                (owner.fullscreenSourceProvider && owner.fullscreenSourceProvider(monitor).value_or(nullptr)))
-                return true;
-
-            // Force re-entry on the delayed retry if a plain TOPMOST
-            // request left the actual order unchanged.
-            if (reenterBand)
-            {
-                if (dock) popup_window_pair_z_order::Apply(
-                    dock, nullptr, HWND_NOTOPMOST, false, POINT{}, SIZE{});
-                backdrop.SetPopupWindowPairZOrder(hwnd, HWND_NOTOPMOST, false);
-            }
-            if (dock) popup_window_pair_z_order::Apply(
-                dock, nullptr, HWND_TOPMOST, true, POINT{}, SIZE{});
-            backdrop.SetPopupWindowPairZOrder(hwnd, dock ? dock : HWND_TOPMOST, true, nullptr, !dock);
-
-            const bool restored = isOrdered();
-            if (diagnostics::IsLogEnabled(DiagnosticLogModule::System))
-            {
-                wchar_t message[192]{};
-                swprintf_s(message, L"[WindowOrder] event=bar-restack monitor=%p bar=%p dock=%p retry=%d restored=%d",
-                    monitor, hwnd, dock, reenterBand, restored);
-                WriteModuleDiagnosticLogEntry(DiagnosticLogModule::System, message);
-            }
-            if (restored) reservedLayerRestackPending = false;
-            return restored;
+            return reservedLayerRepair.Run(reserved_layer::Surface::Bar, pass, monitor, hwnd, backdrop, dock,
+                reservedLayerRestackPending, [&] {
+                    return owner.fullscreenSourceProvider && owner.fullscreenSourceProvider(monitor).value_or(nullptr);
+                });
         }
         void ApplyDockPresentation(const StatusBarDockPresentation& frame)
         {
@@ -2848,10 +2836,17 @@ struct StatusBar::Impl
                 return 0;
             }
             case kEnsurePresentation:
-                if (self->owner.systemShowDesktopActive || self->NeedsIndependentPresentationRecovery())
+            {
+                const bool recover = std::exchange(self->deferredExternalHide, false) &&
+                    self->WantsPresentation() && !IsWindowVisible(window);
+                if (recover && self->mergedDockHeight && self->mergedPresentation.visible &&
+                    IsWindowVisible(self->mergedPresentation.insertAfter))
+                    self->ApplyDockPresentation(self->mergedPresentation);
+                else if (recover || self->owner.systemShowDesktopActive || self->NeedsIndependentPresentationRecovery())
                     self->EnsureSystemShowDesktopPresentation();
                 self->presentationCheckQueued = false;
                 return 0;
+            }
             case kPlace: self->Place(); return 0;
             case kForeground:
                 if (self->owner.tray) self->owner.tray->ObserveForeground(reinterpret_cast<HWND>(wp), static_cast<DWORD>(lp));
@@ -3899,13 +3894,13 @@ void StatusBar::SetTrayExpanded(HMONITOR monitor, bool expanded)
     }
 }
 void StatusBar::SetDockChanged(std::function<void(bool)> changed) { impl_->dockChanged = std::move(changed); }
-bool StatusBar::RepairReservedLayers(HMONITOR monitor, bool reenterBand)
+bool StatusBar::RepairReservedLayers(HMONITOR monitor, window_observation::ReservedLayerPass pass)
 {
     if (impl_->removingWindows || !impl_->presentationEnabled) return true;
     bool restored = true;
     for (const auto& [id, window] : impl_->windows)
         if (window && (!monitor || window->monitor == monitor) &&
-            !window->RepairReservedLayer(reenterBand))
+            !window->RepairReservedLayer(pass))
             restored = false;
     return restored;
 }

@@ -103,6 +103,7 @@ namespace winui { struct LayoutRestorePayload; }
 }
 namespace snowdesktop::quick_navigation { struct State; }
 namespace snowdesktop::dock_process_discovery { struct Snapshot; }
+namespace snowdesktop::dock_window_rules { class ActivationIntent; }
 namespace snowdesktop::usage_guide { enum class Topic; }
 namespace snowdesktop { struct QuickNavigationEverythingSearchResult; }
 namespace snowdesktop { class ExplorerRecoveryOverlay; }
@@ -1220,7 +1221,9 @@ private:
         bool responsive = false;
     };
     DockWindowActivationOutcome RequestDockWindowActivation(
-        HWND target, bool wasMinimized);
+        HWND target, bool wasMinimized, bool continuingRestore = false);
+    bool StartDockRestore(HWND target, RECT anchor, HWND keepBelow);
+    void ObserveDockActivationSelection(HWND window, DWORD eventTime, bool press);
     DockWindowActivationOutcome ActivateDockWindowAfterShow(
         HWND target, bool wasMinimized);
     void BeginDockWindowActivationObservation(
@@ -2324,9 +2327,10 @@ private:
     void RestoreDesktopWindowLayer();
     /** @brief 按当前可见性和原生菜单会话统一应用悬浮 Dock 层级。 */
     void ApplyFloatingDockLayerPolicy();
-    void ScheduleReservedLayerCheck(bool retry = false);
+    void ScheduleReservedLayerCheck(snowdesktop::UiScheduleToken retryOf = 0);
     void ScheduleReservedLayerSettleCheck(unsigned sample = 0);
-    bool RepairReservedLayers(HMONITOR monitor = nullptr, bool reenterBand = false);
+    bool RepairReservedLayers(HMONITOR monitor = nullptr,
+        snowdesktop::window_observation::ReservedLayerPass pass = {});
     void ApplyFloatingDockLayerPolicy(
         PersistentDockHost& host);
     bool ShouldKeepFloatingPopupTopmostForShellMenu() const;
@@ -4301,6 +4305,8 @@ private:
         snowdesktop::dock_window_rules::DockWindowActivationObservation;
     std::unordered_map<HWND, DockWindowActivationObservation>
         dockWindowActivationObservations_;
+    // Only pending callbacks and the retry timer keep an intent alive.
+    std::weak_ptr<snowdesktop::dock_window_rules::ActivationIntent> dockActivationIntent_;
     snowdesktop::UiScheduleToken
         dockWindowActivationObservationToken_ = 0;
     std::unique_ptr<DockWindowPreview> dockWindowPreview_;
