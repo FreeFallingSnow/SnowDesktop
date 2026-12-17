@@ -1412,6 +1412,7 @@ function widget.closePopover() end
 ---@field rememberPosition? boolean
 ---@field rememberSize? boolean
 ---@field position? {x:integer,y:integer} DIPs relative to the work-area origin. Negative offsets are allowed. Placement uses the full display bounds.
+---@field placementBounds? {left?:number,top?:number,right?:number,bottom?:number,marginPx?:integer} Normalized outer-frame edges for placement of headerless transparent windows. Only overflowing axes receive the physical pixel margin. Requires widget.floating.placementBounds.
 ---@field placement? {anchor?:'center'|'cursor'|'widget'|'topLeft'|'topRight'|'bottomLeft'|'bottomRight',inset?:integer,offsetX?:integer,offsetY?:integer} Center and corner anchors use full display bounds. The widget anchor requires widget.floating.followDrag.
 
 ---@class SnowFloatingInfo

@@ -27,6 +27,31 @@ bool ReadInteger(const InteractionValue& value, int& result, int low, int high)
     return true;
 }
 
+bool ReadPlacementBounds(const InteractionValue& value, FloatingOptions& options)
+{
+    if (value.type != Type::Object) return false;
+    FloatingPlacementBounds bounds;
+    for (const auto& [name, field] : value.object)
+    {
+        if (field.type != Type::Integer && field.type != Type::Number) return false;
+        const double n = field.type == Type::Integer ? static_cast<double>(field.integer) : field.number;
+        if (!std::isfinite(n)) return false;
+        if (name == "marginPx")
+        {
+            if (!ReadInteger(field, bounds.marginPx, 0, 4096) || bounds.marginPx != n) return false;
+        }
+        else if (n < 0 || n > 1) return false;
+        else if (name == "left") bounds.left = n;
+        else if (name == "top") bounds.top = n;
+        else if (name == "right") bounds.right = n;
+        else if (name == "bottom") bounds.bottom = n;
+        else return false;
+    }
+    if (bounds.left >= bounds.right || bounds.top >= bounds.bottom) return false;
+    options.placementBounds = bounds;
+    return true;
+}
+
 bool ReadLocation(const InteractionValue& value, FloatingOptions& options, bool absolute)
 {
     if (value.type != Type::Object) return false;
@@ -84,6 +109,10 @@ bool ReadOptions(lua_State* state, FloatingOptions& options, bool& reposition, b
         {
             if (!ReadInteger(value, options.followSpeed, 64, 1200)) return false;
             options.dragMotion = true;
+        }
+        else if (name == "placementBounds")
+        {
+            if (!ReadPlacementBounds(value, options)) return false;
         }
         else if (name == "placement" || name == "position")
         {
@@ -149,6 +178,7 @@ bool ReadOptions(lua_State* state, FloatingOptions& options, bool& reposition, b
         }
         else return false;
     }
+    if (options.placementBounds && (options.header || options.popup)) return false;
     return options.width >= options.minWidth && options.height >= options.minHeight &&
         options.width > options.padding * 2 && options.height > options.padding * 2 + (options.header ? 40 : 0);
 }
@@ -277,6 +307,8 @@ int WidgetEngine::RuntimeFloatingLua(lua_State* state, std::string_view operatio
         std::string followerId;
         std::optional<POINT> followPoint;
         if (!ReadOptions(state, options, reposition, create, followerId, followPoint)) return fail("invalidOptions");
+        if (options.placementBounds && !WidgetDeclaresFeature(widget, "widget.floating.placementBounds"))
+            return fail("featureNotDeclared");
         if (options.dragMotion && !WidgetDeclaresFeature(widget, "widget.floating.dragMotion"))
             return fail("featureNotDeclared");
         if (options.dragMotion && !options.startDrag) return fail("invalidOptions");

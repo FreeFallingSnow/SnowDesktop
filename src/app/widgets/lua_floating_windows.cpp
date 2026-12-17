@@ -267,7 +267,18 @@ struct LuaFloatingWindows::Impl
             resize = {w - grip - display.Px(14), h - grip - display.Px(14), w - grip, h - grip};
         }
 
-        enum class Placement { Settled, Drag, DragCenter };
+        RECT PlacementRect(const RECT& frame) const
+        {
+            const auto& area = actual.options.placementBounds;
+            if (!area) return frame;
+            const auto w = frame.right - frame.left, h = frame.bottom - frame.top;
+            return {frame.left + static_cast<LONG>(std::floor(w * area->left)),
+                frame.top + static_cast<LONG>(std::floor(h * area->top)),
+                frame.left + static_cast<LONG>(std::ceil(w * area->right)),
+                frame.top + static_cast<LONG>(std::ceil(h * area->bottom))};
+        }
+
+        enum class Placement { Settled, Drop, Drag, DragCenter };
 
         void Layout(Display next, POINT origin, SIZE size, Placement placement = Placement::Settled)
         {
@@ -276,13 +287,24 @@ struct LuaFloatingWindows::Impl
             int minH = std::max(options.minHeight, 2 * options.padding + (options.header ? kHeader : 0) + 1);
             LONG w = std::min(4096, next.Px(std::clamp<int>(size.cx, minW, 2048)));
             LONG h = std::min(4096, next.Px(std::clamp<int>(size.cy, minH, 2048)));
-            if (placement == Placement::Settled)
+            if (placement == Placement::Settled || placement == Placement::Drop)
             {
                 const auto& screen = next.screen;
                 w = std::min(w, screen.right - screen.left);
                 h = std::min(h, screen.bottom - screen.top);
-                origin.x = std::clamp(origin.x, screen.left, screen.right - w);
-                origin.y = std::clamp(origin.y, screen.top, screen.bottom - h);
+                const RECT box = PlacementRect({origin.x, origin.y, origin.x + w, origin.y + h});
+                // Preserve the crossed edge when the drop monitor changes DPI.
+                // A fully visible axis does not snap, even inside the margin.
+                const RECT before = placement == Placement::Drop ? PlacementRect(bounds) : box;
+                const LONG margin = options.placementBounds ? options.placementBounds->marginPx : 0;
+                const auto correction = [margin](LONG low, LONG high, LONG start, LONG end, LONG wasStart, LONG wasEnd) {
+                    const LONG gap = std::min(margin, high - low - (end - start));
+                    if (wasStart < low || start < low) return low + gap - start;
+                    if (wasEnd > high || end > high) return high - gap - end;
+                    return 0L;
+                };
+                origin.x += correction(screen.left, screen.right, box.left, box.right, before.left, before.right);
+                origin.y += correction(screen.top, screen.bottom, box.top, box.bottom, before.top, before.bottom);
             }
             else if (placement == Placement::DragCenter)
             {
@@ -313,18 +335,14 @@ struct LuaFloatingWindows::Impl
 
         bool Settle(POINT pointer)
         {
-            const auto target = Display::ForDrop(bounds, pointer);
+            const RECT box = PlacementRect(bounds);
+            const auto target = Display::ForDrop(box, pointer);
             const RECT& screen = target.screen;
             if (display.monitor == target.monitor && display.dpi == target.dpi &&
-                bounds.left >= screen.left && bounds.right <= screen.right &&
-                bounds.top >= screen.top && bounds.bottom <= screen.bottom)
+                box.left >= screen.left && box.right <= screen.right &&
+                box.top >= screen.top && box.bottom <= screen.bottom)
                 return false;
-            // Retain the crossed edge if the drop monitor has a lower DPI
-            // and the smaller window would otherwise stop short of it.
-            POINT origin{bounds.left, bounds.top};
-            if (bounds.right > screen.right && bounds.left >= screen.left) origin.x = screen.right;
-            if (bounds.bottom > screen.bottom && bounds.top >= screen.top) origin.y = screen.bottom;
-            Layout(target, origin, actual.size);
+            Layout(target, {bounds.left, bounds.top}, actual.size, Placement::Drop);
             return true;
         }
 
@@ -332,7 +350,7 @@ struct LuaFloatingWindows::Impl
         {
             auto& o = actual.options;
             POINT cursor = Cursor();
-            Display next(first || reset ? cursor : POINT{bounds.left, bounds.top});
+            Display next = first || reset ? Display(cursor) : Display::ForDrop(PlacementRect(bounds), cursor);
             SIZE size = first || sizeChanged ? SIZE{o.width, o.height} : actual.size;
             auto position = o.position;
             const auto center = (first || place || reset) && o.anchor == "widget" && !position
@@ -842,7 +860,7 @@ struct LuaFloatingWindows::Impl
                 actual.dragPoint.reset();
                 actual.travel.reset();
                 if (cancel && !desktopDrag)
-                    Layout(Display(POINT{original.left, original.top}), {original.left, original.top}, initialSize);
+                    Layout(Display::ForDrop(PlacementRect(original), press), {original.left, original.top}, initialSize);
                 const auto drop = !cancel && !sizing ? DropAt(screen) : FloatingDrop{};
                 owner.engine.ReportFloating(id, surface, actual, cancel ? "dragCancel" : "dragEnd",
                     sizing ? "resize" : "move", dragKey, drop.surface.empty() ? nullptr : &drop);

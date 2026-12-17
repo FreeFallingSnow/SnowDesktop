@@ -504,6 +504,7 @@ end
 | `defaultTopmost` | 仅创建时可用，默认 false。声明并探测 `widget.floating.defaultTopmost`。用户可取消置顶，同一窗口再次打开或更新不覆盖用户选择。全屏、模态及隐藏策略仍生效。 |
 | `startDrag` | 仅创建时可用，默认 false。声明并探测 `widget.floating.dragDrop`。在桌面区域的 `dragStart` 动作中接续当前拖动，初始居中于指针，须允许拖动且不能整窗穿透。 |
 | `followerId` | 仅创建且配合 `startDrag=true` 使用。声明并探测 `widget.floating.followDrag`。指向同实例内另一个已创建的浮层。此能力还提供 `placement.anchor="widget"`，以桌面组件中心为起点，优先于记忆位置。 |
+| `placementBounds` | 需要 `widget.floating.placementBounds`。仅用于 `background="none"` 且 `showHeader=false` 的窗口。创建或更新时可传落位包络框，默认使用整个外框。 |
 
 使用 `widget.define` 的 `floating(context, model)` 绘制内容。和事件一样，`context.surface`
 为 `"floating"`，`context.floatingId` 指定窗口。各窗共享实例模型，各自维护内容尺寸、命中、滚动和焦点。
@@ -521,10 +522,16 @@ end
 取消从桌面接续的拖动会关闭新拖动窗，临时道具应在正常松手时自行关闭。
 
 拖动窗与跟随窗在移动中可跨屏或部分移出屏幕。松手先按指针位置判定放置目标，
-再检查仍打开的窗口。完整落在单屏内的窗口保持原位。跨屏时选择外框覆盖面积最大的屏幕，
+再检查仍打开的窗口。包络框完整落在单屏内的窗口保持原位。跨屏时选择包络框覆盖面积最大的屏幕，
 面积相同时优先指针所在屏。完全离屏时选择最近的屏幕。宿主按目标屏幕的 DPI 换算尺寸，
 仅沿越界方向移回完整屏幕内，允许与任务栏、工具栏或 Dock 重叠。需要最终位置时，
 在 `boundsChanged` 后读取 `widget.floatingInfo(id)`。
+
+`placementBounds` 用相对于外框的比例表示，例如 `{left=0.2,top=0.1,right=0.8,bottom=0.9,marginPx=5}`。
+四边默认值分别为 0、0、1、1，须满足 `0 <= left < right <= 1` 和 `0 <= top < bottom <= 1`。
+`marginPx` 是 0 至 4096 的物理像素整数，默认 0。仅越界的轴向内留出此距离，空间不足时优先完整显示包络框。
+宿主按包络框选屏和校正位置，透明留白可以伸出屏幕。此选项不裁剪绘制、不改变命中区域，
+也不在拖动、跟随或逐帧播放时重新定位窗口。更新时整个表一并替换。
 
 跟随窗在拖动期间接收 `followMove`，`offsetX/offsetY` 是目标相对其中心的 DIP 偏移，默认目标为指针。
 跟随仅限可见、可拖动、位置未锁定的原窗口。松手、取消或关闭即停止，同 ID 重建不会接手。

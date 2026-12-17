@@ -17,6 +17,13 @@ inline bool IsFloatingSurface(std::string_view surface) noexcept
     return surface.starts_with("floating:") && surface.size() > 9;
 }
 
+struct FloatingPlacementBounds
+{
+    // Normalized outer-frame coordinates. The clearance is in device pixels.
+    double left = 0, top = 0, right = 1, bottom = 1;
+    int marginPx = 0;
+};
+
 struct FloatingOptions
 {
     std::wstring title;
@@ -43,6 +50,7 @@ struct FloatingOptions
     int inset = 16;
     int offsetX = 0, offsetY = 0;
     std::optional<POINT> position;
+    std::optional<FloatingPlacementBounds> placementBounds;
 };
 
 struct FloatingDrop

@@ -102,10 +102,15 @@ end
 local function release(m, dragging, lure, scale)
     local height=math.max(32,math.min(math.floor(2048*petHeight/petWidth),math.floor(petHeight*scale+.5)))
     local width=math.ceil(petWidth*height/petHeight)
+    -- One landing box for both facings. Exclude the transparent stride
+    -- canvas, shadow and effects. Playing an animation never moves the box.
+    local halfWidth=65.5*(height/petHeight)/width
     local options = {
         width=width, height=height, padding=0, showHeader=false, background="none", focus="none",
         draggable=true, hitTest="regions", scope="instance", defaultTopmost=true,
         placement={anchor="bottomRight", inset=24}, rememberPosition=true,
+        placementBounds={left=.5-halfWidth,right=.5+halfWidth,
+            top=68.5/petHeight,bottom=216.5/petHeight,marginPx=5},
     }
     if lure then options.placement={anchor="widget"} end
     if dragging then options.startDrag=true end
