@@ -83,17 +83,28 @@ bool CanSeparateStartupDesktop(const DesktopWindows& current)
         layer::OverlayParent(current.host, current.defView) == current.defView;
 }
 
+bool StartupDesktopSeparated(const DesktopWindows& before, const DesktopWindows& after)
+{
+    namespace layer = snowdesktop::desktop_layer_recovery;
+    return before.progman == GetShellWindow() && after.progman == before.progman &&
+        after.defView == before.defView && after.host != before.progman &&
+        layer::IsHostReady(after.host, after.defView, layer::WindowProcessId(before.progman));
+}
+
 DesktopWindows SeparateStartupDesktop(const DesktopWindows& current, bool afterHandoff)
 {
     // Classic Explorer can temporarily hide DefView when moving it out of
     // Progman for Win+D. Check the actual parent after this private message.
     DWORD_PTR result = 0;
-    SendMessageTimeoutW(current.progman, 0x052C, 0xD, 1,
-        SMTO_ABORTIFHUNG | SMTO_ERRORONEXIT, 350, &result);
+    SetLastError(ERROR_SUCCESS);
+    const bool sent = SendMessageTimeoutW(current.progman, 0x052C, 0xD, 1,
+        SMTO_ABORTIFHUNG | SMTO_ERRORONEXIT, 350, &result) != 0;
+    const DWORD error = sent ? ERROR_SUCCESS : GetLastError();
     const auto observed = FindDesktopWindows();
-    wchar_t message[192]{};
-    swprintf_s(message, L"Desktop separation trial: %ls progman=%p view=%p host=%p",
-        afterHandoff ? L"settled" : L"initial", current.progman, observed.defView, observed.host);
+    wchar_t message[256]{};
+    swprintf_s(message, L"Desktop separation trial: %ls progman=%p view=%p host=%p sent=%d error=%lu separated=%d",
+        afterHandoff ? L"settled" : L"initial", current.progman, observed.defView, observed.host,
+        sent, error, StartupDesktopSeparated(current, observed));
     WriteDiagnosticLogEntry(message);
     return observed;
 }
@@ -686,7 +697,7 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
     UpdateLayoutWorkArea();
     displayTopologySignature_ = CaptureDisplayTopologySignature();
 
-    HWND parent = desktopWindows_.host ? desktopWindows_.host : GetDesktopWindow();
+    const HWND parent = desktopWindows_.host ? desktopWindows_.host : GetDesktopWindow();
     POINT origin{ virtualLeft_, virtualTop_ };
     ScreenToClient(parent, &origin);
 
@@ -2010,12 +2021,23 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
     startup::Scope prepareHandoff(L"PrepareDesktopHandoff", true);
     // Resolve the current host again after slow Shell/widget initialization.
     // Attach only once the full initial model and its first frame are ready.
-    startup::Call(L"AttachDesktopHost", [&] {
+    const bool attached = startup::Call(L"AttachDesktopHost", [&] {
         desktopWindows_ = FindDesktopWindows();
-        parent = desktopWindows_.host ? desktopWindows_.host : GetDesktopWindow();
-        AttachWindowToDesktopHost(parent);
+        if (!desktopWindows_.defView || !AttachWindowToDesktopHost(desktopWindows_.host))
+            return false;
+        desktopHostExplorerProcessId_ =
+            snowdesktop::desktop_layer_recovery::WindowProcessId(desktopWindows_.host);
+        return true;
     });
-    if (customDesktopVisible_)
+    if (customDesktopVisible_ && !attached)
+    {
+        // Keep native icons until the control window's host watch can
+        // recreate the hidden renderer against a complete Explorer view.
+        explorerDesktopRecreatePending_ = true;
+        WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Runtime,
+            L"Startup desktop attachment deferred; native desktop retained", DiagnosticLogLevel::Warning);
+    }
+    else if (customDesktopVisible_)
     {
         // The first content frame precedes backdrop initialization. Collect
         // all visible panels while both desktop windows are still hidden;
@@ -2038,8 +2060,9 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
     if (statusBar_) statusBar_->SetPresentationEnabled(true);
     ScheduleReservedLayerCheck();
     AddTrayIcon();
-    SetSoftwareDesktopEnabled(customDesktopVisible_, false);
-    if (customDesktopVisible_)
+    if (attached || !customDesktopVisible_)
+        SetSoftwareDesktopEnabled(customDesktopVisible_, false);
+    if (customDesktopVisible_ && IsWindowVisible(hwnd_))
     {
         ReconcileDesktopHoverState(
             snowdesktop::desktop_hover_rules::
@@ -2077,7 +2100,20 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
                     return;
 
                 uiAnimationScheduler_.Cancel(token);
-                SeparateStartupDesktop(current, true);
+                const auto observed = SeparateStartupDesktop(current, true);
+                if (!StartupDesktopSeparated(current, observed))
+                {
+                    // A timeout can still be followed by a late Explorer
+                    // move. Verify once without issuing another request.
+                    uiAnimationScheduler_.ScheduleOnce(kDesktopHostWatchIntervalMs,
+                        [this, current](snowdesktop::UiScheduleToken) {
+                            if (exitRequested_ || !customDesktopVisible_ || ExplorerRecoveryActive()) return;
+                            const auto latest = FindDesktopWindows();
+                            WriteDiagnosticLogEntry(StartupDesktopSeparated(current, latest)
+                                ? L"Desktop separation trial: delayed separation confirmed"
+                                : L"Desktop separation trial: unconfirmed; keeping existing desktop host");
+                        });
+                }
             });
     }
     // Queue background blur-factory work after the first frame. Only the
@@ -2099,9 +2135,8 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
     snowdesktop::InputDiagnostics inputDiagnostics(controlHwnd_);
     ShowUsageGuideWelcome();
     TryShowPendingSettingsWindow();
-    WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Runtime, customDesktopVisible_
-        ? L"Window shown, entering loop"
-        : L"Native desktop active, entering loop");
+    WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Runtime, customDesktopVisible_ && IsWindowVisible(hwnd_)
+        ? L"Window shown, entering loop" : L"Native desktop active, entering loop");
 
     MSG msg{};
     bool running = true;

@@ -244,7 +244,10 @@ void DesktopApp::HideExplorerIcons()
     // Never remove the usable native desktop before our first frame is ready.
     if (desktopStartupPresentationPending_)
         return;
-    explorerIconVisibility_.Hide(FindDesktopWindows().listView);
+    const auto desktop = FindDesktopWindows();
+    if (desktop.defView && layer::IsHostReady(desktop.host, desktop.defView, snowdesktop::ShellDesktopProcessId()) &&
+        layer::IsOverlayAttachedToHost(hwnd_, layer::OverlayParent(desktop.host, desktop.defView)))
+        explorerIconVisibility_.Hide(desktop.listView);
 }
 
 /**
@@ -449,37 +452,74 @@ void DesktopApp::ResetDesktopWindowResources()
  * 将主窗口样式改为 WS_CHILD 并挂在适用的桌面视图或其宿主下，
  * 同时调整位置到虚拟屏幕原点；启动首帧就绪前保持窗口隐藏。
  */
-void DesktopApp::AttachWindowToDesktopHost(HWND host)
+bool DesktopApp::AttachWindowToDesktopHost(HWND host)
 {
-    if (!hwnd_ || !IsWindow(hwnd_) || !host || !IsWindow(host))
-        return;
+    const DWORD explorer = snowdesktop::ShellDesktopProcessId();
+    if (!IsWindow(hwnd_) || !layer::IsVisibleHost(host, explorer))
+        return false;
 
-    // Keep the desktop in Explorer's child list. Only the input proxy
-    // needs an independent top-level window.
+    // SetParent does not convert WS_POPUP to WS_CHILD. Do this while the
+    // initial renderer is still hidden, before crossing the process boundary.
     const HWND parent = layer::OverlayParent(host);
-    if (!layer::IsOverlayAttachedToHost(hwnd_, parent))
+    if (!layer::HasChildStyle(hwnd_))
     {
-        SetParent(hwnd_, parent);
-        if (!layer::IsOverlayAttachedToHost(hwnd_, parent)) return;
+        const LONG_PTR style = GetWindowLongPtrW(hwnd_, GWL_STYLE);
+        SetWindowLongPtrW(hwnd_, GWL_STYLE, (style & ~(WS_POPUP | WS_VISIBLE)) | WS_CHILD);
+        if (!layer::HasChildStyle(hwnd_)) return false;
     }
+    if (GetAncestor(hwnd_, GA_PARENT) != parent)
+        SetParent(hwnd_, parent);
+    const auto attached = [&] {
+        return snowdesktop::ShellDesktopProcessId() == explorer &&
+            layer::IsVisibleHost(parent, explorer) && layer::IsOverlayAttachedToHost(hwnd_, parent);
+    };
+    if (!attached()) return false;
 
-    LONG_PTR style = GetWindowLongPtrW(hwnd_, GWL_STYLE);
-    const bool showDesktop =
-        !desktopStartupPresentationPending_ && customDesktopVisible_ && !ExplorerRecoveryActive();
-    style &= ~(WS_POPUP | WS_VISIBLE);
-    style |= WS_CHILD | (showDesktop ? WS_VISIBLE : 0);
-    SetWindowLongPtrW(hwnd_, GWL_STYLE, style);
-
+    // A newly created renderer has no composition target yet. Its caller
+    // reveals it only after completing initialization.
+    const bool showDesktop = dcompTarget_ && !desktopStartupPresentationPending_ &&
+        customDesktopVisible_ && !ExplorerRecoveryActive();
     POINT origin{ virtualLeft_, virtualTop_ };
-    ScreenToClient(parent, &origin);
-    SetWindowPos(hwnd_, HWND_TOP, origin.x, origin.y, virtualWidth_, virtualHeight_,
-        SWP_FRAMECHANGED | SWP_NOACTIVATE |
-            (showDesktop ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
+    if (!ScreenToClient(parent, &origin) ||
+        !SetWindowPos(hwnd_, HWND_TOP, origin.x, origin.y, virtualWidth_, virtualHeight_,
+            SWP_FRAMECHANGED | SWP_NOACTIVATE |
+                (showDesktop ? SWP_SHOWWINDOW : SWP_HIDEWINDOW)) || !attached())
+        return false;
     desktopBackdropCompositor_.Reattach(hwnd_);
     if (inputHwnd_ && IsWindow(inputHwnd_))
         AttachInputWindowToDesktopHost(host);
     else
         CreateDesktopInputWindow(host);
+    return attached();
+}
+
+bool DesktopApp::ShowAttachedDesktop(int showCommand)
+{
+    const HWND render = hwnd_;
+    const auto desktop = FindDesktopWindows();
+    const HWND parent = layer::OverlayParent(desktop.host, desktop.defView);
+    const auto ready = [&] {
+        return !exitRequested_ && customDesktopVisible_ && !desktopStartupPresentationPending_ &&
+            !ExplorerRecoveryActive() && (!explorerDesktopRecreatePending_ || desktopHostRecoveryInProgress_) &&
+            hwnd_ == render && desktop.defView &&
+            layer::IsHostReady(desktop.host, desktop.defView, snowdesktop::ShellDesktopProcessId()) &&
+            parent == layer::OverlayParent(desktop.host, desktop.defView) &&
+            layer::IsOverlayAttachedToHost(render, parent);
+    };
+    if (ready())
+    {
+        ShowWindow(render, showCommand);
+        if (ready() && IsWindowVisible(render)) return true;
+    }
+    // The independent host watch retries a hidden renderer. Never cover
+    // applications or suppress native icons while the shell is unavailable.
+    if (hwnd_ == render && IsWindow(render))
+    {
+        ShowWindow(render, SW_HIDE);
+        desktopBackdropCompositor_.SetVisible(false);
+        RestoreExplorerIcons();
+    }
+    return false;
 }
 
 /**
@@ -998,9 +1038,10 @@ bool DesktopApp::CreateDesktopOverlayWindow()
         return false;
     };
 
-    HWND parent = desktopWindows_.host && IsWindow(desktopWindows_.host)
-        ? desktopWindows_.host
-        : GetDesktopWindow();
+    const HWND parent = desktopWindows_.host;
+    if (!desktopWindows_.defView ||
+        !layer::IsHostReady(parent, desktopWindows_.defView, snowdesktop::ShellDesktopProcessId()))
+        return false;
 
     hwnd_ = snowdesktop::CreateShellOverlayWindowEx(WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP | WS_EX_LAYERED,
         L"SnowDesktopWindow", L"SnowDesktop",
@@ -1012,8 +1053,7 @@ bool DesktopApp::CreateDesktopOverlayWindow()
     if (widgetAccessibilityProvider_)
         widgetAccessibilityProvider_->AttachWindow(hwnd_);
 
-    AttachWindowToDesktopHost(parent);
-    if (!CreateDesktopInputWindow(parent))
+    if (!AttachWindowToDesktopHost(parent) || !CreateDesktopInputWindow(parent))
         return fail();
 
     if (FAILED(dcompDevice_->CreateTargetForHwnd(hwnd_, FALSE, &dcompTarget_)))
@@ -1064,7 +1104,7 @@ bool DesktopApp::CreateDesktopOverlayWindow()
 
     // Recovery prepares its first frame off screen and reveals it at handoff.
     if (ExplorerRecoveryActive()) return true;
-    ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
+    if (!ShowAttachedDesktop(SW_SHOWNOACTIVATE)) return fail();
     ReconcileDesktopHoverState(
         snowdesktop::desktop_hover_rules::
             ReconcileMode::AllowImmediateActivation);
@@ -1132,11 +1172,11 @@ void DesktopApp::RecoverDesktopHostAfterExplorerRestart(const DesktopWindows* co
         candidatePid != desktopHostExplorerProcessId_;
     const auto canKeepPreviousHost = [&] {
         return !explorerDesktopRecreatePending_ && candidatePid == desktopHostExplorerProcessId_ &&
-            layer::IsVisibleHost(fallbackHost, candidatePid);
+            previous.defView && layer::IsHostReady(fallbackHost, previous.defView, candidatePid);
     };
     const auto candidateReady = [&] {
-        return layer::IsHostReady(current.host, current.defView, candidatePid) &&
-            (current.defView || current.host == fallbackHost || !canKeepPreviousHost());
+        return current.defView && candidatePid == snowdesktop::ShellDesktopProcessId() &&
+            layer::IsHostReady(current.host, current.defView, candidatePid);
     };
     const auto isAttached = [this](HWND host) {
         const HWND parent = layer::OverlayParent(host);
@@ -1228,7 +1268,12 @@ void DesktopApp::RecoverDesktopHostAfterExplorerRestart(const DesktopWindows* co
     const bool reuseOverlay = hwnd_ && IsWindow(hwnd_);
     if (reuseOverlay)
     {
-        AttachWindowToDesktopHost(current.host);
+        if (!AttachWindowToDesktopHost(current.host))
+        {
+            restorePreviousHost();
+            report(L"attach-failed", false);
+            return;
+        }
     }
     else
     {
@@ -1260,6 +1305,7 @@ void DesktopApp::RecoverDesktopHostAfterExplorerRestart(const DesktopWindows* co
     desktopHostExplorerProcessId_ = candidatePid;
     if (reuseOverlay)
     {
+        if (!ExplorerRecoveryActive()) desktopBackdropCompositor_.SetVisible(true);
         RegisterOleDropTarget();
         RegisterShellChangeNotifications();
     }
@@ -1439,7 +1485,7 @@ void DesktopApp::WatchDesktopHost(HWND settledHost)
         return;
 
     const bool needsImmediateRecovery = parentMissing || knownHostMissing || knownListViewMissing ||
-        inputMissing || overlayHidden || explorerChanged;
+        inputMissing || overlayHidden || explorerChanged || !layer::HasChildStyle(hwnd_);
     if (needsImmediateRecovery || hostChanged || parentDetached)
     {
         const bool canSyncLiveHost = !needsImmediateRecovery && !ExplorerRecoveryActive() &&

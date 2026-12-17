@@ -280,12 +280,8 @@ void DesktopApp::UpdateSystemShowDesktopLayerGuard(bool preparingClassicDesktop)
                 systemShowDesktopLastProtectedForegroundTick_);
     if (action == GuardAction::None)
         return;
-    // Give the active Show Desktop images time to hand off to the restored
-    // windows before moving the Dock's content and glass back a band.
-    if (action == GuardAction::Stop && generalSettings_.dockEnabled && floatingDockHostActive_ &&
-        windowEdgeReveal_ && windowEdgeReveal_->IsAnimating())
-        return;
-
+    // Once an application owns the foreground, the transition images can
+    // finish independently. They must not prolong the Dock's topmost guard.
     systemShowDesktopLayerGuardActive_ =
         action == GuardAction::Start;
     if (action == GuardAction::Stop)

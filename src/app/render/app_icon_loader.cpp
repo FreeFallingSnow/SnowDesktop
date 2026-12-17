@@ -834,8 +834,15 @@ void DesktopApp::SetSoftwareDesktopPresentation(bool enabled)
         return;
     }
 
-    HideExplorerIcons();
-    if (!ExplorerRecoveryActive()) ShowWindow(hwnd_, SW_SHOWNA);
+    if (!ExplorerRecoveryActive())
+    {
+        if (!ShowAttachedDesktop(SW_SHOWNA))
+        {
+            ApplyDesktopPassthroughHotkey();
+            return;
+        }
+        HideExplorerIcons();
+    }
     if (!desktopBackdropCompositor_.IsAvailable())
     {
         if (desktopBackdropCompositor_.Initialize(hwnd_, !ExplorerRecoveryActive()))

@@ -73,9 +73,15 @@ inline HWND OverlayParent(HWND host) noexcept
     return host ? OverlayParent(host, FindWindowExW(host, nullptr, L"SHELLDLL_DefView", nullptr)) : nullptr;
 }
 
+inline bool HasChildStyle(HWND render) noexcept
+{
+    return (GetWindowLongPtrW(render, GWL_STYLE) & (WS_CHILD | WS_POPUP)) == WS_CHILD;
+}
+
 inline bool IsOverlayAttachedToHost(HWND render, HWND host) noexcept
 {
-    return render && host && GetAncestor(render, GA_PARENT) == host;
+    return render && host && host != GetDesktopWindow() &&
+        GetAncestor(render, GA_PARENT) == host && HasChildStyle(render);
 }
 
 inline bool IsOverlayVisibleOnHost(HWND render, HWND host) noexcept

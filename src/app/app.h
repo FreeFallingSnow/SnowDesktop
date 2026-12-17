@@ -462,7 +462,8 @@ private:
     /** @brief 重置桌面窗口相关的 D2D/DComp 资源（窗口尺寸变化或设备丢失时调用）。 */
     void ResetDesktopWindowResources();
     /** @brief 将覆盖窗口附加到指定的桌面宿主窗口。 @param host 桌面宿主窗口句柄 */
-    void AttachWindowToDesktopHost(HWND host);
+    bool AttachWindowToDesktopHost(HWND host);
+    bool ShowAttachedDesktop(int showCommand);
     /** @brief 创建独立键盘输入窗口。 @param host 桌面宿主窗口句柄 @return 成功返回 true */
     bool CreateDesktopInputWindow(HWND host);
     /** @brief 将键盘输入窗口附加到桌面宿主并放置到不可见区域。 @param host 桌面宿主窗口句柄 */

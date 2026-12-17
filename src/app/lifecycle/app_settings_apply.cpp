@@ -2338,7 +2338,7 @@ void DesktopApp::EndDesktopPassthrough(
         !hwnd_ || !IsWindow(hwnd_))
         return;
 
-    ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
+    if (!ShowAttachedDesktop(SW_SHOWNOACTIVATE)) return;
     if (inputHwnd_ && IsWindow(inputHwnd_))
         ShowWindow(inputHwnd_, SW_SHOWNA);
     desktopBackdropCompositor_.SetVisible(true);
