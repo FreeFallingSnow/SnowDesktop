@@ -4,6 +4,7 @@
 #include "app/render/desktop_backdrop_compositor.h"
 #include "common/l10n.h"
 #include "common/utils.h"
+#include "ui/input/low_level_mouse_hook.h"
 #include "ui/menu/menu_fluent_glyphs.h"
 #include "widget/view/widget_clip_geometry.h"
 #include "platform/foreground_fullscreen.h"
@@ -14,6 +15,7 @@
 #include <shellscalingapi.h>
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <map>
 #include <sstream>
@@ -28,6 +30,7 @@ namespace
 {
 constexpr wchar_t kFloatingClass[] = L"SnowDesktop.LuaFloating";
 constexpr UINT kSync = WM_APP + 1;
+constexpr UINT kDragWheel = WM_APP + 2;
 constexpr UINT kDragTimer = 1;
 constexpr UINT kPolicyTimer = 2;
 constexpr UINT kMoveFlags = SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOSENDCHANGING;
@@ -59,6 +62,48 @@ POINT Cursor()
     GetCursorPos(&p);
     return p;
 }
+
+// SetCapture on a non-activating layer cannot keep wheel input when the
+// pointer outruns the last painted region. Only the active desktop drag
+// with an explicit wheel action can own this short-lived route.
+class DragWheel
+{
+    inline static std::atomic<HWND> receiver{nullptr};
+    snowdesktop::LowLevelMouseHook hook;
+
+    static LRESULT CALLBACK Forward(int code, WPARAM message, LPARAM data)
+    {
+        // Each drag has a fresh hook thread. Stop at physical release even
+        // if the UI thread has yet to process its button-up or cancel.
+        static thread_local bool released = false;
+        if (code == HC_ACTION)
+        {
+            if (message == WM_LBUTTONUP) released = true;
+            if (!released && message == WM_MOUSEWHEEL && data)
+            {
+                const HWND target = receiver.load();
+                const auto* event = reinterpret_cast<const MSLLHOOKSTRUCT*>(data);
+                if (target && PostMessageW(target, kDragWheel, event->mouseData, 0))
+                    return 1;
+            }
+        }
+        return CallNextHookEx(nullptr, code, message, data);
+    }
+public:
+    void Start(HWND window)
+    {
+        HWND empty = nullptr;
+        if (!receiver.compare_exchange_strong(empty, window)) return;
+        if (!hook.Start(GetModuleHandleW(nullptr), Forward))
+            receiver.store(nullptr);
+    }
+
+    void Stop(HWND window)
+    {
+        if (window && receiver.compare_exchange_strong(window, nullptr))
+            hook.Stop();
+    }
+};
 
 // The input HWND is independent of the visual. Intersect even explicit
 // hit regions with the same smooth outline as the material and blur.
@@ -124,6 +169,8 @@ struct LuaFloatingWindows::Impl
         POINT press{}, grab{}, lastMotion{};
         RECT original{};
         std::string dragKey;
+        std::string wheelKey;
+        DragWheel dragWheel;
         std::uint64_t geometryRevision = 0;
         bool geometryDirty = true;
         std::string preference;
@@ -138,6 +185,7 @@ struct LuaFloatingWindows::Impl
         ~Layer()
         {
             closing = true;
+            dragWheel.Stop(input);
             if (input)
             {
                 SetWindowLongPtrW(input, GWLP_USERDATA, 0);
@@ -660,6 +708,31 @@ struct LuaFloatingWindows::Impl
             return {};
         }
 
+        void StopDragWheel()
+        {
+            dragWheel.Stop(input);
+            wheelKey.clear();
+        }
+
+        // Use the last committed grip, including a grip shifted by work-area
+        // clamping or a DPI change. Cursor() can already be over another app.
+        std::optional<POINT> WheelGrip() const
+        {
+            if (!desktopDrag || wheelKey.empty() || Through()) return std::nullopt;
+            const auto* frame = Frame();
+            if (!frame || frame->window.closing) return std::nullopt;
+            const auto& regions = frame->panelInteractionRegions;
+            const auto* grip = regions.Find(wheelKey);
+            if (!grip || !grip->enabled || !grip->events.contains("wheel")) return std::nullopt;
+            const auto& shape = grip->shape;
+            const bool circle = shape.type == snowdesktop::widget_runtime::InteractionShapeType::Circle;
+            const POINT point{std::lround(circle ? shape.x : shape.x + shape.width * .5f),
+                std::lround(circle ? shape.y : shape.y + shape.height * .5f)};
+            if (regions.TargetAt(static_cast<float>(point.x), static_cast<float>(point.y)) != wheelKey)
+                return std::nullopt;
+            return point;
+        }
+
         void ContinueDesktopDrag()
         {
             const auto* frame = Frame();
@@ -674,6 +747,10 @@ struct LuaFloatingWindows::Impl
             {
                 lastSample = press;
                 actual.dragPoint = POINT{display.Dip(press.x - bounds.left), display.Dip(press.y - bounds.top)};
+                if (!Through() && !frame->panelInteractionRegions.ActionAt(
+                        static_cast<float>(grab.x - content.left), static_cast<float>(grab.y - content.top),
+                        "wheel", &wheelKey))
+                    wheelKey.clear();
             }
             lastFollow = GetTickCount64();
             Notify("dragStart", "move");
@@ -683,13 +760,16 @@ struct LuaFloatingWindows::Impl
                 return;
             }
             SetCapture(input);
-            if (!SetTimer(input, kDragTimer, 16, nullptr)) Release(true, press);
+            if (WheelGrip()) dragWheel.Start(input);
+            if (!(GetAsyncKeyState(VK_LBUTTON) & 0x8000)) Release(false, Cursor());
+            else if (!SetTimer(input, kDragTimer, 16, nullptr)) Release(true, press);
         }
 
         void Release(bool cancel, POINT screen)
         {
             if (!down) return;
             down = false;
+            StopDragWheel();
             KillTimer(input, kDragTimer);
             if (GetCapture() == input) ReleaseCapture();
             const POINT point{screen.x - bounds.left, screen.y - bounds.top};
@@ -742,6 +822,11 @@ struct LuaFloatingWindows::Impl
 
         LRESULT Message(UINT msg, WPARAM wp, LPARAM lp)
         {
+            // Cancellation can arrive reentrantly during paint or a modal
+            // transition, before ordinary pointer messages are accepted.
+            if (!wheelKey.empty() && (msg == WM_CAPTURECHANGED || msg == WM_CANCELMODE ||
+                    msg == WM_CLOSE || msg == WM_LBUTTONUP))
+                StopDragWheel();
             if (msg == WM_ERASEBKGND) return 1;
             if (msg == WM_PAINT) { ValidateRect(input, nullptr); return 0; }
             if (msg == WM_CLOSE) { RequestClose(); return 0; }
@@ -810,8 +895,11 @@ struct LuaFloatingWindows::Impl
                     }
                 }
                 return 0;
+            case kDragWheel:
             case WM_MOUSEWHEEL:
             {
+                if (const auto grip = WheelGrip()) local = *grip;
+                else if (msg == kDragWheel) return 0;
                 const int delta = GET_WHEEL_DELTA_WPARAM(wp);
                 if (!owner.engine.HandleHostUiPointer(id, local.x, local.y, delta, true, surface))
                     Mouse("onPanelWheel", local, 0, delta);
@@ -995,6 +1083,7 @@ struct LuaFloatingWindows::Impl
                 const auto* frame = layer.Frame();
                 if (!frame || !frame->panelInteractionRegions.Find(layer.dragKey)) layer.Release(true, Cursor());
             }
+            if (!layer.wheelKey.empty() && !layer.WheelGrip()) layer.StopDragWheel();
             if (!layer.shown)
             {
                 layer.scene.ShowPopupWindowPair(layer.visual);
