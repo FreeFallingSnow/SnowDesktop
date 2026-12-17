@@ -234,11 +234,14 @@ local function menu(_, model, request)
         icon = utf8.char(0xF480), iconFont = "fluent"}
     local pet = {id = "pet", label = l10n.tr("lua_widget.desktop_kitten.stroke"),
         icon = utf8.char(0xF479), iconFont = "fluent"}
-    if request.id == "pet.menu" then return ui.menu({pet, recall}) end
+    local feed = {id = "feed", label = l10n.tr("lua_widget.desktop_kitten.feed"),
+        icon = utf8.char(0xEF00), iconFont = "fluent"}
+    if request.id == "pet.menu" then return ui.menu({pet, feed, recall}) end
     if request.id ~= "bed.menu" then return end
     if model.away then return ui.menu({recall}) end
-    return ui.menu({{id = "release", label = l10n.tr("lua_widget.desktop_kitten.release"),
-        icon = utf8.char(0xF126), iconFont = "fluent"}})
+    local releaseItem = {id = "release", label = l10n.tr("lua_widget.desktop_kitten.release"),
+        icon = utf8.char(0xF126), iconFont = "fluent"}
+    return ui.menu({releaseItem, feed})
 end
 
 local function event(ctx,m,e)
@@ -265,8 +268,10 @@ local function event(ctx,m,e)
         elseif e.id=="pet" and e.floatingId==petId then
             kitten.act(m,"pat")
         elseif e.id=="feed" then
-            props.lid(m,true)
-            schedule.after("lid.close",460,pauseHidden)
+            if e.source~="contextMenu" then
+                props.lid(m,true)
+                schedule.after("lid.close",460,pauseHidden)
+            end
             kitten.act(m,"eat")
         elseif e.id=="play" then
             kitten.act(m,"alert")

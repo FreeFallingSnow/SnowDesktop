@@ -124,11 +124,8 @@ function kitten.animate(m)
         m.heart = elapsed/1020
     elseif name=="alert" and not m.away and elapsed<550 then
         sample(m,"peek",math.sin(math.pi*elapsed/550))
-    elseif name=="alert" and m.away and elapsed<1550 then
-        local direction=m.right and 1 or -1
-        m.aim,m.range,m.heading={120+direction*58,131},45,direction*math.pi/2
-        m.stopped=m.started-200
-        play(m,now)
+    elseif name=="alert" and m.away and elapsed<230 then
+        sample(m,"blink",1-math.abs(elapsed-115)/115)
     elseif name=="rest" and m.turnBack and elapsed<120 then
         local u=elapsed/120
         local remaining=1-u*u*(3-2*u)
@@ -146,7 +143,6 @@ function kitten.animate(m)
         if name=="pat" then m.heart=t end
     else
         if m.action=="rest" then m.heading,m.goal,m.turnBack=nil,nil,nil end
-        if m.action=="alert" then m.aim,m.range,m.heading,m.attack=nil,nil,nil,nil end
         m.action=nil
         if m.playing then return play(m,now) end
         return idle(m,now)
