@@ -336,6 +336,8 @@ HRESULT Write(HWND hwnd, BOOL cloak) noexcept
 }
 
 PTP_TIMER expiry = nullptr;
+// Protected by LocalLeaseMutex, like the lease list and the expiry timer.
+ULONGLONG disableAfter = 0;
 
 void ScheduleExpiry(DWORD milliseconds) noexcept
 {
@@ -345,7 +347,7 @@ void ScheduleExpiry(DWORD milliseconds) noexcept
     SetThreadpoolTimer(expiry, &due, milliseconds, 0);
 }
 
-void Stop() noexcept
+void Stop(bool betweenDesktopActions = false) noexcept
 {
     if (!observation.active.exchange(0)) return;
     SetThreadpoolTimer(expiry, nullptr, 0, 0);
@@ -353,7 +355,17 @@ void Stop() noexcept
         const std::lock_guard lock(observation.mutex);
         observation.records.clear();
     }
-    SwitchObservers(false);
+    // Applying a changed MinHook queue suspends the process's threads. Avoid
+    // doing that twice between Show Desktop and its inverse. The callbacks
+    // already pass through with active == 0. Never retain a lease, a snapshot
+    // or application intent across this interval.
+    if (betweenDesktopActions)
+    {
+        constexpr DWORD idleMs = 2000;
+        disableAfter = GetTickCount64() + idleMs;
+        ScheduleExpiry(idleMs);
+    }
+    else SwitchObservers(false);
 }
 
 void CALLBACK RetireDestroyedSources(PTP_CALLBACK_INSTANCE, void*, PTP_TIMER) noexcept;
@@ -362,6 +374,7 @@ void Start(Snapshot& baseline) noexcept
 {
     if (!expiry) expiry = CreateThreadpoolTimer(RetireDestroyedSources, nullptr, nullptr);
     if (!expiry) return;
+    disableAfter = 0;
     if (!SwitchObservers(true))
     {
         SwitchObservers(false);
@@ -544,6 +557,17 @@ bool RetireDependent(const Dependent& item) noexcept
 void CALLBACK RetireDestroyedSources(PTP_CALLBACK_INSTANCE, void*, PTP_TIMER) noexcept
 {
     const std::lock_guard lock(LocalLeaseMutex());
+    if (disableAfter)
+    {
+        // A callback from an earlier timer schedule may already be queued.
+        if (GetTickCount64() >= disableAfter)
+        {
+            disableAfter = 0;
+            SetThreadpoolTimer(expiry, nullptr, 0, 0);
+            SwitchObservers(false);
+        }
+        return;
+    }
     std::erase_if(leases, [](const Lease& lease) { return !SameOwner(lease.source, lease.owner); });
     const auto retired = std::erase_if(dependents, RetireDependent);
     if (!dependents.empty()) return;
@@ -562,7 +586,11 @@ void FinishLease(HWND source, Owner owner, bool reconcile) noexcept
     });
     if (!removed || !leases.empty() || !dependents.empty() || !observation.active) return;
     if (reconcile && SameOwner(source, owner)) Reconcile();
-    Stop();
+    const HWND receiver = reinterpret_cast<HWND>(GetPropW(source, dock_minimize::kTargetProperty));
+    const HWND host = dock_minimize::ShowDesktopStateWindow(receiver);
+    Stop(reconcile && dock_minimize::HasLiveOwner(receiver) &&
+        dock_minimize::CurrentShowDesktopMode(host) == dock_minimize::ShowDesktopMode::ScreenEdge &&
+        dock_minimize::CurrentShowDesktopAction(host));
 }
 
 LRESULT CALLBACK ObserveDestruction(int code, WPARAM wp, LPARAM lp) noexcept
