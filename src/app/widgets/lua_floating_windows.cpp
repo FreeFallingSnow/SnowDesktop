@@ -40,20 +40,41 @@ constexpr int kHeader = 40;
 struct Display
 {
     HMONITOR monitor{};
-    RECT work{};
+    RECT screen{};
+    POINT positionOrigin{};
     UINT dpi = 96;
-    explicit Display(POINT point)
+    explicit Display(POINT point) : Display(MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST)) {}
+    explicit Display(HMONITOR handle) : monitor(handle)
     {
-        monitor = MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST);
         MONITORINFO info{};
         info.cbSize = sizeof(info);
-        if (GetMonitorInfoW(monitor, &info)) work = info.rcWork;
-        else SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+        if (GetMonitorInfoW(monitor, &info))
+        {
+            screen = info.rcMonitor;
+            // Retain the Lua position coordinate system and saved offsets.
+            // Only the physical monitor edges constrain the outer frame.
+            positionOrigin = {info.rcWork.left, info.rcWork.top};
+        }
+        else screen = {0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)};
         UINT y = 96;
         if (FAILED(GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &dpi, &y)) || !dpi) dpi = 96;
     }
     int Px(LONG value) const { return MulDiv(value, static_cast<int>(dpi), 96); }
     int Dip(LONG value) const { return MulDiv(value, 96, static_cast<int>(dpi)); }
+
+    static Display ForDrop(const RECT& bounds, POINT pointer)
+    {
+        const Display target(MonitorFromRect(&bounds, MONITOR_DEFAULTTONEAREST));
+        const Display underPointer(pointer);
+        if (target.monitor == underPointer.monitor) return target;
+        const auto area = [&](const RECT& rect) {
+            RECT intersection{};
+            if (!IntersectRect(&intersection, &bounds, &rect)) return 0L;
+            return (intersection.right - intersection.left) * (intersection.bottom - intersection.top);
+        };
+        const auto covered = area(target.screen);
+        return covered > 0 && area(underPointer.screen) == covered ? underPointer : target;
+    }
 };
 
 POINT Cursor()
@@ -169,6 +190,7 @@ struct LuaFloatingWindows::Impl
         POINT press{}, grab{}, lastMotion{};
         RECT original{};
         std::string dragKey;
+        std::uint64_t followedBy = 0;
         std::string wheelKey;
         DragWheel dragWheel;
         std::uint64_t geometryRevision = 0;
@@ -219,7 +241,7 @@ struct LuaFloatingWindows::Impl
             {
                 if (!actual.options.rememberSize && !actual.options.rememberPosition) return;
                 std::ostringstream data;
-                data << display.work.left << ' ' << display.work.top << ' ' << actual.position.x << ' '
+                data << display.positionOrigin.x << ' ' << display.positionOrigin.y << ' ' << actual.position.x << ' '
                      << actual.position.y << ' ' << actual.size.cx << ' ' << actual.size.cy;
                 if (!StorageWriteWithinQuota(WideToUtf8(id) + ".__host.floating", surface.substr(9), data.str())) return;
                 storage[preference] = data.str();
@@ -245,23 +267,34 @@ struct LuaFloatingWindows::Impl
             resize = {w - grip - display.Px(14), h - grip - display.Px(14), w - grip, h - grip};
         }
 
-        void Layout(Display next, POINT origin, SIZE size)
+        enum class Placement { Settled, Drag, DragCenter };
+
+        void Layout(Display next, POINT origin, SIZE size, Placement placement = Placement::Settled)
         {
             const auto& options = actual.options;
-            const auto& work = next.work;
             int minW = std::max(options.minWidth, 2 * options.padding + 1);
             int minH = std::max(options.minHeight, 2 * options.padding + (options.header ? kHeader : 0) + 1);
-            LONG w = std::min({work.right - work.left, 4096L,
-                static_cast<LONG>(next.Px(std::clamp<int>(size.cx, minW, 2048)))});
-            LONG h = std::min({work.bottom - work.top, 4096L,
-                static_cast<LONG>(next.Px(std::clamp<int>(size.cy, minH, 2048)))});
-            origin.x = std::clamp(origin.x, work.left, work.right - w);
-            origin.y = std::clamp(origin.y, work.top, work.bottom - h);
+            LONG w = std::min(4096, next.Px(std::clamp<int>(size.cx, minW, 2048)));
+            LONG h = std::min(4096, next.Px(std::clamp<int>(size.cy, minH, 2048)));
+            if (placement == Placement::Settled)
+            {
+                const auto& screen = next.screen;
+                w = std::min(w, screen.right - screen.left);
+                h = std::min(h, screen.bottom - screen.top);
+                origin.x = std::clamp(origin.x, screen.left, screen.right - w);
+                origin.y = std::clamp(origin.y, screen.top, screen.bottom - h);
+            }
+            else if (placement == Placement::DragCenter)
+            {
+                origin.x -= w / 2;
+                origin.y -= h / 2;
+            }
             const bool resized = w != bounds.right - bounds.left || h != bounds.bottom - bounds.top ||
                 next.dpi != display.dpi || next.monitor != display.monitor;
             const bool changed = resized || bounds.left != origin.x || bounds.top != origin.y;
             display = next;
-            actual.position = {display.Dip(origin.x - work.left), display.Dip(origin.y - work.top)};
+            actual.position = {display.Dip(origin.x - display.positionOrigin.x),
+                display.Dip(origin.y - display.positionOrigin.y)};
             actual.size = {display.Dip(w), display.Dip(h)};
             bounds = {origin.x, origin.y, origin.x + w, origin.y + h};
             if (resized)
@@ -276,6 +309,23 @@ struct LuaFloatingWindows::Impl
             for (const HWND window : {visual, input})
                 SetWindowPos(window, nullptr, origin.x, origin.y, w, h, kMoveFlags | SWP_NOZORDER);
             scene.Reattach(visual);
+        }
+
+        bool Settle(POINT pointer)
+        {
+            const auto target = Display::ForDrop(bounds, pointer);
+            const RECT& screen = target.screen;
+            if (display.monitor == target.monitor && display.dpi == target.dpi &&
+                bounds.left >= screen.left && bounds.right <= screen.right &&
+                bounds.top >= screen.top && bounds.bottom <= screen.bottom)
+                return false;
+            // Retain the crossed edge if the drop monitor has a lower DPI
+            // and the smaller window would otherwise stop short of it.
+            POINT origin{bounds.left, bounds.top};
+            if (bounds.right > screen.right && bounds.left >= screen.left) origin.x = screen.right;
+            if (bounds.bottom > screen.bottom && bounds.top >= screen.top) origin.y = screen.bottom;
+            Layout(target, origin, actual.size);
+            return true;
         }
 
         void Position(bool first, bool place, bool sizeChanged)
@@ -308,9 +358,14 @@ struct LuaFloatingWindows::Impl
                 }
             }
             POINT origin{bounds.left, bounds.top};
+            if (first && o.startDrag)
+            {
+                Layout(Display(cursor), cursor, size, Placement::DragCenter);
+                return;
+            }
             if (first || place || reset)
             {
-                const auto& work = next.work;
+                const auto& screen = next.screen;
                 const auto w = next.Px(size.cx), h = next.Px(size.cy);
                 const LONG gap = next.Px(o.inset);
                 if (reset)
@@ -318,19 +373,17 @@ struct LuaFloatingWindows::Impl
                     Remember(true);
                     position.reset();
                 }
-                if (first && o.startDrag)
-                    origin = {cursor.x - w / 2, cursor.y - h / 2};
-                else if (position)
-                    origin = {work.left + next.Px(position->x), work.top + next.Px(position->y)};
+                if (position)
+                    origin = {next.positionOrigin.x + next.Px(position->x), next.positionOrigin.y + next.Px(position->y)};
                 else
                 {
-                    origin = {(work.left + work.right - w) / 2, (work.top + work.bottom - h) / 2};
+                    origin = {(screen.left + screen.right - w) / 2, (screen.top + screen.bottom - h) / 2};
                     if (center) origin = {center->x - w / 2, center->y - h / 2};
                     if (o.anchor == "cursor") origin = cursor;
-                    if (o.anchor.starts_with("top")) origin.y = work.top + gap;
-                    if (o.anchor.starts_with("bottom")) origin.y = work.bottom - gap - h;
-                    if (o.anchor.ends_with("Left")) origin.x = work.left + gap;
-                    if (o.anchor.ends_with("Right")) origin.x = work.right - gap - w;
+                    if (o.anchor.starts_with("top")) origin.y = screen.top + gap;
+                    if (o.anchor.starts_with("bottom")) origin.y = screen.bottom - gap - h;
+                    if (o.anchor.ends_with("Left")) origin.x = screen.left + gap;
+                    if (o.anchor.ends_with("Right")) origin.x = screen.right - gap - w;
                     origin.x += next.Px(o.offsetX);
                     origin.y += next.Px(o.offsetY);
                 }
@@ -525,6 +578,7 @@ struct LuaFloatingWindows::Impl
             const auto* frame = Frame();
             if (!frame || frame->window.closing) return;
             Raise(true);
+            followedBy = 0;
             const POINT point{screen.x - bounds.left, screen.y - bounds.top};
             const auto& o = actual.options;
             const POINT local{point.x - content.left, point.y - content.top};
@@ -579,12 +633,14 @@ struct LuaFloatingWindows::Impl
                     Layout(display, {original.left, original.top},
                         {display.Dip(original.right - original.left + dx),
                          display.Dip(original.bottom - original.top + dy)});
+                else if (desktopDrag)
+                    Layout(Display(screen), screen, initialSize, Placement::DragCenter);
                 else
                 {
                     Display next(screen);
                     POINT anchor{screen.x - MulDiv(grab.x, static_cast<int>(next.dpi), static_cast<int>(pressDpi)),
                         screen.y - MulDiv(grab.y, static_cast<int>(next.dpi), static_cast<int>(pressDpi))};
-                    Layout(next, anchor, initialSize);
+                    Layout(next, anchor, initialSize, Placement::Drag);
                 }
                 Notify();
                 if (dirty) owner.Wake();
@@ -637,7 +693,7 @@ struct LuaFloatingWindows::Impl
             const RECT rect = follower.bounds;
             const POINT oldPosition = follower.actual.position;
             const auto oldMonitor = follower.display.monitor;
-            const POINT center{(rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2};
+            const POINT center{rect.left + (rect.right - rect.left) / 2, rect.top + (rect.bottom - rect.top) / 2};
             const LONG dx = pointer.x - center.x, dy = pointer.y - center.y;
             const double distance = std::hypot(static_cast<double>(dx), static_cast<double>(dy));
             const double gap = follower.display.Px(motion ? 45 : 56);
@@ -656,21 +712,14 @@ struct LuaFloatingWindows::Impl
                 }
                 step = std::min(distance - gap, step);
                 POINT next{center.x + std::lround(dx * step / distance), center.y + std::lround(dy * step / distance)};
-                Display target(next);
-                // Traverse a monitor boundary without getting stuck against the work-area clamp.
-                const auto& work = follower.display.work;
-                if (target.monitor == follower.display.monitor &&
-                    ((dx < 0 && rect.left <= work.left) || (dx > 0 && rect.right >= work.right) ||
-                     (dy < 0 && rect.top <= work.top) || (dy > 0 && rect.bottom >= work.bottom)))
-                    target = Display(pointer);
-                const auto size = follower.actual.size;
-                follower.Layout(target, {next.x - target.Px(size.cx) / 2, next.y - target.Px(size.cy) / 2}, size);
+                follower.followedBy = actual.generation;
+                follower.Layout(Display(next), next, follower.actual.size, Placement::DragCenter);
                 if (follower.dirty) owner.Wake();
             }
             else followVelocity = 0;
             const RECT moved = follower.bounds;
-            const POINT offset{follower.display.Dip(pointer.x - (moved.left + moved.right) / 2),
-                follower.display.Dip(pointer.y - (moved.top + moved.bottom) / 2)};
+            const POINT offset{follower.display.Dip(pointer.x - moved.left - (moved.right - moved.left) / 2),
+                follower.display.Dip(pointer.y - moved.top - (moved.bottom - moved.top) / 2)};
             const auto previous = follower.actual.followOffset;
             const bool changed = !EqualRect(&rect, &moved);
             const bool pose = (motion || now - lastPose >= 65) &&
@@ -687,6 +736,15 @@ struct LuaFloatingWindows::Impl
                 lastPose = now;
             }
             if (pose || changed) follower.Notify(pose ? "followMove" : nullptr);
+        }
+
+        // The drag window can close or disappear without another pointer
+        // event. Finish only the original follower, never a replacement ID.
+        void FinishFollow(POINT pointer)
+        {
+            followedBy = 0;
+            if (!down && Settle(pointer))
+                Notify("boundsChanged", "move");
         }
 
         FloatingDrop DropAt(POINT screen) const
@@ -714,8 +772,8 @@ struct LuaFloatingWindows::Impl
             wheelKey.clear();
         }
 
-        // Use the last committed grip, including a grip shifted by work-area
-        // clamping or a DPI change. Cursor() can already be over another app.
+        // Use the last committed grip even during a DPI change. Cursor()
+        // can already be over another app.
         std::optional<POINT> WheelGrip() const
         {
             if (!desktopDrag || wheelKey.empty() || Through()) return std::nullopt;
@@ -738,6 +796,9 @@ struct LuaFloatingWindows::Impl
             const auto* frame = Frame();
             if (!frame || frame->window.closing) return;
             press = lastMotion = Cursor();
+            // The pointer can travel during the initial paint.
+            Layout(Display(press), press, actual.size, Placement::DragCenter);
+            if (dirty) owner.Wake();
             pressDpi = display.dpi;
             initialSize = actual.size;
             grab = {(bounds.right - bounds.left) / 2, (bounds.bottom - bounds.top) / 2};
@@ -768,6 +829,7 @@ struct LuaFloatingWindows::Impl
         void Release(bool cancel, POINT screen)
         {
             if (!down) return;
+            if (!cancel && moving && !sizing) Move(screen);
             down = false;
             StopDragWheel();
             KillTimer(input, kDragTimer);
@@ -780,16 +842,25 @@ struct LuaFloatingWindows::Impl
                 actual.dragPoint.reset();
                 actual.travel.reset();
                 if (cancel && !desktopDrag)
-                    Layout(Display({original.left, original.top}), {original.left, original.top}, initialSize);
+                    Layout(Display(POINT{original.left, original.top}), {original.left, original.top}, initialSize);
                 const auto drop = !cancel && !sizing ? DropAt(screen) : FloatingDrop{};
                 owner.engine.ReportFloating(id, surface, actual, cancel ? "dragCancel" : "dragEnd",
                     sizing ? "resize" : "move", dragKey, drop.surface.empty() ? nullptr : &drop);
                 if (cancel && desktopDrag) RequestClose();
                 desktopDrag = false;
+                if (const auto it = owner.layers.find(actual.options.followerGeneration);
+                    it != owner.layers.end() && it->second->followedBy == actual.generation)
+                {
+                    auto& follower = *it->second;
+                    const auto* frame = follower.Frame();
+                    if (frame && !frame->window.closing && !follower.closing)
+                        follower.FinishFollow(screen);
+                }
                 // Dropping onto the originating component can close the layer.
                 // Preserve its last free position in that case.
                 if (const auto* frame = Frame(); !cancel && frame && !frame->window.closing)
                 {
+                    if (!sizing) Settle(screen);
                     Remember(false);
                     Notify("boundsChanged", sizing ? "resize" : "move");
                 }
@@ -1044,7 +1115,14 @@ struct LuaFloatingWindows::Impl
                 continue;
             }
             if (modal && layer.down) layer.Release(true, Cursor());
-            if (!layer.down && (window.revision != layer.actual.revision || layer.reset || layout))
+            if (layer.followedBy)
+            {
+                const auto source = layers.find(layer.followedBy);
+                const auto* leader = source == layers.end() ? nullptr : source->second->Frame();
+                if (!leader || leader->window.closing || !source->second->desktopDrag || source->second->closing)
+                    layer.FinishFollow(Cursor());
+            }
+            if (!first && !layer.down && (window.revision != layer.actual.revision || layer.reset || layout))
             {
                 const auto& old = layer.actual.options;
                 const auto& next = window.options;
@@ -1059,7 +1137,9 @@ struct LuaFloatingWindows::Impl
                 layer.actual.options = next;
                 layer.actual.revision = window.revision;
                 layer.actual.placementRevision = window.placementRevision;
-                if (!layer.locked || layer.reset || layout) layer.Position(false, reposition, sizeChanged);
+                if ((!layer.locked || layer.reset || layout) &&
+                    (!layer.followedBy || reposition || sizeChanged || layer.reset))
+                    layer.Position(false, reposition, sizeChanged);
                 if (paint) layer.LayoutChrome();
                 layer.Notify();
             }

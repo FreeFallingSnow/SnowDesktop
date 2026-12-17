@@ -493,9 +493,9 @@ end
 
 | 选项 | 默认值与规则 |
 | --- | --- |
-| `width/height`、`minWidth/minHeight` | 外框默认 320 × 240，最小默认 32 × 32，取值 32 至 2048 DIP。宿主限制在显示器工作区和每边 4096 像素内。 |
+| `width/height`、`minWidth/minHeight` | 外框默认 320 × 240，最小默认 32 × 32，取值 32 至 2048 DIP。每边最多 4096 像素。放置和调整大小时，外框尺寸以目标显示器的完整屏幕为限。 |
 | `background`、`showHeader`、`title`、`padding` | 默认 `"popup"` 使用弹窗材质，`"none"` 透明。标题栏默认显示，高 40 DIP，默认标题为组件名。内边距默认 12 DIP，允许 0 至 512，须留出内容空间。 |
-| `position` 或 `placement` | 二选一。前者为相对所在显示器工作区左上角的 `{x,y}`。后者支持 `anchor` 取 `center`（默认）、`cursor`、`topLeft/topRight/bottomLeft/bottomRight`，角落默认 `inset=16`，另可传 `offsetX/offsetY`。初次优先鼠标所在屏，位置及偏移均为 DIP。 |
+| `position` 或 `placement` | 二选一。`position` 与 `floatingInfo` 的位置都相对所在显示器工作区左上角，以 DIP 表示，允许负值。`placement` 支持 `anchor` 取 `center`（默认）、`cursor`、`topLeft/topRight/bottomLeft/bottomRight`。中心和四角按完整屏幕计算，角落默认 `inset=16`，另可传 `offsetX/offsetY`。初次优先鼠标所在屏，偏移均为 DIP。 |
 | `draggable/resizable` | 默认可拖动、不可缩放。标题栏可拖，内容区由作者指定拖动区域。启用缩放后可拖右下角。 |
 | `hitTest` | 默认 `"bounds"` 接收窗口范围内的输入。`"regions"` 仅宿主标题栏、缩放手柄、控件和注册的命中区域接收输入，其余穿透。`"none"` 全窗穿透。透明像素不会自动生成命中区。 |
 | `focus/closeOnEscape` | 默认 `"onClick"` 点击激活，`"none"` 适合宠物。Esc 默认不关闭，设为 true 后可在窗口获得焦点时关闭。 |
@@ -520,6 +520,12 @@ end
 `dropFloatingId`，命中桌面区域时只有键。未命中、取消或缩放时都没有这两个字段。
 取消从桌面接续的拖动会关闭新拖动窗，临时道具应在正常松手时自行关闭。
 
+拖动窗与跟随窗在移动中可跨屏或部分移出屏幕。松手先按指针位置判定放置目标，
+再检查仍打开的窗口。完整落在单屏内的窗口保持原位。跨屏时选择外框覆盖面积最大的屏幕，
+面积相同时优先指针所在屏。完全离屏时选择最近的屏幕。宿主按目标屏幕的 DPI 换算尺寸，
+仅沿越界方向移回完整屏幕内，允许与任务栏、工具栏或 Dock 重叠。需要最终位置时，
+在 `boundsChanged` 后读取 `widget.floatingInfo(id)`。
+
 跟随窗在拖动期间接收 `followMove`，`offsetX/offsetY` 是目标相对其中心的 DIP 偏移，默认目标为指针。
 跟随仅限可见、可拖动、位置未锁定的原窗口。松手、取消或关闭即停止，同 ID 重建不会接手。
 旧宿主上按能力分别省略这些选项与事件绑定，保留单击操作。
@@ -529,7 +535,7 @@ end
 接近目标时减速，在距离目标约 45 DIP 处停止。省略时保持原有速度和 56 DIP 间距。
 
 - 拖动窗的 `dragStart` 和合并投递的 `dragMove` 会给出 `dragX/dragY`，单位为相对外框左上角的 DIP。
-  贴近屏幕边缘时窗口受工作区限制，按此处坐标绘制抓手。只有指针移动时才投递 `dragMove`。
+  按此处坐标绘制抓手，贴近边缘时允许道具伸出屏幕。只有指针移动时才投递 `dragMove`。
 - `dragMove` 的 `travelX/travelY` 是指针位移，`followMove` 的同名字段是跟随窗实际移动的 DIP 数。
   跨屏切换时跟随窗位移重置为零。按位移推进步幅，静止时可按需用窗口独立的动画帧。
 - 传有 `followerId` 时，可在本次拖动过程中调用

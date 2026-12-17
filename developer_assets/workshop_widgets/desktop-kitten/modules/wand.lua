@@ -81,40 +81,8 @@ local bearing=atan(tipY-gripY,tipX-gripX)
 local radius=sqrt((tipX-gripX)^2+(tipY-gripY)^2)
 local extent=240
 local link=11.5
--- Reserve the cord plus the entire feather sweep, not just the rod end.
+-- Conservative paint bounds for the cord and feather sweep.
 local clearance=4*link+46
-
-local function fit(w,angle)
-    local left=(clearance-w.x/w.scale)/radius
-    local right=((w.width-w.x)/w.scale-clearance)/radius
-    local top=(clearance-w.y/w.scale)/radius
-    local bottom=((w.height-w.y)/w.scale-clearance)/radius
-    local ax,ay=cos(angle+bearing),sin(angle+bearing)
-    if ax>=left and ax<=right and ay>=top and ay<=bottom then return angle end
-    local best=-2
-    local function candidate(x,y)
-        local score=ax*x+ay*y
-        if x>=left and x<=right and y>=top and y<=bottom and score>best then
-            best=score
-            angle=atan(y,x)-bearing
-        end
-    end
-    for _,x in ipairs({left,right}) do
-        if abs(x)<=1 then
-            local y=sqrt(1-x*x)
-            candidate(x,y)
-            candidate(x,-y)
-        end
-    end
-    for _,y in ipairs({top,bottom}) do
-        if abs(y)<=1 then
-            local x=sqrt(1-y*y)
-            candidate(x,y)
-            candidate(-x,y)
-        end
-    end
-    return angle
-end
 
 local function joint(x,y,length,weight)
     return {x=x,y=y,vx=0,vy=0,length=length,weight=weight}
@@ -173,7 +141,8 @@ local function target(model,w)
     local bead=w.rope[4]
     w.endX=w.x+(w.ax+bead.x)*w.scale
     w.endY=w.y+(w.ay+bead.y)*w.scale
-    local x,y=math.floor(w.endX+.5),math.floor(w.endY+.5)
+    local x=min(w.width,max(0,math.floor(w.endX+.5)))
+    local y=min(w.height,max(0,math.floor(w.endY+.5)))
     if model.away and (x~=w.sentX or y~=w.sentY) then
         if widget.updateFloating("wand",{followPoint={x=x,y=y}}) then
             w.sentX,w.sentY=x,y
@@ -185,7 +154,7 @@ end
 function wand.settle(model)
     local w=model.wand
     w.last,w.dx,w.dy=nil,0,0
-    w.angle=fit(w,w.goal)
+    w.angle=w.goal
     w.ax,w.ay=radius*cos(w.angle+bearing),radius*sin(w.angle+bearing)
     rest(w)
     target(model,w)
@@ -205,25 +174,10 @@ function wand.track(model,e,dpi)
     w.width,w.height=e.width,e.height
     w.scale=min(w.baseScale,min(w.width,w.height)/(2*extent))
     w.x,w.y=e.dragX or w.x,e.dragY or w.y
-    -- The pointer is usually stationary in window coordinates. Its screen
-    -- travel already includes any change in dragX/dragY at the work-area edge.
+    -- Travel drives only the cord. The grip follows the pointer while the
+    -- rod keeps its wheel angle even when the tip leaves the desktop.
     w.dx=w.dx+(e.travelX or 0)/w.scale
     w.dy=w.dy+(e.travelY or 0)/w.scale
-    -- An edge crossing can move the grip before the next animation tick.
-    -- Keep the very first published target inside the new window too.
-    local angle=fit(w,w.angle)
-    if angle~=w.angle then
-        local ax,ay=radius*cos(angle+bearing),radius*sin(angle+bearing)
-        if w.flat then
-            local co,si=cos(angle-w.angle),sin(angle-w.angle)
-            for _,p in ipairs(w.rope) do
-                p.x,p.y=co*p.x-si*p.y,si*p.x+co*p.y
-            end
-        else
-            w.dx,w.dy=w.dx+ax-w.ax,w.dy+ay-w.ay
-        end
-        w.angle,w.ax,w.ay=angle,ax,ay
-    end
     wake(model,w)
     target(model,w)
 end
@@ -241,13 +195,9 @@ function wand.advance(model)
     local now=time.monotonic()
     local elapsed=min(.067,max(.001,(now-w.last)/1000))
     w.last=nil
-    local goal=fit(w,w.goal)
-    local diff=atan(sin(goal-w.angle),cos(goal-w.angle))
-    local nextAngle=abs(diff)>.001 and fit(w,w.angle+diff*(1-math.exp(-26*elapsed))) or goal
-    -- A screen edge can block the shorter arc. Stop requesting frames at
-    -- that limit and retry the stored wheel angle on the next pointer move.
-    local turning=abs(diff)>.001 and abs(nextAngle-w.angle)>.00001
-    w.angle=nextAngle
+    local diff=atan(sin(w.goal-w.angle),cos(w.goal-w.angle))
+    local turning=abs(diff)>.001
+    w.angle=turning and w.angle+diff*(1-math.exp(-26*elapsed)) or w.goal
     local ax,ay=radius*cos(w.angle+bearing),radius*sin(w.angle+bearing)
     local count=math.ceil(elapsed*120)
     -- A coalesced mouse event can cover several rod lengths. Feed the

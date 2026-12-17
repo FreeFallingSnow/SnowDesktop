@@ -1389,7 +1389,7 @@ function widget.closePopover() end
 
 ---@class SnowFloatingOptions
 ---@field defaultTopmost? boolean Create only. Initial pin state, subject to user controls and fullscreen policy. Probe widget.floating.defaultTopmost.
----@field startDrag? boolean Create only, in an immediate desktop dragStart action. Probe widget.floating.dragDrop.
+---@field startDrag? boolean Create only, in an immediate desktop dragStart action. Movement may cross display edges. Surviving windows fit one full monitor on release. Probe widget.floating.dragDrop.
 ---@field followerId? string Create only with startDrag. ID of a movable sibling to follow this drag. Probe widget.floating.followDrag.
 ---@field followSpeed? integer Create with startDrag to enable dragMotion. Maximum 64..1200 DIPs per second. Probe widget.floating.dragMotion.
 ---@field followPoint? {x:integer,y:integer} Update alone during a dragMotion drag with a follower. Target within the dragged outer window in DIPs.
@@ -1411,8 +1411,8 @@ function widget.closePopover() end
 ---@field closeOnEscape? boolean
 ---@field rememberPosition? boolean
 ---@field rememberSize? boolean
----@field position? {x:integer,y:integer} Relative to monitor work area in DIPs.
----@field placement? {anchor?:'center'|'cursor'|'widget'|'topLeft'|'topRight'|'bottomLeft'|'bottomRight',inset?:integer,offsetX?:integer,offsetY?:integer} The widget anchor requires widget.floating.followDrag.
+---@field position? {x:integer,y:integer} DIPs relative to the work-area origin. Negative offsets are allowed. Placement uses the full display bounds.
+---@field placement? {anchor?:'center'|'cursor'|'widget'|'topLeft'|'topRight'|'bottomLeft'|'bottomRight',inset?:integer,offsetX?:integer,offsetY?:integer} Center and corner anchors use full display bounds. The widget anchor requires widget.floating.followDrag.
 
 ---@class SnowFloatingInfo
 ---@field cornerRadius integer Effective radius in physical pixels after fitting the window.
@@ -1422,7 +1422,7 @@ function widget.closePopover() end
 ---@field dragging boolean
 ---@field width integer
 ---@field height integer
----@field position {x:integer,y:integer}
+---@field position {x:integer,y:integer} DIPs relative to the work-area origin. Read after boundsChanged for final placement.
 
 ---Requires widget.floating and a trusted user action for creation. Accepted asynchronously.
 ---@param id string
