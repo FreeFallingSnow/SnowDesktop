@@ -155,8 +155,8 @@ bool DesktopApp::QueueFileDeletion(std::vector<std::wstring> paths, bool permane
     std::vector<snowdesktop::ShellFileOperationStep> steps;
     steps.push_back({FO_DELETE, std::move(paths), {}, flags});
     return QueueShellFileOperation(std::move(steps),
-        [this, refreshFolder = std::move(refreshFolder)](bool succeeded) {
-            if (!succeeded) return;
+        [this, refreshFolder = std::move(refreshFolder)](bool) {
+            // A partial batch can change both the desktop and an open folder.
             if (refreshFolder.empty()) RequestShellRefresh();
             else RequestFolderRefresh({refreshFolder});
         });

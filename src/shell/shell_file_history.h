@@ -92,6 +92,9 @@ public:
     Entry entry;
     Microsoft::WRL::ComPtr<IShellItem> requested;
     bool strictRecycle = false;
+    bool started = false;
+    bool rejected = false;
+    bool reported = false;
     bool completed = false;
     HRESULT status = E_ABORT;
     std::function<void(const std::wstring&)> recycleStarted;
@@ -130,9 +133,14 @@ public:
     IFACEMETHODIMP PreDeleteItem(DWORD flags, IShellItem* item) override
     {
         if (!Matches(item)) return strictRecycle ? E_ABORT : S_OK;
+        started = true;
         if (strictRecycle && !(flags & TSF_DELETE_RECYCLE_IF_POSSIBLE)) return E_ABORT;
         if ((strictRecycle || entry.identity.valid) && !(Identify(entry.original) == entry.identity))
-            return HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
+        {
+            rejected = true;
+            status = HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
+            return status;
+        }
         if (recycleStarted && (flags & TSF_DELETE_RECYCLE_IF_POSSIBLE))
         {
             // The Shell has accepted the recycle operation. Presentation
@@ -144,7 +152,8 @@ public:
     }
     IFACEMETHODIMP PostDeleteItem(DWORD, IShellItem* item, HRESULT hr, IShellItem* recycled) override
     {
-        if (!Matches(item) || completed) return S_OK;
+        if (!Matches(item) || completed || rejected) return S_OK;
+        reported = true;
         status = hr;
         completed = SUCCEEDED(hr) && hr != COPYENGINE_S_USER_IGNORED;
         if (completed && recycled)
@@ -168,20 +177,26 @@ public:
     IFACEMETHODIMP ResumeTimer() override { return S_OK; }
 };
 
-inline HRESULT Recycle(const std::vector<std::wstring>& paths, DWORD flags, Group& recorded,
-    bool strict = false, const std::function<void(const std::wstring&)>& recycleStarted = {},
-    const Identity* expected = nullptr)
+struct DeleteFailure
+{
+    std::wstring path;
+    HRESULT status;
+};
+
+inline HRESULT DeleteItems(const std::vector<std::wstring>& paths, DWORD flags, Group* recorded,
+    std::vector<DeleteFailure>& failures, const std::function<void(const std::wstring&)>& recycleStarted,
+    bool strict = false, const Identity* expected = nullptr)
 {
     using namespace Microsoft::WRL;
-    ComPtr<IFileOperation> operation;
-    HRESULT hr = CoCreateInstance(CLSID_FileOperation, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&operation));
-    if (FAILED(hr)) return hr;
-    // Retain the warning for volumes/items that cannot be recycled. Redo also
-    // rejects a permanent-delete callback rather than repeating it silently.
-    hr = operation->SetOperationFlags((flags & ~static_cast<DWORD>(FOF_ALLOWUNDO)) | FOFX_RECYCLEONDELETE | FOF_WANTNUKEWARNING |
-        ((flags & FOF_NOERRORUI) ? FOFX_EARLYFAILURE : 0u));
-    if (FAILED(hr)) return hr;
-    std::vector<ComPtr<Progress>> sinks;
+    if (paths.empty()) return E_INVALIDARG;
+    const bool batch = paths.size() > 1 && !strict;
+    DWORD options = (flags & ~static_cast<DWORD>(FOF_ALLOWUNDO)) | FOF_WANTNUKEWARNING;
+    if (recorded) options |= FOFX_RECYCLEONDELETE;
+    // NOERRORUI alone makes Shell skip errors. Keep confirmations and progress UI.
+    if (batch) options |= FOF_NOERRORUI;
+    else if (flags & FOF_NOERRORUI) options |= FOFX_EARLYFAILURE;
+
+    std::vector<ComPtr<Progress>> pending;
     for (const auto& path : paths)
     {
         auto sink = Make<Progress>();
@@ -190,24 +205,69 @@ inline HRESULT Recycle(const std::vector<std::wstring>& paths, DWORD flags, Grou
         if (expected && !(sink->entry.identity == *expected)) return HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
         if (strict && !sink->entry.identity.valid) return HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
         sink->strictRecycle = strict;
-        sink->recycleStarted = recycleStarted;
-        hr = SHCreateItemFromParsingName(path.c_str(), nullptr, IID_PPV_ARGS(&sink->requested));
-        if (FAILED(hr)) return hr;
-        hr = operation->DeleteItem(sink->requested.Get(), sink.Get());
-        if (FAILED(hr)) return hr;
-        sinks.push_back(std::move(sink));
+        if (recorded) sink->recycleStarted = recycleStarted;
+        const HRESULT parsed = SHCreateItemFromParsingName(path.c_str(), nullptr, IID_PPV_ARGS(&sink->requested));
+        if (FAILED(parsed)) failures.push_back({path, parsed});
+        else pending.push_back(std::move(sink));
     }
-    if (sinks.empty()) return E_INVALIDARG;
-    const HRESULT performed = operation->PerformOperations();
-    BOOL aborted = TRUE;
-    const HRESULT queried = operation->GetAnyOperationsAborted(&aborted);
-    hr = FAILED(performed) ? performed : FAILED(queried) ? queried : aborted ? E_ABORT : S_OK;
-    for (const auto& sink : sinks)
+
+    HRESULT result = S_OK;
+    while (!pending.empty())
     {
-        if (sink->completed && !sink->entry.recycledId.empty()) recorded.push_back(sink->entry);
-        if (!sink->completed && SUCCEEDED(hr)) hr = FAILED(sink->status) ? sink->status : E_ABORT;
+        ComPtr<IFileOperation> operation;
+        HRESULT hr = CoCreateInstance(CLSID_FileOperation, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&operation));
+        if (FAILED(hr)) return hr;
+        hr = operation->SetOperationFlags(options);
+        if (FAILED(hr)) return hr;
+        std::vector<ComPtr<Progress>> queued;
+        for (auto& sink : pending)
+        {
+            hr = operation->DeleteItem(sink->requested.Get(), sink.Get());
+            if (FAILED(hr)) failures.push_back({sink->entry.original, hr});
+            else queued.push_back(std::move(sink));
+        }
+        pending.clear();
+        if (queued.empty()) break;
+        const HRESULT performed = operation->PerformOperations();
+        BOOL aborted = TRUE;
+        const HRESULT queried = operation->GetAnyOperationsAborted(&aborted);
+        result = FAILED(performed) ? performed : FAILED(queried) ? queried : aborted ? E_ABORT : S_OK;
+
+        // A failing PreDeleteItem stops Shell's entire queue. Only our own
+        // identity veto permits resuming untouched items with their original IDs.
+        const bool resume = batch && std::any_of(queued.begin(), queued.end(),
+            [](const auto& sink) { return sink->rejected; });
+        for (auto& sink : queued)
+        {
+            if (sink->completed)
+            {
+                if (recorded && !sink->entry.recycledId.empty()) recorded->push_back(sink->entry);
+                continue;
+            }
+            if (resume && !sink->started && !sink->reported)
+            {
+                pending.push_back(std::move(sink));
+                continue;
+            }
+            if (sink->reported || sink->rejected)
+            {
+                const HRESULT status = sink->status;
+                if (status != E_ABORT && status != COPYENGINE_E_CANCELLED &&
+                    status != COPYENGINE_E_USER_CANCELLED && status != HRESULT_FROM_WIN32(ERROR_CANCELLED))
+                    failures.push_back({sink->entry.original, FAILED(status) ? status : E_FAIL});
+            }
+            if (SUCCEEDED(result)) result = E_ABORT;
+        }
     }
-    return hr;
+    return failures.empty() ? result : failures.front().status;
+}
+
+inline HRESULT Recycle(const std::vector<std::wstring>& paths, DWORD flags, Group& recorded,
+    bool strict = false, const std::function<void(const std::wstring&)>& recycleStarted = {},
+    const Identity* expected = nullptr)
+{
+    std::vector<DeleteFailure> failures;
+    return DeleteItems(paths, flags, &recorded, failures, recycleStarted, strict, expected);
 }
 
 inline HRESULT Restore(Entry& entry)
