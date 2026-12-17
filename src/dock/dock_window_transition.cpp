@@ -1018,9 +1018,10 @@ bool DockWindowTransition::ReverseShowDesktop(
     DockWindowTransitionDirection direction, DWORD deadline, bool slideToEdge)
 {
     const bool restoring = direction == DockWindowTransitionDirection::Restore;
+    const bool atEdge = restoring && slideToEdge && awaitingSlideOutPresentation_;
     if (GetDirection() == direction || (effect_ == DesktopEdgeSlideEffect) != slideToEdge ||
         !presenting_ || !sourceCloaked_ || !UsesCompositionImage() || restoreCloak_ ||
-        presentationBarrier_ || awaitingSlideOutPresentation_ || !SourceIdentityCurrent() ||
+        ((presentationBarrier_ || awaitingSlideOutPresentation_) && !atEdge) || !SourceIdentityCurrent() ||
         (IsIconic(sourceWindow_) != FALSE) != restoring ||
         !snowdesktop::dock_minimize::RequestIsCurrent(deadline, GetTickCount()) ||
         !snowdesktop::dock_source_cloak::SameOwner(sourceWindow_, snowdesktop::dock_source_cloak::CaptureOwner(hwnd_)))
@@ -1030,6 +1031,17 @@ bool DockWindowTransition::ReverseShowDesktop(
     // with this presentation through the change of direction.
     RestoreCallback restore;
     if (restoring) restore = [](HWND, DockWindowRestoreTransitionPhase) {};
+    if (atEdge)
+    {
+        // The endpoint wait only guards detaching the outgoing image. Keep
+        // that image and its exact lease for the reverse instead. The old
+        // worker owns its own barrier and cannot finish this transition.
+        if (!BeginRestoreReversal(std::move(restore), deadline)) return false;
+        awaitingSlideOutPresentation_ = false;
+        presentationBarrier_.reset();
+        presentationBarrierDeadlineMs_ = 0.0;
+        return true;
+    }
     if (restoring && compositionTimelineActive_) return BeginRestoreReversal(std::move(restore), deadline);
     pendingRestoreReversal_.reset();
     return Reverse(direction, std::move(restore), deadline);

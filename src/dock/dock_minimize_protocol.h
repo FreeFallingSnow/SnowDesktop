@@ -22,6 +22,9 @@ inline constexpr wchar_t kShowDesktopSlideEnabledProperty[] = L"SnowDesktop.Dock
 inline constexpr wchar_t kShowDesktopStateOwnerProperty[] = L"SnowDesktop.Dock.ShowDesktopStateOwner.v1";
 enum class ShowDesktopMode : ULONG { Disabled = 0, FollowMinimize = 2, ScreenEdge = 3 };
 inline constexpr DWORD kRequestTimeoutMs = 180;
+// Explorer can notify several source threads at once. Allow one other
+// handoff ahead of an edge restore, within the original group action.
+inline constexpr DWORD kEdgeRestoreWaitMs = 2 * kRequestTimeoutMs;
 
 inline bool HasLiveOwner(HWND receiver) noexcept
 {
@@ -44,6 +47,24 @@ constexpr bool RequestIsCurrent(DWORD deadline, DWORD now) noexcept
 }
 
 inline constexpr DWORD kShowDesktopActionTimeoutMs = 650;
+
+constexpr DWORD EdgeRestoreWait(DWORD action, DWORD now) noexcept
+{
+    const DWORD remaining = action - now;
+    if (!action || remaining > kShowDesktopActionTimeoutMs) return 0;
+    return remaining < kEdgeRestoreWaitMs ? remaining : kEdgeRestoreWaitMs;
+}
+
+// Consume any queue allowance exactly once, on entry to the host or helper.
+// Never extend the sender's deadline, including for older hook payloads.
+constexpr DWORD EdgeRestoreWorkDeadline(DWORD deadline, DWORD now) noexcept
+{
+    const DWORD remaining = deadline - now;
+    if (!deadline || !remaining || remaining > kEdgeRestoreWaitMs) return 0;
+    if (remaining <= kRequestTimeoutMs) return deadline;
+    const DWORD limit = now + kRequestTimeoutMs;
+    return limit ? limit : MAXDWORD;
+}
 
 inline DWORD CurrentGroupAction(HWND receiver, const wchar_t* property) noexcept
 {

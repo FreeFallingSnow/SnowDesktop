@@ -44,14 +44,19 @@ void NotifyDockMinimizeHost(HWND window, bool minimizing, bool showDesktopOnly =
     const auto* dockRestore = snowdesktop::dock_source_cloak::restoreCloakContext;
     if (!minimizing && (!action || (dockRestore && dockRestore->source == window))) return;
 
+    const DWORD now = GetTickCount();
+    const bool edgeRestore = !minimizing && showDesktopSlide &&
+        minimize::CurrentShowDesktopMode(stateWindow) == minimize::ShowDesktopMode::ScreenEdge;
+    const DWORD timeout = edgeRestore ? minimize::EdgeRestoreWait(action, now) : minimize::kRequestTimeoutMs;
+    if (!timeout) return;
     notifying = true;
     const UINT message = minimizing ? minimize::RequestMessage() : minimize::RestoreRequestMessage();
-    DWORD deadline = GetTickCount() + minimize::kRequestTimeoutMs;
+    DWORD deadline = now + timeout;
     if (!deadline) --deadline; // Zero is reserved for an absent deadline property.
     DWORD_PTR result = 0;
     // Leave this thread available for the host's bounded source-cloak request.
     const bool sent = message && SendMessageTimeoutW(receiver, message, reinterpret_cast<WPARAM>(window),
-        static_cast<LPARAM>(deadline), SMTO_ABORTIFHUNG, minimize::kRequestTimeoutMs, &result);
+        static_cast<LPARAM>(deadline), SMTO_ABORTIFHUNG, timeout, &result);
     if (minimizing && showDesktopSlide && sent && result)
     {
         preparedWindow = window;

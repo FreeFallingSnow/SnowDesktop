@@ -64,6 +64,11 @@ bool WindowEdgeReveal::Start(HWND window, Phase phase, DWORD deadline, DWORD sho
     ID2D1Device* d2d, IDCompositionDesktopDevice* composition, bool slideToEdge, LARGE_INTEGER groupBegin)
 {
     const bool restoring = phase == Phase::BeforeRestore;
+    if (restoring && slideToEdge)
+    {
+        deadline = dock_minimize::EdgeRestoreWorkDeadline(deadline, GetTickCount());
+        if (!deadline) return false;
+    }
     if (resetting_ || !showDesktopAction || !composition || !IsWindowVisible(window) ||
         (IsIconic(window) != FALSE) != restoring ||
         !eligible_(window) ||
