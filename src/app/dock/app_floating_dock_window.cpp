@@ -165,11 +165,12 @@ bool DesktopApp::IsPersistentDockDesktopBandOccluded(
     if (!host.active || !host.hwnd || !IsWindow(host.hwnd) ||
         !host.monitor || !host.container)
         return false;
-    // A fullscreen source on this monitor always covers the desktop band.
+    // Reserved Docks never slide for occlusion, even while the Shell is
+    // negotiating the strip. Fullscreen layer placement is independent.
+    if (DockLayoutForMonitor(host.monitor).reserveScreenSpace)
+        return false;
     if (RecheckFullscreenSource(host.monitor))
         return true;
-    if (host.ShouldKeepReservedFloatingLayer())
-        return false;
     // The magnification hit area can extend past both ends of an edge-attached
     // panel. Occlusion is based on the resting panel that the window can cover.
     RECT dockScreen = host.container->GetBounds();
@@ -227,8 +228,7 @@ bool DesktopApp::EnterOccludedFloatingPresentation(
         return false;
     if (!IsPersistentDockDesktopBandOccluded(host))
     {
-        // The covering window is already gone at this recognition moment:
-        // end an active session so the ordinary instant path takes over.
+        // Return to the ordinary layer policy when the Dock is no longer occluded.
         if (host.occludedFloatingPresentation)
         {
             host.occludedFloatingPresentation = false;
@@ -630,7 +630,9 @@ void DesktopApp::UpdatePersistentDockHostVisibility(
         }
     } promotionInput{*this, host.hwnd};
     const bool merged = host.container && host.container->IsMergedWithStatusBar();
-    if (host.occludedFloatingPresentation && (merged || DockLayoutForMonitor(host.monitor).showOnlyWhenSummoned))
+    const auto layout = DockLayoutForMonitor(host.monitor);
+    // A reservation can be enabled during a reveal or collapse.
+    if (host.occludedFloatingPresentation && (merged || layout.showOnlyWhenSummoned || layout.reserveScreenSpace))
     {
         host.occludedFloatingPresentation = false;
         ResetMergedDockPresentation(host);
@@ -642,14 +644,14 @@ void DesktopApp::UpdatePersistentDockHostVisibility(
     // pass. The still-visible dismissal entry is excluded on purpose: its
     // collapse animation has not started yet.
     if (host.occludedFloatingPresentation && !merged &&
-        !DockLayoutForMonitor(host.monitor).showOnlyWhenSummoned &&
+        !layout.showOnlyWhenSummoned &&
         !IsPersistentDockHostEffectivelyFloating(host) &&
         !host.mergedAnimation.IsAnimating() && !IsWindowVisible(host.hwnd))
     {
         host.occludedFloatingPresentation = false;
         ResetMergedDockPresentation(host);
     }
-    if (merged || DockLayoutForMonitor(host.monitor).showOnlyWhenSummoned ||
+    if (merged || layout.showOnlyWhenSummoned ||
         host.occludedFloatingPresentation)
     {
         host.updatingMergedPresentation = true;
@@ -669,7 +671,7 @@ void DesktopApp::UpdatePersistentDockHostVisibility(
         // its collapse animates from the visible pose; a session already
         // presenting never re-hides its revealed frame.
         if (host.occludedFloatingPresentation && !merged &&
-            !DockLayoutForMonitor(host.monitor).showOnlyWhenSummoned &&
+            !layout.showOnlyWhenSummoned &&
             IsPersistentDockHostEffectivelyFloating(host) &&
             !host.mergedPresentation.visible && IsWindowVisible(host.hwnd))
         {
@@ -681,7 +683,7 @@ void DesktopApp::UpdatePersistentDockHostVisibility(
             // visible pose so its collapse animates away; every other
             // activation starts hidden for the reveal.
             if (host.occludedFloatingPresentation && !merged &&
-                !DockLayoutForMonitor(host.monitor).showOnlyWhenSummoned && IsWindowVisible(host.hwnd))
+                !layout.showOnlyWhenSummoned && IsWindowVisible(host.hwnd))
                 host.mergedAnimation.ShowImmediately();
             else
                 host.mergedAnimation.ResetHidden();
