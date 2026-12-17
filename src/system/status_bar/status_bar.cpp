@@ -25,6 +25,7 @@
 #include "system/tray/tray_order.h"
 #include "system/tray/tray_presentation.h"
 #include "diagnostics/diagnostic_log.h"
+#include "diagnostics/window_order_log.h"
 #include "diagnostics/performance_trace.h"
 #include "status_bar_layout.h"
 #include "status_bar_glyphs.h"
@@ -809,6 +810,8 @@ struct StatusBar::Impl
                     explicit HideScope(bool& value) : flag(value) { flag = true; }
                     ~HideScope() { flag = false; }
                 } scope{hidingWindow};
+                const diagnostics::window_order::LayerChange trace(
+                    L"bar-hide", hwnd, nullptr, backdrop.PopupBackdropWindow());
                 backdrop.HidePopupWindowPair(hwnd);
                 backdrop.SetPopupTopmost(false);
                 SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0,
@@ -1401,7 +1404,12 @@ struct StatusBar::Impl
             if (mergedDockHeight) ApplyDockPresentation(mergedPresentation);
             else if (!independentSlide.IsAnimating())
             {
-                backdrop.SetPopupTopmost(!fullscreen);
+                {
+                    const HWND helper = backdrop.PopupBackdropWindow();
+                    const diagnostics::window_order::LayerChange layerTrace(
+                        fullscreen ? L"bar-bg-ordinary" : L"bar-bg-topmost", helper ? hwnd : nullptr, nullptr, helper);
+                    backdrop.SetPopupTopmost(!fullscreen);
+                }
                 backdrop.SetVisible(owner.presentationEnabled && !fullscreen && appearance.glassEnabled && !HighContrast());
                 if (!fullscreen) Show();
             }

@@ -5,6 +5,7 @@
 #include "app/navigation/quick_navigation_state.h"
 #include "common/l10n.h"
 #include "diagnostics/diagnostic_log.h"
+#include "diagnostics/window_order_log.h"
 #include "diagnostics/performance_trace.h"
 #include "settings/animation_settings.h"
 #include "shell/native_start_menu.h"
@@ -161,6 +162,9 @@ void DesktopApp::SetQuickNavigationTopmost(
     constexpr UINT flags =
         SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
 
+    const snowdesktop::diagnostics::window_order::LayerChange layerTrace(
+        topmost ? L"navigation-topmost" : L"navigation-ordinary", quickNavigation_->hwnd,
+        nullptr, quickNavigation_->backdropCompositor.PopupBackdropWindow());
     if (quickNavigation_->hwnd &&
         IsWindow(quickNavigation_->hwnd))
     {

@@ -4,6 +4,7 @@
 #include "dock/dock_window_transition.h"
 #include "common/l10n.h"
 #include "diagnostics/diagnostic_log.h"
+#include "diagnostics/window_order_log.h"
 #include "settings/animation_settings.h"
 #include "app/dock/persistent_dock_host.h"
 #include "app/dock/dock_platform_helpers.h"
@@ -1370,6 +1371,8 @@ void DesktopApp::UpdateFloatingDockWindowBounds(
         // Create the hidden host in its eventual Z-order band. Desktop mode
         // must never transiently enter the topmost band during first layout;
         // promoted mode remains topmost so a no-activate popup is not buried.
+        const snowdesktop::diagnostics::window_order::LayerChange layerTrace(
+            floatingLayerTopmost ? L"dock-init-topmost" : L"dock-init-ordinary", dockHostHwnd, nullptr);
         SetWindowPos(
             dockHostHwnd,
             floatingLayerTopmost
@@ -1441,13 +1444,14 @@ void DesktopApp::UpdateFloatingDockWindowBounds(
     }
     if (firstReveal)
     {
-        SetWindowPos(
-            dockHostHwnd,
-            floatingLayerTopmost
-                ? HWND_TOPMOST : HWND_NOTOPMOST,
-            0, 0, 0, 0,
-            SWP_NOMOVE | SWP_NOSIZE |
-                SWP_NOACTIVATE);
+        {
+            const snowdesktop::diagnostics::window_order::LayerChange layerTrace(
+                floatingLayerTopmost ? L"dock-show-topmost" : L"dock-show-ordinary",
+                dockHostHwnd, nullptr, floatingDockBackdropCompositor_.PopupBackdropWindow());
+            SetWindowPos(
+                dockHostHwnd, floatingLayerTopmost ? HWND_TOPMOST : HWND_NOTOPMOST,
+                0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        }
         RECT loggedRect{};
         GetWindowRect(dockHostHwnd, &loggedRect);
         wchar_t message[224]{};

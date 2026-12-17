@@ -1,5 +1,6 @@
 #pragma once
 
+#include "diagnostics/window_order_log.h"
 #include <windows.h>
 #include <dwmapi.h>
 
@@ -32,8 +33,9 @@ inline bool IsAbove(HWND upperWindow, HWND lowerWindow)
 {
     if (!upperWindow || !lowerWindow)
         return false;
-    for (HWND current = upperWindow; current;
-         current = GetWindow(current, GW_HWNDNEXT))
+    HWND current = upperWindow;
+    for (unsigned visited = 0; current && visited < 4096;
+         ++visited, current = GetWindow(current, GW_HWNDNEXT))
     {
         if (current == lowerWindow)
             return true;
@@ -137,6 +139,8 @@ inline bool Apply(
 
     if (!backdropValid)
     {
+        const diagnostics::window_order::LayerChange trace(
+            topmost ? L"topmost" : L"ordinary", contentWindow, contentInsertAfter);
         if (contentInsertAfter != bandInsertAfter && IsTopmost(contentWindow) != topmost &&
             !SetWindowPos(contentWindow, bandInsertAfter, 0, 0, 0, 0, contentFlags))
             return false;
@@ -162,6 +166,10 @@ inline bool Apply(
         // Only touch the helper if its geometry actually changed.
         return synchronizeBackdropGeometry();
     }
+
+    const diagnostics::window_order::LayerChange trace(
+        raiseTopmost ? L"raise" : topmost ? L"topmost" : L"ordinary",
+        contentWindow, contentInsertAfter, backdropWindow);
 
     // If User32 cannot commit a pair transaction, keep the helper hidden
     // while falling back to separate calls. A visible helper above its content

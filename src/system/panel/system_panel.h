@@ -36,7 +36,8 @@ public:
     bool IsOpenForMonitor(HMONITOR monitor) const;
     // Includes visible cards and the active prompt/retained tray menu.
     bool ContainsPoint(POINT screen) const;
-    std::optional<RECT> TrayRowAtPoint(POINT screen) const;
+    struct TrayMenuAnchor { HWND panel; RECT row; };
+    std::optional<TrayMenuAnchor> TrayRowAtPoint(POINT screen) const;
     bool RetainsExternalTouch(HWND target, POINT screen) const;
     void UpdateSettings(const StatusBarSettings&);
     void RequestCalendarRefresh();

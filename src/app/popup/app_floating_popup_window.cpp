@@ -6,6 +6,7 @@
 #include "app/app.h"
 #include "popup_resize_transition.h"
 #include "diagnostics/diagnostic_log.h"
+#include "diagnostics/window_order_log.h"
 #include "common/utils.h"
 #include "layout/floating_popup_rules.h"
 #include "app/dock/persistent_dock_host.h"
@@ -1611,12 +1612,15 @@ void DesktopApp::UpdateFloatingPopupWindowBounds(
         }
         const MenuHostZOrderSnapshot menuZOrderBefore =
             CaptureMenuHostZOrder(floatingPopupHwnd_);
-        const BOOL positioned = SetWindowPos(
-            floatingPopupHwnd_,
-            topmost ? HWND_TOPMOST : HWND_NOTOPMOST,
-            0, 0, 0, 0,
-            SWP_NOMOVE | SWP_NOSIZE |
-                SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        BOOL positioned;
+        {
+            const snowdesktop::diagnostics::window_order::LayerChange layerTrace(
+                topmost ? L"popup-show-topmost" : L"popup-show-ordinary", floatingPopupHwnd_,
+                nullptr, collectionPopupBackdropCompositor_.PopupBackdropWindow());
+            positioned = SetWindowPos(
+                floatingPopupHwnd_, topmost ? HWND_TOPMOST : HWND_NOTOPMOST,
+                0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        }
         TraceMenuHostZOrderTransition(
             positioned
                 ? L"reveal-set-window-pos"

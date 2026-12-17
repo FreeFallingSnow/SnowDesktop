@@ -5,6 +5,7 @@
 #include "system_panel_placement.h"
 #include "system_panel_transition.h"
 #include "system_panel_backdrop_placement.h"
+#include "app/popup/popup_window_pair_z_order.h"
 #include "ui/menu/modern_menu_appearance_rules.h"
 #include "layout/popup_round_geometry.h"
 #include "theme/flat_glass_rim.h"
@@ -14,6 +15,7 @@
 #include "settings/animation_settings.h"
 #include "common/l10n.h"
 #include "diagnostics/diagnostic_log.h"
+#include "diagnostics/window_order_log.h"
 #include "diagnostics/performance_trace.h"
 #include "system/tray/tray_hover_popup.h"
 #include "ui/render/native_tooltip.h"
@@ -1268,7 +1270,13 @@ struct SystemPanel::Impl
         ResetTrayClicks();
         if(scheduler)scheduler->Cancel(animationToken);animationToken=0;input.Cancel();scrollbarDragging=false;if(GetCapture()==window)ReleaseCapture();
         if(calendarInputs)calendarInputs->Clear();if(oldModel)oldModel->Close();CancelPrompt();
-        if(window){KillTimer(window,1);KillTimer(window,kTrayMenuTimer);backdrop.HidePopupWindowPair(window);backdrop.SetPopupTopmost(false);ShowWindow(window,SW_HIDE);}
+        if(window)
+        {
+            KillTimer(window,1);KillTimer(window,kTrayMenuTimer);
+            const diagnostics::window_order::LayerChange layerTrace(
+                L"panel-hide",window,nullptr,backdrop.PopupBackdropWindow());
+            backdrop.HidePopupWindowPair(window);backdrop.SetPopupTopmost(false);ShowWindow(window,SW_HIDE);
+        }
         StopComposedSlide();
         arrangeAfterSlide = false;
         if(oldRequest&&oldRequest->tray&&oldModel){oldRequest->tray->CancelFocusReturn(oldRequest->owner);for(const auto& n:oldModel->View().nodes)if(n.id.starts_with("tray:"))oldRequest->tray->SetGeometry(n.id.substr(5),{});}
@@ -1296,7 +1304,7 @@ struct SystemPanel::Impl
         const auto placement=context.LayerPlacement(panelBounds);
         const HWND above=placement.above;
         const DWORD now=GetTickCount();
-        const bool trace=context.process&&trayLayerTraceCount<12&&
+        const bool trace=diagnostics::IsLogEnabled(DiagnosticLogModule::System)&&context.process&&trayLayerTraceCount<12&&
             (!trayLayerTraceCount||static_cast<DWORD>(now-trayLayerTraceLast)>=1000);
         struct NativeSurvey {RECT panel{};DWORD process=0;HWND owner=nullptr,overlap=nullptr,overlapOwner=nullptr;unsigned visible=0,intersecting=0,related=0;} survey;
         GUITHREADINFO gui{sizeof(gui)};
@@ -1332,9 +1340,7 @@ struct SystemPanel::Impl
             }
             foreground=GetForegroundWindow();foregroundThread=GetWindowThreadProcessId(foreground,&foregroundProcess);
             panelTopmostBefore=(GetWindowLongPtrW(window,GWL_EXSTYLE)&WS_EX_TOPMOST)!=0;
-            if(survey.overlap)
-                for(HWND candidate=survey.overlap;candidate;candidate=GetWindow(candidate,GW_HWNDNEXT))
-                    if(candidate==window){menuAboveBefore=true;break;}
+            menuAboveBefore=popup_window_pair_z_order::IsAbove(above,window);
         }
         // Move only our own pair. A non-topmost custom menu otherwise remains
         // covered by the overflow panel even after its focus is retained. A
@@ -1347,10 +1353,7 @@ struct SystemPanel::Impl
         else positioned=backdrop.SetPopupWindowPairZOrder(window,HWND_TOPMOST,true);
         if(trace)
         {
-            bool menuAboveAfter=false;
-            if(survey.overlap)
-                for(HWND candidate=survey.overlap;candidate;candidate=GetWindow(candidate,GW_HWNDNEXT))
-                    if(candidate==window){menuAboveAfter=true;break;}
+            const bool menuAboveAfter=popup_window_pair_z_order::IsAbove(above,window);
             wchar_t message[1024]{};
             swprintf_s(message,L"[TrayMenuLayer] age=%lu pid=%lu target=%p targetThread=%lu menuThread=%lu menuOwner=%p observed=%u foreground=%p/%lu/%lu gui=%u/0x%lX/%p native=%u/%u/%u sample=%p/%p anchor=%p/%u panelTop=%u/%u menuAbove=%u/%u requestedTop=%u positioned=%u preserveOrder=%u sampleEx=0x%llX",
                 static_cast<DWORD>(now-trayLayerTraceStarted),context.process,context.target,context.targetThread,
@@ -2162,7 +2165,7 @@ bool SystemPanel::ContainsPoint(POINT screen)const
     POINT client=screen;if(!ScreenToClient(impl_->window,&client))return false;
     return impl_->ContainsClientPoint(client);
 }
-std::optional<RECT> SystemPanel::TrayRowAtPoint(POINT screen) const
+std::optional<SystemPanel::TrayMenuAnchor> SystemPanel::TrayRowAtPoint(POINT screen) const
 {
     const auto& panel = *impl_;
     if (!panel.showing || panel.closing || panel.modal || panel.slide.IsAnimating() || panel.resize ||
@@ -2177,7 +2180,7 @@ std::optional<RECT> SystemPanel::TrayRowAtPoint(POINT screen) const
 
     const RECT row = panel.TrayRowBounds(*node, panel.ScreenBounds(*node));
     if (IsRectEmpty(&row)) return std::nullopt;
-    return row;
+    return TrayMenuAnchor{panel.window, row};
 }
 void SystemPanel::UpdateSettings(const StatusBarSettings& settings)
 {

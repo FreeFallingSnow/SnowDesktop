@@ -1,10 +1,10 @@
 #include "app/app.h"
 #include "app/menus/tray_context_menu_placement.h"
+#include "app/popup/popup_window_pair_z_order.h"
 #include "desktop_icon_visibility_menu.h"
 #include "desktop/desktop_icon_settings.h"
 #include "common/l10n.h"
 #include "common/utils.h"
-#include "diagnostics/diagnostic_log.h"
 #include "diagnostics/window_order_log.h"
 #include "dock/dock_settings.h"
 #include "platform/operation_feedback.h"
@@ -156,8 +156,6 @@ void DesktopApp::ShowTrayMenu(POINT screenPoint)
     // Capture the anchor before SetForegroundWindow can close the flyout.
     const auto trayRow = systemPanel_
         ? systemPanel_->TrayRowAtPoint(screenPoint) : std::nullopt;
-    const HWND trayPanel = trayRow && snowdesktop::diagnostics::IsLogEnabled(DiagnosticLogModule::System)
-        ? GetAncestor(WindowFromPoint(screenPoint), GA_ROOT) : nullptr;
     RECT traySurface{};
     const bool hasTraySurface = !trayRow && CaptureTraySurfaceAtPoint(screenPoint, traySurface);
     PrepareMenuIconsForPoint(screenPoint);
@@ -401,11 +399,18 @@ void DesktopApp::ShowTrayMenu(POINT screenPoint)
         return true;
     };
     const UINT command = trayRow
-        ? ShowModernMenu(menu, screenPoint, menuOwner, [&, row = *trayRow](auto& options) {
-            snowdesktop::tray_context_menu::ConfigureTrayRowMenu(options, screenPoint, row);
+        ? ShowModernMenu(menu, screenPoint, menuOwner, [&, anchor = *trayRow](auto& options) {
+            snowdesktop::tray_context_menu::ConfigureTrayRowMenu(options, screenPoint, anchor.row);
             options.onCommand = keepOpen;
-            if (trayPanel)
-                snowdesktop::diagnostics::window_order::ObserveTrayMenu(options.eventPump, trayPanel);
+            // Keep the existing Dock floor. If the panel overtakes it, the
+            // menu loop must also restore the menu above that actual HWND.
+            options.zOrderFloor = [dockFloor = options.zOrderFloor, panel = anchor.panel]() -> HWND {
+                const HWND dock = dockFloor ? dockFloor() : nullptr;
+                if (!IsWindowVisible(panel) || GetWindowThreadProcessId(panel, nullptr) != GetCurrentThreadId())
+                    return dock;
+                return dock && snowdesktop::popup_window_pair_z_order::IsAbove(dock, panel) ? dock : panel;
+            };
+            snowdesktop::diagnostics::window_order::ObserveTrayMenu(options.eventPump, anchor.panel);
         })
         : ShowModernMenu(menu, screenPoint, menuOwner, false, true,
             hasTraySurface ? &traySurface : nullptr, keepOpen);

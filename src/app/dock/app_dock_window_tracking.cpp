@@ -8,6 +8,7 @@
 #include "platform/runtime_module_policy.h"
 #include "platform/window_support/window_support_runtime.h"
 #include "diagnostics/diagnostic_log.h"
+#include "diagnostics/window_order_log.h"
 #include "common/utils.h"
 #include "icons/shell_icon_bitmap.h"
 #include "icons/icon_render_rules.h"
@@ -251,6 +252,8 @@ DesktopApp::RequestDockWindowActivation(
         outcome.restored = !wasMinimized;
         return outcome;
     }
+    snowdesktop::diagnostics::window_order::ObserveDockActivation(
+        uiAnimationScheduler_, statusBar_.get(), target, wasMinimized);
     BeginDockWindowActivationObservation(target, wasMinimized);
     if (wasMinimized && IsIconic(target) && DockRestoreShowCommand(target) == SW_RESTORE)
     {

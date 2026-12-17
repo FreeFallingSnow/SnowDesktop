@@ -1,5 +1,6 @@
 #include "diagnostics/window_order_log.h"
 #include "diagnostics/diagnostic_log.h"
+#include "common/constants.h"
 #include "dock/dock_minimize_protocol.h"
 #include "dock/dock_window_source_cloak.h"
 #include "platform/foreground_fullscreen.h"
@@ -17,6 +18,19 @@ namespace
 {
 namespace wire = window_support::protocol;
 constexpr unsigned kMaxWindows = 512;
+
+const wchar_t* Surface(HWND window)
+{
+    wchar_t name[64]{};
+    if (!GetClassNameW(window, name, 64)) return nullptr;
+    if (!wcscmp(name, kFloatingDockWindowClassName)) return L"dock";
+    if (!wcscmp(name, kFloatingPopupWindowClassName)) return L"popup";
+    if (!wcscmp(name, kQuickNavigationWindowClassName)) return L"navigation";
+    if (!wcscmp(name, L"SnowDesktop.StatusBar")) return L"bar";
+    if (!wcscmp(name, L"SnowDesktop.NativeSystemPanel")) return L"panel";
+    if (!wcscmp(name, L"SnowDesktop.ModernMenuPopup")) return L"menu";
+    return nullptr;
+}
 
 bool VisibleFrame(HWND window, RECT& frame)
 {
@@ -61,22 +75,24 @@ struct Overlap
     HWND ordinary = nullptr;
     HWND topmost = nullptr;
     int targetIndex = -1;
-    int barIndex = -1;
+    int subjectIndex = -1;
+    int backdropIndex = -1;
+    int anchorIndex = -1;
 };
 
-Overlap FindOverlap(HWND target, const RECT& frame, HWND bar)
+Overlap FindOverlap(HWND target, const RECT& frame, HWND subject, HWND backdrop = nullptr, HWND anchor = nullptr)
 {
     Overlap result;
     HWND window = GetTopWindow(nullptr);
     for (unsigned i = 0; window && i < kMaxWindows; ++i, window = GetWindow(window, GW_HWNDNEXT))
     {
-        if (window == target)
-        {
-            result.targetIndex = static_cast<int>(i);
-            return result;
-        }
-        if (window == bar) result.barIndex = static_cast<int>(i);
-        if (!IsWindowVisible(window)) continue;
+        if (window == target) result.targetIndex = static_cast<int>(i);
+        if (window == subject) result.subjectIndex = static_cast<int>(i);
+        if (window == backdrop) result.backdropIndex = static_cast<int>(i);
+        if (window == anchor) result.anchorIndex = static_cast<int>(i);
+        if ((!target || result.targetIndex >= 0) && (!subject || result.subjectIndex >= 0) &&
+            (!backdrop || result.backdropIndex >= 0) && (!anchor || result.anchorIndex >= 0)) break;
+        if (!target || result.targetIndex >= 0 || IsRectEmpty(&frame) || !IsWindowVisible(window)) continue;
         const LONG_PTR style = GetWindowLongPtrW(window, GWL_EXSTYLE);
         HWND& candidate = (style & WS_EX_TOPMOST) ? result.topmost : result.ordinary;
         if (candidate || (style & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT)) ||
@@ -85,57 +101,164 @@ Overlap FindOverlap(HWND target, const RECT& frame, HWND bar)
         if (VisibleFrame(window, other) && IntersectRect(&overlap, &frame, &other))
             candidate = window;
     }
-    // The target disappeared or was beyond the scan limit. No ordering proof.
-    return {};
+    // A missing target makes all potential blockers inconclusive.
+    if (result.targetIndex < 0) result.ordinary = result.topmost = nullptr;
+    return result;
 }
 
-void Schedule(UiAnimationScheduler& scheduler, const StatusBar* bar, HWND window, DWORD time, bool press)
+void Schedule(UiAnimationScheduler& scheduler, const StatusBar* bar, HWND window, DWORD time,
+    const wchar_t* event, ULONGLONG* next = nullptr)
 {
     const auto target = wire::Capture(window);
     if (!target.thread || target.process == GetCurrentProcessId() || fullscreen::IsShellWindow(window)) return;
-    // Bound bursts independently: an activation must not suppress the click
-    // that prompted it, and a failed activation may produce only a click.
-    static thread_local ULONGLONG nextPress = 0, nextForeground = 0;
-    auto& next = press ? nextPress : nextForeground;
-    const auto now = GetTickCount64();
-    if (now < next) return;
-    next = now + 100;
-
+    if (next)
+    {
+        const auto now = GetTickCount64();
+        if (now < *next) return;
+        *next = now + 100;
+    }
+    const DWORD received = GetTickCount();
     const HWND initial = GetForegroundWindow();
     const HMONITOR monitor = MonitorFromWindow(window, MONITOR_DEFAULTTONULL);
     const HWND registered = bar ? bar->RegisteredAppBarWindow(monitor) : nullptr;
     const HWND surface = bar && !registered ? bar->InteractionWindow(monitor) : registered;
+    // The first reserved-layer check runs after 100 ms. Preserve the order
+    // on receipt even if that check restores it before the delayed sample.
+    RECT initialFrame{};
+    const auto first = VisibleFrame(window, initialFrame)
+        ? FindOverlap(window, initialFrame, surface) : Overlap{};
     // Let the normal foreground/placement handlers run. Keep no references
     // to the status bar, which may be rebuilt while the sample is pending.
-    scheduler.ScheduleOnce(160, [=](UiScheduleToken) {
-        if (!IsLogEnabled(DiagnosticLogModule::System) || !wire::Current(target)) return;
+    const auto sample = [=](bool followup) {
+        if (!IsLogEnabled(DiagnosticLogModule::System) || !wire::Current(target)) return false;
         const HWND foreground = GetForegroundWindow();
         RECT frame{};
         const bool visible = VisibleFrame(window, frame);
-        const auto above = visible ? FindOverlap(window, frame, surface) : Overlap{};
-        if (!wire::Current(target)) return;
-        wchar_t message[1024]{};
-        swprintf_s(message, L"[WindowOrder] event=%ls ageMs=%lu initialFg=%p fg=%p fgStable=%d "
-            L"bar=%p registered=%d barAboveZ=%d barTop=%d target=%ls visible=%d z=%d ordinaryAbove=%ls topmostAbove=%ls",
-            press ? L"press" : L"foreground", time ? GetTickCount() - time : 0UL,
-            initial, foreground, foreground == GetForegroundWindow(), surface, registered != nullptr,
-            above.barIndex, Topmost(surface), Description(window).text, visible, above.targetIndex,
+        const auto above = visible ? FindOverlap(window, frame, IsWindow(surface) ? surface : nullptr) : Overlap{};
+        if (!wire::Current(target)) return false;
+        const HWND owner = above.ordinary ? GetAncestor(window, GA_ROOTOWNER) : nullptr;
+        const bool related = owner && owner == GetAncestor(above.ordinary, GA_ROOTOWNER);
+        const bool stable = foreground == GetForegroundWindow();
+        const wchar_t* result = !stable ? L"changing" :
+            foreground != window ? L"other-foreground" :
+            !visible || above.targetIndex < 0 ? L"unknown" :
+            related ? L"foreground-with-owned-overlap" :
+            above.ordinary ? L"foreground-with-ordinary-overlap" :
+            above.topmost ? L"foreground-with-topmost-overlap" : L"foreground";
+        wchar_t message[1152]{};
+        swprintf_s(message, L"[WindowOrder] event=%ls ageMs=%lu received=%lu followup=%d initialFg=%p initialZ=%d "
+            L"initialOrdinaryAbove=%p initialTopmostAbove=%p fg=%p fgStable=%d result=%ls "
+            L"bar=%p registered=%d barZ=%d/%d barTop=%d target=%ls visible=%d z=%d ordinaryAbove=%ls topmostAbove=%ls",
+            event, time ? GetTickCount() - time : 0UL,
+            received, followup, initial, first.targetIndex, first.ordinary, first.topmost,
+            foreground, stable, result, surface, registered != nullptr,
+            first.subjectIndex, above.subjectIndex, Topmost(surface), Description(window).text, visible, above.targetIndex,
             Description(above.ordinary).text, Description(above.topmost).text);
         WriteModuleDiagnosticLogEntry(DiagnosticLogModule::System, message);
+        return stable && foreground == window && above.ordinary && !related;
+    };
+    scheduler.ScheduleOnce(160, [sample, &scheduler](UiScheduleToken) {
+        // One more observation beyond the reserved-layer retry (100 + 240 ms).
+        if (sample(false))
+            scheduler.ScheduleOnce(260, [sample](UiScheduleToken) { sample(true); });
     });
 }
 }
 
+LayerChange::Sample LayerChange::Capture() const noexcept
+{
+    Sample sample;
+    sample.foreground = GetForegroundWindow();
+    RECT frame{};
+    if (!VisibleFrame(sample.foreground, frame)) frame = {};
+    const auto order = FindOverlap(sample.foreground, frame, subject_, backdrop_, anchor_);
+    sample.foregroundZ = order.targetIndex;
+    sample.subjectZ = order.subjectIndex;
+    sample.backdropZ = order.backdropIndex;
+    sample.anchorZ = order.anchorIndex;
+    sample.ordinary = order.ordinary;
+    sample.topmost = order.topmost;
+    sample.subjectTop = Topmost(subject_);
+    sample.backdropTop = Topmost(backdrop_);
+    sample.stable = sample.foreground == GetForegroundWindow();
+    return sample;
+}
+
+LayerChange::LayerChange(const wchar_t* operation, HWND subject, HWND anchor, HWND backdrop) noexcept
+    : subject_(subject), anchor_(anchor), backdrop_(backdrop)
+{
+    if (!IsLogEnabled(DiagnosticLogModule::System) || !subject) return;
+    const DWORD error = GetLastError();
+    surface_ = Surface(subject);
+    if (surface_)
+    {
+        if (anchor == HWND_TOPMOST || anchor == HWND_NOTOPMOST || anchor == HWND_BOTTOM) anchor_ = nullptr;
+        started_ = GetTickCount();
+        operation_ = operation;
+        before_ = Capture();
+    }
+    SetLastError(error);
+}
+
+LayerChange::~LayerChange() noexcept
+{
+    if (!operation_ || !IsLogEnabled(DiagnosticLogModule::System)) return;
+    const DWORD error = GetLastError();
+    const Sample after = Capture();
+    // Keep actual changes. Repeated policy requests with the same result
+    // should not crowd a failure out of the rotating log.
+    static thread_local HWND lastSubject = nullptr, lastAnchor = nullptr, lastBackdrop = nullptr;
+    static thread_local const wchar_t* lastOperation = nullptr;
+    static thread_local Sample lastSample;
+    static thread_local DWORD lastTick = 0;
+    if (before_ == after)
+    {
+        if (subject_ == lastSubject && anchor_ == lastAnchor && backdrop_ == lastBackdrop &&
+            lastOperation == operation_ && after == lastSample && started_ - lastTick < 1000)
+        {
+            SetLastError(error);
+            return;
+        }
+        lastSubject = subject_;
+        lastAnchor = anchor_;
+        lastBackdrop = backdrop_;
+        lastOperation = operation_;
+        lastSample = after;
+        lastTick = started_;
+    }
+    else lastSubject = nullptr;
+    wchar_t message[768]{};
+    swprintf_s(message, L"[WindowOrder] event=layer surface=%ls action=%ls tick=%lu elapsedMs=%lu "
+        L"window=%p z=%d/%d top=%d/%d backdrop=%p bgZ=%d/%d bgTop=%d/%d anchor=%p anchorZ=%d/%d "
+        L"fg=%p/%p fgZ=%d/%d fgStable=%d/%d ordinaryAboveFg=%p/%p topmostAboveFg=%p/%p",
+        surface_, operation_, started_, GetTickCount() - started_,
+        subject_, before_.subjectZ, after.subjectZ, before_.subjectTop, after.subjectTop,
+        backdrop_, before_.backdropZ, after.backdropZ, before_.backdropTop, after.backdropTop,
+        anchor_, before_.anchorZ, after.anchorZ, before_.foreground, after.foreground,
+        before_.foregroundZ, after.foregroundZ, before_.stable, after.stable,
+        before_.ordinary, after.ordinary, before_.topmost, after.topmost);
+    WriteModuleDiagnosticLogEntry(DiagnosticLogModule::System, message);
+    SetLastError(error);
+}
+
 void ObservePress(UiAnimationScheduler& scheduler, const StatusBar* bar, POINT point, DWORD time)
 {
+    static thread_local ULONGLONG next = 0;
     if (!IsLogEnabled(DiagnosticLogModule::System)) return;
-    Schedule(scheduler, bar, GetAncestor(WindowFromPoint(point), GA_ROOT), time, true);
+    Schedule(scheduler, bar, GetAncestor(WindowFromPoint(point), GA_ROOT), time, L"press", &next);
 }
 
 void ObserveForeground(UiAnimationScheduler& scheduler, const StatusBar* bar, HWND window, DWORD time)
 {
+    static thread_local ULONGLONG next = 0;
     if (IsLogEnabled(DiagnosticLogModule::System))
-        Schedule(scheduler, bar, window, time, false);
+        Schedule(scheduler, bar, window, time, L"foreground", &next);
+}
+
+void ObserveDockActivation(UiAnimationScheduler& scheduler, const StatusBar* bar, HWND window, bool restoring)
+{
+    if (IsLogEnabled(DiagnosticLogModule::System))
+        Schedule(scheduler, bar, window, GetTickCount(), restoring ? L"dock-restore" : L"dock-activate");
 }
 
 namespace

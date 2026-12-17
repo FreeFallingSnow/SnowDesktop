@@ -169,6 +169,9 @@ bool DesktopApp::IsShellDesktopForegroundWindow(HWND window) const
 
 void DesktopApp::HandleDockForegroundInteractionChanged(HWND window, DWORD eventTime)
 {
+    if (window)
+        snowdesktop::diagnostics::window_order::ObserveForeground(
+            uiAnimationScheduler_, statusBar_.get(), window, eventTime);
     RefreshGameMode();
     DismissTouchPopupsOnExternalActivation(window, eventTime);
     if (window && statusBar_) statusBar_->ObserveForeground(window, eventTime);
@@ -194,9 +197,6 @@ void DesktopApp::HandleDockForegroundInteractionChanged(HWND window, DWORD event
     }
     RefreshDockForegroundState();
     ScheduleReservedLayerCheck();
-    if (window)
-        snowdesktop::diagnostics::window_order::ObserveForeground(
-            uiAnimationScheduler_, statusBar_.get(), window, eventTime);
 
     namespace minimize = snowdesktop::dock_minimize;
     const DWORD desktopAction = minimize::CurrentShowDesktopAction(controlHwnd_);
