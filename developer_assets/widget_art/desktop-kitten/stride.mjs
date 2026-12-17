@@ -1,6 +1,6 @@
 import {bone,node,mesh,machine} from './rive.mjs'
 
-// One full painting per view, all in a 1086 x 362 atlas. Branch the mesh
+// One full painting per view. Branch the mesh
 // below the belly so a bent wrist cannot drag the opposite leg across it.
 // A matching copy of the hidden side is drawn behind the continuous skin.
 export function stride(dir,skullWidth) {
@@ -23,8 +23,8 @@ export function stride(dir,skullWidth) {
         bind(name,id,18,0,1,visible)
         return id
     }
-    const size=[1086,362]
-    const layer=(parent,xs,ys,rest,weights,sx,sy,headWidth)=>{
+    const sizes=[[1086,362],[352,352],[768,512]]
+    const layer=(parent,xs,ys,rest,weights,sx,sy,headWidth,atlas=0)=>{
         const names=Object.keys(rest)
         const guides=names.map(name=>[joints[name],rest[name][0]*sx,rest[name][1]*sy])
         // Measure the skull, not the sprite bounds (the tail changes both).
@@ -40,10 +40,10 @@ export function stride(dir,skullWidth) {
             }
             return [x*sx,y*sy]
         }
-        mesh(parent,0,xs,ys,sample,guides,(x,y)=>{
+        mesh(parent,atlas,xs,ys,sample,guides,(x,y)=>{
             const w=weights(x,y)
             return w.map(([name,k])=>[names.indexOf(name),k/255])
-        },size)
+        },sizes[atlas])
     }
     const single=name=>[[name,255]]
     const mix=(a,b,t)=>{
@@ -140,6 +140,64 @@ export function stride(dir,skullWidth) {
     }
     endView(false)
     endView(true)
+    // Three-quarter views keep the near legs on the continuous painting.
+    // The two independent limbs behind it can disappear under the belly.
+    function quarter(rear) {
+        const parent=surface(rear?'receding':'approaching')
+        const arm=rear?[[502,265],[506,321],[505,385],[497,419]]:
+            [[145,274],[145,334],[136,395],[127,431]]
+        const leg=rear?[[635,280],[636,335],[651,389],[640,441]]:
+            [[286,268],[288,318],[294,375],[286,429]]
+        const body=rear?{head:[500,141],neck:[511,259],hip:[636,268],tail:[726,185],tip:[682,115]}:
+            {head:[116,151],neck:[134,265],hip:[277,255],tail:[342,169],tip:[296,97]}
+        const rest={...body,...limb('F',arm),...limb('H',leg)}
+        for (const name of (rear?['f','h']:['h','f'])) {
+            const mid=rear?264:87
+            const base=[16,65,118,147].map(y=>[mid,y])
+            layer(parent,[-39,-24,0,24,39].map(x=>x+mid),[8,33,55,73,88,106,120,135,149,169],
+                limb(name,base),(_,y)=>flex(name,y,base),.405,.40,0,1)
+        }
+        const fore=rear?[407,434,455,466,481,500,521,535,544]:
+            [18,51,78,94,114,133,152,170,187]
+        const hind=rear?[580,599,620,639,651,668,681,696,712,733,764]:
+            [238,251,266,280,294,307,321,334,348,378]
+        const seam=rear?354:346
+        const rows=[42,63,95,123,149,179,195,210,224,239,252,270,288,306,319,331,seam]
+        // The belly shares a strip with both thighs. Interpolate the
+        // anchors across it so neither leg can fold a triangle over the
+        // cream belly edge as it lifts. Each side needs at most two joints.
+        function underside(x,y) {
+            const start=rear?520:157,end=rear?611:266
+            if(x<=start || y>=seam && x<=fore.at(-1)) return flex('F',y,arm)
+            if(x>=end || y>=seam && x>=hind[0]) return flex('H',y,leg)
+            const right=Math.round(255*(x-start)/(end-start))
+            function support(name,anchors,total) {
+                const pair=ramp(y,anchors.map(p=>p[1]),anchors.map((_,i)=>name+i))
+                if(pair.length===1) return [[pair[0][0],total]]
+                const first=Math.round(total*pair[0][1]/255)
+                return [[pair[0][0],first],[pair[1][0],total-first]]
+            }
+            return [...support('F',arm,255-right),...support('H',leg,right)]
+        }
+        function weights(x,y) {
+            const tail=rear?639:281
+            if ((x>=tail && y<=195) || (x>=tail+39 && y<=(rear?270:238))) {
+                return ramp(y,rear?[115,184,265]:[97,170,248],['tip','tail','hip'])
+            }
+            if(x>=fore[3] && y>=270) return underside(x,y)
+            const face=Math.min(1,Math.max(0,Math.min(((rear?586:206)-x)/32,
+                ((rear?229:244)-y)/42)))
+            const head=Math.round(255*face)
+            const hip=Math.round((255-head)*Math.min(1,Math.max(0,(x-(rear?516:146))/(rear?112:121))))
+            return [['head',head],['neck',255-head-hip],['hip',hip]]
+        }
+        const draw=(xs,ys)=>layer(parent,xs,ys,rest,weights,.40,.37,rear?162:170,2)
+        draw([...fore,...(rear?[557,568]:[202,219]),...hind],rows)
+        draw(fore,[seam,366,383,395,406,419,434,457])
+        draw(hind,[seam,367,384,399,415,432,445,466])
+    }
+    quarter(false)
+    quarter(true)
     // The sole is on the back of the raised foot, never on its planted edge.
     for(const leg of ['h','H']) {
         const pad=surface(leg+'Pad')

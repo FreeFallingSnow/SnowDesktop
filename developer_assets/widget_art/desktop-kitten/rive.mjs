@@ -188,6 +188,8 @@ export function machine(file, controls) {
     record(106,{212:readFileSync(new URL('stride.png',import.meta.url))})
     record(105,{203:'Pads',204:2})
     record(106,{212:readFileSync(new URL('paws.png',import.meta.url))})
+    record(105,{203:'Diagonal',204:3})
+    record(106,{212:readFileSync(new URL('diagonal.png',import.meta.url))})
     // Reset every blend to its low endpoint, so a new input is independent
     // of the preceding pose, even when frames were skipped.
     for (const [,id,prop,low] of controls) components[id-1].attrs[prop]=low

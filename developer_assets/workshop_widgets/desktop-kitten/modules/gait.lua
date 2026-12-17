@@ -24,7 +24,14 @@ function gait.pose(p)
     local neck={p.center-sign*36,p.chest[2]+4}
     local hip={p.center+sign*34,p.hip[2]+3}
     local head={neck[1]-sign*(17-8*p.reach),neck[2]-41+3*p.reach}
-    if axial then
+    local diagonal=p.diagonal
+    if diagonal then
+        -- Keep the shoulder and pelvis over the two pairs of paws,
+        -- foreshortening the rib cage as the cat turns away.
+        local span=25+14*(abs(p.dx)-.707)
+        neck[1],hip[1]=p.center-sign*span,p.center+sign*span
+        head={neck[1]-sign*(13-6*p.reach),neck[2]-42+3*p.reach}
+    elseif axial then
         local direction=p.back and -1 or 1
         local cx=p.center+direction*p.dx*7
         local shoulderY=(p.front and p.chest[2] or p.hip[2])+4
@@ -59,11 +66,13 @@ function gait.pose(p)
                 local separation=toward and width[i] or width[i]*(i<3 and .55 or .74)
                 local ideal=anchor+lateral*separation
                 local depth=toward and (i-1)*.21 or math.max(0,i-2)*.29
-                local ax=ideal+math.max(-18,math.min(18,(pin[1]-ideal)*depth))
+                local swing=leg.travel*p.dx
+                local ax=ideal+math.max(-18,math.min(18,(pin[1]-ideal-swing)*depth))+swing*(i-1)/3
                 local ay=y+vertical[i]
                 local delta=math.max(-12,math.min(14,pin[2]-ay))
                 ay=ay+delta*(i-1)/3
                 if not toward then ay=ay-math.max(0,i-2)*3 end
+                if i==4 and not reaching then ay=pin[2] end
                 if p.front and p.reach>0 then
                     -- Both limbs share weight transfer, with the supporting
                     -- wrist kept out of the path of the paw in the air.
@@ -78,7 +87,7 @@ function gait.pose(p)
             end
         else
             local anchor=leg.front and neck or hip
-            local base=anchor[1]+(leg.front and 5 or 2)*sign
+            local base=anchor[1]+(diagonal and leg.side*p.dy*8 or (leg.front and 5 or 2)*sign)
             local h=anchor[2]+(near and 1 or -4)
             pins[1]={base,h}
             -- The shoulder blade slides a little while the upper arm folds
@@ -92,6 +101,15 @@ function gait.pose(p)
             if not reaching then
                 local middle=(pins[2][1]+pins[4][1])*.5
                 pins[3]={middle+(pins[3][1]-middle)*.74,pins[3][2]}
+                if diagonal then
+                    -- Foreshortening also applies to the shin. When the far
+                    -- paw lifts, keep the hock from folding over the knee.
+                    local length=pins[4][2]-h
+                    local knee=leg.front and .39 or .34
+                    local ankle=leg.front and .77 or .66
+                    pins[2][2]=h+length*knee
+                    pins[3][2]=h+length*ankle
+                end
             end
         end
         for i,pos in ipairs(pins) do
@@ -105,7 +123,8 @@ function gait.pose(p)
             joint(data,name..(i-1),pos,a)
         end
     end
-    local trunk={mirror=sign,origin=origin,profile=axial and 0 or 1,
+    local trunk={mirror=sign,origin=origin,profile=(axial or diagonal) and 0 or 1,
+        approaching=diagonal and p.dy>0 and 1 or 0,receding=diagonal and p.dy<0 and 1 or 0,
         toward=p.front and 1 or 0,away=p.back and 1 or 0}
     local flick=.12*p.pulse*(1-p.run)+.10*p.run*sin(2*pi*p.phase)
     p.head,p.chest,p.hip=head,neck,hip
@@ -116,6 +135,9 @@ function gait.pose(p)
     if p.back then
         joint(trunk,"tail",{x+13,y-32},flick*.22)
         joint(trunk,"tip",{head[1]+24+21*flick,head[2]-6},flick)
+    elseif diagonal then
+        joint(trunk,"tail",{x+(30-6*p.reach)*sign,y-31},flick*.55)
+        joint(trunk,"tip",{x+(16+23*flick-8*p.reach)*sign,y-58},flick)
     else
         joint(trunk,"tail",{x+(29-8*p.reach)*sign,y-30},flick*.6)
         joint(trunk,"tip",{x+(25+27*flick-9*p.reach)*sign,y-63},flick)

@@ -15,7 +15,7 @@ local pauseHidden = {whenHidden = "pause"}
 local sceneWidth,sceneHeight=262,200
 -- Give a large kitten room to step back from the toy. The extra space
 -- is transparent and outside the interaction regions.
-local petWidth,petHeight=288,200
+local petWidth,petHeight=288,272
 
 -- The floating API uses DIPs. Use the desktop action's logical bounds
 -- before opening either surface, so both inherit the actual bed scale.
@@ -68,8 +68,14 @@ local function floating(ctx, model)
     elseif ctx.floatingId ~= petId then
         return
     end
+    local w=model.wand
+    if w and w.cover then
+        local b=w.cover
+        wand.behind(canvas(b.width,b.height).at(-b.x,-b.y),w)
+    end
     local shift=model.hunt and model.hunt.shift or 0
-    local frame=canvas(petWidth,petHeight).at((petWidth-240)/2+shift,0)
+    local drop=model.hunt and model.hunt.drop or 0
+    local frame=canvas(petWidth,petHeight).at((petWidth-240)/2+shift,(petHeight-200)/2+drop)
     local c = kitten.surface(frame,model)
     if not model.held and not model.hunt then
         c.oval(119,179,model.playing and 82 or 62,6,0x241524,nil,nil,0.16)
@@ -113,6 +119,7 @@ local function release(m, dragging, lure, scale)
 end
 
 local function home(m, failed)
+    wand.depth(m.wand,nil)
     m.away,m.held,m.failed,m.right=false,false,failed,false
     m.playing,m.attack,m.moved,m.lured=nil,nil,nil,nil
     kitten.act(m,nil)
@@ -158,9 +165,9 @@ local function take(m,id,scale)
     end
 end
 
-local function propEvent(m,e)
+local function propEvent(ctx,m,e)
     if e.floatingId=="wand" and m.wand and (e.action=="dragStart" or e.action=="dragMove") then
-        wand.track(m,e)
+        wand.track(m,e,ctx.dpi.scaleX)
         return false
     end
     local released=e.action=="dragEnd"
@@ -186,7 +193,7 @@ local function propEvent(m,e)
     return true
 end
 
-local function lifecycle(m,e)
+local function lifecycle(ctx,m,e)
     if e.action=="opened" or e.action=="boundsChanged" then
         m.petScale=math.min(e.width/petWidth,e.height/petHeight)
         return true
@@ -194,6 +201,7 @@ local function lifecycle(m,e)
     if e.action=="closed" or e.action=="failed" then
         home(m,e.action=="failed")
     elseif e.action=="followMove" and m.playing then
+        wand.depth(m.wand,e,ctx.dpi.scaleX)
         kitten.follow(m,e)
     elseif e.action=="dragEnd" and e.reason=="move" and not e.dropFloatingId and
         (e.dropTargetKey=="bed" or e.dropTargetKey=="curled") then
@@ -262,8 +270,8 @@ local function event(ctx,m,e)
         end
     elseif e.kind=="floating" then
         if e.floatingId==petId then
-            if not lifecycle(m,e) then return end
-        elseif not propEvent(m,e) then return end
+            if not lifecycle(ctx,m,e) then return end
+        elseif not propEvent(ctx,m,e) then return end
     elseif e.kind=="environment" then
         m.reduced=ctx.accessibility.reducedMotion
         props.fade(m)

@@ -1,5 +1,7 @@
 local ink, cream, coral, mint = 0x4A2C33, 0xFFF5DA, 0xFA6673, 0x64D8BE
 local wand={}
+local petSurface={surface="floating",floatingId="kitten"}
+local wandSurface={surface="floating",floatingId="wand"}
 local gripX,gripY,tipX,tipY,beadX,beadY=17,6,149,19,189,17
 local loose={{148,19},{169,24,160,8,174,10},{181,11,175,24,191,18}}
 
@@ -177,6 +179,7 @@ local function target(model,w)
             w.sentX,w.sentY=x,y
         end
     end
+    if w.cover then widget.invalidate(petSurface) end
 end
 
 function wand.settle(model)
@@ -196,8 +199,9 @@ local function wake(model,w)
     end
 end
 
-function wand.track(model,e)
+function wand.track(model,e,dpi)
     local w=model.wand
+    w.dpi=dpi
     w.width,w.height=e.width,e.height
     w.scale=min(w.baseScale,min(w.width,w.height)/(2*extent))
     w.x,w.y=e.dragX or w.x,e.dragY or w.y
@@ -259,8 +263,26 @@ function wand.advance(model)
     target(model,w)
 end
 
-local wheel={wheel={id="wand.turn"}}
-function wand.draw(c,w)
+-- A drag window normally sits above its follower. When the toy is farther
+-- away, composite the overlapping artwork in the pet window under its fur.
+-- The follower reports the actual bead offset in its own monitor's DIPs.
+function wand.depth(w,e,dpi)
+    if not w then return end
+    local old=w.cover
+    w.cover=nil
+    if e and w.sentX and w.dpi and e.offsetY<(old and 3 or -5) then
+        local ratio=dpi/w.dpi
+        local width,height=e.width*ratio,e.height*ratio
+        local x=w.sentX-e.offsetX*ratio-width/2
+        local y=w.sentY-e.offsetY*ratio-height/2
+        if x<w.width and x+width>0 and y<w.height and y+height>0 then
+            w.cover={x=x,y=y,width=width,height=height}
+        end
+    end
+    if old or w.cover then widget.invalidate(wandSurface) end
+end
+
+local function paint(c,w)
     local handle=c.at(w.x,w.y,w.scale)
     local rod=brush(handle,gripX,gripY,w.angle)
     if w.flat then
@@ -281,6 +303,35 @@ function wand.draw(c,w)
         feathers(brush(tip.at(bead.x,bead.y),beadX,beadY,angle))
     end
     shaft(rod,true)
+end
+
+wand.behind=paint
+
+local wheel={wheel={id="wand.turn"}}
+function wand.draw(c,w)
+    local b=w.cover
+    if b then
+        local top,bottom=max(0,b.y),min(w.height,b.y+b.height)
+        local left,right=max(0,b.x),min(w.width,b.x+b.width)
+        -- Most of the transparent drag surface is empty. Reject strips
+        -- outside the rod, cord and feathers before building any paths.
+        local tx,ty=w.x+w.ax*w.scale,w.y+w.ay*w.scale
+        local pad,reach=8*w.scale,clearance*w.scale
+        local x0,y0=min(w.x-pad,tx-reach),min(w.y-pad,ty-reach)
+        local x1,y1=max(w.x+pad,tx+reach),max(w.y+pad,ty+reach)
+        local function strip(x,y,width,height)
+            if width<=0 or height<=0 or x>=x1 or y>=y1 or x+width<=x0 or y+height<=y0 then return end
+            draw.pushClip(c.x+x*c.scale,c.y+y*c.scale,width*c.scale,height*c.scale)
+            paint(c,w)
+            draw.popClip()
+        end
+        strip(0,0,w.width,top)
+        strip(0,bottom,w.width,w.height-bottom)
+        strip(0,top,left,bottom-top)
+        strip(right,top,w.width-right,bottom-top)
+    else
+        paint(c,w)
+    end
     -- Only the grip takes wheel input. The rest of the drag surface stays
     -- transparent to hit testing, including the sweeping feathers.
     interaction.region({key="wand.grip",cursor="hand",events=wheel,

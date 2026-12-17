@@ -52,14 +52,17 @@ function kitten.hearts(c, model)
 end
 
 function kitten.act(model, action)
+    local pose=model.hunt
     model.action = action
     model.hunt, model.attack, model.stopped = nil, nil, nil
-    model.turned,model.axial = nil,nil
+    model.turned,model.axial,model.profile = nil,nil,nil
     model.turnBack=nil
     if not model.playing then
         if action=="rest" and model.heading then
             model.goal=model.right and math.pi/2 or -math.pi/2
-            model.turnBack=model.heading
+            local delta=model.heading-model.goal
+            model.turnBack={yaw=math.atan(math.sin(delta),math.cos(delta)),
+                x=pose and pose.center-120+pose.shift or 0,y=pose and pose.drop or 0}
         else
             model.goal,model.heading=nil,nil
         end
@@ -128,9 +131,12 @@ function kitten.animate(m)
         play(m,now)
     elseif name=="rest" and m.turnBack and elapsed<120 then
         local u=elapsed/120
-        m.heading=m.turnBack+(m.goal-m.turnBack)*u*u*(3-2*u)
+        local remaining=1-u*u*(3-2*u)
+        m.heading=m.goal+m.turnBack.yaw*remaining
         m.turned=now
         play(m,now)
+        m.hunt.shift=m.turnBack.x*remaining
+        m.hunt.drop=m.turnBack.y*remaining
     elseif name=="rest" and elapsed<clips.crouch.duration then
         local start=m.turnBack and 120 or 0
         sample(m,"crouch",1-(elapsed-start)/(clips.crouch.duration-start))
