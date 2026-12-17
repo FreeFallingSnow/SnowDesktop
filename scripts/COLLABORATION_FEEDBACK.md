@@ -261,6 +261,8 @@
 
 ### CF-011 独立检查等待共享编辑屏障
 
+- **Win10 显示桌面试验等待编辑窗口（2026-12-17）**。Task `task-7d7279fe10764e14acd0a75e122838fb` 的 `begin` 返回 `Waiting for batch 9160741f002c489095282f721f23a0b3: editing phase; editing peers task-858fce7223ae47a08a41564f2eca7f94.`。在原会话等待期间准备来宾部署和回退脚本，随后进入批次 `d159dcb4c57246dab866ee706588490d`，避开前批次仍在改动的窗口诊断文件。未为等待启动独立构建，后续沿用共同批次验证。
+
 - **文件菜单冻结检查点提交遇到 Git 租约（2026-12-11）**。Task `task-93bf660b53e14b45b479028ef44c5ef8` 在批次 `1855e41d12354ffb9c629051f89f4e81` 修订 2、Run `6b434b59b4f449d0a20b13228fda651f` 建成并激活后，`commit` 两次返回 `A cooperating Git transaction is running. Retry; shared index was not changed.`。沿用同一认领路径和冻结检查点保存为 `ae332b785`，回执确认其他暂存项无变化。未因提交争用重报构建。
 
 - **文件右键菜单迭代等待已封口批次（2026-12-10）**。Task `task-f1fd9a599a404ee899b49e1277cf7635` 的 `begin` 等待已封口批次 `978d980d71d6480fb7a5547203d9e3ee`。前批因需求修订变化重报计划，原前台进程在 Run `c166eac0a27247f2aba0643a0ac07e7b` 捕获输入后进入批次 `09ca2f50dd9b456fb819a1d257b08b6d`。等待期间在忽略目录准备源码和图标。检出的 `scripts/test.bat list` 报缺少启用 `BUILD_TESTING` 的生成清单，改查既有结果和 CMake 声明。未为准备改动或查询测试清单单独构建。

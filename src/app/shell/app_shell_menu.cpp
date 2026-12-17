@@ -4,6 +4,7 @@
 #include "app/layout/new_item_placement.h"
 #include "desktop/desktop_content_directory.h"
 #include "dock/dock_window_rules.h"
+#include "dock/dock_minimize_protocol.h"
 #include "dock/floating_dock_layer_rules.h"
 #include "dock/dock_window_transition.h"
 #include "common/l10n.h"
@@ -578,8 +579,14 @@ void DesktopApp::ApplyFloatingDockLayerPolicy(
     const bool promoted = floating ||
         hostsCollectionPopup ||
         (host.mergedPresentationActive && host.mergedAnimation.IsClosing());
+    // Hand off to the foreground guard as soon as it starts. A restore or
+    // another Shell action invalidates the outgoing action independently.
+    if (host.preparingShowDesktopAction &&
+        (systemShowDesktopLayerGuardActive_ || host.preparingShowDesktopAction !=
+            snowdesktop::dock_minimize::CurrentShowDesktopAction(controlHwnd_)))
+        host.preparingShowDesktopAction = 0;
     const bool systemShowDesktopGuard =
-        systemShowDesktopLayerGuardActive_ &&
+        (systemShowDesktopLayerGuardActive_ || host.preparingShowDesktopAction != 0) &&
         ShouldShowPersistentDockHost(host);
 
     if (!promoted && !systemShowDesktopGuard)

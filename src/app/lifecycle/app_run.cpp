@@ -52,6 +52,9 @@
 #include "platform/shell_overlay_window.h"
 #include "drag_drop/drag_input_rules.h"
 #include "desktop/desktop_hover_rules.h"
+#include "common/types.h"
+#include "desktop/desktop_layer_recovery.h"
+#include "dock/dock_settings.h"
 #include "steam/steam_app_identity.h"
 #include "steam/steam_child_environment.h"
 #include "steam/steam_runtime_startup.h"
@@ -71,6 +74,25 @@
 
 namespace
 {
+DesktopWindows FindStartupDesktop(bool customDesktop)
+{
+    namespace layer = snowdesktop::desktop_layer_recovery;
+    const DesktopWindows current = FindDesktopWindows();
+    if (!customDesktop || !layer::ShowDesktopTrialEnabled() || !IsClassicSystemTaskbar() ||
+        !current.progman || current.host != current.progman || !current.defView || !current.listView ||
+        !IsWindowVisible(current.host) || current.progman != GetShellWindow() ||
+        layer::OverlayParent(current.host, current.defView) != current.defView)
+        return current;
+
+    // Classic Explorer can temporarily hide DefView when moving it out of
+    // Progman for Win+D. Ask once before attaching any of our own surfaces.
+    // This private Shell message has no reliable success indication.
+    DWORD_PTR result = 0;
+    SendMessageTimeoutW(current.progman, 0x052C, 0xD, 1,
+        SMTO_ABORTIFHUNG | SMTO_ERRORONEXIT, 350, &result);
+    return FindDesktopWindows();
+}
+
 snowdesktop::SlowCallLimiter slowCallLimiter;
 constexpr const wchar_t* slowCallPhaseNames[] = {
     L"DispatchMessage", L"FlushComposition", L"FlushQuickNavigation", L"DispatchDue" };
@@ -577,10 +599,10 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
 
     // Discover Explorer now, but retain its icons until our first complete
     // composition frame has been prepared. Bootstrap can take several seconds.
-    // The overlay belongs above DefView in its existing parent. Requesting a
-    // separate wallpaper WorkerW is unnecessary and can disturb Wallpaper
-    // Engine's host before tray re-registration (issue #29).
-    desktopWindows_ = startup::Call(L"FindDesktopWindows", [] { return FindDesktopWindows(); });
+    // Keep ordinary startup passive for wallpaper hosts (issue #29).
+    desktopWindows_ = startup::Call(L"FindDesktopWindows", [this] {
+        return FindStartupDesktop(customDesktopVisible_);
+    });
     if (desktopWindows_.host && IsWindow(desktopWindows_.host))
         GetWindowThreadProcessId(desktopWindows_.host,
             &desktopHostExplorerProcessId_);

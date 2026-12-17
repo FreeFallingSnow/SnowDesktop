@@ -27,6 +27,8 @@
 #include "layout/layout_scroll_save_rules.h"
 #include "layout/page_navigation_rules.h"
 #include "desktop/desktop_hover_rules.h"
+#include "desktop/desktop_layer_recovery.h"
+#include "dock/floating_dock_rules.h"
 #include "app/shell/shell_change_notification.h"
 #include "desktop/desktop_keyboard_rules.h"
 #include "desktop/desktop_source.h"
@@ -191,6 +193,7 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         const DWORD deadline = static_cast<DWORD>(lp);
         if (!minimize::RequestIsCurrent(deadline, GetTickCount())) return 0;
         minimize::ArmGroupAction(hwnd, minimizeAll);
+        const DWORD action = minimizeAll ? minimize::CurrentMinimizeAllAction(hwnd) : minimize::CurrentShowDesktopAction(hwnd);
         // A Show Desktop request can arrive without a foreground change.
         // Defer the native order check until after this synchronous Shell call.
         if (!minimizeAll) ScheduleReservedLayerCheck();
@@ -201,8 +204,35 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         {
             dockSystemMinimizeStartedTick_.store(GetTickCount64());
             UpdateSystemShowDesktopLayerGuard(true);
+            // Explorer can cover the Dock before its desktop takes focus.
+            // Protect only confirmed outgoing requests, before computing the
+            // animation boundary. Arm cleanup first in case focus never moves.
+            if (action && !systemShowDesktopLayerGuardActive_ && customDesktopVisible_ &&
+                !desktopPassthroughActive_ && snowdesktop::desktop_layer_recovery::ShowDesktopTrialEnabled())
+            {
+                constexpr auto timeout = snowdesktop::floating_dock_rules::kSystemShowDesktopEvidenceWindowMs;
+                const auto cleanup = uiAnimationScheduler_.ScheduleOnce(static_cast<UINT>(timeout),
+                    [this, action](snowdesktop::UiScheduleToken) {
+                        if (exitRequested_) return;
+                        for (const auto& host : persistentDockHosts_)
+                        {
+                            if (!host || host->preparingShowDesktopAction != action) continue;
+                            host->preparingShowDesktopAction = 0;
+                            ApplyFloatingDockLayerPolicy(*host);
+                        }
+                    });
+                if (cleanup)
+                {
+                    for (const auto& host : persistentDockHosts_)
+                    {
+                        if (!host || !host->active || !IsWindowVisible(host->hwnd) ||
+                            !ShouldShowPersistentDockHost(*host)) continue;
+                        host->preparingShowDesktopAction = action;
+                        ApplyFloatingDockLayerPolicy(*host);
+                    }
+                }
+            }
         }
-        const DWORD action = minimizeAll ? minimize::CurrentMinimizeAllAction(hwnd) : minimize::CurrentShowDesktopAction(hwnd);
         const bool slideToEdge = !minimizeAll && generalSettings_.nativeWindowSlideAnimationEnabled;
         if (minimizeAll)
             WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Dock,

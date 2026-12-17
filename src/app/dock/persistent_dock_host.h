@@ -119,6 +119,8 @@ struct DesktopApp::PersistentDockHost
     bool backdropRecoveryPending = false;
     bool reservedLayerRestackPending = true;
     bool topmostLayerExpected = false;
+    // An outgoing Shell request can precede the desktop foreground change.
+    DWORD preparingShowDesktopAction = 0;
     bool desktopLayerRestorePending = false;
     ULONGLONG desktopLayerRestoreRetryTick = 0;
     HWND desktopLayerForegroundWindow = nullptr;
