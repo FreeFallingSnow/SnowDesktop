@@ -922,9 +922,18 @@ struct DesktopBackdropCompositor::Impl
     wuc::CompositionGraphicsDevice maskGraphicsDevice{nullptr};
     std::vector<PanelVisual> panels;
     std::unordered_map<std::uintptr_t, std::size_t> panelOwners;
+    // Keep the last panel across empty desktop space. A direct crossing can
+    // deliver the two boundary callbacks in either order in one collection.
+    std::uintptr_t lastHoverPanel = 0;
+    struct HoverFrame
+    {
+        std::uintptr_t entered = 0;
+        std::uintptr_t exited = 0;
+    } hoverFrame;
     struct HoverRefresh
     {
         RECT frame{};
+        RECT previousFrame{};
         std::size_t scenes = 0;
         std::size_t glassInputs = 0;
         HRESULT error = S_OK;
@@ -987,6 +996,49 @@ struct DesktopBackdropCompositor::Impl
         for (const auto& extension : panel->extensionSamples) refresh(extension);
     }
 
+    void ForgetHoverPanel(std::uintptr_t key) noexcept
+    {
+        if (lastHoverPanel == key) lastHoverPanel = 0;
+        if (hoverFrame.entered == key) hoverFrame.entered = 0;
+        if (hoverFrame.exited == key) hoverFrame.exited = 0;
+    }
+
+    void RefreshHoverInputs(std::uintptr_t key, const SrgbContent& frame)
+    {
+        try
+        {
+            frame.sceneEffect.SetSourceParameter(L"backdrop", compositor.CreateBackdropBrush());
+            srgbContentCommitPending = true;
+            ++hoverRefresh.scenes;
+            RefreshGlassInputs(key, hoverRefresh.glassInputs);
+        }
+        catch (const winrt::hresult_error& error)
+        {
+            hoverRefresh.error = error.code();
+        }
+    }
+
+    void FinishDesktopHover()
+    {
+        // Even when the first enter was skipped during layout, the exit tells
+        // us which panel was under the pointer before it crossed the gap.
+        if (hoverFrame.exited) lastHoverPanel = hoverFrame.exited;
+        if (!hoverFrame.entered) return;
+        const auto previous = std::exchange(lastHoverPanel, hoverFrame.entered);
+        if (!previous || previous == hoverFrame.entered) return;
+
+        // The previous panel can lose its live backdrop when a distant panel
+        // updates. Rebind its inputs in the same commit, without repainting it.
+        const auto panel = FindPanel({}, previous);
+        if (panel == panels.end() || panel->sharedGlass || panel->dockPlateShared ||
+            panel->submittedOpacity == 0.f) return;
+        const auto it = srgbContent.find(previous);
+        if (it == srgbContent.end() || !it->second.sceneEffect || it->second.retirement) return;
+        hoverRefresh.previousFrame = it->second.activeFrame;
+        if (previous != hoverFrame.exited)
+            RefreshHoverInputs(previous, it->second);
+    }
+
     void TraceHoverCommit(HRESULT status)
     {
         if (!hoverRefresh.scenes && SUCCEEDED(hoverRefresh.error)) return;
@@ -1000,17 +1052,20 @@ struct DesktopBackdropCompositor::Impl
         next = now + (failed ? 2000 : 500);
         wchar_t line[448]{};
         swprintf_s(line, L"DesktopGlassHover tick=%llu inside=%d frame=%ld,%ld,%ld,%ld "
-            L"scenes=%zu glassInputs=%zu render=%p glass=%p paired=%d brushHr=0x%08X commitHr=0x%08X",
+            L"scenes=%zu glassInputs=%zu render=%p glass=%p paired=%d brushHr=0x%08X commitHr=0x%08X "
+            L"previousFrame=%ld,%ld,%ld,%ld",
             now, sample.inside, sample.frame.left, sample.frame.top, sample.frame.right, sample.frame.bottom,
             sample.scenes, sample.glassInputs, contentWindow, backdropWindow,
             backdropWindow && GetWindow(backdropWindow, GW_HWNDPREV) == contentWindow,
-            static_cast<unsigned>(sample.error), static_cast<unsigned>(status));
+            static_cast<unsigned>(sample.error), static_cast<unsigned>(status),
+            sample.previousFrame.left, sample.previousFrame.top, sample.previousFrame.right, sample.previousFrame.bottom);
         WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Rendering, line,
             failed ? DiagnosticLogLevel::Warning : DiagnosticLogLevel::Debug);
     }
 
     auto ErasePanel(std::vector<PanelVisual>::iterator panel)
     {
+        ForgetHoverPanel(panel->ownerKey);
         if (panel->sharedGlass) ClearJoinedBackdrop();
         panelOwners.erase(panel->ownerKey);
         auto next = panels.erase(panel);
@@ -1123,6 +1178,7 @@ struct DesktopBackdropCompositor::Impl
 
     void BeginCollection(bool complete, bool stableRegion = false)
     {
+        hoverFrame = {};
         completeCollection = complete;
         stableWindowRegion = stableRegion;
         collectingFrame = true;
@@ -1785,6 +1841,8 @@ struct DesktopBackdropCompositor::Impl
         srgbContentRoot = nullptr;
         srgbContentTarget = nullptr;
         srgbContentWindow = nullptr;
+        lastHoverPanel = 0;
+        hoverFrame = {};
         hoverRefresh = {};
     }
 
@@ -2169,6 +2227,9 @@ struct DesktopBackdropCompositor::Impl
         panels.clear();
         dockPlateSample = {};
         panelOwners.clear();
+        lastHoverPanel = 0;
+        hoverFrame = {};
+        hoverRefresh = {};
         changedIconPanels.clear();
         blurFactories.clear();
         if (!preserveSrgbContent)
@@ -3183,6 +3244,7 @@ void DesktopBackdropCompositor::BeginFrame(bool completeCollection, const RECT* 
 void DesktopBackdropCompositor::CancelFrame()
 {
     if (!impl_->collectingFrame) return;
+    impl_->hoverFrame = {};
     impl_->collectingFrame = false;
     impl_->completeCollection = false;
     for (auto& panel : impl_->panels) panel.seen = true;
@@ -4724,6 +4786,7 @@ void DesktopBackdropCompositor::RetireSrgbAfterDirectCommit(std::uintptr_t key)
     if (!frame.retirement)
     {
         frame.retirement = std::make_shared<Impl::SrgbRetirement>();
+        impl_->ForgetHoverPanel(key);
         impl_->srgbRetirementPending = true;
     }
 }
@@ -4757,6 +4820,7 @@ void DesktopBackdropCompositor::RemoveSrgbContent(std::uintptr_t key)
 {
     const auto item = impl_->srgbContent.find(key);
     if (item == impl_->srgbContent.end()) return;
+    impl_->ForgetHoverPanel(key);
     if (item->second.visual)
     {
         try
@@ -4840,20 +4904,17 @@ void DesktopBackdropCompositor::RefreshDesktopPanelOnHover(std::uintptr_t key, b
     if (!impl_->available || impl_->popupMode || !impl_->collectingFrame) return;
     const auto it = impl_->srgbContent.find(key);
     if (it == impl_->srgbContent.end() || !it->second.sceneEffect || it->second.retirement) return;
-    auto& trace = impl_->hoverRefresh;
-    trace.frame = it->second.activeFrame;
-    trace.inside = inside;
-    try
+    auto& hover = impl_->hoverFrame;
+    if (inside || !hover.entered)
     {
-        it->second.sceneEffect.SetSourceParameter(L"backdrop", impl_->compositor.CreateBackdropBrush());
-        impl_->srgbContentCommitPending = true;
-        ++trace.scenes;
-        impl_->RefreshGlassInputs(key, trace.glassInputs);
+        impl_->hoverRefresh.frame = it->second.activeFrame;
+        impl_->hoverRefresh.inside = inside;
+        impl_->hoverRefresh.previousFrame = {};
     }
-    catch (const winrt::hresult_error& error)
-    {
-        trace.error = error.code();
-    }
+    const bool alreadyRefreshed = hover.entered == key || hover.exited == key;
+    if (inside) hover.entered = key;
+    else hover.exited = key;
+    if (!alreadyRefreshed) impl_->RefreshHoverInputs(key, it->second);
 }
 
 DesktopBackdropCompositor::BackdropRefreshResult
@@ -5494,6 +5555,7 @@ void DesktopBackdropCompositor::EndFrame(
                 impl_->blurFactoriesDirty = true;
             }
         }
+        impl_->FinishDesktopHover();
         impl_->PruneUnusedBlurFactories();
         if (impl_->genieRoot)
             impl_->SetAnimationPathRegionExpanded(true);
