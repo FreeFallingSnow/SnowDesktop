@@ -182,7 +182,20 @@ LRESULT CloakDispatcher::Apply(const CloakRequest& request) noexcept
         else { ++statistics_.failures; retry_.Failed(error, GetTickCount64()); }
     }
     if (!hook) return HRESULT_FROM_WIN32(error);
-    const DWORD timeout = cloak ? CloakSendBudget(owner.window, 120) : 120;
+    // An iconic edge restore has already paid for its place in the host
+    // queue. Let the source acknowledge within the remaining work deadline
+    // instead of withdrawing a valid lease at the ordinary 120 ms cutoff.
+    constexpr DWORD defaultTimeout = 120;
+    DWORD timeout = defaultTimeout;
+    if (cloak)
+    {
+        const HANDLE deadline = GetPropW(owner.window, kPresentationDeadlineProperty);
+        if (deadline && request.cloak == 1 && IsIconic(source) &&
+            CurrentShowDesktopMode(ShowDesktopStateWindow(receiver)) == ShowDesktopMode::ScreenEdge)
+            timeout = RemainingRequestTime(HandleToULong(deadline), GetTickCount());
+        else
+            timeout = CloakSendBudget(owner.window, defaultTimeout);
+    }
     const HRESULT sent = timeout ? ForwardCloakRequest(window_, source, request, timeout, module_, procedure_, api_) :
         HRESULT_FROM_WIN32(ERROR_TIMEOUT);
     api_.remove(hook);
