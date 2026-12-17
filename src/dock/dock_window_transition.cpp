@@ -250,18 +250,6 @@ RECT TransitionSourceRegion(HWND source, SIZE size)
     return snowdesktop::dock_thumbnail::SourceRegion(source, size);
 }
 
-enum class RestoreImageMatch { Unavailable, Changed, Current };
-
-RestoreImageMatch CheckRestoreImage(HWND source, SIZE boundSize, const RECT& boundRegion) noexcept
-{
-    SIZE size{};
-    if (FAILED(snowdesktop::dock_thumbnail::SourceSize(source, size)))
-        return RestoreImageMatch::Unavailable;
-    if (size.cx != boundSize.cx || size.cy != boundSize.cy)
-        return RestoreImageMatch::Changed;
-    const RECT region = TransitionSourceRegion(source, size);
-    return EqualRect(&region, &boundRegion) ? RestoreImageMatch::Current : RestoreImageMatch::Changed;
-}
 } // namespace
 
 struct DockWindowTransition::PresentationBarrier
@@ -3176,12 +3164,7 @@ bool DockWindowTransition::OnAnimationFrame(
         RECT restoredFrame{};
         if (RestoreGeometryReady(restoredFrame))
         {
-            // The visible frame can stay fixed while DWM updates the image
-            // size or the invisible resize border changes the source origin.
-            const auto image = CheckRestoreImage(sourceWindow_, compositionImageSize_, compositionSourceRegion_);
-            if (image == RestoreImageMatch::Unavailable)
-                return true; // Retry within the existing handoff deadline.
-            if (!EqualRect(&restoredFrame, &windowRect_) || image == RestoreImageMatch::Changed)
+            if (!EqualRect(&restoredFrame, &windowRect_))
             {
                 // An app can finish its native border/layout update during the
                 // animation. Align the final live image instead of waiting for
@@ -3518,15 +3501,20 @@ void DockWindowTransition::AdvanceRestoreImageBuild(double now)
         }
         if (!UsesCompositionImage()) return;
 
-        if (CheckRestoreImage(sourceWindow_, compositionImageSize_, compositionSourceRegion_) ==
-            RestoreImageMatch::Current)
+        SIZE currentSize{};
+        const HRESULT sizeResult = snowdesktop::dock_thumbnail::SourceSize(sourceWindow_, currentSize);
+        if (SUCCEEDED(sizeResult) && currentSize.cx == compositionImageSize_.cx && currentSize.cy == compositionImageSize_.cy)
         {
-            if (!ApplyFrame(0.0) || !BeginPresentationBarrier(RestorePresentationPhase::PreparedImage))
+            const RECT crop = TransitionSourceRegion(sourceWindow_, currentSize);
+            if (EqualRect(&crop, &compositionSourceRegion_))
             {
-                LogAbort(L"restore-image-batch-presentation");
-                CompleteRestoreAfterRenderFailure();
+                if (!ApplyFrame(0.0) || !BeginPresentationBarrier(RestorePresentationPhase::PreparedImage))
+                {
+                    LogAbort(L"restore-image-batch-presentation");
+                    CompleteRestoreAfterRenderFailure();
+                }
+                return;
             }
-            return;
         }
     }
 
