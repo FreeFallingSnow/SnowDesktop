@@ -1955,7 +1955,8 @@ struct GeneralPagePresenter::Impl
         using steam_room::Phase;
         steamRoomState = status;
         const bool available = status.phase != Phase::Unavailable;
-        const bool cardVisible = steamRoomVisible && (available || status.inRoom);
+        // Keep Leave reachable even when a Steam invitation opened a hidden card.
+        const bool cardVisible = status.inRoom || (steamRoomVisible && available);
         steamRoomFeatureRow.Visibility(available || steamRoomVisible
             ? mux::Visibility::Visible : mux::Visibility::Collapsed);
         const auto toggleLabel = L(steamRoomVisible
@@ -2004,7 +2005,7 @@ struct GeneralPagePresenter::Impl
         steamRoomPrimary.IsEnabled(!status.busy);
         steamRoomLeave.Content(winrt::box_value(L(status.inRoom ? "settings.general.steamRoom.leave" : "app.settings.cancel")));
         steamRoomLeave.Visibility(status.inRoom || status.busy ? mux::Visibility::Visible : mux::Visibility::Collapsed);
-        SetSteamRoomListening(active && cardVisible);
+        SetSteamRoomListening(active && steamRoomVisible && cardVisible);
     }
 
     void UpdateSteamRoom(steam_room::Command command = steam_room::Command::Query) noexcept
