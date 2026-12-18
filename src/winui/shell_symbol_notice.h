@@ -2,10 +2,59 @@
 
 #include "settings_presenter_controls.h"
 #include "taskbar_hook/taskbar_symbol_status.h"
+#include <algorithm>
+#include <functional>
+#include <string>
 #include <string_view>
 
 namespace snowdesktop::winui
 {
+inline std::string_view SymbolStepKey(taskbar_hook::SymbolStep step) noexcept
+{
+    using taskbar_hook::SymbolStep;
+    switch (step)
+    {
+    case SymbolStep::HelperStart:
+    case SymbolStep::HelperWait:
+    case SymbolStep::HelperResult: return "settings.pdb.step.helper";
+    case SymbolStep::SystemPath:
+    case SymbolStep::OpenFile: return "settings.pdb.step.open";
+    case SymbolStep::CreateMapping:
+    case SymbolStep::MapView:
+    case SymbolStep::QueryRegion:
+    case SymbolStep::ShortRegion: return "settings.pdb.step.map";
+    case SymbolStep::DosHeader:
+    case SymbolStep::NtHeader:
+    case SymbolStep::ImageSize:
+    case SymbolStep::PeHeader: return "settings.pdb.step.header";
+    case SymbolStep::Architecture: return "settings.pdb.step.architecture";
+    case SymbolStep::DebugDirectory: return "settings.pdb.step.debug";
+    case SymbolStep::CodeView: return "settings.pdb.step.identity";
+    case SymbolStep::CacheDirectory:
+    case SymbolStep::CacheLookup: return "settings.pdb.step.cache";
+    case SymbolStep::Session:
+    case SymbolStep::Connect:
+    case SymbolStep::Request:
+    case SymbolStep::Send:
+    case SymbolStep::Response: return "settings.pdb.step.request";
+    case SymbolStep::ContentLength:
+    case SymbolStep::Receive:
+    case SymbolStep::DownloadSize: return "settings.pdb.step.download";
+    case SymbolStep::CreatePartial:
+    case SymbolStep::WritePartial:
+    case SymbolStep::ClosePartial:
+    case SymbolStep::ReplaceCache: return "settings.pdb.step.save";
+    case SymbolStep::Initialize: return "settings.pdb.step.init";
+    case SymbolStep::LoadCached:
+    case SymbolStep::LoadDownloaded: return "settings.pdb.step.load";
+    case SymbolStep::VerifyCached:
+    case SymbolStep::VerifyDownloaded: return "settings.pdb.step.verify";
+    case SymbolStep::LookupFunction:
+    case SymbolStep::ValidateFunction: return "settings.pdb.step.resolve";
+    default: return {};
+    }
+}
+
 inline void UpdateShellSymbolNotice(
     const presenter_controls::muxc::InfoBar& bar,
     const std::function<std::wstring(std::string_view)>& localize,
@@ -37,8 +86,17 @@ inline void UpdateShellSymbolNotice(
     auto message = localize(key);
     if (status.phase == SymbolPhase::Downloading && status.total)
         message += L" " + std::to_wstring((std::min)(status.received, status.total) * 100u / status.total) + L"%";
-    if (status.phase == SymbolPhase::Failed && status.error)
-        message += L" (" + std::to_wstring(status.error) + L")";
+    if (status.phase == SymbolPhase::Failed)
+    {
+        if (const auto stepKey = SymbolStepKey(status.step); !stepKey.empty())
+        {
+            message += L" · " + localize(stepKey);
+            if (status.step >= taskbar_hook::SymbolStep::SystemPath && status.step <= taskbar_hook::SymbolStep::CodeView)
+                message += explorer ? L" (explorer.exe)" : L" (Taskbar.dll)";
+            message += L" [PDB-" + std::to_wstring(static_cast<unsigned>(status.step)) + L"]";
+        }
+        if (status.error) message += L" (" + std::to_wstring(status.error) + L")";
+    }
     if (systemFallback)
         message += L"\n" + localize("settings.pdb.windowsFallback");
     message += L"\n" + description;
