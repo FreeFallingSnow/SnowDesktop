@@ -123,7 +123,7 @@ template<>
 inline constexpr auto Fields<GeneralSettings> = std::to_array<Description>({
     {"agentOperationsEnabled", "Allows local agent requests when enabled by the user in Settings > Agent Operations. This value is read-only over the control interface. Turning it off denies new requests and cancels private input, capture and demo export."},
     {"steamShowRunningStatus", "Shows SnowDesktop as running in Steam when a compatible bridge connects. If the connection fails or is lost, SnowDesktop retries after 30 seconds with a fresh bridge process. Turning this off stops the running-status bridge."},
-    {"steamRoomVisible", "Keeps the Steam room service listening in the background for participation. The bridge must be available."},
+    {"steamRoomVisible", "Keeps the Steam room service listening in the background when Steam running status is enabled and the bridge is available. Friend invitations can automatically join a room when idle or hosting alone. For reciprocal invitations within 15 seconds, the lower Steam ID keeps its room. Connected pairs stay together."},
     {"runtimeModules", "Controls which optional runtime modules may load. Use runtime-services for their actual state."},
     {"diagnosticLogModules", "Selects which diagnostic modules emit detailed logs. The mask is saved in the active data profile and can also be changed in Advanced Settings > Detailed Logs. Warnings and errors are recorded regardless of this mask. Unknown flag bits are rejected."},
     {"autoStartEnabled", "Reports the Windows logon-task state. Use the set-auto-start action to change it."},

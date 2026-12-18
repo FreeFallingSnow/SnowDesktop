@@ -12,6 +12,7 @@
 #include <cwchar>
 #include <limits>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace snowdesktop::steam_bridge
@@ -109,8 +110,12 @@ private:
         case Kind::Invite:
             if (!IsWaitingHost() || std::find(friends_.begin(), friends_.end(),
                     frame.value) == friends_.end()) Result(frame.request, "inviteUnavailable");
-            else Result(frame.request, SteamMatchmaking()->InviteUserToLobby(
-                room_, CSteamID(frame.value)) ? "" : "inviteFailed");
+            else if (SteamMatchmaking()->InviteUserToLobby(room_, CSteamID(frame.value)))
+            {
+                sentInvites_[frame.value] = Clock::now();
+                Result(frame.request);
+            }
+            else Result(frame.request, "inviteFailed");
             friends_.clear();
             break;
         case Kind::Send:
@@ -128,13 +133,27 @@ private:
 
     void BeginRoomOperation(const Frame& frame)
     {
-        if (room_.IsValid() || call_ != k_uAPICallInvalid)
+        if (call_ != k_uAPICallInvalid || (room_.IsValid() &&
+            (frame.kind != Kind::Join || !IsWaitingHost() || !inviter_.IsValid())))
             return Result(frame.request, "sessionBusy");
         creating_ = frame.kind == Kind::Create;
         if (!creating_ && (!invitation_.IsValid() || frame.value != invitation_.ConvertToUint64() ||
             Clock::now() >= invitationExpiry_))
             return Result(frame.request, "invitationExpired");
 
+        // The friend picker may have sent a reciprocal invite during the metadata lookup.
+        if (room_.IsValid())
+        {
+            if (KeepOwnRoom())
+            {
+                invitation_.Clear();
+                return Result(frame.request);
+            }
+            // Steam allows one regular lobby per user. Preserve the validated target.
+            const auto target = invitation_;
+            CloseRoom();
+            invitation_ = target;
+        }
         request_ = frame.request;
         deadline_ = Clock::now() + 20s;
         call_ = creating_ ? SteamMatchmaking()->CreateLobby(k_ELobbyTypePrivate, 2) :
@@ -172,6 +191,7 @@ private:
         }
         if (!failed && creating_)
         {
+            requestedInvitation_.Clear();
             LobbyCreated_t result{};
             if (ReadCall(result) && result.m_eResult == k_EResultOK)
             {
@@ -205,8 +225,17 @@ private:
 
     bool IsWaitingHost() const
     {
-        return room_.IsValid() && owner_ == user_ &&
+        return room_.IsValid() && members_ == 1 && owner_ == user_ &&
             SteamMatchmaking()->GetNumLobbyMembers(room_) == 1;
+    }
+
+    bool KeepOwnRoom() const
+    {
+        const auto sender = inviter_.ConvertToUint64();
+        const auto sent = sentInvites_.find(sender);
+        // A later send from an open picker also crosses this still-pending invite.
+        return user_.ConvertToUint64() < sender && sent != sentInvites_.end() &&
+            sent->second >= receivedAt_ - 15s;
     }
 
     void ListFriends(std::uint64_t request)
@@ -264,6 +293,9 @@ private:
         peer_.Clear();
         if (members_) Emit(Kind::Room);
         members_ = 0;
+        sentInvites_.clear();
+        requestedInvitation_.Clear();
+        invitation_.Clear();
         friends_.clear();
     }
 
@@ -271,7 +303,7 @@ private:
     {
         if (CGameID(event->m_ulGameID).AppID() == SteamUtils()->GetAppID() &&
             SteamFriends()->HasFriend(CSteamID(event->m_ulSteamIDUser), k_EFriendFlagImmediate))
-            ReadInvitation(CSteamID(event->m_ulSteamIDLobby));
+            ReadInvitation(CSteamID(event->m_ulSteamIDLobby), false, CSteamID(event->m_ulSteamIDUser));
     }
 
     void OnJoinRequested(GameLobbyJoinRequested_t* event)
@@ -301,10 +333,11 @@ private:
             ReadInvitation(CSteamID(id), true);
     }
 
-    void ReadInvitation(CSteamID id, bool explicitRequest = false)
+    void ReadInvitation(CSteamID id, bool explicitRequest = false, CSteamID sender = {})
     {
         const auto now = Clock::now();
-        if (room_.IsValid() || call_ != k_uAPICallInvalid) return;
+        if (call_ != k_uAPICallInvalid || id == room_) return;
+        if (room_.IsValid() && (!IsWaitingHost() || !sender.IsValid() || sender == user_)) return;
         if (!id.IsValid() || id.GetEAccountType() != k_EAccountTypeChat ||
             !(id.GetUnAccountInstance() & k_EChatInstanceFlagLobby)) return;
         if (invitation_.IsValid() && now < invitationExpiry_)
@@ -319,6 +352,8 @@ private:
         if (requestedInvitation_.IsValid() && now < requestedExpiry_ &&
             (!explicitRequest || id == requestedInvitation_)) return;
         invitation_.Clear();
+        inviter_ = sender;
+        receivedAt_ = now;
         requestedInvitation_ = id;
         requestedExpiry_ = now + 15s;
         if (!SteamMatchmaking()->RequestLobbyData(id)) requestedInvitation_.Clear();
@@ -330,7 +365,8 @@ private:
             event->m_ulSteamIDMember != event->m_ulSteamIDLobby || Clock::now() >= requestedExpiry_) return;
         const auto lobby = requestedInvitation_;
         requestedInvitation_.Clear();
-        if (!event->m_bSuccess || room_.IsValid() || call_ != k_uAPICallInvalid) return;
+        if (!event->m_bSuccess || call_ != k_uAPICallInvalid) return;
+        if (room_.IsValid() && (!IsWaitingHost() || !inviter_.IsValid() || KeepOwnRoom())) return;
         const std::string_view identity(SteamMatchmaking()->GetLobbyData(lobby, kIdentityKey));
         if (identity != kRoomIdentity) return;
         invitation_ = lobby;
@@ -397,6 +433,9 @@ private:
     CSteamID peer_;
     CSteamID invitation_;
     CSteamID requestedInvitation_;
+    CSteamID inviter_;
+    Clock::time_point receivedAt_{};
+    std::unordered_map<std::uint64_t, Clock::time_point> sentInvites_;
     CCallback<Lobby, LobbyInvite_t> invited_;
     CCallback<Lobby, GameLobbyJoinRequested_t> joinRequested_;
     CCallback<Lobby, NewUrlLaunchParameters_t> launchChanged_;

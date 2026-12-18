@@ -33,6 +33,11 @@ bool OpensRoom(Kind operation)
     return operation == Kind::Create || operation == Kind::Join;
 }
 
+bool CanAcceptInvitation(const WidgetMultiplayer& state)
+{
+    return !state.members || (state.members == 1 && state.host);
+}
+
 bool UsesRoomParticipation(const LuaWidget& widget)
 {
     const auto declares = [](const auto& features) {
@@ -171,7 +176,7 @@ room::Status WidgetEngine::ControlSteamRoom(room::Command command)
         frame.kind = Kind::Create;
         break;
     case room::Command::Join:
-        if (state.members || !state.invitation ||
+        if (!CanAcceptInvitation(state) || !state.invitation ||
             WidgetMultiplayer::Clock::now() >= state.invitationUntil) return SteamRoomStatus();
         frame.kind = Kind::Join;
         frame.value = state.invitation->value;
@@ -406,7 +411,9 @@ void WidgetEngine::PumpWidgetMultiplayer()
         case Kind::Invitation:
         {
             const bool accepted = state.launchLobby ? event.value == state.launchLobby : reportRunningStatus;
-            if (accepted && !state.members && !state.operation && !state.invitation)
+            // Hold the invitation while the friend picker or outgoing invite finishes.
+            if (accepted && CanAcceptInvitation(state) && !state.invitation &&
+                (!state.operation || !OpensRoom(*state.operation)))
             {
                 state.invitation = event;
                 state.invitationUntil = now + 2min;
@@ -481,7 +488,7 @@ void WidgetEngine::PumpWidgetMultiplayer()
         }
     }
 
-    if (state.ready && state.invitation && !state.members && !state.operation)
+    if (state.ready && state.invitation && CanAcceptInvitation(state) && !state.operation)
         (void)ControlSteamRoom(room::Command::Join);
 
     const auto status = SteamRoomStatus();
