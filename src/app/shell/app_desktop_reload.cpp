@@ -650,7 +650,7 @@ LRESULT DesktopApp::HandleControlMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
         if (!wp || exitRequested_ || !widgetEngine_)
             return static_cast<LRESULT>(Handoff::Unavailable);
         const auto room = widgetEngine_->SteamRoomStatus();
-        if (room.inRoom || room.busy)
+        if ((room.inRoom && !(room.host && room.phase == snowdesktop::steam_room::Phase::Waiting)) || room.busy)
             return static_cast<LRESULT>(Handoff::Busy);
         if (room.phase == snowdesktop::steam_room::Phase::Unavailable ||
             room.phase == snowdesktop::steam_room::Phase::Locked)

@@ -3,6 +3,7 @@
 #include "widget_multiplayer.h"
 
 #include "common/utils.h"
+#include "diagnostics/diagnostic_log.h"
 
 #include <algorithm>
 #include <limits>
@@ -36,6 +37,15 @@ bool OpensRoom(Kind operation)
 bool CanAcceptInvitation(const WidgetMultiplayer& state)
 {
     return !state.members || (state.members == 1 && state.host);
+}
+
+void LogRoom(const WidgetMultiplayer& state, std::wstring action, std::uint64_t lobby = 0,
+    std::uint32_t code = 0)
+{
+    const auto line = L"SteamRoom " + action + L" lobbySuffix=" + std::to_wstring(lobby % 1000000) +
+        L" members=" + std::to_wstring(state.members) + L" host=" + std::to_wstring(state.host) +
+        L" code=" + std::to_wstring(code);
+    WriteDiagnosticLogEntry(line.c_str());
 }
 
 bool UsesRoomParticipation(const LuaWidget& widget)
@@ -105,7 +115,10 @@ void WidgetEngine::OpenSteamWidgetInvitation(std::uint64_t lobby)
 {
     if (!widgetMultiplayer_ || !lobby) return;
     auto& state = *widgetMultiplayer_;
-    if (state.members || state.operation) return;
+    if (!CanAcceptInvitation(state) || (state.operation && OpensRoom(*state.operation)))
+        return LogRoom(state, L"launch-busy", lobby);
+    LogRoom(state, L"launch", lobby);
+    state.invitation.reset();
     state.launchLobby = lobby;
     state.launchUntil = WidgetMultiplayer::Clock::now() + 2min;
     state.launchSubmitted = false;
@@ -399,30 +412,39 @@ void WidgetEngine::PumpWidgetMultiplayer()
         if (!state.service) break;
         switch (event.kind)
         {
+        case Kind::Diagnostic:
+            LogRoom(state, Utf8ToWide(std::string(event.Text())), event.value, event.flags);
+            break;
         case Kind::Ready:
+            LogRoom(state, L"ready");
             state.ready = true;
             state.failure = room::Failure::None;
             if (taskWakeCallback_) taskWakeCallback_();
             break;
         case Kind::Disconnected:
+            LogRoom(state, L"disconnected");
             StopWidgetMultiplayer("steamUnavailable");
             state.failure = room::Failure::SteamUnavailable;
             break;
         case Kind::Invitation:
         {
-            const bool accepted = state.launchLobby ? event.value == state.launchLobby : reportRunningStatus;
+            const bool manual = (event.flags & snowdesktop::steam_widget_multiplayer::kExplicitInvitation) != 0;
+            const bool accepted = manual || (state.launchLobby ? event.value == state.launchLobby : reportRunningStatus);
             // Hold the invitation while the friend picker or outgoing invite finishes.
-            if (accepted && CanAcceptInvitation(state) && !state.invitation &&
+            if (accepted && CanAcceptInvitation(state) && (manual || !state.invitation) &&
                 (!state.operation || !OpensRoom(*state.operation)))
             {
+                LogRoom(state, manual ? L"accept-manual" : L"accept-auto", event.value);
                 state.invitation = event;
                 state.invitationUntil = now + 2min;
                 state.launchLobby = 0;
             }
+            else LogRoom(state, accepted ? L"invite-busy" : L"await-click", event.value);
             break;
         }
         case Kind::Room:
-            if (state.members && !event.value && !reportRunningStatus)
+            // A switch leaves the old lobby before Steam completes JoinLobby.
+            if (state.members && !event.value && !reportRunningStatus && state.operation != Kind::Join)
             {
                 StopWidgetMultiplayer("roomClosed");
                 messages.clear();
@@ -430,7 +452,12 @@ void WidgetEngine::PumpWidgetMultiplayer()
             }
             state.members = static_cast<int>(event.value);
             state.host = event.flags != 0;
-            if (state.members) state.invitation.reset();
+            if (state.members)
+            {
+                state.invitation.reset();
+                state.launchLobby = 0;
+            }
+            LogRoom(state, L"room");
             if (state.members != 2)
             {
                 ClearParticipation(state);
@@ -463,6 +490,7 @@ void WidgetEngine::PumpWidgetMultiplayer()
                 break;
             }
             if (event.request != kRoomRequest || !state.operation) break;
+            if (!event.value) LogRoom(state, L"failed " + Utf8ToWide(std::string(event.Text())));
             if (state.operation == Kind::Friends && event.value)
             {
                 std::vector<std::string> names;
