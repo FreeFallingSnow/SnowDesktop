@@ -520,7 +520,7 @@ std::wstring DesktopApp::CaptureDisplayTopologySignature() const
         MONITORINFOEXW info{};
         info.cbSize = sizeof(info);
         if (!GetMonitorInfoW(monitor, &info))
-            return TRUE;
+            return FALSE;
 
         DisplayRecord record;
         record.deviceName = info.szDevice;
@@ -532,7 +532,8 @@ std::wstring DesktopApp::CaptureDisplayTopologySignature() const
         output->push_back(std::move(record));
         return TRUE;
     };
-    EnumDisplayMonitors(nullptr, nullptr, callback, reinterpret_cast<LPARAM>(&records));
+    if (!EnumDisplayMonitors(nullptr, nullptr, callback, reinterpret_cast<LPARAM>(&records)) || records.empty())
+        return {};
 
     std::sort(records.begin(), records.end(), [](const DisplayRecord& a, const DisplayRecord& b) {
         const int nameOrder = _wcsicmp(a.deviceName.c_str(), b.deviceName.c_str());
@@ -621,13 +622,19 @@ bool DesktopApp::DesktopWindowNeedsDisplaySynchronization() const
 void DesktopApp::PollDisplayTopology()
 {
     snowdesktop::performance::Scope trace("shared.maintenance", "display.poll");
-    if (exitRequested_)
+    if (exitRequested_ || updatingDisplayTopology_)
         return;
 
-    if (gridPages_.empty() ||
+    // The widget and host watchdogs can poll out of phase. Do not let
+    // them keep resetting a pending one-shot before it can fire.
+    static thread_local ULONGLONG nextPollRequest = 0;
+    const auto now = GetTickCount64();
+    if (now < nextPollRequest) return;
+    if (gridPages_.empty() || displayTopologyWindowSyncPending_ || displayTopologySignature_.empty() ||
         CaptureDisplayTopologySignature() != displayTopologySignature_ ||
         DesktopWindowNeedsDisplaySynchronization())
     {
+        nextPollRequest = now + 2 * kDisplayTopologyRefreshDebounceMs;
         ScheduleDisplayTopologyRefresh();
     }
 }
@@ -640,8 +647,15 @@ void DesktopApp::RefreshDisplayTopologyIfChanged()
     if (exitRequested_ || desktopStartupPresentationPending_)
         return;
 
+    if (updatingDisplayTopology_ || desktopHostRecoveryInProgress_ || reloading_ || pageMutationActive_ ||
+        compositionPaintInProgress_ || desktopWidgetCompositionDrawInProgress_ || graphicsDeviceRecovery_.Pending())
+    {
+        ScheduleDisplayTopologyRefresh();
+        return;
+    }
+
     const std::wstring currentSignature = CaptureDisplayTopologySignature();
-    const bool topologyChanged = gridPages_.empty() ||
+    const bool topologyChanged = gridPages_.empty() || currentSignature.empty() ||
         currentSignature != displayTopologySignature_;
     const bool windowBoundsOutOfSync =
         DesktopWindowNeedsDisplaySynchronization();
@@ -658,34 +672,63 @@ void DesktopApp::RefreshDisplayTopologyIfChanged()
     // The handoff and the host watch both schedule a fresh enumeration.
     // Never resize/recreate a surviving child against the departed host.
     const DWORD shellPid = snowdesktop::ShellDesktopProcessId();
-    const bool defer = ExplorerRecoveryActive() || desktopHostRecoveryInProgress_ ||
-        !shellPid || (customDesktopVisible_ && desktopHostExplorerProcessId_ && desktopHostExplorerProcessId_ != shellPid) ||
-        currentSignature.find(L'|') == std::wstring::npos;
+    const bool custom = customDesktopVisible_;
+    const auto hostCurrent = [&] {
+        return !exitRequested_ && !ExplorerRecoveryActive() && !graphicsDeviceRecovery_.Pending() &&
+            customDesktopVisible_ == custom && shellPid && snowdesktop::ShellDesktopProcessId() == shellPid &&
+            (!custom || (!explorerDesktopRecreatePending_ &&
+                (!desktopHostExplorerProcessId_ || desktopHostExplorerProcessId_ == shellPid)));
+    };
+    const bool defer = currentSignature.empty() || !hostCurrent() || (custom && !IsWindow(hwnd_));
+    static thread_local std::wstring lastRetry;
+    static thread_local ULONGLONG nextRetryLog = 0;
     if (topologyChanged)
     {
         // The signature contains monitor rectangles, work areas, primary
         // flags and effective DPI. Suppress identical uncommitted polls.
-        static thread_local std::wstring lastDeferred;
-        if (!defer || lastDeferred != currentSignature)
+        static thread_local std::optional<std::wstring> lastDeferred;
+        if (defer ? lastDeferred != currentSignature : GetTickCount64() >= nextRetryLog)
         {
             const auto message = std::wstring(L"DisplayTopology ") + (defer ? L"deferred" : L"refresh") +
                 L" explorerPid=" + std::to_wstring(shellPid) + L" previous=" + displayTopologySignature_ +
                 L" current=" + currentSignature;
             WriteDiagnosticLogEntry(message.c_str());
-            lastDeferred = defer ? currentSignature : std::wstring{};
+            if (defer) lastDeferred = currentSignature;
+            else lastDeferred.reset();
         }
     }
     if (defer) return;
 
-    if (reloading_)
+    // Shell calls, window creation and painting can all re-enter the message
+    // loop. The watch will observe a new Explorer once this pass unwinds.
+    updatingDisplayTopology_ = true;
+    struct ResetFlag
     {
+        bool& flag;
+        ~ResetFlag() { flag = false; }
+    } updating{updatingDisplayTopology_};
+    const auto retry = [&](const wchar_t* stage, DWORD error = 0) {
+        if (exitRequested_) return;
+        displayTopologyWindowSyncPending_ = true;
+        const auto now = GetTickCount64();
+        if (lastRetry != stage || now >= nextRetryLog)
+        {
+            lastRetry = stage;
+            nextRetryLog = now + 30000;
+            const auto message = std::wstring(L"DisplayTopology retry stage=") + stage +
+                L" explorerPid=" + std::to_wstring(shellPid) +
+                L" currentPid=" + std::to_wstring(snowdesktop::ShellDesktopProcessId()) +
+                L" recreate=" + std::to_wstring(explorerDesktopRecreatePending_) +
+                L" tokens=" + std::to_wstring(widgetTimerIds_.size()) + L" error=" + std::to_wstring(error);
+            WriteDiagnosticLogEntry(message.c_str(), DiagnosticLogLevel::Warning);
+        }
         ScheduleDisplayTopologyRefresh();
-        return;
-    }
+    };
 
     // The escape edges belong to the previous monitor geometry. Leave the
     // temporary mode before rebuilding windows for a changed display layout.
     EndDesktopPassthrough();
+    if (!hostCurrent()) return retry(L"before-layout");
     bool recreateExpandedOverlay = false;
     if (topologyChanged)
     {
@@ -726,6 +769,7 @@ void DesktopApp::RefreshDisplayTopologyIfChanged()
 
         // Build the monitor pages before a replacement window performs its
         // first synchronous paint.
+        displayTopologyWindowSyncPending_ = true;
         if (!UpdateLayoutWorkArea())
         {
             // Keep the old coordinate origin paired with the retained pages.
@@ -734,9 +778,11 @@ void DesktopApp::RefreshDisplayTopologyIfChanged()
             virtualTop_ = previousBounds.top;
             virtualWidth_ = previousBounds.right - previousBounds.left;
             virtualHeight_ = previousBounds.bottom - previousBounds.top;
-            return;
+            return retry(L"monitor-sample");
         }
-        LayoutItems();
+        // The published pages now describe the new geometry. Never let the
+        // old signature suppress an A -> B (interrupted) -> A remap.
+        displayTopologySignature_.clear();
 
         snowdesktop::display_topology_refresh::PageIdSet
             currentMappedPageIds;
@@ -749,6 +795,12 @@ void DesktopApp::RefreshDisplayTopologyIfChanged()
             snowdesktop::display_topology_refresh::ReconcileHiddenPages(
                 displayTopologyHiddenPageIds_,
                 previousMappedPageIds, currentMappedPageIds);
+        LayoutItems();
+        if (!hostCurrent() || (custom && !IsWindow(hwnd_)))
+        {
+            if (recreateExpandedOverlay && customDesktopVisible_) explorerDesktopRecreatePending_ = true;
+            return retry(L"after-layout");
+        }
     }
 
     if (recreateExpandedOverlay)
@@ -757,22 +809,21 @@ void DesktopApp::RefreshDisplayTopologyIfChanged()
         // on monitor hot-add, Windows can retain the old DirectComposition
         // input allocation. Recreate the HWND and its DComp target exactly as
         // startup does so the added pixels participate in hit testing.
-        // Scheduler deadlines are independent of HWND lifetime. Retire the
-        // old widget tokens before the common overlay-creation path creates
-        // replacements for the recreated desktop host.
-        for (const auto& [timerId, _] : widgetTimerIds_)
-            uiAnimationScheduler_.Cancel(timerId);
-        widgetTimerIds_.clear();
+        // WM_DESTROY owns timer retirement. A failed destroy leaves the
+        // current overlay and its existing widget schedules together.
         const HWND previousWindow = hwnd_;
-        DestroyWindow(previousWindow);
+        if (!DestroyWindow(previousWindow))
+        {
+            explorerDesktopRecreatePending_ = true;
+            return retry(L"destroy-overlay", GetLastError());
+        }
+        if (!hostCurrent() || hwnd_) return retry(L"after-destroy");
         if (!CreateDesktopOverlayWindow())
         {
-            WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Shell,
-                L"Display topology overlay recreation failed",
-                DiagnosticLogLevel::Error);
-            ScheduleDisplayTopologyRefresh();
-            return;
+            explorerDesktopRecreatePending_ = true;
+            return retry(L"create-overlay");
         }
+        if (!hostCurrent() || !IsWindow(hwnd_)) return retry(L"after-create");
         HideExplorerIcons();
         UpdateHostInputImePosition();
         // WM_DESTROY retired persistent Dock hosts and their merged frame.
@@ -784,15 +835,14 @@ void DesktopApp::RefreshDisplayTopologyIfChanged()
     else if (hwnd_ && IsWindow(hwnd_))
     {
         HWND parent = GetParent(hwnd_);
-        updatingDisplayTopology_ = true;
-        if (customDesktopVisible_ && parent && IsWindow(parent))
+        if (custom)
         {
             // Reuse the complete startup attachment path. Besides resizing,
             // it reapplies the child frame, z-order, backdrop sibling and
             // keyboard-input sibling. A bare SetWindowPos can leave the newly
             // added part of a layered child window visible but outside
             // Explorer's effective mouse hit-test surface.
-            AttachWindowToDesktopHost(parent);
+            if (!AttachWindowToDesktopHost(parent)) return retry(L"attach");
             UpdateHostInputImePosition();
         }
         else
@@ -800,11 +850,10 @@ void DesktopApp::RefreshDisplayTopologyIfChanged()
             POINT origin{ virtualLeft_, virtualTop_ };
             if (parent && IsWindow(parent))
                 ScreenToClient(parent, &origin);
-            SetWindowPos(hwnd_, HWND_TOP, origin.x, origin.y,
+            if (!SetWindowPos(hwnd_, HWND_TOP, origin.x, origin.y,
                 virtualWidth_, virtualHeight_,
-                SWP_NOACTIVATE | SWP_FRAMECHANGED);
+                SWP_NOACTIVATE | SWP_FRAMECHANGED)) return retry(L"resize", GetLastError());
         }
-        updatingDisplayTopology_ = false;
 
         if (topologyChanged)
         {
@@ -813,6 +862,11 @@ void DesktopApp::RefreshDisplayTopologyIfChanged()
         }
     }
 
+    if (!hostCurrent() || (custom && !IsWindow(hwnd_))) return retry(L"before-commit");
+    if (currentSignature != CaptureDisplayTopologySignature()) return retry(L"display-changed");
+    if (!topologyChanged && DesktopWindowNeedsDisplaySynchronization()) return retry(L"window-bounds");
+    lastRetry.clear();
+    nextRetryLog = 0;
     if (topologyChanged)
     {
         uiAnimationScheduler_.RefreshDisplayRate();
@@ -822,14 +876,30 @@ void DesktopApp::RefreshDisplayTopologyIfChanged()
         WriteDiagnosticLogEntry(message.c_str());
 
         // Monitor APIs can settle before Explorer has finished resizing and
-        // reordering Progman/WorkerW. Run one more native-window-only pass
+        // reordering Progman/WorkerW. Recheck the window and settle empty pages
         // after the debounce interval even though the signature is then equal.
-        displayTopologyWindowSyncPending_ = true;
         ScheduleDisplayTopologyRefresh();
     }
     else
     {
+        const bool settling = displayTopologyWindowSyncPending_;
         displayTopologyWindowSyncPending_ = false;
+        if (settling && savedPageIds_.size() > gridPages_.size())
+        {
+            // Only a second matching sample may reclaim disconnected empty
+            // pages. Remap hidden widget ownership along with compacted IDs.
+            ApplyPageMapping();
+            for (const auto& page : gridPages_) displayTopologyHiddenPageIds_.erase(page.id);
+            LayoutItems();
+        }
+        if (settling)
+        {
+            const auto message = L"DisplayTopology settled monitors=" + std::to_wstring(gridPages_.size()) +
+                L" pages=" + std::to_wstring(savedPageIds_.size()) +
+                L" hiddenPages=" + std::to_wstring(displayTopologyHiddenPageIds_.size()) +
+                L" tokens=" + std::to_wstring(widgetTimerIds_.size());
+            WriteDiagnosticLogEntry(message.c_str());
+        }
     }
 
     if (hwnd_ && IsWindow(hwnd_))

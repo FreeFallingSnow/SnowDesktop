@@ -119,7 +119,7 @@ void DesktopApp::ObserveExplorerRecovery()
 void DesktopApp::TryFinishExplorerRecovery()
 {
     if (!explorerRecovery_ || exitRequested_ || desktopHostRecoveryInProgress_ ||
-        compositionPaintInProgress_) return;
+        updatingDisplayTopology_ || compositionPaintInProgress_ || desktopWidgetCompositionDrawInProgress_) return;
     const DWORD explorer = snowdesktop::ShellDesktopProcessId();
     const auto waiting = [&](const wchar_t* reason, HWND host = nullptr) {
         if (!explorerRecovery_ || exitRequested_) return;
@@ -202,8 +202,11 @@ void DesktopApp::TryFinishExplorerRecovery()
     const bool layoutResetFailed = overlay->LayoutResetFailed();
     const auto elapsed = overlay->Elapsed();
     overlay->Finish();
+    if (exitRequested_ || ExplorerRecoveryActive()) return;
     if (luaFloatingWindows_) luaFloatingWindows_->Refresh();
-    SyncStatusBar();
+    if (exitRequested_ || ExplorerRecoveryActive()) return;
+    SyncStatusBarWhenDesktopReady();
+    if (exitRequested_ || ExplorerRecoveryActive()) return;
     UpdatePersistentDockHostVisibility();
     if (customDesktopVisible_ && !ExplorerRecoveryActive() && IsWindow(hwnd_))
     {

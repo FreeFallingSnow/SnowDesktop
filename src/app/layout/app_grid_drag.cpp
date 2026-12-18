@@ -4,6 +4,7 @@
 #include "common/utils.h"
 #include "dock/dock_appbar.h"
 #include "layout/page_mapping.h"
+#include "platform/explorer_shell_launch.h"
 #include "desktop/desktop_drop_search.h"
 #include "layout/selected_desktop_move.h"
 #include "widgets/collection_group_rules.h"
@@ -180,6 +181,29 @@ bool DesktopApp::UpdateLayoutWorkArea(bool preserveActiveDimensions)
         page.rows = page.defaultDimensions.rows;
     }
 
+    // CaptureGridMetrics can dispatch Shell messages. Do not install pages
+    // from two different monitor samples in the same virtual coordinate space.
+    if (updatingDisplayTopology_)
+    {
+        RECT extent{};
+        bool hasPrimary = false;
+        for (const auto& page : nextPages)
+        {
+            UnionRect(&extent, &extent, &page.bounds);
+            hasPrimary |= page.isPrimary;
+        }
+        const RECT expected{0, 0, virtualWidth_, virtualHeight_};
+        const DWORD shell = snowdesktop::ShellDesktopProcessId();
+        if (!hasPrimary || !EqualRect(&extent, &expected) ||
+            virtualLeft_ != GetSystemMetrics(SM_XVIRTUALSCREEN) || virtualTop_ != GetSystemMetrics(SM_YVIRTUALSCREEN) ||
+            virtualWidth_ != GetSystemMetrics(SM_CXVIRTUALSCREEN) || virtualHeight_ != GetSystemMetrics(SM_CYVIRTUALSCREEN) ||
+            exitRequested_ || ExplorerRecoveryActive() || !shell ||
+            (customDesktopVisible_ && desktopHostExplorerProcessId_ && shell != desktopHostExplorerProcessId_))
+        {
+            ScheduleDisplayTopologyRefresh();
+            return false;
+        }
+    }
     layoutWorkArea_ = MakeRect(0, 0, virtualWidth_, virtualHeight_);
     // Preserve the active page dimensions before rebuilding monitor geometry.
     // DPI, resolution and work-area changes may resize cells, but must not

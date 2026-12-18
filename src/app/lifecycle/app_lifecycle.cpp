@@ -57,6 +57,13 @@ namespace
 {
 namespace layer = snowdesktop::desktop_layer_recovery;
 
+void RetireWidgetTimers(snowdesktop::UiAnimationScheduler& scheduler,
+    std::unordered_map<UINT_PTR, std::wstring>& timers)
+{
+    for (const auto& [timerId, _] : timers) scheduler.Cancel(timerId);
+    timers.clear();
+}
+
 struct DesktopInputRecoveryCheck
 {
     enum class Phase { Observe, Recreating, Verify, WaitForHealthy };
@@ -381,8 +388,6 @@ void DesktopApp::ResetDesktopWindowResources()
         navHotEdgeHover_ = false;
         navHoverSide_ = 0;
         KillTimer(hwnd_, kTaskbarRevealGuardTimerId);
-        for (const auto& [timerId, _] : widgetTimerIds_)
-            uiAnimationScheduler_.Cancel(timerId);
         if (popupAnimation_.IsClosing())
             FinalizeCloseCollectionPopup();
         else if (popupWidgetIndex_ < widgets_.size() ||
@@ -401,7 +406,6 @@ void DesktopApp::ResetDesktopWindowResources()
             RevokeDragDrop(hwnd_);
     }
     StopDockForegroundMonitor();
-    widgetTimerIds_.clear();
     dockLaunchBounces_.clear();
     dropTargetRegistered_ = false;
 
@@ -442,6 +446,9 @@ void DesktopApp::ResetDesktopWindowResources()
     dcompVisual_.Reset();
     dcompTarget_.Reset();
     hwnd_ = nullptr;
+    // These are scheduler deadlines, not HWND timers. Explorer can already
+    // have taken the window away, and teardown can itself run widget code.
+    RetireWidgetTimers(uiAnimationScheduler_, widgetTimerIds_);
 }
 
 /**
@@ -1032,8 +1039,12 @@ HWND DesktopApp::ShellDialogOwnerHwnd() const
 bool DesktopApp::CreateDesktopOverlayWindow()
 {
     auto fail = [this]() {
-        if (hwnd_ && IsWindow(hwnd_))
-            DestroyWindow(hwnd_);
+        if (hwnd_ && IsWindow(hwnd_) && !DestroyWindow(hwnd_))
+        {
+            explorerDesktopRecreatePending_ = true;
+            WriteDiagnosticLogEntry(L"DesktopHostRecovery failed to discard partial overlay", DiagnosticLogLevel::Warning);
+            return false;
+        }
         ResetDesktopWindowResources();
         return false;
     };
@@ -1100,7 +1111,17 @@ bool DesktopApp::CreateDesktopOverlayWindow()
     // recovery and Explorer recreation after system resume restore Lua widget
     // refresh, named-schedule and animation deadlines.
     if (widgetEngine_)
+    {
+        // Shell registration can dispatch widget callbacks once hwnd_ is
+        // assigned. RebindHostTimers replaces their IDs without killing them.
+        const auto provisional = widgetTimerIds_.size();
+        RetireWidgetTimers(uiAnimationScheduler_, widgetTimerIds_);
         widgetEngine_->RebindHostTimers();
+        const auto message = L"DesktopHostRecovery timers rebound widgets=" +
+            std::to_wstring(widgets_.size()) + L" tokens=" + std::to_wstring(widgetTimerIds_.size()) +
+            L" provisional=" + std::to_wstring(provisional) + L" topology=" + std::to_wstring(updatingDisplayTopology_);
+        WriteDiagnosticLogEntry(message.c_str());
+    }
 
     // Recovery prepares its first frame off screen and reveals it at handoff.
     if (ExplorerRecoveryActive()) return true;
@@ -1132,7 +1153,8 @@ void DesktopApp::RecoverDesktopHostAfterExplorerRestart(const DesktopWindows* co
     // during painting. Destroying the overlay between BeginDraw and EndDraw
     // leaves the DComp surface permanently in SURFACE_BEING_RENDERED state.
     // The independent control timer will retry as soon as this frame unwinds.
-    if (compositionPaintInProgress_ || desktopHostRecoveryInProgress_)
+    if (compositionPaintInProgress_ || desktopWidgetCompositionDrawInProgress_ ||
+        updatingDisplayTopology_ || desktopHostRecoveryInProgress_)
         return;
     uiAnimationScheduler_.Cancel(desktopHostSettleCheck_.token);
     desktopHostSettleCheck_ = {};
@@ -1262,8 +1284,14 @@ void DesktopApp::RecoverDesktopHostAfterExplorerRestart(const DesktopWindows* co
     if (explorerChanged || explorerDesktopRecreatePending_)
     {
         explorerDesktopRecreatePending_ = true;
-        if (hwnd_ && IsWindow(hwnd_))
-            DestroyWindow(hwnd_);
+        if (hwnd_ && IsWindow(hwnd_) && !DestroyWindow(hwnd_))
+        {
+            const auto message = L"DesktopHostRecovery destroy failed error=" + std::to_wstring(GetLastError()) +
+                L" tokens=" + std::to_wstring(widgetTimerIds_.size());
+            WriteDiagnosticLogEntry(message.c_str(), DiagnosticLogLevel::Warning);
+            report(L"overlay-destroy-failed", false);
+            return;
+        }
     }
     const bool reuseOverlay = hwnd_ && IsWindow(hwnd_);
     if (reuseOverlay)
@@ -1346,7 +1374,8 @@ void DesktopApp::RecoverDesktopHostAfterExplorerRestart(const DesktopWindows* co
  */
 void DesktopApp::WatchDesktopHost(HWND settledHost)
 {
-    if (exitRequested_ || desktopStartupPresentationPending_ || desktopHostRecoveryInProgress_)
+    if (exitRequested_ || desktopStartupPresentationPending_ ||
+        desktopHostRecoveryInProgress_ || updatingDisplayTopology_)
         return;
     using InputPhase = DesktopInputRecoveryCheck::Phase;
     auto& inputCheck = desktopInputCheck;

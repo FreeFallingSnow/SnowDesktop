@@ -266,6 +266,7 @@ bool DesktopApp::CommitPageMutation(const std::function<void()>& change,
     removedGuides.reserve(removedGuideIndices.size());
     const auto oldRecords = layoutRecords_;
     const auto oldGrid = gridPages_;
+    const auto oldTopologyHidden = displayTopologyHiddenPageIds_;
     const auto oldLastPage = lastMonitorPageId_;
     const int oldOffset = pageOffset_;
     const auto oldRevision = pageMutationRevision_;
@@ -303,6 +304,7 @@ bool DesktopApp::CommitPageMutation(const std::function<void()>& change,
             widgets_[i].gridCell = std::move(oldWidgetCells[i]);
         layoutRecords_ = oldRecords;
         gridPages_ = oldGrid;
+        displayTopologyHiddenPageIds_ = oldTopologyHidden;
         lastMonitorPageId_ = oldLastPage;
         pageOffset_ = oldOffset;
         pageMutationRevision_ = oldRevision;
@@ -1865,13 +1867,18 @@ snowdesktop::page_mapping::State DesktopApp::PageMappingState()
     const bool deferPageCleanup = std::ranges::any_of(pendingLandingCaches_,
         [](const auto& cache) { return ReferencesDesktopPage(cache); });
     return {savedPageIds_, savedPageColumns_, savedPageRows_, savedPageNames_, layoutRecords_, widgets_, items_,
-        gridPages_, pageOffset_, lastMonitorPageId_, pageMutationRevision_, deferPageCleanup};
+        gridPages_, pageOffset_, lastMonitorPageId_, pageMutationRevision_, displayTopologyHiddenPageIds_, deferPageCleanup};
 }
 
 snowdesktop::page_mapping::Services DesktopApp::PageMappingServices()
 {
     snowdesktop::page_mapping::Services services;
-    services.ready = [this] { return desktopItemsReady_; };
+    // Shell reloads may remap the pages between a disconnect and the
+    // follow-up sample. Keep the original slots until that sample agrees.
+    services.ready = [this] {
+        return desktopItemsReady_ && (pageMutationActive_ ||
+            (!ExplorerRecoveryActive() && !displayTopologyWindowSyncPending_));
+    };
     services.hasContent = [this](const auto& id) { return PageHasContent(id); };
     services.monitorOrder = [this] { return BuildMonitorRenderOrder(); };
     services.firstPage = [this] { return GetFirstPageGridPage(); };
