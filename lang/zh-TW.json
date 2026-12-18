@@ -3372,5 +3372,8 @@
   "settings.pdb.step.load": "Windows 無法載入所需的符號檔案。",
   "settings.pdb.step.verify": "無法確認 PDB 檔案與目前的 Windows 版本相符。",
   "settings.pdb.step.resolve": "無法從符號資訊中找到可用的系統函式。",
-  "settings.pdb.errorCode": "錯誤碼"
+  "settings.pdb.errorCode": "錯誤碼",
+  "app.explorer_recovery.missing": "找不到 Windows 桌面。可嘗試啟動檔案總管。",
+  "app.explorer_recovery.partial": "工作列仍在，Windows 桌面尚未就緒。請在工作管理員中檢查檔案總管。",
+  "app.explorer_recovery.reattach": "正在重新連接桌面。你也可以手動重試。"
 }

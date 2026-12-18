@@ -3372,5 +3372,8 @@
   "settings.pdb.step.load": "Windows не удалось загрузить нужные символы.",
   "settings.pdb.step.verify": "Не удалось подтвердить, что PDB соответствует этой версии Windows.",
   "settings.pdb.step.resolve": "В символах не удалось найти подходящую системную функцию.",
-  "settings.pdb.errorCode": "Код ошибки"
+  "settings.pdb.errorCode": "Код ошибки",
+  "app.explorer_recovery.missing": "Рабочий стол Windows не найден. Попробуйте запустить Проводник.",
+  "app.explorer_recovery.partial": "Панель задач есть, но рабочий стол недоступен. Проверьте Проводник в диспетчере задач.",
+  "app.explorer_recovery.reattach": "Идёт повторное подключение к рабочему столу. Можно повторить попытку вручную."
 }

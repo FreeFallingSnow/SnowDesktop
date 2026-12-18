@@ -3372,5 +3372,8 @@
   "settings.pdb.step.load": "Windows konnte die benötigten Symbole nicht laden.",
   "settings.pdb.step.verify": "Es konnte nicht bestätigt werden, dass die PDB-Datei zu dieser Windows-Version passt.",
   "settings.pdb.step.resolve": "In den Symbolen wurde keine verwendbare Systemfunktion gefunden.",
-  "settings.pdb.errorCode": "Fehlercode"
+  "settings.pdb.errorCode": "Fehlercode",
+  "app.explorer_recovery.missing": "Windows-Desktop nicht gefunden. Starten Sie den Datei-Explorer.",
+  "app.explorer_recovery.partial": "Die Taskleiste ist da, der Desktop fehlt. Prüfen Sie den Windows-Explorer im Task-Manager.",
+  "app.explorer_recovery.reattach": "Desktop wird erneut verbunden. Sie können es jetzt noch einmal versuchen."
 }

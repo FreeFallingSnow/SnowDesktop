@@ -3372,5 +3372,8 @@
   "settings.pdb.step.load": "Windows에서 필요한 기호를 로드할 수 없습니다.",
   "settings.pdb.step.verify": "PDB가 현재 Windows 버전과 일치하는지 확인할 수 없습니다.",
   "settings.pdb.step.resolve": "기호에서 사용 가능한 시스템 함수를 찾을 수 없습니다.",
-  "settings.pdb.errorCode": "오류 코드"
+  "settings.pdb.errorCode": "오류 코드",
+  "app.explorer_recovery.missing": "Windows 바탕 화면을 찾을 수 없습니다. 파일 탐색기를 시작해 보세요.",
+  "app.explorer_recovery.partial": "작업 표시줄은 있지만 바탕 화면을 사용할 수 없습니다. 작업 관리자에서 Windows 탐색기를 확인하세요.",
+  "app.explorer_recovery.reattach": "바탕 화면에 다시 연결하는 중입니다. 지금 직접 다시 시도할 수도 있습니다."
 }

@@ -3372,5 +3372,8 @@
   "settings.pdb.step.load": "O Windows não conseguiu carregar os símbolos necessários.",
   "settings.pdb.step.verify": "Não foi possível confirmar se o PDB corresponde a esta versão do Windows.",
   "settings.pdb.step.resolve": "Nenhuma função do sistema utilizável foi encontrada nos símbolos.",
-  "settings.pdb.errorCode": "Código de erro"
+  "settings.pdb.errorCode": "Código de erro",
+  "app.explorer_recovery.missing": "Área de trabalho do Windows não encontrada. Tente iniciar o Explorador de Arquivos.",
+  "app.explorer_recovery.partial": "A barra de tarefas está disponível, mas a área de trabalho não. Verifique o Windows Explorer no Gerenciador de Tarefas.",
+  "app.explorer_recovery.reattach": "Reconectando à área de trabalho. Você também pode tentar novamente agora."
 }

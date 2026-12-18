@@ -3372,5 +3372,8 @@
   "settings.pdb.step.load": "Windows で必要なシンボルを読み込めませんでした。",
   "settings.pdb.step.verify": "PDB が現在の Windows バージョンに対応しているか確認できませんでした。",
   "settings.pdb.step.resolve": "シンボルから使用可能なシステム関数を特定できませんでした。",
-  "settings.pdb.errorCode": "エラーコード"
+  "settings.pdb.errorCode": "エラーコード",
+  "app.explorer_recovery.missing": "Windows デスクトップが見つかりません。エクスプローラーを起動してみてください。",
+  "app.explorer_recovery.partial": "タスクバーはありますが、デスクトップを使用できません。タスク マネージャーでエクスプローラーを確認してください。",
+  "app.explorer_recovery.reattach": "デスクトップに再接続しています。手動で再試行することもできます。"
 }

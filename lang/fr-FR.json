@@ -3372,5 +3372,8 @@
   "settings.pdb.step.load": "Windows n’a pas pu charger les symboles requis.",
   "settings.pdb.step.verify": "Impossible de confirmer que le PDB correspond à cette version de Windows.",
   "settings.pdb.step.resolve": "Aucune fonction système utilisable n’a été trouvée dans les symboles.",
-  "settings.pdb.errorCode": "Code d’erreur"
+  "settings.pdb.errorCode": "Code d’erreur",
+  "app.explorer_recovery.missing": "Bureau Windows introuvable. Essayez de démarrer l’Explorateur de fichiers.",
+  "app.explorer_recovery.partial": "La barre des tâches est présente, mais le Bureau manque. Vérifiez l’Explorateur Windows dans le Gestionnaire des tâches.",
+  "app.explorer_recovery.reattach": "Reconnexion au Bureau en cours. Vous pouvez aussi réessayer maintenant."
 }

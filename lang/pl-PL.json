@@ -3372,5 +3372,8 @@
   "settings.pdb.step.load": "System Windows nie mógł załadować wymaganych symboli.",
   "settings.pdb.step.verify": "Nie można potwierdzić zgodności pliku PDB z tą wersją systemu Windows.",
   "settings.pdb.step.resolve": "Nie znaleziono w symbolach funkcji systemowej, której można użyć.",
-  "settings.pdb.errorCode": "Kod błędu"
+  "settings.pdb.errorCode": "Kod błędu",
+  "app.explorer_recovery.missing": "Nie znaleziono pulpitu Windows. Spróbuj uruchomić Eksplorator plików.",
+  "app.explorer_recovery.partial": "Pasek zadań jest dostępny, ale brakuje pulpitu. Sprawdź Eksploratora Windows w Menedżerze zadań.",
+  "app.explorer_recovery.reattach": "Trwa ponowne łączenie z pulpitem. Możesz też spróbować ponownie teraz."
 }

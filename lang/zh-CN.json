@@ -3372,5 +3372,8 @@
   "settings.pdb.step.load": "Windows 无法加载所需的符号文件。",
   "settings.pdb.step.verify": "无法确认 PDB 文件与当前 Windows 版本匹配。",
   "settings.pdb.step.resolve": "无法从符号信息中找到可用的系统函数。",
-  "settings.pdb.errorCode": "错误码"
+  "settings.pdb.errorCode": "错误码",
+  "app.explorer_recovery.missing": "未找到 Windows 桌面。可尝试启动文件资源管理器。",
+  "app.explorer_recovery.partial": "任务栏仍在，Windows 桌面尚未就绪。请在任务管理器中检查资源管理器。",
+  "app.explorer_recovery.reattach": "正在重新连接桌面。你也可以手动重试。"
 }

@@ -3372,5 +3372,8 @@
   "settings.pdb.step.load": "Windows no pudo cargar los símbolos necesarios.",
   "settings.pdb.step.verify": "No se pudo confirmar que el PDB corresponda a esta versión de Windows.",
   "settings.pdb.step.resolve": "No se encontró una función del sistema utilizable en los símbolos.",
-  "settings.pdb.errorCode": "Código de error"
+  "settings.pdb.errorCode": "Código de error",
+  "app.explorer_recovery.missing": "No se encuentra el escritorio de Windows. Prueba a iniciar el Explorador de archivos.",
+  "app.explorer_recovery.partial": "Hay barra de tareas, pero falta el escritorio. Comprueba el Explorador de Windows en el Administrador de tareas.",
+  "app.explorer_recovery.reattach": "Reconectando con el escritorio. También puedes volver a intentarlo ahora."
 }

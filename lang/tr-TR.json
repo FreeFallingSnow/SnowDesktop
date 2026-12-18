@@ -3372,5 +3372,8 @@
   "settings.pdb.step.load": "Windows gerekli simgeleri yükleyemedi.",
   "settings.pdb.step.verify": "PDB dosyasının bu Windows sürümüyle eşleştiği doğrulanamadı.",
   "settings.pdb.step.resolve": "Simgelerde kullanılabilir bir sistem işlevi bulunamadı.",
-  "settings.pdb.errorCode": "Hata kodu"
+  "settings.pdb.errorCode": "Hata kodu",
+  "app.explorer_recovery.missing": "Windows masaüstü bulunamadı. Dosya Gezgini’ni başlatmayı deneyin.",
+  "app.explorer_recovery.partial": "Görev çubuğu var ancak masaüstü kullanılamıyor. Görev Yöneticisi’nde Windows Gezgini’ni kontrol edin.",
+  "app.explorer_recovery.reattach": "Masaüstüne yeniden bağlanılıyor. Şimdi tekrar deneyebilirsiniz."
 }
