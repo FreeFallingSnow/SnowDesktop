@@ -17,7 +17,6 @@
 namespace
 {
 namespace layer = snowdesktop::desktop_layer_recovery;
-thread_local ULONGLONG nextRecoveryDiagnostic = 0;
 }
 
 bool DesktopApp::ExplorerRecoveryActive() const noexcept
@@ -50,11 +49,22 @@ bool DesktopApp::BeginExplorerRecovery(DWORD restartProcessId, bool clearDesktop
         _LW("app.explorer_recovery.start_failed"),
         _LW(clearDesktopLayout ? "app.interact.clear_native_layout_failed" : "app.interact.restart_explorer_fail"),
         _LW("app.explorer_recovery.start"),
-        _LW("app.explorer_recovery.exit")
+        _LW("app.explorer_recovery.exit"),
+        _LW("app.explorer_recovery.missing"),
+        _LW("app.explorer_recovery.partial"),
+        _LW("app.explorer_recovery.reattach"),
+        _LW("statusBar.taskManager"),
+        _LW("app.operation.retry")
     };
     if (!overlay->Start(instance_, controlHwnd_, std::move(text), restartProcessId, clearDesktopLayout)) return false;
     explorerRecovery_ = std::move(overlay);
-    nextRecoveryDiagnostic = GetTickCount64() + 10000;
+    const auto shell = snowdesktop::InspectExplorerShell();
+    wchar_t message[320]{};
+    swprintf_s(message, L"ExplorerRecovery begin pid=%lu restartPid=%lu observedPid=%lu attachedPid=%lu "
+        L"explorerPid=%lu taskbarPid=%lu custom=%d monitors=%d",
+        GetCurrentProcessId(), restartProcessId, observedExplorerProcessId_, desktopHostExplorerProcessId_,
+        shell.desktopPid, shell.taskbarPid, customDesktopVisible_, GetSystemMetrics(SM_CMONITORS));
+    WriteDiagnosticLogEntry(message);
 
     // Suspend the desktop without changing the user's desktop or widget settings.
     EndDesktopPassthrough(false);
@@ -84,12 +94,26 @@ void DesktopApp::ObserveExplorerRecovery()
     const DWORD current = snowdesktop::ShellDesktopProcessId();
     const DWORD previous = observedExplorerProcessId_ ?
         observedExplorerProcessId_ : desktopHostExplorerProcessId_;
-    if (previous && current != previous)
+    // A relaunch during a Shell outage has no previously attached PID.
+    if ((previous && current != previous) || (!previous && !current && startupInitializationComplete_))
     {
         if (current) explorerDesktopRecreatePending_ = true;
         if (!ExplorerRecoveryActive()) (void)BeginExplorerRecovery(0);
     }
-    if (current) observedExplorerProcessId_ = current;
+    if (!current) return;
+    observedExplorerProcessId_ = current;
+    if (!explorerRecovery_ || explorerRecovery_->ShellOperationPending()) return;
+    // A surviving HWND may still refer to a dead composition target. Only
+    // queue a rebuild here; the watch checks the live host before destroying it.
+    if (customDesktopVisible_ && current != desktopHostExplorerProcessId_)
+        explorerDesktopRecreatePending_ = true;
+    if (!compositionPaintInProgress_ && !graphicsDeviceRecovery_.Pending() &&
+        !updatingDisplayTopology_ && !reloading_ && explorerRecovery_->TakeRetryRequest())
+    {
+        if (customDesktopVisible_) explorerDesktopRecreatePending_ = true;
+        else if (explorerIconVisibility_.RestorePending()) RestoreExplorerIcons();
+        ScheduleDisplayTopologyRefresh();
+    }
 }
 
 void DesktopApp::TryFinishExplorerRecovery()
@@ -98,15 +122,20 @@ void DesktopApp::TryFinishExplorerRecovery()
         compositionPaintInProgress_) return;
     const DWORD explorer = snowdesktop::ShellDesktopProcessId();
     const auto waiting = [&](const wchar_t* reason, HWND host = nullptr) {
-        const auto now = GetTickCount64();
-        if (now < nextRecoveryDiagnostic) return;
-        nextRecoveryDiagnostic = now + 30000;
-        wchar_t message[320]{};
+        if (!explorerRecovery_ || exitRequested_) return;
+        const auto shell = snowdesktop::InspectExplorerShell();
+        if (!explorerRecovery_->ShouldLogWait(reason, explorer, shell.taskbarPid)) return;
+        const auto elapsed = explorerRecovery_->Elapsed();
+        const DWORD previous = desktopHostExplorerProcessId_ ? desktopHostExplorerProcessId_ : observedExplorerProcessId_;
+        wchar_t message[480]{};
         swprintf_s(message, L"ExplorerRecovery waiting=%ls explorerPid=%lu attachedPid=%lu "
-            L"render=%p parent=%p host=%p",
-            reason, explorer, desktopHostExplorerProcessId_, hwnd_,
-            hwnd_ ? GetAncestor(hwnd_, GA_PARENT) : nullptr, host);
-        WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Runtime, message, DiagnosticLogLevel::Warning);
+            L"previousPid=%lu previousState=%ls shell=%p taskbar=%p taskbarPid=%lu render=%p parent=%p host=%p "
+            L"recreate=%d graphicsPending=%d elapsedMs=%llu monitors=%d",
+            reason, explorer, desktopHostExplorerProcessId_, previous, snowdesktop::ExplorerProcessStatus(previous),
+            shell.desktop, shell.taskbar, shell.taskbarPid,
+            hwnd_, hwnd_ ? GetAncestor(hwnd_, GA_PARENT) : nullptr, host,
+            explorerDesktopRecreatePending_, graphicsDeviceRecovery_.Pending(), elapsed, GetSystemMetrics(SM_CMONITORS));
+        WriteDiagnosticLogEntry(message, elapsed >= 10000 ? DiagnosticLogLevel::Warning : DiagnosticLogLevel::Info);
     };
     if (explorerRecovery_->ShellOperationPending()) return waiting(L"shell-operation");
     if (!explorer) return waiting(L"shell");
@@ -171,6 +200,7 @@ void DesktopApp::TryFinishExplorerRecovery()
     if (exitRequested_ || !explorerRecovery_) return;
     auto overlay = std::move(explorerRecovery_);
     const bool layoutResetFailed = overlay->LayoutResetFailed();
+    const auto elapsed = overlay->Elapsed();
     overlay->Finish();
     if (luaFloatingWindows_) luaFloatingWindows_->Refresh();
     SyncStatusBar();
@@ -180,7 +210,13 @@ void DesktopApp::TryFinishExplorerRecovery()
         ReconcileDesktopHoverState(snowdesktop::desktop_hover_rules::ReconcileMode::AllowImmediateActivation);
         if (hwnd_ == preparedRender && hwnd_) InvalidateRect(hwnd_, nullptr, FALSE);
     }
-    WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Runtime, L"ExplorerRecovery handoff complete");
+    if (exitRequested_ || ExplorerRecoveryActive()) return;
+    ScheduleDisplayTopologyRefresh();
+    wchar_t message[256]{};
+    swprintf_s(message, L"ExplorerRecovery handoff complete explorerPid=%lu attachedPid=%lu "
+        L"elapsedMs=%llu monitors=%d custom=%d", explorer, desktopHostExplorerProcessId_,
+        elapsed, GetSystemMetrics(SM_CMONITORS), customDesktopVisible_);
+    WriteDiagnosticLogEntry(message);
     ScheduleReservedLayerSettleCheck();
     ScheduleReservedLayerCheck();
     if (layoutResetFailed)

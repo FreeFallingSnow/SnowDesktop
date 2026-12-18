@@ -17,7 +17,18 @@ inline DWORD ShellDesktopProcessId() noexcept
 
 HWND ExplorerTaskbarWindow(DWORD desktopProcessId) noexcept;
 bool IsWindowsExplorerProcess(HANDLE process) noexcept;
-bool CanLaunchWindowsExplorer() noexcept;
+struct ExplorerShellState
+{
+    HWND desktop = nullptr;
+    DWORD desktopPid = 0;
+    HWND taskbar = nullptr;
+    DWORD taskbarPid = 0;
+
+    constexpr bool CanLaunch() const noexcept { return !desktop && !taskbar; }
+};
+
+ExplorerShellState InspectExplorerShell() noexcept;
+const wchar_t* ExplorerProcessStatus(DWORD processId) noexcept;
 bool LaunchWindowsExplorerIfMissing() noexcept;
 
 }

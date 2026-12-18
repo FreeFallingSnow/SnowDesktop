@@ -10,6 +10,7 @@
 #include "app/lifecycle/startup_diagnostics.h"
 #include "shell/shell_call_diagnostics.h"
 #include "diagnostics/performance_trace.h"
+#include "platform/explorer_shell_launch.h"
 
 #include "desktop/desktop_namespace_registry.h"
 
@@ -653,6 +654,29 @@ void DesktopApp::RefreshDisplayTopologyIfChanged()
         snowdesktop::display_topology_refresh::Action::None)
         return;
 
+    // Keep the last committed mapping while Explorer is being replaced.
+    // The handoff and the host watch both schedule a fresh enumeration.
+    // Never resize/recreate a surviving child against the departed host.
+    const DWORD shellPid = snowdesktop::ShellDesktopProcessId();
+    const bool defer = ExplorerRecoveryActive() || desktopHostRecoveryInProgress_ ||
+        !shellPid || (customDesktopVisible_ && desktopHostExplorerProcessId_ && desktopHostExplorerProcessId_ != shellPid) ||
+        currentSignature.find(L'|') == std::wstring::npos;
+    if (topologyChanged)
+    {
+        // The signature contains monitor rectangles, work areas, primary
+        // flags and effective DPI. Suppress identical uncommitted polls.
+        static thread_local std::wstring lastDeferred;
+        if (!defer || lastDeferred != currentSignature)
+        {
+            const auto message = std::wstring(L"DisplayTopology ") + (defer ? L"deferred" : L"refresh") +
+                L" explorerPid=" + std::to_wstring(shellPid) + L" previous=" + displayTopologySignature_ +
+                L" current=" + currentSignature;
+            WriteDiagnosticLogEntry(message.c_str());
+            lastDeferred = defer ? currentSignature : std::wstring{};
+        }
+    }
+    if (defer) return;
+
     if (reloading_)
     {
         ScheduleDisplayTopologyRefresh();
@@ -793,6 +817,9 @@ void DesktopApp::RefreshDisplayTopologyIfChanged()
     {
         uiAnimationScheduler_.RefreshDisplayRate();
         displayTopologySignature_ = currentSignature;
+        const auto message = L"DisplayTopology applied monitors=" + std::to_wstring(GetSystemMetrics(SM_CMONITORS)) +
+            L" recreated=" + std::to_wstring(recreateExpandedOverlay) + L" explorerPid=" + std::to_wstring(shellPid);
+        WriteDiagnosticLogEntry(message.c_str());
 
         // Monitor APIs can settle before Explorer has finished resizing and
         // reordering Progman/WorkerW. Run one more native-window-only pass

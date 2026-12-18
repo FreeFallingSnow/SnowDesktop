@@ -1371,6 +1371,15 @@ void DesktopApp::WatchDesktopHost(HWND settledHost)
     // Explorer left at the old virtual-screen bounds.
     PollDisplayTopology();
 
+    // A detached render child and the old icon view may still be valid
+    // HWNDs while the Shell is down. Do not recover against that orphan.
+    if (ExplorerRecoveryActive() && !snowdesktop::ShellDesktopProcessId())
+    {
+        cancelHostSettleCheck();
+        TryFinishExplorerRecovery();
+        return;
+    }
+
     if (!customDesktopVisible_)
     {
         stopInputProbe();
