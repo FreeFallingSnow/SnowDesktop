@@ -32,6 +32,7 @@
 namespace
 {
 constexpr UINT kContextConvertFolderMapping = 41438;
+constexpr UINT kContextRemoveDockMapping = 41439;
 constexpr UINT kContextNamespaceActionFirst = 42000;
 constexpr UINT kContextFilePreview = 42100;
 }
@@ -485,7 +486,7 @@ void DesktopApp::ShowItemContextMenu(
     if (!protectedDesktopIcon || dockMapping)
         AppendMenuW(menu,
             canRemove ? MF_STRING : MF_STRING | MF_GRAYED,
-            kContextDeleteCommand,
+            dockMapping ? kContextRemoveDockMapping : kContextDeleteCommand,
             dockMapping
                 ? _LW("app.dock.remove_mapping")
                 : hidesDesktopNamespace
@@ -642,11 +643,17 @@ void DesktopApp::ShowItemContextMenu(
     SetMenuItemIcon(menu, kContextRenameCommand, L"");
     SetMenuItemIcon(menu, kContextCutCommand, L"");
     SetMenuItemIcon(menu, kContextCopyCommand, L"");
-    SetMenuItemIcon(menu, kContextDeleteCommand, L"");
+    if (dockMapping)
+        SetMenuItemIcon(menu, kContextRemoveDockMapping, L"\uE773", MenuIconFont::FluentRegular); // link_dismiss_20_regular
+    else
+        SetMenuItemIcon(menu, kContextDeleteCommand, L"");
     SetMenuItemQuickAction(menu, kContextRenameCommand);
     SetMenuItemQuickAction(menu, kContextCutCommand);
     SetMenuItemQuickAction(menu, kContextCopyCommand);
-    SetMenuItemQuickAction(menu, kContextDeleteCommand);
+    if (!dockMapping)
+        SetMenuItemQuickAction(menu, kContextDeleteCommand);
+    else if (!IsRecycleBinDockEntry(dockEntries_[*dockMappingEntryIndex]))
+        SetMenuItemQuickAction(menu, kContextRemoveDockMapping);
     SetMenuItemIcon(menu, kContextPopupFan,
         snowdesktop::menu_fluent_glyphs::kFanExpansion, MenuIconFont::FluentRegular);
     SetMenuItemIcon(menu, kContextMoreCommand,
@@ -1175,16 +1182,13 @@ void DesktopApp::ShowItemContextMenu(
     case kContextCopyCommand:
         CopyCutSelectedDesktopFiles(false, L"desktop_menu");
         break;
+    case kContextRemoveDockMapping:
+        if (dockMapping && removalAction ==
+            snowdesktop::shell_item_action_rules::RemovalAction::RemoveDockMapping)
+            RemoveDockMappingAt(*dockMappingEntryIndex);
+        break;
     case kContextDeleteCommand:
     {
-        if (removalAction ==
-                snowdesktop::shell_item_action_rules::
-                    RemovalAction::RemoveDockMapping &&
-            RemoveDockMappingAt(
-                *dockMappingEntryIndex))
-        {
-            break;
-        }
         if (removalAction ==
             snowdesktop::shell_item_action_rules::
                 RemovalAction::HideDesktopNamespace)
