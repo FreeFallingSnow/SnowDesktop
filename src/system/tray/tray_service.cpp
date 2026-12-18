@@ -870,9 +870,17 @@ void Service::BeginHover(const std::string& key, HWND receiver, HWND bar, RECT b
         }
         catch (...) { /* Keep the original hover if optional preparation fails. */ }
     }
-    popup.Watch(receiver, target, identity.process, bounds, row, preferAbove,
-        (armed && knownHover && surface != first_show::Surface::AppBarOnly) ||
-        !CompatibilityEnabled(L"tray-disable-hover-reposition"), wpsHover);
+    auto placement = HoverPopup::Placement::ObserveOnly;
+    if (CompatibilityEnabled(L"tray-disable-hover-reposition"))
+    {
+        // QQ may resize the list after the first-show session has expired.
+        if (knownHover && surface == first_show::Surface::ChromiumHover &&
+            first_show::HasClass(target, first_show::kElectronTrayClass))
+            placement = HoverPopup::Placement::AnchorQq;
+        else if (!armed || !knownHover || surface == first_show::Surface::AppBarOnly)
+            placement = HoverPopup::Placement::AvoidRow;
+    }
+    popup.Watch(receiver, target, identity.process, bounds, row, preferAbove, placement, wpsHover);
     if (!Activate(key, Activation::Hover, anchor, {}, {}, identity)) popup.EndHover();
 }
 bool Service::Activate(const std::string& key, Activation action, POINT anchor, FocusOrigin origin,

@@ -17,8 +17,9 @@ public:
     HoverPopup(const HoverPopup&) = delete;
     HoverPopup& operator=(const HoverPopup&) = delete;
 
+    enum class Placement { ObserveOnly, AvoidRow, AnchorQq };
     void Watch(HWND receiver, HWND target, DWORD process, RECT iconBounds, RECT row,
-        bool preferAbove, bool firstShowArmed, bool wpsHover);
+        bool preferAbove, Placement placement, bool wpsHover);
     void EndHover();
     void Reset();
     bool Visible() const;
@@ -37,7 +38,7 @@ private:
     struct Popup
     {
         HWND window = nullptr;
-        bool positionRequested = false;
+        LONG positionedHeight = 0;
         bool observedShow = false;
     };
     bool IsObservedPreview(const Popup& popup) const;
@@ -46,12 +47,13 @@ private:
     HWND target_ = nullptr;
     DWORD process_ = 0;
     DWORD started_ = 0;
+    RECT icon_{};
     RECT vicinity_{};
     RECT row_{};
     RECT workArea_{};
     LONG gap_ = 0;
     bool preferAbove_ = false;
-    bool firstShowArmed_ = false;
+    Placement placement_ = Placement::ObserveOnly;
     bool wpsHover_ = false;
     HWINEVENTHOOK hook_ = nullptr;
     std::array<Popup, kPopupSlots> shown_{};
