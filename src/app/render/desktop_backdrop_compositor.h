@@ -267,8 +267,8 @@ public:
     };
     // Both footprints use content-window client coordinates.
     BackdropRefreshResult RefreshExposedSrgbBackdrop(std::span<const BackdropExposure> exposures);
-    // Stage both live inputs for the widget's existing frame, without committing it early.
-    void RefreshDesktopPanelOnHover(std::uintptr_t key, bool inside);
+    // Associate the pointer boundary with the current frame's commit diagnostics only.
+    void RecordDesktopPanelHover(const RECT& frame, bool inside) noexcept;
     // Host-private large-icon silhouettes use the same geometry as the card.
     bool AddLargeIconPanel(const RECT& frame, int shape, float cornerRadius,
         float blurRadius, std::uintptr_t ownerKey, int flagDirection = 0);

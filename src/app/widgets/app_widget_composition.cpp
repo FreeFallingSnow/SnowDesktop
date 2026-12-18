@@ -1154,13 +1154,11 @@ bool DesktopApp::FlushPendingDesktopWidgetComposition(bool yieldToPopupResize, b
                     ? iconBeautifySettings_.glassBlurRadius : 0.f;
                 item.iconBackdrops.Publish(desktopBackdropCompositor_, item.HoverOpacity(),
                     item.backdropRegistered ? item.BackdropOwnerKey() : 0, d2dDevice_.Get(), fileIconBlur);
-                // Short-lived tooltips can cross a classic desktop panel between
-                // two window observations. Refresh on the boundary only, never
-                // on every icon highlight, scroll tick, or animation frame.
+                // Hover changes the painted content. Keep both live background inputs attached.
                 const bool inside = scrolling && item.backdropRegistered && PtInRect(&visibleBounds, paintPointer);
                 if (inside != item.pointerInsideGlass && scrolling && item.backdropRegistered &&
                     !boundsChanged && !animating && !mouseDown_ && IsClassicSystemTaskbar())
-                    desktopBackdropCompositor_.RefreshDesktopPanelOnHover(item.BackdropOwnerKey(), inside);
+                    desktopBackdropCompositor_.RecordDesktopPanelHover(contentFrame, inside);
                 item.pointerInsideGlass = inside;
             }
             else
