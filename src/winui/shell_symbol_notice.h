@@ -90,12 +90,13 @@ inline void UpdateShellSymbolNotice(
     {
         if (const auto stepKey = SymbolStepKey(status.step); !stepKey.empty())
         {
-            message += L" · " + localize(stepKey);
-            if (status.step >= taskbar_hook::SymbolStep::SystemPath && status.step <= taskbar_hook::SymbolStep::CodeView)
-                message += explorer ? L" (explorer.exe)" : L" (Taskbar.dll)";
-            message += L" [PDB-" + std::to_wstring(static_cast<unsigned>(status.step)) + L"]";
+            message = localize(stepKey);
+            constexpr std::wstring_view marker = L"{file}";
+            if (const auto pos = message.find(marker); pos != std::wstring::npos)
+                message.replace(pos, marker.size(), explorer ? L"explorer.exe" : L"Taskbar.dll");
+            message += L"\nPDB-" + std::to_wstring(static_cast<unsigned>(status.step));
         }
-        if (status.error) message += L" (" + std::to_wstring(status.error) + L")";
+        if (status.error) message += L" · " + localize("settings.pdb.errorCode") + L" " + std::to_wstring(status.error);
     }
     if (systemFallback)
         message += L"\n" + localize("settings.pdb.windowsFallback");

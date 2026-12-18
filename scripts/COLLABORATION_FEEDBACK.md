@@ -461,6 +461,8 @@
 
 - **语言键提交续证（2026-12-15）**。Task `thermal-card` 在批次 `f01b70748e584909bb345757421190b8` 修订 0 提交 13 种语言的 26 个请求时，首次 `commit -ResourceRequests` 返回 `[Errno 32] Collaboration lease is occupied: 'D:\Code\Other\SnowDesktop\.build\collaboration\state.lock'` 并退出 2。原命令重试成功，提交 `627b78d13`。建议键级提交对短时状态租约争用自动等待，仍保留原键摘要校验。
 
+- **语言键提交续证（2026-12-18）**。Task `pdb-failure-detail` 批次 `37058f7dac0d40d182b7c5bf8224cf42` 的 Run `b7976b4d275d4eedb8dce39fb1235bf1` 通过后，首次 `commit -ResourceRequests` 返回 `[Errno 32] Collaboration lease is occupied: 'D:\Code\Other\SnowDesktop\.build\collaboration\state.lock'`。同一组 13 个回执重试成功，提交 `c04002935`。仍建议短时争用自动等待并重新校验键摘要。
+
 ### CF-014 候选环境失配没有字段差异
 
 - **反馈来源**：`fav-nav-bar` 事件1065（2026-11-04T11:36:20Z）。原产品成功后，候选 `b0578947517d459c8859dc0dc1018b19` 的补验Run `6834bb89369943c3b162a4027e8e47fd` 返回 `Candidate observed tools/environment changed; capture a new context`，未开始编译；反馈称回执没有列出精确变化字段。
