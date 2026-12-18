@@ -933,7 +933,7 @@ private:
     void ApplyDragPreviewLayerPolicy();
     bool IsDragPresentationOnlyWindow(HWND window) const;
     HWND ResolveWindowBelowDragPreviewAt(
-        POINT screenPoint) const;
+        POINT screenPoint, HWND draggedInput = nullptr) const;
     void PrepareDockBackdropForDragTransition();
     bool CreateFloatingDockWindow(PersistentDockHost& host);
     void DestroyFloatingDockWindow();

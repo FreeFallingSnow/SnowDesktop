@@ -767,20 +767,23 @@ struct LuaFloatingWindows::Impl
 
         FloatingDrop DropAt(POINT screen) const
         {
-            // Never return the dragged layer itself or a different widget's keys.
-            for (auto it = owner.layers.rbegin(); it != owner.layers.rend(); ++it)
+            const HWND hit = owner.services.dropWindow(screen, input);
+            if (!hit) return {};
+            // Only the frontmost input surface can accept this drop. A miss
+            // in its content must not expose a target behind it.
+            for (const auto& entry : owner.layers)
             {
-                const auto& layer = *it->second;
-                if (&layer == this || layer.id != id || !layer.shown || layer.closing || layer.Through()) continue;
+                const auto& layer = *entry.second;
+                if (layer.input != hit) continue;
+                if (&layer == this || layer.id != id || !layer.shown || layer.closing || layer.Through()) return {};
                 const auto* frame = layer.Frame();
-                if (!frame || frame->window.closing) continue;
+                if (!frame || frame->window.closing) return {};
                 const POINT point{screen.x - layer.bounds.left, screen.y - layer.bounds.top};
-                if (!PtInRect(&layer.content, point)) continue;
-                const POINT local{point.x - layer.content.left, point.y - layer.content.top};
-                if (!frame->panelInteractionRegions.TargetAt(static_cast<float>(local.x), static_cast<float>(local.y)).empty())
-                    return {layer.surface, local};
+                if (!PtInRect(&layer.content, point)) return {};
+                // ReportFloating resolves the region key for this surface.
+                return {layer.surface, {point.x - layer.content.left, point.y - layer.content.top}};
             }
-            if (const auto local = owner.services.desktopDrop(id, screen)) return {"desktop", *local};
+            if (const auto local = owner.services.desktopDrop(id, screen, hit)) return {"desktop", *local};
             return {};
         }
 
@@ -1326,7 +1329,11 @@ void DesktopApp::InitializeLuaFloatingWindows()
         const auto index = FindWidgetIndexById(id);
         if (index < widgets_.size()) ShowWidgetContextMenu(screen, index, std::nullopt, local, surface);
     };
-    services.desktopDrop = [this](const std::wstring& id, POINT point) -> std::optional<POINT> {
+    services.dropWindow = [this](POINT point, HWND draggedInput) {
+        return ResolveWindowBelowDragPreviewAt(point, draggedInput);
+    };
+    services.desktopDrop = [this](const std::wstring& id, POINT point, HWND hit) -> std::optional<POINT> {
+        if (!IsWindowVisible(hwnd_) || !IsBaseDesktopHoverSurfaceWindow(hit)) return std::nullopt;
         if (!ScreenToClient(hwnd_, &point) || IsPointOccludedByOpenPopup(point)) return std::nullopt;
         const auto index = HitTestStandaloneWidgetIndex(point);
         if (index >= widgets_.size() || HitTestStandaloneWidget(index, point) != WidgetHit::Content)

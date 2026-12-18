@@ -764,21 +764,35 @@ bool DesktopApp::IsDragPresentationOnlyWindow(HWND window) const
 }
 
 HWND DesktopApp::ResolveWindowBelowDragPreviewAt(
-    POINT screenPoint) const
+    POINT screenPoint, HWND draggedInput) const
 {
-    const HWND hit = WindowFromPoint(screenPoint);
-    const HWND overlay = hit ? GetAncestor(hit, GA_ROOT) : nullptr;
-    // A hint can overlap the pointer as it moves or when the tip is clamped
-    // to a monitor edge. It must not change the drop target it describes.
-    if (!overlay || (overlay != dragPreviewHwnd_ && overlay != hintHwnd_))
-        return hit;
-
-    for (HWND candidate = GetWindow(overlay, GW_HWNDNEXT);
-         candidate;
-         candidate = GetWindow(candidate, GW_HWNDNEXT))
+    HWND first = nullptr;
+    if (draggedInput)
     {
-        if (!IsWindowVisible(candidate) ||
-            !IsWindowEnabled(candidate))
+        // A captured floating window may have a hole at the grip or be
+        // below another window. Start at the top, not below the source.
+        first = GetTopWindow(nullptr);
+    }
+    else
+    {
+        const HWND hit = WindowFromPoint(screenPoint);
+        const HWND overlay = hit ? GetAncestor(hit, GA_ROOT) : nullptr;
+        // A hint can overlap the pointer as it moves or when the tip is clamped
+        // to a monitor edge. It must not change the drop target it describes.
+        if (!overlay || (overlay != dragPreviewHwnd_ && overlay != hintHwnd_))
+            return hit;
+        first = GetWindow(overlay, GW_HWNDNEXT);
+    }
+
+    // Z order can change during the walk. Fail closed if it never settles.
+    HWND candidate = first;
+    for (unsigned visited = 0; candidate && visited < 4096;
+         ++visited, candidate = GetWindow(candidate, GW_HWNDNEXT))
+    {
+        // The paired visual is already presentation-only. A disabled but
+        // visible window still occludes a floating drop.
+        if (candidate == draggedInput || !IsWindowVisible(candidate) ||
+            (!draggedInput && !IsWindowEnabled(candidate)))
             continue;
         RECT windowRect{};
         if (!GetWindowRect(candidate, &windowRect) ||
@@ -827,6 +841,8 @@ HWND DesktopApp::ResolveWindowBelowDragPreviewAt(
                         exactRegionType, pointInRegion))
                 continue;
         }
+        if (draggedInput && !IsWindowEnabled(candidate))
+            return nullptr;
         return candidate;
     }
     return nullptr;

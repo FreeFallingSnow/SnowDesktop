@@ -22,7 +22,8 @@ public:
         std::function<bool()> modal, suppressed;
         std::function<void()> outside;
         std::function<void(const std::wstring&, POINT, POINT, std::string_view)> menu;
-        std::function<std::optional<POINT>(const std::wstring&, POINT)> desktopDrop;
+        std::function<HWND(POINT, HWND)> dropWindow;
+        std::function<std::optional<POINT>(const std::wstring&, POINT, HWND)> desktopDrop;
         std::function<std::optional<POINT>(const std::wstring&)> desktopCenter;
         std::function<float()> blur;
         std::function<void(ID2D1DeviceContext*, RECT, RECT, UINT,
