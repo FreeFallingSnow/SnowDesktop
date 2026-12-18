@@ -3356,5 +3356,20 @@
   "settings.general.thermal.recommendEnable": "一部の温度が不明です。監視の強化をおすすめします。",
   "settings.general.thermal.recommendDriver": "CPU 温度が不明です。PawnIO のインストールをおすすめします。",
   "settings.general.thermal.partial": "有効ですが、一部の温度を取得できません。",
-  "settings.general.thermal.unknown": "温度データはまだありません。"
+  "settings.general.thermal.unknown": "温度データはまだありません。",
+  "settings.pdb.step.helper": "シンボル解析プロセスの起動または待機",
+  "settings.pdb.step.open": "システムファイルを開く処理",
+  "settings.pdb.step.map": "システムファイルのメモリマッピング",
+  "settings.pdb.step.header": "PE ヘッダーの確認",
+  "settings.pdb.step.architecture": "プロセッサ アーキテクチャの確認",
+  "settings.pdb.step.debug": "デバッグ ディレクトリの読み取り",
+  "settings.pdb.step.identity": "PDB 識別子の読み取り",
+  "settings.pdb.step.cache": "PDB キャッシュへのアクセス",
+  "settings.pdb.step.request": "Microsoft シンボル サーバーへの接続",
+  "settings.pdb.step.download": "PDB のダウンロード",
+  "settings.pdb.step.save": "PDB のキャッシュへの保存",
+  "settings.pdb.step.init": "DbgHelp の初期化",
+  "settings.pdb.step.load": "シンボル モジュールの読み込み",
+  "settings.pdb.step.verify": "PDB バージョンの確認",
+  "settings.pdb.step.resolve": "関数シンボルの解決"
 }

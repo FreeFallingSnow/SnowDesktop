@@ -3356,5 +3356,20 @@
   "settings.general.thermal.recommendEnable": "部分温度未读到，建议启用增强。",
   "settings.general.thermal.recommendDriver": "CPU 温度未读到，建议安装 PawnIO。",
   "settings.general.thermal.partial": "已启用，部分温度仍无法读取。",
-  "settings.general.thermal.unknown": "暂未取得温度数据。"
+  "settings.general.thermal.unknown": "暂未取得温度数据。",
+  "settings.pdb.step.helper": "启动或等待符号解析进程",
+  "settings.pdb.step.open": "打开系统文件",
+  "settings.pdb.step.map": "映射系统文件",
+  "settings.pdb.step.header": "检查 PE 文件头",
+  "settings.pdb.step.architecture": "检查处理器架构",
+  "settings.pdb.step.debug": "读取调试目录",
+  "settings.pdb.step.identity": "读取 PDB 标识",
+  "settings.pdb.step.cache": "访问 PDB 缓存",
+  "settings.pdb.step.request": "请求微软符号服务器",
+  "settings.pdb.step.download": "下载 PDB",
+  "settings.pdb.step.save": "保存 PDB 缓存",
+  "settings.pdb.step.init": "初始化 DbgHelp",
+  "settings.pdb.step.load": "加载符号模块",
+  "settings.pdb.step.verify": "核对 PDB 版本",
+  "settings.pdb.step.resolve": "解析函数符号"
 }

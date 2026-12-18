@@ -3356,5 +3356,20 @@
   "settings.general.thermal.recommendEnable": "Brak części odczytów. Włącz rozszerzone monitorowanie.",
   "settings.general.thermal.recommendDriver": "Brak temperatury procesora. Zalecamy instalację PawnIO.",
   "settings.general.thermal.partial": "Włączono. Nadal brakuje części odczytów.",
-  "settings.general.thermal.unknown": "Brak danych o temperaturze."
+  "settings.general.thermal.unknown": "Brak danych o temperaturze.",
+  "settings.pdb.step.helper": "Uruchamianie procesu symboli lub oczekiwanie na niego",
+  "settings.pdb.step.open": "Otwieranie pliku systemowego",
+  "settings.pdb.step.map": "Mapowanie pliku systemowego w pamięci",
+  "settings.pdb.step.header": "Sprawdzanie nagłówka PE",
+  "settings.pdb.step.architecture": "Sprawdzanie architektury procesora",
+  "settings.pdb.step.debug": "Odczytywanie katalogu debugowania",
+  "settings.pdb.step.identity": "Odczytywanie identyfikatora PDB",
+  "settings.pdb.step.cache": "Dostęp do pamięci podręcznej PDB",
+  "settings.pdb.step.request": "Łączenie z serwerem symboli Microsoft",
+  "settings.pdb.step.download": "Pobieranie pliku PDB",
+  "settings.pdb.step.save": "Zapisywanie pliku PDB w pamięci podręcznej",
+  "settings.pdb.step.init": "Inicjowanie DbgHelp",
+  "settings.pdb.step.load": "Ładowanie modułu symboli",
+  "settings.pdb.step.verify": "Sprawdzanie wersji PDB",
+  "settings.pdb.step.resolve": "Rozpoznawanie symboli funkcji"
 }

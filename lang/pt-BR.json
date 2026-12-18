@@ -3356,5 +3356,20 @@
   "settings.general.thermal.recommendEnable": "Faltam leituras. Ative o monitoramento avançado.",
   "settings.general.thermal.recommendDriver": "Temperatura da CPU indisponível. Instale o PawnIO.",
   "settings.general.thermal.partial": "Ativado. Algumas temperaturas continuam indisponíveis.",
-  "settings.general.thermal.unknown": "Ainda não há dados de temperatura."
+  "settings.general.thermal.unknown": "Ainda não há dados de temperatura.",
+  "settings.pdb.step.helper": "Início ou espera do processo auxiliar de símbolos",
+  "settings.pdb.step.open": "Abertura do arquivo do sistema",
+  "settings.pdb.step.map": "Mapeamento do arquivo do sistema na memória",
+  "settings.pdb.step.header": "Verificação do cabeçalho PE",
+  "settings.pdb.step.architecture": "Verificação da arquitetura do processador",
+  "settings.pdb.step.debug": "Leitura do diretório de depuração",
+  "settings.pdb.step.identity": "Leitura do identificador do PDB",
+  "settings.pdb.step.cache": "Acesso ao cache de PDB",
+  "settings.pdb.step.request": "Conexão com o servidor de símbolos da Microsoft",
+  "settings.pdb.step.download": "Download do PDB",
+  "settings.pdb.step.save": "Gravação do PDB no cache",
+  "settings.pdb.step.init": "Inicialização do DbgHelp",
+  "settings.pdb.step.load": "Carregamento do módulo de símbolos",
+  "settings.pdb.step.verify": "Verificação da versão do PDB",
+  "settings.pdb.step.resolve": "Resolução dos símbolos de funções"
 }

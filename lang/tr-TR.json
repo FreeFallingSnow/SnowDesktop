@@ -3356,5 +3356,20 @@
   "settings.general.thermal.recommendEnable": "Bazı değerler eksik. Gelişmiş izlemeyi etkinleştirin.",
   "settings.general.thermal.recommendDriver": "CPU sıcaklığı okunamıyor. PawnIO kurulması önerilir.",
   "settings.general.thermal.partial": "Etkin. Bazı sıcaklıklar hâlâ okunamıyor.",
-  "settings.general.thermal.unknown": "Henüz sıcaklık verisi yok."
+  "settings.general.thermal.unknown": "Henüz sıcaklık verisi yok.",
+  "settings.pdb.step.helper": "Simge yardımcı işlemini başlatma veya bekleme",
+  "settings.pdb.step.open": "Sistem dosyasını açma",
+  "settings.pdb.step.map": "Sistem dosyasını belleğe eşleme",
+  "settings.pdb.step.header": "PE üst bilgisini denetleme",
+  "settings.pdb.step.architecture": "İşlemci mimarisini denetleme",
+  "settings.pdb.step.debug": "Hata ayıklama dizinini okuma",
+  "settings.pdb.step.identity": "PDB kimliğini okuma",
+  "settings.pdb.step.cache": "PDB önbelleğine erişme",
+  "settings.pdb.step.request": "Microsoft simge sunucusuna bağlanma",
+  "settings.pdb.step.download": "PDB dosyasını indirme",
+  "settings.pdb.step.save": "PDB dosyasını önbelleğe kaydetme",
+  "settings.pdb.step.init": "DbgHelp bileşenini başlatma",
+  "settings.pdb.step.load": "Simge modülünü yükleme",
+  "settings.pdb.step.verify": "PDB sürümünü denetleme",
+  "settings.pdb.step.resolve": "İşlev simgelerini çözümleme"
 }

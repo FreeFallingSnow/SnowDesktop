@@ -3356,5 +3356,20 @@
   "settings.general.thermal.recommendEnable": "Нет части показаний. Включите расширенный мониторинг.",
   "settings.general.thermal.recommendDriver": "Нет данных о температуре ЦП. Установите PawnIO.",
   "settings.general.thermal.partial": "Включено. Некоторые температуры по-прежнему недоступны.",
-  "settings.general.thermal.unknown": "Данных о температуре пока нет."
+  "settings.general.thermal.unknown": "Данных о температуре пока нет.",
+  "settings.pdb.step.helper": "Запуск или ожидание процесса обработки символов",
+  "settings.pdb.step.open": "Открытие системного файла",
+  "settings.pdb.step.map": "Отображение системного файла в памяти",
+  "settings.pdb.step.header": "Проверка заголовка PE",
+  "settings.pdb.step.architecture": "Проверка архитектуры процессора",
+  "settings.pdb.step.debug": "Чтение каталога отладки",
+  "settings.pdb.step.identity": "Чтение идентификатора PDB",
+  "settings.pdb.step.cache": "Доступ к кэшу PDB",
+  "settings.pdb.step.request": "Подключение к серверу символов Microsoft",
+  "settings.pdb.step.download": "Скачивание PDB",
+  "settings.pdb.step.save": "Сохранение PDB в кэше",
+  "settings.pdb.step.init": "Инициализация DbgHelp",
+  "settings.pdb.step.load": "Загрузка модуля символов",
+  "settings.pdb.step.verify": "Проверка версии PDB",
+  "settings.pdb.step.resolve": "Разрешение символов функций"
 }

@@ -3356,5 +3356,20 @@
   "settings.general.thermal.recommendEnable": "Messwerte fehlen. Erweiterte Überwachung empfohlen.",
   "settings.general.thermal.recommendDriver": "CPU-Temperatur fehlt. PawnIO empfohlen.",
   "settings.general.thermal.partial": "Aktiviert. Einige Messwerte fehlen weiterhin.",
-  "settings.general.thermal.unknown": "Noch keine Temperaturdaten."
+  "settings.general.thermal.unknown": "Noch keine Temperaturdaten.",
+  "settings.pdb.step.helper": "Symbolhilfsprozess starten oder darauf warten",
+  "settings.pdb.step.open": "Systemdatei öffnen",
+  "settings.pdb.step.map": "Systemdatei im Speicher abbilden",
+  "settings.pdb.step.header": "PE-Header prüfen",
+  "settings.pdb.step.architecture": "Prozessorarchitektur prüfen",
+  "settings.pdb.step.debug": "Debugverzeichnis lesen",
+  "settings.pdb.step.identity": "PDB-Kennung lesen",
+  "settings.pdb.step.cache": "Auf den PDB-Cache zugreifen",
+  "settings.pdb.step.request": "Microsoft-Symbolserver kontaktieren",
+  "settings.pdb.step.download": "PDB herunterladen",
+  "settings.pdb.step.save": "PDB im Cache speichern",
+  "settings.pdb.step.init": "DbgHelp initialisieren",
+  "settings.pdb.step.load": "Symbolmodul laden",
+  "settings.pdb.step.verify": "PDB-Version prüfen",
+  "settings.pdb.step.resolve": "Funktionssymbole auflösen"
 }

@@ -3356,5 +3356,20 @@
   "settings.general.thermal.recommendEnable": "일부 온도를 읽을 수 없습니다. 모니터링 강화를 권장합니다.",
   "settings.general.thermal.recommendDriver": "CPU 온도를 읽을 수 없습니다. PawnIO 설치를 권장합니다.",
   "settings.general.thermal.partial": "활성화했지만 일부 온도를 읽을 수 없습니다.",
-  "settings.general.thermal.unknown": "아직 온도 데이터가 없습니다."
+  "settings.general.thermal.unknown": "아직 온도 데이터가 없습니다.",
+  "settings.pdb.step.helper": "기호 분석 프로세스 시작 또는 대기",
+  "settings.pdb.step.open": "시스템 파일 열기",
+  "settings.pdb.step.map": "시스템 파일 메모리 매핑",
+  "settings.pdb.step.header": "PE 헤더 확인",
+  "settings.pdb.step.architecture": "프로세서 아키텍처 확인",
+  "settings.pdb.step.debug": "디버그 디렉터리 읽기",
+  "settings.pdb.step.identity": "PDB 식별자 읽기",
+  "settings.pdb.step.cache": "PDB 캐시 접근",
+  "settings.pdb.step.request": "Microsoft 기호 서버 연결",
+  "settings.pdb.step.download": "PDB 다운로드",
+  "settings.pdb.step.save": "PDB 캐시 저장",
+  "settings.pdb.step.init": "DbgHelp 초기화",
+  "settings.pdb.step.load": "기호 모듈 로드",
+  "settings.pdb.step.verify": "PDB 버전 확인",
+  "settings.pdb.step.resolve": "함수 기호 분석"
 }
