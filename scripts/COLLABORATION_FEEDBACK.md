@@ -104,6 +104,7 @@
 
 ### CF-002 生成目录被沙箱拒写
 
+- **回执续证（2026-12-19）**：`tray-double-open` 的 `ready-and-wait` 批次 `39ae9d39561d4902891c2ee550b63720` 在创建 Run 前失败。精简回执已保留 `.git\snowdesktop-execution\budget.lock` 的 “Access to the path … is denied.”，仍需重新登记续修。已转入获准上下文的批次 `84a9ab4789bc4cd3bfdf3c3beee72db6`。建议在冻结前检查提交方对执行锁的访问权限。
 - **原始反馈**：`task-stage` 写 `.build/collaboration/state.lock` 及 `Set-Content .build/...` 被拒；给 `.build` 和协调目录增加当前用户 FullControl ACE 后，confined 调用仍失败，切到 full access 后成功。报告者称 ACL 诊断技能提示 `verify_original_confined_operation`，实际原操作仍未通过。
 - **影响**：协调登记中断，多次权限探测无效，并留下需回滚的权限修改。
 - **证据边界**：原始 ACL、沙箱策略和回滚脚本路径待补；该报告支持继续区分 ACL 与沙箱层，不能仅凭拒绝访问推定 ACL 根因。

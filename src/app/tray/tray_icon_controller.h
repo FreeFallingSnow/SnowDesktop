@@ -8,7 +8,7 @@ enum class TrayCallbackAction
 {
     None,
     ShowContextMenu,
-    ReloadItems,
+    ShowSettings,
     RestartApplication,
 };
 

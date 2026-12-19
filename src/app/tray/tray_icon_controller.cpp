@@ -464,7 +464,7 @@ TrayCallbackAction TrayIconController::ClassifyCallback(
         return version >= NOTIFYICON_VERSION_4
             ? TrayCallbackAction::None : TrayCallbackAction::ShowContextMenu;
     case WM_LBUTTONDBLCLK:
-        return TrayCallbackAction::ReloadItems;
+        return TrayCallbackAction::ShowSettings;
     default:
         return TrayCallbackAction::None;
     }

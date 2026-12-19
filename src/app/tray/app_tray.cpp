@@ -136,8 +136,8 @@ void DesktopApp::OnTrayCallback(LPARAM lParam)
         ShowTrayMenu(pt);
         break;
     }
-    case TrayCallbackAction::ReloadItems:
-        ReloadItems();
+    case TrayCallbackAction::ShowSettings:
+        ShowSettingsWindow();
         break;
     case TrayCallbackAction::RestartApplication:
         (void)RequestRestart();
