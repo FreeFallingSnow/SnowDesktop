@@ -271,47 +271,55 @@ bool DesktopApp::RenderFloatingDockCompositionFrame(
             E_FAIL, preserveExistingFrame && !recoveringBackdrop);
         return false;
     }
-    // Attach the initialized foreground after the sRGB candidate is ready.
-    hr = host.backdrop.SetDirectContentForSrgb(srgbKey, srgbPresented, dcompDevice_.Get(),
-        host.dcompContentVisual.Get(), frameSurface.Get());
-    if (SUCCEEDED(hr))
-        hr = host.liveThumbnails.Publish(*host.dcompVisual.Get(), *host.dcompContentVisual.Get());
-    if (FAILED(hr))
+    // A widget patch updates the existing WUC scene. Rebinding the unchanged
+    // transparent DirectComposition surface would submit a separate frame.
+    // Check after drawing so newly requested thumbnails still get published.
+    const bool sceneOnly = partial && widgetContentPaint && !host.windowRegionPending &&
+        !compositionCommitPending_ && host.liveThumbnails.Empty();
+    if (!sceneOnly)
     {
-        RecoverFloatingDockCompositionFailure(
-            host, L"SetContent or live thumbnails", hr,
-            preserveExistingFrame && replacingSurface);
-        return false;
+        // Attach the initialized foreground after the sRGB candidate is ready.
+        hr = host.backdrop.SetDirectContentForSrgb(srgbKey, srgbPresented, dcompDevice_.Get(),
+            host.dcompContentVisual.Get(), frameSurface.Get());
+        if (SUCCEEDED(hr))
+            hr = host.liveThumbnails.Publish(*host.dcompVisual.Get(), *host.dcompContentVisual.Get());
+        if (FAILED(hr))
+        {
+            RecoverFloatingDockCompositionFailure(
+                host, L"SetContent or live thumbnails", hr,
+                preserveExistingFrame && replacingSurface);
+            return false;
+        }
+        if (replacingSurface)
+        {
+            RECT client{};
+            GetClientRect(host.hwnd, &client);
+            host.dcompSurface = frameSurface;
+            host.compWidth = static_cast<UINT>(
+                std::max<LONG>(1, client.right - client.left));
+            host.compHeight = static_cast<UINT>(
+                std::max<LONG>(1, client.bottom - client.top));
+        }
+        if (!CommitCompositionAnimationFrame())
+        {
+            RecoverFloatingDockCompositionFailure(
+                host, L"Queue Commit", E_FAIL);
+            return false;
+        }
+        if (!ApplyFloatingDockWindowRegion(host, reuseFootprint ? host.presentedFootprint : footprint))
+        {
+            RecoverFloatingDockCompositionFailure(host, L"Window region", E_FAIL, true);
+            return false;
+        }
+        if (!reuseFootprint)
+            host.presentedFootprint = std::move(footprint);
+        // Both backends now have complete candidate data. Publish from this same
+        // synchronous presentation endpoint, including native/menu message loops;
+        // do not leave content queued until the outer message pump returns.
+        // These independent devices cannot guarantee one common DWM display frame.
+        if (!FlushPendingCompositionCommit()) return false;
+        host.backdrop.OnDirectContentCommitted(dcompDevice_.Get());
     }
-    if (replacingSurface)
-    {
-        RECT client{};
-        GetClientRect(host.hwnd, &client);
-        host.dcompSurface = frameSurface;
-        host.compWidth = static_cast<UINT>(
-            std::max<LONG>(1, client.right - client.left));
-        host.compHeight = static_cast<UINT>(
-            std::max<LONG>(1, client.bottom - client.top));
-    }
-    if (!CommitCompositionAnimationFrame())
-    {
-        RecoverFloatingDockCompositionFailure(
-            host, L"Queue Commit", E_FAIL);
-        return false;
-    }
-    if (!ApplyFloatingDockWindowRegion(host, reuseFootprint ? host.presentedFootprint : footprint))
-    {
-        RecoverFloatingDockCompositionFailure(host, L"Window region", E_FAIL, true);
-        return false;
-    }
-    if (!reuseFootprint)
-        host.presentedFootprint = std::move(footprint);
-    // Both backends now have complete candidate data. Publish from this same
-    // synchronous presentation endpoint, including native/menu message loops;
-    // do not leave content queued until the outer message pump returns.
-    // These independent devices cannot guarantee one common DWM display frame.
-    if (!FlushPendingCompositionCommit()) return false;
-    host.backdrop.OnDirectContentCommitted(dcompDevice_.Get());
     // A widget-only patch changes foreground pixels inside an existing slot. Keep
     // the committed backdrop panels and their icon masks until a scene paint.
     if (stagedBackdrop && !(partial && widgetContentPaint))
