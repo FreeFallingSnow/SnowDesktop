@@ -46,24 +46,40 @@ UINT PowerMenuAccessMessage() noexcept
 // without recreating Shell_TrayWnd. Do not continuously fight a blocked edge.
 struct DisplayAutoHideRecovery
 {
-    ULONGLONG first = 0;
-    ULONGLONG last = 0;
+    ULONGLONG nextCheck = 0;
+    bool attempted = false;
+    bool finalCheck = false;
 
     constexpr void Schedule(ULONGLONG now)
     {
-        first = now + 1500;
-        last = now + 4000;
+        nextCheck = now + 1500;
+        finalCheck = false;
+    }
+
+    constexpr bool Due(ULONGLONG now) const
+    {
+        return !attempted || (nextCheck && now >= nextCheck);
     }
 
     constexpr bool Take(ULONGLONG now)
     {
-        if (last && now >= last)
+        if (!Due(now)) return false;
+        if (!attempted)
         {
-            *this = {};
-            return true;
+            // A replacement Shell_TrayWnd may have missed the broadcast or
+            // already see the final monitor count. Arm once on takeover.
+            attempted = true;
+            Schedule(now);
         }
-        if (!first || now < first) return false;
-        first = 0;
+        else if (finalCheck)
+            nextCheck = 0;
+        else
+        {
+            // Shell may not have been ready at either original deadline.
+            // Space the final check from the first usable opportunity.
+            nextCheck = now + 2500;
+            finalCheck = true;
+        }
         return true;
     }
 };
@@ -75,7 +91,6 @@ struct WindowState
     DWORD ownerId = 0;
     bool classic = false;
     bool primary = false, ownsAutoHide = false, updatingAutoHide = false;
-    bool autoHideEnableAttempted = false;
     DisplayAutoHideRecovery displayRecovery;
     int monitorCount = 0;
     bool verifyCloak = false;
@@ -608,7 +623,7 @@ bool Restore(HWND window, const std::shared_ptr<WindowState>& state)
 bool UpdateAutoHide(HWND window, const std::shared_ptr<WindowState>& state, bool requested)
 {
     if (!state->primary || state->updatingAutoHide) return true;
-    bool retry = false;
+    bool apply = !requested;
     if (!requested)
     {
         state->displayRecovery = {};
@@ -617,13 +632,13 @@ bool UpdateAutoHide(HWND window, const std::shared_ptr<WindowState>& state, bool
     }
     else
     {
+        const auto now = GetTickCount64();
         // Some driver paths omit WM_DISPLAYCHANGE on a reparented taskbar.
         const int count = GetSystemMetrics(SM_CMONITORS);
         if (count > 0 && state->monitorCount && count != state->monitorCount)
-            state->displayRecovery.Schedule(GetTickCount64());
+            state->displayRecovery.Schedule(now);
         if (count > 0) state->monitorCount = count;
-        retry = state->displayRecovery.Take(GetTickCount64());
-        if (state->classic && (!state->ownsAutoHide || retry))
+        if (state->classic && state->displayRecovery.Due(now))
         {
             // Win10 pumps sent messages inside TrayUI::OnCreate. ABM_SETSTATE
             // there can re-enter _ShouldAutoHideTray before its dependencies
@@ -634,6 +649,8 @@ bool UpdateAutoHide(HWND window, const std::shared_ptr<WindowState>& state, bool
                 !GetWindowThreadProcessId(GetShellWindow(), &shellProcess) ||
                 shellProcess != GetCurrentProcessId()) return false;
         }
+        // Only consume a check after the taskbar is ready for a write.
+        apply = state->displayRecovery.Take(now);
     }
     state->updatingAutoHide = true;
     struct ResetFlag { bool& flag; ~ResetFlag() { flag = false; } } reset{state->updatingAutoHide};
@@ -648,8 +665,6 @@ bool UpdateAutoHide(HWND window, const std::shared_ptr<WindowState>& state, bool
         state->ownsAutoHide = true;
     }
     const bool wanted = requested || state->mapping->autoHideRestore == TRUE;
-    const bool apply = !requested || !state->autoHideEnableAttempted || retry;
-    state->autoHideEnableAttempted = requested;
     // Preserve the pre-suppression state across retries. A successful
     // readback needs no write, even during the recovery window.
     if (apply && ((current & ABS_AUTOHIDE) != 0) != wanted)

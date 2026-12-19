@@ -457,6 +457,13 @@ bool DesktopApp::RefreshSystemTaskbarAppearance(
     const bool suppressionRequested = ShouldSuppressSystemTaskbar(dockSettings_, generalSettings_.dockEnabled);
     const bool hookRequired = snowdesktop::runtime_modules::Allowed(snowdesktop::runtime_modules::Module::Taskbar) && (appearanceRequired || protectActivation || suppressionRequested);
     const bool dockScoped = suppressionRequested && !dockSettings_.suppressSystemTaskbarAllMonitors;
+    struct RecoveryCheck
+    {
+        ULONGLONG after = 0;
+        bool lastSample = false;
+    };
+    static thread_local RecoveryCheck verification;
+    if (!hookRequired || !suppressionRequested || exitRequested_) verification = {};
     // A nested Shell callback can see the old containers with the new virtual
     // origin, or an empty tree. Do not publish a temporary loss of all targets.
     if (hookRequired && dockScoped && !exitRequested_ &&
@@ -534,15 +541,25 @@ bool DesktopApp::RefreshSystemTaskbarAppearance(
     std::vector<HMONITOR> dockMonitors;
     if (dockScoped)
     {
+        // The control timer can run before the debounced remap, or between
+        // failed attempts. Never project an old Dock onto the nearest live
+        // monitor. Use the committed layout again after the next valid sample.
+        if (displayTopologySignature_.empty() || CaptureDisplayTopologySignature() != displayTopologySignature_)
+            return false;
         for (const auto& container : containers_)
         {
             const auto* dock = dynamic_cast<DockContainer*>(container.get());
             if (!dock) continue;
-            // Match SyncPersistentDockHosts even when the animated Dock has
-            // no visible bounds, or the desktop renderer is being replaced.
-            if (const HMONITOR monitor = dock->GetMonitor())
-                dockMonitors.push_back(monitor);
+            // SynchronizeDockContainerAreas binds these in the same order.
+            // An incomplete rebuild must not remove or move a live target.
+            if (dockMonitors.size() >= dockAreas_.size()) return false;
+            RECT area = dockAreas_[dockMonitors.size()];
+            OffsetRect(&area, virtualLeft_, virtualTop_);
+            const HMONITOR monitor = MonitorFromRect(&area, MONITOR_DEFAULTTONULL);
+            if (!monitor || monitor != dock->GetMonitor()) return false;
+            dockMonitors.push_back(monitor);
         }
+        if (dockMonitors.size() != dockAreas_.size()) return false;
     }
     std::vector<SystemTaskbarTargetAppearance> targets;
     targets.reserve(context.windows.size());
@@ -606,26 +623,33 @@ bool DesktopApp::RefreshSystemTaskbarAppearance(
         dockSettings_.systemTaskbarBackdropEnabled, defaultAppearance, targets, appearanceRequired, suppressTaskbar);
     // The apply is asynchronous. Sample again on the normal control refresh
     // after Explorer has had time to process both the move and the request.
-    static thread_local ULONGLONG verifyAfter = 0;
     const bool settled = updatingDisplayTopology_ && !displayTopologyWindowSyncPending_ && forceWindowScan;
     const auto now = GetTickCount64();
-    if (!suppressionRequested) verifyAfter = 0;
-    else if (settled || (verifyAfter && now >= verifyAfter))
+    if (suppressionRequested && !exitRequested_ && (settled || (verification.after && now >= verification.after)))
     {
-        verifyAfter = settled ? now + 5000 : 0;
         const auto status = GetSystemTaskbarAutoHideStatus();
         const auto* nativeState = status == SystemTaskbarAutoHideStatus::Effective ? L"effective" :
             status == SystemTaskbarAutoHideStatus::Disabled ? L"disabled" :
             status == SystemTaskbarAutoHideStatus::RequiresBottom ? L"requires-bottom" :
             status == SystemTaskbarAutoHideStatus::NotEffective ? L"not-effective" : L"unavailable";
         const auto controlled = GetSystemTaskbarSuppressionRuntimeState() == SystemTaskbarBackdropRuntimeState::Active;
-        const auto message = std::wstring(L"TaskbarRecovery phase=") + (settled ? L"settled" : L"verify") +
+        // A same-process taskbar replacement can still be inside the 10 s
+        // reconnect delay at the first sample. Allow for takeover and both
+        // native checks before reporting a persistent failure.
+        const bool waiting = !settled && !verification.lastSample && !controlled &&
+            (!dockScoped || !dockMonitors.empty());
+        if (settled) verification = {now + 5000, false};
+        else if (waiting) verification = {now + 12000, true};
+        else verification = {};
+        const auto message = std::wstring(L"TaskbarRecovery phase=") + (settled ? L"settled" : waiting ? L"waiting" : L"verify") +
             L" scope=" + (dockScoped ? L"dock" : L"all") +
+            L" primary=" + std::to_wstring(reinterpret_cast<UINT_PTR>(primaryTaskbar)) +
             L" docks=" + std::to_wstring(dockMonitors.size()) + L" bars=" + std::to_wstring(targets.size()) +
             L" targets=" + std::to_wstring(std::ranges::count_if(targets, [](const auto& t) { return t.suppressTaskbar; })) +
             L" panel=" + std::to_wstring(std::ranges::any_of(targets, [](const auto& t) { return t.suppressTaskbar && t.shellPanelVisible; })) +
             L" autoHide=" + nativeState + L" controlled=" + std::to_wstring(controlled);
-        WriteDiagnosticLogEntry(message.c_str(), !settled && suppressTaskbar && !controlled
+        WriteDiagnosticLogEntry(message.c_str(), !settled && !waiting && !controlled &&
+            (suppressTaskbar || !primaryTaskbar)
             ? DiagnosticLogLevel::Warning : DiagnosticLogLevel::Info);
     }
     taskbarAppliedMonitorSceneRevision_ = monitorSceneRevision_;
