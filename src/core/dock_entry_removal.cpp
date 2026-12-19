@@ -114,8 +114,11 @@ void DockContainer::DrawEntryRemovals(ID2D1DeviceContext* context, bool fixedFol
         const float amount = removal.presence.Amount();
         if (amount <= 0.0f || !removal.snapshot) continue;
         const int size = std::max(1, static_cast<int>(std::lround(static_cast<float>(ItemIconSize()) * amount)));
-        const float left = (cell.left + cell.right - size) * 0.5f;
-        const float top = (cell.top + cell.bottom - size) * 0.5f;
+        // DrawContents already resolved focus for this frame.
+        const RECT visual = MagnifyElementRect(cell, magnificationFocusRect_,
+            app_->lastMousePoint_, GetMagnificationLayout());
+        const float left = (visual.left + visual.right - size) * 0.5f;
+        const float top = (visual.top + visual.bottom - size) * 0.5f;
         context->DrawBitmap(removal.snapshot.Get(), D2D1::RectF(left, top, left + size, top + size),
             amount, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
     }

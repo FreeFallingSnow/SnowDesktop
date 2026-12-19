@@ -2374,12 +2374,25 @@ RECT DockContainer::MagnifyElementRect(const RECT& baseRect, const RECT& focusRe
     const RECT& waveFocus = waveExiting ? motion.focus : focusRect;
     const int pointerAxis = waveExiting ? motion.axis : (vertical ? pointer.y : pointer.x);
 
-    const auto separatorZone = layout.SeparatorZoneOf(baseRect);
-    if (separatorZone != MagnificationZone::None)
+    auto gapZone = layout.SeparatorZoneOf(baseRect);
+    // Exiting cells occupy space but are not focus or wave targets. Move
+    // them with the same gap as any adjacent manual dividers.
+    if (gapZone == MagnificationZone::None && zone == MagnificationZone::None && !entryRemovalCells_.empty())
+    {
+        const auto& removals = entryRemovals_->Entries();
+        for (const auto& [index, cell] : entryRemovalCells_)
+        {
+            if (index >= removals.size() || !EqualRect(&cell, &baseRect)) continue;
+            gapZone = !layout.scrollsFiles && removals[index].group == snowdesktop::dock_entry_removal::Group::Folder
+                ? MagnificationZone::Trailing : MagnificationZone::Leading;
+            break;
+        }
+    }
+    if (gapZone != MagnificationZone::None)
     {
         const auto start = [vertical](const RECT& rect) { return vertical ? rect.top : rect.left; };
         const auto end = [vertical](const RECT& rect) { return vertical ? rect.bottom : rect.right; };
-        const auto cells = layout.edgeAnchored ? layout.ForZone(separatorZone) : std::span<const RECT>(layout.candidates);
+        const auto cells = layout.edgeAnchored ? layout.ForZone(gapZone) : std::span<const RECT>(layout.candidates);
         const RECT* before = nullptr;
         const RECT* after = nullptr;
         for (const RECT& cell : cells)
