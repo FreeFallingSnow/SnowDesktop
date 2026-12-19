@@ -42,6 +42,32 @@ UINT PowerMenuAccessMessage() noexcept
     return message;
 }
 
+// Reuse the taskbar's existing timer. A display change can drop ABS_AUTOHIDE
+// without recreating Shell_TrayWnd. Do not continuously fight a blocked edge.
+struct DisplayAutoHideRecovery
+{
+    ULONGLONG first = 0;
+    ULONGLONG last = 0;
+
+    constexpr void Schedule(ULONGLONG now)
+    {
+        first = now + 1500;
+        last = now + 4000;
+    }
+
+    constexpr bool Take(ULONGLONG now)
+    {
+        if (last && now >= last)
+        {
+            *this = {};
+            return true;
+        }
+        if (!first || now < first) return false;
+        first = 0;
+        return true;
+    }
+};
+
 struct WindowState
 {
     SharedState* mapping = nullptr;
@@ -50,6 +76,9 @@ struct WindowState
     bool classic = false;
     bool primary = false, ownsAutoHide = false, updatingAutoHide = false;
     bool autoHideEnableAttempted = false;
+    DisplayAutoHideRecovery displayRecovery;
+    int monitorCount = 0;
+    bool verifyCloak = false;
     AppBarMessage appBarMessage = nullptr;
     CursorPosition cursorPosition = &GetCursorPos;
     CloakWriter cloakWriter = nullptr;
@@ -579,10 +608,22 @@ bool Restore(HWND window, const std::shared_ptr<WindowState>& state)
 bool UpdateAutoHide(HWND window, const std::shared_ptr<WindowState>& state, bool requested)
 {
     if (!state->primary || state->updatingAutoHide) return true;
-    if (!state->ownsAutoHide)
+    bool retry = false;
+    if (!requested)
     {
-        if (!requested) return true;
-        if (state->classic)
+        state->displayRecovery = {};
+        state->monitorCount = 0;
+        if (!state->ownsAutoHide) return true;
+    }
+    else
+    {
+        // Some driver paths omit WM_DISPLAYCHANGE on a reparented taskbar.
+        const int count = GetSystemMetrics(SM_CMONITORS);
+        if (count > 0 && state->monitorCount && count != state->monitorCount)
+            state->displayRecovery.Schedule(GetTickCount64());
+        if (count > 0) state->monitorCount = count;
+        retry = state->displayRecovery.Take(GetTickCount64());
+        if (state->classic && (!state->ownsAutoHide || retry))
         {
             // Win10 pumps sent messages inside TrayUI::OnCreate. ABM_SETSTATE
             // there can re-enter _ShouldAutoHideTray before its dependencies
@@ -607,10 +648,10 @@ bool UpdateAutoHide(HWND window, const std::shared_ptr<WindowState>& state, bool
         state->ownsAutoHide = true;
     }
     const bool wanted = requested || state->mapping->autoHideRestore == TRUE;
-    const bool apply = !requested || !state->autoHideEnableAttempted;
+    const bool apply = !requested || !state->autoHideEnableAttempted || retry;
     state->autoHideEnableAttempted = requested;
-    // Attempt enable once for this suppression request. Further attempts are
-    // explicit so an unavailable edge does not continuously change Shell state.
+    // Preserve the pre-suppression state across retries. A successful
+    // readback needs no write, even during the recovery window.
     if (apply && ((current & ABS_AUTOHIDE) != 0) != wanted)
     {
         data.lParam = static_cast<LPARAM>(wanted ? current | ABS_AUTOHIDE :
@@ -780,10 +821,18 @@ bool Update(HWND window, const std::shared_ptr<WindowState>& state, bool force)
     }
     const bool suppress = (!permanent || autoHideReady) && (ShouldSuppressTaskbar(snapshot, reinterpret_cast<std::uintptr_t>(window),
         protection.now, protectStart) || temporary) && !contextMenu;
-    bool cloakChanged = false;
+    bool cloakChanged = false, repairCloak = false;
     BOOL restoreCloak = FALSE;
     {
         std::lock_guard lock(state->mutex);
+        // Explorer/DWM can drop the application cloak while retaining the
+        // same HWND. Confirm only on control refresh, not every timer tick.
+        if (std::exchange(state->verifyCloak, false) && permanent && suppress && state->cloaked)
+        {
+            DWORD actual = 0;
+            repairCloak = SUCCEEDED(DwmGetWindowAttribute(window, DWMWA_CLOAKED, &actual, sizeof(actual))) &&
+                !(actual & DWM_CLOAKED_APP);
+        }
         if (suppress != state->cloaked)
         {
             if (suppress)
@@ -801,13 +850,13 @@ bool Update(HWND window, const std::shared_ptr<WindowState>& state, bool force)
             cloakChanged = true;
         }
     }
-    if (cloakChanged)
+    if (cloakChanged || repairCloak)
     {
         const BOOL value = suppress ? TRUE : restoreCloak;
         const HRESULT result = WriteCloak(window, state, value, !suppress);
         InterlockedExchange(&state->mapping->suppressionStatus,
             FAILED(result) ? kStatusFailed : (snapshot.suppressTaskbar ? kStatusApplied : kStatusIdle));
-        if (FAILED(result))
+        if (FAILED(result) && cloakChanged)
         {
             std::lock_guard lock(state->mutex);
             state->cloaked = !suppress;
@@ -913,6 +962,8 @@ LRESULT CALLBACK Subclass(HWND window, UINT message, WPARAM wParam, LPARAM lPara
         Detach(window, state, true);
         return DefSubclassProc(window, message, wParam, lParam);
     }
+    if ((message == WM_DISPLAYCHANGE || message == WM_DPICHANGED) && state->primary && state->ownsAutoHide)
+        state->displayRecovery.Schedule(GetTickCount64());
     // These are explicit taskbar keyboard/mouse operations, not passive
     // WM_ACTIVATE/WM_SETFOCUS caused by another application minimizing.
     const bool powerUserMenu = IsPowerUserMenuHotkey(message, lParam);
@@ -978,6 +1029,7 @@ LRESULT CALLBACK Subclass(HWND window, UINT message, WPARAM wParam, LPARAM lPara
     const UINT apply = RegisterWindowMessageW(kApplyMessageName);
     if (message == apply)
     {
+        state->verifyCloak = true;
         if (wParam == state->ownerId && lParam == kStartMenuBeginCommand)
         { std::lock_guard lock(state->mutex); state->startMenu.Reset(); }
         const bool updated = Update(window, state, false);

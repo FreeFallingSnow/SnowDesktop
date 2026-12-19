@@ -894,6 +894,10 @@ void DesktopApp::RefreshDisplayTopologyIfChanged()
         }
         if (settling)
         {
+            // Republish the Dock/monitor assignment even if Explorer kept its
+            // PID and the foreground window did not change during hot-plug.
+            if (dockSettings_.suppressSystemTaskbar && IsSystemTaskbarHookRequired(dockSettings_) && hostCurrent())
+                RefreshSystemTaskbarAppearance(true);
             const auto message = L"DisplayTopology settled monitors=" + std::to_wstring(gridPages_.size()) +
                 L" pages=" + std::to_wstring(savedPageIds_.size()) +
                 L" hiddenPages=" + std::to_wstring(displayTopologyHiddenPageIds_.size()) +
