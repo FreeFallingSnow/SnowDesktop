@@ -908,9 +908,12 @@ void FolderMapping::ApplyMarqueeSelection(const RECT& contentRect)
 
     const auto& visibleEntries = GetVisibleEntryIndices();
     const int scroll = GetScrollOffset();
+    const auto& pending = PendingFileLayout();
     for (size_t i = 0; i < visibleEntries.size(); ++i)
     {
-        RECT itemRect = FolderMappingItemRect(this, i);
+        const auto position = pending.Member(i);
+        if (!position) continue;
+        RECT itemRect = FolderMappingItemRect(this, *position);
         OffsetRect(&itemRect, 0, scroll);
         size_t entryIndex = visibleEntries[i];
         if (entryIndex < data_->folderEntries.size())

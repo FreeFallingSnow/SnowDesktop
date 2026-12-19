@@ -874,14 +874,17 @@ void CollectionGroup::ApplyMarqueeSelection(
 
     const auto& keys = GetVisibleItemKeys();
     const int scroll = GetScrollOffset();
+    const auto& pending = PendingFileLayout();
     for (size_t i = 0; i < keys.size(); ++i)
     {
+        const auto position = pending.Member(i);
+        if (!position) continue;
         const size_t itemIndex =
             app_->FindItemIndexByKey(keys[i]);
         if (itemIndex >= app_->items_.size())
             continue;
         RECT itemRect =
-            CollectionGroupItemRect(this, i);
+            CollectionGroupItemRect(this, *position);
         app_->items_[itemIndex].selected =
             snowdesktop::collection_group_rules::
                 MarqueeSelectsViewportItem(

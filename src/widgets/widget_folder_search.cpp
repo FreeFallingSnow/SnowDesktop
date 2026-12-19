@@ -846,9 +846,13 @@ void ScrollingItemWidget::ApplyFolderSearchMarquee(const RECT& contentRect)
     for (size_t index : FolderSearchSelectedIndices())
         if (auto* item = FolderSearchItem(index, true)) item->SetSelected(false);
     const int scroll = GetScrollOffset();
+    const auto& pending = PendingFileLayout();
     for (size_t i = 0; i < FolderSearchCount(); ++i)
     {
-        RECT cell = FolderSearchItemRect(i); OffsetRect(&cell, 0, scroll);
+        const auto position = pending.Member(i);
+        if (!position) continue;
+        RECT cell = FolderSearchItemRect(*position);
+        OffsetRect(&cell, 0, scroll);
         if (RectsIntersect(cell, contentRect))
             if (auto* item = FolderSearchItem(i, true)) item->SetSelected(true);
     }

@@ -445,13 +445,16 @@ void DesktopApp::EnsureCollectionPopupFanItemVisible(size_t index)
     if (!widget || !UsesCollectionPopupFan(*widget) || index >= GetPopupItemCount(*widget)) return;
     const size_t visible = GetCollectionPopupFanVisibleCount(popupRect_);
     const double current = GetCollectionPopupFanScrollOffset(popupRect_);
-    const double position = static_cast<double>(index);
+    const auto& pending = FileDropMemberLayout(*widget, nullptr);
+    const auto member = pending.Member(index);
+    if (!member) return;
+    const double position = static_cast<double>(*member);
     double target = current;
     if (position < current) target = position;
     else if (position > current + static_cast<double>(visible) - 1)
         target = position - static_cast<double>(visible) + 1;
     popupFanScroll_.MoveTo(target, snowdesktop::collection_popup_layout::FanMaximumScroll(
-        GetPopupItemCount(*widget), visible),
+        pending.Count(GetPopupItemCount(*widget)), visible),
         snowdesktop::UiAnimationScheduler::MonotonicMilliseconds(), 0);
 }
 
@@ -1160,11 +1163,15 @@ RECT DesktopApp::GetCollectionPopupItemTextRect(
     if (widget && UsesCollectionPopupFan(*widget))
     {
         const RECT popup = GetCollectionPopupRect(*widget);
+        const auto& pending = FileDropMemberLayout(*widget, nullptr);
+        const size_t count = GetPopupItemCount(*widget);
         const auto range = layout::FanVisibleRange(
             GetCollectionPopupFanScrollOffset(popup), GetCollectionPopupFanVisibleCount(popup),
-            GetPopupItemCount(*widget));
-        for (size_t i = range.first; i < range.end; ++i)
+            pending.Count(count));
+        const auto [first, end] = pending.ModelRange({range.first, range.end}, count);
+        for (size_t i = first; i < end; ++i)
         {
+            if (!IsCollectionPopupFanItemVisible(popup, i)) continue;
             const auto item = GetCollectionPopupFanItem(popup, i);
             const RECT bounds = layout::FanItemBounds(item);
             if (EqualRect(&bounds, &itemRect))

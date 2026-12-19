@@ -1523,11 +1523,14 @@ void FileGroup::ApplyMarqueeSelection(
             }
         }
         const int scroll = GetScrollOffset();
+        const auto& pending = PendingFileLayout();
         for (size_t i = 0;
              i < results.size(); ++i)
         {
+            const auto position = pending.Member(i);
+            if (!position) continue;
             RECT item =
-                FileGroupSearchItemRect(this, i);
+                FileGroupSearchItemRect(this, *position);
             OffsetRect(&item, 0, scroll);
             if (!RectsIntersect(item, contentRect))
                 continue;

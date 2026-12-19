@@ -1286,7 +1286,7 @@ void Collection::ApplyMarqueeSelection(const RECT& contentRect)
     for (size_t i = 0; i < data_->itemKeys.size(); ++i)
     {
         RECT itemRect{};
-        const auto position = IsLargeFolderMode() ? pending.Member(i) : i;
+        const auto position = pending.Member(i);
         if (position && *position < interactiveCount)
             itemRect = scrolling ? CollectionItemRect(this, *position)
                 : GetCollectionSlotRect(this, *position, GetBodyRect());

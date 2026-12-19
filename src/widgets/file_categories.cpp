@@ -674,12 +674,15 @@ void FileCategories::ApplyMarqueeSelection(const RECT& contentRect)
 
     const auto& keys = GetSearchResultKeys();
     const int scroll = GetScrollOffset();
+    const auto& pending = PendingFileLayout();
     for (size_t i = 0; i < keys.size(); ++i)
     {
+        const auto position = pending.Member(i);
+        if (!position) continue;
         size_t itemIndex = app_->FindItemIndexByKey(keys[i]);
         if (itemIndex == static_cast<size_t>(-1))
             continue;
-        RECT itemRect = FileCategoryItemRect(this, i);
+        RECT itemRect = FileCategoryItemRect(this, *position);
         OffsetRect(&itemRect, 0, scroll);
         app_->GetDesktopItems()[itemIndex].selected =
             RectsIntersect(itemRect, contentRect);
