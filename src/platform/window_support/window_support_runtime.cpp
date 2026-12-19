@@ -16,6 +16,7 @@
 #include <deque>
 #include <mutex>
 #include <span>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -29,6 +30,24 @@ bool IsPinAction(WindowAction action) noexcept
     return action == WindowAction::Pin || action == WindowAction::Unpin;
 }
 
+// Skydive keeps its taskbar proxy iconic while a separate WinUI window
+// on the same UI thread receives the activation.
+bool IsSkydiveRestoreComplete(const protocol::WindowIdentity& target) noexcept
+{
+    const HWND foreground = GetForegroundWindow();
+    if (!foreground || foreground == protocol::Window(target)) return false;
+    const auto active = protocol::Capture(foreground);
+    if (active.process != target.process || active.thread != target.thread) return false;
+
+    wchar_t name[256]{};
+    if (!GetClassNameW(protocol::Window(target), name, 256) ||
+        !std::wstring_view{name}.starts_with(L"OpenAI.Skydive.Taskbar."))
+        return false;
+    return GetClassNameW(foreground, name, 256) &&
+        std::wstring_view{name} == L"WinUIDesktopWin32WindowClass" &&
+        IsWindowVisible(foreground) && !IsIconic(foreground);
+}
+
 bool ActionStillPending(WindowAction action, const protocol::WindowIdentity& target) noexcept
 {
     if (!protocol::Current(target)) return false;
@@ -38,7 +57,8 @@ bool ActionStillPending(WindowAction action, const protocol::WindowIdentity& tar
     case WindowAction::Pin: return (GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOPMOST) == 0;
     case WindowAction::Unpin: return (GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
     case WindowAction::Minimize: return !IsIconic(window);
-    case WindowAction::Restore: return IsIconic(window) || !IsWindowVisible(window);
+    case WindowAction::Restore:
+        return (IsIconic(window) || !IsWindowVisible(window)) && !IsSkydiveRestoreComplete(target);
     case WindowAction::Close: return IsWindowVisible(window) && IsWindowEnabled(window);
     default: return false;
     }
