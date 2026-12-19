@@ -483,6 +483,8 @@
 
 - **跨会话续等（2026-12-15）**。Task `thermal-card` 的前台工具连接中断后，`scripts/build.bat wait thermal-card -Batch f01b70748e584909bb345757421190b8 -Revision 0` 在原 Run `22b8cfa0dede4cdcbc28bee074981bee` 测试结束时退出 1，报告 `Candidate observed tools/environment changed; capture a new context. Changed fields: PATH.`。另查该批次归档，结果为 `passed`，激活成功，7 项测试全部通过。当前 Release EXE 的 SHA-256 与激活回执一致，已复用该结果。建议只读续等在提示环境差异时同时列出已归档的执行结果及路径。
 
+- **更新后续等（2026-12-19，实测）**。Codex 更新中断前台会话后，Task `display-taskbar-hide-1218` 用 `scripts/build.bat wait display-taskbar-hide-1218 -Batch 3af96155eb444301a6c8874084a564be -Revision 0` 续等。原 Run `195358b149544eabad4cb5a9608d4a74` 测试结束后，观察命令退出 1 并报告 `Candidate observed tools/environment changed; capture a new context. Changed fields: PATH, tools.`。核对批次归档和产物清单，结果为 `passed`、输入稳定、激活成功，4 项测试通过，原检出 EXE 和任务栏 DLL 哈希均匹配。复用原结果，未重交构建。建议续等返回环境差异时同时给出原 Run 归档路径和结果，方便区分观察失败和构建失败。
+
 ### CF-015 模块计划无法声明临时定向验证
 
 - **正式和临时检查无法同报（2026-11-27）**：Task `launcher-optional-missing`、批次 `1b12c09908f947d4b0787a0128b328ce` 修订 0 同时需要本地化、启动契约及隔离 Steam 目录探针。首次 `plan -Scope module -Suites selected -TemporaryVerification …` 返回 `TemporaryVerification describes the separate observation for a module plan with -Suites none.`，修正为在同一计划理由中记录临时探针，继续保留两项正式检查。未由此新增构建。临时探针暂无结构化的计划引用，后续可允许同一模块计划同时声明正式测试和独立临时观察。
