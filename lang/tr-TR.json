@@ -48,7 +48,7 @@
   "statusBar.inputMethod.switch": "Giriş modunu değiştirmek için sol tıklayın; Girdi yöntemi menüsü için sağ tıklayın",
   "app.settings.popup_hover_open": "Hover'da açılır pencereleri aç",
   "app.settings.popup_hover_delay": "Hover gecikmesi",
-  "app.settings.popup_hover_open_hint": "Dock klasör, koleksiyon ve masaüstü koleksiyonuna uygulanır düğmeleri genişletin.",
+  "app.settings.popup_hover_open_hint": "Dock klasörleri ve bileşenleri ile masaüstü dosyaları, dosya grupları, klasör eşlemeleri, koleksiyonlar ve koleksiyon gruplarının genişletme düğmeleri için geçerlidir.",
   "app.widget.removal.title": "Bileşen silinsin mi?",
   "app.widget.removal.content": "\"{0}\" nin silinmesi, bu bileşen örneği tarafından kaydedilen verileri siler. Bu geri alınamaz.",
   "settings.contextMenu.inspectDesktop": "Masaüstü menüsünü inceleyin",

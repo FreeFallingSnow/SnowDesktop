@@ -48,7 +48,7 @@
   "statusBar.inputMethod.switch": "左鍵切換輸入模式，右鍵開啟輸入法選單",
   "app.settings.popup_hover_open": "懸停延遲展開彈出視窗",
   "app.settings.popup_hover_delay": "懸停延遲",
-  "app.settings.popup_hover_open_hint": "適用於 Dock 資料夾、集合，以及桌面集合的展開按鈕。",
+  "app.settings.popup_hover_open_hint": "適用於 Dock 中的資料夾和元件，以及桌面檔案、檔案群組、資料夾對應、集合和集合組的展開入口。",
   "app.widget.removal.title": "刪除元件？",
   "app.widget.removal.content": "刪除「{0}」將清除這個元件實例儲存的資料。此操作無法復原。",
   "settings.contextMenu.inspectDesktop": "檢查桌面功能表",

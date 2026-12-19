@@ -48,7 +48,7 @@
   "statusBar.inputMethod.switch": "Linksklick wechselt den Eingabemodus; Rechtsklick öffnet das Menü der Eingabemethode",
   "app.settings.popup_hover_open": "Popups bei Mauszeigerkontakt öffnen",
   "app.settings.popup_hover_delay": "Verzögerung beim Überfahren",
-  "app.settings.popup_hover_open_hint": "Gilt für Dock-Ordner, Sammlungen und die Schaltflächen zum Aufklappen von Desktop-Sammlungen.",
+  "app.settings.popup_hover_open_hint": "Gilt für Ordner und Widgets im Dock sowie für das Aufklappen von Desktop-Dateien, Dateigruppen, Ordnerzuordnungen, Sammlungen und Sammlungsgruppen.",
   "app.widget.removal.title": "Komponente löschen?",
   "app.widget.removal.content": "Beim Löschen von „{0}“ werden die von dieser Komponenteninstanz gespeicherten Daten gelöscht. Dies kann nicht rückgängig gemacht werden.",
   "settings.contextMenu.inspectDesktop": "Desktopmenü prüfen",

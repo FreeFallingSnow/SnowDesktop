@@ -48,7 +48,7 @@
   "statusBar.inputMethod.switch": "Kliknij lewym kliknięciem, aby zmienić tryb wejścia; kliknij prawym kliknięciem dla menu metody wejścia",
   "app.settings.popup_hover_open": "Otwórz wyskakiwanie na huśtawce",
   "app.settings.popup_hover_delay": "Opóźnienie na podnośniku",
-  "app.settings.popup_hover_open_hint": "Dotyczy Dock folderów, kolekcji i przycisków zbiórki desktopowej.",
+  "app.settings.popup_hover_open_hint": "Dotyczy folderów i widżetów w Docku oraz przycisków rozwijania plików pulpitu, grup plików, mapowań folderów, kolekcji i grup kolekcji.",
   "app.widget.removal.title": "Zdejmij komponent?",
   "app.widget.removal.content": "Usuwanie „{0}” usuwa dane zapisane przez tę instancję składową.",
   "settings.contextMenu.inspectDesktop": "Sprawdź menu pulpitu",

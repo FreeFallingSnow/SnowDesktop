@@ -48,7 +48,7 @@
   "statusBar.inputMethod.switch": "Левый-клик, чтобы переключить режим ввода; правой-клик для меню метода ввода",
   "app.settings.popup_hover_open": "Открытые всплывающие окна на виселице",
   "app.settings.popup_hover_delay": "Ховер задержка",
-  "app.settings.popup_hover_open_hint": "Это относится к Dock папкам, коллекциям и десктопной коллекции расширяют кнопки.",
+  "app.settings.popup_hover_open_hint": "Действует для папок и виджетов в Dock, а также для кнопок раскрытия файлов рабочего стола, групп файлов, сопоставленных папок, коллекций и групп коллекций.",
   "app.widget.removal.title": "Удаление компонентов?",
   "app.widget.removal.content": "Удаление «{0}» удалит данные, сохранившиеся этим компонентом.",
   "settings.contextMenu.inspectDesktop": "Проверка десктопного меню",

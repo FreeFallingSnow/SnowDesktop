@@ -48,7 +48,7 @@
   "statusBar.inputMethod.switch": "Left-click to switch input mode; right-click for the input method menu",
   "app.settings.popup_hover_open": "Open popups on hover",
   "app.settings.popup_hover_delay": "Hover delay",
-  "app.settings.popup_hover_open_hint": "Applies to Dock folders, collections and desktop collection expand buttons.",
+  "app.settings.popup_hover_open_hint": "Hover over Dock folders or widgets, or the expand controls for Desktop Files, File Groups, Folder Mappings, Collections and Collection Groups.",
   "app.widget.removal.title": "Delete component?",
   "app.widget.removal.content": "Deleting “{0}” will erase the data saved by this component instance. This cannot be undone.",
   "settings.contextMenu.inspectDesktop": "Inspect desktop menu",

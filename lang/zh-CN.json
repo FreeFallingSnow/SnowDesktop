@@ -48,7 +48,7 @@
   "statusBar.inputMethod.switch": "左键切换输入模式，右键打开输入法菜单",
   "app.settings.popup_hover_open": "悬停延时展开弹窗",
   "app.settings.popup_hover_delay": "悬停延时",
-  "app.settings.popup_hover_open_hint": "适用于 Dock 文件夹、集合，以及桌面集合的展开按钮。",
+  "app.settings.popup_hover_open_hint": "适用于 Dock 文件夹和组件、桌面单格组件（桌面文件、文件组、文件夹映射、集合、集合组）及集合展开按钮。",
   "app.widget.removal.title": "删除组件？",
   "app.widget.removal.content": "删除“{0}”将清除该组件实例保存的数据。此操作无法撤销。",
   "settings.contextMenu.inspectDesktop": "检查桌面菜单",

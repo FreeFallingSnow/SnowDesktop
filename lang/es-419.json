@@ -48,7 +48,7 @@
   "statusBar.inputMethod.switch": "Clic izquierdo para cambiar el modo de entrada; clic derecho para abrir el menú del método de entrada",
   "app.settings.popup_hover_open": "Abrir ventanas emergentes al pasar el cursor",
   "app.settings.popup_hover_delay": "Tiempo de espera al pasar el cursor",
-  "app.settings.popup_hover_open_hint": "Se aplica a las carpetas del Dock, las colecciones y los botones para expandir colecciones del escritorio.",
+  "app.settings.popup_hover_open_hint": "Se aplica a las carpetas y widgets del Dock y a los controles para expandir archivos del escritorio, grupos de archivos, carpetas asignadas, colecciones y grupos de colecciones.",
   "app.widget.removal.title": "¿Eliminar el componente?",
   "app.widget.removal.content": "Al eliminar «{0}», se borrarán los datos guardados por esta instancia del componente. Esta acción no se puede deshacer.",
   "settings.contextMenu.inspectDesktop": "Examinar menú del escritorio",

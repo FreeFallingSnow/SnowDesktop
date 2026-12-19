@@ -48,7 +48,7 @@
   "statusBar.inputMethod.switch": "左クリックで入力モードを切り替え、右クリックで入力方式のメニューを表示",
   "app.settings.popup_hover_open": "マウスを重ねてポップアップを開く",
   "app.settings.popup_hover_delay": "マウスを重ねてから開くまでの時間",
-  "app.settings.popup_hover_open_hint": "Dock フォルダー、コレクション、デスクトップのコレクション展開ボタンに適用します。",
+  "app.settings.popup_hover_open_hint": "Dock のフォルダーやウィジェット、デスクトップファイル、ファイルグループ、フォルダーマッピング、コレクション、コレクショングループの展開操作に適用されます。",
   "app.widget.removal.title": "ウィジェットを削除しますか？",
   "app.widget.removal.content": "「{0}」を削除すると、このウィジェットに保存されたデータが消去されます。この操作は元に戻せません。",
   "settings.contextMenu.inspectDesktop": "デスクトップメニューを確認",
