@@ -194,21 +194,35 @@ function Get-CandidateSourceDigest($Files,[string]$ContextDigest) {
     foreach($file in $Files){[void]$text.Append($file.path).Append([char]0).Append($file.state).Append([char]0).Append($file.sha256).Append([char]0).Append($file.bytes).Append("`n")}
     return Get-VerificationTextDigest $text.ToString()
 }
-function Get-CandidateCompilerContextDigest($Context) {
+function Copy-CandidateContextFields($Observed,[string]$Exclude='') {
+    # Live bindings contain ordered dictionaries, stored manifests contain objects.
+    $copy=[ordered]@{}
+    if($Observed -is [Collections.IDictionary]){
+        foreach($name in $Observed.Keys){if($name -ne $Exclude){$copy[$name]=$Observed[$name]}}
+    }else{
+        foreach($property in $Observed.PSObject.Properties){if($property.Name -ne $Exclude){$copy[$property.Name]=$property.Value}}
+    }
+    return $copy
+}
+function Get-CandidateCompilerContextDigest($Context,[switch]$LegacyPowerShellPath) {
     # Configuration and checkout identity remain in the snapshot, but a
     # multi-config compiler tree does not need a new cache for either alone.
     # PATH remains part of the complete snapshot identity. Cache invalidation
     # follows the actual resolved tools; unrelated launcher PATH entries must
     # not discard configuration. Unknown explicit selectors retain PATH above.
-    $environment=[ordered]@{}
-    $observed=$Context.binding.environment
-    if($observed -is [Collections.IDictionary]){
-        foreach($name in $observed.Keys){if($name -ne 'PATH'){$environment[$name]=$observed[$name]}}
-    }else{
-        foreach($property in $observed.PSObject.Properties){if($property.Name -ne 'PATH'){$environment[$property.Name]=$property.Value}}
+    $environment=Copy-CandidateContextFields $Context.binding.environment 'PATH'
+    $tools=$Context.binding.tools
+    # Normal configure refreshes generated commands with the current launcher.
+    # Moving the identical engine alone does not require cmake --fresh.
+    if(-not $LegacyPowerShellPath -and $tools){
+        $tools=Copy-CandidateContextFields $tools
+        if($tools['powershell']){
+            $engine=Copy-CandidateContextFields $tools['powershell'] 'path'
+            if($engine['sha256'] -is [string] -and $engine['sha256'] -match '^[0-9a-f]{64}\z'){$tools['powershell']=$engine}
+        }
     }
     return Get-VerificationTextDigest ([pscustomobject]@{presets=$Context.binding.presets;
-        environment=$environment;tools=$Context.binding.tools;compilerTools=(Get-Field $Context.binding 'compilerTools')}|ConvertTo-Json -Depth 10 -Compress)
+        environment=$environment;tools=$tools;compilerTools=(Get-Field $Context.binding 'compilerTools')}|ConvertTo-Json -Depth 10 -Compress)
 }
 function New-CandidateSnapshot([string]$Root,[string]$TaskId,[long]$RequirementsRevision,[string]$Configuration,[string]$ExtraInputs,[string]$ExpectedDigest,[scriptblock]$CheckCancellation) {
     Assert-EntryExecutionOwner $Root
@@ -330,6 +344,38 @@ function Get-CandidateContextMismatch($Expected,$Observed) {
     $detail=if($changed.Count){' Changed fields: '+($changed -join ', ')+'.'}else{''}
     return ('Candidate observed tools/environment changed; capture a new context.'+$detail)
 }
+function Get-CandidateConfigurationReset([string]$ResetPath,$CompilerContext,$PreviousContext,$Previous,[string]$Archive='') {
+    $unchanged=$PreviousContext -and (Get-CandidateCompilerContextDigest $PreviousContext) -eq $CompilerContext
+    $fresh=[pscustomobject]@{schemaVersion=1;compilerContextDigest=$CompilerContext;configured=@()}
+    if(-not $unchanged -and -not $Archive){return $fresh}
+    if(-not [IO.File]::Exists($ResetPath)){
+        if($unchanged){return}
+        return $fresh
+    }
+    $reset=$null
+    try{$reset=Read-CandidateJson $ResetPath -RequireObject}catch{if(-not $Archive){throw}}
+    $digest=Get-Field $reset 'compilerContextDigest' ''
+    $valid=(Get-Field $reset 'schemaVersion' 0) -eq 1 -and $digest -is [string]
+    if($valid -and $digest -eq $CompilerContext){
+        if($unchanged){return}
+        return $fresh
+    }
+    # Migrate only a marker bound to the verified old snapshot. Keep
+    # configured keys exactly as recorded, including pending resets.
+    if($valid -and $unchanged -and $digest -eq (Get-Field $Previous 'compilerContextDigest') -and
+        $digest -eq (Get-CandidateCompilerContextDigest $PreviousContext -LegacyPowerShellPath)){
+        $reset.compilerContextDigest=$CompilerContext
+        return $reset
+    }
+    if(-not $Archive){throw 'Compiler configuration reset identity changed.'}
+    [IO.File]::Copy($ResetPath,(Resolve-CandidatePath $Archive 'configuration-reset.json'),$false)
+    return $fresh
+}
+function Write-CandidateConfigurationReset([string]$ResetPath,$Reset) {
+    if(-not $Reset){return}
+    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($ResetPath))
+    Write-CandidateJson $Reset $ResetPath
+}
 function Set-CandidateSlotSource($Snapshot,$Lease) {
     if(-not $Lease.lease -or -not $Lease.lease.CanWrite){throw 'A live candidate slot lease is required.'}
     $manifest=$Snapshot.manifest
@@ -338,10 +384,14 @@ function Set-CandidateSlotSource($Snapshot,$Lease) {
     $old=if([IO.File]::Exists($Lease.state)){Read-CandidateJson $Lease.state}else{$null}
     if($old -and ($old.source -ne $Lease.source -or $old.output -ne $Lease.output)){throw 'Compiler workspace provenance changed.'}
     [void][IO.Directory]::CreateDirectory($Lease.source);[void][IO.Directory]::CreateDirectory($Lease.output)
+    $compilerContext=Get-CandidateCompilerContextDigest $manifest.context
+    $resetPath=Resolve-CandidatePath $Lease.output 'collaboration/configuration-reset.json'
+    $reset=$null
     $previous=@{}
     if($old){
         $oldSnapshot=Read-CandidateManifest $manifest.sourceRoot $old.snapshot -VerifyObjects -StoreContext $Snapshot.store
         if($old.manifestDigest -ne $oldSnapshot.digest){throw 'Candidate slot provenance changed.'}
+        $reset=Get-CandidateConfigurationReset $resetPath $compilerContext $oldSnapshot.manifest.context $old
         foreach($file in $oldSnapshot.manifest.files){$previous[$file.path]=$file}
     }
     $next=@{};foreach($file in $manifest.files){$next[$file.path]=$file}
@@ -377,12 +427,7 @@ function Set-CandidateSlotSource($Snapshot,$Lease) {
         # generators rebuild them; unchanged managed inputs keep their times.
         [IO.File]::SetLastWriteTimeUtc($path,[DateTime]::UtcNow);$copied++
     }
-    $compilerContext=Get-CandidateCompilerContextDigest $manifest.context
-    if($old -and (Get-CandidateCompilerContextDigest $oldSnapshot.manifest.context) -ne $compilerContext){
-        $reset=Resolve-CandidatePath $Lease.output 'collaboration/configuration-reset.json'
-        [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($reset))
-        Write-CandidateJson ([pscustomobject]@{schemaVersion=1;compilerContextDigest=$compilerContext;configured=@()}) $reset
-    }
+    Write-CandidateConfigurationReset $resetPath $reset
     $record=[pscustomobject]@{schemaVersion=1;slot=$Lease.key;snapshot=$manifest.id;manifestDigest=$Snapshot.digest;contextDigest=$manifest.context.digest;compilerContextDigest=$compilerContext;
         sourceDigest=$manifest.sourceDigest;source=$Lease.source;output=$Lease.output;files=$manifest.files;materializedUtc=[DateTime]::UtcNow.ToString('o')}
     Write-CandidateJson $record $Lease.state

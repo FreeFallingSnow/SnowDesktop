@@ -123,14 +123,14 @@ function Repair-CandidateWorkspace($Snapshot,$Lease,[scriptblock]$CheckCancellat
     $archive=$null;$journal=$null;$receipt=$null
     try {
         $inventory=@(Get-CandidateRecoveryInventory $Lease.source $Lease.output $opened)
-        $stateStream=$null;$previousCompiler=$null
+        $stateStream=$null;$previousContext=$null;$previous=$null
         if([IO.File]::Exists($Lease.state)){
             $stateStream=[IO.File]::Open($Lease.state,'Open','Read',([IO.FileShare]::Read -bor [IO.FileShare]::Delete))
             $opened.Add($stateStream)
             try{
                 $previous=Read-CandidateJson $Lease.state
                 $oldSnapshot=Read-CandidateManifest $manifest.sourceRoot $previous.snapshot -StoreContext $store
-                if($previous.manifestDigest -eq $oldSnapshot.digest){$previousCompiler=Get-CandidateCompilerContextDigest $oldSnapshot.manifest.context}
+                if($previous.manifestDigest -eq $oldSnapshot.digest){$previousContext=$oldSnapshot.manifest.context}
             }catch{}
         }
         & $CheckCancellation 'before-archive'
@@ -161,19 +161,8 @@ function Repair-CandidateWorkspace($Snapshot,$Lease,[scriptblock]$CheckCancellat
         $prepared=Set-CandidateSlotSource $snapshot $Lease
         $compilerContext=Get-CandidateCompilerContextDigest $manifest.context
         $resetPath=Resolve-CandidatePath $Lease.output 'collaboration/configuration-reset.json'
-        $resetRequired=$previousCompiler -ne $compilerContext
-        if([IO.File]::Exists($resetPath)){
-            $existingReset=$null
-            try{$existingReset=Read-CandidateJson $resetPath}catch{}
-            if(-not $existingReset -or (Get-Field $existingReset 'schemaVersion' 0) -ne 1 -or (Get-Field $existingReset 'compilerContextDigest' '') -ne $compilerContext){
-                [IO.File]::Copy($resetPath,(Resolve-CandidatePath $archive 'configuration-reset.json'),$false)
-                $resetRequired=$true
-            }
-        }
-        if($resetRequired){
-            [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($resetPath))
-            Write-CandidateJson ([pscustomobject]@{schemaVersion=1;compilerContextDigest=$compilerContext;configured=@()}) $resetPath
-        }
+        $reset=Get-CandidateConfigurationReset $resetPath $compilerContext $previousContext $previous -Archive $archive
+        Write-CandidateConfigurationReset $resetPath $reset
         $oldFiles=@{}
         foreach($file in $inventory){if($file.kind -eq 'file'){$oldFiles[$file.path]=$file}}
         $preserved=0
