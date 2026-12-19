@@ -72,8 +72,10 @@ bool DesktopApp::RenderFloatingDockCompositionFrame(
     };
     renderingPersistentDockHost_ = &host;
     host.mergedGlassIcons.clear();
-    host.collectingMergedGlass = statusBar_ && host.container &&
-        host.container->IsMergedWithStatusBar() && statusBar_->HasMergedGlassBackdrop(host.monitor);
+    // A hidden host can be rebound and painted before visibility resets the
+    // previous merged slide. Use this frame's layout for target and opacity.
+    const bool merged = host.container && host.container->IsMergedWithStatusBar();
+    host.collectingMergedGlass = statusBar_ && merged && statusBar_->HasMergedGlassBackdrop(host.monitor);
     const auto revision = ++host.presentationRevision;
     const std::wstring diagnosticOwner = snowdesktop::performance::Enabled()
         ? std::to_wstring(reinterpret_cast<UINT_PTR>(host.hwnd)) : std::wstring{};
@@ -159,7 +161,7 @@ bool DesktopApp::RenderFloatingDockCompositionFrame(
     RECT patch{};
     const bool canPatch = preserveExistingFrame && !replacingSurface && !recoveringBackdrop &&
         !host.windowRegionPending && !host.compositionRenderRecoveryPending &&
-        !host.presentationMerged && !host.mergedPresentationActive &&
+        !merged && !host.presentationMerged && !host.mergedPresentationActive &&
         IntersectRect(&patch, &contentFrame, &requestedDamage) && !EqualRect(&patch, &contentFrame);
     DockContainer::VisualFootprint footprint;
     const bool reuseFootprint = widgetContentPaint && canPatch;
@@ -171,14 +173,14 @@ bool DesktopApp::RenderFloatingDockCompositionFrame(
     }
     // A pending window region can expose pixels outside the paint damage.
     // Prepare the complete scene before applying the new region.
-    const bool partial = canPatch && !host.windowRegionPending;
-    RECT drawBounds = partial ? patch : contentFrame;
-    OffsetRect(&drawBounds, host.sourceRect.left, host.sourceRect.top);
+    bool partial = canPatch && !host.windowRegionPending;
     const auto srgbKey = reinterpret_cast<std::uintptr_t>(&host);
-    host.liveThumbnails.BeginFrame();
-    host.drawLiveThumbnails = false;
-    drawing_.Reset();
     const auto draw = [&](ID2D1DeviceContext* context, POINT origin) -> HRESULT {
+        RECT drawBounds = partial ? patch : contentFrame;
+        OffsetRect(&drawBounds, host.sourceRect.left, host.sourceRect.top);
+        host.liveThumbnails.BeginFrame();
+        host.drawLiveThumbnails = false;
+        drawing_.Reset();
         context->SetDpi(96.f, 96.f);
         context->SetUnitMode(D2D1_UNIT_MODE_PIXELS);
         context->SetTransform(D2D1::Matrix3x2F::Translation(
@@ -243,18 +245,31 @@ bool DesktopApp::RenderFloatingDockCompositionFrame(
         return S_OK;
     };
 
+    const auto stageScene = [&] {
+        if (partial)
+        {
+            snowdesktop::performance::Scope patchScope("dock", "floating.paint_damage");
+            if (FAILED(host.backdrop.UpdateSrgbScene(srgbKey, patch, draw))) return false;
+            if (!host.liveThumbnails.AttachmentChangePending()) return true;
+
+            // A retry can attach a live card even during a widget update. Its
+            // transparent cutout and badge can lie entirely outside the patch.
+            // Rebuild the candidate once, before publishing either layer.
+            partial = false;
+            if (stagedBackdrop)
+            {
+                if (!host.backdrop.BeginStagedFrame()) return false;
+                host.backdrop.SetOcclusionRect(guideLocal);
+            }
+        }
+        return host.backdrop.StageSrgbSceneFrame(
+            host.hwnd, srgbKey, contentFrame, d2dDevice_.Get(), draw);
+    };
     bool staged = false;
     renderingFloatingDock_ = true;
     try
     {
-        if (partial)
-        {
-            snowdesktop::performance::Scope patchScope("dock", "floating.paint_damage");
-            staged = SUCCEEDED(host.backdrop.UpdateSrgbScene(srgbKey, patch, draw));
-        }
-        else
-            staged = host.backdrop.StageSrgbSceneFrame(
-                host.hwnd, srgbKey, contentFrame, d2dDevice_.Get(), draw);
+        staged = stageScene();
     }
     catch (...)
     {
@@ -263,7 +278,7 @@ bool DesktopApp::RenderFloatingDockCompositionFrame(
     renderingFloatingDock_ = false;
     drawing_.Reset();
     const bool srgbPresented = staged && (partial || host.backdrop.PublishSrgbContent(srgbKey,
-        host.presentationMerged ? host.mergedPresentation.opacity : 1.f));
+        merged && host.presentationMerged ? host.mergedPresentation.opacity : 1.f));
     if (!srgbPresented)
     {
         host.backdropRecoveryPending = true;
@@ -319,7 +334,6 @@ bool DesktopApp::RenderFloatingDockCompositionFrame(
         // These independent devices cannot guarantee one common DWM display frame.
         if (!FlushPendingCompositionCommit()) return false;
         host.backdrop.OnDirectContentCommitted(dcompDevice_.Get());
-        host.liveThumbnails.RetireAfterCommit(*dcompDevice_.Get());
     }
     // A widget-only patch changes foreground pixels inside an existing slot. Keep
     // the committed backdrop panels and their icon masks until a scene paint.
@@ -329,8 +343,7 @@ bool DesktopApp::RenderFloatingDockCompositionFrame(
         // Keep an island's glass and its precomposed scene in a single
         // Composition target. Native DWM thumbnails need the input HWND
         // between the glass and the scene that decorates them.
-        const bool presentOnBackdrop = host.container && !host.container->IsMergedWithStatusBar() &&
-            !host.presentationMerged && host.liveThumbnails.Empty();
+        const bool presentOnBackdrop = host.container && !merged && !host.liveThumbnails.HasAttachedVisuals();
         if (!host.backdrop.ApplyStagedFrame(d2dDevice_.Get(), presentOnBackdrop))
         {
             std::wstring message = L"Floating Dock backdrop candidate failed: " + host.backdrop.LastError();
@@ -345,6 +358,7 @@ bool DesktopApp::RenderFloatingDockCompositionFrame(
         RecoverFloatingDockCompositionFailure(host, L"Precomposed content", E_FAIL, true);
         return false;
     }
+    host.liveThumbnails.RetireAfterCommit(*dcompDevice_.Get());
     if (host.collectingMergedGlass && statusBar_)
         statusBar_->ApplyMergedDockIconGlass(host.monitor, d2dDevice_.Get(), host.mergedGlassIcons);
     if (recoveringBackdrop && host.backdrop.IsAvailable())

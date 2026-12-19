@@ -18,7 +18,9 @@ public:
     void BeginFrame() noexcept;
     std::optional<D2D1_RECT_F> Place(HWND destination, IDCompositionDesktopDevice& device,
         WindowIdentity source, D2D1_RECT_F card, POINT origin);
+    bool AttachmentChangePending() const noexcept;
     HRESULT Publish(IDCompositionVisual& root, IDCompositionVisual& foreground) noexcept;
+    bool HasAttachedVisuals() const noexcept;
     void RetireAfterCommit(IDCompositionDesktopDevice& device) noexcept;
     void Reset(IDCompositionVisual* root) noexcept;
 

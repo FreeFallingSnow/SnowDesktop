@@ -610,6 +610,15 @@ std::optional<D2D1_RECT_F> LiveThumbnailLayer::Place(HWND destination,
     return D2D1::RectF(x, y, x + width * scale, y + height * scale);
 }
 
+bool LiveThumbnailLayer::AttachmentChangePending() const noexcept
+{
+    return std::any_of(entries_.begin(), entries_.end(), [](const auto& item) {
+        const auto& entry = item.second;
+        // Publish keeps a requested card while creation is waiting for a retry.
+        return entry.attached ? !entry.requested : entry.pending.has_value();
+    });
+}
+
 HRESULT LiveThumbnailLayer::Publish(IDCompositionVisual& root, IDCompositionVisual& foreground) noexcept
 {
     for (auto it = entries_.begin(); it != entries_.end();)
@@ -655,6 +664,13 @@ HRESULT LiveThumbnailLayer::Publish(IDCompositionVisual& root, IDCompositionVisu
         ++it;
     }
     return S_OK;
+}
+
+bool LiveThumbnailLayer::HasAttachedVisuals() const noexcept
+{
+    return std::any_of(entries_.begin(), entries_.end(), [](const auto& item) {
+        return item.second.attached;
+    });
 }
 
 void LiveThumbnailLayer::RetireAfterCommit(IDCompositionDesktopDevice& device) noexcept
