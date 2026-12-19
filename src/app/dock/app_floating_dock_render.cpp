@@ -319,13 +319,19 @@ bool DesktopApp::RenderFloatingDockCompositionFrame(
         // These independent devices cannot guarantee one common DWM display frame.
         if (!FlushPendingCompositionCommit()) return false;
         host.backdrop.OnDirectContentCommitted(dcompDevice_.Get());
+        host.liveThumbnails.RetireAfterCommit(*dcompDevice_.Get());
     }
     // A widget-only patch changes foreground pixels inside an existing slot. Keep
     // the committed backdrop panels and their icon masks until a scene paint.
     if (stagedBackdrop && !(partial && widgetContentPaint))
     {
         snowdesktop::performance::Scope backdropScope("dock", "floating.backdrop_apply", diagnosticOwner, revision);
-        if (!host.backdrop.ApplyStagedFrame(d2dDevice_.Get()))
+        // Keep an island's glass and its precomposed scene in a single
+        // Composition target. Native DWM thumbnails need the input HWND
+        // between the glass and the scene that decorates them.
+        const bool presentOnBackdrop = host.container && !host.container->IsMergedWithStatusBar() &&
+            !host.presentationMerged && host.liveThumbnails.Empty();
+        if (!host.backdrop.ApplyStagedFrame(d2dDevice_.Get(), presentOnBackdrop))
         {
             std::wstring message = L"Floating Dock backdrop candidate failed: " + host.backdrop.LastError();
             WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Dock, message.c_str(), DiagnosticLogLevel::Warning);
@@ -339,7 +345,6 @@ bool DesktopApp::RenderFloatingDockCompositionFrame(
         RecoverFloatingDockCompositionFailure(host, L"Precomposed content", E_FAIL, true);
         return false;
     }
-    host.liveThumbnails.RetireAfterCommit(*dcompDevice_.Get());
     if (host.collectingMergedGlass && statusBar_)
         statusBar_->ApplyMergedDockIconGlass(host.monitor, d2dDevice_.Get(), host.mergedGlassIcons);
     if (recoveringBackdrop && host.backdrop.IsAvailable())

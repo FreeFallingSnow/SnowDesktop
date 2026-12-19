@@ -1444,8 +1444,8 @@ struct DesktopBackdropCompositor::Impl
         // takes effect independently of the Composition commit: a tight new
         // fence can cut away the still-displayed old glass. Keep this HWND
         // fence stable and let the visual clips move with their own pixels.
-        // An empty collection still retires all glass synchronously.
-        HRGN panelRegion = fenceAllocation && (!panels.empty() || popupPresentationViewport)
+        // A Dock can still present its foreground when no glass is drawn.
+        HRGN panelRegion = fenceAllocation && (!panels.empty() || popupPresentationViewport || srgbRootOnPopup)
             ? CreateRectRgn(0, 0, windowSize.cx, windowSize.cy)
             : CreateRectRgn(0, 0, 0, 0);
         if (!panelRegion)
@@ -1765,6 +1765,7 @@ struct DesktopBackdropCompositor::Impl
             catch (...) { children.InsertAtTop(srgbContentRoot); throw; }
         }
         srgbRootOnPopup = onPopup;
+        panelRegionSnapshotValid = false;
         // The glass target already translates the whole placement root.
         if (popupSceneOffset.x || popupSceneOffset.y)
             srgbContentRoot.TransformMatrix(SrgbSceneTranslation(onPopup ? POINT{} : popupSceneOffset));
@@ -3238,9 +3239,11 @@ void DesktopBackdropCompositor::SetStagedPanelSampleAnchor(
     }
 }
 
-bool DesktopBackdropCompositor::ApplyStagedFrame(ID2D1Device* drawDevice)
+bool DesktopBackdropCompositor::ApplyStagedFrame(ID2D1Device* drawDevice, bool presentOnBackdrop)
 {
     if (!impl_->available || !impl_->stagingFrame) return false;
+    if (presentOnBackdrop && (!impl_->popupMode || !impl_->srgbContentRoot || !impl_->srgbContentTarget))
+        return false;
     const RECT occlusion = impl_->stagedOcclusionRect;
     impl_->stagingFrame = false;
     impl_->BeginCollection(true, true);
@@ -3317,6 +3320,16 @@ bool DesktopBackdropCompositor::ApplyStagedFrame(ID2D1Device* drawDevice)
     }
     if (!impl_->SynchronizeDockPlateSample(drawDevice))
     {
+        impl_->collectingFrame = false;
+        return false;
+    }
+    try
+    {
+        impl_->SetSrgbRootOnPopup(presentOnBackdrop);
+    }
+    catch (const winrt::hresult_error& error)
+    {
+        impl_->SetError(L"backdrop.dock_scene_target", error.code());
         impl_->collectingFrame = false;
         return false;
     }
@@ -5397,7 +5410,9 @@ bool DesktopBackdropCompositor::StopRootTranslationAnimation(float x, float y)
     try
     {
         const wfn::float3 offset{x, y, 0.f};
-        impl_->SetSrgbRootOnPopup(false);
+        // Only the temporary popup animation hands its foreground back.
+        // A Dock's target is owned by its staged presentation, even at rest.
+        if (impl_->popupPresentationViewport) impl_->SetSrgbRootOnPopup(false);
         if (impl_->srgbContentRoot)
         {
             impl_->srgbContentRoot.StopAnimation(L"Offset");

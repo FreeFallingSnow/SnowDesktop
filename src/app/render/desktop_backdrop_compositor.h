@@ -150,7 +150,9 @@ public:
     // Applied Dock frames retain the host-sized HWND fence; Composition clips
     // own moving panel contours without prematurely clipping the old frame.
     bool BeginStagedFrame();
-    bool ApplyStagedFrame(ID2D1Device* drawDevice = nullptr);
+    // A standalone Dock can present its scene directly above the glass
+    // when no native thumbnail needs to be composited between the two.
+    bool ApplyStagedFrame(ID2D1Device* drawDevice = nullptr, bool presentOnBackdrop = false);
     void DiscardStagedFrame();
     // Dock's content pass contributes silhouettes to the already staged chrome.
     bool CollectStagedPanelIcon(std::uintptr_t ownerKey, snowdesktop::PanelBackdropIcon icon);
