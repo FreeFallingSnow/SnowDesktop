@@ -216,7 +216,25 @@ DWORD DesktopApp::CommitItemHandoff(Item* item, const ItemDrop& drop, DWORD keys
         const bool queued = !files.entries.empty() && QueueShellFileOperation(
             snowdesktop::CreateRecycleBinDeleteRequest(files.FilePaths()),
             [this, files](bool succeeded) {
-                if (succeeded) CompleteDockFileMove(files, files.FilePaths());
+                if (succeeded)
+                {
+                    // Drag ownership prevents snapshotting at enqueue time. Resolve
+                    // slots again after confirmation, before removing any siblings.
+                    for (size_t i = 0; i < dockEntries_.size(); ++i)
+                    {
+                        const auto& entry = dockEntries_[i];
+                        if (entry.type != DockEntryType::DesktopItem ||
+                            std::none_of(files.entries.begin(), files.entries.end(), [&](const auto& source) {
+                                return !source.dockReference.empty() &&
+                                    PathsEqualInsensitive(entry.reference, source.dockReference);
+                            })) continue;
+                        for (const auto& container : containers_)
+                            if (auto* dock = dynamic_cast<DockContainer*>(container.get()))
+                                dock->PrepareEntryRemoval(i);
+                    }
+                    CompleteDockFileMove(files, files.FilePaths());
+                    EnsureUiAnimationFrame();
+                }
                 else RequestShellRefresh();
                 CheckRecycleBinStatus();
             });
