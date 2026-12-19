@@ -2077,7 +2077,7 @@ struct PersonalizationPagePresenter::Impl
         popupHoverOpenRow.SetText(
             L("app.settings.popup_hover_open", L"Open popups on hover"),
             L("app.settings.popup_hover_open_hint",
-                L"Applies to Dock folders, collections and desktop collection expand buttons."));
+                L"Hover over Dock folders or widgets, or the expand controls for Desktop Files, File Groups, Folder Mappings, Collections and Collection Groups."));
         SetCardText(tabHoverCard, "settings.widgetBehavior.tabSwitching", L"Tab switching");
         groupTabHoverRow.SetText(L("settings.widgetBehavior.groupTabHover", L"Switch group tabs on hover"));
         categoryTabHoverRow.SetText(L("settings.widgetBehavior.categoryTabHover", L"Switch category tabs on hover"));

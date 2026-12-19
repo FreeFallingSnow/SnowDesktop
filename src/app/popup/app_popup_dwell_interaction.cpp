@@ -221,6 +221,13 @@ void DesktopApp::UpdatePopupHover(POINT point, bool allowOpen)
     std::wstring token;
     size_t widgetIndex = static_cast<size_t>(-1);
     size_t folderIndex = static_cast<size_t>(-1);
+    const auto widgetPopupOpen = [this](size_t index) {
+        if (index >= widgets_.size()) return false;
+        const auto& widget = widgets_[index];
+        return widget.type == DesktopWidgetType::FolderMapping
+            ? dockFolderPopupOpen_ && dockFolderPopupMappingWidgetId_ == widget.id
+            : !dockFolderPopupOpen_ && popupWidgetIndex_ == index;
+    };
     bool alreadyOpen = false;
     if (DockContainer* dock = GetDockContainerAtPoint(point))
     {
@@ -237,7 +244,7 @@ void DesktopApp::UpdatePopupHover(POINT point, bool allowOpen)
             if (IsLogicalDockEntryType(entry.type))
             {
                 widgetIndex = FindWidgetIndexById(entry.reference);
-                alreadyOpen = !dockFolderPopupOpen_ && popupWidgetIndex_ == widgetIndex;
+                alreadyOpen = widgetPopupOpen(widgetIndex);
             }
             else if (IsFolderDockEntry(entry))
             {
@@ -265,16 +272,18 @@ void DesktopApp::UpdatePopupHover(POINT point, bool allowOpen)
             if ((hit == WidgetHit::CategoryTab || hit == WidgetHit::SourceTab) &&
                 trackTab(dynamic_cast<ScrollingItemWidget*>(container), false)) return;
             const DesktopWidget* widget = container->GetWidgetData();
-            if (personalizationSettings_.popupHoverOpen &&
-                widget && widget->type == DesktopWidgetType::Collection &&
+            // Single-cell native widgets share the collection expand hit with click handling.
+            if (personalizationSettings_.popupHoverOpen && widget &&
                 hit == WidgetHit::CollectionOpenBtn)
             {
                 widgetIndex = FindWidgetIndexById(widget->id);
-                token = L"collection:" + widget->id;
-                alreadyOpen = !dockFolderPopupOpen_ && popupWidgetIndex_ == widgetIndex &&
-                    !popupAnchoredToDock_;
+                if (widgetIndex < widgets_.size())
+                {
+                    token = L"widget:" + widget->id;
+                    alreadyOpen = widgetPopupOpen(widgetIndex) && !popupAnchoredToDock_;
+                }
             }
-            break; // Never hover-open a collection through another component.
+            break; // Never hover-open a widget through another component.
         }
     }
     const DWORD now = GetTickCount();

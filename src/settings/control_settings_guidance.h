@@ -231,7 +231,7 @@ inline constexpr auto Fields<PersonalizationSettings> = std::to_array<Descriptio
     {"luaWidgetContentRowHeight", "Sets the default row metric used by Lua component layouts that consume the host row height."},
     {"showCategoryTabCounts", "Shows item counts on supported category tabs."},
     {"showGroupTabCounts", "Shows item counts on supported group tabs."},
-    {"popupHoverOpen", "Allows eligible native component popups to open on hover after popupHoverDelayMs."},
+    {"popupHoverOpen", "After popupHoverDelayMs, hovering over a Dock folder or native popup widget, a desktop collection expand button, or a single-cell Desktop Files, File Group, Folder Mapping, Collection or Collection Group widget opens its popup. Does not launch individual files or enable tab switching."},
     {"popupHoverDelayMs", "Sets in milliseconds how long a supported opener must be hovered before auto-opening the popup."},
     {"popupCloseOnMouseLeave", "Closes applicable popups when the pointer leaves the popup and its applicable opener region."},
     {"backgroundPreset", "Selects the surface material preset. 0 is dark, 1 light, 6 dark glass, 7 light glass, 9 custom, 10 dark acrylic, 11 light acrylic, 12 taskbar transparent, and 13 transparent glass. Individual surfaces support different choices. Dark acrylic draws a neutral #2C2C2C tint at about 79 percent opacity. Light acrylic draws a neutral #FCFCFC tint at about 87 percent opacity. Both tints are drawn over a blurred backdrop."},
