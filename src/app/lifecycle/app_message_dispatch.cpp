@@ -1659,10 +1659,12 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     case WM_SETTINGCHANGE:
     {
-        ApplyAnimationPreferences(true);
-        InvalidateDragHintRaster();
         const wchar_t* settingArea =
             reinterpret_cast<const wchar_t*>(lp);
+        // The top-level control window owns environment refresh.
+        if (settingArea && _wcsicmp(settingArea, L"Environment") == 0) return 0;
+        ApplyAnimationPreferences(true);
+        InvalidateDragHintRaster();
         const bool traySettings = settingArea &&
             _wcsicmp(settingArea, L"TraySettings") == 0;
         const bool immersiveColor = settingArea &&

@@ -419,6 +419,8 @@ set(SNOWDESKTOP_SOURCES
     src/platform/single_instance.cpp
     src/platform/explorer_shell_launch.cpp
     src/platform/explorer_shell_launch.h
+    src/platform/user_environment.cpp
+    src/platform/user_environment.h
     src/platform/game_mode_guard.cpp
     src/platform/game_mode_guard.h
     src/platform/force_restart_hotkey.cpp

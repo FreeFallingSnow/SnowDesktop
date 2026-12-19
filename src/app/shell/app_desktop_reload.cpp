@@ -4,6 +4,7 @@
 #include "widget/runtime/widget_engine.h"
 #include "widgets/widget_folder_search.h"
 #include "platform/single_instance.h"
+#include "platform/user_environment.h"
 #include "steam/steam_room_status.h"
 #include "app/shell/icon_load_task.h"
 #include "common/utils.h"
@@ -571,6 +572,9 @@ LRESULT DesktopApp::HandleControlMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
     }
     switch (msg)
     {
+    case WM_CREATE:
+        snowdesktop::RefreshUserEnvironment();
+        return 0;
     case WM_INPUT:
         if (!exitRequested_ && !snowdesktop::private_pointer::Active())
         {
@@ -673,11 +677,16 @@ LRESULT DesktopApp::HandleControlMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
         return 0;
     case WM_SETTINGCHANGE:
     {
+        const wchar_t* settingArea =
+            reinterpret_cast<const wchar_t*>(lp);
+        if (settingArea && _wcsicmp(settingArea, L"Environment") == 0)
+        {
+            snowdesktop::RefreshUserEnvironment();
+            return 0;
+        }
         if (wp == SPI_SETWORKAREA)
             ScheduleDisplayTopologyRefresh();
         ApplyAnimationPreferences(true);
-        const wchar_t* settingArea =
-            reinterpret_cast<const wchar_t*>(lp);
         const bool traySettings = settingArea &&
             _wcsicmp(settingArea, L"TraySettings") == 0;
         const bool immersiveColor = settingArea &&
