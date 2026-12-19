@@ -1,4 +1,5 @@
 #include "window_support_runtime.h"
+#include "window_taskbar_proxy.h"
 #include "window_support_authorization.h"
 #include "window_support_security.h"
 #include "window_support_pipe.h"
@@ -39,10 +40,8 @@ bool IsSkydiveRestoreComplete(const protocol::WindowIdentity& target) noexcept
     const auto active = protocol::Capture(foreground);
     if (active.process != target.process || active.thread != target.thread) return false;
 
+    if (!IsSkydiveTaskbarProxy(protocol::Window(target))) return false;
     wchar_t name[256]{};
-    if (!GetClassNameW(protocol::Window(target), name, 256) ||
-        !std::wstring_view{name}.starts_with(L"OpenAI.Skydive.Taskbar."))
-        return false;
     return GetClassNameW(foreground, name, 256) &&
         std::wstring_view{name} == L"WinUIDesktopWin32WindowClass" &&
         IsWindowVisible(foreground) && !IsIconic(foreground);
