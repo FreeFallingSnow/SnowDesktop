@@ -799,7 +799,7 @@ void DesktopApp::DrawCollectionPopup(
     for (size_t i = firstItem; i < endItem; ++i)
     {
         RECT itemRect = GetCollectionPopupItemRect(popupRect_, i);
-        if (itemRect.bottom <= content.top || itemRect.top >= content.bottom) continue;
+        if (IsRectEmpty(&itemRect) || itemRect.bottom <= content.top || itemRect.top >= content.bottom) continue;
 
         if (widget.type == DesktopWidgetType::FolderMapping)
         {

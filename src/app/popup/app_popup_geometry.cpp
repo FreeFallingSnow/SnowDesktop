@@ -1036,7 +1036,7 @@ RECT DesktopApp::GetCollectionPopupItemRect(const RECT& popup, size_t linearInde
         return snowdesktop::collection_popup_layout::FanItemBounds(
             GetCollectionPopupFanItem(popup, linearIndex));
     }
-    if (!pendingLandingCaches_.empty())
+    if (!pendingLandingCaches_.empty() || !fileRemovalVisibility_.empty())
         if (const auto* widget = GetOpenPopupWidget())
         {
             const auto* view = GetHostedFolderMappingPopupView(popup);
