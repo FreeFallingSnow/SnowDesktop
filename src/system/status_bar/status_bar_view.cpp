@@ -962,8 +962,8 @@ RECT StatusBarItemPaintBounds(const StatusBarItem& item, float scale, RECT trayV
         (item.widget && item.widget->id.empty())) return {};
     if (item.icon)
     {
-        // The 18-DIP image is centered by its alpha>=16 ink, so a low-alpha
-        // tail can extend 4 DIP past a 28-DIP cell. Include filtering too.
+        // Keep a conservative margin for low-alpha tails outside the
+        // ink-centered image, including pixel snapping and filtering.
         InflateRect(&result, static_cast<LONG>(std::ceil(4.f * scale)) + 1, 0);
         IntersectRect(&result, &result, &trayViewport);
     }
@@ -1657,18 +1657,26 @@ HRESULT DrawStatusBarContent(ID2D1DeviceContext* context, IDWriteFactory* text, 
                 const auto width = item.icon ? item.icon->width : item.inputIcon->width;
                 const auto height = item.icon ? item.icon->height : item.inputIcon->height;
                 const auto& pixels = item.icon ? item.icon->Pixels() : item.inputIcon->pixels;
+                const auto destination = [&](const RECT& ink) {
+                    const bool trayIcon = !item.inputIcon;
+                    const float side = trayIcon ? std::round(16.f * scale) : 14.f * scale;
+                    const float ratio = side / static_cast<float>(std::max(width, height));
+                    const auto snap = [trayIcon](float value) { return trayIcon ? std::round(value) : value; };
+                    const float drawWidth = snap(static_cast<float>(width) * ratio);
+                    const float drawHeight = snap(static_cast<float>(height) * ratio);
+                    const float sx = trayIcon ? drawWidth / static_cast<float>(width) : ratio;
+                    const float sy = trayIcon ? drawHeight / static_cast<float>(height) : ratio;
+                    const float x = snap((rect.left + rect.right - static_cast<float>(ink.left + ink.right) * sx) / 2);
+                    const float y = snap((rect.top + rect.bottom - static_cast<float>(ink.top + ink.bottom) * sy) / 2);
+                    return D2D1::RectF(x, y, x + drawWidth, y + drawHeight);
+                };
                 if (resources)
                 {
                     const auto cached = resources->BitmapFor(context, item);
                     if (cached.image)
                     {
                         bitmapDrawn = true;
-                        const float pixelScale = (item.inputIcon ? 14.f : 18.f) * scale /
-                            static_cast<float>(std::max(width, height));
-                        const float iconLeft = (rect.left + rect.right - static_cast<float>(cached.ink.left + cached.ink.right) * pixelScale) / 2;
-                        const float iconTop = (rect.top + rect.bottom - static_cast<float>(cached.ink.top + cached.ink.bottom) * pixelScale) / 2;
-                        context->DrawBitmap(cached.image.Get(), D2D1::RectF(iconLeft, iconTop,
-                            iconLeft + static_cast<float>(width) * pixelScale, iconTop + static_cast<float>(height) * pixelScale));
+                        context->DrawBitmap(cached.image.Get(), destination(cached.ink));
                     }
                 }
                 else
@@ -1679,8 +1687,6 @@ HRESULT DrawStatusBarContent(ID2D1DeviceContext* context, IDWriteFactory* text, 
                             D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED)), &bitmap)))
                     {
                         bitmapDrawn = true;
-                        const float pixelScale = (item.inputIcon ? 14.f : 18.f) * scale /
-                            static_cast<float>(std::max(width, height));
                         LONG inkLeft = static_cast<LONG>(width), inkTop = static_cast<LONG>(height), inkRight = 0, inkBottom = 0;
                         for (DWORD y = 0; y < height; ++y)
                             for (DWORD x = 0; x < width; ++x)
@@ -1691,10 +1697,7 @@ HRESULT DrawStatusBarContent(ID2D1DeviceContext* context, IDWriteFactory* text, 
                                 }
                         if (inkRight <= inkLeft || inkBottom <= inkTop)
                         { inkLeft = inkTop = 0; inkRight = static_cast<LONG>(width); inkBottom = static_cast<LONG>(height); }
-                        const float iconLeft = (rect.left + rect.right - static_cast<float>(inkLeft + inkRight) * pixelScale) / 2;
-                        const float iconTop = (rect.top + rect.bottom - static_cast<float>(inkTop + inkBottom) * pixelScale) / 2;
-                        context->DrawBitmap(bitmap.Get(), D2D1::RectF(iconLeft, iconTop,
-                            iconLeft + static_cast<float>(width) * pixelScale, iconTop + static_cast<float>(height) * pixelScale));
+                        context->DrawBitmap(bitmap.Get(), destination({inkLeft, inkTop, inkRight, inkBottom}));
                     }
                 }
 

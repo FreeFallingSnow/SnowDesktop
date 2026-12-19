@@ -481,9 +481,26 @@ HRESULT Draw(ID2D1DeviceContext* dc, IDWriteFactory* factory, const Scene& scene
                 const auto props = D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED));
                 if (SUCCEEDED(dc->CreateBitmap(D2D1::SizeU(n.image->width,n.image->height),n.image->pixels.data(),n.image->stride,props,&bitmap)))
                 {
-                    const float side = n.role == Role::Image ? (std::min)(r.right-r.left,r.bottom-r.top) : 20;
-                    const float left = (r.left+r.right-side)/2, top=(r.top+r.bottom-side)/2;
-                    dc->DrawBitmap(bitmap.Get(),{left,top,left+side,top+side},n.enabled?1.f:.4f);
+                    const bool trayIcon = n.role == Role::Icon && n.id.starts_with("tray:");
+                    const float side = n.role == Role::Image ? (std::min)(r.right-r.left,r.bottom-r.top) : (trayIcon ? 16.f : 20.f);
+                    float left = (r.left+r.right-side)/2, top=(r.top+r.bottom-side)/2;
+                    float right = left + side, bottom = top + side;
+                    if (trayIcon)
+                    {
+                        // Panel units are scaled and translated onto a 96-DPI surface.
+                        D2D1_MATRIX_3X2_F transform{};
+                        dc->GetTransform(&transform);
+                        const auto alignAxis = [](float& start, float& end, float scale, float offset) {
+                            if (scale <= 0.f) return;
+                            const float pixels = std::round((end - start) * scale);
+                            const float origin = std::round(((start + end) * scale - pixels) / 2 + offset);
+                            start = (origin - offset) / scale;
+                            end = (origin + pixels - offset) / scale;
+                        };
+                        alignAxis(left, right, transform._11, transform._31);
+                        alignAxis(top, bottom, transform._22, transform._32);
+                    }
+                    dc->DrawBitmap(bitmap.Get(),{left,top,right,bottom},n.enabled?1.f:.4f);
                 }
             }
             else if (!n.glyph.empty())
