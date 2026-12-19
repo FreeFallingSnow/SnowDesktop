@@ -30,19 +30,7 @@ bool IsPinAction(WindowAction action) noexcept
     return action == WindowAction::Pin || action == WindowAction::Unpin;
 }
 
-bool HasRestoreHandoff(const protocol::WindowIdentity& target, HWND previousForeground) noexcept
-{
-    const HWND foreground = GetForegroundWindow();
-    if (!foreground || foreground == previousForeground || foreground == protocol::Window(target))
-        return false;
-    const auto active = protocol::Capture(foreground);
-    return active.process == target.process && active.thread == target.thread &&
-        IsNonActivatingTaskbarWindow(protocol::Window(target)) &&
-        IsWindowVisible(foreground) && !IsIconic(foreground);
-}
-
-bool ActionStillPending(WindowAction action, const protocol::WindowIdentity& target,
-    HWND previousForeground) noexcept
+bool ActionStillPending(WindowAction action, const protocol::WindowIdentity& target) noexcept
 {
     if (!protocol::Current(target)) return false;
     const HWND window = protocol::Window(target);
@@ -51,8 +39,7 @@ bool ActionStillPending(WindowAction action, const protocol::WindowIdentity& tar
     case WindowAction::Pin: return (GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOPMOST) == 0;
     case WindowAction::Unpin: return (GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
     case WindowAction::Minimize: return !IsIconic(window);
-    case WindowAction::Restore:
-        return (IsIconic(window) || !IsWindowVisible(window)) && !HasRestoreHandoff(target, previousForeground);
+    case WindowAction::Restore: return IsIconic(window) || !IsWindowVisible(window);
     case WindowAction::Close: return IsWindowVisible(window) && IsWindowEnabled(window);
     default: return false;
     }
@@ -75,9 +62,9 @@ void ReportHelperRequestFailure(protocol::Command command, const protocol::Windo
             std::to_wstring(static_cast<std::uint32_t>(command)) +
             L", sequence " + std::to_wstring(sequence), error);
 }
+}
 
-void ReportWindowActionFailure(WindowAction action, DWORD error, protocol::WindowIdentity target,
-    HWND previousForeground)
+void NotifyWindowActionFailure(WindowAction action, DWORD error, protocol::WindowIdentity target)
 {
     using namespace operation_feedback;
     const char* messageKey = nullptr;
@@ -97,17 +84,9 @@ void ReportWindowActionFailure(WindowAction action, DWORD error, protocol::Windo
     {
         failure.detail = L"Window " + std::to_wstring(target.window) +
             L", process " + std::to_wstring(target.process);
-        failure.stillRelevant = [action, target, previousForeground] {
-            return ActionStillPending(action, target, previousForeground);
-        };
+        failure.stillRelevant = [action, target] { return ActionStillPending(action, target); };
     }
     Report(std::move(failure));
-}
-}
-
-void NotifyWindowActionFailure(WindowAction action, DWORD error, protocol::WindowIdentity target)
-{
-    ReportWindowActionFailure(action, error, target, nullptr);
 }
 
 ShowDesktopCompletion::ShowDesktopCompletion() : event_(CreateEventW(nullptr, TRUE, FALSE, nullptr)) {}
@@ -155,13 +134,7 @@ struct Runtime::Impl
         std::shared_ptr<ShowDesktopCompletion> completion;
     };
     struct Configuration { bool enabled; protocol::WindowIdentity owner; std::function<void(DWORD)> completion; };
-    struct WindowObservation
-    {
-        WindowAction action;
-        protocol::WindowIdentity target;
-        ULONGLONG deadline;
-        HWND previousForeground;
-    };
+    struct WindowObservation { WindowAction action; protocol::WindowIdentity target; ULONGLONG deadline; };
     mutable std::mutex mutex;
     std::condition_variable wake;
     std::thread worker;
@@ -726,9 +699,18 @@ void Runtime::Poll()
     for (auto& item : configured) if (item.first) item.first(item.second);
     const auto now = GetTickCount64();
     std::erase_if(impl_->windowObservations, [now](const auto& observation) {
-        if (!ActionStillPending(observation.action, observation.target, observation.previousForeground)) return true;
+        if (!ActionStillPending(observation.action, observation.target)) return true;
         if (now < observation.deadline) return false;
-        ReportWindowActionFailure(observation.action, ERROR_TIMEOUT, observation.target, observation.previousForeground);
+        // A non-activating taskbar window may stay iconic and present another
+        // surface without taking focus. Its own placement cannot prove failure.
+        // Keep the timeout for a hung UI thread and leave explicit errors intact.
+        if (observation.action == WindowAction::Restore)
+        {
+            const HWND window = protocol::Window(observation.target);
+            if (IsNonActivatingTaskbarWindow(window) && !IsHungAppWindow(window))
+                return true;
+        }
+        NotifyWindowActionFailure(observation.action, ERROR_TIMEOUT, observation.target);
         return true;
     });
     const auto currentStatus = Status();
@@ -818,8 +800,7 @@ void Runtime::ObserveWindowAction(WindowAction action, HWND target, DWORD timeou
         return observation.target.window == identity.window &&
             IsPinAction(observation.action) == IsPinAction(action);
     });
-    impl_->windowObservations.push_back({action, identity, GetTickCount64() + timeoutMs,
-        action == WindowAction::Restore ? GetForegroundWindow() : nullptr});
+    impl_->windowObservations.push_back({action, identity, GetTickCount64() + timeoutMs});
 }
 bool Runtime::Submit(protocol::Request request, Completion completion)
 {
