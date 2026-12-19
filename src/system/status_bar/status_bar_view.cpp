@@ -4,6 +4,7 @@
 #include "ui/render/d2d_drawing.h"
 #include "ui/render/game_mode_mask.h"
 #include "ui/render/icon_backdrop_clip.h"
+#include "ui/render/tray_icon_sampling.h"
 #include "status_bar_view.h"
 #include "dock/dock_widget_regions.h"
 #include "diagnostics/performance_trace.h"
@@ -1657,9 +1658,9 @@ HRESULT DrawStatusBarContent(ID2D1DeviceContext* context, IDWriteFactory* text, 
                 const auto width = item.icon ? item.icon->width : item.inputIcon->width;
                 const auto height = item.icon ? item.icon->height : item.inputIcon->height;
                 const auto& pixels = item.icon ? item.icon->Pixels() : item.inputIcon->pixels;
-                const auto destination = [&](const RECT& ink) {
+                const auto drawBitmap = [&](ID2D1Bitmap* image, const RECT& ink) {
                     const bool trayIcon = !item.inputIcon;
-                    const float side = trayIcon ? std::round(16.f * scale) : 14.f * scale;
+                    const float side = trayIcon ? tray_icon_sampling::SidePixels(scale) : 14.f * scale;
                     const float ratio = side / static_cast<float>(std::max(width, height));
                     const auto snap = [trayIcon](float value) { return trayIcon ? std::round(value) : value; };
                     const float drawWidth = snap(static_cast<float>(width) * ratio);
@@ -1668,7 +1669,10 @@ HRESULT DrawStatusBarContent(ID2D1DeviceContext* context, IDWriteFactory* text, 
                     const float sy = trayIcon ? drawHeight / static_cast<float>(height) : ratio;
                     const float x = snap((rect.left + rect.right - static_cast<float>(ink.left + ink.right) * sx) / 2);
                     const float y = snap((rect.top + rect.bottom - static_cast<float>(ink.top + ink.bottom) * sy) / 2);
-                    return D2D1::RectF(x, y, x + drawWidth, y + drawHeight);
+                    const auto destination = D2D1::RectF(x, y, x + drawWidth, y + drawHeight);
+                    const auto mode = trayIcon ? tray_icon_sampling::Mode(width, height, drawWidth, drawHeight)
+                                               : D2D1_INTERPOLATION_MODE_LINEAR;
+                    context->DrawBitmap(image, &destination, 1.f, mode, nullptr, nullptr);
                 };
                 if (resources)
                 {
@@ -1676,7 +1680,7 @@ HRESULT DrawStatusBarContent(ID2D1DeviceContext* context, IDWriteFactory* text, 
                     if (cached.image)
                     {
                         bitmapDrawn = true;
-                        context->DrawBitmap(cached.image.Get(), destination(cached.ink));
+                        drawBitmap(cached.image.Get(), cached.ink);
                     }
                 }
                 else
@@ -1697,7 +1701,7 @@ HRESULT DrawStatusBarContent(ID2D1DeviceContext* context, IDWriteFactory* text, 
                                 }
                         if (inkRight <= inkLeft || inkBottom <= inkTop)
                         { inkLeft = inkTop = 0; inkRight = static_cast<LONG>(width); inkBottom = static_cast<LONG>(height); }
-                        context->DrawBitmap(bitmap.Get(), destination({inkLeft, inkTop, inkRight, inkBottom}));
+                        drawBitmap(bitmap.Get(), {inkLeft, inkTop, inkRight, inkBottom});
                     }
                 }
 
