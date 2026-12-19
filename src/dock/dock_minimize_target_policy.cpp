@@ -7,10 +7,9 @@ namespace snowdesktop::dock_minimize
 bool UsesNativeTransition(HWND window) noexcept
 {
     const LONG_PTR style = GetWindowLongPtrW(window, GWL_STYLE);
-    // The proxy stays iconic while Skydive selects its own WinUI surface.
-    // Leave restoration to its window procedure, without cloaking or
-    // reactivating the proxy when a custom animation finishes.
-    if ((style & WS_MINIMIZE) && window_support::IsSkydiveTaskbarProxy(window)) return true;
+    // Let the window procedure choose the actual surface to restore. Cloaking
+    // and reactivating the button's HWND can interfere with that handoff.
+    if ((style & WS_MINIMIZE) && window_support::IsNonActivatingTaskbarWindow(window)) return true;
     if (!(style & WS_VISIBLE) || (style & WS_MINIMIZEBOX)) return false;
     if (!(style & WS_MINIMIZE)) return fullscreen::ObserveWindow(window).has_value();
 

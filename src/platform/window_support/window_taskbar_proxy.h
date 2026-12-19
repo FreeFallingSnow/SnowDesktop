@@ -1,14 +1,14 @@
 #pragma once
 
 #include <windows.h>
-#include <string_view>
 
 namespace snowdesktop::window_support
 {
-inline bool IsSkydiveTaskbarProxy(HWND window) noexcept
+// A taskbar button can represent a window that deliberately avoids activation.
+// These styles alone do not prove that another window has taken foreground.
+inline bool IsNonActivatingTaskbarWindow(HWND window) noexcept
 {
-    wchar_t name[256]{};
-    return GetClassNameW(window, name, 256) &&
-        std::wstring_view{name}.starts_with(L"OpenAI.Skydive.Taskbar.");
+    constexpr LONG_PTR required = WS_EX_APPWINDOW | WS_EX_NOACTIVATE;
+    return (GetWindowLongPtrW(window, GWL_EXSTYLE) & required) == required;
 }
 }
