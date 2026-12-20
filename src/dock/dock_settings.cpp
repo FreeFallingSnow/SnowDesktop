@@ -22,6 +22,7 @@
 
 #include "data/data_paths.h"
 #include "platform/deployment_context.h"
+#include "platform/injectable_runtime_cache.h"
 #include "taskbar_hook/taskbar_hook_protocol.h"
 #include "taskbar_hook/taskbar_native.h"
 #include "taskbar_hook/taskbar_autohide_rules.h"
@@ -53,6 +54,13 @@
 #include <thread>
 #include <utility>
 #include <vector>
+
+static std::atomic<DWORD> taskbarRecoverySequence{};
+
+void NotifySystemTaskbarRecovery() noexcept
+{
+    ++taskbarRecoverySequence;
+}
 
 void ConfigureSystemTaskbarTargetProtection(
     SystemTaskbarTargetAppearance& target,
@@ -654,11 +662,8 @@ public:
             InterlockedExchange(&state_->lastError, ERROR_SUCCESS);
             InterlockedExchange(&state_->diagnosticStage, 0);
         }
-        // A same-process taskbar rebuild should first be handled by the already
-        // installed visual-tree watcher. A new Explorer process needs an
-        // immediate fresh injection.
-        lastInjectionAttemptTick_ = explorerProcessChanged
-            ? 0 : GetTickCount64();
+        // Duplicate broadcasts must not postpone an outstanding retry forever.
+        if (explorerProcessChanged) lastInjectionAttemptTick_ = 0;
     }
 
     bool Apply(bool hookEnabled, bool defaultEnabled,
@@ -680,6 +685,17 @@ public:
             return false;
 
         HWND primaryTaskbar = FindWindowW(L"Shell_TrayWnd", nullptr);
+        if (!primaryTaskbar && state_->primaryTaskbar)
+        {
+            // Task View can reparent a live primary. Keep its write authority
+            // only while both its class and its Explorer process still match.
+            const auto previous = reinterpret_cast<HWND>(state_->primaryTaskbar);
+            wchar_t name[64]{};
+            DWORD process = 0;
+            if (GetWindowThreadProcessId(previous, &process) && process == state_->explorerProcessId &&
+                GetClassNameW(previous, name, 64) && wcscmp(name, L"Shell_TrayWnd") == 0)
+                primaryTaskbar = previous;
+        }
         DWORD explorerProcessId = 0;
         if (primaryTaskbar)
             GetWindowThreadProcessId(primaryTaskbar, &explorerProcessId);
@@ -726,6 +742,8 @@ public:
         state_->defaultEnabled = defaultEnabled ? TRUE : FALSE;
         state_->appearanceEnabled = hookEnabled && appearanceEnabled ? TRUE : FALSE;
         state_->suppressTaskbar = hookEnabled && suppressTaskbar ? TRUE : FALSE;
+        state_->primaryTaskbar = reinterpret_cast<std::uintptr_t>(primaryTaskbar);
+        state_->recoverySequence = taskbarRecoverySequence.load();
         state_->style = appearance.glassEnabled
             ? snowdesktop::taskbar_hook::kStyleGlassBackdrop : 0;
         if (appearance.glassEnabled && appearance.acrylicEnabled)
@@ -761,6 +779,7 @@ public:
                 state_->targets[static_cast<std::size_t>(index)];
             destination.taskbar =
                 reinterpret_cast<std::uintptr_t>(source.taskbar);
+            destination.monitor = reinterpret_cast<std::uintptr_t>(source.monitor);
             destination.enabled = source.enabled ? TRUE : FALSE;
             destination.protectAutoHideActivation = source.protectAutoHideActivation ? TRUE : FALSE;
             destination.shellPanelVisible = source.shellPanelVisible ? TRUE : FALSE;
@@ -874,7 +893,8 @@ public:
         const bool protectActivation = std::any_of(targets.begin(), targets.end(), [](const auto& target) {
             return target.protectAutoHideActivation;
         });
-        const bool nativeRequired = suppressTaskbar || protectActivation || !IsWindows11OrGreater();
+        const bool nativeRequired = suppressTaskbar || protectActivation ||
+            state_->autoHideRestore >= 0 || !IsWindows11OrGreater();
         const bool nativeMissing = nativeRequired && std::any_of(taskbars.begin(), taskbars.end(), [](HWND window) {
             return !GetPropW(window, snowdesktop::taskbar_hook::native::kAttachedProperty);
         });
@@ -897,10 +917,12 @@ public:
             return false;
         if ((!alreadyInjected || retryAppearance) &&
             state_->explorerProcessId == explorerProcessId &&
+            lastInjectionTaskbar_ == primaryTaskbar &&
             now - lastInjectionAttemptTick_ < injectionRetryDelayMs_)
             return false;
 
         state_->explorerProcessId = explorerProcessId;
+        lastInjectionTaskbar_ = primaryTaskbar;
         lastInjectionAttemptTick_ = now;
         injectionRetryDelayMs_ = 10000;
         // Native reattachment preserves the independent XAML failure/status.
@@ -1105,15 +1127,42 @@ private:
         const std::vector<HWND>& taskbars)
     {
         if (!snowdesktop::runtime_modules::Allowed(snowdesktop::runtime_modules::Module::Taskbar)) return false;
-        const DWORD resumed = snowdesktop::taskbar_hook::ResumeTaskbarThreads(
-            taskbars, expectedExplorerProcessId, GetCurrentProcessId(), injectionCancelEvent_);
+        using snowdesktop::deployment::InjectableRuntimeCache;
+        const auto expected = InjectableRuntimeCache::Digest(
+            snowdesktop::deployment::GetRuntimeFilePath(L"SnowDesktopTaskbarHook.dll"));
+        const auto residentDigest = [&]() -> std::wstring {
+            const auto module = GetPropW(taskbar, snowdesktop::taskbar_hook::kHookOwnerProperty);
+            if (!module) return {};
+            const auto path = snowdesktop::deployment::GetResidentTaskbarHookPath(
+                expectedExplorerProcessId, reinterpret_cast<std::uintptr_t>(module));
+            return path.empty() ? std::wstring{} : InjectableRuntimeCache::Digest(path);
+        };
+        const auto previous = residentDigest();
+        const auto logRuntime = [&](const wchar_t* action, const std::wstring& actual) {
+            const auto id = [](const std::wstring& digest) {
+                return digest.empty() ? std::wstring(L"unknown") : digest.substr(0, 16);
+            };
+            const std::wstring message = std::wstring(L"[TaskbarHookConnection] action=") + action +
+                L" explorerPid=" + std::to_wstring(expectedExplorerProcessId) +
+                L" primary=" + std::to_wstring(reinterpret_cast<UINT_PTR>(taskbar)) +
+                L" protocol=" + std::to_wstring(snowdesktop::taskbar_hook::kSharedStateVersion) +
+                L" expectedSha256=" + id(expected) + L" previousSha256=" + id(previous) +
+                L" residentSha256=" + id(actual);
+            if (message == lastRuntimeLog_) return;
+            lastRuntimeLog_ = message;
+            WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Taskbar, message.c_str(),
+                !actual.empty() && actual == expected ? DiagnosticLogLevel::Info : DiagnosticLogLevel::Warning);
+        };
+        // Resume is safe only for the same implementation. On a mismatch the
+        // normal connection handshake retires the old owner on its UI thread.
+        const bool matching = !expected.empty() && previous == expected;
+        const DWORD resumed = matching ? snowdesktop::taskbar_hook::ResumeTaskbarThreads(
+            taskbars, expectedExplorerProcessId, GetCurrentProcessId(), injectionCancelEvent_) : ERROR_REVISION_MISMATCH;
         if (resumed == ERROR_SUCCESS)
         {
-            if (!residentRuntimeLogged_)
-            {
-                WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Taskbar, L"[TaskbarHookConnection] compatible resident instance resumed without Hook registration; DLL updates take effect after Explorer exits naturally");
-                residentRuntimeLogged_ = true;
-            }
+            const auto actual = residentDigest();
+            logRuntime(L"resume", actual);
+            if (actual != expected) return Fail(expectedExplorerProcessId, ERROR_REVISION_MISMATCH);
             std::lock_guard lock(mutex_);
             if (!state_ || state_->explorerProcessId != expectedExplorerProcessId) return false;
             snowdesktop::runtime_modules::SetError(snowdesktop::runtime_modules::Module::Taskbar, ERROR_SUCCESS);
@@ -1124,6 +1173,8 @@ private:
         }
         if (resumed == ERROR_CANCELLED || resumed == ERROR_TIMEOUT)
             return Fail(expectedExplorerProcessId, resumed);
+        if (!matching && GetPropW(taskbar, snowdesktop::taskbar_hook::kHookOwnerProperty))
+            logRuntime(L"replace", previous);
         if (selectedHookPath_.empty())
         {
             selectedHookPath_ = snowdesktop::deployment::GetTaskbarHookPath();
@@ -1164,13 +1215,10 @@ private:
 
         if (error == ERROR_CANCELLED) return false;
         if (error != ERROR_SUCCESS) return Fail(expectedExplorerProcessId, error);
-        if (!residentRuntimeLogged_)
-        {
-            const std::wstring message = L"[TaskbarHookConnection] fresh native host acknowledgement; explorerPid=" +
-                std::to_wstring(expectedExplorerProcessId) + L" runtime=" + selectedHookPath_;
-            WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Taskbar, message.c_str());
-            residentRuntimeLogged_ = true;
-        }
+        const auto actual = residentDigest();
+        logRuntime(L"connect", actual);
+        if (!actual.empty() && !expected.empty() && actual != expected)
+            return Fail(expectedExplorerProcessId, ERROR_REVISION_MISMATCH);
 
         std::lock_guard lock(mutex_);
         const bool connected = state_ &&
@@ -1217,8 +1265,9 @@ private:
     ULONGLONG lastInjectionAttemptTick_ = 0;
     ULONGLONG injectionRetryDelayMs_ = 10000;
     DWORD injectedExplorerProcessId_ = 0;
+    HWND lastInjectionTaskbar_ = nullptr;
     std::wstring selectedHookPath_;
-    bool residentRuntimeLogged_ = false;
+    std::wstring lastRuntimeLog_;
     bool appearanceFailureReported_ = false;
     DWORD reportedFailureExplorer_ = 0;
     DWORD reportedFailureError_ = 0;

@@ -25,7 +25,10 @@ struct SystemTaskbarTargetAppearance
     bool protectAutoHideActivation = false;
     bool shellPanelVisible = false;
     bool suppressTaskbar = false;
+    HMONITOR monitor = nullptr;
 };
+
+void NotifySystemTaskbarRecovery() noexcept;
 
 void ConfigureSystemTaskbarTargetProtection(
     SystemTaskbarTargetAppearance& target,

@@ -14,10 +14,9 @@ inline constexpr wchar_t kHookOwnerProperty[] = L"SnowDesktop.Taskbar.HookOwner.
 inline constexpr wchar_t kHookHostProcessProperty[] = L"SnowDesktop.Taskbar.HookHostProcess.v1";
 inline constexpr wchar_t kHookConnectionProperty[] = L"SnowDesktop.Taskbar.HookConnection.v1";
 inline constexpr wchar_t kConnectHookMessageName[] = L"SnowDesktop.Taskbar.ConnectHook.v1";
-// v6 confirms native auto-hide against the actual taskbar screen edge before
-// permanent cloaking. Retire earlier instances with different readiness rules.
-inline constexpr wchar_t kResumeHookMessageName[] = L"SnowDesktop.Taskbar.ResumeHook.v6";
-inline constexpr wchar_t kHookResumeProtocolProperty[] = L"SnowDesktop.Taskbar.ResumeProtocol.v6";
+// v7 binds suppression to a monitor and designates a single primary writer.
+inline constexpr wchar_t kResumeHookMessageName[] = L"SnowDesktop.Taskbar.ResumeHook.v7";
+inline constexpr wchar_t kHookResumeProtocolProperty[] = L"SnowDesktop.Taskbar.ResumeProtocol.v7";
 inline constexpr wchar_t kRetireHookMessageName[] = L"SnowDesktop.Taskbar.RetireHook.v1";
 inline std::atomic_bool hookInstanceRetired{false};
 inline std::atomic<DWORD> taskViewMonitorThread{0};

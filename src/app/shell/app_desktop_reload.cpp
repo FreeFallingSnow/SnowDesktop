@@ -551,6 +551,7 @@ LRESULT DesktopApp::HandleControlMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
     {
         trayIconController_.RequestRestore();
         NotifySystemTaskbarCreated();
+        NotifySystemTaskbarRecovery();
         statusBarTaskViewTransition_.Reset();
         systemTaskbarBackdropRefreshTick_ = 0;
         systemTaskbarTaskViewActive_ = false;
@@ -589,12 +590,20 @@ LRESULT DesktopApp::HandleControlMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
         HandleScreenTimePower(wp, lp);
         if (wp == PBT_APMRESUMEAUTOMATIC || wp == PBT_APMRESUMESUSPEND)
         {
+            NotifySystemTaskbarRecovery();
+            systemTaskbarBackdropRefreshTick_ = 0;
             if (statusBar_) statusBar_->NotifyWindowObservations();
             ScheduleReservedLayerSettleCheck();
         }
         return TRUE;
     case WM_WTSSESSION_CHANGE:
         HandleScreenTimeSession(wp);
+        if (wp == WTS_SESSION_UNLOCK || wp == WTS_REMOTE_CONNECT || wp == WTS_REMOTE_DISCONNECT ||
+            wp == WTS_CONSOLE_CONNECT || wp == WTS_CONSOLE_DISCONNECT)
+        {
+            NotifySystemTaskbarRecovery();
+            systemTaskbarBackdropRefreshTick_ = 0;
+        }
         if (wp == WTS_SESSION_UNLOCK) ScheduleReservedLayerSettleCheck();
         return 0;
     case WM_QUERYENDSESSION:

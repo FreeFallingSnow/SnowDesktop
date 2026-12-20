@@ -11,15 +11,15 @@
 namespace snowdesktop::taskbar_hook
 {
 inline constexpr std::uint32_t kSharedStateMagic = 0x53445442; // "SDTB"
-inline constexpr std::uint32_t kSharedStateVersion = 16;
+inline constexpr std::uint32_t kSharedStateVersion = 17;
 inline constexpr std::size_t kMaximumTaskbarTargets = 32;
 
 inline constexpr wchar_t kSharedStateName[] =
-    L"Local\\SnowDesktop.TaskbarBackdrop.State.v16";
+    L"Local\\SnowDesktop.TaskbarBackdrop.State.v17";
 inline constexpr wchar_t kReadyEventName[] =
-    L"Local\\SnowDesktop.TaskbarBackdrop.Ready.v16";
+    L"Local\\SnowDesktop.TaskbarBackdrop.Ready.v17";
 inline constexpr wchar_t kApplyMessageName[] =
-    L"SnowDesktop.TaskbarBackdrop.Apply.v16";
+    L"SnowDesktop.TaskbarBackdrop.Apply.v17";
 inline constexpr wchar_t kTaskViewStateMessageName[] =
     L"SnowDesktop.Taskbar.Dynamic.TaskView.v1";
 inline constexpr wchar_t kRegistryQueryMessageName[] =
@@ -94,6 +94,7 @@ struct TargetAppearance
 {
     friend bool operator==(const TargetAppearance&, const TargetAppearance&) = default;
     std::uintptr_t taskbar = 0;
+    std::uintptr_t monitor = 0;
     LONG enabled = FALSE;
     LONG style = 0;
     LONG contentTheme = 0;
@@ -130,6 +131,8 @@ struct SharedState
     // the mapping so a replacement Explorer can resume the same host session.
     volatile LONG autoHideRestore = -1; // -1=no override, 0=off, 1=on
     volatile LONG autoHideStatus = kStatusIdle;
+    std::uintptr_t primaryTaskbar = 0;
+    DWORD recoverySequence = 0;
     volatile LONG style = 0;
     volatile LONG contentTheme = 0; // 0=dark(white text), 1=light(black text)
     volatile LONG systemUsesLightTheme = TRUE; // 1=system light, 0=system dark
@@ -179,6 +182,8 @@ struct SharedRegistryQueryState
 struct Snapshot
 {
     LONG generation = 0;
+    std::uintptr_t primaryTaskbar = 0;
+    DWORD recoverySequence = 0;
     bool enabled = false;
     bool defaultEnabled = false;
     bool appearanceEnabled = false;
@@ -252,6 +257,8 @@ inline bool ReadSharedSnapshot(const SharedState* state, Snapshot& snapshot)
         }
         MemoryBarrier();
         snapshot.generation = generation;
+        snapshot.primaryTaskbar = state->primaryTaskbar;
+        snapshot.recoverySequence = state->recoverySequence;
         snapshot.enabled = state->enabled != FALSE;
         snapshot.defaultEnabled =
             state->defaultEnabled != FALSE;

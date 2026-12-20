@@ -965,14 +965,15 @@ std::wstring GetTaskbarHookPath()
             resident = GetResidentTaskbarHookPath(process,
                 reinterpret_cast<std::uintptr_t>(GetPropW(taskbar,
                     snowdesktop::taskbar_hook::kHookOwnerProperty)));
-        if (!resident.empty())
+        const auto digest = resident.empty() ? std::wstring{} : InjectableRuntimeCache::Digest(resident);
+        if (!digest.empty() && digest == InjectableRuntimeCache::Digest(GetRuntimeFilePath(kTaskbarHookFilename)))
         {
             deployedPath = hook_entry::Prepare(GetStableHookEntryRoot(),
                 GetRuntimeFilePath(L"SnowDesktopHookEntry.dll"), hook_entry::Payload::Taskbar, resident);
         }
         if (!deployedPath.empty())
         {
-            WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Runtime, L"[HookRuntimeDeployment] publication busy; using active resident DLL; new DLL code deferred until Explorer exits naturally");
+            WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Runtime, L"[HookRuntimeDeployment] publication busy; using matching resident DLL");
             SetLastError(ERROR_SUCCESS);
         }
         else SetLastError(ERROR_BUSY);
