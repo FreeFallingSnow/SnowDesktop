@@ -62,6 +62,7 @@ struct SettingsSearchIndexInput
 {
     std::string languageTag;
     std::vector<StaticSettingSearchDescriptor> staticSettings;
+    // Reserved for IPC compatibility. Global search only indexes host settings.
     std::vector<WidgetSettingsSearchDescriptor> widgets;
     bool debugVisible = false;
 };
@@ -83,8 +84,7 @@ struct SettingsSearchResult
  * Toolkit-independent search index for the settings center.
  *
  * Rebuild replaces the complete localized index atomically. Callers rebuild
- * after a language change, widget generation change, or a change to the
- * Debug visibility.
+ * after a language or settings visibility change.
  */
 class SettingsSearchIndex
 {

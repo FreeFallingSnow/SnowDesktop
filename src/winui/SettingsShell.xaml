@@ -114,12 +114,28 @@
             OpenPaneLength="260"
             IsPaneToggleButtonVisible="True">
             <NavigationView.PaneHeader>
-                <AutoSuggestBox x:Name="SettingsSearchBox"
-                                Margin="0,0,8,0"
-                                HorizontalAlignment="Stretch"
-                                VerticalAlignment="Center"
-                                QueryIcon="Find"
-                                UpdateTextOnSelect="False" />
+                <Grid Margin="0,0,8,0" VerticalAlignment="Center">
+                    <AutoSuggestBox x:Name="SettingsSearchBox"
+                                    QueryIcon="Find"
+                                    UpdateTextOnSelect="False" />
+                    <Popup x:Name="SearchPopup">
+                        <Border Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1" CornerRadius="8" Padding="4">
+                            <ListView x:Name="SearchSuggestions" IsItemClickEnabled="True"
+                                      IsTabStop="False" AllowFocusOnInteraction="False"
+                                      HorizontalContentAlignment="Stretch">
+                                <ListView.ItemContainerStyle>
+                                    <Style TargetType="ListViewItem">
+                                        <Setter Property="AllowFocusOnInteraction" Value="False" />
+                                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                        <Setter Property="Padding" Value="12,6" />
+                                    </Style>
+                                </ListView.ItemContainerStyle>
+                            </ListView>
+                        </Border>
+                    </Popup>
+                </Grid>
             </NavigationView.PaneHeader>
             <NavigationView.PaneCustomContent>
                 <Button x:Name="CompactSearchButton"

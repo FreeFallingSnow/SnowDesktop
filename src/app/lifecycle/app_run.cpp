@@ -2407,54 +2407,5 @@ snowdesktop::SettingsSearchIndexInput DesktopApp::BuildSettingsSearchInput()
             snowdesktop::ResolveBarSettingsAvailability(generalSettings_.dockEnabled, dockSettings_, generalSettings_.statusBar, GetSystemMetrics(SM_CMONITORS)).anyMerged,
             steamEntitlementService_ && steamEntitlementService_->Current().bridgeAvailable,
             steamEntitlementService_ && steamEntitlementService_->Current().widgetMultiplayerAvailable);
-        if (!widgetSettingsBackend_)
-            return input;
-        // Indexing must not replace live WidgetSettingsService sessions or
-        // advance their revisions. A short-lived reader evaluates the same
-        // v2 dependency/visibility rules without publishing UI events.
-        snowdesktop::widget_runtime::WidgetSettingsService searchReader(
-            *widgetSettingsBackend_);
-        for (const auto& widget : widgets_)
-        {
-            if (widget.type != DesktopWidgetType::LuaScript)
-                continue;
-            const auto loaded = searchReader.Load(widget.id);
-            if (!loaded.Succeeded() || !loaded.snapshot)
-            {
-                continue;
-            }
-            const auto& snapshot = *loaded.snapshot;
-            snowdesktop::WidgetSettingsSearchDescriptor searchable;
-            searchable.instanceId = widget.id;
-            searchable.widgetName = Utf8ToWide(snapshot.widgetName);
-            if (searchable.widgetName.empty())
-                searchable.widgetName = widget.title;
-
-            std::unordered_map<std::string, std::wstring> groupLabels;
-            for (const auto& group : snapshot.groups)
-                groupLabels[group.id] = Utf8ToWide(group.label);
-            std::unordered_set<std::string> indexedKeys;
-            for (const auto& fieldState : snapshot.fields)
-            {
-                const auto& schema = fieldState.schema;
-                if (!fieldState.visible || schema.key.empty() ||
-                    schema.label.empty() ||
-                    !indexedKeys.insert(schema.key).second)
-                {
-                    continue;
-                }
-                snowdesktop::WidgetSettingSearchFieldDescriptor field;
-                field.key = schema.key;
-                field.focusId = schema.key;
-                field.label = Utf8ToWide(schema.label);
-                field.description = Utf8ToWide(schema.description);
-                const auto group = groupLabels.find(schema.group);
-                if (group != groupLabels.end())
-                    field.groupLabel = group->second;
-                searchable.fields.push_back(std::move(field));
-            }
-            if (!searchable.fields.empty())
-                input.widgets.push_back(std::move(searchable));
-        }
         return input;
 }

@@ -873,6 +873,19 @@ inline void PopulateSettingsSearchCatalog(SettingsSearchIndexInput& input,
                 if (definition.descriptionKey[0] != '\0')
                     descriptor.description = L(definition.descriptionKey);
                 descriptor.context = pageContext(descriptor.page);
+                if (std::string_view(definition.labelKey) == "app.settings.hotkey" &&
+                    focus.ends_with(".hotkey"))
+                {
+                    const auto parent = focus.substr(0, focus.size() - 7);
+                    for (const auto& candidate : kStaticSearchDefinitions)
+                    {
+                        if (candidate.page == definition.page && parent == candidate.focusId)
+                        {
+                            descriptor.label += L" · " + L(candidate.labelKey);
+                            break;
+                        }
+                    }
+                }
                 if (descriptor.focusId == "general.thermal")
                     for (const auto* key : {"settings.general.thermal.cpu.title", "settings.general.thermal.gpu.title",
                              "settings.general.thermal.pawnio.title", "settings.general.thermal.driver"})

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <map>
 #include <set>
 #include <tuple>
 #include <utility>
@@ -191,11 +192,16 @@ void SettingsSearchIndex::Rebuild(
     rebuilt.reserve(input.staticSettings.size());
     std::set<EntryIdentity> identities;
     std::size_t ordinal = 0;
+    std::set<SettingsPage> pages;
+    std::map<std::wstring_view, std::size_t> descriptions;
+    for (const auto& item : input.staticSettings)
+        if (!item.description.empty())
+            ++descriptions[item.description];
 
     for (const auto& descriptor : input.staticSettings)
     {
         if (!descriptor.visible || descriptor.focusId.empty() ||
-            descriptor.label.empty() ||
+            descriptor.page == SettingsPage::WidgetSettings || descriptor.label.empty() ||
             !PageMayBeIndexed(descriptor.page, input))
             continue;
 
@@ -206,6 +212,26 @@ void SettingsSearchIndex::Rebuild(
             static_cast<int>(descriptor.page), {}, descriptor.focusId };
         if (!identities.insert(identity).second) continue;
 
+        // One route for the page itself. Its breadcrumb can qualify a
+        // multi-word query without making every control on the page a hit.
+        if (!descriptor.context.empty() && pages.insert(route.page).second)
+        {
+            Entry page;
+            page.result.route = SettingsRoute::ForPage(route.page);
+            const auto separator = descriptor.context.rfind(L" \u203a ");
+            page.result.label = separator == std::wstring::npos
+                ? descriptor.context : descriptor.context.substr(separator + 3);
+            if (separator != std::wstring::npos)
+                page.result.context = descriptor.context.substr(0, separator);
+            page.normalizedLabel = Normalize(page.result.label);
+            page.normalizedContext = Normalize(page.result.context);
+            if (page.result.route.IsValid() && !page.normalizedLabel.empty())
+            {
+                page.ordinal = ordinal++;
+                rebuilt.push_back(std::move(page));
+            }
+        }
+
         Entry entry;
         entry.result.kind = SettingsSearchEntryKind::StaticSetting;
         entry.result.route = route;
@@ -214,48 +240,29 @@ void SettingsSearchIndex::Rebuild(
         entry.result.description = descriptor.description;
         entry.result.context = descriptor.context;
         entry.normalizedLabel = Normalize(descriptor.label);
-        entry.normalizedDescription = Normalize(descriptor.description);
+        if (!descriptor.description.empty() && descriptions.at(descriptor.description) == 1)
+            entry.normalizedDescription = Normalize(descriptor.description);
+        // Search synonyms only. Keep the original localized label for display.
+        auto alias = descriptor.label;
+        if (const auto pos = alias.find(L"不透明度"); pos != std::wstring::npos)
+        {
+            alias.erase(pos, 1);
+            AppendNormalized(entry.normalizedKeywords, alias);
+            if (alias.starts_with(L"图标"))
+                AppendNormalized(entry.normalizedKeywords, L"桌面" + alias);
+            if (alias.starts_with(L"组件外露"))
+                AppendNormalized(entry.normalizedKeywords, alias.erase(2, 2));
+        }
+        if (const auto pos = alias.find(L"字号"); pos != std::wstring::npos)
+        {
+            alias.replace(pos, 2, L"字体大小");
+            AppendNormalized(entry.normalizedKeywords, alias);
+        }
         AppendNormalized(entry.normalizedContext, descriptor.context);
         for (const auto& keyword : descriptor.keywords)
             AppendNormalized(entry.normalizedKeywords, keyword);
         entry.ordinal = ordinal++;
         rebuilt.push_back(std::move(entry));
-    }
-
-    for (const auto& widget : input.widgets)
-    {
-        if (!widget.installed || !widget.visible ||
-            widget.instanceId.empty() || widget.widgetName.empty())
-            continue;
-        for (const auto& field : widget.fields)
-        {
-            const std::string focusId = field.focusId.empty()
-                ? field.key : field.focusId;
-            if (!field.visible || focusId.empty() || field.label.empty())
-                continue;
-
-            const SettingsRoute route = SettingsRoute::ForWidget(
-                widget.instanceId, focusId);
-            if (!route.IsValid()) continue;
-            const EntryIdentity identity{
-                static_cast<int>(SettingsPage::WidgetSettings),
-                widget.instanceId, focusId };
-            if (!identities.insert(identity).second) continue;
-
-            Entry entry;
-            entry.result.kind = SettingsSearchEntryKind::WidgetSetting;
-            entry.result.route = route;
-            entry.result.focusId = focusId;
-            entry.result.label = field.label;
-            entry.result.description = field.description;
-            entry.result.context = widget.widgetName;
-            entry.normalizedLabel = Normalize(field.label);
-            entry.normalizedDescription = Normalize(field.description);
-            AppendNormalized(entry.normalizedContext, widget.widgetName);
-            AppendNormalized(entry.normalizedContext, field.groupLabel);
-            entry.ordinal = ordinal++;
-            rebuilt.push_back(std::move(entry));
-        }
     }
 
     languageTag_ = input.languageTag;
@@ -277,19 +284,32 @@ std::vector<SettingsSearchResult> SettingsSearchIndex::Search(
     };
     std::vector<Match> matches;
     matches.reserve(entries_.size());
+    bool hasDirectMatch = false;
+    const bool pageQuery = std::any_of(entries_.begin(), entries_.end(),
+        [&](const Entry& entry) {
+            return entry.result.focusId.empty() && entry.normalizedLabel == normalizedQuery;
+        });
 
     for (const Entry& entry : entries_)
     {
         int score = 0;
         bool matched = true;
+        bool primary = false;
+        bool description = false;
         for (const std::u32string& term : terms)
         {
-            const int termScore = (std::min)({
-                MatchField(entry.normalizedLabel, term, 0),
-                MatchField(entry.normalizedKeywords, term, 10),
-                MatchField(entry.normalizedDescription, term, 20),
-                MatchField(entry.normalizedContext, term, 30),
-            });
+            int termScore = MatchField(entry.normalizedLabel, term, 0);
+            if (!pageQuery && normalizedQuery.size() > 1)
+                termScore = (std::min)(termScore, MatchField(entry.normalizedKeywords, term, 10));
+            if (termScore < 20)
+                primary = true;
+            else if (terms.size() > 1 && MatchField(entry.normalizedContext, term, 0) < 10)
+                termScore = 20;
+            else if (normalizedQuery.size() > 1)
+            {
+                termScore = MatchField(entry.normalizedDescription, term, 30);
+                description = true;
+            }
             if (termScore == (std::numeric_limits<int>::max)())
             {
                 matched = false;
@@ -297,12 +317,28 @@ std::vector<SettingsSearchResult> SettingsSearchIndex::Search(
             }
             score += termScore;
         }
-        if (!matched) continue;
+        if (!matched || (!primary && !description)) continue;
+        if (description && hasDirectMatch) continue;
+        if (!description && !hasDirectMatch)
+        {
+            matches.clear();
+            hasDirectMatch = true;
+        }
 
         if (entry.normalizedLabel == normalizedQuery)
-            score -= 100;
+            score -= entry.result.focusId.empty() ? 150 : 100;
         else if (entry.normalizedLabel.starts_with(normalizedQuery))
             score -= 40;
+        if (normalizedQuery == U"字体大小" || normalizedQuery == U"字号")
+        {
+            if (entry.result.focusId == "desktop.itemFontSize" ||
+                entry.result.focusId == "desktop.listFontSize" ||
+                entry.result.focusId == "desktop.fanTitleFontSize")
+                score -= 20;
+        }
+        if (entry.result.route.page == SettingsPage::DiagnosticLogs ||
+            entry.result.route.page == SettingsPage::Debug)
+            score += 110;
         matches.push_back({ &entry, score });
     }
 

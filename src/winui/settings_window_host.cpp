@@ -3398,9 +3398,7 @@ struct SettingsWindowHost::Impl
             (void)widgetsPageBackend->Refresh();
         if (backupDataPageActive && backupDataPageBackend)
             backupDataPageBackend->Refresh();
-        // Component schemas are supplied by the reloaded runtime. Rebuild
-        // search last so both the current editor and the management snapshot
-        // have observed the new language generation first.
+        // Refresh localized labels and aliases after the language change.
         RebuildSearchIndex();
         std::wstring title = L("settings.shell.title");
         if (title.empty())

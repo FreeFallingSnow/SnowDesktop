@@ -320,6 +320,7 @@ private:
 
     [[nodiscard]] winrt::Microsoft::UI::Xaml::Controls::NavigationViewItem
         NavigationItemForPage(snowdesktop::SettingsPage page);
+    void ShowSearchSuggestions();
     [[nodiscard]] bool TrySelectSearchResult(
         const winrt::Windows::Foundation::IInspectable& selectedItem);
 
@@ -450,7 +451,12 @@ private:
     winrt::event_token breadcrumbClickedToken_{};
     winrt::event_token searchTextChangedToken_{};
     winrt::event_token searchQuerySubmittedToken_{};
-    winrt::event_token searchSuggestionChosenToken_{};
+    winrt::event_token searchItemClickToken_{};
+    winrt::event_token searchKeyToken_{};
+    bool searchFocused_ = false;
+    winrt::event_token searchGotFocusToken_{};
+    winrt::event_token searchLostFocusToken_{};
+    winrt::event_token searchSizeToken_{};
     winrt::event_token cancelOperationToken_{};
     winrt::Windows::Foundation::IInspectable
         shellPointerPressedHandler_{nullptr};
