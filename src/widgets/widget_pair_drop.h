@@ -225,7 +225,7 @@ inline bool ShouldDissolve(const DesktopWidget& group)
 }
 
 // The host plans a free landing before this ownership transaction. Keep the
-// original child settings, inherit the wrapper's current size, and remove the wrapper.
+// original content settings, inherit the wrapper's size and lock, and remove the wrapper.
 inline bool Dissolve(std::vector<DesktopWidget>& widgets, size_t groupIndex,
     GridCell landing)
 {
@@ -249,6 +249,7 @@ inline bool Dissolve(std::vector<DesktopWidget>& widgets, size_t groupIndex,
                 return false;
         child->gridCell = std::move(landing);
         child->gridSpan = group.gridSpan;
+        child->positionLocked = group.positionLocked;
         if (collection_renderer::CanTransfer(widgets, groupIndex, *child))
             child->collectionRendererId = std::move(group.collectionRendererId);
     }

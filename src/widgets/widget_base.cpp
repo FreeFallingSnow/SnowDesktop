@@ -371,6 +371,17 @@ int Widget::GetTitleBarResizeReserve() const
 
 namespace
 {
+bool HasPersistentStorageBar(const DesktopWidget& widget)
+{
+    return !widget.bottomBarHover ||
+        widget.type == DesktopWidgetType::FileCategories ||
+        widget.type == DesktopWidgetType::FolderMapping ||
+        widget.type == DesktopWidgetType::CollectionGroup ||
+        widget.type == DesktopWidgetType::FileGroup ||
+        (widget.type == DesktopWidgetType::Collection && (widget.scrollContainerMode ||
+            (widget.gridSpan.columns <= 1 && widget.gridSpan.rows <= 1)));
+}
+
 snowdesktop::storage_title_bar::Layout StorageChromeLayout(
     const WidgetContainer& widget, float cornerRadius)
 {
@@ -782,7 +793,7 @@ RECT WidgetContainer::GetBodyRect() const
  */
 RECT WidgetContainer::GetMoveHandleRect() const
 {
-    // Keep the bottom move target even when its title and gradient are hidden.
+    // Geometry is also used by rename and preview layout. Hit testing decides ownership.
     return StorageChromeLayout(*this,
         app_ ? app_->CurrentPersonalization().cornerRadius : 12.0f).titleBar;
 }
@@ -1012,7 +1023,18 @@ WidgetHit WidgetContainer::HitTestWidget(POINT pt) const
     if (PtInRect(&collapse, pt)) return WidgetHit::CollapseToggleBtn;
 
     RECT move = GetMoveHandleRect();
-    if (PtInRect(&move, pt)) return WidgetHit::MoveHandle;
+    if (PtInRect(&move, pt))
+    {
+        if (app_ && data_ && snowdesktop::lua_stack::PositionLocked(app_->widgets_, *data_))
+        {
+            const auto& preview = app_->folderPreview_;
+            const bool inlinePreview = preview && preview->inlineBounds && preview->hostWidgetId == data_->id;
+            if (!inlinePreview && (!HasPersistentStorageBar(*data_) ||
+                (IsLargeFolderMode() && (!data_->showTitle || HidesBottomBarTitle()))))
+                return WidgetHit::Content;
+        }
+        return WidgetHit::MoveHandle;
+    }
 
     if (IsSingleCellPresentation()) return WidgetHit::CollectionOpenBtn;
 
@@ -3594,18 +3616,9 @@ void WidgetContainer::DrawChrome(ID2D1DeviceContext* context, POINT mousePt)
     // the bottom title as the collection's only visible name. The bar overlays
     // the content edge instead of reserving height.
     const bool bottomBarTitle = !HidesBottomBarTitle();
-    const bool tinyCollection = data_->type == DesktopWidgetType::Collection &&
-        data_->gridSpan.columns <= 1 && data_->gridSpan.rows <= 1;
-    const bool persistentBottomBar = tinyCollection ||
-        data_->type == DesktopWidgetType::FileCategories ||
-        data_->type == DesktopWidgetType::FolderMapping ||
-        data_->type == DesktopWidgetType::CollectionGroup ||
-        data_->type == DesktopWidgetType::FileGroup ||
-        (data_->type == DesktopWidgetType::Collection && data_->scrollContainerMode);
-
     // ── 3. Gradient bottom bar (reuses cached geometry for clip) ──
     const bool locked = snowdesktop::lua_stack::PositionLocked(app_->widgets_, *data_);
-    const bool showBar = persistentBottomBar || !data_->bottomBarHover || (hovered && !locked);
+    const bool showBar = HasPersistentStorageBar(*data_) || (hovered && !locked);
     const bool showGradient = bottomBarTitle && showBar;
     if (showGradient)
     {

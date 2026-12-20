@@ -1584,10 +1584,13 @@ void DesktopApp::ShowWidgetContextMenu(
             retainedFrame = &collection;
         if (retainedFrame)
         {
+            const bool parkedLock = renderer.positionLocked;
             renderer.gridCell = retainedFrame->gridCell;
             renderer.gridSpan = retainedFrame->gridSpan;
+            renderer.positionLocked = retainedFrame->positionLocked;
             collection.gridCell = *landing;
             collection.gridSpan = span;
+            collection.positionLocked = parkedLock;
         }
         else
         {

@@ -4,6 +4,7 @@
 #include "widget/packages/widget_script_manifest.h"
 #include <algorithm>
 #include <string_view>
+#include <utility>
 
 namespace snowdesktop::collection_renderer
 {
@@ -62,6 +63,8 @@ inline void Bind(DesktopWidget& collection, DesktopWidget& renderer)
     collection.collectionRendererId = renderer.id;
     std::swap(collection.gridCell, renderer.gridCell);
     std::swap(collection.gridSpan, renderer.gridSpan);
+    // Park the source lock with its old placement until the binding is released.
+    std::swap(collection.positionLocked, renderer.positionLocked);
     renderer.selected = false;
     renderer.bounds = {};
 }

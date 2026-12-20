@@ -565,8 +565,12 @@ WidgetHit DesktopApp::HitTestStandaloneWidget(size_t widgetIndex, POINT pt) cons
             widgetEngine_->WidgetOutlineContains(content->id, GetD2DFactory(), frame, pt)
             ? WidgetHit::Content : WidgetHit::None;
     };
-    // Retain the move gesture origin for lock feedback, even when the grip is hidden.
-    if (!snowdesktop::widget_chrome_rules::HasBottomBar(content ? content->showTitle : widget.showTitle))
+    // Only a persistent title bar still owns the move gesture when locked.
+    const auto& chrome = content ? *content : widget;
+    if (visibilityOwner.positionLocked && !snowdesktop::widget_chrome_rules::ReservesContentForBottomBar(
+            chrome.showTitle, chrome.bottomBarHover))
+        return hitBody();
+    if (!snowdesktop::widget_chrome_rules::HasBottomBar(chrome.showTitle))
     {
         RECT move = GetStandaloneWidgetCompactMoveHandleRect(widget);
         if (PtInRect(&move, pt)) return WidgetHit::MoveHandle;
