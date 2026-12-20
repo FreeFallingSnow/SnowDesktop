@@ -872,17 +872,8 @@ bool TaskStore::SetPriority(int priority, std::wstring* error, std::int32_t* fai
         ComPtr<ITaskSettings> settings;
         Check(existing.definition->get_Settings(&settings), L"ITaskDefinition::get_Settings");
         Check(settings->put_Priority(priority), L"ITaskSettings::put_Priority");
-        struct TaskAcl { BSTR value = nullptr; ~TaskAcl() { SysFreeString(value); } } acl;
-        Check(task->GetSecurityDescriptor(DACL_SECURITY_INFORMATION, &acl.value), L"IRegisteredTask::GetSecurityDescriptor");
-        VARIANT security{};
-        security.vt = VT_BSTR;
-        security.bstrVal = acl.value;
-        // Windows checks write access. Keep the task's run account even when
-        // this update runs in the elevated helper under different credentials.
-        const ScopedBstr existingUser(existing.userId);
-        VARIANT runAs{};
-        runAs.vt = VT_BSTR;
-        runAs.bstrVal = existingUser.get();
+        // Use the validated definition's principal even under alternate UAC
+        // credentials. A priority update does not need to rewrite the DACL.
         VARIANT empty{};
         const ScopedBstr folderPath(folder_);
         const ScopedBstr name(kTaskName);
@@ -891,10 +882,19 @@ bool TaskStore::SetPriority(int priority, std::wstring* error, std::int32_t* fai
         ComPtr<IRegisteredTask> registered;
         const HRESULT result = folder->RegisterTaskDefinition(name.get(), existing.definition.Get(),
             TASK_UPDATE | TASK_DONT_ADD_PRINCIPAL_ACE | TASK_IGNORE_REGISTRATION_TRIGGERS,
-            runAs, empty, TASK_LOGON_INTERACTIVE_TOKEN, security, &registered);
+            empty, empty, TASK_LOGON_INTERACTIVE_TOKEN, empty, &registered);
+        if (result == E_INVALIDARG && userSid_.empty() && (priority == 1 || priority == 0))
+        {
+            // Retry only a rejected high/realtime registration in the helper.
+            // Keep the original HRESULT in diagnostics and never recreate on E_INVALIDARG.
+            if (failureCode) *failureCode = HRESULT_FROM_WIN32(ERROR_ELEVATION_REQUIRED);
+            return ReportFailure(FormatError(L"AutoStart.UpdatePriority", result), error);
+        }
         if (result == E_ACCESSDENIED && !userSid_.empty())
         {
             const ScopedBstr protectedAcl(StartupTaskSecurity(userSid_));
+            VARIANT security{};
+            security.vt = VT_BSTR;
             security.bstrVal = protectedAcl.get();
             RecreateTask(folder.Get(), name.get(), path, userSid_, security, existing.definition.Get(), registered);
         }
