@@ -10,6 +10,12 @@ namespace snowdesktop::taskbar_hook::native
 inline constexpr wchar_t kContextMenuProperty[] = L"SnowDesktop.Taskbar.ContextMenu.v1";
 inline constexpr wchar_t kMinimizeInputTickProperty[] = L"SnowDesktop.Taskbar.MinimizeInputTick.v1";
 inline constexpr wchar_t kAutoHideStateProperty[] = L"SnowDesktop.Taskbar.AutoHideState.v1";
+// Diagnostic only. Older taskbar implementations leave this property absent.
+inline constexpr wchar_t kAutoHideEvidenceProperty[] = L"SnowDesktop.Taskbar.AutoHideEvidence.v1";
+enum class AutoHideEvidence : std::uintptr_t
+{
+    Unknown, Disabled, InvalidGeometry, Hidden, FreeEdge, Registered, NoOwner, OtherOwner
+};
 enum class AutoHideState : std::uintptr_t { Unknown, Ready, Unavailable };
 inline AutoHideState ReadAutoHideState(HWND window) noexcept
 {

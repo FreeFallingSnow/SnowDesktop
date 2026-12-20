@@ -17,6 +17,8 @@
 #include "taskbar_hook/taskbar_native.h"
 #include "diagnostics/performance_trace.h"
 #include "shell/win_key_start_tap.h"
+#include <dwmapi.h>
+#include <sstream>
 
 // Dock foreground monitoring and Windows taskbar appearance integration.
 
@@ -419,6 +421,52 @@ bool DesktopApp::RefreshSystemTaskbarShellUiState()
         previousShellUiMonitor != systemTaskbarShellUiMonitor_;
 }
 
+namespace
+{
+const wchar_t* AutoHideEvidenceName(HWND window)
+{
+    using namespace snowdesktop::taskbar_hook::native;
+    switch (static_cast<AutoHideEvidence>(reinterpret_cast<UINT_PTR>(GetPropW(window, kAutoHideEvidenceProperty))))
+    {
+    case AutoHideEvidence::Disabled: return L"disabled";
+    case AutoHideEvidence::InvalidGeometry: return L"invalid-geometry";
+    case AutoHideEvidence::Hidden: return L"observed-hide";
+    case AutoHideEvidence::FreeEdge: return L"free-edge";
+    case AutoHideEvidence::Registered: return L"registered";
+    case AutoHideEvidence::NoOwner: return L"no-owner-or-error";
+    case AutoHideEvidence::OtherOwner: return L"other-owner";
+    default: return L"unknown";
+    }
+}
+
+void LogTaskbarTarget(const SystemTaskbarTargetAppearance& target)
+{
+    using namespace snowdesktop::taskbar_hook::native;
+    const HWND window = target.taskbar;
+    RECT rect{};
+    MONITORINFO info{sizeof(info)};
+    const auto monitor = snowdesktop::taskbar_monitor::Resolve(window);
+    const bool valid = GetWindowRect(window, &rect) && GetMonitorInfoW(monitor, &info);
+    DWORD cloak = 0;
+    const bool cloakKnown = SUCCEEDED(DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloak, sizeof(cloak)));
+    std::wostringstream line;
+    line << L"TaskbarRecoveryTarget hwnd=" << reinterpret_cast<UINT_PTR>(window)
+         << L" attached=" << (GetPropW(window, kAttachedProperty) != nullptr)
+         << L" panel=" << target.shellPanelVisible << L" evidence=" << AutoHideEvidenceName(window)
+         << L" cloak=" << (cloakKnown ? static_cast<LONG>(cloak) : -1) << L" geometry=" << valid;
+    if (valid)
+    {
+        const auto bounds = [&line](const RECT& r) {
+            line << r.left << L',' << r.top << L',' << r.right << L',' << r.bottom;
+        };
+        line << L" rect="; bounds(rect);
+        line << L" screen="; bounds(info.rcMonitor);
+        line << L" work="; bounds(info.rcWork);
+    }
+    WriteDiagnosticLogEntry(line.str().c_str(), DiagnosticLogLevel::Info);
+}
+}
+
 bool DesktopApp::RefreshSystemTaskbarAppearance(
     bool forceWindowScan, bool skipUnchangedWindowState)
 {
@@ -461,6 +509,7 @@ bool DesktopApp::RefreshSystemTaskbarAppearance(
     {
         ULONGLONG after = 0;
         bool lastSample = false;
+        bool unavailable = false;
     };
     static thread_local RecoveryCheck verification;
     if (!hookRequired || !suppressionRequested || exitRequested_) verification = {};
@@ -625,6 +674,18 @@ bool DesktopApp::RefreshSystemTaskbarAppearance(
     // after Explorer has had time to process both the move and the request.
     const bool settled = updatingDisplayTopology_ && !displayTopologyWindowSyncPending_ && forceWindowScan;
     const auto now = GetTickCount64();
+    // A wake or remote-session switch may retain the exact same topology.
+    // Arm once per loss, even when no topology commit scheduled a sample.
+    if (suppressionRequested && !exitRequested_ && !skipUnchangedWindowState)
+    {
+        const bool unavailable = std::ranges::any_of(targets, [](const auto& target) {
+            using namespace snowdesktop::taskbar_hook::native;
+            return target.suppressTaskbar && ReadAutoHideState(target.taskbar) == AutoHideState::Unavailable;
+        });
+        if (unavailable && !verification.unavailable && !verification.after)
+            verification.after = now + 5000;
+        verification.unavailable = unavailable;
+    }
     if (suppressionRequested && !exitRequested_ && (settled || (verification.after && now >= verification.after)))
     {
         const auto status = GetSystemTaskbarAutoHideStatus();
@@ -638,9 +699,8 @@ bool DesktopApp::RefreshSystemTaskbarAppearance(
         // native checks before reporting a persistent failure.
         const bool waiting = !settled && !verification.lastSample && !controlled &&
             (!dockScoped || !dockMonitors.empty());
-        if (settled) verification = {now + 5000, false};
-        else if (waiting) verification = {now + 12000, true};
-        else verification = {};
+        verification.after = settled ? now + 5000 : waiting ? now + 12000 : 0;
+        verification.lastSample = waiting;
         const auto message = std::wstring(L"TaskbarRecovery phase=") + (settled ? L"settled" : waiting ? L"waiting" : L"verify") +
             L" scope=" + (dockScoped ? L"dock" : L"all") +
             L" primary=" + std::to_wstring(reinterpret_cast<UINT_PTR>(primaryTaskbar)) +
@@ -651,6 +711,8 @@ bool DesktopApp::RefreshSystemTaskbarAppearance(
         WriteDiagnosticLogEntry(message.c_str(), !settled && !waiting && !controlled &&
             (suppressTaskbar || !primaryTaskbar)
             ? DiagnosticLogLevel::Warning : DiagnosticLogLevel::Info);
+        for (const auto& target : targets)
+            if (target.suppressTaskbar) LogTaskbarTarget(target);
     }
     taskbarAppliedMonitorSceneRevision_ = monitorSceneRevision_;
     systemTaskbarBackdropRefreshTick_ = GetTickCount();
