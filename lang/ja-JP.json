@@ -3379,5 +3379,7 @@
   "settings.desktop.iconOpacity": "アイコンの不透明度",
   "settings.desktop.iconOpacity.description": "デスクトップに直接配置したアイコンにのみ適用されます。ラベルやウィジェット内、Dock 内のアイコンには影響しません。",
   "app.overlay.widget_locked": "ウィジェットはロックされています。移動するには右クリックして「ウィジェットをロック」をオフにしてください。",
-  "app.interact.lock_widget": "ウィジェットをロック"
+  "app.interact.lock_widget": "ウィジェットをロック",
+  "settings.desktop.exposedWidgetIconOpacity.description": "ウィジェットに直接表示されるアイコンにのみ適用されます。ポップアップ内のアイコンには影響しません。",
+  "settings.desktop.exposedWidgetIconOpacity": "ウィジェット内のアイコンの不透明度"
 }

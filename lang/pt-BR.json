@@ -3379,5 +3379,7 @@
   "settings.desktop.iconOpacity": "Opacidade dos ícones",
   "settings.desktop.iconOpacity.description": "Aplica-se apenas aos ícones diretamente na área de trabalho. Não altera os rótulos nem os ícones dos widgets ou do Dock.",
   "app.overlay.widget_locked": "Widget bloqueado. Para movê-lo, clique nele com o botão direito e desative “Bloquear widget”.",
-  "app.interact.lock_widget": "Bloquear widget"
+  "app.interact.lock_widget": "Bloquear widget",
+  "settings.desktop.exposedWidgetIconOpacity.description": "Afeta apenas os ícones exibidos diretamente nos widgets. Os ícones das janelas pop-up permanecem inalterados.",
+  "settings.desktop.exposedWidgetIconOpacity": "Opacidade dos ícones visíveis nos widgets"
 }

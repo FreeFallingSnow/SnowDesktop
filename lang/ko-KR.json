@@ -3379,5 +3379,7 @@
   "settings.desktop.iconOpacity": "아이콘 불투명도",
   "settings.desktop.iconOpacity.description": "바탕 화면에 직접 배치한 아이콘에만 적용됩니다. 이름과 위젯 또는 Dock 안의 아이콘은 그대로 유지됩니다.",
   "app.overlay.widget_locked": "위젯이 잠겨 있습니다. 이동하려면 위젯을 마우스 오른쪽 버튼으로 클릭하고 ‘위젯 잠금’을 끄세요.",
-  "app.interact.lock_widget": "위젯 잠금"
+  "app.interact.lock_widget": "위젯 잠금",
+  "settings.desktop.exposedWidgetIconOpacity.description": "위젯에 직접 표시되는 아이콘에만 적용됩니다. 팝업 안의 아이콘은 그대로 유지됩니다.",
+  "settings.desktop.exposedWidgetIconOpacity": "위젯에 표시되는 아이콘 불투명도"
 }

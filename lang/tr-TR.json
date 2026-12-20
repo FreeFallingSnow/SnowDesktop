@@ -3379,5 +3379,7 @@
   "settings.desktop.iconOpacity": "Simge opaklığı",
   "settings.desktop.iconOpacity.description": "Yalnızca doğrudan masaüstüne yerleştirilen simgelere uygulanır. Etiketler, araç takımlarındaki ve Dock'taki simgeler değişmez.",
   "app.overlay.widget_locked": "Widget kilitli. Taşımak için sağ tıklayıp “Widget’ı kilitle” seçeneğini kapatın.",
-  "app.interact.lock_widget": "Widget’ı kilitle"
+  "app.interact.lock_widget": "Widget’ı kilitle",
+  "settings.desktop.exposedWidgetIconOpacity.description": "Yalnızca doğrudan widget içinde görünen simgelere uygulanır. Açılır pencerelerdeki simgeler değişmez.",
+  "settings.desktop.exposedWidgetIconOpacity": "Widget simgelerinin opaklığı"
 }

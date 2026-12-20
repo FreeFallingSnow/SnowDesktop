@@ -3379,5 +3379,7 @@
   "settings.desktop.iconOpacity": "Непрозрачность значков",
   "settings.desktop.iconOpacity.description": "Влияет только на значки, размещённые прямо на рабочем столе. Подписи и значки в виджетах и на панели Dock не меняются.",
   "app.overlay.widget_locked": "Виджет закреплён. Чтобы переместить его, щёлкните по нему правой кнопкой мыши и отключите «Закрепить виджет».",
-  "app.interact.lock_widget": "Закрепить виджет"
+  "app.interact.lock_widget": "Закрепить виджет",
+  "settings.desktop.exposedWidgetIconOpacity.description": "Влияет только на значки, видимые прямо в виджетах. Значки во всплывающих окнах не меняются.",
+  "settings.desktop.exposedWidgetIconOpacity": "Непрозрачность значков в виджетах"
 }

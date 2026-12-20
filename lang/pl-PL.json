@@ -3379,5 +3379,7 @@
   "settings.desktop.iconOpacity": "Krycie ikon",
   "settings.desktop.iconOpacity.description": "Dotyczy tylko ikon umieszczonych bezpośrednio na pulpicie. Etykiety oraz ikony w widżetach i Docku pozostają bez zmian.",
   "app.overlay.widget_locked": "Widżet jest zablokowany. Aby go przesunąć, kliknij go prawym przyciskiem myszy i wyłącz opcję „Zablokuj widżet”.",
-  "app.interact.lock_widget": "Zablokuj widżet"
+  "app.interact.lock_widget": "Zablokuj widżet",
+  "settings.desktop.exposedWidgetIconOpacity.description": "Dotyczy tylko ikon wyświetlanych bezpośrednio w widżetach. Ikony w oknach podręcznych pozostają bez zmian.",
+  "settings.desktop.exposedWidgetIconOpacity": "Krycie ikon widocznych w widżetach"
 }

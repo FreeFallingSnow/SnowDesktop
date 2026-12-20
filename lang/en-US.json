@@ -3379,5 +3379,7 @@
   "settings.desktop.iconOpacity": "Icon opacity",
   "settings.desktop.iconOpacity.description": "Applies only to icons directly on the desktop. Labels and icons in widgets or the Dock are unaffected.",
   "app.overlay.widget_locked": "Widget locked. Right-click it and turn off “Lock Widget” to move it.",
-  "app.interact.lock_widget": "Lock Widget"
+  "app.interact.lock_widget": "Lock Widget",
+  "settings.desktop.exposedWidgetIconOpacity.description": "Applies only to icons shown directly in widgets. Icons in pop-ups are unaffected.",
+  "settings.desktop.exposedWidgetIconOpacity": "Exposed widget icon opacity"
 }

@@ -3379,5 +3379,7 @@
   "settings.desktop.iconOpacity": "Deckkraft der Symbole",
   "settings.desktop.iconOpacity.description": "Gilt nur für Symbole direkt auf dem Desktop. Beschriftungen und Symbole in Widgets oder im Dock bleiben unverändert.",
   "app.overlay.widget_locked": "Widget gesperrt. Klicke mit der rechten Maustaste darauf und deaktiviere „Widget sperren“, um es zu verschieben.",
-  "app.interact.lock_widget": "Widget sperren"
+  "app.interact.lock_widget": "Widget sperren",
+  "settings.desktop.exposedWidgetIconOpacity.description": "Gilt nur für direkt im Widget angezeigte Symbole. Symbole in Pop-ups bleiben unverändert.",
+  "settings.desktop.exposedWidgetIconOpacity": "Deckkraft sichtbarer Widget-Symbole"
 }

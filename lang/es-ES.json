@@ -3379,5 +3379,7 @@
   "settings.desktop.iconOpacity": "Opacidad de los iconos",
   "settings.desktop.iconOpacity.description": "Solo afecta a los iconos situados directamente en el escritorio. No cambia las etiquetas ni los iconos de los widgets o del Dock.",
   "app.overlay.widget_locked": "Componente bloqueado. Para moverlo, haz clic con el botón derecho sobre él y desactiva «Bloquear componente».",
-  "app.interact.lock_widget": "Bloquear componente"
+  "app.interact.lock_widget": "Bloquear componente",
+  "settings.desktop.exposedWidgetIconOpacity.description": "Solo afecta a los iconos que se muestran directamente en los widgets. Los de las ventanas emergentes no cambian.",
+  "settings.desktop.exposedWidgetIconOpacity": "Opacidad de los iconos visibles en widgets"
 }
