@@ -3375,5 +3375,7 @@
   "settings.pdb.errorCode": "Fehlercode",
   "app.explorer_recovery.missing": "Windows-Desktop nicht gefunden. Starten Sie den Datei-Explorer.",
   "app.explorer_recovery.partial": "Die Taskleiste ist da, der Desktop fehlt. Prüfen Sie den Windows-Explorer im Task-Manager.",
-  "app.explorer_recovery.reattach": "Desktop wird erneut verbunden. Sie können es jetzt noch einmal versuchen."
+  "app.explorer_recovery.reattach": "Desktop wird erneut verbunden. Sie können es jetzt noch einmal versuchen.",
+  "app.overlay.widget_locked": "Widget gesperrt. Klicke mit der rechten Maustaste darauf und deaktiviere „Widget sperren“, um es zu verschieben.",
+  "app.interact.lock_widget": "Widget sperren"
 }

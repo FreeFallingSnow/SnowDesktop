@@ -3375,5 +3375,7 @@
   "settings.pdb.errorCode": "Code d’erreur",
   "app.explorer_recovery.missing": "Bureau Windows introuvable. Essayez de démarrer l’Explorateur de fichiers.",
   "app.explorer_recovery.partial": "La barre des tâches est présente, mais le Bureau manque. Vérifiez l’Explorateur Windows dans le Gestionnaire des tâches.",
-  "app.explorer_recovery.reattach": "Reconnexion au Bureau en cours. Vous pouvez aussi réessayer maintenant."
+  "app.explorer_recovery.reattach": "Reconnexion au Bureau en cours. Vous pouvez aussi réessayer maintenant.",
+  "app.overlay.widget_locked": "Composant verrouillé. Pour le déplacer, faites un clic droit dessus et désactivez « Verrouiller le composant ».",
+  "app.interact.lock_widget": "Verrouiller le composant"
 }

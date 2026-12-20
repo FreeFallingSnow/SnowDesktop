@@ -3375,5 +3375,7 @@
   "settings.pdb.errorCode": "Error code",
   "app.explorer_recovery.missing": "Windows desktop not found. Try starting File Explorer.",
   "app.explorer_recovery.partial": "The taskbar is present but the desktop is unavailable. Check Windows Explorer in Task Manager.",
-  "app.explorer_recovery.reattach": "Reconnecting to the desktop. You can also retry now."
+  "app.explorer_recovery.reattach": "Reconnecting to the desktop. You can also retry now.",
+  "app.overlay.widget_locked": "Widget locked. Right-click it and turn off “Lock Widget” to move it.",
+  "app.interact.lock_widget": "Lock Widget"
 }

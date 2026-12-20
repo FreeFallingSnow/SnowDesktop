@@ -3375,5 +3375,7 @@
   "settings.pdb.errorCode": "Código de error",
   "app.explorer_recovery.missing": "No se encuentra el escritorio de Windows. Prueba a iniciar el Explorador de archivos.",
   "app.explorer_recovery.partial": "Hay barra de tareas, pero falta el escritorio. Comprueba el Explorador de Windows en el Administrador de tareas.",
-  "app.explorer_recovery.reattach": "Reconectando con el escritorio. También puedes volver a intentarlo ahora."
+  "app.explorer_recovery.reattach": "Reconectando con el escritorio. También puedes volver a intentarlo ahora.",
+  "app.overlay.widget_locked": "Componente bloqueado. Para moverlo, haz clic con el botón derecho sobre él y desactiva «Bloquear componente».",
+  "app.interact.lock_widget": "Bloquear componente"
 }

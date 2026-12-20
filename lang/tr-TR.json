@@ -3375,5 +3375,7 @@
   "settings.pdb.errorCode": "Hata kodu",
   "app.explorer_recovery.missing": "Windows masaüstü bulunamadı. Dosya Gezgini’ni başlatmayı deneyin.",
   "app.explorer_recovery.partial": "Görev çubuğu var ancak masaüstü kullanılamıyor. Görev Yöneticisi’nde Windows Gezgini’ni kontrol edin.",
-  "app.explorer_recovery.reattach": "Masaüstüne yeniden bağlanılıyor. Şimdi tekrar deneyebilirsiniz."
+  "app.explorer_recovery.reattach": "Masaüstüne yeniden bağlanılıyor. Şimdi tekrar deneyebilirsiniz.",
+  "app.overlay.widget_locked": "Widget kilitli. Taşımak için sağ tıklayıp “Widget’ı kilitle” seçeneğini kapatın.",
+  "app.interact.lock_widget": "Widget’ı kilitle"
 }

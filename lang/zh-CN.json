@@ -3375,5 +3375,7 @@
   "settings.pdb.errorCode": "错误码",
   "app.explorer_recovery.missing": "未找到 Windows 桌面。可尝试启动文件资源管理器。",
   "app.explorer_recovery.partial": "任务栏仍在，Windows 桌面尚未就绪。请在任务管理器中检查资源管理器。",
-  "app.explorer_recovery.reattach": "正在重新连接桌面。你也可以手动重试。"
+  "app.explorer_recovery.reattach": "正在重新连接桌面。你也可以手动重试。",
+  "app.overlay.widget_locked": "组件已锁定。右键点击组件，关闭“锁定组件”后即可移动。",
+  "app.interact.lock_widget": "锁定组件"
 }

@@ -3375,5 +3375,7 @@
   "settings.pdb.errorCode": "エラーコード",
   "app.explorer_recovery.missing": "Windows デスクトップが見つかりません。エクスプローラーを起動してみてください。",
   "app.explorer_recovery.partial": "タスクバーはありますが、デスクトップを使用できません。タスク マネージャーでエクスプローラーを確認してください。",
-  "app.explorer_recovery.reattach": "デスクトップに再接続しています。手動で再試行することもできます。"
+  "app.explorer_recovery.reattach": "デスクトップに再接続しています。手動で再試行することもできます。",
+  "app.overlay.widget_locked": "ウィジェットはロックされています。移動するには右クリックして「ウィジェットをロック」をオフにしてください。",
+  "app.interact.lock_widget": "ウィジェットをロック"
 }
