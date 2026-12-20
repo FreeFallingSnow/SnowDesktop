@@ -737,7 +737,9 @@ size_t Collection::GetSlotCount() const
     if (!data_) return 0;
     if (data_->itemKeys.empty()) return 0;
 
-    if (data_->scrollContainerMode)
+    // A single cell remembers the scrolling preference for expansion, but
+    // only its four thumbnails can be revealed without opening the popup.
+    if (data_->scrollContainerMode && !IsSingleCellPresentation())
         return CollectionItemCount(
             const_cast<Collection*>(this));
 
@@ -760,7 +762,7 @@ Item* Collection::GetSlotItem(size_t idx) const
     if (!data_ || !app_ ||
         idx >= CollectionItemCount(const_cast<Collection*>(this)))
         return nullptr;
-    if (!data_->scrollContainerMode && idx >= GetSlotCount())
+    if ((!data_->scrollContainerMode || IsSingleCellPresentation()) && idx >= GetSlotCount())
         return nullptr;
     if (auto* scene = GetPreviewScene())
     {
@@ -1235,7 +1237,7 @@ int Collection::GetItemHeight() const
 
 RECT Collection::GetMemberLayoutRect(size_t index) const
 {
-    if (data_ && !data_->scrollContainerMode)
+    if (data_ && (!data_->scrollContainerMode || IsSingleCellPresentation()))
     {
         if (app_ && IsLargeFolderMode())
         {
@@ -1272,7 +1274,8 @@ int Collection::GetItemWidth() const
 
 int Collection::GetMemberColumnCount() const
 {
-    if (!data_ || (!data_->scrollContainerMode && !CollectionTitlelessActive(this)))
+    if (!data_ || IsSingleCellPresentation() ||
+        (!data_->scrollContainerMode && !CollectionTitlelessActive(this)))
         return data_ ? std::max(1, data_->gridSpan.columns) : 1;
     return CollectionLocalLayout(
         const_cast<Collection*>(this)).horizontal.count;
@@ -1324,6 +1327,9 @@ void Collection::ApplyMarqueeSelection(const RECT& contentRect)
     const auto layout = scrolling ? CollectionLocalLayout(this)
         : snowdesktop::widget_item_layout::Layout{};
     const int scroll = scrolling ? GetScrollOffset() : 0;
+    const int anchorScroll = app_->marqueeInitialScrollOffset_;
+    const bool crossedRows = scrolling && CollectionTitlelessActive(this) && anchorScroll != scroll;
+    const bool anchorAtTop = app_->marqueeAnchorPoint_.y + anchorScroll == contentRect.top;
     for (size_t i = 0; i < data_->itemKeys.size(); ++i)
     {
         RECT itemRect{};
@@ -1333,11 +1339,18 @@ void Collection::ApplyMarqueeSelection(const RECT& contentRect)
             itemRect = scrolling ? snowdesktop::widget_item_layout::ItemRect(layout, *position, scroll)
                 : GetCollectionSlotRect(this, *position, GetBodyRect());
             OffsetRect(&itemRect, 0, scroll);
+            if (crossedRows)
+            {
+                // Test each endpoint in the grid where it was hit. Rows outside
+                // the current viewport use synthetic positions for key navigation.
+                const auto initial = snowdesktop::widget_item_layout::ItemRect(layout, *position, anchorScroll);
+                if (anchorAtTop) itemRect.bottom = initial.bottom + anchorScroll;
+                else itemRect.top = initial.top + anchorScroll;
+            }
         }
         size_t itemIdx = app_->FindItemIndexByKey(data_->itemKeys[i]);
         if (itemIdx != static_cast<size_t>(-1))
-            app_->GetDesktopItems()[itemIdx].selected =
-                !IsRectEmptyRect(itemRect) && RectsIntersect(itemRect, contentRect);
+            app_->GetDesktopItems()[itemIdx].selected = RectsIntersect(itemRect, contentRect);
     }
 }
 

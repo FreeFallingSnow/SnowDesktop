@@ -1514,27 +1514,18 @@ void DesktopApp::NavigateWidgetMembers(WPARAM arrowKey)
     // 确保选中的成员项可见
     ScrollWidgetToMember(keyboardNavWidgetIndex_, nextIdx);
 
-    // Collection 大文件夹模式：超出外露区域时进入弹窗。
-    if (widget.type == DesktopWidgetType::Collection && !widget.scrollContainerMode)
+    // The active presentation determines capacity, including a single-cell
+    // preview that remembers scrolling for its next expansion.
+    if (widget.type == DesktopWidgetType::Collection)
     {
-        int cols = std::max(1, widget.gridSpan.columns);
-        int rows = std::max(1, widget.gridSpan.rows);
-        Collection* collection = nullptr;
-        for (const auto& container : containers_)
-        {
-            auto* candidate =
-                dynamic_cast<Collection*>(container.get());
-            if (!candidate ||
-                candidate->GetWidgetData() != &widget)
-                continue;
-            collection = candidate;
-            break;
-        }
+        const int cols = std::max(1, widget.gridSpan.columns);
+        const int rows = std::max(1, widget.gridSpan.rows);
+        auto* collection = dynamic_cast<Collection*>(navigationView);
         const size_t inlineCap = collection
             ? collection->GetSlotCount()
             : ((cols <= 1 && rows <= 1)
                 ? 4
-                : static_cast<size_t>(cols * rows - 1));
+                : widget.scrollContainerMode ? memberCount : static_cast<size_t>(cols * rows - 1));
         if (static_cast<size_t>(nextIdx) >= inlineCap)
         {
             if (popupWidgetIndex_ != keyboardNavWidgetIndex_)
