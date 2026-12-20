@@ -701,7 +701,7 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
             std::move(desktopSettings));
     }
     UpdateLayoutWorkArea();
-    displayTopologySignature_ = CaptureDisplayTopologySignature();
+    displayTopologySignature_ = CaptureDisplayTopologySignature(&settledMonitorLayout_);
 
     const HWND parent = desktopWindows_.host ? desktopWindows_.host : GetDesktopWindow();
     POINT origin{ virtualLeft_, virtualTop_ };
@@ -993,7 +993,7 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
             DiagnosticLogLevel::Error);
         return static_cast<int>(ERROR_GEN_FAILURE);
     }
-    displayTopologySignature_ = CaptureDisplayTopologySignature();
+    displayTopologySignature_ = CaptureDisplayTopologySignature(&settledMonitorLayout_);
     logStartupStage(L"bar work area ready");
 
     // Use the same placement pipeline as runtime refreshes so a desktop that

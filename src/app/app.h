@@ -531,7 +531,7 @@ private:
     bool ExplorerRecoveryActive() const noexcept;
     void SyncStatusBarWhenDesktopReady();
     /** @brief 捕获当前活动显示器拓扑的稳定签名。 */
-    std::wstring CaptureDisplayTopologySignature() const;
+    std::wstring CaptureDisplayTopologySignature(std::wstring* monitorLayout = nullptr) const;
     /** @brief 防抖调度一次显示器拓扑复查。 */
     void ScheduleDisplayTopologyRefresh();
     /** @brief 轮询显示拓扑及桌面窗口覆盖范围，必要时调度刷新。 */
@@ -4393,6 +4393,7 @@ private:
     bool systemTaskbarTaskViewActive_ = false;
     UINT systemTaskbarTaskViewStateMsg_ = 0;
     std::vector<RECT> dockAreas_;
+    std::vector<std::pair<HMONITOR, size_t>> dockAreaTargets_;
     std::unique_ptr<snowdesktop::DockAppBars> dockAppBars_;
     std::vector<std::pair<RECT, UINT>> dockReservedAreas_; // Excludes the AppBar's own reservation.
     std::unordered_map<HMONITOR, BarMonitorRole> barMonitorRoles_;
@@ -4775,9 +4776,10 @@ private:
     snowdesktop::DesktopPassthroughIndicator desktopPassthroughIndicator_;
     snowdesktop::DesktopModifierPassthrough desktopModifierPassthrough_;
     bool updatingDisplayTopology_ = false;
-    bool displayTopologyRefreshPending_ = false;
+    snowdesktop::display_topology_refresh::RefreshDebounce displayTopologyDebounce_;
     bool displayTopologyWindowSyncPending_ = false;
     std::wstring displayTopologySignature_;
+    std::wstring settledMonitorLayout_;
     std::unordered_set<std::wstring> displayTopologyHiddenPageIds_;
     /** @} */
 

@@ -1,6 +1,7 @@
 #include "app/app.h"
 #include "desktop/desktop_icon_settings.h"
 #include "dock/dock_appbar.h"
+#include "dock/dock_settings.h"
 #include "diagnostics/diagnostic_log.h"
 #include "app/shell/icon_load_task.h"
 #include "common/utils.h"
@@ -498,7 +499,7 @@ bool DesktopApp::LoadDesktopItems(snowdesktop::shell_refresh::Snapshot* snapshot
  * 签名包含虚拟桌面范围、Dock 预留修订，以及每台活动显示器的设备名、
  * 句柄、屏幕范围、工作区、主屏标记和有效 DPI。按显示器排序后再拼接。
  */
-std::wstring DesktopApp::CaptureDisplayTopologySignature() const
+std::wstring DesktopApp::CaptureDisplayTopologySignature(std::wstring* monitorLayout) const
 {
     struct DisplayRecord
     {
@@ -549,10 +550,6 @@ std::wstring DesktopApp::CaptureDisplayTopologySignature() const
         std::to_wstring(GetSystemMetrics(SM_YVIRTUALSCREEN)) + L"," +
         std::to_wstring(GetSystemMetrics(SM_CXVIRTUALSCREEN)) + L"," +
         std::to_wstring(GetSystemMetrics(SM_CYVIRTUALSCREEN));
-    // Shell can approve our strip after rcWork already reflects it. Rebuild
-    // the provisional Dock and grid layout even if the monitor metrics match.
-    signature += L"/" + std::to_wstring(dockAppBars_ ? dockAppBars_->LayoutRevision() : 0);
-
     for (const auto& record : records)
     {
         signature += L"|";
@@ -562,13 +559,20 @@ std::wstring DesktopApp::CaptureDisplayTopologySignature() const
         signature += L"," + std::to_wstring(record.monitor.top);
         signature += L"," + std::to_wstring(record.monitor.right);
         signature += L"," + std::to_wstring(record.monitor.bottom);
+        signature += L":" + std::to_wstring(record.flags);
+        signature += L":" + std::to_wstring(record.dpiX);
+        signature += L"," + std::to_wstring(record.dpiY);
+    }
+    // Auto-hide and our own AppBars change work areas. They require layout
+    // work, but must never grant another batch of auto-hide writes.
+    if (monitorLayout) *monitorLayout = signature;
+    signature += L"/" + std::to_wstring(dockAppBars_ ? dockAppBars_->LayoutRevision() : 0);
+    for (const auto& record : records)
+    {
         signature += L":" + std::to_wstring(record.work.left);
         signature += L"," + std::to_wstring(record.work.top);
         signature += L"," + std::to_wstring(record.work.right);
         signature += L"," + std::to_wstring(record.work.bottom);
-        signature += L":" + std::to_wstring(record.flags);
-        signature += L":" + std::to_wstring(record.dpiX);
-        signature += L"," + std::to_wstring(record.dpiY);
     }
     return signature;
 }
@@ -583,9 +587,10 @@ void DesktopApp::ScheduleDisplayTopologyRefresh()
     HWND timerWindow = controlHwnd_ && IsWindow(controlHwnd_)
         ? controlHwnd_
         : (hwnd_ && IsWindow(hwnd_) ? hwnd_ : nullptr);
-    if (timerWindow && SetTimer(timerWindow, kDisplayTopologyRefreshTimerId,
-            kDisplayTopologyRefreshDebounceMs, nullptr))
-        displayTopologyRefreshPending_ = true;
+    if (!timerWindow) return;
+    const auto delay = displayTopologyDebounce_.Delay(GetTickCount64(), kDisplayTopologyRefreshDebounceMs);
+    if (delay && !SetTimer(timerWindow, kDisplayTopologyRefreshTimerId, delay, nullptr))
+        displayTopologyDebounce_ = {};
 }
 
 /**
@@ -644,7 +649,7 @@ void DesktopApp::PollDisplayTopology()
  */
 void DesktopApp::RefreshDisplayTopologyIfChanged()
 {
-    displayTopologyRefreshPending_ = false;
+    displayTopologyDebounce_ = {};
     if (exitRequested_ || desktopStartupPresentationPending_)
         return;
 
@@ -655,7 +660,8 @@ void DesktopApp::RefreshDisplayTopologyIfChanged()
         return;
     }
 
-    const std::wstring currentSignature = CaptureDisplayTopologySignature();
+    std::wstring monitorLayout;
+    const std::wstring currentSignature = CaptureDisplayTopologySignature(&monitorLayout);
     const bool topologyChanged = gridPages_.empty() || currentSignature.empty() ||
         currentSignature != displayTopologySignature_;
     const bool windowBoundsOutOfSync =
@@ -665,14 +671,7 @@ void DesktopApp::RefreshDisplayTopologyIfChanged()
             topologyChanged,
             displayTopologyWindowSyncPending_,
             windowBoundsOutOfSync);
-    if (refreshAction ==
-        snowdesktop::display_topology_refresh::Action::None)
-    {
-        // A deferred Dock publication can resume even when the display
-        // notification did not ultimately change the desktop geometry.
-        systemTaskbarBackdropRefreshTick_ = 0;
-        return;
-    }
+    if (refreshAction == snowdesktop::display_topology_refresh::Action::None) return;
 
     // Keep the last committed mapping while Explorer is being replaced.
     // The handoff and the host watch both schedule a fresh enumeration.
@@ -904,6 +903,11 @@ void DesktopApp::RefreshDisplayTopologyIfChanged()
         }
         if (settling)
         {
+            if (monitorLayout != settledMonitorLayout_)
+            {
+                settledMonitorLayout_ = std::move(monitorLayout);
+                NotifySystemTaskbarLayoutChanged();
+            }
             // Republish the Dock/monitor assignment even if Explorer kept its
             // PID and the foreground window did not change during hot-plug.
             if (dockSettings_.suppressSystemTaskbar && IsSystemTaskbarHookRequired(dockSettings_) && hostCurrent())

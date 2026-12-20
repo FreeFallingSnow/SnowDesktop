@@ -29,10 +29,12 @@ struct SystemTaskbarTargetAppearance
 };
 
 void NotifySystemTaskbarRecovery() noexcept;
+void NotifySystemTaskbarLayoutChanged();
 struct SystemTaskbarAutoHideSample
 {
     bool enabled = false;
     bool notify = false;
+    bool disableFailed = false;
 };
 SystemTaskbarAutoHideSample ReconcileSystemTaskbarAutoHide(bool required);
 

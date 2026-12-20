@@ -5,50 +5,83 @@
 namespace snowdesktop::dock
 {
 enum class AutoHideWrite { Failed, Unchanged, Changed };
-enum class AutoHideAction { None, Enable, Disable, Notify };
+enum class AutoHideAction { None, Enable, Disable, Notify, DisableFailed };
 
-// One attempt plus three retries per loss. Only a real change of target,
-// an explicit selection or sustained health grants a new budget.
+// One initial request plus three retries. An explicit off request has a
+// single lifetime, even across Explorer replacements and display changes.
 struct AutoHideRecovery
 {
     unsigned attempts = 0;
     ULONGLONG retryAt = 0, healthySince = 0, missingSince = 0, quietUntil = 0;
-    bool disablePending = false, observedOn = false, restored = false;
+    ULONGLONG disableUntil = 0;
+    bool observedOn = false, restored = false;
 
-    constexpr void Reset(bool pendingOff = false)
+    constexpr void Reset()
     {
         const auto quiet = quietUntil;
         *this = {};
         quietUntil = quiet;
-        disablePending = pendingOff;
     }
 
-    constexpr void EnvironmentChanged(ULONGLONG now, bool replaced)
+    constexpr void Select(ULONGLONG now, bool enable)
     {
-        if (replaced) Reset(disablePending);
+        Reset();
+        if (!enable) disableUntil = now + 20000;
+    }
+
+    constexpr void EnvironmentChanged(ULONGLONG now, bool newTarget)
+    {
+        // Raw notifications silence this loss. Only a settled monitor
+        // change or a new Explorer can rearm enablement. Keep the backoff.
+        if (newTarget && !disableUntil) attempts = 0;
         observedOn = restored = false;
+        if (newTarget) healthySince = 0;
         if (quietUntil < now + 5000) quietUntil = now + 5000;
     }
 
     constexpr void Complete(ULONGLONG now, bool enable, AutoHideWrite result)
     {
-        if (!enable && result != AutoHideWrite::Failed) disablePending = false;
-        restored = enable && observedOn && result == AutoHideWrite::Changed && now >= quietUntil;
+        restored = enable && observedOn && result == AutoHideWrite::Changed;
         constexpr ULONGLONG delays[] = {1000, 3000, 10000};
-        if (attempts < 3) retryAt = now + delays[attempts];
+        retryAt = now + (attempts < 3 ? delays[attempts] : 1000);
         ++attempts;
     }
 
-    constexpr AutoHideAction Observe(ULONGLONG now, bool required, bool enabled)
+    constexpr AutoHideAction Observe(ULONGLONG now, bool required, bool enabled, bool available = true)
     {
         using Action = AutoHideAction;
-        if (disablePending && !enabled) disablePending = false;
-        if (!required && !disablePending)
+        if (disableUntil)
+        {
+            // A transient zero from a starting Shell is not confirmation.
+            if (available && !enabled)
+            {
+                if (!healthySince) healthySince = now;
+                if (now - healthySince >= 1000)
+                {
+                    Reset();
+                    return Action::None;
+                }
+            }
+            else healthySince = 0;
+            if (now >= disableUntil || (available && enabled && attempts >= 4 && now >= retryAt))
+            {
+                Reset();
+                return Action::DisableFailed;
+            }
+            return available && enabled && attempts < 4 && now >= retryAt ? Action::Disable : Action::None;
+        }
+        if (!required)
         {
             Reset();
             return Action::None;
         }
-        if (enabled && !disablePending)
+        if (!available)
+        {
+            observedOn = restored = false;
+            healthySince = 0;
+            return Action::None;
+        }
+        if (enabled)
         {
             observedOn = true;
             missingSince = 0;
@@ -62,9 +95,14 @@ struct AutoHideRecovery
 
         restored = false;
         healthySince = 0;
-        if (attempts >= 4 || (attempts && now < retryAt)) return Action::None;
-        if (disablePending) return Action::Disable;
-        if (!missingSince) missingSince = now;
+        if (!missingSince)
+        {
+            missingSince = now;
+            // Notification eligibility belongs to the loss, not the retry
+            // that finally succeeds after the quiet period.
+            observedOn = observedOn && now >= quietUntil;
+        }
+        if (attempts >= 4 || now < retryAt) return Action::None;
         if (observedOn && now - missingSince < 500) return Action::None;
         return Action::Enable;
     }

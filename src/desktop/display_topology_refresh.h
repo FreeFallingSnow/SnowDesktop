@@ -1,12 +1,27 @@
 #pragma once
 
 #include <algorithm>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <unordered_set>
 
 namespace snowdesktop::display_topology_refresh
 {
+// Replacing a Windows timer restarts its wait. Cap a burst at two
+// intervals, then let the already due timer run even under more traffic.
+struct RefreshDebounce
+{
+    std::uint64_t deadline = 0;
+
+    constexpr unsigned Delay(std::uint64_t now, unsigned interval)
+    {
+        if (!deadline || now > deadline + interval) deadline = now + 2ULL * interval;
+        if (now >= deadline) return 0;
+        return static_cast<unsigned>(std::min<std::uint64_t>(interval, deadline - now));
+    }
+};
+
 enum class Action
 {
     None,

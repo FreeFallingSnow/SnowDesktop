@@ -224,6 +224,7 @@ bool DesktopApp::UpdateLayoutWorkArea(bool preserveActiveDimensions)
     // "restores" that stale reservation into the fresh work area and can
     // expand it across the Windows taskbar.
     dockAreas_.clear();
+    dockAreaTargets_.clear();
     dockReservedAreas_.clear();
     dockWorkAreaReservationApplied_ = false;
     gridPages_ = std::move(nextPages);

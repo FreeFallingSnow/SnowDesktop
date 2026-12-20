@@ -499,7 +499,7 @@ bool DesktopApp::RefreshSystemTaskbarAppearance(
     // Throttle deferred attempts too. Foreground-only updates must neither
     // trigger a Shell retry nor postpone the next one-second control pass.
     if (!skipUnchangedWindowState) systemTaskbarBackdropRefreshTick_ = GetTickCount();
-    const auto [liveAutoHide, notify] = skipUnchangedWindowState
+    const auto [liveAutoHide, notify, disableFailed] = skipUnchangedWindowState
         ? SystemTaskbarAutoHideSample{}
         : ReconcileSystemTaskbarAutoHide(dockSettings_.systemTaskbarAutoHide || dockSettings_.suppressSystemTaskbar);
     // Keep protection installed while the selected mode is being repaired.
@@ -507,6 +507,11 @@ bool DesktopApp::RefreshSystemTaskbarAppearance(
     if (notify)
         ShowBalloonNotification(_LW("settings.taskbar.autoHide.restoredTitle"),
             _LW("settings.taskbar.autoHide.restoredMessage"));
+    if (disableFailed)
+    {
+        WriteDiagnosticLogEntry(L"TaskbarRecovery phase=disable-unconfirmed", DiagnosticLogLevel::Warning);
+        ShowBalloonNotification(_LW("settings.nav.taskbar"), _LW("settings.taskbar.autoHide.disableFailed"));
+    }
     {
         namespace modules = snowdesktop::runtime_modules;
         const bool protectWinKey = modules::Allowed(modules::Module::StartMenu) &&
@@ -558,8 +563,8 @@ bool DesktopApp::RefreshSystemTaskbarAppearance(
     if (hookRequired && dockScoped)
     {
         if (desktopHostRecoveryInProgress_ || ExplorerRecoveryActive()) return deferred(L"explorer-recovery");
-        if (displayTopologyRefreshPending_ || displayTopologyWindowSyncPending_ ||
-            displayTopologySignature_.empty()) return deferred(L"topology");
+        if (displayTopologyWindowSyncPending_ || displayTopologySignature_.empty())
+            return deferred(L"topology");
     }
     if (!hookRequired)
     {
@@ -598,11 +603,23 @@ bool DesktopApp::RefreshSystemTaskbarAppearance(
             if (!dock) continue;
             // SynchronizeDockContainerAreas binds these in the same order.
             // An incomplete rebuild must not remove or move a live target.
-            if (dockMonitors.size() >= dockAreas_.size()) return deferred(L"missing-area");
-            RECT area = dockAreas_[dockMonitors.size()];
-            OffsetRect(&area, virtualLeft_, virtualTop_);
-            const HMONITOR monitor = MonitorFromRect(&area, MONITOR_DEFAULTTONULL);
-            if (!monitor || monitor != dock->GetMonitor()) return deferred(L"area-monitor");
+            if (dockMonitors.size() >= dockAreaTargets_.size()) return deferred(L"missing-area");
+            const auto [monitor, pageIndex] = dockAreaTargets_[dockMonitors.size()];
+            if (pageIndex >= gridPages_.size()) return deferred(L"missing-page");
+            const auto& page = gridPages_[pageIndex];
+            RECT bounds = page.bounds;
+            OffsetRect(&bounds, virtualLeft_, virtualTop_);
+            // Check the specific page captured at layout, including an
+            // HMONITOR reused for another display after hot-plug.
+            MONITORINFOEXW info{};
+            info.cbSize = sizeof(info);
+            if (!monitor || monitor != dock->GetMonitor() || !GetMonitorInfoW(monitor, &info) ||
+                !EqualRect(&bounds, &info.rcMonitor) || page.monitorId != info.szDevice ||
+                page.isPrimary != ((info.dwFlags & MONITORINFOF_PRIMARY) != 0))
+            {
+                if (!skipUnchangedWindowState) ScheduleDisplayTopologyRefresh();
+                return deferred(L"area-monitor");
+            }
             dockMonitors.push_back(monitor);
         }
         if (dockMonitors.size() != dockAreas_.size()) return deferred(L"missing-container");

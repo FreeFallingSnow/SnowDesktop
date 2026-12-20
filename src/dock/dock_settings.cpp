@@ -63,6 +63,13 @@ void NotifySystemTaskbarRecovery() noexcept
     ++taskbarRecoverySequence;
 }
 
+static bool IsTaskbarWindow(HWND window)
+{
+    wchar_t name[64]{};
+    return window && GetClassNameW(window, name, 64) &&
+        (!_wcsicmp(name, L"Shell_TrayWnd") || !_wcsicmp(name, L"Shell_SecondaryTrayWnd"));
+}
+
 std::vector<HWND> FindSystemTaskbarWindows(const std::vector<HWND>& previous)
 {
     struct Bars
@@ -70,9 +77,7 @@ std::vector<HWND> FindSystemTaskbarWindows(const std::vector<HWND>& previous)
         std::vector<HWND> windows;
         void Add(HWND window)
         {
-            wchar_t name[64]{};
-            if (!window || !GetClassNameW(window, name, 64)) return;
-            if (_wcsicmp(name, L"Shell_TrayWnd") && _wcsicmp(name, L"Shell_SecondaryTrayWnd")) return;
+            if (!IsTaskbarWindow(window)) return;
             if (std::find(windows.begin(), windows.end(), window) == windows.end())
                 windows.push_back(window);
         }
@@ -413,32 +418,30 @@ bool ReadWindowsSystemLightThemeEnabled()
 using snowdesktop::dock::AutoHideAction;
 using snowdesktop::dock::AutoHideWrite;
 
-AutoHideWrite ApplySystemTaskbarAutoHideEnabled(bool enabled)
+AutoHideWrite ApplySystemTaskbarAutoHideEnabled(bool enabled, ULONGLONG disableUntil)
 {
     APPBARDATA data{};
     data.cbSize = sizeof(data);
-    data.hWnd = FindWindowW(L"Shell_TrayWnd", nullptr);
+    const DWORD explorer = snowdesktop::ShellDesktopProcessId();
+    data.hWnd = snowdesktop::ExplorerTaskbarWindow(explorer);
     if (!data.hWnd) return AutoHideWrite::Failed;
     const UINT_PTR currentState = SHAppBarMessage(ABM_GETSTATE, &data);
     const bool current = (currentState & ABS_AUTOHIDE) != 0;
     // A queued request can outlive the taskbar that triggered it. Check
     // before accepting even an unchanged state, especially a zero result.
-    if (FindWindowW(L"Shell_TrayWnd", nullptr) != data.hWnd) return AutoHideWrite::Failed;
+    if (snowdesktop::ExplorerTaskbarWindow(explorer) != data.hWnd) return AutoHideWrite::Failed;
     if (current == enabled) return AutoHideWrite::Unchanged;
-    if (enabled && !IsWindows11OrGreater())
-    {
-        DWORD explorer = 0, shell = 0;
-        if (!IsWindowVisible(data.hWnd) || !GetWindowThreadProcessId(data.hWnd, &explorer) ||
-            !GetWindowThreadProcessId(GetShellWindow(), &shell) || shell != explorer) return AutoHideWrite::Failed;
-    }
+    if (enabled && !IsWindows11OrGreater() && !IsWindowVisible(data.hWnd)) return AutoHideWrite::Failed;
     data.lParam = static_cast<LPARAM>(enabled
         ? (currentState | ABS_AUTOHIDE)
         : (currentState & ~static_cast<UINT_PTR>(ABS_AUTOHIDE)));
+    // Do not execute an old off command after a long queue or Shell stall.
+    if (!enabled && GetTickCount64() >= disableUntil) return AutoHideWrite::Failed;
     SHAppBarMessage(ABM_SETSTATE, &data);
     // ABM_SETSTATE itself always succeeds. A missing Shell must never
     // masquerade as successful confirmation of an explicit off request.
     return ReadSystemTaskbarAutoHideEnabled() == enabled &&
-        FindWindowW(L"Shell_TrayWnd", nullptr) == data.hWnd ? AutoHideWrite::Changed : AutoHideWrite::Failed;
+        snowdesktop::ExplorerTaskbarWindow(explorer) == data.hWnd ? AutoHideWrite::Changed : AutoHideWrite::Failed;
 }
 
 bool ApplySystemTaskbarAlignmentCentered(bool centered)
@@ -513,9 +516,15 @@ public:
     {
         std::lock_guard lock(mutex_);
         if (stopping_) return false;
-        recovery_.Reset(!enabled);
+        recovery_.Select(GetTickCount64(), enabled);
         Queue(autoHide_, enabled);
         return true;
+    }
+
+    void LayoutChanged()
+    {
+        std::lock_guard lock(mutex_);
+        recovery_.EnvironmentChanged(GetTickCount64(), true);
     }
 
     SystemTaskbarAutoHideSample ReconcileAutoHide(bool required)
@@ -525,29 +534,39 @@ public:
         std::uint64_t generation;
         {
             std::lock_guard lock(mutex_);
-            if (autoHide_.visible) return {autoHide_.value};
+            if (autoHide_.visible)
+            {
+                if (!recovery_.disableUntil || GetTickCount64() < recovery_.disableUntil)
+                    return {autoHide_.value};
+                // Abandon an expired queued request and ignore a late completion.
+                autoHide_.pending = autoHide_.visible = false;
+                ++autoHide_.generation;
+                recovery_.Reset();
+                return {false, false, true};
+            }
             generation = autoHide_.generation;
         }
-        const HWND primary = FindWindowW(L"Shell_TrayWnd", nullptr);
-        DWORD explorer = 0;
-        if (!primary || !GetWindowThreadProcessId(primary, &explorer)) return {};
-        const bool enabled = ReadSystemTaskbarAutoHideEnabled();
-        if (FindWindowW(L"Shell_TrayWnd", nullptr) != primary) return {};
-        const int monitors = GetSystemMetrics(SM_CMONITORS);
+        const DWORD explorer = snowdesktop::ShellDesktopProcessId();
+        const HWND primary = snowdesktop::ExplorerTaskbarWindow(explorer);
+        const bool enabled = primary && ReadSystemTaskbarAutoHideEnabled();
+        const bool available = primary && snowdesktop::ExplorerTaskbarWindow(explorer) == primary;
         const auto now = GetTickCount64();
         const auto sequence = taskbarRecoverySequence.load();
         std::lock_guard lock(mutex_);
         if (stopping_ || generation != autoHide_.generation) return {autoHide_.value};
-        const bool replaced = primary_ && (primary != primary_ || explorer != explorer_ || monitors != monitors_);
-        if (replaced || sequence != recoverySequence_) recovery_.EnvironmentChanged(now, replaced);
-        primary_ = primary;
-        explorer_ = explorer;
-        monitors_ = monitors;
+        const bool replaced = available && explorer_ && explorer != explorer_;
+        if (replaced || (available && primary_ && primary != primary_) || sequence != recoverySequence_)
+            recovery_.EnvironmentChanged(now, replaced);
+        if (available)
+        {
+            primary_ = primary;
+            explorer_ = explorer;
+        }
         recoverySequence_ = sequence;
-        const auto action = recovery_.Observe(now, required, enabled);
+        const auto action = recovery_.Observe(now, required, enabled, available);
         if (action == AutoHideAction::Enable || action == AutoHideAction::Disable)
             Queue(autoHide_, action == AutoHideAction::Enable);
-        return {enabled, action == AutoHideAction::Notify};
+        return {available && enabled, action == AutoHideAction::Notify, action == AutoHideAction::DisableFailed};
     }
 
     bool RequestAlignment(bool centered)
@@ -565,7 +584,7 @@ public:
         std::lock_guard lock(mutex_);
         // Do not let a failed Always visible request get imported as a
         // new auto-hide preference while Explorer is coming back.
-        if (recovery_.disablePending) return false;
+        if (recovery_.disableUntil) return false;
         if (autoHide_.visible) return autoHide_.value;
         return std::nullopt;
     }
@@ -642,6 +661,7 @@ private:
         for (;;)
         {
             WorkItem autoHide;
+            ULONGLONG disableUntil = 0;
             WorkItem alignment;
             WorkItem systemTheme;
             {
@@ -654,13 +674,14 @@ private:
                     !alignment_.pending && !systemTheme_.pending)
                     return;
                 autoHide = Take(autoHide_);
+                disableUntil = recovery_.disableUntil;
                 alignment = Take(alignment_);
                 systemTheme = Take(systemTheme_);
             }
 
             if (autoHide.valid)
             {
-                const auto result = ApplySystemTaskbarAutoHideEnabled(autoHide.value);
+                const auto result = ApplySystemTaskbarAutoHideEnabled(autoHide.value, disableUntil);
                 unsigned attempt = 0;
                 {
                     std::lock_guard lock(mutex_);
@@ -696,7 +717,6 @@ private:
     snowdesktop::dock::AutoHideRecovery recovery_;
     HWND primary_ = nullptr;
     DWORD explorer_ = 0, recoverySequence_ = 0;
-    int monitors_ = 0;
     SettingRequest alignment_;
     SettingRequest systemTheme_;
     bool stopping_ = false;
@@ -776,7 +796,12 @@ public:
         // The shared flag records the previous publication, including one
         // left by a previous host. Only an enabled -> disabled transition
         // needs a synchronous release. Native detach retries on its own timer.
-        if (!hookEnabled && !state_->enabled) return true;
+        if (!hookEnabled && !state_->enabled)
+        {
+            RetryRelease();
+            return true;
+        }
+        releaseWindows_.clear();
 
         HWND primaryTaskbar = FindWindowW(L"Shell_TrayWnd", nullptr);
         if (!primaryTaskbar && state_->primaryTaskbar)
@@ -793,6 +818,10 @@ public:
         DWORD explorerProcessId = 0;
         if (primaryTaskbar)
             GetWindowThreadProcessId(primaryTaskbar, &explorerProcessId);
+        // A surviving secondary bar may still need its XAML reset while
+        // Explorer is recreating the primary taskbar.
+        if (!hookEnabled && !explorerProcessId)
+            explorerProcessId = state_->explorerProcessId ? state_->explorerProcessId : injectedExplorerProcessId_;
 
         // TAP can fail after the native attach acknowledged.
         const DWORD appearanceError = static_cast<DWORD>(state_->lastError);
@@ -980,15 +1009,22 @@ public:
             // still alive. The Explorer-side owner watcher remains a crash
             // fallback, but graceful exit must not race an asynchronous post.
             DWORD_PTR ignored = 0;
-            const auto sent = SendMessageTimeoutW(taskbar, applyMessage, 0, 0,
+            const auto sent = applyMessage && SendMessageTimeoutW(taskbar, applyMessage, 0, 0,
                 SMTO_ABORTIFHUNG | SMTO_BLOCK, 2000, &ignored);
-            if (!sent) PostMessageW(taskbar, applyMessage, 0, 0);
+            if (!sent && (!applyMessage || !PostMessageW(taskbar, applyMessage, 0, 0)))
+                releaseWindows_.push_back(taskbar);
             snowdesktop::performance::Value("shared.taskbar", sent
                 ? "restore.send.success" : "restore.send.failure", {}, 1);
         }
 
         if (!hookEnabled)
         {
+            if (!releaseWindows_.empty())
+            {
+                releaseExplorer_ = explorerProcessId;
+                releaseRetries_ = 2;
+                releaseAt_ = GetTickCount64() + 1000;
+            }
             if (injectionCancelEvent_)
                 SetEvent(injectionCancelEvent_);
             return true;
@@ -1199,6 +1235,24 @@ public:
     }
 
 private:
+    // Only failed deliveries need another post. Re-enabling the hook
+    // cancels the list, and a new Explorer must never inherit old HWNDs.
+    void RetryRelease()
+    {
+        if (releaseWindows_.empty() || GetTickCount64() < releaseAt_) return;
+        snowdesktop::taskbar_hook::RemoveStaleTaskbarWindows(releaseWindows_, releaseExplorer_);
+        const UINT message = RegisterWindowMessageW(snowdesktop::taskbar_hook::kApplyMessageName);
+        std::erase_if(releaseWindows_, [message](HWND window) {
+            return !IsTaskbarWindow(window) || (message && PostMessageW(window, message, 0, 0));
+        });
+        releaseAt_ = GetTickCount64() + 1000;
+        if (!--releaseRetries_ && !releaseWindows_.empty())
+        {
+            WriteDiagnosticLogEntry(L"TaskbarRecovery phase=release-failed", DiagnosticLogLevel::Warning);
+            releaseWindows_.clear();
+        }
+    }
+
     bool OpenState()
     {
         if (state_)
@@ -1367,6 +1421,10 @@ private:
     HANDLE injectionCancelEvent_ = nullptr;
     std::thread injectionThread_;
     std::atomic<bool> injectionInFlight_{ false };
+    std::vector<HWND> releaseWindows_;
+    DWORD releaseExplorer_ = 0;
+    unsigned releaseRetries_ = 0;
+    ULONGLONG releaseAt_ = 0;
     ULONGLONG lastInjectionAttemptTick_ = 0;
     ULONGLONG injectionRetryDelayMs_ = 10000;
     DWORD injectedExplorerProcessId_ = 0;
@@ -1439,6 +1497,11 @@ bool IsSystemTaskbarAutoHideEnabled()
     if (const auto requested = GetWindowsShellSettingsController().RequestedAutoHide())
         return *requested;
     return ReadSystemTaskbarAutoHideEnabled();
+}
+
+void NotifySystemTaskbarLayoutChanged()
+{
+    GetWindowsShellSettingsController().LayoutChanged();
 }
 
 SystemTaskbarAutoHideSample ReconcileSystemTaskbarAutoHide(bool required)
