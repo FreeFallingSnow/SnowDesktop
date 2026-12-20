@@ -1348,7 +1348,9 @@ bool IsSystemTaskbarAutoHideEnabled()
     return ReadSystemTaskbarAutoHideEnabled();
 }
 
-void ReconcileSystemTaskbarAutoHide(bool required, bool enabled)
+static thread_local snowdesktop::dock::AutoHideRecoveryNotice autoHideNotice;
+
+bool ReconcileSystemTaskbarAutoHide(bool required, bool enabled)
 {
     // All callers run on the host control thread. Never infer a request to
     // turn auto-hide off from a missing Dock, a preview, a teardown or a
@@ -1364,25 +1366,34 @@ void ReconcileSystemTaskbarAutoHide(bool required, bool enabled)
     if (!required)
     {
         check = {};
-        return;
+        autoHideNotice.Reset();
+        return false;
     }
 
     auto& settings = GetWindowsShellSettingsController();
-    if (settings.RequestedAutoHide()) return;
+    if (settings.RequestedAutoHide()) return false;
     const auto primary = FindWindowW(L"Shell_TrayWnd", nullptr);
     DWORD explorer = 0;
-    if (!primary || !GetWindowThreadProcessId(primary, &explorer)) return;
+    if (!primary || !GetWindowThreadProcessId(primary, &explorer))
+    {
+        autoHideNotice.Reset();
+        return false;
+    }
     const auto sequence = taskbarRecoverySequence.load();
     const auto monitors = GetSystemMetrics(SM_CMONITORS);
     const auto now = GetTickCount64();
     if (primary != check.primary || explorer != check.explorer)
     {
+        autoHideNotice.Reset(check.primary ? now + 5000 : 0);
         check.recovery = {};
         check.primary = primary;
         check.explorer = explorer;
     }
     else if (sequence != check.sequence || monitors != check.monitors)
+    {
+        autoHideNotice.Reset(now + 5000);
         check.recovery.Schedule(now);
+    }
     check.monitors = monitors;
     check.sequence = sequence;
 
@@ -1392,14 +1403,21 @@ void ReconcileSystemTaskbarAutoHide(bool required, bool enabled)
     {
         DWORD shell = 0;
         if (!IsWindowVisible(primary) || !GetWindowThreadProcessId(GetShellWindow(), &shell) ||
-            shell != explorer) return;
+            shell != explorer) return false;
     }
-    if (!check.recovery.Take(now, enabled) || enabled) return;
+    // The supplied setting can be an optimistic mirror if the worker
+    // completed between reads. Never announce success without live readback.
+    if (enabled && autoHideNotice.pendingUntil) enabled = ReadSystemTaskbarAutoHideEnabled();
+    const bool due = check.recovery.Take(now, enabled);
+    if (enabled) return autoHideNotice.ConfirmEnabled(now);
+    if (!due) return false;
     const bool queued = settings.RequestAutoHide(true);
+    if (queued) autoHideNotice.Queued(now);
     const auto message = std::wstring(L"TaskbarRecovery phase=enable explorerPid=") +
         std::to_wstring(explorer) + L" primary=" + std::to_wstring(reinterpret_cast<UINT_PTR>(primary)) +
         L" retry=" + std::to_wstring(check.recovery.retries) + L" queued=" + std::to_wstring(queued);
     WriteDiagnosticLogEntry(message.c_str(), queued ? DiagnosticLogLevel::Info : DiagnosticLogLevel::Warning);
+    return false;
 }
 
 SystemTaskbarAutoHideStatus GetSystemTaskbarAutoHideStatus()
@@ -1443,6 +1461,8 @@ bool UpdateSystemTaskbarStartMenuProtection(bool active, bool begin)
 
 bool RequestSystemTaskbarAutoHideEnabled(bool enabled)
 {
+    // Explicit mode changes and the user's Retry action are not automatic repairs.
+    autoHideNotice.Reset();
     return GetWindowsShellSettingsController().RequestAutoHide(enabled);
 }
 

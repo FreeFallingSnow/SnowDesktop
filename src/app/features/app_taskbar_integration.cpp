@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "common/l10n.h"
 #include "dock/dock_settings_rules.h"
 #include "platform/runtime_module_policy.h"
 #include "diagnostics/diagnostic_log.h"
@@ -502,8 +503,10 @@ bool DesktopApp::RefreshSystemTaskbarAppearance(
     };
     const bool appearanceRequired = AppearanceRequiresTaskbarHook(dockSettings_);
     // Native auto-hide alone has no suppression target and needs no hook.
-    ReconcileSystemTaskbarAutoHide(!exitRequested_ &&
-        (dockSettings_.systemTaskbarAutoHide || dockSettings_.suppressSystemTaskbar), autoHide);
+    if (ReconcileSystemTaskbarAutoHide(!exitRequested_ &&
+            (dockSettings_.systemTaskbarAutoHide || dockSettings_.suppressSystemTaskbar), autoHide))
+        ShowBalloonNotification(_LW("settings.taskbar.autoHide.restoredTitle"),
+            _LW("settings.taskbar.autoHide.restoredMessage"));
     const bool protectActivation = snowdesktop::runtime_modules::Allowed(snowdesktop::runtime_modules::Module::Taskbar) &&
         ((snowdesktop::runtime_modules::Allowed(snowdesktop::runtime_modules::Module::WindowMinimize) &&
             ShouldProtectAutoHideTaskbar(dockSettings_, generalSettings_.dockEnabled, autoHide)) ||

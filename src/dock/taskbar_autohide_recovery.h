@@ -4,6 +4,35 @@
 
 namespace snowdesktop::dock
 {
+struct AutoHideRecoveryNotice
+{
+    bool observedOn = false;
+    ULONGLONG pendingUntil = 0, quietUntil = 0;
+
+    constexpr void Reset(ULONGLONG quiet = 0)
+    {
+        observedOn = false;
+        pendingUntil = 0;
+        if (quiet > quietUntil) quietUntil = quiet;
+    }
+
+    constexpr void Queued(ULONGLONG now)
+    {
+        // Startup and repeated retries do not constitute new on-to-off changes.
+        if (observedOn && now >= quietUntil) pendingUntil = now + 20000;
+        observedOn = false;
+    }
+
+    constexpr bool ConfirmEnabled(ULONGLONG now)
+    {
+        observedOn = true;
+        const bool notify = now < pendingUntil && now >= quietUntil;
+        pendingUntil = 0;
+        if (notify) quietUntil = now + 30000;
+        return notify;
+    }
+};
+
 // Reuse the host control tick for all hidden modes, including native auto-hide
 // without a taskbar hook. Only the settings worker changes Windows preferences.
 struct DisplayAutoHideRecovery
