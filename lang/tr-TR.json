@@ -3408,5 +3408,6 @@
   "settings.search.type.toggle": "Anahtar",
   "settings.search.type.setting": "Ayar",
   "settings.search.type.action": "İşlem",
-  "settings.search.screenTime.range": "Güne veya haftaya göre görüntüle"
+  "settings.search.screenTime.range": "Güne veya haftaya göre görüntüle",
+  "settings.taskbar.autoHide.disableFailed": "Görev çubuğunu otomatik gizleme özelliğinin kapatıldığı doğrulanamadı. Windows görev çubuğu ayarlarını kontrol edin."
 }

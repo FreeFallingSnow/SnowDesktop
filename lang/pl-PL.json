@@ -3408,5 +3408,6 @@
   "settings.search.type.toggle": "Przełącznik",
   "settings.search.type.setting": "Ustawienie",
   "settings.search.type.action": "Działanie",
-  "settings.search.screenTime.range": "Widok dzienny lub tygodniowy"
+  "settings.search.screenTime.range": "Widok dzienny lub tygodniowy",
+  "settings.taskbar.autoHide.disableFailed": "Nie udało się potwierdzić wyłączenia automatycznego ukrywania paska zadań. Sprawdź ustawienia paska zadań w systemie Windows."
 }

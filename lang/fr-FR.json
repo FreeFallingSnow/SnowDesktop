@@ -3408,5 +3408,6 @@
   "settings.search.type.toggle": "Interrupteur",
   "settings.search.type.setting": "Paramètre",
   "settings.search.type.action": "Action",
-  "settings.search.screenTime.range": "Vue par jour ou par semaine"
+  "settings.search.screenTime.range": "Vue par jour ou par semaine",
+  "settings.taskbar.autoHide.disableFailed": "Impossible de confirmer la désactivation du masquage automatique de la barre des tâches. Vérifiez les paramètres de la barre des tâches de Windows."
 }

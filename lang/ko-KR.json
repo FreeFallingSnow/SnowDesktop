@@ -3408,5 +3408,6 @@
   "settings.search.type.toggle": "스위치",
   "settings.search.type.setting": "설정 항목",
   "settings.search.type.action": "작업",
-  "settings.search.screenTime.range": "일별 또는 주별로 보기"
+  "settings.search.screenTime.range": "일별 또는 주별로 보기",
+  "settings.taskbar.autoHide.disableFailed": "작업 표시줄 자동 숨기기가 꺼졌는지 확인할 수 없습니다. Windows 작업 표시줄 설정을 확인하세요."
 }

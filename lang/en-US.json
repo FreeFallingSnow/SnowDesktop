@@ -3408,5 +3408,6 @@
   "settings.search.type.toggle": "Toggle",
   "settings.search.type.setting": "Setting",
   "settings.search.type.action": "Action",
-  "settings.search.screenTime.range": "View by day or week"
+  "settings.search.screenTime.range": "View by day or week",
+  "settings.taskbar.autoHide.disableFailed": "Couldn’t confirm that taskbar auto-hide was turned off. Check your Windows taskbar settings."
 }

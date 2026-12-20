@@ -3408,5 +3408,6 @@
   "settings.search.type.toggle": "スイッチ",
   "settings.search.type.setting": "設定項目",
   "settings.search.type.action": "操作",
-  "settings.search.screenTime.range": "日別または週別に表示"
+  "settings.search.screenTime.range": "日別または週別に表示",
+  "settings.taskbar.autoHide.disableFailed": "タスク バーの自動非表示がオフになったことを確認できませんでした。Windows のタスク バーの設定をご確認ください。"
 }

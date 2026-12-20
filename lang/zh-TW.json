@@ -3408,5 +3408,6 @@
   "settings.search.type.toggle": "開關",
   "settings.search.type.setting": "設定項目",
   "settings.search.type.action": "操作",
-  "settings.search.screenTime.range": "按日或按週檢視"
+  "settings.search.screenTime.range": "按日或按週檢視",
+  "settings.taskbar.autoHide.disableFailed": "無法確認工作列自動隱藏功能是否已關閉。請檢查 Windows 工作列設定。"
 }

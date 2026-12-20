@@ -3408,5 +3408,6 @@
   "settings.search.type.toggle": "Переключатель",
   "settings.search.type.setting": "Параметр",
   "settings.search.type.action": "Действие",
-  "settings.search.screenTime.range": "Просмотр по дням или неделям"
+  "settings.search.screenTime.range": "Просмотр по дням или неделям",
+  "settings.taskbar.autoHide.disableFailed": "Не удалось подтвердить отключение автоматического скрытия панели задач. Проверьте параметры панели задач Windows."
 }

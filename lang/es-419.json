@@ -3408,5 +3408,6 @@
   "settings.search.type.toggle": "Interruptor",
   "settings.search.type.setting": "Ajuste",
   "settings.search.type.action": "Acción",
-  "settings.search.screenTime.range": "Ver por día o por semana"
+  "settings.search.screenTime.range": "Ver por día o por semana",
+  "settings.taskbar.autoHide.disableFailed": "No se pudo confirmar que se desactivó la opción de ocultar automáticamente la barra de tareas. Revisa la configuración de la barra de tareas de Windows."
 }

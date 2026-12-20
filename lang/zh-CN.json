@@ -3408,5 +3408,6 @@
   "settings.search.type.toggle": "开关",
   "settings.search.type.setting": "设置项",
   "settings.search.type.action": "操作",
-  "settings.search.screenTime.range": "按日或按周查看"
+  "settings.search.screenTime.range": "按日或按周查看",
+  "settings.taskbar.autoHide.disableFailed": "未能确认任务栏自动隐藏已关闭。请检查 Windows 的任务栏设置。"
 }

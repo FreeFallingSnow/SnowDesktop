@@ -3408,5 +3408,6 @@
   "settings.search.type.toggle": "Schalter",
   "settings.search.type.setting": "Einstellung",
   "settings.search.type.action": "Aktion",
-  "settings.search.screenTime.range": "Tages- oder Wochenansicht"
+  "settings.search.screenTime.range": "Tages- oder Wochenansicht",
+  "settings.taskbar.autoHide.disableFailed": "Es konnte nicht bestätigt werden, dass das automatische Ausblenden der Taskleiste deaktiviert wurde. Überprüfen Sie die Taskleisteneinstellungen in Windows."
 }
