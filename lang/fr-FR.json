@@ -3399,7 +3399,7 @@
   "settings.globalAppearance.hint.gridFont": "S'applique aux noms des icônes du bureau et des grilles de widgets.",
   "settings.globalAppearance.hint.listFont": "S'applique aux noms des éléments des listes de widgets.",
   "settings.globalAppearance.hint.fanFont": "Uniquement pour les noms des éléments déployés en éventail.",
-  "settings.globalAppearance.hint.weight": "100 % correspond à la graisse par défaut. Augmentez la valeur pour épaissir le texte.",
+  "settings.globalAppearance.hint.weight": "Augmentez la valeur pour épaissir le texte. La valeur par défaut est de 100 %.",
   "settings.globalAppearance.hint.fixedLines": "Dans les grilles fixes des grands dossiers, réduire les lignes conserve la taille et le nombre des icônes.",
   "settings.globalAppearance.hint.scrollLines": "Pour les noms des icônes des grilles défilantes uniquement, sans effet sur les listes."
 }
