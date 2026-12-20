@@ -3381,5 +3381,11 @@
   "app.overlay.widget_locked": "Widget bloqueado. Para movê-lo, clique nele com o botão direito e desative “Bloquear widget”.",
   "app.interact.lock_widget": "Bloquear widget",
   "settings.desktop.exposedWidgetIconOpacity.description": "Afeta apenas os ícones exibidos diretamente nos widgets. Os ícones das janelas pop-up permanecem inalterados.",
-  "settings.desktop.exposedWidgetIconOpacity": "Opacidade dos ícones visíveis nos widgets"
+  "settings.desktop.exposedWidgetIconOpacity": "Opacidade dos ícones visíveis nos widgets",
+  "settings.desktop.titleOpacity": "Opacidade dos rótulos dos ícones da área de trabalho",
+  "settings.desktop.titleShadowStrength": "Intensidade da sombra dos rótulos da área de trabalho",
+  "settings.desktop.exposedWidgetTitleOpacity": "Opacidade dos rótulos dos ícones dos widgets",
+  "settings.desktop.exposedWidgetTitleShadowStrength": "Intensidade da sombra dos rótulos dos widgets",
+  "settings.desktop.desktopTitleScope": "Afeta apenas os rótulos dos ícones diretamente na área de trabalho.",
+  "settings.desktop.widgetTitleScope": "Afeta apenas os rótulos dos ícones exibidos nos widgets, exceto em janelas pop-up."
 }

@@ -3381,5 +3381,11 @@
   "app.overlay.widget_locked": "Виджет закреплён. Чтобы переместить его, щёлкните по нему правой кнопкой мыши и отключите «Закрепить виджет».",
   "app.interact.lock_widget": "Закрепить виджет",
   "settings.desktop.exposedWidgetIconOpacity.description": "Влияет только на значки, видимые прямо в виджетах. Значки во всплывающих окнах не меняются.",
-  "settings.desktop.exposedWidgetIconOpacity": "Непрозрачность значков в виджетах"
+  "settings.desktop.exposedWidgetIconOpacity": "Непрозрачность значков в виджетах",
+  "settings.desktop.titleOpacity": "Непрозрачность подписей значков рабочего стола",
+  "settings.desktop.titleShadowStrength": "Интенсивность тени подписей значков рабочего стола",
+  "settings.desktop.exposedWidgetTitleOpacity": "Непрозрачность подписей значков в виджетах",
+  "settings.desktop.exposedWidgetTitleShadowStrength": "Интенсивность тени подписей значков в виджетах",
+  "settings.desktop.desktopTitleScope": "Только для подписей значков, размещённых прямо на рабочем столе.",
+  "settings.desktop.widgetTitleScope": "Только для подписей значков в самих виджетах, кроме всплывающих окон."
 }

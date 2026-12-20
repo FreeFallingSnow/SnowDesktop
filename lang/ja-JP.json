@@ -3381,5 +3381,11 @@
   "app.overlay.widget_locked": "ウィジェットはロックされています。移動するには右クリックして「ウィジェットをロック」をオフにしてください。",
   "app.interact.lock_widget": "ウィジェットをロック",
   "settings.desktop.exposedWidgetIconOpacity.description": "ウィジェットに直接表示されるアイコンにのみ適用されます。ポップアップ内のアイコンには影響しません。",
-  "settings.desktop.exposedWidgetIconOpacity": "ウィジェット内のアイコンの不透明度"
+  "settings.desktop.exposedWidgetIconOpacity": "ウィジェット内のアイコンの不透明度",
+  "settings.desktop.titleOpacity": "デスクトップアイコンのラベルの不透明度",
+  "settings.desktop.titleShadowStrength": "デスクトップアイコンのラベルの影の強さ",
+  "settings.desktop.exposedWidgetTitleOpacity": "ウィジェット内のアイコンのラベルの不透明度",
+  "settings.desktop.exposedWidgetTitleShadowStrength": "ウィジェット内のアイコンのラベルの影の強さ",
+  "settings.desktop.desktopTitleScope": "デスクトップに直接配置したアイコンのラベルにのみ適用されます。",
+  "settings.desktop.widgetTitleScope": "ウィジェットに直接表示されるアイコンのラベルにのみ適用され、ポップアップには影響しません。"
 }

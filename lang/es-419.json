@@ -3381,5 +3381,11 @@
   "app.overlay.widget_locked": "Componente bloqueado. Para moverlo, haz clic derecho en él y desactiva «Bloquear componente».",
   "app.interact.lock_widget": "Bloquear componente",
   "settings.desktop.exposedWidgetIconOpacity.description": "Solo afecta a los íconos que se muestran directamente en los widgets. Los de las ventanas emergentes no cambian.",
-  "settings.desktop.exposedWidgetIconOpacity": "Opacidad de los íconos visibles en widgets"
+  "settings.desktop.exposedWidgetIconOpacity": "Opacidad de los íconos visibles en widgets",
+  "settings.desktop.titleOpacity": "Opacidad de los nombres de íconos del escritorio",
+  "settings.desktop.titleShadowStrength": "Intensidad de sombra de los nombres de íconos del escritorio",
+  "settings.desktop.exposedWidgetTitleOpacity": "Opacidad de los nombres de íconos de widgets",
+  "settings.desktop.exposedWidgetTitleShadowStrength": "Intensidad de sombra de los nombres de íconos de widgets",
+  "settings.desktop.desktopTitleScope": "Solo afecta a los nombres de íconos ubicados directamente en el escritorio.",
+  "settings.desktop.widgetTitleScope": "Solo afecta a los nombres de íconos visibles en los widgets, excepto en ventanas emergentes."
 }

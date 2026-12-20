@@ -3381,5 +3381,11 @@
   "app.overlay.widget_locked": "Widget kilitli. Taşımak için sağ tıklayıp “Widget’ı kilitle” seçeneğini kapatın.",
   "app.interact.lock_widget": "Widget’ı kilitle",
   "settings.desktop.exposedWidgetIconOpacity.description": "Yalnızca doğrudan widget içinde görünen simgelere uygulanır. Açılır pencerelerdeki simgeler değişmez.",
-  "settings.desktop.exposedWidgetIconOpacity": "Widget simgelerinin opaklığı"
+  "settings.desktop.exposedWidgetIconOpacity": "Widget simgelerinin opaklığı",
+  "settings.desktop.titleOpacity": "Masaüstü simge etiketi opaklığı",
+  "settings.desktop.titleShadowStrength": "Masaüstü simge etiketi gölge yoğunluğu",
+  "settings.desktop.exposedWidgetTitleOpacity": "Widget simge etiketi opaklığı",
+  "settings.desktop.exposedWidgetTitleShadowStrength": "Widget simge etiketi gölge yoğunluğu",
+  "settings.desktop.desktopTitleScope": "Yalnızca doğrudan masaüstüne yerleştirilen simgelerin etiketlerini etkiler.",
+  "settings.desktop.widgetTitleScope": "Yalnızca widget içinde görünen simge etiketlerini etkiler. Açılır pencereler hariçtir."
 }

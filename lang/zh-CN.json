@@ -3381,5 +3381,11 @@
   "app.overlay.widget_locked": "组件已锁定。右键点击组件，关闭“锁定组件”后即可移动。",
   "app.interact.lock_widget": "锁定组件",
   "settings.desktop.exposedWidgetIconOpacity.description": "仅影响组件中直接显示的图标，不影响弹窗内的图标。",
-  "settings.desktop.exposedWidgetIconOpacity": "组件外露图标不透明度"
+  "settings.desktop.exposedWidgetIconOpacity": "组件外露图标不透明度",
+  "settings.desktop.titleOpacity": "桌面图标标题不透明度",
+  "settings.desktop.titleShadowStrength": "桌面图标标题阴影强度",
+  "settings.desktop.exposedWidgetTitleOpacity": "组件外露图标标题不透明度",
+  "settings.desktop.exposedWidgetTitleShadowStrength": "组件外露图标标题阴影强度",
+  "settings.desktop.desktopTitleScope": "仅影响直接显示在桌面上的图标标题。",
+  "settings.desktop.widgetTitleScope": "仅影响组件中直接显示的图标标题，不影响弹窗。"
 }

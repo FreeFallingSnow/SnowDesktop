@@ -3381,5 +3381,11 @@
   "app.overlay.widget_locked": "Composant verrouillé. Pour le déplacer, faites un clic droit dessus et désactivez « Verrouiller le composant ».",
   "app.interact.lock_widget": "Verrouiller le composant",
   "settings.desktop.exposedWidgetIconOpacity.description": "Seules les icônes affichées directement dans les widgets sont concernées. Celles des fenêtres contextuelles restent inchangées.",
-  "settings.desktop.exposedWidgetIconOpacity": "Opacité des icônes visibles dans les widgets"
+  "settings.desktop.exposedWidgetIconOpacity": "Opacité des icônes visibles dans les widgets",
+  "settings.desktop.titleOpacity": "Opacité des libellés du bureau",
+  "settings.desktop.titleShadowStrength": "Intensité des ombres des libellés du bureau",
+  "settings.desktop.exposedWidgetTitleOpacity": "Opacité des libellés des icônes des widgets",
+  "settings.desktop.exposedWidgetTitleShadowStrength": "Intensité des ombres des libellés des widgets",
+  "settings.desktop.desktopTitleScope": "Concerne uniquement les libellés des icônes placées directement sur le bureau.",
+  "settings.desktop.widgetTitleScope": "Concerne les libellés des icônes visibles dans les widgets, hors fenêtres contextuelles."
 }

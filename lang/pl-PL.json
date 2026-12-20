@@ -3381,5 +3381,11 @@
   "app.overlay.widget_locked": "Widżet jest zablokowany. Aby go przesunąć, kliknij go prawym przyciskiem myszy i wyłącz opcję „Zablokuj widżet”.",
   "app.interact.lock_widget": "Zablokuj widżet",
   "settings.desktop.exposedWidgetIconOpacity.description": "Dotyczy tylko ikon wyświetlanych bezpośrednio w widżetach. Ikony w oknach podręcznych pozostają bez zmian.",
-  "settings.desktop.exposedWidgetIconOpacity": "Krycie ikon widocznych w widżetach"
+  "settings.desktop.exposedWidgetIconOpacity": "Krycie ikon widocznych w widżetach",
+  "settings.desktop.titleOpacity": "Krycie etykiet ikon pulpitu",
+  "settings.desktop.titleShadowStrength": "Intensywność cienia etykiet ikon pulpitu",
+  "settings.desktop.exposedWidgetTitleOpacity": "Krycie etykiet ikon widżetów",
+  "settings.desktop.exposedWidgetTitleShadowStrength": "Intensywność cienia etykiet ikon widżetów",
+  "settings.desktop.desktopTitleScope": "Dotyczy tylko etykiet ikon umieszczonych bezpośrednio na pulpicie.",
+  "settings.desktop.widgetTitleScope": "Dotyczy etykiet ikon widocznych bezpośrednio w widżetach, z wyjątkiem okien podręcznych."
 }

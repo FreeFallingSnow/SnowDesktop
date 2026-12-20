@@ -3381,5 +3381,11 @@
   "app.overlay.widget_locked": "Widget gesperrt. Klicke mit der rechten Maustaste darauf und deaktiviere „Widget sperren“, um es zu verschieben.",
   "app.interact.lock_widget": "Widget sperren",
   "settings.desktop.exposedWidgetIconOpacity.description": "Gilt nur für direkt im Widget angezeigte Symbole. Symbole in Pop-ups bleiben unverändert.",
-  "settings.desktop.exposedWidgetIconOpacity": "Deckkraft sichtbarer Widget-Symbole"
+  "settings.desktop.exposedWidgetIconOpacity": "Deckkraft sichtbarer Widget-Symbole",
+  "settings.desktop.titleOpacity": "Deckkraft der Desktop-Symbolbeschriftungen",
+  "settings.desktop.titleShadowStrength": "Schattenstärke der Desktop-Symbolbeschriftungen",
+  "settings.desktop.exposedWidgetTitleOpacity": "Deckkraft der Widget-Symbolbeschriftungen",
+  "settings.desktop.exposedWidgetTitleShadowStrength": "Schattenstärke der Widget-Symbolbeschriftungen",
+  "settings.desktop.desktopTitleScope": "Gilt nur für Beschriftungen von Symbolen direkt auf dem Desktop.",
+  "settings.desktop.widgetTitleScope": "Gilt nur für direkt im Widget angezeigte Symbolbeschriftungen. Pop-ups bleiben unverändert."
 }

@@ -3381,5 +3381,11 @@
   "app.overlay.widget_locked": "위젯이 잠겨 있습니다. 이동하려면 위젯을 마우스 오른쪽 버튼으로 클릭하고 ‘위젯 잠금’을 끄세요.",
   "app.interact.lock_widget": "위젯 잠금",
   "settings.desktop.exposedWidgetIconOpacity.description": "위젯에 직접 표시되는 아이콘에만 적용됩니다. 팝업 안의 아이콘은 그대로 유지됩니다.",
-  "settings.desktop.exposedWidgetIconOpacity": "위젯에 표시되는 아이콘 불투명도"
+  "settings.desktop.exposedWidgetIconOpacity": "위젯에 표시되는 아이콘 불투명도",
+  "settings.desktop.titleOpacity": "바탕 화면 아이콘 이름 불투명도",
+  "settings.desktop.titleShadowStrength": "바탕 화면 아이콘 이름 그림자 강도",
+  "settings.desktop.exposedWidgetTitleOpacity": "위젯 아이콘 이름 불투명도",
+  "settings.desktop.exposedWidgetTitleShadowStrength": "위젯 아이콘 이름 그림자 강도",
+  "settings.desktop.desktopTitleScope": "바탕 화면에 직접 배치된 아이콘 이름에만 적용됩니다.",
+  "settings.desktop.widgetTitleScope": "위젯에 직접 표시되는 아이콘 이름에만 적용되며 팝업은 제외됩니다."
 }

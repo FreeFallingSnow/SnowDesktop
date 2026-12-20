@@ -3381,5 +3381,11 @@
   "app.overlay.widget_locked": "元件已鎖定。在元件上按右鍵，關閉「鎖定元件」即可移動。",
   "app.interact.lock_widget": "鎖定元件",
   "settings.desktop.exposedWidgetIconOpacity.description": "僅影響元件中直接顯示的圖示，不影響彈出視窗內的圖示。",
-  "settings.desktop.exposedWidgetIconOpacity": "元件外露圖示不透明度"
+  "settings.desktop.exposedWidgetIconOpacity": "元件外露圖示不透明度",
+  "settings.desktop.titleOpacity": "桌面圖示標題不透明度",
+  "settings.desktop.titleShadowStrength": "桌面圖示標題陰影強度",
+  "settings.desktop.exposedWidgetTitleOpacity": "元件外露圖示標題不透明度",
+  "settings.desktop.exposedWidgetTitleShadowStrength": "元件外露圖示標題陰影強度",
+  "settings.desktop.desktopTitleScope": "僅影響直接顯示在桌面上的圖示標題。",
+  "settings.desktop.widgetTitleScope": "僅影響元件中直接顯示的圖示標題，不影響彈出視窗。"
 }

@@ -3381,5 +3381,11 @@
   "app.overlay.widget_locked": "Widget locked. Right-click it and turn off “Lock Widget” to move it.",
   "app.interact.lock_widget": "Lock Widget",
   "settings.desktop.exposedWidgetIconOpacity.description": "Applies only to icons shown directly in widgets. Icons in pop-ups are unaffected.",
-  "settings.desktop.exposedWidgetIconOpacity": "Exposed widget icon opacity"
+  "settings.desktop.exposedWidgetIconOpacity": "Exposed widget icon opacity",
+  "settings.desktop.titleOpacity": "Desktop icon label opacity",
+  "settings.desktop.titleShadowStrength": "Desktop icon label shadow strength",
+  "settings.desktop.exposedWidgetTitleOpacity": "Exposed widget icon label opacity",
+  "settings.desktop.exposedWidgetTitleShadowStrength": "Exposed widget icon label shadow strength",
+  "settings.desktop.desktopTitleScope": "Only affects labels of icons placed directly on the desktop.",
+  "settings.desktop.widgetTitleScope": "Only affects icon labels shown directly in widgets, excluding pop-ups."
 }
