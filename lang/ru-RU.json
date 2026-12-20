@@ -3403,5 +3403,10 @@
   "settings.globalAppearance.hint.fixedLines": "В фиксированной сетке большой папки при уменьшении числа строк размер и количество значков сохраняются.",
   "settings.globalAppearance.hint.scrollLines": "Только для названий значков в прокручиваемой сетке. Списки не меняются.",
   "settings.taskbar.autoHide.restoredTitle": "Автоматическое скрытие панели задач снова включено",
-  "settings.taskbar.autoHide.restoredMessage": "В SnowDesktop выбран режим скрытия панели задач. Чтобы отключить автоматическое скрытие в Windows, выберите «Всегда видимый» в настройках панели задач SnowDesktop."
+  "settings.taskbar.autoHide.restoredMessage": "В SnowDesktop выбран режим скрытия панели задач. Чтобы отключить автоматическое скрытие в Windows, выберите «Всегда видимый» в настройках панели задач SnowDesktop.",
+  "settings.search.type.page": "Страница",
+  "settings.search.type.toggle": "Переключатель",
+  "settings.search.type.setting": "Параметр",
+  "settings.search.type.action": "Действие",
+  "settings.search.screenTime.range": "Просмотр по дням или неделям"
 }

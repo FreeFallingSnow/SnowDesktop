@@ -3403,5 +3403,10 @@
   "settings.globalAppearance.hint.fixedLines": "En las cuadrículas fijas de carpetas grandes, menos líneas no cambian el tamaño ni la cantidad de íconos.",
   "settings.globalAppearance.hint.scrollLines": "Solo para nombres de íconos en cuadrículas desplazables. No afecta a las listas.",
   "settings.taskbar.autoHide.restoredTitle": "Se reactivó la ocultación automática de la barra de tareas",
-  "settings.taskbar.autoHide.restoredMessage": "SnowDesktop está ocultando la barra de tareas. Para desactivar la ocultación automática de Windows, elige «Siempre visible» en la configuración de la barra de tareas de SnowDesktop."
+  "settings.taskbar.autoHide.restoredMessage": "SnowDesktop está ocultando la barra de tareas. Para desactivar la ocultación automática de Windows, elige «Siempre visible» en la configuración de la barra de tareas de SnowDesktop.",
+  "settings.search.type.page": "Página",
+  "settings.search.type.toggle": "Interruptor",
+  "settings.search.type.setting": "Ajuste",
+  "settings.search.type.action": "Acción",
+  "settings.search.screenTime.range": "Ver por día o por semana"
 }

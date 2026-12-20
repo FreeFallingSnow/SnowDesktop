@@ -3403,5 +3403,10 @@
   "settings.globalAppearance.hint.fixedLines": "In festen Rastern großer Ordner bleiben Symbolgröße und Anzahl bei weniger Zeilen gleich.",
   "settings.globalAppearance.hint.scrollLines": "Nur für Symbolnamen in scrollbaren Rastern. Listen bleiben unverändert.",
   "settings.taskbar.autoHide.restoredTitle": "Taskleiste wird wieder automatisch ausgeblendet",
-  "settings.taskbar.autoHide.restoredMessage": "SnowDesktop blendet die Taskleiste aus. Um das automatische Ausblenden in Windows zu deaktivieren, wählen Sie in den Taskleisteneinstellungen von SnowDesktop „Immer sichtbar“."
+  "settings.taskbar.autoHide.restoredMessage": "SnowDesktop blendet die Taskleiste aus. Um das automatische Ausblenden in Windows zu deaktivieren, wählen Sie in den Taskleisteneinstellungen von SnowDesktop „Immer sichtbar“.",
+  "settings.search.type.page": "Seite",
+  "settings.search.type.toggle": "Schalter",
+  "settings.search.type.setting": "Einstellung",
+  "settings.search.type.action": "Aktion",
+  "settings.search.screenTime.range": "Tages- oder Wochenansicht"
 }

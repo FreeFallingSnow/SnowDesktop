@@ -3403,5 +3403,10 @@
   "settings.globalAppearance.hint.fixedLines": "Büyük klasörlerin sabit ızgaralarında satırları azaltmak simge boyutunu ve sayısını değiştirmez.",
   "settings.globalAppearance.hint.scrollLines": "Yalnızca kaydırılabilir ızgaralardaki simge adları içindir. Listeler etkilenmez.",
   "settings.taskbar.autoHide.restoredTitle": "Görev çubuğunu otomatik gizleme yeniden açıldı",
-  "settings.taskbar.autoHide.restoredMessage": "SnowDesktop görev çubuğunu gizliyor. Windows’ta otomatik gizlemeyi kapatmak için SnowDesktop görev çubuğu ayarlarında “Her zaman görünür” seçeneğini belirleyin."
+  "settings.taskbar.autoHide.restoredMessage": "SnowDesktop görev çubuğunu gizliyor. Windows’ta otomatik gizlemeyi kapatmak için SnowDesktop görev çubuğu ayarlarında “Her zaman görünür” seçeneğini belirleyin.",
+  "settings.search.type.page": "Sayfa",
+  "settings.search.type.toggle": "Anahtar",
+  "settings.search.type.setting": "Ayar",
+  "settings.search.type.action": "İşlem",
+  "settings.search.screenTime.range": "Güne veya haftaya göre görüntüle"
 }

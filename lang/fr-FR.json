@@ -3403,5 +3403,10 @@
   "settings.globalAppearance.hint.fixedLines": "Dans les grilles fixes des grands dossiers, réduire les lignes conserve la taille et le nombre des icônes.",
   "settings.globalAppearance.hint.scrollLines": "Pour les noms des icônes des grilles défilantes uniquement, sans effet sur les listes.",
   "settings.taskbar.autoHide.restoredTitle": "Masquage automatique de la barre des tâches réactivé",
-  "settings.taskbar.autoHide.restoredMessage": "SnowDesktop masque la barre des tâches. Pour désactiver le masquage automatique de Windows, choisissez « Toujours visible » dans les paramètres de la barre des tâches de SnowDesktop."
+  "settings.taskbar.autoHide.restoredMessage": "SnowDesktop masque la barre des tâches. Pour désactiver le masquage automatique de Windows, choisissez « Toujours visible » dans les paramètres de la barre des tâches de SnowDesktop.",
+  "settings.search.type.page": "Page",
+  "settings.search.type.toggle": "Interrupteur",
+  "settings.search.type.setting": "Paramètre",
+  "settings.search.type.action": "Action",
+  "settings.search.screenTime.range": "Vue par jour ou par semaine"
 }

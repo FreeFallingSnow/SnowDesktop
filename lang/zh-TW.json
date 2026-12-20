@@ -3403,5 +3403,10 @@
   "settings.globalAppearance.hint.fixedLines": "僅用於大型資料夾的固定網格。減少行數不會改變圖示大小或數量。",
   "settings.globalAppearance.hint.scrollLines": "僅用於捲動網格中的圖示名稱，不影響清單。",
   "settings.taskbar.autoHide.restoredTitle": "已重新開啟工作列自動隱藏",
-  "settings.taskbar.autoHide.restoredMessage": "SnowDesktop 目前使用隱藏模式。若要關閉 Windows 自動隱藏，請在 SnowDesktop 的工作列設定中選取「一律顯示」。"
+  "settings.taskbar.autoHide.restoredMessage": "SnowDesktop 目前使用隱藏模式。若要關閉 Windows 自動隱藏，請在 SnowDesktop 的工作列設定中選取「一律顯示」。",
+  "settings.search.type.page": "頁面",
+  "settings.search.type.toggle": "開關",
+  "settings.search.type.setting": "設定項目",
+  "settings.search.type.action": "操作",
+  "settings.search.screenTime.range": "按日或按週檢視"
 }

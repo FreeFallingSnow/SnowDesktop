@@ -3403,5 +3403,10 @@
   "settings.globalAppearance.hint.fixedLines": "W stałych siatkach dużych folderów mniej wierszy nie zmienia rozmiaru ani liczby ikon.",
   "settings.globalAppearance.hint.scrollLines": "Tylko dla nazw ikon w przewijanych siatkach. Nie wpływa na listy.",
   "settings.taskbar.autoHide.restoredTitle": "Ponownie włączono automatyczne ukrywanie paska zadań",
-  "settings.taskbar.autoHide.restoredMessage": "SnowDesktop ukrywa pasek zadań. Aby wyłączyć automatyczne ukrywanie w systemie Windows, wybierz „Zawsze widoczne” w ustawieniach paska zadań w SnowDesktop."
+  "settings.taskbar.autoHide.restoredMessage": "SnowDesktop ukrywa pasek zadań. Aby wyłączyć automatyczne ukrywanie w systemie Windows, wybierz „Zawsze widoczne” w ustawieniach paska zadań w SnowDesktop.",
+  "settings.search.type.page": "Strona",
+  "settings.search.type.toggle": "Przełącznik",
+  "settings.search.type.setting": "Ustawienie",
+  "settings.search.type.action": "Działanie",
+  "settings.search.screenTime.range": "Widok dzienny lub tygodniowy"
 }
