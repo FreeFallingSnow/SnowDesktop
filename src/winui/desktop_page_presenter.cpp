@@ -2225,29 +2225,40 @@ struct DesktopPagePresenter::Impl
             "app.settings.layout_spacing", L"Layout spacing"), L(
             "app.settings.layout_spacing_hint"));
         scrollingIconSpacingY->SetLabel(L("app.settings.scrolling_icon_spacing_y",
-            L"Scrolling icon vertical spacing"));
-        listRowSpacing->SetLabel(L("app.settings.list_row_spacing", L"List row spacing"));
+            L"Scrolling icon vertical spacing"),
+            L("settings.globalAppearance.hint.gridSpacing"));
+        listRowSpacing->SetLabel(L("app.settings.list_row_spacing", L"List row spacing"),
+            L("settings.globalAppearance.hint.listSpacing"));
         iconSize->SetLabel(L("app.settings.icon_size", L"Icon size"), L(
             "app.settings.icon_size_hint"));
         iconOpacity->SetLabel(L("settings.desktop.iconOpacity", L"Icon opacity"),
             L("settings.desktop.iconOpacity.description"));
         exposedWidgetIconOpacity->SetLabel(L("settings.desktop.exposedWidgetIconOpacity", L"Exposed widget icon opacity"),
             L("settings.desktop.exposedWidgetIconOpacity.description"));
-        titleOpacity->SetLabel(L("settings.desktop.titleOpacity"));
-        titleShadowStrength->SetLabel(L("settings.desktop.titleShadowStrength"));
-        exposedWidgetTitleOpacity->SetLabel(L("settings.desktop.exposedWidgetTitleOpacity"));
-        exposedWidgetTitleShadowStrength->SetLabel(L("settings.desktop.exposedWidgetTitleShadowStrength"));
+        titleOpacity->SetLabel(L("settings.desktop.titleOpacity"),
+            L("settings.desktop.desktopTitleScope"));
+        titleShadowStrength->SetLabel(L("settings.desktop.titleShadowStrength"),
+            L("settings.globalAppearance.hint.shadow"));
+        exposedWidgetTitleOpacity->SetLabel(L("settings.desktop.exposedWidgetTitleOpacity"),
+            L("settings.desktop.widgetTitleScope"));
+        exposedWidgetTitleShadowStrength->SetLabel(L("settings.desktop.exposedWidgetTitleShadowStrength"),
+            L("settings.globalAppearance.hint.shadow"));
         itemFontSize->SetLabel(L(
-            "app.settings.title_font_size", L"Title font size"));
+            "app.settings.title_font_size", L"Title font size"),
+            L("settings.globalAppearance.hint.gridFont"));
         listFontSize->SetLabel(L(
-            "app.settings.list_font_size", L"List title font size"));
+            "app.settings.list_font_size", L"List title font size"),
+            L("settings.globalAppearance.hint.listFont"));
         fanTitleFontSize->SetLabel(L(
-            "app.settings.fan_title_font_size", L"Fan expansion title font size"));
+            "app.settings.fan_title_font_size", L"Fan expansion title font size"),
+            L("settings.globalAppearance.hint.fanFont"));
+        const std::array<const char*, 3> lineHints{"titleLines.hint",
+            "settings.globalAppearance.hint.fixedLines", "settings.globalAppearance.hint.scrollLines"};
         const std::array<const char*, 3> lineKeys{"titleLines.desktop", "titleLines.largeFolder", "titleLines.scrolling"};
         for (std::size_t i = 0; i < titleLineCombos.size(); ++i)
         {
             const int selected = titleLineCombos[i].SelectedIndex();
-            titleLineRows[i].SetText(L(lineKeys[i]));
+            titleLineRows[i].SetText(L(lineKeys[i]), L(lineHints[i]));
             SetComboItems(titleLineCombos[i], {L("titleLines.one"), L("titleLines.two")}, selected);
             titleLineCombos[i].SelectedIndex(selected);
             muxa::AutomationProperties::SetName(titleLineCombos[i], titleLineRows[i].label.Text());
@@ -2258,7 +2269,8 @@ struct DesktopPagePresenter::Impl
         titleOverflow.SelectedIndex(overflowSelected);
         muxa::AutomationProperties::SetName(titleOverflow, titleOverflowRow.label.Text());
         itemFontWeight->SetLabel(L(
-            "app.settings.title_font_weight", L"Title font weight"));
+            "app.settings.title_font_weight", L"Title font weight"),
+            L("settings.globalAppearance.hint.weight"));
         for (NumericEditor* editor : {iconSpacing.get(),
                  scrollingIconSpacingY.get(), listRowSpacing.get(), iconSize.get(), iconOpacity.get(), exposedWidgetIconOpacity.get(),
                  titleOpacity.get(), titleShadowStrength.get(),
@@ -2270,11 +2282,13 @@ struct DesktopPagePresenter::Impl
                 L("app.settings.restore_default", L"Restore Default"));
         }
         groupComponentBadgesRow.SetText(
-            L("app.settings.group_component_badges", L"Group component badges"));
+            L("app.settings.group_component_badges", L"Group component badges"),
+            L("settings.globalAppearance.hint.badge"));
         muxa::AutomationProperties::SetName(groupComponentBadges, groupComponentBadgesRow.label.Text());
         muxa::AutomationProperties::SetAutomationId(groupComponentBadges, L"GroupComponentBadges");
         shortcutArrowRow.SetText(
-            L("app.settings.shortcut_arrow", L"Shortcut arrow"));
+            L("app.settings.shortcut_arrow", L"Shortcut arrow"),
+            L("settings.globalAppearance.hint.arrow"));
         muxa::AutomationProperties::SetName(
             shortcutArrow, shortcutArrowRow.label.Text());
         SetComboItems(shortcutArrow, {

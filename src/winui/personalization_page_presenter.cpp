@@ -1802,9 +1802,10 @@ struct PersonalizationPagePresenter::Impl
     void SetContinuousText(
         ContinuousControl& control,
         std::string_view key,
-        std::wstring_view fallback)
+        std::wstring_view fallback,
+        std::wstring help = {})
     {
-        control.row.SetText(L(key, fallback));
+        control.row.SetText(L(key, fallback), std::move(help));
         muxa::AutomationProperties::SetName(
             control.slider, control.row.label.Text());
         muxa::AutomationProperties::SetName(
@@ -2048,11 +2049,14 @@ struct PersonalizationPagePresenter::Impl
             selectedStyle, 0, static_cast<int>(menuStyles.size()) - 1));
 
         SetContinuousText(cornerRadius,
-            "app.settings.corner_radius", L"Corner Radius");
+            "app.settings.corner_radius", L"Corner Radius",
+            L("settings.globalAppearance.hint.corner"));
         SetContinuousText(barHeight,
-            "app.settings.bar_height", L"Bar Height");
+            "app.settings.bar_height", L"Bar Height",
+            L("settings.globalAppearance.hint.bottom"));
         SetContinuousText(categorizedTabHeight,
-            "app.settings.tab_height", L"Top Bar, Tab and Search Box Height");
+            "app.settings.tab_height", L"Top Bar, Tab and Search Box Height",
+            L("settings.related.footerHeight"));
         topTitleBarRow.SetText(
             L("app.settings.scrollable_title_bar_position",
                 L"Use top title bars for storage widgets"),
@@ -2062,7 +2066,8 @@ struct PersonalizationPagePresenter::Impl
             topTitleBarToggle, topTitleBarRow.label.Text());
         SetContinuousText(luaWidgetContentRowHeight,
             "app.settings.lua_widget_row_height",
-            L"Extension component content row height");
+            L"Extension component content row height",
+            L("settings.globalAppearance.hint.row"));
         widgetTransformCursorsRow.SetText(
             L("app.settings.widget_transform_cursors",
                 L"Show component move and resize cursors"));

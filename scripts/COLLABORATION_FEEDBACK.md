@@ -614,6 +614,8 @@
 
 ### CF-018 固定内存估算限制编译并行且缺少动态调整
 
+- **运行证据（2026-12-20）**：Task `title-weight-step`，批次 `dceee36400064572aece387f452fff52`，Run `a3a316a6dce74239a628606cccb8d7c4`。用户反馈编译慢。执行 `scripts/build.bat ready-and-wait title-weight-step -Batch dceee36400064572aece387f452fff52 -Revision 0`，产品日志记录 `heavy, 1 compiler(s), 4864 MiB assigned (within-base)`。09:11:02 UTC 资源快照显示 18 CPU 槽、已运行 1514 秒，产品日志已列出 231 条 cpp 编译记录。同批修改涉及宿主公共头，无法把耗时归因于单一文件。后续普通命令补至 7680 MiB 使用 8 路，测试重型命令补至 8192 MiB 使用 3 路。Release 已安装、8 项测试通过。建议核对首条长命令的内存准入及阶段边界，未为此重跑。
+
 - **后序候选未显示内存等待来源（2026-12-17）**：Task `kitten-visibility` 批次 `21219a15c51440bd8e84fba738311532` 的 Run `e69139b1e5ef4987850968d31dcd477f` 显示 `memory-headroom`，冻结请求 4352 MiB，系统余量 4027 MiB，当时可用 5041 MiB。Task `kitten-wand-wheel` 批次 `65905c6ff2f24aa6abd8fe0f4ace6ba7` 的 Run `ea4721c0ad184d0c9048d8d7c2f8e07a` 仅显示 `Candidate slot is busy`，需对照两个等待进程才能定位依赖。按用户要求保留队列和运行中的虚拟机，前序 Run 随后通过，未重交。建议槽位等待摘要附上前序 Run 的准入原因及内存缺口。
 
 - **实机验证与构建相互等待（2026-12-17）**：Task `task-4f955245d5ba4a2687c687def3c63763` 等待前序批次 `744f3c51c52a4fd1842e5425addeefbe` 提交同一启动文件。Run `873229a98a004dd6910916fdaebec452` 回执为 `Shared project resources busy: memory-headroom; requested 18 CPU slots / 3072 MiB`。宿主当时可用物理内存 5133736 KiB，验收用 Win10 虚拟机仍运行。挂起该虚拟机后原 Run 进入 running，未重交或降低准入条件。建议在等待同一路径时显示前序 Run 的资源等待原因，以便区分编辑占用和可释放的实机资源。
