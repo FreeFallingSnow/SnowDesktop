@@ -745,7 +745,8 @@ void DesktopApp::DrawLargeIcon(ID2D1RenderTarget* context, const DesktopItem& it
     snowdesktop::large_icon_renderer::View view;
     view.frame = snowdesktop::large_icon_shape::Frame(config, GetStandaloneWidgetFrameRect(geometry));
     view.scale = GetItemLayoutScale(bounds);
-    view.opacity = (item.isCut ? .4f : 1.f) * (state == 3 ? .6f : 1.f);
+    view.titleOpacity = (item.isCut ? .4f : 1.f) * (state == 3 ? .6f : 1.f);
+    view.opacity = view.titleOpacity * desktopIconOpacity_;
     view.animations = snowdesktop::animation::RuntimeAnimationsEnabled();
     view.neutral = IsLightContentTheme() ? 0xc9ced6u : 0x414751u;
     const bool demo = ShouldUseDemoIdentity(item);

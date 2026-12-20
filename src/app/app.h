@@ -4458,6 +4458,8 @@ private:
     float listRowSpacingScale_ = 1.0f;
     bool contentSpacingPreviewActive_ = false;
     float itemIconSizeScale_ = kDefaultItemIconSizeScale;
+    float desktopIconOpacity_ = 1.0f;
+    bool desktopIconOpacityPreviewActive_ = false;
     bool itemIconSizePreviewActive_ = false;
     float itemFontSizeCu_ = kDefaultItemFontSizeCu;
     bool itemFontSizePreviewActive_ = false;

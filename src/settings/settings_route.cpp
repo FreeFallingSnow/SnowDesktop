@@ -52,6 +52,7 @@ bool IsDesktopIconAppearanceFocus(std::string_view focusId) noexcept
     return focusId == "desktop.scrollingIconSpacingY" ||
         focusId == "desktop.listRowSpacing" ||
         focusId == "desktop.iconSize" ||
+        focusId == "desktop.iconOpacity" ||
         focusId == "desktop.itemFontSize" ||
         focusId == "desktop.fanTitleFontSize" || focusId == "desktop.titleOverflow" ||
         focusId == "desktop.listFontSize" ||

@@ -798,6 +798,7 @@ bool DesktopApp::SynchronizeReloadedLayoutSettings()
     desktop.scrollingIconSpacingYScale = scrollingIconSpacingYScale_;
     desktop.listRowSpacingScale = listRowSpacingScale_;
     desktop.itemIconSizeScale = itemIconSizeScale_;
+    desktop.iconOpacity = desktopIconOpacity_;
     desktop.itemFontSizeCu = itemFontSizeCu_;
     desktop.listItemFontSizeCu = listItemFontSizeCu_;
     desktop.fanTitleFontSizeCu = fanTitleFontSizeCu_;
@@ -1142,6 +1143,14 @@ public:
                 snapshot.values.desktop.iconSpacingScale);
             app_.PreviewItemIconSize(
                 snapshot.values.desktop.itemIconSizeScale);
+            const float opacity = std::clamp(snapshot.values.desktop.iconOpacity, 0.0f, 1.0f);
+            if (opacity != app_.desktopIconOpacity_)
+            {
+                app_.desktopIconOpacity_ = opacity;
+                app_.desktopIconOpacityPreviewActive_ = true;
+                app_.InvalidateDragStaticScene();
+                if (app_.hwnd_) InvalidateRect(app_.hwnd_, nullptr, FALSE);
+            }
             app_.PreviewItemFontSize(
                 snapshot.values.desktop.itemFontSizeCu);
             app_.PreviewListItemFontSize(
@@ -1530,6 +1539,14 @@ public:
             app_.SetContentSpacing(desktop.scrollingIconSpacingYScale,
                 desktop.listRowSpacingScale);
             app_.SetItemIconSize(desktop.itemIconSizeScale);
+            const float opacity = std::clamp(desktop.iconOpacity, 0.0f, 1.0f);
+            if (opacity != app_.desktopIconOpacity_ || app_.desktopIconOpacityPreviewActive_)
+            {
+                app_.desktopIconOpacity_ = opacity;
+                app_.desktopIconOpacityPreviewActive_ = false;
+                app_.InvalidateDragStaticScene();
+                app_.SaveLayoutSlots();
+            }
             app_.SetItemFontSize(desktop.itemFontSizeCu);
             app_.SetListItemFontSize(desktop.listItemFontSizeCu);
             app_.SetFanTitleFontSize(desktop.fanTitleFontSizeCu);

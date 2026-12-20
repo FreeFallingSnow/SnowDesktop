@@ -130,8 +130,10 @@ void DesktopIcon::Draw(ID2D1RenderTarget* context, RECT rect, int state, bool li
     if (!app_ || !item_) return;
     if (rect.left >= rect.right || rect.top >= rect.bottom) return;
 
-    if (item_->largeIcon && dynamic_cast<DesktopGrid*>(GetContainer()) && !quickNavLayout && !demoCollection &&
-        !iconOnlyHighlight && !centerIconVertically && forcedIconSize <= 0)
+    const bool onDesktop = !quickNavLayout && !demoCollection && !popupHosted_ &&
+        !iconOnlyHighlight && !centerIconVertically && forcedIconSize <= 0 &&
+        dynamic_cast<DesktopGrid*>(GetContainer());
+    if (item_->largeIcon && onDesktop)
     {
         app_->DrawLargeIcon(context, *item_, rect, state);
         return;
@@ -216,23 +218,24 @@ void DesktopIcon::Draw(ID2D1RenderTarget* context, RECT rect, int state, bool li
     const bool shortcut = !useDemoIdentity &&
         app_->ShouldDrawShortcutArrow(item_->isShortcut, item_->isApplicationShortcut) &&
         (item_->iconBitmap || item_->iconState != IconState::Loading);
+    const float iconAlpha = onDesktop ? alpha * app_->desktopIconOpacity_ : alpha;
     const auto drawIcon = [&](ID2D1RenderTarget* drawing) {
         if (useDemoIdentity)
         {
             if (demoCollection)
                 app_->DrawDemoCollectionIdentityIcon(
-                    drawing, *demoCollection, demoIdentity, iconRect, alpha);
+                    drawing, *demoCollection, demoIdentity, iconRect, iconAlpha);
             else
-                app_->DrawDemoIdentityIcon(drawing, demoIdentity, iconRect, alpha);
+                app_->DrawDemoIdentityIcon(drawing, demoIdentity, iconRect, iconAlpha);
         }
         else if (bitmap)
-            app_->DrawIconBitmap(drawing, bitmap, iconRect, alpha,
+            app_->DrawIconBitmap(drawing, bitmap, iconRect, iconAlpha,
                 reinterpret_cast<std::uintptr_t>(item_));
         else
-            app_->DrawPlaceholderIcon(drawing, item_->sysIconIndex, iconRect, alpha);
+            app_->DrawPlaceholderIcon(drawing, item_->sysIconIndex, iconRect, iconAlpha);
 
         if (shortcut)
-            app_->DrawShortcutArrowOverlay(drawing, iconRect, alpha);
+            app_->DrawShortcutArrowOverlay(drawing, iconRect, iconAlpha);
     };
     const bool inPopup = popupHosted_ || (widget && widget->IsPopupHosted());
     const bool shadow = inPopup ? app_->iconShadows_.popup
@@ -244,7 +247,7 @@ void DesktopIcon::Draw(ID2D1RenderTarget* context, RECT rect, int state, bool li
                   : widget ? app_->iconShadows_.exposedWidgetStrength : app_->iconShadows_.desktopStrength;
     app_->DrawIconWithShadows(context, iconRect,
         quickNavLayout ? app_->QuickNavScale(100) / 100.0f : app_->GetItemLayoutScale(rect),
-        enabled ? strength : 0, drawIcon, {bitmap, alpha, shortcut});
+        enabled ? strength : 0, drawIcon, {bitmap, iconAlpha, shortcut});
 
     if (!dragged && drawText)
         DrawTitle(context, rect, selected, alpha, lightTheme, demoCollection);

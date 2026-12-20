@@ -678,6 +678,7 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
         desktopSettings.scrollingIconSpacingYScale = scrollingIconSpacingYScale_;
         desktopSettings.listRowSpacingScale = listRowSpacingScale_;
         desktopSettings.itemIconSizeScale = itemIconSizeScale_;
+        desktopSettings.iconOpacity = desktopIconOpacity_;
         desktopSettings.itemFontSizeCu = itemFontSizeCu_;
         desktopSettings.listItemFontSizeCu = listItemFontSizeCu_;
         desktopSettings.fanTitleFontSizeCu = fanTitleFontSizeCu_;
@@ -1221,6 +1222,7 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
         desktop.scrollingIconSpacingYScale = scrollingIconSpacingYScale_;
         desktop.listRowSpacingScale = listRowSpacingScale_;
         desktop.itemIconSizeScale = itemIconSizeScale_;
+        desktop.iconOpacity = desktopIconOpacity_;
         desktop.itemFontSizeCu = itemFontSizeCu_;
         desktop.listItemFontSizeCu = listItemFontSizeCu_;
         desktop.fanTitleFontSizeCu = fanTitleFontSizeCu_;

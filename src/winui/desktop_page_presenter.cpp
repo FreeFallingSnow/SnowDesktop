@@ -609,6 +609,7 @@ struct DesktopPagePresenter::Impl
     std::unique_ptr<NumericEditor> scrollingIconSpacingY;
     std::unique_ptr<NumericEditor> listRowSpacing;
     std::unique_ptr<NumericEditor> iconSize;
+    std::unique_ptr<NumericEditor> iconOpacity;
     std::unique_ptr<NumericEditor> itemFontSize;
     std::unique_ptr<NumericEditor> listFontSize;
     std::unique_ptr<NumericEditor> fanTitleFontSize;
@@ -875,6 +876,10 @@ struct DesktopPagePresenter::Impl
                 settings.itemIconSizeScale =
                     static_cast<float>(value / 100.0);
             }, kDefaultItemIconSizeScale * 100.0);
+        iconOpacity = MakeDesktopNumber(0.0, 100.0, 1.0, 0,
+            [](DesktopDisplaySettings& settings, double value) {
+                settings.iconOpacity = static_cast<float>(value / 100.0);
+            }, 100.0);
         itemFontSize = MakeDesktopNumber(
             kMinimumItemFontSizeCu, kMaximumItemFontSizeCu, 0.5, 1,
             [](DesktopDisplaySettings& settings, double value) {
@@ -902,11 +907,13 @@ struct DesktopPagePresenter::Impl
         itemFontWeight->number.NumberFormatter(weightFormatter);
         iconSpacing->SetUnit(L"%");
         iconSize->SetUnit(L"%");
+        iconOpacity->SetUnit(L"%");
         itemFontSize->SetUnit(L"cu");
         listFontSize->SetUnit(L"cu");
         fanTitleFontSize->SetUnit(L"cu");
         itemFontWeight->SetUnit(L"%");
         displayCard.content.Children().Append(iconSize->root);
+        displayCard.content.Children().Append(iconOpacity->root);
         AppendCombo(displayCard, shortcutArrowRow, shortcutArrow);
         groupComponentBadges = muxc::ToggleSwitch{};
         groupComponentBadges.HorizontalAlignment(mux::HorizontalAlignment::Right);
@@ -1907,6 +1914,7 @@ struct DesktopPagePresenter::Impl
         scrollingIconSpacingY->SetValue(settings.scrollingIconSpacingYScale * 100.0);
         listRowSpacing->SetValue(settings.listRowSpacingScale * 100.0);
         iconSize->SetValue(settings.itemIconSizeScale * 100.0);
+        iconOpacity->SetValue(settings.iconOpacity * 100.0);
         itemFontSize->SetValue(settings.itemFontSizeCu);
         listFontSize->SetValue(settings.listItemFontSizeCu);
         fanTitleFontSize->SetValue(settings.fanTitleFontSizeCu);
@@ -1970,7 +1978,7 @@ struct DesktopPagePresenter::Impl
         for (const NumericEditor* editor : {
                  iconSpacing.get(),
                  scrollingIconSpacingY.get(), listRowSpacing.get(),
-                 iconSize.get(), itemFontSize.get(),
+                 iconSize.get(), iconOpacity.get(), itemFontSize.get(),
                  listFontSize.get(), fanTitleFontSize.get(), itemFontWeight.get(),
                  backgroundOpacity.get(), glassBlurRadius.get(), reflectionWidth.get(), reflectionStrength.get(), contentScale.get(),
                  highlightStrength.get(), highlightSize.get(),
@@ -2036,7 +2044,7 @@ struct DesktopPagePresenter::Impl
         return {
             iconSpacing.get(),
             scrollingIconSpacingY.get(), listRowSpacing.get(),
-            iconSize.get(), itemFontSize.get(),
+            iconSize.get(), iconOpacity.get(), itemFontSize.get(),
             listFontSize.get(), fanTitleFontSize.get(), itemFontWeight.get(),
             backgroundOpacity.get(), glassBlurRadius.get(), reflectionWidth.get(), reflectionStrength.get(), contentScale.get(),
             highlightStrength.get(), highlightSize.get(),
@@ -2160,6 +2168,8 @@ struct DesktopPagePresenter::Impl
         listRowSpacing->SetLabel(L("app.settings.list_row_spacing", L"List row spacing"));
         iconSize->SetLabel(L("app.settings.icon_size", L"Icon size"), L(
             "app.settings.icon_size_hint"));
+        iconOpacity->SetLabel(L("settings.desktop.iconOpacity", L"Icon opacity"),
+            L("settings.desktop.iconOpacity.description"));
         itemFontSize->SetLabel(L(
             "app.settings.title_font_size", L"Title font size"));
         listFontSize->SetLabel(L(
@@ -2183,7 +2193,7 @@ struct DesktopPagePresenter::Impl
         itemFontWeight->SetLabel(L(
             "app.settings.title_font_weight", L"Title font weight"));
         for (NumericEditor* editor : {iconSpacing.get(),
-                 scrollingIconSpacingY.get(), listRowSpacing.get(), iconSize.get(),
+                 scrollingIconSpacingY.get(), listRowSpacing.get(), iconSize.get(), iconOpacity.get(),
                  itemFontSize.get(), listFontSize.get(), fanTitleFontSize.get(),
                  itemFontWeight.get()})
         {
@@ -2386,6 +2396,7 @@ struct DesktopPagePresenter::Impl
         if (id == "desktop.scrollingIconSpacingY") return scrollingIconSpacingY->slider;
         if (id == "desktop.listRowSpacing") return listRowSpacing->slider;
         if (id == "desktop.iconSize") return iconSize->slider;
+        if (id == "desktop.iconOpacity") return iconOpacity->slider;
         if (id == "desktop.itemFontSize") return itemFontSize->number;
         if (id == "desktop.listFontSize") return listFontSize->number;
         if (id == "desktop.fanTitleFontSize") return fanTitleFontSize->number;
@@ -2478,6 +2489,7 @@ struct DesktopPagePresenter::Impl
         scrollingIconSpacingY->Close();
         listRowSpacing->Close();
         iconSize->Close();
+        iconOpacity->Close();
         itemFontSize->Close();
         listFontSize->Close();
         fanTitleFontSize->Close();

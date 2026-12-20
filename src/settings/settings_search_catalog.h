@@ -406,6 +406,8 @@ constexpr StaticSearchDefinition kStaticSearchDefinitions[] = {
         "app.settings.list_row_spacing", ""},
     {SettingsPage::AppearanceDesktopIcons, "desktop.iconSize",
         "settings.desktop.iconSize", "settings.desktop.iconSize.description"},
+    {SettingsPage::AppearanceDesktopIcons, "desktop.iconOpacity",
+        "settings.desktop.iconOpacity", "settings.desktop.iconOpacity.description"},
     {SettingsPage::AppearanceDesktopIcons, "desktop.itemFontSize",
         "app.settings.title_font_size",
         "settings.desktop.typography.description"},

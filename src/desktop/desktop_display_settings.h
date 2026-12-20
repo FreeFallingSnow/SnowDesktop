@@ -16,6 +16,7 @@ struct DesktopDisplaySettings
     float scrollingIconSpacingYScale = 1.0f;
     float listRowSpacingScale = 1.0f;
     float itemIconSizeScale = kDefaultItemIconSizeScale;
+    float iconOpacity = 1.0f;
     float itemFontSizeCu = kDefaultItemFontSizeCu;
     float listItemFontSizeCu = kDefaultItemFontSizeCu;
     float fanTitleFontSizeCu = kDefaultItemFontSizeCu;
