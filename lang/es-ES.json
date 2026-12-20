@@ -3387,5 +3387,19 @@
   "settings.desktop.exposedWidgetTitleOpacity": "Opacidad de los nombres de iconos de widgets",
   "settings.desktop.exposedWidgetTitleShadowStrength": "Intensidad de sombra de los nombres de iconos de widgets",
   "settings.desktop.desktopTitleScope": "Solo afecta a los nombres de iconos ubicados directamente en el escritorio.",
-  "settings.desktop.widgetTitleScope": "Solo afecta a los nombres de iconos visibles en los widgets, excepto en ventanas emergentes."
+  "settings.desktop.widgetTitleScope": "Solo afecta a los nombres de iconos visibles en los widgets, excepto en ventanas emergentes.",
+  "settings.globalAppearance.hint.corner": "Los valores más altos redondean más las esquinas de los widgets.",
+  "settings.globalAppearance.hint.bottom": "Ajusta la altura de la barra de título y los controles inferiores de los widgets.",
+  "settings.globalAppearance.hint.row": "Solo afecta a las extensiones que usan la altura de fila global.",
+  "settings.globalAppearance.hint.gridSpacing": "Ajusta el espacio vertical entre filas de iconos en cuadrículas desplazables.",
+  "settings.globalAppearance.hint.listSpacing": "Ajusta el espacio entre filas de las listas sin cambiar el tamaño de letra.",
+  "settings.globalAppearance.hint.arrow": "De forma predeterminada, solo se ocultan las flechas de los accesos directos a aplicaciones.",
+  "settings.globalAppearance.hint.badge": "Añade distintivos a los iconos de los grupos para identificar el tipo de widget.",
+  "settings.globalAppearance.hint.shadow": "El 0 % desactiva la sombra del texto. El 100 % conserva la sombra original.",
+  "settings.globalAppearance.hint.gridFont": "Se aplica a los nombres de los iconos del escritorio y de las cuadrículas de widgets.",
+  "settings.globalAppearance.hint.listFont": "Se aplica a los nombres de los elementos de las listas de widgets.",
+  "settings.globalAppearance.hint.fanFont": "Solo se aplica a los nombres de los elementos desplegados en abanico.",
+  "settings.globalAppearance.hint.weight": "El 100 % es el grosor predeterminado. A mayor valor, más grueso será el texto.",
+  "settings.globalAppearance.hint.fixedLines": "En las cuadrículas fijas de carpetas grandes, menos líneas no cambian el tamaño ni la cantidad de iconos.",
+  "settings.globalAppearance.hint.scrollLines": "Solo para nombres de iconos en cuadrículas desplazables. No afecta a las listas."
 }

@@ -3387,5 +3387,19 @@
   "settings.desktop.exposedWidgetTitleOpacity": "元件外露圖示標題不透明度",
   "settings.desktop.exposedWidgetTitleShadowStrength": "元件外露圖示標題陰影強度",
   "settings.desktop.desktopTitleScope": "僅影響直接顯示在桌面上的圖示標題。",
-  "settings.desktop.widgetTitleScope": "僅影響元件中直接顯示的圖示標題，不影響彈出視窗。"
+  "settings.desktop.widgetTitleScope": "僅影響元件中直接顯示的圖示標題，不影響彈出視窗。",
+  "settings.globalAppearance.hint.corner": "調整元件外框的圓角。數值越大，邊角越圓。",
+  "settings.globalAppearance.hint.bottom": "調整元件底部標題列與操作區的高度。",
+  "settings.globalAppearance.hint.row": "僅影響採用全域列高的擴充元件。",
+  "settings.globalAppearance.hint.gridSpacing": "調整捲動網格中上下兩列圖示的間距。",
+  "settings.globalAppearance.hint.listSpacing": "調整清單中相鄰兩列的間距，不改變字級。",
+  "settings.globalAppearance.hint.arrow": "預設隱藏應用程式捷徑的箭頭，其他捷徑仍顯示箭頭。",
+  "settings.globalAppearance.hint.badge": "在群組內的圖示上顯示小標記，區分元件類型。",
+  "settings.globalAppearance.hint.shadow": "設為 0% 可關閉文字陰影。100% 保留原有陰影。",
+  "settings.globalAppearance.hint.gridFont": "用於桌面與元件網格中的圖示名稱。",
+  "settings.globalAppearance.hint.listFont": "用於元件清單中的項目名稱。",
+  "settings.globalAppearance.hint.fanFont": "僅用於扇形展開時顯示的項目名稱。",
+  "settings.globalAppearance.hint.weight": "100% 為預設粗細。數值越大，文字越粗。",
+  "settings.globalAppearance.hint.fixedLines": "僅用於大型資料夾的固定網格。減少行數不會改變圖示大小或數量。",
+  "settings.globalAppearance.hint.scrollLines": "僅用於捲動網格中的圖示名稱，不影響清單。"
 }

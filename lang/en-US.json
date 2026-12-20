@@ -3387,5 +3387,19 @@
   "settings.desktop.exposedWidgetTitleOpacity": "Exposed widget icon label opacity",
   "settings.desktop.exposedWidgetTitleShadowStrength": "Exposed widget icon label shadow strength",
   "settings.desktop.desktopTitleScope": "Only affects labels of icons placed directly on the desktop.",
-  "settings.desktop.widgetTitleScope": "Only affects icon labels shown directly in widgets, excluding pop-ups."
+  "settings.desktop.widgetTitleScope": "Only affects icon labels shown directly in widgets, excluding pop-ups.",
+  "settings.globalAppearance.hint.corner": "Higher values make widget corners rounder.",
+  "settings.globalAppearance.hint.bottom": "Adjusts the height of the title and controls at the bottom of widgets.",
+  "settings.globalAppearance.hint.row": "Only affects extensions that use the global row height.",
+  "settings.globalAppearance.hint.gridSpacing": "Changes the vertical gap between icon rows in scrolling grids.",
+  "settings.globalAppearance.hint.listSpacing": "Changes the gap between list rows without changing the font size.",
+  "settings.globalAppearance.hint.arrow": "By default, arrows are hidden for app shortcuts and shown for other shortcuts.",
+  "settings.globalAppearance.hint.badge": "Adds badges to icons in groups to identify widget types.",
+  "settings.globalAppearance.hint.shadow": "Set to 0% to turn off text shadows. 100% keeps the original shadow.",
+  "settings.globalAppearance.hint.gridFont": "Applies to icon names on the desktop and in widget grids.",
+  "settings.globalAppearance.hint.listFont": "Applies to item names in widget lists.",
+  "settings.globalAppearance.hint.fanFont": "Only applies to item names in the expanded fan view.",
+  "settings.globalAppearance.hint.weight": "100% is the default weight. Higher values make text bolder.",
+  "settings.globalAppearance.hint.fixedLines": "For fixed grids in large folders. Fewer lines keep the same icon size and count.",
+  "settings.globalAppearance.hint.scrollLines": "For icon names in scrolling grids only. Lists are unaffected."
 }

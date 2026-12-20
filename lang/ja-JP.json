@@ -3387,5 +3387,19 @@
   "settings.desktop.exposedWidgetTitleOpacity": "ウィジェット内のアイコンのラベルの不透明度",
   "settings.desktop.exposedWidgetTitleShadowStrength": "ウィジェット内のアイコンのラベルの影の強さ",
   "settings.desktop.desktopTitleScope": "デスクトップに直接配置したアイコンのラベルにのみ適用されます。",
-  "settings.desktop.widgetTitleScope": "ウィジェットに直接表示されるアイコンのラベルにのみ適用され、ポップアップには影響しません。"
+  "settings.desktop.widgetTitleScope": "ウィジェットに直接表示されるアイコンのラベルにのみ適用され、ポップアップには影響しません。",
+  "settings.globalAppearance.hint.corner": "値を大きくするとウィジェットの角が丸くなります。",
+  "settings.globalAppearance.hint.bottom": "ウィジェット下部のタイトルと操作ボタンの領域の高さを調整します。",
+  "settings.globalAppearance.hint.row": "共通の行の高さを使用する拡張ウィジェットにのみ適用されます。",
+  "settings.globalAppearance.hint.gridSpacing": "スクロール可能なグリッドでアイコンの行間を調整します。",
+  "settings.globalAppearance.hint.listSpacing": "文字サイズを変えずにリストの行間を調整します。",
+  "settings.globalAppearance.hint.arrow": "既定ではアプリのショートカットのみ矢印が非表示になります。",
+  "settings.globalAppearance.hint.badge": "グループ内のアイコンにウィジェットの種類を示すバッジを表示します。",
+  "settings.globalAppearance.hint.shadow": "0% で文字の影をオフにします。100% で元の影を維持します。",
+  "settings.globalAppearance.hint.gridFont": "デスクトップとウィジェットのグリッドにあるアイコン名に適用されます。",
+  "settings.globalAppearance.hint.listFont": "ウィジェットのリスト内の項目名に適用されます。",
+  "settings.globalAppearance.hint.fanFont": "扇形に展開したときの項目名にのみ適用されます。",
+  "settings.globalAppearance.hint.weight": "100% が既定の太さです。値が大きいほど文字が太くなります。",
+  "settings.globalAppearance.hint.fixedLines": "大きなフォルダーの固定グリッド用です。行数を減らしてもアイコンのサイズと数は変わりません。",
+  "settings.globalAppearance.hint.scrollLines": "スクロール可能なグリッドのアイコン名にのみ適用され、リストには影響しません。"
 }

@@ -3387,5 +3387,19 @@
   "settings.desktop.exposedWidgetTitleOpacity": "Opacité des libellés des icônes des widgets",
   "settings.desktop.exposedWidgetTitleShadowStrength": "Intensité des ombres des libellés des widgets",
   "settings.desktop.desktopTitleScope": "Concerne uniquement les libellés des icônes placées directement sur le bureau.",
-  "settings.desktop.widgetTitleScope": "Concerne les libellés des icônes visibles dans les widgets, hors fenêtres contextuelles."
+  "settings.desktop.widgetTitleScope": "Concerne les libellés des icônes visibles dans les widgets, hors fenêtres contextuelles.",
+  "settings.globalAppearance.hint.corner": "Augmentez la valeur pour arrondir les angles des widgets.",
+  "settings.globalAppearance.hint.bottom": "Règle la hauteur de la barre de titre et des commandes en bas des widgets.",
+  "settings.globalAppearance.hint.row": "Concerne uniquement les extensions qui utilisent la hauteur de ligne globale.",
+  "settings.globalAppearance.hint.gridSpacing": "Règle l'espace vertical entre les rangées d'icônes des grilles défilantes.",
+  "settings.globalAppearance.hint.listSpacing": "Règle l'espace entre les lignes des listes sans modifier la taille du texte.",
+  "settings.globalAppearance.hint.arrow": "Par défaut, la flèche est masquée pour les raccourcis d'applications et visible pour les autres.",
+  "settings.globalAppearance.hint.badge": "Des badges sur les icônes des groupes indiquent le type de widget.",
+  "settings.globalAppearance.hint.shadow": "0 % désactive l'ombre du texte. 100 % conserve l'ombre d'origine.",
+  "settings.globalAppearance.hint.gridFont": "S'applique aux noms des icônes du bureau et des grilles de widgets.",
+  "settings.globalAppearance.hint.listFont": "S'applique aux noms des éléments des listes de widgets.",
+  "settings.globalAppearance.hint.fanFont": "Uniquement pour les noms des éléments déployés en éventail.",
+  "settings.globalAppearance.hint.weight": "100 % correspond à la graisse par défaut. Augmentez la valeur pour épaissir le texte.",
+  "settings.globalAppearance.hint.fixedLines": "Dans les grilles fixes des grands dossiers, réduire les lignes conserve la taille et le nombre des icônes.",
+  "settings.globalAppearance.hint.scrollLines": "Pour les noms des icônes des grilles défilantes uniquement, sans effet sur les listes."
 }

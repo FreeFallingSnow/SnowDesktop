@@ -3387,5 +3387,19 @@
   "settings.desktop.exposedWidgetTitleOpacity": "Opacidade dos rótulos dos ícones dos widgets",
   "settings.desktop.exposedWidgetTitleShadowStrength": "Intensidade da sombra dos rótulos dos widgets",
   "settings.desktop.desktopTitleScope": "Afeta apenas os rótulos dos ícones diretamente na área de trabalho.",
-  "settings.desktop.widgetTitleScope": "Afeta apenas os rótulos dos ícones exibidos nos widgets, exceto em janelas pop-up."
+  "settings.desktop.widgetTitleScope": "Afeta apenas os rótulos dos ícones exibidos nos widgets, exceto em janelas pop-up.",
+  "settings.globalAppearance.hint.corner": "Valores maiores arredondam mais os cantos dos widgets.",
+  "settings.globalAppearance.hint.bottom": "Ajusta a altura da barra de título e dos controles na parte inferior dos widgets.",
+  "settings.globalAppearance.hint.row": "Afeta apenas extensões que usam a altura de linha global.",
+  "settings.globalAppearance.hint.gridSpacing": "Ajusta o espaço vertical entre as linhas de ícones em grades com rolagem.",
+  "settings.globalAppearance.hint.listSpacing": "Ajusta o espaço entre as linhas da lista sem alterar o tamanho da fonte.",
+  "settings.globalAppearance.hint.arrow": "Por padrão, as setas ficam ocultas apenas nos atalhos de aplicativos.",
+  "settings.globalAppearance.hint.badge": "Exibe emblemas nos ícones dos grupos para identificar o tipo de widget.",
+  "settings.globalAppearance.hint.shadow": "0% desativa a sombra do texto. 100% mantém a sombra original.",
+  "settings.globalAppearance.hint.gridFont": "Aplica-se aos nomes dos ícones da área de trabalho e das grades dos widgets.",
+  "settings.globalAppearance.hint.listFont": "Aplica-se aos nomes dos itens nas listas dos widgets.",
+  "settings.globalAppearance.hint.fanFont": "Aplica-se apenas aos nomes dos itens expandidos em leque.",
+  "settings.globalAppearance.hint.weight": "100% é a espessura padrão. Valores maiores deixam o texto mais espesso.",
+  "settings.globalAppearance.hint.fixedLines": "Nas grades fixas de pastas grandes, reduzir as linhas mantém o tamanho e a quantidade de ícones.",
+  "settings.globalAppearance.hint.scrollLines": "Apenas para nomes de ícones em grades com rolagem. Não afeta as listas."
 }

@@ -3387,5 +3387,19 @@
   "settings.desktop.exposedWidgetTitleOpacity": "위젯 아이콘 이름 불투명도",
   "settings.desktop.exposedWidgetTitleShadowStrength": "위젯 아이콘 이름 그림자 강도",
   "settings.desktop.desktopTitleScope": "바탕 화면에 직접 배치된 아이콘 이름에만 적용됩니다.",
-  "settings.desktop.widgetTitleScope": "위젯에 직접 표시되는 아이콘 이름에만 적용되며 팝업은 제외됩니다."
+  "settings.desktop.widgetTitleScope": "위젯에 직접 표시되는 아이콘 이름에만 적용되며 팝업은 제외됩니다.",
+  "settings.globalAppearance.hint.corner": "값이 클수록 위젯 모서리가 더 둥글어집니다.",
+  "settings.globalAppearance.hint.bottom": "위젯 하단의 제목과 조작 버튼 영역 높이를 조절합니다.",
+  "settings.globalAppearance.hint.row": "공통 행 높이를 사용하는 확장 위젯에만 적용됩니다.",
+  "settings.globalAppearance.hint.gridSpacing": "스크롤 가능한 격자에서 아이콘 행 사이의 세로 간격을 조절합니다.",
+  "settings.globalAppearance.hint.listSpacing": "글자 크기를 바꾸지 않고 목록의 행 간격을 조절합니다.",
+  "settings.globalAppearance.hint.arrow": "기본적으로 앱 바로 가기의 화살표만 숨깁니다.",
+  "settings.globalAppearance.hint.badge": "그룹 안의 아이콘에 위젯 유형을 나타내는 배지를 표시합니다.",
+  "settings.globalAppearance.hint.shadow": "0%는 글자 그림자를 끄고 100%는 원래 그림자를 유지합니다.",
+  "settings.globalAppearance.hint.gridFont": "바탕 화면과 위젯 격자의 아이콘 이름에 적용됩니다.",
+  "settings.globalAppearance.hint.listFont": "위젯 목록의 항목 이름에 적용됩니다.",
+  "settings.globalAppearance.hint.fanFont": "부채꼴로 펼쳤을 때의 항목 이름에만 적용됩니다.",
+  "settings.globalAppearance.hint.weight": "100%가 기본 굵기입니다. 값이 클수록 글자가 굵어집니다.",
+  "settings.globalAppearance.hint.fixedLines": "큰 폴더의 고정 격자에서 줄 수를 줄여도 아이콘 크기와 개수는 유지됩니다.",
+  "settings.globalAppearance.hint.scrollLines": "스크롤 가능한 격자의 아이콘 이름에만 적용되며 목록에는 영향을 주지 않습니다."
 }

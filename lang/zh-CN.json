@@ -3387,5 +3387,19 @@
   "settings.desktop.exposedWidgetTitleOpacity": "组件外露图标标题不透明度",
   "settings.desktop.exposedWidgetTitleShadowStrength": "组件外露图标标题阴影强度",
   "settings.desktop.desktopTitleScope": "仅影响直接显示在桌面上的图标标题。",
-  "settings.desktop.widgetTitleScope": "仅影响组件中直接显示的图标标题，不影响弹窗。"
+  "settings.desktop.widgetTitleScope": "仅影响组件中直接显示的图标标题，不影响弹窗。",
+  "settings.globalAppearance.hint.corner": "调整组件外框的圆角。数值越大，边角越圆。",
+  "settings.globalAppearance.hint.bottom": "调整组件底部标题栏和操作区的高度。",
+  "settings.globalAppearance.hint.row": "仅影响跟随全局行高的扩展组件。",
+  "settings.globalAppearance.hint.gridSpacing": "调整滚动网格中上下两行图标的间距。",
+  "settings.globalAppearance.hint.listSpacing": "调整列表中相邻两行的间距，不改变字号。",
+  "settings.globalAppearance.hint.arrow": "默认隐藏应用快捷方式的箭头，其他快捷方式仍显示箭头。",
+  "settings.globalAppearance.hint.badge": "在组内的图标上显示小标记，区分组件类型。",
+  "settings.globalAppearance.hint.shadow": "设为 0% 可关闭文字阴影。100% 保留原有阴影。",
+  "settings.globalAppearance.hint.gridFont": "用于桌面和组件网格中的图标名称。",
+  "settings.globalAppearance.hint.listFont": "用于组件列表中的项目名称。",
+  "settings.globalAppearance.hint.fanFont": "仅用于扇形展开时显示的项目名称。",
+  "settings.globalAppearance.hint.weight": "100% 为默认粗细。数值越大，文字越粗。",
+  "settings.globalAppearance.hint.fixedLines": "仅用于大文件夹的固定网格。减少行数不会改变图标大小或数量。",
+  "settings.globalAppearance.hint.scrollLines": "仅用于滚动网格中的图标名称，不影响列表。"
 }

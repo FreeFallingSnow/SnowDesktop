@@ -3387,5 +3387,19 @@
   "settings.desktop.exposedWidgetTitleOpacity": "Krycie etykiet ikon widżetów",
   "settings.desktop.exposedWidgetTitleShadowStrength": "Intensywność cienia etykiet ikon widżetów",
   "settings.desktop.desktopTitleScope": "Dotyczy tylko etykiet ikon umieszczonych bezpośrednio na pulpicie.",
-  "settings.desktop.widgetTitleScope": "Dotyczy etykiet ikon widocznych bezpośrednio w widżetach, z wyjątkiem okien podręcznych."
+  "settings.desktop.widgetTitleScope": "Dotyczy etykiet ikon widocznych bezpośrednio w widżetach, z wyjątkiem okien podręcznych.",
+  "settings.globalAppearance.hint.corner": "Wyższa wartość oznacza bardziej zaokrąglone rogi widżetów.",
+  "settings.globalAppearance.hint.bottom": "Ustawia wysokość paska tytułu i przycisków u dołu widżetów.",
+  "settings.globalAppearance.hint.row": "Dotyczy tylko rozszerzeń używających globalnej wysokości wierszy.",
+  "settings.globalAppearance.hint.gridSpacing": "Zmienia pionowy odstęp między wierszami ikon w przewijanych siatkach.",
+  "settings.globalAppearance.hint.listSpacing": "Zmienia odstęp między wierszami listy bez zmiany rozmiaru czcionki.",
+  "settings.globalAppearance.hint.arrow": "Domyślnie strzałki są ukryte tylko na skrótach do aplikacji.",
+  "settings.globalAppearance.hint.badge": "Znaczniki na ikonach w grupach wskazują typ widżetu.",
+  "settings.globalAppearance.hint.shadow": "0% wyłącza cień tekstu. 100% zachowuje pierwotny cień.",
+  "settings.globalAppearance.hint.gridFont": "Dotyczy nazw ikon na pulpicie i w siatkach widżetów.",
+  "settings.globalAppearance.hint.listFont": "Dotyczy nazw elementów na listach widżetów.",
+  "settings.globalAppearance.hint.fanFont": "Dotyczy tylko nazw elementów w rozwiniętym wachlarzu.",
+  "settings.globalAppearance.hint.weight": "100% to domyślna grubość. Wyższa wartość pogrubia tekst.",
+  "settings.globalAppearance.hint.fixedLines": "W stałych siatkach dużych folderów mniej wierszy nie zmienia rozmiaru ani liczby ikon.",
+  "settings.globalAppearance.hint.scrollLines": "Tylko dla nazw ikon w przewijanych siatkach. Nie wpływa na listy."
 }

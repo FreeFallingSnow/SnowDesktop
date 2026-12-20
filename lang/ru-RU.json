@@ -3387,5 +3387,19 @@
   "settings.desktop.exposedWidgetTitleOpacity": "Непрозрачность подписей значков в виджетах",
   "settings.desktop.exposedWidgetTitleShadowStrength": "Интенсивность тени подписей значков в виджетах",
   "settings.desktop.desktopTitleScope": "Только для подписей значков, размещённых прямо на рабочем столе.",
-  "settings.desktop.widgetTitleScope": "Только для подписей значков в самих виджетах, кроме всплывающих окон."
+  "settings.desktop.widgetTitleScope": "Только для подписей значков в самих виджетах, кроме всплывающих окон.",
+  "settings.globalAppearance.hint.corner": "Чем больше значение, тем круглее углы виджетов.",
+  "settings.globalAppearance.hint.bottom": "Задаёт высоту панели с заголовком и кнопками внизу виджета.",
+  "settings.globalAppearance.hint.row": "Только для расширений, использующих общую высоту строки.",
+  "settings.globalAppearance.hint.gridSpacing": "Задаёт расстояние между рядами значков в прокручиваемых сетках.",
+  "settings.globalAppearance.hint.listSpacing": "Меняет интервал между строками списка, сохраняя размер шрифта.",
+  "settings.globalAppearance.hint.arrow": "По умолчанию стрелки скрыты только у ярлыков приложений.",
+  "settings.globalAppearance.hint.badge": "Метки на значках в группах показывают тип виджета.",
+  "settings.globalAppearance.hint.shadow": "При 0 % тень текста отключена, при 100 % сохраняется исходная тень.",
+  "settings.globalAppearance.hint.gridFont": "Для названий значков на рабочем столе и в сетках виджетов.",
+  "settings.globalAppearance.hint.listFont": "Для названий элементов в списках виджетов.",
+  "settings.globalAppearance.hint.fanFont": "Только для названий элементов при раскрытии веером.",
+  "settings.globalAppearance.hint.weight": "100 % — стандартная толщина. Чем выше значение, тем жирнее текст.",
+  "settings.globalAppearance.hint.fixedLines": "В фиксированной сетке большой папки при уменьшении числа строк размер и количество значков сохраняются.",
+  "settings.globalAppearance.hint.scrollLines": "Только для названий значков в прокручиваемой сетке. Списки не меняются."
 }

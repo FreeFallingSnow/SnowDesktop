@@ -3387,5 +3387,19 @@
   "settings.desktop.exposedWidgetTitleOpacity": "Deckkraft der Widget-Symbolbeschriftungen",
   "settings.desktop.exposedWidgetTitleShadowStrength": "Schattenstärke der Widget-Symbolbeschriftungen",
   "settings.desktop.desktopTitleScope": "Gilt nur für Beschriftungen von Symbolen direkt auf dem Desktop.",
-  "settings.desktop.widgetTitleScope": "Gilt nur für direkt im Widget angezeigte Symbolbeschriftungen. Pop-ups bleiben unverändert."
+  "settings.desktop.widgetTitleScope": "Gilt nur für direkt im Widget angezeigte Symbolbeschriftungen. Pop-ups bleiben unverändert.",
+  "settings.globalAppearance.hint.corner": "Höhere Werte runden die Ecken von Widgets stärker ab.",
+  "settings.globalAppearance.hint.bottom": "Legt die Höhe der unteren Titel- und Bedienleiste von Widgets fest.",
+  "settings.globalAppearance.hint.row": "Gilt nur für Erweiterungen, die die globale Zeilenhöhe verwenden.",
+  "settings.globalAppearance.hint.gridSpacing": "Ändert den vertikalen Abstand zwischen Symbolzeilen in scrollbaren Rastern.",
+  "settings.globalAppearance.hint.listSpacing": "Ändert den Abstand zwischen Listenzeilen bei gleichbleibender Schriftgröße.",
+  "settings.globalAppearance.hint.arrow": "Standardmäßig sind Pfeile bei App-Verknüpfungen ausgeblendet und bei anderen Verknüpfungen sichtbar.",
+  "settings.globalAppearance.hint.badge": "Kleine Markierungen auf Symbolen in Gruppen zeigen den Widget-Typ an.",
+  "settings.globalAppearance.hint.shadow": "0 % deaktiviert den Textschatten. 100 % behält den ursprünglichen Schatten bei.",
+  "settings.globalAppearance.hint.gridFont": "Gilt für Symbolnamen auf dem Desktop und in Widget-Rastern.",
+  "settings.globalAppearance.hint.listFont": "Gilt für Eintragsnamen in Widget-Listen.",
+  "settings.globalAppearance.hint.fanFont": "Gilt nur für Eintragsnamen in der geöffneten Fächeransicht.",
+  "settings.globalAppearance.hint.weight": "100 % ist die Standardstärke. Höhere Werte machen den Text fetter.",
+  "settings.globalAppearance.hint.fixedLines": "In festen Rastern großer Ordner bleiben Symbolgröße und Anzahl bei weniger Zeilen gleich.",
+  "settings.globalAppearance.hint.scrollLines": "Nur für Symbolnamen in scrollbaren Rastern. Listen bleiben unverändert."
 }
