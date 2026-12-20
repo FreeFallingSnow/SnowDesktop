@@ -19,7 +19,6 @@
 #include <winrt/Microsoft.UI.Xaml.Automation.h>
 #include <winrt/Microsoft.UI.Xaml.Automation.Peers.h>
 #include <winrt/Windows.System.h>
-#include <winrt/Windows.Globalization.NumberFormatting.h>
 
 #include <algorithm>
 #include <array>
@@ -937,15 +936,14 @@ struct DesktopPagePresenter::Impl
                 settings.fanTitleFontSizeCu = static_cast<float>(value);
             }, kDefaultItemFontSizeCu);
         itemFontWeight = MakeDesktopNumber(
-            font_weight_rules::ToPercent(font_weight_rules::kMinimumWeight),
-            font_weight_rules::ToPercent(font_weight_rules::kMaximumWeight),
-            font_weight_rules::ToPercent(1), 1,
+            font_weight_rules::DisplayPercent(font_weight_rules::kMinimumWeight),
+            font_weight_rules::DisplayPercent(font_weight_rules::kMaximumWeight),
+            1.0, 0,
             [](DesktopDisplaySettings& settings, double value) {
                 settings.itemFontWeight = font_weight_rules::FromPercent(value);
             }, 100.0);
-        winrt::Windows::Globalization::NumberFormatting::DecimalFormatter weightFormatter;
-        weightFormatter.FractionDigits(1);
-        itemFontWeight->number.NumberFormatter(weightFormatter);
+        itemFontWeight->slider.LargeChange(10.0);
+        itemFontWeight->number.LargeChange(10.0);
         iconSpacing->SetUnit(L"%");
         iconSize->SetUnit(L"%");
         iconOpacity->SetUnit(L"%");
@@ -1974,7 +1972,10 @@ struct DesktopPagePresenter::Impl
         itemFontSize->SetValue(settings.itemFontSizeCu);
         listFontSize->SetValue(settings.listItemFontSizeCu);
         fanTitleFontSize->SetValue(settings.fanTitleFontSizeCu);
-        itemFontWeight->SetValue(font_weight_rules::ToPercent(settings.itemFontWeight));
+        itemFontWeight->SetValue(font_weight_rules::DisplayPercent(settings.itemFontWeight));
+        // A legacy weight can round to 100% without being the default weight.
+        if (!itemFontWeight->IsEditing())
+            itemFontWeight->reset.IsEnabled(settings.itemFontWeight != font_weight_rules::kDefaultWeight);
         shortcutArrow.SelectedIndex(
             std::clamp(settings.shortcutArrowMode, 0, 2));
         groupComponentBadges.IsOn(settings.groupComponentBadges);

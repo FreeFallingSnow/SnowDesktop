@@ -155,7 +155,7 @@ std::wstring SpacingPresetLabel(int percent, int currentPercent)
 std::wstring FontWeightMenuLabel(int weight)
 {
     return std::wstring(_LW("app.settings.title_font_weight")) + L": " +
-        FontMenuValue(snowdesktop::font_weight_rules::ToPercent(weight), L"%");
+        FontMenuValue(snowdesktop::font_weight_rules::DisplayPercent(weight), L"%");
 }
 
 constexpr size_t kLuaWidgetMenuPageSize = 8;
