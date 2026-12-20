@@ -3,6 +3,7 @@
 #include "common/json_value.h"
 #include <sstream>
 #include "dock_settings.h"
+#include "taskbar_autohide_recovery.h"
 #include "bar_monitor_overrides_storage.h"
 #include "dock_settings_rules.h"
 #include "dock_minimize_protocol.h"
@@ -149,6 +150,8 @@ void SelectDockAppearance(DockSettings& settings, bool followGlobal,
 
 void NormalizeDockSettings(DockSettings& settings)
 {
+    // Legacy files may have per-display suppression on and auto-hide off.
+    if (settings.suppressSystemTaskbar) settings.systemTaskbarAutoHide = true;
     settings.edgeDistanceScale = ClampDockEdgeDistanceScale(settings.edgeDistanceScale);
     settings.mergedCenterWidthScalePercent = std::clamp(settings.mergedCenterWidthScalePercent,
         kMergedCenterMinimumWidthScalePercent, kMergedCenterMaximumWidthScalePercent);
@@ -406,11 +409,21 @@ bool ApplySystemTaskbarAutoHideEnabled(bool enabled)
     APPBARDATA data{};
     data.cbSize = sizeof(data);
     data.hWnd = FindWindowW(L"Shell_TrayWnd", nullptr);
+    if (!data.hWnd) return false;
     const UINT_PTR currentState = SHAppBarMessage(ABM_GETSTATE, &data);
     const bool current = (currentState & ABS_AUTOHIDE) != 0;
     if (current == enabled)
         return true;
 
+    // A queued request can outlive the taskbar that triggered it. The
+    // control tick will retry enablement against the replacement Explorer.
+    if (FindWindowW(L"Shell_TrayWnd", nullptr) != data.hWnd) return false;
+    if (enabled && !IsWindows11OrGreater())
+    {
+        DWORD explorer = 0, shell = 0;
+        if (!IsWindowVisible(data.hWnd) || !GetWindowThreadProcessId(data.hWnd, &explorer) ||
+            !GetWindowThreadProcessId(GetShellWindow(), &shell) || shell != explorer) return false;
+    }
     data.lParam = static_cast<LPARAM>(enabled
         ? (currentState | ABS_AUTOHIDE)
         : (currentState & ~static_cast<UINT_PTR>(ABS_AUTOHIDE)));
@@ -687,7 +700,7 @@ public:
         HWND primaryTaskbar = FindWindowW(L"Shell_TrayWnd", nullptr);
         if (!primaryTaskbar && state_->primaryTaskbar)
         {
-            // Task View can reparent a live primary. Keep its write authority
+            // Task View can reparent a live primary. Keep its identity
             // only while both its class and its Explorer process still match.
             const auto previous = reinterpret_cast<HWND>(state_->primaryTaskbar);
             wchar_t name[64]{};
@@ -893,8 +906,7 @@ public:
         const bool protectActivation = std::any_of(targets.begin(), targets.end(), [](const auto& target) {
             return target.protectAutoHideActivation;
         });
-        const bool nativeRequired = suppressTaskbar || protectActivation ||
-            state_->autoHideRestore >= 0 || !IsWindows11OrGreater();
+        const bool nativeRequired = suppressTaskbar || protectActivation || !IsWindows11OrGreater();
         const bool nativeMissing = nativeRequired && std::any_of(taskbars.begin(), taskbars.end(), [](HWND window) {
             return !GetPropW(window, snowdesktop::taskbar_hook::native::kAttachedProperty);
         });
@@ -1331,21 +1343,63 @@ SystemTaskbarBottomResult MoveSystemTaskbarToBottomForAutoHide()
 
 bool IsSystemTaskbarAutoHideEnabled()
 {
-    if (const auto requested =
-            GetWindowsShellSettingsController().RequestedAutoHide())
+    if (const auto requested = GetWindowsShellSettingsController().RequestedAutoHide())
         return *requested;
-    using namespace snowdesktop::taskbar_hook;
-    HANDLE mapping = OpenFileMappingW(FILE_MAP_READ, FALSE, kSharedStateName);
-    if (mapping)
-    {
-        const auto* state = static_cast<const SharedState*>(MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, sizeof(SharedState)));
-        const LONG original = state && state->magic == kSharedStateMagic && state->version == kSharedStateVersion
-            ? state->autoHideRestore : -1;
-        if (state) UnmapViewOfFile(state);
-        CloseHandle(mapping);
-        if (original >= 0) return original != FALSE;
-    }
     return ReadSystemTaskbarAutoHideEnabled();
+}
+
+void ReconcileSystemTaskbarAutoHide(bool required, bool enabled)
+{
+    // All callers run on the host control thread. Never infer a request to
+    // turn auto-hide off from a missing Dock, a preview, a teardown or a
+    // temporarily empty display topology.
+    struct Check
+    {
+        snowdesktop::dock::DisplayAutoHideRecovery recovery;
+        HWND primary = nullptr;
+        DWORD explorer = 0, sequence = 0;
+        int monitors = 0;
+    };
+    static thread_local Check check;
+    if (!required)
+    {
+        check = {};
+        return;
+    }
+
+    auto& settings = GetWindowsShellSettingsController();
+    if (settings.RequestedAutoHide()) return;
+    const auto primary = FindWindowW(L"Shell_TrayWnd", nullptr);
+    DWORD explorer = 0;
+    if (!primary || !GetWindowThreadProcessId(primary, &explorer)) return;
+    const auto sequence = taskbarRecoverySequence.load();
+    const auto monitors = GetSystemMetrics(SM_CMONITORS);
+    const auto now = GetTickCount64();
+    if (primary != check.primary || explorer != check.explorer)
+    {
+        check.recovery = {};
+        check.primary = primary;
+        check.explorer = explorer;
+    }
+    else if (sequence != check.sequence || monitors != check.monitors)
+        check.recovery.Schedule(now);
+    check.monitors = monitors;
+    check.sequence = sequence;
+
+    // Especially on Windows 10 the taskbar may be visible to FindWindow
+    // during TrayUI::OnCreate, before a SETSTATE request is safe.
+    if (!enabled && !IsWindows11OrGreater())
+    {
+        DWORD shell = 0;
+        if (!IsWindowVisible(primary) || !GetWindowThreadProcessId(GetShellWindow(), &shell) ||
+            shell != explorer) return;
+    }
+    if (!check.recovery.Take(now, enabled) || enabled) return;
+    const bool queued = settings.RequestAutoHide(true);
+    const auto message = std::wstring(L"TaskbarRecovery phase=enable explorerPid=") +
+        std::to_wstring(explorer) + L" primary=" + std::to_wstring(reinterpret_cast<UINT_PTR>(primary)) +
+        L" retry=" + std::to_wstring(check.recovery.retries) + L" queued=" + std::to_wstring(queued);
+    WriteDiagnosticLogEntry(message.c_str(), queued ? DiagnosticLogLevel::Info : DiagnosticLogLevel::Warning);
 }
 
 SystemTaskbarAutoHideStatus GetSystemTaskbarAutoHideStatus()
@@ -1389,18 +1443,6 @@ bool UpdateSystemTaskbarStartMenuProtection(bool active, bool begin)
 
 bool RequestSystemTaskbarAutoHideEnabled(bool enabled)
 {
-    using namespace snowdesktop::taskbar_hook;
-    HANDLE mapping = OpenFileMappingW(FILE_MAP_ALL_ACCESS, FALSE, kSharedStateName);
-    if (mapping)
-    {
-        auto* state = static_cast<SharedState*>(MapViewOfFile(mapping, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(SharedState)));
-        const bool overridden = state && state->magic == kSharedStateMagic && state->version == kSharedStateVersion &&
-            state->enabled && state->suppressTaskbar && state->autoHideRestore >= 0;
-        if (overridden) InterlockedExchange(&state->autoHideRestore, enabled ? TRUE : FALSE);
-        if (state) UnmapViewOfFile(state);
-        CloseHandle(mapping);
-        if (overridden && !enabled) return true;
-    }
     return GetWindowsShellSettingsController().RequestAutoHide(enabled);
 }
 

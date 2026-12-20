@@ -1123,8 +1123,8 @@ public:
         if (HasSettingsDomain(domains, SettingsDomain::Dock))
         {
             // Taskbar display mode and alignment take effect on commit. In
-            // particular, the suppression hook can enable native auto-hide,
-            // so preview must preserve suppression until location is ready.
+            // particular, previews must not change Windows auto-hide or
+            // suppression before the taskbar position has been validated.
             const bool committedTaskbarAutoHide =
                 app_.dockSettings_.systemTaskbarAutoHide;
             const int committedTaskbarAlignment =
@@ -1334,7 +1334,9 @@ public:
             // Queue system-owned changes before mutating the application
             // mirror.  A rejected request leaves the Dock domain pending so
             // SettingsController can surface the error and retry safely.
-            if ((autoHideChanged || (taskbarMovedToBottom && requestedDockSettings.systemTaskbarAutoHide)) &&
+            // Only a transition to Always show can queue an off request.
+            // Switching between hidden modes also reasserts auto-hide.
+            if ((autoHideChanged || (suppressionChanged && requestedDockSettings.systemTaskbarAutoHide)) &&
                 !RequestSystemTaskbarAutoHideEnabled(
                     requestedDockSettings.systemTaskbarAutoHide))
             {

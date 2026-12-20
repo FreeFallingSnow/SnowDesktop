@@ -476,6 +476,7 @@ bool DesktopApp::RefreshSystemTaskbarAppearance(
     bool forceWindowScan, bool skipUnchangedWindowState)
 {
     snowdesktop::performance::Scope trace("shared.taskbar", "refresh");
+    const bool autoHide = IsSystemTaskbarAutoHideEnabled();
     {
         namespace modules = snowdesktop::runtime_modules;
         const bool protectWinKey = modules::Allowed(modules::Module::StartMenu) &&
@@ -485,7 +486,7 @@ bool DesktopApp::RefreshSystemTaskbarAppearance(
                 ShowDockWindowsButton(dockSettings_),
                 dockSettings_.startMenuKeepTaskbarHidden,
                 dockSettings_.startMenuKeepTaskbarHiddenOnWinKey,
-                dockSettings_.suppressSystemTaskbar || IsSystemTaskbarAutoHideEnabled(),
+                dockSettings_.suppressSystemTaskbar || autoHide,
                 desktopPassthroughActive_);
         const HWND target = controlHwnd_ && IsWindow(controlHwnd_) ? controlHwnd_ : nullptr;
         snowdesktop::SyncWinKeyStartTap(target, protectWinKey);
@@ -500,7 +501,9 @@ bool DesktopApp::RefreshSystemTaskbarAppearance(
             (void)RequestWindowsSystemLightThemeEnabled(*light);
     };
     const bool appearanceRequired = AppearanceRequiresTaskbarHook(dockSettings_);
-    const bool autoHide = IsSystemTaskbarAutoHideEnabled();
+    // Native auto-hide alone has no suppression target and needs no hook.
+    ReconcileSystemTaskbarAutoHide(!exitRequested_ &&
+        (dockSettings_.systemTaskbarAutoHide || dockSettings_.suppressSystemTaskbar), autoHide);
     const bool protectActivation = snowdesktop::runtime_modules::Allowed(snowdesktop::runtime_modules::Module::Taskbar) &&
         ((snowdesktop::runtime_modules::Allowed(snowdesktop::runtime_modules::Module::WindowMinimize) &&
             ShouldProtectAutoHideTaskbar(dockSettings_, generalSettings_.dockEnabled, autoHide)) ||

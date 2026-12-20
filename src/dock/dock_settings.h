@@ -29,6 +29,7 @@ struct SystemTaskbarTargetAppearance
 };
 
 void NotifySystemTaskbarRecovery() noexcept;
+void ReconcileSystemTaskbarAutoHide(bool required, bool enabled);
 
 void ConfigureSystemTaskbarTargetProtection(
     SystemTaskbarTargetAppearance& target,

@@ -11,15 +11,15 @@
 namespace snowdesktop::taskbar_hook
 {
 inline constexpr std::uint32_t kSharedStateMagic = 0x53445442; // "SDTB"
-inline constexpr std::uint32_t kSharedStateVersion = 17;
+inline constexpr std::uint32_t kSharedStateVersion = 18;
 inline constexpr std::size_t kMaximumTaskbarTargets = 32;
 
 inline constexpr wchar_t kSharedStateName[] =
-    L"Local\\SnowDesktop.TaskbarBackdrop.State.v17";
+    L"Local\\SnowDesktop.TaskbarBackdrop.State.v18";
 inline constexpr wchar_t kReadyEventName[] =
-    L"Local\\SnowDesktop.TaskbarBackdrop.Ready.v17";
+    L"Local\\SnowDesktop.TaskbarBackdrop.Ready.v18";
 inline constexpr wchar_t kApplyMessageName[] =
-    L"SnowDesktop.TaskbarBackdrop.Apply.v17";
+    L"SnowDesktop.TaskbarBackdrop.Apply.v18";
 inline constexpr wchar_t kTaskViewStateMessageName[] =
     L"SnowDesktop.Taskbar.Dynamic.TaskView.v1";
 inline constexpr wchar_t kRegistryQueryMessageName[] =
@@ -127,9 +127,7 @@ struct SharedState
     volatile LONG appearanceEnabled = FALSE;
     volatile LONG suppressTaskbar = FALSE;
     volatile LONG suppressionStatus = kStatusIdle;
-    // Explorer owns this reversible override. Keep the original preference in
-    // the mapping so a replacement Explorer can resume the same host session.
-    volatile LONG autoHideRestore = -1; // -1=no override, 0=off, 1=on
+    // Explorer only reports observed state. It never restores a saved preference.
     volatile LONG autoHideStatus = kStatusIdle;
     std::uintptr_t primaryTaskbar = 0;
     DWORD recoverySequence = 0;

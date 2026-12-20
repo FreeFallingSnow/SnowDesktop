@@ -681,6 +681,7 @@ LRESULT DesktopApp::HandleControlMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
         ShowSettingsWindow();
         return 0;
     case WM_DISPLAYCHANGE:
+        NotifySystemTaskbarRecovery();
         ResetWindowEdgeReveal();
         ScheduleDisplayTopologyRefresh();
         return 0;

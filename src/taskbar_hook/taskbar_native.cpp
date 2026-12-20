@@ -43,75 +43,6 @@ UINT PowerMenuAccessMessage() noexcept
     return message;
 }
 
-// Reuse the taskbar's existing timer. A display change can drop ABS_AUTOHIDE
-// without recreating Shell_TrayWnd. Do not continuously fight a blocked edge.
-struct DisplayAutoHideRecovery
-{
-    ULONGLONG nextCheck = 0, missingSince = 0, healthySince = 0, retryAfter = 0;
-    ULONGLONG lastSignal = 0, settleAfter = 0;
-    unsigned retries = 0;
-    bool attempted = false, finalCheck = false;
-
-    constexpr void Schedule(ULONGLONG now)
-    {
-        // Keep the first deadline and one trailing check. A stream of
-        // notifications must not grant a fresh write budget every four seconds.
-        const bool burst = lastSignal && now - lastSignal < 1500;
-        lastSignal = now;
-        if (nextCheck || burst)
-        {
-            settleAfter = now + 1500;
-            return;
-        }
-        nextCheck = now + 1500;
-        settleAfter = 0;
-        finalCheck = false;
-        retries = 0;
-        retryAfter = missingSince = healthySince = 0;
-    }
-
-    constexpr bool Take(ULONGLONG now, bool enabled)
-    {
-        if (!attempted)
-        {
-            attempted = true;
-            Schedule(now);
-            return true;
-        }
-        if (nextCheck)
-        {
-            if (now < nextCheck) return false;
-            if (settleAfter <= now) settleAfter = 0;
-            nextCheck = finalCheck ? 0 : now + 2500;
-            finalCheck = true;
-            return true;
-        }
-        if (settleAfter && now >= settleAfter)
-        {
-            settleAfter = 0;
-            missingSince = healthySince = retryAfter = 0;
-            retries = 0;
-            return true;
-        }
-
-        // A late reset can occur without another broadcast. A single good
-        // read between failed writes must not replenish the retry budget.
-        if (enabled)
-        {
-            missingSince = 0;
-            if (!healthySince) healthySince = now;
-            if (now - healthySince >= 5000) { retries = 0; retryAfter = 0; }
-            return false;
-        }
-        healthySince = 0;
-        if (!missingSince) missingSince = now;
-        if (now - missingSince < 500 || now < retryAfter || retries >= 3) return false;
-        retryAfter = now + (retries == 0 ? 2500 : 10000);
-        ++retries;
-        return true;
-    }
-};
-
 constexpr bool AutoHideReady(AutoHideEvidence evidence) noexcept
 {
     return evidence == AutoHideEvidence::Hidden || evidence == AutoHideEvidence::FreeEdge ||
@@ -148,11 +79,9 @@ struct WindowState
     HANDLE owner = nullptr;
     DWORD ownerId = 0;
     bool classic = false;
-    bool primary = false, ownsAutoHide = false, updatingAutoHide = false;
-    DisplayAutoHideRecovery displayRecovery;
+    bool primary = false, updatingAutoHide = false;
     DWORD recoverySequence = 0;
     AutoHideProof proof;
-    int monitorCount = 0;
     bool verifyCloak = false;
     AppBarMessage appBarMessage = nullptr;
     CursorPosition cursorPosition = &GetCursorPos;
@@ -688,103 +617,6 @@ bool Restore(HWND window, const std::shared_ptr<WindowState>& state)
     return true;
 }
 
-// Shell can temporarily expose two primary windows on different threads.
-// Never wait inside a Shell call that can pump a message to the other thread.
-std::atomic_flag autoHideBusy = ATOMIC_FLAG_INIT;
-
-bool UpdateAutoHide(HWND window, const std::shared_ptr<WindowState>& state, bool requested,
-    bool destroying = false, const Snapshot* snapshot = nullptr)
-{
-    if (!state->primary) return true;
-    auto& mapping = *state->mapping;
-    const LONG generation = mapping.generation;
-    if (snapshot && generation != snapshot->generation) return false;
-    const auto authoritative = [&] {
-        return mapping.primaryTaskbar == reinterpret_cast<std::uintptr_t>(window) ||
-            (!mapping.primaryTaskbar && !requested && state->ownsAutoHide);
-    };
-    if (!authoritative())
-    {
-        state->ownsAutoHide = false;
-        state->displayRecovery = {};
-        return !requested;
-    }
-    const bool ownerAlive = WaitForSingleObject(state->owner, 0) == WAIT_TIMEOUT;
-    if (!requested && mapping.enabled && mapping.suppressTaskbar &&
-        ((destroying && ownerAlive) || mapping.ownerProcessId != state->ownerId))
-        return true; // Keep the original preference for the replacing taskbar.
-    if (!requested)
-    {
-        state->displayRecovery = {};
-        state->monitorCount = 0;
-        if (mapping.autoHideRestore < 0) return true;
-    }
-    else
-    {
-        const int count = GetSystemMetrics(SM_CMONITORS);
-        if (count > 0 && state->monitorCount && count != state->monitorCount)
-            state->displayRecovery.Schedule(GetTickCount64());
-        if (count > 0) state->monitorCount = count;
-        // Win10 pumps sent messages inside TrayUI::OnCreate. Delay every
-        // possible write (including late recovery) until Shell is ready.
-        if (state->classic && !state->ownsAutoHide)
-        {
-            DWORD shellProcess = 0;
-            if (!IsWindowVisible(window) ||
-                !GetWindowThreadProcessId(GetShellWindow(), &shellProcess) ||
-                shellProcess != GetCurrentProcessId()) return false;
-        }
-    }
-    if (state->updatingAutoHide || autoHideBusy.test_and_set()) return false;
-    state->updatingAutoHide = true;
-    struct ResetFlag
-    {
-        bool& flag;
-        ~ResetFlag() { flag = false; autoHideBusy.clear(); }
-    } reset{state->updatingAutoHide};
-    const auto valid = [&] {
-        return (!(generation & 1) || (!requested && !ownerAlive)) &&
-            generation == mapping.generation && authoritative() &&
-            (!requested || (!state->detaching && mapping.enabled && mapping.suppressTaskbar &&
-                mapping.ownerProcessId == state->ownerId));
-    };
-    APPBARDATA data{};
-    data.cbSize = sizeof(data);
-    data.hWnd = window;
-    const UINT_PTR current = state->appBarMessage(ABM_GETSTATE, &data);
-    if (!valid()) return false;
-    const bool enabled = (current & ABS_AUTOHIDE) != 0;
-    if (requested && !enabled && state->classic && !IsWindowVisible(window)) return false;
-    if (requested)
-    {
-        InterlockedCompareExchange(&mapping.autoHideRestore, enabled ? TRUE : FALSE, -1);
-        state->ownsAutoHide = true;
-    }
-    const LONG restore = mapping.autoHideRestore;
-    if (!requested && restore < 0) return true;
-    const bool wanted = requested || restore == TRUE;
-    bool applied = enabled == wanted;
-    if ((!requested || state->displayRecovery.Take(GetTickCount64(), enabled)) && !applied)
-    {
-        if (!valid() || (!requested && restore != mapping.autoHideRestore)) return false;
-        data.lParam = static_cast<LPARAM>(wanted ? current | ABS_AUTOHIDE :
-            current & ~static_cast<UINT_PTR>(ABS_AUTOHIDE));
-        state->appBarMessage(ABM_SETSTATE, &data);
-        // ABM_SETSTATE always returns TRUE. Recheck ownership after nested messages.
-        if (!valid()) return false;
-        applied = ((state->appBarMessage(ABM_GETSTATE, &data) & ABS_AUTOHIDE) != 0) == wanted;
-        if (!valid()) return false;
-    }
-    if (applied && !requested)
-    {
-        if (InterlockedCompareExchange(&mapping.autoHideRestore, -1, restore) != restore) return false;
-        state->ownsAutoHide = false;
-    }
-    InterlockedExchange(&mapping.autoHideStatus,
-        !applied ? kStatusFailed : requested ? kStatusApplied : kStatusIdle);
-    return applied;
-}
-
 // The material rim faces the desktop, opposite the registered appbar edge.
 constexpr UINT AutoHideEdge(TaskbarMaterialEdge rim) noexcept
 {
@@ -881,10 +713,8 @@ bool Detach(HWND window, const std::shared_ptr<WindowState>& state, bool destroy
         state->powerMenuEventHook = nullptr;
     }
     const bool cloakRestored = Restore(window, state);
-    // If Shell has not accepted the restore yet, retain the owner-thread timer
-    // to retry after normal shutdown or owner death. Never retain a dead HWND.
-    const bool autoHideRestored = UpdateAutoHide(window, state, false, destroying);
-    if ((!cloakRestored || !autoHideRestored) && !destroying) return false;
+    // Only our application cloak is temporary. Keep the Windows preference.
+    if (!cloakRestored && !destroying) return false;
     KillTimer(window, kTimer);
     RemoveWindowSubclass(window, Subclass, kSubclass);
     RemovePropW(window, kAttachedProperty);
@@ -919,10 +749,7 @@ bool Update(HWND window, const std::shared_ptr<WindowState>& state, bool force)
         state->recoverySequence = snapshot.recoverySequence;
         state->verifyCloak = true;
         state->nextOwnerCheck = 0;
-        if (state->primary && snapshot.suppressTaskbar) state->displayRecovery.Schedule(GetTickCount64());
     }
-    const bool autoHideApplied = UpdateAutoHide(window, state, snapshot.suppressTaskbar, false, &snapshot);
-    if (state->detaching || state->mapping->generation != snapshot.generation) return !state->detaching;
     const bool contextMenu = HasContextMenu(window, state);
     if (contextMenu) SetPropW(window, kContextMenuProperty, reinterpret_cast<HANDLE>(1));
     else RemovePropW(window, kContextMenuProperty);
@@ -952,8 +779,9 @@ bool Update(HWND window, const std::shared_ptr<WindowState>& state, bool force)
         std::any_of(snapshot.targets, snapshot.targets + snapshot.targetCount, [window](const auto& target) {
             return target.taskbar == reinterpret_cast<std::uintptr_t>(window) && target.suppressTaskbar;
         });
-    bool nativeAutoHide = bound && permanent && autoHideApplied;
-    if (nativeAutoHide && !state->primary)
+    const bool primary = state->primary && snapshot.primaryTaskbar == reinterpret_cast<std::uintptr_t>(window);
+    bool nativeAutoHide = false;
+    if (snapshot.suppressTaskbar && (primary || (permanent && bound && !state->primary)))
     {
         APPBARDATA data{};
         data.cbSize = sizeof(data);
@@ -961,9 +789,12 @@ bool Update(HWND window, const std::shared_ptr<WindowState>& state, bool force)
         state->updatingAutoHide = true;
         nativeAutoHide = (state->appBarMessage(ABM_GETSTATE, &data) & ABS_AUTOHIDE) != 0;
         state->updatingAutoHide = false;
+        if (state->detaching || state->mapping->generation != snapshot.generation) return !state->detaching;
+        if (primary) InterlockedExchange(&state->mapping->autoHideStatus,
+            nativeAutoHide ? kStatusApplied : kStatusFailed);
     }
     const auto confirmation = ConfirmNativeAutoHide(window, *state,
-        monitorHandle, rect, monitor, nativeAutoHide);
+        monitorHandle, rect, monitor, bound && permanent && nativeAutoHide);
     if (state->detaching) return false;
     if (state->mapping->generation != snapshot.generation)
     {
@@ -1165,8 +996,6 @@ LRESULT CALLBACK Subclass(HWND window, UINT message, WPARAM wParam, LPARAM lPara
     {
         state->nextOwnerCheck = 0;
         state->verifyCloak = true;
-        if (state->primary && state->ownsAutoHide)
-            state->displayRecovery.Schedule(GetTickCount64());
     }
     // These are explicit taskbar keyboard/mouse operations, not passive
     // WM_ACTIVATE/WM_SETFOCUS caused by another application minimizing.
@@ -1355,8 +1184,7 @@ bool Attach(HWND window, SharedState* mapping, bool classic, AppBarMessage appBa
     if (wcscmp(name, L"Shell_TrayWnd") != 0 && wcscmp(name, L"Shell_SecondaryTrayWnd") != 0) return false;
     const auto snapshot = ReadNativeSnapshot(mapping);
     if (!snapshot || !snapshot->enabled ||
-        (!classic && !snapshot->suppressTaskbar && mapping->autoHideRestore < 0 &&
-            !HasMinimizeProtection(*snapshot))) return false;
+        (!classic && !snapshot->suppressTaskbar && !HasMinimizeProtection(*snapshot))) return false;
     auto state = std::make_shared<WindowState>();
     state->mapping = mapping; state->classic = classic; state->ownerId = snapshot->ownerProcessId;
     state->primary = wcscmp(name, L"Shell_TrayWnd") == 0;
