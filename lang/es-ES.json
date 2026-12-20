@@ -3395,11 +3395,11 @@
   "settings.globalAppearance.hint.listSpacing": "Ajusta el espacio entre filas de las listas sin cambiar el tamaño de letra.",
   "settings.globalAppearance.hint.arrow": "De forma predeterminada, solo se ocultan las flechas de los accesos directos a aplicaciones.",
   "settings.globalAppearance.hint.badge": "Añade distintivos a los iconos de los grupos para identificar el tipo de widget.",
-  "settings.globalAppearance.hint.shadow": "El 0 % desactiva la sombra del texto. El 100 % conserva la sombra original.",
+  "settings.globalAppearance.hint.shadow": "Para quitar la sombra del texto, usa 0 %. Para conservar la original, usa 100 %.",
   "settings.globalAppearance.hint.gridFont": "Se aplica a los nombres de los iconos del escritorio y de las cuadrículas de widgets.",
   "settings.globalAppearance.hint.listFont": "Se aplica a los nombres de los elementos de las listas de widgets.",
   "settings.globalAppearance.hint.fanFont": "Solo se aplica a los nombres de los elementos desplegados en abanico.",
-  "settings.globalAppearance.hint.weight": "El 100 % es el grosor predeterminado. A mayor valor, más grueso será el texto.",
+  "settings.globalAppearance.hint.weight": "A mayor valor, más grueso será el texto. El valor predeterminado es 100 %.",
   "settings.globalAppearance.hint.fixedLines": "En las cuadrículas fijas de carpetas grandes, menos líneas no cambian el tamaño ni la cantidad de iconos.",
   "settings.globalAppearance.hint.scrollLines": "Solo para nombres de iconos en cuadrículas desplazables. No afecta a las listas."
 }

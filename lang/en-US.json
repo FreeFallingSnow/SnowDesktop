@@ -3395,11 +3395,11 @@
   "settings.globalAppearance.hint.listSpacing": "Changes the gap between list rows without changing the font size.",
   "settings.globalAppearance.hint.arrow": "By default, arrows are hidden for app shortcuts and shown for other shortcuts.",
   "settings.globalAppearance.hint.badge": "Adds badges to icons in groups to identify widget types.",
-  "settings.globalAppearance.hint.shadow": "Set to 0% to turn off text shadows. 100% keeps the original shadow.",
+  "settings.globalAppearance.hint.shadow": "To turn off text shadows, set the strength to 0%. The original strength is 100%.",
   "settings.globalAppearance.hint.gridFont": "Applies to icon names on the desktop and in widget grids.",
   "settings.globalAppearance.hint.listFont": "Applies to item names in widget lists.",
   "settings.globalAppearance.hint.fanFont": "Only applies to item names in the expanded fan view.",
-  "settings.globalAppearance.hint.weight": "100% is the default weight. Higher values make text bolder.",
+  "settings.globalAppearance.hint.weight": "Higher values make text bolder. The default is 100%.",
   "settings.globalAppearance.hint.fixedLines": "For fixed grids in large folders. Fewer lines keep the same icon size and count.",
   "settings.globalAppearance.hint.scrollLines": "For icon names in scrolling grids only. Lists are unaffected."
 }
