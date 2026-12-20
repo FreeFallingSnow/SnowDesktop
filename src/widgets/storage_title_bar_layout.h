@@ -8,13 +8,20 @@
 namespace snowdesktop::storage_title_bar
 {
 
+inline bool IsTitlelessScroll(const DesktopWidget& widget) noexcept
+{
+    return widget.type == DesktopWidgetType::Collection &&
+        widget.scrollContainerMode && widget.largeFolderTitleless &&
+        (widget.gridSpan.columns > 1 || widget.gridSpan.rows > 1);
+}
+
 inline bool UsesTop(const DesktopWidget& widget, bool enabled) noexcept
 {
     if (!enabled || single_cell_widget::IsDesktopSingleCell(widget)) return false;
     switch (widget.type)
     {
     case DesktopWidgetType::Collection:
-        return widget.scrollContainerMode &&
+        return widget.scrollContainerMode && !widget.largeFolderTitleless &&
             (widget.gridSpan.columns > 1 || widget.gridSpan.rows > 1);
     case DesktopWidgetType::FileCategories:
     case DesktopWidgetType::FolderMapping:

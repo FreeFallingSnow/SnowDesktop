@@ -1087,9 +1087,11 @@ void DesktopApp::ShowWidgetContextMenu(
                 kContextWidgetToggleCollectionMode,
                 collectionModeLabel.c_str());
         }
-        appendContentView();
-        if (!expandedCollection || !widget.scrollContainerMode || !widget.largeFolderTitleless)
+        if (!snowdesktop::storage_title_bar::IsTitlelessScroll(widget))
+        {
+            appendContentView();
             appendDetailsMenu();
+        }
     }
     else if (showWidgetCommands && widget.type == DesktopWidgetType::CollectionGroup)
     {

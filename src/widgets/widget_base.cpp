@@ -794,7 +794,8 @@ RECT WidgetContainer::GetBodyRect() const
     // Large folders keep the complete frame: their bottom title (when the
     // inline grid does not own it) overlays the content edge on hover and must
     // not shrink the grid.
-    if (IsLargeFolderMode()) return GetLayoutFrameRect();
+    if (IsLargeFolderMode() || (data_ && snowdesktop::storage_title_bar::IsTitlelessScroll(*data_)))
+        return GetLayoutFrameRect();
     return StorageChromeLayout(*this,
         app_ ? app_->CurrentPersonalization().cornerRadius : 12.0f).body;
 }
@@ -1042,7 +1043,7 @@ WidgetHit WidgetContainer::HitTestWidget(POINT pt) const
             const auto& preview = app_->folderPreview_;
             const bool inlinePreview = preview && preview->inlineBounds && preview->hostWidgetId == data_->id;
             if (!inlinePreview && (!HasPersistentStorageBar(*data_) ||
-                (IsLargeFolderMode() && (!data_->showTitle || HidesBottomBarTitle()))))
+                HidesBottomBarTitle() || (IsLargeFolderMode() && !data_->showTitle)))
                 return WidgetHit::Content;
         }
         return WidgetHit::MoveHandle;
@@ -2717,9 +2718,8 @@ int ScrollingItemWidget::GetDetailsHeaderHeight() const
 bool ScrollingItemWidget::IsDetailsVisible() const
 {
     const auto* view = GetContentViewData();
-    if (!IsPopupHosted() && view && view == data_ && view->type == DesktopWidgetType::Collection &&
-        view->scrollContainerMode && snowdesktop::collection_titleless_rules::IsActive(
-            view->largeFolderTitleless, view->gridSpan.columns, view->gridSpan.rows))
+    if (!IsPopupHosted() && view && view == data_ &&
+        snowdesktop::storage_title_bar::IsTitlelessScroll(*view))
         return false;
     return view && view->listMode &&
         snowdesktop::list_detail_rules::HasMetadataColumns(
@@ -3684,7 +3684,7 @@ void WidgetContainer::DrawChrome(ID2D1DeviceContext* context, POINT mousePt)
     // Large folders without a bottom title show only the resize dot over their
     // content on hover. Otherwise the regular title-bar rules apply, so an
     // exactly filled collection keeps its bottom title and rename anchor.
-    const bool showHandle = showingFolderPreview || (largeFolder && !bottomBarTitle ? hovered && !locked : showBar);
+    const bool showHandle = showingFolderPreview || (bottomBarTitle ? showBar : hovered && !locked);
 
     if (showHandle)
     {

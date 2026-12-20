@@ -169,36 +169,6 @@ inline DenseLayout ResolveDenseLayout(
     return result;
 }
 
-// Only the columns are bounded. A scrolling row must keep the same pitch
-// beyond the viewport, including when the last row is only partly filled.
-inline DenseLayout ResolveScrollingLayout(RECT viewport, int baseIconSize,
-    int inset, layout_spacing_rules::ContentSpacing spacing)
-{
-    baseIconSize = std::max(1, baseIconSize);
-    inset = std::max(0, inset);
-    const int width = std::max<int>(1, viewport.right - viewport.left);
-    const int gap = std::max(1, widget_item_layout::DesiredGap(
-        baseIconSize, kGapPercentX, spacing.horizontal));
-    DenseLayout result;
-    result.minimumIconSize = std::max(1,
-        static_cast<int>(std::ceil(baseIconSize * kMinimumIconScale)));
-    result.columns = std::max(1, width / (result.minimumIconSize + gap));
-    result.iconSize = std::clamp(width / result.columns - gap, 1, baseIconSize);
-    auto& layout = result.geometry;
-    layout.scrolling = true;
-    layout.viewport = viewport;
-    layout.horizontal = ResolveEqualGapIconAxis(viewport.left, width,
-        result.columns, result.iconSize, inset);
-    layout.vertical = widget_item_layout::ResolveScrollingAxis(viewport.top,
-        result.iconSize, kGapPercentY, spacing.vertical);
-    // Extend the hit box into the gap without changing the row pitch.
-    const int padding = std::min(inset, layout.vertical.edge);
-    layout.vertical.cell += padding * 2;
-    layout.vertical.gap -= padding * 2;
-    layout.vertical.edge -= padding;
-    return result;
-}
-
 inline RECT ResolveTooltipBounds(
     RECT anchor, RECT frame, int width, int height,
     int gap, int frameInset)

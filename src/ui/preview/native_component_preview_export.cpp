@@ -642,6 +642,7 @@ DesktopApp::ExportNativeComponentPreviews(
             titleBarWidget.gridSpan.columns = settings.columns;
             titleBarWidget.gridSpan.rows = settings.rows;
             titleBarWidget.scrollContainerMode = settings.scrollContainerMode;
+            titleBarWidget.largeFolderTitleless = settings.largeFolderTitleless;
             result.outputs.push_back({ std::string(definition.id), variant.id,
                 outputPath, settings.listMode,
                 settings.scrollContainerMode,

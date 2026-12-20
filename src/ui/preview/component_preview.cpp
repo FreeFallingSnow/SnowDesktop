@@ -561,7 +561,7 @@ bool IsOptionVisible(const Card& card, const Option& option)
     // Large-folder rendering has no list variant in the production menu.
     if (card.applySettings.kind == ApplyKind::Collection &&
         option.setting == OptionSetting::ListMode)
-        return card.applySettings.scrollContainerMode;
+        return card.applySettings.scrollContainerMode && !card.applySettings.largeFolderTitleless;
     if (card.applySettings.kind == ApplyKind::Collection &&
         option.setting == OptionSetting::LargeFolderTitleless)
         return card.applySettings.columns > 1 || card.applySettings.rows > 1;

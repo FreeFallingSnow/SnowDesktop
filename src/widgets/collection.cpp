@@ -62,6 +62,9 @@ static bool CollectionItemIsDirectory(Item* item)
 static RECT CollectionScrollContentRect(Collection* widget)
 {
     if (!widget) return {};
+    if (!widget->IsPopupHosted() && widget->GetWidgetData() &&
+        snowdesktop::storage_title_bar::IsTitlelessScroll(*widget->GetWidgetData()))
+        return widget->GetFrameRect();
     RECT body = snowdesktop::storage_title_bar::InsetContent(
         widget->GetBodyRect(), widget->UsesTopTitleBar(),
         widget->Cu(4.0f), widget->Cu(8.0f), widget->Cu(4.0f));
@@ -98,17 +101,13 @@ CollectionDenseLayout(Collection* widget)
     if (!widget || !widget->GetWidgetData()) return {};
     DesktopWidget* data = widget->GetWidgetData();
     const auto metrics = CollectionVisualMetrics(widget);
-    if (data->scrollContainerMode)
-        return snowdesktop::collection_titleless_rules::ResolveScrollingLayout(
-            CollectionScrollContentRect(widget),
-            data->listMode ? metrics.listIconSize : metrics.iconSize,
-            metrics.sideInset,
-            data->listMode ? widget->GetListSpacing() : widget->GetScrollingIconSpacing());
-    return snowdesktop::collection_titleless_rules::ResolveDenseLayout(
+    auto dense = snowdesktop::collection_titleless_rules::ResolveDenseLayout(
         widget->GetFrameRect(),
         data->gridSpan.columns, data->gridSpan.rows,
         metrics.iconSize, metrics.sideInset, metrics.topInset,
         widget->GetLayoutSpacingScale());
+    dense.geometry.scrolling = data->scrollContainerMode;
+    return dense;
 }
 
 static snowdesktop::widget_item_layout::Layout CollectionLocalLayout(
@@ -923,7 +922,7 @@ RECT Collection::GetAllButtonRect() const
 
 RECT Collection::GetTitleCellRect() const
 {
-    if (!app_ || !IsLargeFolderMode()) return {};
+    if (!app_ || (!IsLargeFolderMode() && !CollectionTitlelessActive(this))) return {};
     // The Show all mosaic and dense titleless grids carry the collection's
     // title in the final resolved cell; ordinary final cells keep the bottom
     // title and rename there instead.
@@ -933,6 +932,7 @@ RECT Collection::GetTitleCellRect() const
 
 bool Collection::HidesBottomBarTitle() const
 {
+    if (data_ && data_->scrollContainerMode) return CollectionTitlelessActive(this);
     if (!IsLargeFolderMode() || !data_ || !app_) return false;
     // Match the drawn presentation: a compatible drag temporarily turns the
     // final cell of an exactly filled grid into the Show all mosaic, which
@@ -964,6 +964,7 @@ void Collection::CollectControlRegions(std::vector<WidgetControlRegion>& regions
 {
     ScrollingItemWidget::CollectControlRegions(regions);
     if (!data_) return;
+    if (data_->scrollContainerMode && CollectionTitlelessActive(this)) return;
     if (data_->scrollContainerMode)
         AddControlRegion(regions, L"view", L"List view", CollectionViewToggleRect(this, GetMoveHandleRect()), WidgetHit::ListToggleBtn, "button", data_->listMode);
     else AddControlRegion(regions, L"open", L"Show all", GetAllButtonRect(), WidgetHit::CollectionOpenBtn);
@@ -981,6 +982,21 @@ WidgetHit Collection::HitTestWidget(POINT pt) const
 
     if (data_->scrollContainerMode)
     {
+        if (CollectionTitlelessActive(this))
+        {
+            // The bottom edge remains draggable in gaps. Scrolled icons take
+            // precedence over the invisible move handle.
+            if (base == WidgetHit::MoveHandle)
+            {
+                for (const auto& slot : const_cast<Collection*>(this)->GetSlots())
+                {
+                    if (!slot) continue;
+                    const RECT bounds = slot->GetBounds();
+                    if (PtInRect(&bounds, pt)) return WidgetHit::Content;
+                }
+            }
+            return base;
+        }
         const WidgetHit details = HitTestDetailsHeader(
             pt, GetContentViewportRect());
         if (details != WidgetHit::None) return details;
@@ -1239,7 +1255,7 @@ int Collection::GetItemWidth() const
 
 int Collection::GetMemberColumnCount() const
 {
-    if (!data_ || !data_->scrollContainerMode)
+    if (!data_ || (!data_->scrollContainerMode && !CollectionTitlelessActive(this)))
         return data_ ? std::max(1, data_->gridSpan.columns) : 1;
     return CollectionLocalLayout(
         const_cast<Collection*>(this)).horizontal.count;
@@ -1247,12 +1263,12 @@ int Collection::GetMemberColumnCount() const
 
 int Collection::GetBottomBarButtonCount() const
 {
-    return data_ && data_->scrollContainerMode ? 1 : 0;
+    return data_ && data_->scrollContainerMode && !CollectionTitlelessActive(this) ? 1 : 0;
 }
 
 void Collection::DrawButtons(ID2D1DeviceContext* context, RECT handleRect, bool hovered)
 {
-    if (!data_ || !app_ || !data_->scrollContainerMode) return;
+    if (!data_ || !app_ || !data_->scrollContainerMode || CollectionTitlelessActive(this)) return;
 
     const float bs = GetBarScale();
     const auto toggleBtn = CollectionViewToggleRect(this, handleRect);

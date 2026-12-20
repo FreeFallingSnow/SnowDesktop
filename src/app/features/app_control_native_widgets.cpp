@@ -334,8 +334,11 @@ bool DesktopApp::ApplyNativeWidgetSettings(const snowdesktop::control_settings::
             const int mode = value.sortColumn == "name" ? 0 : value.sortColumn == "type" ? 1 : value.sortColumn == "modified" ? 2 : value.sortColumn == "size" ? 3 : -1;
             SortWidgetContents(sortIndex, mode, value.sortAscending, false);
         }
-        const bool resetScroll = rebuild || std::any_of(patch.keys.begin(), patch.keys.end(), [](const auto& key) {
-            return key == "listMode" || key == "listColumns" || key.starts_with("detail") || key == "dateHeaders" ||
+        const bool titlelessScroll = storage_title_bar::IsTitlelessScroll(owner);
+        const bool resetScroll = rebuild || std::any_of(patch.keys.begin(), patch.keys.end(), [titlelessScroll](const auto& key) {
+            if (key == "listMode" || key == "listColumns" || key.starts_with("detail"))
+                return !titlelessScroll;
+            return key == "dateHeaders" ||
                 key == "showFileCategories" || key == "showSearchBox" || key == "activeCategoryId" || key == "contentCategoryId" ||
                 key == "categoryTabOrder" || key == "scrollContainerMode" || key == "largeFolderTitleless";
         });
@@ -375,7 +378,9 @@ bool DesktopApp::ApplyNativeWidgetSettings(const snowdesktop::control_settings::
                 hoverExpansionSuppressedWidgetId_ = owner.titleBarCollapsed ? owner.id : L"";
                 UpdateHostInputImePosition();
             }
-            if (NativeKey(patch, "titleBarExpandOnHover")) UpdateWidgetHoverExpansion(lastMousePoint_);
+            if (NativeKey(patch, "titleBarExpandOnHover") || NativeKey(patch, "largeFolderTitleless") ||
+                NativeKey(patch, "scrollContainerMode"))
+                UpdateWidgetHoverExpansion(lastMousePoint_);
             if (dockFolderPopupOpen_ && dockFolderPopupMappingWidgetId_ == owner.id)
             {
                 // The popup is a projection; preserve its file resources and
