@@ -837,6 +837,8 @@ bool DecodeDocument(const JsonValue& root, Document& document,
             decoded.iconSizeScale, error) ||
         !ReadOptionalFloat(root, "desktopIconOpacity", "desktopIconOpacity",
             decoded.desktopIconOpacity, error) ||
+        !ReadOptionalFloat(root, "exposedWidgetIconOpacity", "exposedWidgetIconOpacity",
+            decoded.exposedWidgetIconOpacity, error) ||
         !ReadOptionalRootBoolean(root, "collectionLargeFolderTitleless",
             decoded.collectionLargeFolderTitleless, error) ||
         !ReadOptionalInteger(root, "shortcutArrowMode", "shortcutArrowMode",

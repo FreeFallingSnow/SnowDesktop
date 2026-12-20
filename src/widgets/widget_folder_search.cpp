@@ -982,9 +982,14 @@ void ScrollingItemWidget::DrawFolderSearchResult(ID2D1DeviceContext* context, RE
     app_->DrawD2DRoundedRectangle(context, cell, static_cast<float>(Cu(4.0f)),
         light ? D2D1::ColorF(0, 0, 0, item.IsSelected() ? 0.15f : hovered ? 0.08f : 0.0f)
               : D2D1::ColorF(1, 1, 1, item.IsSelected() ? 0.19f : hovered ? 0.09f : 0.0f), D2D1::ColorF(0, 0));
-    app_->DrawD2DRoundedRectangle(context, geometry.icon, static_cast<float>(Cu(4.0f)),
-        D2D1::ColorF(1, 1, 1, 0.08f), D2D1::ColorF(1, 1, 1, 0.12f));
-    app_->DrawQuickNavSysIcon(context, presentation.systemIcon, geometry.icon);
+    {
+        std::optional<snowdesktop::ScopedContentOpacityLayer> layer;
+        if (const float opacity = MemberIconOpacity(); opacity < 1.0f)
+            layer.emplace(context, D2D1::InfiniteRect(), opacity);
+        app_->DrawD2DRoundedRectangle(context, geometry.icon, static_cast<float>(Cu(4.0f)),
+            D2D1::ColorF(1, 1, 1, 0.08f), D2D1::ColorF(1, 1, 1, 0.12f));
+        app_->DrawQuickNavSysIcon(context, presentation.systemIcon, geometry.icon);
+    }
     if (presentation.drawTitle) app_->DrawD2DTextEllipsis(context, item.GetTitle(), geometry.name, GetCuTextFormat(13.0f, false, false),
         light ? D2D1::ColorF(0, 0, 0, 0.92f) : D2D1::ColorF(1, 1, 1, 0.92f),
         DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);

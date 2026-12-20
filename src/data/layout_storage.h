@@ -177,6 +177,7 @@ struct Document
     std::optional<float> componentSpacing;
     std::optional<float> iconSizeScale;
     std::optional<float> desktopIconOpacity;
+    std::optional<float> exposedWidgetIconOpacity;
     // Legacy layout-wide migration input. New layouts persist the widget field.
     std::optional<bool> collectionLargeFolderTitleless;
     std::optional<int> shortcutArrowMode;

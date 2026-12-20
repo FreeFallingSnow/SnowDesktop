@@ -1431,7 +1431,7 @@ void FolderMapping::DrawContent(ID2D1DeviceContext* context, RECT body)
             app_->DrawPlaceholderIcon(context, -1,
                 snowdesktop::ResolveCenteredIconRect(empty,
                     std::min(Cu(40.0f), static_cast<int>(std::min(
-                        empty.right - empty.left, empty.bottom - empty.top)))), 1.0f);
+                        empty.right - empty.left, empty.bottom - empty.top)))), MemberIconOpacity());
             return;
         }
         IDWriteTextFormat* centered = GetCuTextFormat(13.0f, false, true);

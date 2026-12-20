@@ -158,7 +158,7 @@ SD_IPC_FIELDS(IconShadowSettings, v.fan, v.dock, v.exposedWidget, v.desktop, v.p
 SD_IPC_FIELDS(DesktopDisplaySettings,
     v.dockEnabled, v.iconSpacingScale,
     v.scrollingIconSpacingYScale, v.listRowSpacingScale,
-    v.itemIconSizeScale, v.iconOpacity, v.itemFontSizeCu,
+    v.itemIconSizeScale, v.iconOpacity, v.exposedWidgetIconOpacity, v.itemFontSizeCu,
     v.listItemFontSizeCu, v.fanTitleFontSizeCu, v.itemFontWeight, v.desktopTitleLines, v.largeFolderTitleLines, v.scrollingTitleLines, v.shortcutArrowMode, v.iconBeautify, v.titleEllipsis, v.groupComponentBadges, v.beautifyFileThumbnails,
     v.iconShadows);
 SD_IPC_FIELDS(SettingsRoute,

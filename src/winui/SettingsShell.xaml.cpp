@@ -3305,7 +3305,7 @@ void SettingsShell::RenderPageCards(bool forcePageCards)
             registerDesktopFocus({
                 "desktop.spacing", "desktop.iconSpacing",
                 "desktop.scrollingIconSpacingY", "desktop.listRowSpacing",
-                "desktop.iconSize", "desktop.iconOpacity",
+                "desktop.iconSize", "desktop.iconOpacity", "desktop.exposedWidgetIconOpacity",
                 "desktop.itemFontSize", "desktop.listFontSize",
                 "desktop.fontWeight", "desktop.shortcutArrow", "desktop.titleLines", "desktop.largeFolderTitleLines", "desktop.scrollingTitleLines", "desktop.titleOverflow"});
             desktopPage_->Activate();

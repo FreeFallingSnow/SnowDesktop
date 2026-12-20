@@ -218,7 +218,8 @@ void DesktopIcon::Draw(ID2D1RenderTarget* context, RECT rect, int state, bool li
     const bool shortcut = !useDemoIdentity &&
         app_->ShouldDrawShortcutArrow(item_->isShortcut, item_->isApplicationShortcut) &&
         (item_->iconBitmap || item_->iconState != IconState::Loading);
-    const float iconAlpha = onDesktop ? alpha * app_->desktopIconOpacity_ : alpha;
+    const float iconAlpha = alpha * (onDesktop ? app_->desktopIconOpacity_ :
+        widget && !popupHosted_ && !quickNavLayout ? widget->MemberIconOpacity() : 1.0f);
     const auto drawIcon = [&](ID2D1RenderTarget* drawing) {
         if (useDemoIdentity)
         {
@@ -442,14 +443,15 @@ void FolderEntryIcon::Draw(ID2D1RenderTarget* context, RECT rect, int state, boo
         bitmap = app_->GetTargetIconBitmap(context, icon->iconBitmap, entry_->fullPath, icon->iconIsMediaThumbnail);
     const bool shortcut = app_->ShouldDrawShortcutArrow(icon->isShortcut, icon->isApplicationShortcut) &&
         (icon->iconBitmap || icon->iconState != IconState::Loading);
+    const float iconAlpha = opacity * (widget && !quickNavLayout ? widget->MemberIconOpacity() : 1.0f);
     const auto drawIcon = [&](ID2D1RenderTarget* drawing) {
         if (bitmap)
-            app_->DrawIconBitmap(drawing, bitmap, iconRect, opacity, reinterpret_cast<std::uintptr_t>(entry_));
+            app_->DrawIconBitmap(drawing, bitmap, iconRect, iconAlpha, reinterpret_cast<std::uintptr_t>(entry_));
         else
-            app_->DrawPlaceholderIcon(drawing, icon->sysIconIndex, iconRect, opacity);
+            app_->DrawPlaceholderIcon(drawing, icon->sysIconIndex, iconRect, iconAlpha);
 
         if (shortcut)
-            app_->DrawShortcutArrowOverlay(drawing, iconRect, opacity);
+            app_->DrawShortcutArrowOverlay(drawing, iconRect, iconAlpha);
     };
     const bool shadow = widget &&
         (widget->IsPopupHosted() ? app_->iconShadows_.popup : app_->iconShadows_.exposedWidget);
@@ -459,7 +461,7 @@ void FolderEntryIcon::Draw(ID2D1RenderTarget* context, RECT rect, int state, boo
                                            : app_->iconShadows_.exposedWidgetStrength;
     app_->DrawIconWithShadows(context, iconRect,
         quickNavLayout ? app_->QuickNavScale(100) / 100.0f : app_->GetItemLayoutScale(rect),
-        enabled ? strength : 0, drawIcon, {bitmap, opacity, shortcut});
+        enabled ? strength : 0, drawIcon, {bitmap, iconAlpha, shortcut});
 
     if (!dragged && drawText)
         DrawTitle(context, rect, selected, opacity, lightTheme);

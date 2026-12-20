@@ -3205,7 +3205,7 @@ private:
         D2D1_COLOR_F fill, D2D1_COLOR_F border, float strokeWidth, std::uintptr_t ownerKey = 0,
         bool roundedRectangle = false, float opacity = 1.0f);
     void DrawPrivacyFaIcon(ID2D1DeviceContext* ctx, RECT rect, bool directory,
-        bool useBitmap = true);
+        bool useBitmap = true, float opacity = 1.0f);
     bool DrawDockControlBackground(ID2D1DeviceContext* ctx, RECT rect, int state,
         bool forceWhiteStyle = false, std::uintptr_t ownerKey = 0, HMONITOR dockMonitor = nullptr,
         bool titleGroup = false, float opacity = 1.0f);
@@ -4459,6 +4459,7 @@ private:
     bool contentSpacingPreviewActive_ = false;
     float itemIconSizeScale_ = kDefaultItemIconSizeScale;
     float desktopIconOpacity_ = 1.0f;
+    float exposedWidgetIconOpacity_ = 1.0f;
     bool desktopIconOpacityPreviewActive_ = false;
     bool itemIconSizePreviewActive_ = false;
     float itemFontSizeCu_ = kDefaultItemFontSizeCu;

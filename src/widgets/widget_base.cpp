@@ -318,6 +318,17 @@ snowdesktop::layout_spacing_rules::ContentSpacing Widget::GetListSpacing() const
         : snowdesktop::layout_spacing_rules::ContentSpacing{};
 }
 
+float WidgetContainer::MemberIconOpacity() const
+{
+    if (!app_) return 1.0f;
+    // A plain folder popup can use the shared folder view without a popup frame.
+    // Inline navigation reuses that same view inside the desktop widget.
+    if (this == app_->dockFolderPopupContainer_.get())
+        return app_->folderPreview_ && app_->folderPreview_->inlineBounds
+            ? app_->exposedWidgetIconOpacity_ : 1.0f;
+    return IsPopupHosted() ? 1.0f : app_->exposedWidgetIconOpacity_;
+}
+
 bool Widget::UsesLightContentTheme() const
 {
     if (!app_) return false;
@@ -724,10 +735,11 @@ void WidgetContainer::DrawSingleCellContents(ID2D1DeviceContext* context, RECT b
         const auto ownerKey = entry.folder ? reinterpret_cast<std::uintptr_t>(entry.folder)
             : reinterpret_cast<std::uintptr_t>(entry.desktop);
         const bool directory = entry.folder && entry.folder->isDirectory;
+        const float iconOpacity = MemberIconOpacity();
         const auto drawIcon = [&](ID2D1DeviceContext* drawing) {
             if (privateContents)
             {
-                app_->DrawPrivacyFaIcon(drawing, icon, directory);
+                app_->DrawPrivacyFaIcon(drawing, icon, directory, true, iconOpacity);
                 return;
             }
             const auto& identity = entry.folder ? entry.folder->fullPath : entry.desktop->layoutKey;
@@ -736,20 +748,20 @@ void WidgetContainer::DrawSingleCellContents(ID2D1DeviceContext* context, RECT b
             const int sysIndex = entry.folder ? entry.folder->sysIconIndex : entry.desktop->sysIconIndex;
             const bool demo = entry.desktop && app_->ShouldUseDemoCollectionIdentity(entry.owner);
             if (demo)
-                app_->DrawDemoCollectionIdentityIcon(drawing, *entry.owner, identity, icon, 1.0f);
+                app_->DrawDemoCollectionIdentityIcon(drawing, *entry.owner, identity, icon, iconOpacity);
             else if (auto* custom = app_->GetSmallCustomIcon(drawing, identity, edge))
-                app_->DrawIconBitmap(drawing, custom, icon, 1.0f, ownerKey);
+                app_->DrawIconBitmap(drawing, custom, icon, iconOpacity, ownerKey);
             else if (bitmap)
             {
                 if (auto* image = app_->GetTargetIconBitmap(drawing, bitmap, identity, thumbnail))
-                    app_->DrawIconBitmap(drawing, image, icon, 1.0f, ownerKey);
-                else app_->DrawPlaceholderIcon(drawing, sysIndex, icon, 1.0f);
+                    app_->DrawIconBitmap(drawing, image, icon, iconOpacity, ownerKey);
+                else app_->DrawPlaceholderIcon(drawing, sysIndex, icon, iconOpacity);
             }
-            else app_->DrawPlaceholderIcon(drawing, sysIndex, icon, 1.0f);
+            else app_->DrawPlaceholderIcon(drawing, sysIndex, icon, iconOpacity);
             if (!demo && app_->ShouldDrawShortcutArrow(
                     entry.folder ? entry.folder->isShortcut : entry.desktop->isShortcut,
                     entry.folder ? entry.folder->isApplicationShortcut : entry.desktop->isApplicationShortcut))
-                app_->DrawShortcutArrowOverlay(drawing, icon, 1.0f);
+                app_->DrawShortcutArrowOverlay(drawing, icon, iconOpacity);
         };
         app_->DrawIconWithShadows(context, icon, app_->GetItemLayoutScale(tile),
             IsPopupHosted() ? app_->iconShadows_.PopupStrength() : app_->iconShadows_.WidgetStrength(), drawIcon);
@@ -3023,7 +3035,7 @@ void ScrollingItemWidget::DrawMemberCells(ID2D1DeviceContext* context, RECT view
                     DrawListItem(context, cell, nullptr, -1, L"", false, false);
                 else
                     app_->DrawPlaceholderIcon(context, -1,
-                        app_->GetItemIconRect(cell, app_->ResolveItemTitleLines(data_, IsPopupHosted())), 1.0f);
+                        app_->GetItemIconRect(cell, app_->ResolveItemTitleLines(data_, IsPopupHosted())), MemberIconOpacity());
             }
             continue;
         }
@@ -3113,7 +3125,7 @@ void ScrollingItemWidget::DrawListItem(ID2D1DeviceContext* context, RECT cell,
     RECT iconRect = snowdesktop::ResolveListItemIconRect(
         nameCell, nameCell.left + Cu(4.0f), visualMetrics);
 
-    const float iconOpacity = details.isCut ? 0.4f : 1.0f;
+    const float iconOpacity = MemberIconOpacity() * (details.isCut ? 0.4f : 1.0f);
     const auto drawIcon = [&](ID2D1DeviceContext* drawing) {
         if (!demoIdentity.empty())
         {
@@ -3221,7 +3233,7 @@ void ScrollingItemWidget::DrawPrivacyPlaceholder(ID2D1DeviceContext* context, RE
     const auto drawIcon = [&](RECT icon) {
         app_->DrawIconWithShadows(context, icon, GetCellScale(),
             IsPopupHosted() ? app_->iconShadows_.PopupStrength() : app_->iconShadows_.WidgetStrength(),
-            [&](auto* drawing) { app_->DrawPrivacyFaIcon(drawing, icon, isDir); });
+            [&](auto* drawing) { app_->DrawPrivacyFaIcon(drawing, icon, isDir, true, MemberIconOpacity()); });
     };
 
     const std::wstring label = isDir ? _LW("widget.base.folder_type") : _LW("widget.base.file_type");

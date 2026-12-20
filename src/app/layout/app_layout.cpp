@@ -252,6 +252,7 @@ void DesktopApp::LoadLayoutSlots()
         document.iconSizeScale.value_or(kDefaultItemIconSizeScale),
         kMinimumItemIconSizeScale, kMaximumItemIconSizeScale);
     desktopIconOpacity_ = std::clamp(document.desktopIconOpacity.value_or(1.0f), 0.1f, 1.0f);
+    exposedWidgetIconOpacity_ = std::clamp(document.exposedWidgetIconOpacity.value_or(1.0f), 0.1f, 1.0f);
 
     if (document.shortcutArrowMode)
         shortcutArrowMode_ = std::clamp(
@@ -1271,6 +1272,7 @@ bool DesktopApp::SaveLayoutSlots(bool notifyFailure, bool background, std::wstri
          << ",\n  \"listRowSpacing\": " << listRowSpacingScale_
          << ",\n  \"iconSizeScale\": " << itemIconSizeScale_
          << ",\n  \"desktopIconOpacity\": " << desktopIconOpacity_
+         << ",\n  \"exposedWidgetIconOpacity\": " << exposedWidgetIconOpacity_
          << ",\n  \"shortcutArrowMode\": " << shortcutArrowMode_
          << ",\n  \"groupComponentBadges\": " << (groupComponentBadges_ ? "true" : "false")
          << ",\n  \"iconBeautifyEnabled\": " << (iconBeautifySettings_.enabled ? "true" : "false")

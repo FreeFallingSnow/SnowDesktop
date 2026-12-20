@@ -364,15 +364,16 @@ void Collection::DrawThumbnail(ID2D1DeviceContext* context,
         ? std::wstring_view(item.parsingName)
         : std::wstring_view(item.layoutKey);
 
+    const float iconOpacity = MemberIconOpacity();
     const auto drawIcon = [&](ID2D1DeviceContext* drawing) {
         if (useDemoIdentity)
         {
             app_->DrawDemoCollectionIdentityIcon(
-                drawing, *data_, demoIdentity, iconRect, 1.0f);
+                drawing, *data_, demoIdentity, iconRect, iconOpacity);
         }
         else if (!item.iconBitmap)
         {
-            app_->DrawPlaceholderIcon(drawing, item.sysIconIndex, iconRect, 1.0f);
+            app_->DrawPlaceholderIcon(drawing, item.sysIconIndex, iconRect, iconOpacity);
         }
         else
         {
@@ -380,12 +381,12 @@ void Collection::DrawThumbnail(ID2D1DeviceContext* context,
                 item.layoutKey, item.iconIsMediaThumbnail);
             if (bmp)
             {
-                app_->DrawIconBitmap(drawing, bmp, iconRect, 1.0f,
+                app_->DrawIconBitmap(drawing, bmp, iconRect, iconOpacity,
                     reinterpret_cast<std::uintptr_t>(&item));
             }
             else
             {
-                app_->DrawPlaceholderIcon(drawing, item.sysIconIndex, iconRect, 1.0f);
+                app_->DrawPlaceholderIcon(drawing, item.sysIconIndex, iconRect, iconOpacity);
             }
         }
 
@@ -393,7 +394,7 @@ void Collection::DrawThumbnail(ID2D1DeviceContext* context,
             app_->ShouldDrawShortcutArrow(item.isShortcut, item.isApplicationShortcut) &&
             (item.iconBitmap || item.iconState != IconState::Loading))
         {
-            app_->DrawShortcutArrowOverlay(drawing, iconRect, 1.0f);
+            app_->DrawShortcutArrowOverlay(drawing, iconRect, iconOpacity);
         }
     };
     app_->DrawIconWithShadows(context, iconRect, app_->GetItemLayoutScale(rect),
@@ -497,7 +498,7 @@ void Collection::DrawContent(ID2D1DeviceContext* context, RECT body)
                 const RECT iconRect = compact ? GetThumbnailIconRect(slotRect) : titlelessLargeFolder
                     ? snowdesktop::ResolveCenteredIconRect(slotRect, titlelessIconSize)
                     : app_->GetItemIconRect(slotRect, app_->ResolveItemTitleLines(data_, IsPopupHosted()));
-                app_->DrawPlaceholderIcon(context, -1, iconRect, 1.0f);
+                app_->DrawPlaceholderIcon(context, -1, iconRect, MemberIconOpacity());
             }
             continue;
         }
@@ -620,9 +621,9 @@ void Collection::DrawContent(ID2D1DeviceContext* context, RECT body)
                         ? app_->GetTargetIconBitmap(context, file->iconBitmap, file->fullPath,
                             file->iconIsMediaThumbnail) : nullptr;
                     if (bitmap)
-                        app_->DrawIconBitmap(context, bitmap, iconRect, 0.7f);
+                        app_->DrawIconBitmap(context, bitmap, iconRect, 0.7f * MemberIconOpacity());
                     else
-                        app_->DrawPlaceholderIcon(context, file ? file->sysIconIndex : -1, iconRect, 0.4f, false);
+                        app_->DrawPlaceholderIcon(context, file ? file->sysIconIndex : -1, iconRect, 0.4f * MemberIconOpacity(), false);
                 }
                 else if (const auto* item = icons[j])
                 {
@@ -637,7 +638,7 @@ void Collection::DrawContent(ID2D1DeviceContext* context, RECT body)
                                             : app_->iconShadows_.WidgetStrength(),
                             [&](auto* drawing) {
                                 app_->DrawPrivacyFaIcon(drawing, iconRect,
-                                    /*directory=*/false, /*useBitmap=*/false);
+                                    /*directory=*/false, /*useBitmap=*/false, MemberIconOpacity());
                             });
                         context->PopAxisAlignedClip();
                     }
@@ -647,7 +648,7 @@ void Collection::DrawContent(ID2D1DeviceContext* context, RECT body)
                 else if (inlineCapacity + j < displayItemCount)
                 {
                     if (!preview && app_->initialShellReadPending_)
-                        app_->DrawPlaceholderIcon(context, -1, GetThumbnailIconRect(tile), 1.0f);
+                        app_->DrawPlaceholderIcon(context, -1, GetThumbnailIconRect(tile), MemberIconOpacity());
                 }
                 else if (!hasRemainingIcon)
                 {

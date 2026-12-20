@@ -799,6 +799,7 @@ bool DesktopApp::SynchronizeReloadedLayoutSettings()
     desktop.listRowSpacingScale = listRowSpacingScale_;
     desktop.itemIconSizeScale = itemIconSizeScale_;
     desktop.iconOpacity = desktopIconOpacity_;
+    desktop.exposedWidgetIconOpacity = exposedWidgetIconOpacity_;
     desktop.itemFontSizeCu = itemFontSizeCu_;
     desktop.listItemFontSizeCu = listItemFontSizeCu_;
     desktop.fanTitleFontSizeCu = fanTitleFontSizeCu_;
@@ -1144,9 +1145,11 @@ public:
             app_.PreviewItemIconSize(
                 snapshot.values.desktop.itemIconSizeScale);
             const float opacity = std::clamp(snapshot.values.desktop.iconOpacity, 0.1f, 1.0f);
-            if (opacity != app_.desktopIconOpacity_)
+            const float widgetOpacity = std::clamp(snapshot.values.desktop.exposedWidgetIconOpacity, 0.1f, 1.0f);
+            if (opacity != app_.desktopIconOpacity_ || widgetOpacity != app_.exposedWidgetIconOpacity_)
             {
                 app_.desktopIconOpacity_ = opacity;
+                app_.exposedWidgetIconOpacity_ = widgetOpacity;
                 app_.desktopIconOpacityPreviewActive_ = true;
                 app_.InvalidateDragStaticScene();
                 if (app_.hwnd_) InvalidateRect(app_.hwnd_, nullptr, FALSE);
@@ -1540,9 +1543,12 @@ public:
                 desktop.listRowSpacingScale);
             app_.SetItemIconSize(desktop.itemIconSizeScale);
             const float opacity = std::clamp(desktop.iconOpacity, 0.1f, 1.0f);
-            if (opacity != app_.desktopIconOpacity_ || app_.desktopIconOpacityPreviewActive_)
+            const float widgetOpacity = std::clamp(desktop.exposedWidgetIconOpacity, 0.1f, 1.0f);
+            if (opacity != app_.desktopIconOpacity_ || widgetOpacity != app_.exposedWidgetIconOpacity_ ||
+                app_.desktopIconOpacityPreviewActive_)
             {
                 app_.desktopIconOpacity_ = opacity;
+                app_.exposedWidgetIconOpacity_ = widgetOpacity;
                 app_.desktopIconOpacityPreviewActive_ = false;
                 app_.InvalidateDragStaticScene();
                 app_.SaveLayoutSlots();

@@ -571,7 +571,7 @@ void DesktopApp::DrawBeautifiedIconPlate(ID2D1RenderTarget* ctx, RECT rect,
 }
 
 void DesktopApp::DrawPrivacyFaIcon(
-    ID2D1DeviceContext* ctx, RECT rect, bool directory, bool useBitmap)
+    ID2D1DeviceContext* ctx, RECT rect, bool directory, bool useBitmap, float opacity)
 {
     if (!ctx || IsRectEmptyRect(rect)) return;
     // The folder-load fallback can be captured for a separate appearance pass.
@@ -649,7 +649,7 @@ void DesktopApp::DrawPrivacyFaIcon(
     if (useBitmap && cached)
     {
         // Upload already applies the selected style and its content inset.
-        DrawIconBitmap(ctx, cached.Get(), rect, 1.0f, 0, false);
+        DrawIconBitmap(ctx, cached.Get(), rect, opacity, 0, false);
         return;
     }
 
@@ -665,14 +665,14 @@ void DesktopApp::DrawPrivacyFaIcon(
         ? D2D1::ColorF(0.62f, 0.66f, 0.72f, iconBeautifySettings_.backgroundOpacity)
         : D2D1::ColorF(0.78f, 0.82f, 0.90f, iconBeautifySettings_.backgroundOpacity);
     if (beautify)
-        DrawBeautifiedIconPlate(ctx, rect, fill, border, 1.0f);
+        DrawBeautifiedIconPlate(ctx, rect, fill, border, 1.0f, 0, false, opacity);
     ComPtr<IDWriteTextFormat> format;
     format.Attach(CreateFaTextFormat(dwriteFactory_.Get(),
         static_cast<float>(std::min(rect.right - rect.left, rect.bottom - rect.top)) *
             (beautify ? 0.52f : 0.88f)));
     if (format)
         DrawD2DText(ctx, L"", rect, format.Get(),
-            D2D1::ColorF(1.0f, 219.0f / 255.0f, 118.0f / 255.0f, 0.94f));
+            D2D1::ColorF(1.0f, 219.0f / 255.0f, 118.0f / 255.0f, 0.94f * opacity));
 }
 
 void DesktopApp::DrawPlaceholderIcon(ID2D1RenderTarget* ctx, int sysIconIndex,

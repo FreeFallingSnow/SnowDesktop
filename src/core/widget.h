@@ -329,6 +329,7 @@ public:
     float GetCellScale() const override;
     bool IsHosted() const { return hostedFrameActive_; }
     bool IsPopupHosted() const { return popupFrameActive_; }
+    float MemberIconOpacity() const;
 
 protected:
     HitRegion HitTestDragInDesktopFrame(POINT pt, Slot*& slot);
