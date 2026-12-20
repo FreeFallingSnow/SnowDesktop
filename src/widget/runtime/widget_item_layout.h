@@ -219,33 +219,6 @@ inline Layout CompressFixedGridRows(Layout layout, int savedTitleHeight)
     return layout;
 }
 
-// A dense grid distributes residual pixels across the visible intervals.
-// Continue that exact pitch past the viewport so long scrolls do not drift.
-struct AxisPitch
-{
-    int span;
-    int intervals;
-
-    int Offset(int index) const
-    {
-        return static_cast<int>((static_cast<std::int64_t>(index) * span +
-            intervals / 2) / intervals);
-    }
-};
-
-inline AxisPitch ResolveAxisPitch(const Axis& axis)
-{
-    if (axis.visualItemSize > 0 && axis.visualOuterPadding >= 0 && axis.count > 1)
-        return {std::max(1, axis.extent - 2 * axis.visualOuterPadding -
-            axis.visualItemSize), axis.count - 1};
-    return {std::max(1, axis.cell + axis.gap), 1};
-}
-
-inline int AxisCellStart(const Axis& axis, int index)
-{
-    return axis.start + axis.edge + ResolveAxisPitch(axis).Offset(std::max(0, index));
-}
-
 inline int BoundedAxisCellStart(const Axis& axis, int index)
 {
     if (axis.visualItemSize > 0 &&
@@ -266,7 +239,10 @@ inline int BoundedAxisCellStart(const Axis& axis, int index)
             const int intervals = count - 1;
             const int span = std::max(
                 0, extent - outerPadding * 2 - itemSize);
-            visualStart += AxisPitch{span, intervals}.Offset(clampedIndex);
+            const std::int64_t numerator =
+                static_cast<std::int64_t>(clampedIndex) * span;
+            visualStart += static_cast<int>(
+                (numerator + intervals / 2) / intervals);
         }
         const int cellInset = std::max(
             0, (std::max(1, axis.cell) - itemSize) / 2);
@@ -282,6 +258,26 @@ inline int BoundedAxisCellStart(const Axis& axis, int index)
     geometry.gap = std::max(0, axis.gap);
     return axis.start + grid_spacing_rules::CellStart(
         geometry, index);
+}
+
+// Repeat the original dense rows, sharing one outside margin between
+// successive groups. The next hit cell starts exactly at the viewport end.
+inline int ScrollingSpan(const Axis& axis)
+{
+    return std::max(1, axis.visualItemSize > 0
+        ? axis.extent - axis.edge : axis.cell + axis.gap);
+}
+
+inline int AxisCellStart(const Axis& axis, int index)
+{
+    index = std::max(0, index);
+    if (axis.visualItemSize > 0)
+    {
+        const int rows = std::max(1, axis.count);
+        return BoundedAxisCellStart(axis, index % rows) +
+            (index / rows) * ScrollingSpan(axis);
+    }
+    return axis.start + axis.edge + index * (axis.cell + axis.gap);
 }
 
 inline RECT ItemRect(const Layout& layout, std::size_t index,
@@ -313,8 +309,9 @@ inline int ContentHeight(const Layout& layout, std::size_t itemCount)
     const auto& axis = layout.vertical;
     if (layout.scrolling && axis.visualItemSize > 0)
     {
-        const auto pitch = ResolveAxisPitch(axis);
-        return axis.extent - pitch.Offset(axis.count - 1) + pitch.Offset(rows - 1);
+        // Preserve the fixed grid's bottom inset even for a partial final row.
+        return axis.extent + AxisCellStart(axis, rows - 1) -
+            BoundedAxisCellStart(axis, axis.count - 1);
     }
     return axis.edge * 2 + rows * axis.cell + (rows - 1) * axis.gap;
 }
@@ -324,15 +321,16 @@ inline std::pair<std::size_t, std::size_t> VisibleRange(
     int scrollOffset, int visibleHeight)
 {
     if (itemCount == 0) return { 0, 0 };
-    const auto pitch = ResolveAxisPitch(layout.vertical);
+    const auto& axis = layout.vertical;
+    const int span = ScrollingSpan(axis);
+    const int rows = axis.visualItemSize > 0 ? std::max(1, axis.count) : 1;
     const auto scaled = [&](int pixels) {
-        return static_cast<std::int64_t>(pixels) * pitch.intervals;
+        return static_cast<std::int64_t>(pixels) * rows;
     };
     const int firstRow = std::max(0, static_cast<int>(
-        scaled(scrollOffset - layout.vertical.edge) / pitch.span) - 1);
+        scaled(scrollOffset - axis.edge) / span) - 1);
     const int lastRow = static_cast<int>(
-        (scaled(scrollOffset + std::max(1, visibleHeight)) + pitch.span - 1) /
-            pitch.span) + 1;
+        (scaled(scrollOffset + std::max(1, visibleHeight)) + span - 1) / span) + 1;
     const std::size_t columns = static_cast<std::size_t>(
         std::max(1, layout.horizontal.count));
     return {
