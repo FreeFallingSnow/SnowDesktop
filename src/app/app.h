@@ -4775,6 +4775,7 @@ private:
     snowdesktop::DesktopPassthroughIndicator desktopPassthroughIndicator_;
     snowdesktop::DesktopModifierPassthrough desktopModifierPassthrough_;
     bool updatingDisplayTopology_ = false;
+    bool displayTopologyRefreshPending_ = false;
     bool displayTopologyWindowSyncPending_ = false;
     std::wstring displayTopologySignature_;
     std::unordered_set<std::wstring> displayTopologyHiddenPageIds_;

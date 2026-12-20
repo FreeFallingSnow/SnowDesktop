@@ -60,10 +60,8 @@ inline HMONITOR ResolveTaskbar(HWND window, HMONITOR expected = nullptr, bool qu
     const bool useB = after && primary == ((b.dwFlags & MONITORINFOF_PRIMARY) != 0);
     if (useA != useB) return useA ? before : after;
     if (!useA) return nearest;
-    // Two adjacent secondary displays can share the exact same span.
-    // Never issue synchronous Shell queries from a DWM or window callback.
-    const auto bound = reinterpret_cast<HMONITOR>(GetPropW(window, kBoundMonitor));
-    if (bound == before || bound == after) return bound;
+    // For two equally plausible secondary displays the latest host binding
+    // wins over the HWND property. Only the host may query the Shell.
     if (expected == before || expected == after) return expected;
     if (queryOwner)
     {
@@ -75,6 +73,10 @@ inline HMONITOR ResolveTaskbar(HWND window, HMONITOR expected = nullptr, bool qu
         data.uEdge = horizontal ? ABE_TOP : ABE_LEFT;
         if (SHAppBarMessage(ABM_GETAUTOHIDEBAREX, &data) == reinterpret_cast<UINT_PTR>(window)) return after;
     }
+    // Registration can lag behind a display change. Keep a plausible
+    // binding until a control pass observes the new owner.
+    const auto bound = reinterpret_cast<HMONITOR>(GetPropW(window, kBoundMonitor));
+    if (bound == before || bound == after) return bound;
     return nearest;
 }
 }

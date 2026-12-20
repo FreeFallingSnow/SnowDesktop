@@ -685,13 +685,10 @@ void DesktopApp::OnTimer(WPARAM timerId)
         // Restore the Explorer-owned desktop host first. Hook injection can
         // take time while the new taskbar XAML tree is still starting up.
         WatchDesktopHost();
-        const DWORD now = GetTickCount();
-        if (IsSystemTaskbarHookRequired(dockSettings_) &&
-            (systemTaskbarBackdropRefreshTick_ == 0 ||
-                now - systemTaskbarBackdropRefreshTick_ >= 1500))
-        {
-            RefreshSystemTaskbarAppearance(true);
-        }
+        // Share the guard's deadline even when its desktop window is being
+        // replaced. A watchdog tick does not require a forced window scan.
+        if (GetTickCount() - systemTaskbarBackdropRefreshTick_ >= 1000)
+            RefreshSystemTaskbarAppearance(false);
     }
     else if (timerId == kWidgetRefreshTimerId)
     {

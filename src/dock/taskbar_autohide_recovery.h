@@ -4,101 +4,69 @@
 
 namespace snowdesktop::dock
 {
-struct AutoHideRecoveryNotice
+enum class AutoHideWrite { Failed, Unchanged, Changed };
+enum class AutoHideAction { None, Enable, Disable, Notify };
+
+// One attempt plus three retries per loss. Only a real change of target,
+// an explicit selection or sustained health grants a new budget.
+struct AutoHideRecovery
 {
-    bool observedOn = false;
-    ULONGLONG pendingUntil = 0, quietUntil = 0;
+    unsigned attempts = 0;
+    ULONGLONG retryAt = 0, healthySince = 0, missingSince = 0, quietUntil = 0;
+    bool disablePending = false, observedOn = false, restored = false;
 
-    constexpr void Reset(ULONGLONG quiet = 0)
+    constexpr void Reset(bool pendingOff = false)
     {
-        observedOn = false;
-        pendingUntil = 0;
-        if (quiet > quietUntil) quietUntil = quiet;
+        const auto quiet = quietUntil;
+        *this = {};
+        quietUntil = quiet;
+        disablePending = pendingOff;
     }
 
-    constexpr void Queued(ULONGLONG now)
+    constexpr void EnvironmentChanged(ULONGLONG now, bool replaced)
     {
-        // Startup and repeated retries do not constitute new on-to-off changes.
-        if (observedOn && now >= quietUntil) pendingUntil = now + 20000;
-        observedOn = false;
+        if (replaced) Reset(disablePending);
+        observedOn = restored = false;
+        if (quietUntil < now + 5000) quietUntil = now + 5000;
     }
 
-    constexpr bool ConfirmEnabled(ULONGLONG now)
+    constexpr void Complete(ULONGLONG now, bool enable, AutoHideWrite result)
     {
-        observedOn = true;
-        const bool notify = now < pendingUntil && now >= quietUntil;
-        pendingUntil = 0;
-        if (notify) quietUntil = now + 30000;
-        return notify;
-    }
-};
-
-// Reuse the host control tick for all hidden modes, including native auto-hide
-// without a taskbar hook. Only the settings worker changes Windows preferences.
-struct DisplayAutoHideRecovery
-{
-    ULONGLONG nextCheck = 0, missingSince = 0, healthySince = 0, retryAfter = 0;
-    ULONGLONG lastSignal = 0, settleAfter = 0;
-    unsigned retries = 0;
-    bool attempted = false, finalCheck = false;
-
-    constexpr void Schedule(ULONGLONG now)
-    {
-        // Keep the first deadline and one trailing check. A stream of
-        // notifications must not grant a fresh write budget every four seconds.
-        const bool burst = lastSignal && now - lastSignal < 1500;
-        lastSignal = now;
-        if (nextCheck || burst)
-        {
-            settleAfter = now + 1500;
-            return;
-        }
-        nextCheck = now + 1500;
-        settleAfter = 0;
-        finalCheck = false;
-        retries = 0;
-        retryAfter = missingSince = healthySince = 0;
+        if (!enable && result != AutoHideWrite::Failed) disablePending = false;
+        restored = enable && observedOn && result == AutoHideWrite::Changed && now >= quietUntil;
+        constexpr ULONGLONG delays[] = {1000, 3000, 10000};
+        if (attempts < 3) retryAt = now + delays[attempts];
+        ++attempts;
     }
 
-    constexpr bool Take(ULONGLONG now, bool enabled)
+    constexpr AutoHideAction Observe(ULONGLONG now, bool required, bool enabled)
     {
-        if (!attempted)
+        using Action = AutoHideAction;
+        if (disablePending && !enabled) disablePending = false;
+        if (!required && !disablePending)
         {
-            attempted = true;
-            Schedule(now);
-            return true;
+            Reset();
+            return Action::None;
         }
-        if (nextCheck)
+        if (enabled && !disablePending)
         {
-            if (now < nextCheck) return false;
-            if (settleAfter <= now) settleAfter = 0;
-            nextCheck = finalCheck ? 0 : now + 2500;
-            finalCheck = true;
-            return true;
-        }
-        if (settleAfter && now >= settleAfter)
-        {
-            settleAfter = 0;
-            missingSince = healthySince = retryAfter = 0;
-            retries = 0;
-            return true;
-        }
-
-        // A late reset can occur without another broadcast. A single good
-        // read between failed writes must not replenish the retry budget.
-        if (enabled)
-        {
+            observedOn = true;
             missingSince = 0;
             if (!healthySince) healthySince = now;
-            if (now - healthySince >= 5000) { retries = 0; retryAfter = 0; }
-            return false;
+            if (now - healthySince >= 5000) attempts = 0;
+            const bool notify = restored && now >= quietUntil;
+            restored = false;
+            if (notify) quietUntil = now + 30000;
+            return notify ? Action::Notify : Action::None;
         }
+
+        restored = false;
         healthySince = 0;
+        if (attempts >= 4 || (attempts && now < retryAt)) return Action::None;
+        if (disablePending) return Action::Disable;
         if (!missingSince) missingSince = now;
-        if (now - missingSince < 500 || now < retryAfter || retries >= 3) return false;
-        retryAfter = now + (retries == 0 ? 2500 : 10000);
-        ++retries;
-        return true;
+        if (observedOn && now - missingSince < 500) return Action::None;
+        return Action::Enable;
     }
 };
 }

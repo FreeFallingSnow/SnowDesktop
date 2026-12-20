@@ -2642,8 +2642,8 @@ void DesktopApp::SyncSystemTaskbarSettingsFromWindows()
     if (!FindWindowW(L"Shell_TrayWnd", nullptr))
         return;
 
-    // Keep the application's selected mode when Explorer rejects or loses
-    // auto-hide. The settings page reports the independently observed state.
+    // The settings controller keeps a pending Always visible request separate
+    // from live Shell status, including retries after Explorer replacement.
     const bool autoHide = dockSettings_.systemTaskbarAutoHide || IsSystemTaskbarAutoHideEnabled();
     const int alignment = IsSystemTaskbarAlignmentCentered() ? 1 : 0;
     bool dockDraftPending = false;

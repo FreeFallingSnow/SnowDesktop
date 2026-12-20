@@ -762,7 +762,7 @@ bool Update(HWND window, const std::shared_ptr<WindowState>& state, bool force)
     const bool boundsValid = GetMonitorInfoW(monitorHandle, &monitor) && GetWindowRect(window, &rect);
     if (bound && boundsValid && GetPropW(window, snowdesktop::taskbar_monitor::kBoundMonitor) != expected)
         SetPropW(window, snowdesktop::taskbar_monitor::kBoundMonitor, expected);
-    else if (!bound)
+    else if (!bound || !boundsValid)
         RemovePropW(window, snowdesktop::taskbar_monitor::kBoundMonitor);
     const bool geometryValid = boundsValid && state->cursorPosition(&cursor);
     const HWND source = reinterpret_cast<HWND>(snapshot.minimizeSource);
@@ -994,6 +994,8 @@ LRESULT CALLBACK Subclass(HWND window, UINT message, WPARAM wParam, LPARAM lPara
     if (message == WM_DISPLAYCHANGE || message == WM_DPICHANGED ||
         (message == WM_POWERBROADCAST && (wParam == PBT_APMRESUMEAUTOMATIC || wParam == PBT_APMRESUMESUSPEND)))
     {
+        if (message == WM_DISPLAYCHANGE || message == WM_DPICHANGED)
+            RemovePropW(window, snowdesktop::taskbar_monitor::kBoundMonitor);
         state->nextOwnerCheck = 0;
         state->verifyCloak = true;
     }

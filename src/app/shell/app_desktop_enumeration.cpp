@@ -583,9 +583,9 @@ void DesktopApp::ScheduleDisplayTopologyRefresh()
     HWND timerWindow = controlHwnd_ && IsWindow(controlHwnd_)
         ? controlHwnd_
         : (hwnd_ && IsWindow(hwnd_) ? hwnd_ : nullptr);
-    if (timerWindow)
-        SetTimer(timerWindow, kDisplayTopologyRefreshTimerId,
-            kDisplayTopologyRefreshDebounceMs, nullptr);
+    if (timerWindow && SetTimer(timerWindow, kDisplayTopologyRefreshTimerId,
+            kDisplayTopologyRefreshDebounceMs, nullptr))
+        displayTopologyRefreshPending_ = true;
 }
 
 /**
@@ -644,6 +644,7 @@ void DesktopApp::PollDisplayTopology()
  */
 void DesktopApp::RefreshDisplayTopologyIfChanged()
 {
+    displayTopologyRefreshPending_ = false;
     if (exitRequested_ || desktopStartupPresentationPending_)
         return;
 
@@ -666,7 +667,12 @@ void DesktopApp::RefreshDisplayTopologyIfChanged()
             windowBoundsOutOfSync);
     if (refreshAction ==
         snowdesktop::display_topology_refresh::Action::None)
+    {
+        // A deferred Dock publication can resume even when the display
+        // notification did not ultimately change the desktop geometry.
+        systemTaskbarBackdropRefreshTick_ = 0;
         return;
+    }
 
     // Keep the last committed mapping while Explorer is being replaced.
     // The handoff and the host watch both schedule a fresh enumeration.
@@ -697,7 +703,11 @@ void DesktopApp::RefreshDisplayTopologyIfChanged()
             else lastDeferred.reset();
         }
     }
-    if (defer) return;
+    if (defer)
+    {
+        if (!exitRequested_) ScheduleDisplayTopologyRefresh();
+        return;
+    }
 
     // Shell calls, window creation and painting can all re-enter the message
     // loop. The watch will observe a new Explorer once this pass unwinds.
