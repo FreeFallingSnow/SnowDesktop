@@ -195,6 +195,53 @@ using EntryIdentity = std::tuple<int, std::wstring, std::string>;
 
 } // namespace
 
+const char* SettingsSearchResult::TypeKey() const noexcept
+{
+    if (focusId.empty()) return "settings.search.type.page";
+    if (focusId.ends_with(".hotkey") || focusId == "general.pageNavigation.previous" ||
+        focusId == "general.pageNavigation.next")
+        return "app.settings.hotkey";
+    if (focusId == "screenTime.clear") return "settings.search.type.action";
+
+    // Only label verified switch targets. Focus IDs may also address a card,
+    // picker or section even when the underlying setting is a boolean.
+    static constexpr std::string_view switches[] = {
+        "screenTime.enabled", "general.autoStart", "general.steamRunningStatus",
+        "general.quickNavigation", "general.pageNavigation", "desktop.softwareDesktop",
+        "desktop.softwareDesktopHotkey", "desktop.passthrough", "desktop.passthrough.holdAlt",
+        "desktop.doubleClickHide", "desktop.showDesktopOnWallpaperClick", "desktop.idleHide",
+        "desktop.idleHide.autoRestore", "desktop.idleHide.pauseWithWindows",
+        "desktop.groupComponentBadges", "dock.enable", "dock.floatingShortcutMode",
+        "dock.showOnlyWhenSummoned",
+        "statusBar.enable", "statusBar.showOnlyWhenSummoned", "statusBar.menu",
+        "statusBar.quickSearch", "statusBar.taskView", "statusBar.foregroundAppName",
+        "statusBar.cpu", "statusBar.gpu", "statusBar.memory", "statusBar.processorPower",
+        "statusBar.traffic", "statusBar.diskIo", "statusBar.inputMethod", "statusBar.clock",
+        "statusBar.notifications", "statusBar.batteryPercentage", "statusBar.audioControls",
+        "statusBar.brightnessControls", "statusBar.wifiControls", "statusBar.bluetoothControls",
+        "statusBar.mediaControls", "statusBar.powerControls", "statusBar.clockShowSeconds",
+        "statusBar.showDesktop", "dock.reserveScreenSpace", "dock.blurReservedSpace",
+        "dock.showWindowsButton", "dock.startMenuKeepTaskbarHidden", "dock.showQuickSearchButton",
+        "dock.showFrequentItems", "dock.summonOnAppMinimize", "taskbar.glass",
+        "gameMode.automatic", "gameMode.anyFullscreen", "gameMode.maskDockWidgets",
+        "gameMode.maskStatusInformation"
+    };
+    for (const auto id : switches)
+        if (id == focusId) return "settings.search.type.toggle";
+    return "settings.search.type.setting";
+}
+
+std::wstring SettingsSearchResult::DisplayContext(std::wstring_view localizedType) const
+{
+    std::wstring text(localizedType);
+    if (!context.empty() && context != label)
+    {
+        if (!text.empty()) text += L" · ";
+        text += context;
+    }
+    return text;
+}
+
 SettingsSearchIndex::SettingsSearchIndex(
     const SettingsSearchIndexInput& input)
 {
@@ -393,8 +440,22 @@ std::vector<SettingsSearchResult> SettingsSearchIndex::Search(
         maximumResults, matches.size());
     std::vector<SettingsSearchResult> results;
     results.reserve(count);
-    for (std::size_t index = 0; index < count; ++index)
-        results.push_back(matches[index].entry->result);
+    // A page and its primary section can share the localized title. Keep
+    // the page when both match, but preserve section-only alias searches.
+    std::set<std::pair<SettingsPage, std::u32string_view>> pageTitles;
+    for (const auto& match : matches)
+        if (match.entry->result.focusId.empty())
+            pageTitles.emplace(match.entry->result.route.page, match.entry->normalizedLabel);
+    for (const auto& match : matches)
+    {
+        const auto& result = match.entry->result;
+        if (!result.focusId.empty() &&
+            pageTitles.contains({ result.route.page, match.entry->normalizedLabel }) &&
+            std::string_view(result.TypeKey()) == "settings.search.type.setting")
+            continue;
+        results.push_back(result);
+        if (results.size() == count) break;
+    }
     return results;
 }
 

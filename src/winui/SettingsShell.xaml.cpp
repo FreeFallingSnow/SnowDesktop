@@ -570,23 +570,24 @@ std::wstring DefaultLocalizedString(std::string_view key)
         : std::wstring(it->value);
 }
 
-muxc::StackPanel SearchSuggestion(const snowdesktop::SettingsSearchResult& result)
+muxc::StackPanel SearchSuggestion(const snowdesktop::SettingsSearchResult& result,
+    const std::wstring& context)
 {
     muxc::StackPanel row;
     muxc::TextBlock title;
     title.Text(result.label);
     title.TextWrapping(mux::TextWrapping::Wrap);
     row.Children().Append(title);
-    if (!result.context.empty())
+    if (!context.empty())
     {
         muxc::TextBlock path;
-        path.Text(result.context);
+        path.Text(context);
         path.FontSize(12);
         path.Opacity(0.75);
         path.TextWrapping(mux::TextWrapping::Wrap);
         row.Children().Append(path);
     }
-    muxa::AutomationProperties::SetName(row, result.label + L" " + result.context);
+    muxa::AutomationProperties::SetName(row, result.label + L" " + context);
     return row;
 }
 
@@ -2117,7 +2118,8 @@ bool SettingsShell::SetSearchResults(
         searchResults_ = std::move(results);
         searchItems_.Clear();
         for (const auto& result : searchResults_)
-            searchItems_.Append(SearchSuggestion(result));
+            searchItems_.Append(SearchSuggestion(result,
+                result.DisplayContext(Localize(result.TypeKey()))));
         SearchSuggestions().SelectedIndex(-1);
         ShowSearchSuggestions();
         updatingSearch_ = false;

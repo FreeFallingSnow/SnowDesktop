@@ -222,7 +222,7 @@ constexpr StaticSearchDefinition kStaticSearchDefinitions[] = {
     {SettingsPage::Calendar, "calendar.feishu", "settings.calendar.feishuLark", "settings.calendar.feishuDeviceSetup"},
     {SettingsPage::ScreenTime, "screenTime.enabled", "settings.screenTime.enabled", "settings.screenTime.enabledHint"},
     {SettingsPage::ScreenTime, "screenTime.clear", "settings.screenTime.clear", "settings.screenTime.enabledHint"},
-    {SettingsPage::ScreenTime, "screenTime.report", "settings.screenTime.page", "settings.screenTime.enabledHint"},
+    {SettingsPage::ScreenTime, "screenTime.report", "settings.search.screenTime.range", "settings.screenTime.enabledHint"},
     {SettingsPage::General, "general.language",
         "settings.general.language",
         "settings.general.language.description"},
@@ -886,6 +886,8 @@ inline void PopulateSettingsSearchCatalog(SettingsSearchIndexInput& input,
                         }
                     }
                 }
+                if (descriptor.focusId == "screenTime.report")
+                    descriptor.keywords.push_back(L("settings.screenTime.overview"));
                 if (descriptor.focusId == "general.thermal")
                     for (const auto* key : {"settings.general.thermal.cpu.title", "settings.general.thermal.gpu.title",
                              "settings.general.thermal.pawnio.title", "settings.general.thermal.driver"})

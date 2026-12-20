@@ -77,6 +77,10 @@ struct SettingsSearchResult
     std::wstring description;
     std::wstring context;
 
+    // Presentation metadata stays out of the searchable breadcrumb.
+    [[nodiscard]] const char* TypeKey() const noexcept;
+    [[nodiscard]] std::wstring DisplayContext(std::wstring_view localizedType) const;
+
     bool operator==(const SettingsSearchResult&) const = default;
 };
 

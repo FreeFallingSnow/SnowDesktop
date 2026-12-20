@@ -639,7 +639,8 @@ std::vector<DesktopApp::QuickNavigationListRow> DesktopApp::BuildQuickNavigation
         for (size_t i = 0; i < quickNavigation_->settingsResults.size(); ++i)
         {
             const auto& result = quickNavigation_->settingsResults[i];
-            rows.push_back({Kind::Settings, i, result.label, result.context, {}, true});
+            rows.push_back({Kind::Settings, i, result.label,
+                result.DisplayContext(_LW(result.TypeKey())), {}, true});
         }
     }
     else if (quickNavigation_->searchType == QuickNavigationSearchType::Web)
