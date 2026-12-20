@@ -1143,7 +1143,7 @@ public:
                 snapshot.values.desktop.iconSpacingScale);
             app_.PreviewItemIconSize(
                 snapshot.values.desktop.itemIconSizeScale);
-            const float opacity = std::clamp(snapshot.values.desktop.iconOpacity, 0.0f, 1.0f);
+            const float opacity = std::clamp(snapshot.values.desktop.iconOpacity, 0.1f, 1.0f);
             if (opacity != app_.desktopIconOpacity_)
             {
                 app_.desktopIconOpacity_ = opacity;
@@ -1539,7 +1539,7 @@ public:
             app_.SetContentSpacing(desktop.scrollingIconSpacingYScale,
                 desktop.listRowSpacingScale);
             app_.SetItemIconSize(desktop.itemIconSizeScale);
-            const float opacity = std::clamp(desktop.iconOpacity, 0.0f, 1.0f);
+            const float opacity = std::clamp(desktop.iconOpacity, 0.1f, 1.0f);
             if (opacity != app_.desktopIconOpacity_ || app_.desktopIconOpacityPreviewActive_)
             {
                 app_.desktopIconOpacity_ = opacity;

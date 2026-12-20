@@ -876,7 +876,7 @@ struct DesktopPagePresenter::Impl
                 settings.itemIconSizeScale =
                     static_cast<float>(value / 100.0);
             }, kDefaultItemIconSizeScale * 100.0);
-        iconOpacity = MakeDesktopNumber(0.0, 100.0, 1.0, 0,
+        iconOpacity = MakeDesktopNumber(10.0, 100.0, 1.0, 0,
             [](DesktopDisplaySettings& settings, double value) {
                 settings.iconOpacity = static_cast<float>(value / 100.0);
             }, 100.0);
