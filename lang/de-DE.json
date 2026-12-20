@@ -3401,5 +3401,7 @@
   "settings.globalAppearance.hint.fanFont": "Gilt nur für Eintragsnamen in der geöffneten Fächeransicht.",
   "settings.globalAppearance.hint.weight": "Höhere Werte machen den Text fetter. Der Standardwert beträgt 100 %.",
   "settings.globalAppearance.hint.fixedLines": "In festen Rastern großer Ordner bleiben Symbolgröße und Anzahl bei weniger Zeilen gleich.",
-  "settings.globalAppearance.hint.scrollLines": "Nur für Symbolnamen in scrollbaren Rastern. Listen bleiben unverändert."
+  "settings.globalAppearance.hint.scrollLines": "Nur für Symbolnamen in scrollbaren Rastern. Listen bleiben unverändert.",
+  "settings.taskbar.autoHide.restoredTitle": "Taskleiste wird wieder automatisch ausgeblendet",
+  "settings.taskbar.autoHide.restoredMessage": "SnowDesktop blendet die Taskleiste aus. Um das automatische Ausblenden in Windows zu deaktivieren, wählen Sie in den Taskleisteneinstellungen von SnowDesktop „Immer sichtbar“."
 }

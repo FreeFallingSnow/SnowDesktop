@@ -3401,5 +3401,7 @@
   "settings.globalAppearance.hint.fanFont": "Solo se aplica a los nombres de los elementos desplegados en abanico.",
   "settings.globalAppearance.hint.weight": "A mayor valor, más grueso será el texto. El valor predeterminado es 100 %.",
   "settings.globalAppearance.hint.fixedLines": "En las cuadrículas fijas de carpetas grandes, menos líneas no cambian el tamaño ni la cantidad de iconos.",
-  "settings.globalAppearance.hint.scrollLines": "Solo para nombres de iconos en cuadrículas desplazables. No afecta a las listas."
+  "settings.globalAppearance.hint.scrollLines": "Solo para nombres de iconos en cuadrículas desplazables. No afecta a las listas.",
+  "settings.taskbar.autoHide.restoredTitle": "Se ha reactivado la ocultación automática de la barra de tareas",
+  "settings.taskbar.autoHide.restoredMessage": "SnowDesktop oculta la barra de tareas. Para desactivar la ocultación automática de Windows, elige «Siempre visible» en la configuración de la barra de tareas de SnowDesktop."
 }

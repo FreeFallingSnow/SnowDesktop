@@ -3401,5 +3401,7 @@
   "settings.globalAppearance.hint.fanFont": "扇形に展開したときの項目名にのみ適用されます。",
   "settings.globalAppearance.hint.weight": "100% が既定の太さです。値が大きいほど文字が太くなります。",
   "settings.globalAppearance.hint.fixedLines": "大きなフォルダーの固定グリッド用です。行数を減らしてもアイコンのサイズと数は変わりません。",
-  "settings.globalAppearance.hint.scrollLines": "スクロール可能なグリッドのアイコン名にのみ適用され、リストには影響しません。"
+  "settings.globalAppearance.hint.scrollLines": "スクロール可能なグリッドのアイコン名にのみ適用され、リストには影響しません。",
+  "settings.taskbar.autoHide.restoredTitle": "タスクバーの自動非表示を再び有効にしました",
+  "settings.taskbar.autoHide.restoredMessage": "SnowDesktop でタスクバーを隠す設定が選択されています。Windows の自動非表示を無効にするには、SnowDesktop のタスクバー設定で「常に表示」を選択してください。"
 }

@@ -3401,5 +3401,7 @@
   "settings.globalAppearance.hint.fanFont": "Aplica-se apenas aos nomes dos itens expandidos em leque.",
   "settings.globalAppearance.hint.weight": "Quanto maior o valor, mais espesso o texto. O padrão é 100%.",
   "settings.globalAppearance.hint.fixedLines": "Nas grades fixas de pastas grandes, reduzir as linhas mantém o tamanho e a quantidade de ícones.",
-  "settings.globalAppearance.hint.scrollLines": "Apenas para nomes de ícones em grades com rolagem. Não afeta as listas."
+  "settings.globalAppearance.hint.scrollLines": "Apenas para nomes de ícones em grades com rolagem. Não afeta as listas.",
+  "settings.taskbar.autoHide.restoredTitle": "A ocultação automática da barra de tarefas foi reativada",
+  "settings.taskbar.autoHide.restoredMessage": "O SnowDesktop está ocultando a barra de tarefas. Para desativar a ocultação automática do Windows, selecione “Sempre visível” nas configurações da barra de tarefas do SnowDesktop."
 }

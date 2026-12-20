@@ -3401,5 +3401,7 @@
   "settings.globalAppearance.hint.fanFont": "仅用于扇形展开时显示的项目名称。",
   "settings.globalAppearance.hint.weight": "100% 为默认粗细。数值越大，文字越粗。",
   "settings.globalAppearance.hint.fixedLines": "仅用于大文件夹的固定网格。减少行数不会改变图标大小或数量。",
-  "settings.globalAppearance.hint.scrollLines": "仅用于滚动网格中的图标名称，不影响列表。"
+  "settings.globalAppearance.hint.scrollLines": "仅用于滚动网格中的图标名称，不影响列表。",
+  "settings.taskbar.autoHide.restoredTitle": "已重新开启任务栏自动隐藏",
+  "settings.taskbar.autoHide.restoredMessage": "SnowDesktop 正在使用隐藏模式。如需关闭 Windows 自动隐藏，请在 SnowDesktop 的任务栏设置中选择“始终显示”。"
 }

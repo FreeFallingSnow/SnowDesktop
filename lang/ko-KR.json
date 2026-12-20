@@ -3401,5 +3401,7 @@
   "settings.globalAppearance.hint.fanFont": "부채꼴로 펼쳤을 때의 항목 이름에만 적용됩니다.",
   "settings.globalAppearance.hint.weight": "100%가 기본 굵기입니다. 값이 클수록 글자가 굵어집니다.",
   "settings.globalAppearance.hint.fixedLines": "큰 폴더의 고정 격자에서 줄 수를 줄여도 아이콘 크기와 개수는 유지됩니다.",
-  "settings.globalAppearance.hint.scrollLines": "스크롤 가능한 격자의 아이콘 이름에만 적용되며 목록에는 영향을 주지 않습니다."
+  "settings.globalAppearance.hint.scrollLines": "스크롤 가능한 격자의 아이콘 이름에만 적용되며 목록에는 영향을 주지 않습니다.",
+  "settings.taskbar.autoHide.restoredTitle": "작업 표시줄 자동 숨기기를 다시 켰습니다",
+  "settings.taskbar.autoHide.restoredMessage": "SnowDesktop에서 작업 표시줄 숨기기 모드를 사용 중입니다. Windows 자동 숨기기를 끄려면 SnowDesktop의 작업 표시줄 설정에서 ‘항상 표시’를 선택하세요."
 }

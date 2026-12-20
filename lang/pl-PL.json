@@ -3401,5 +3401,7 @@
   "settings.globalAppearance.hint.fanFont": "Dotyczy tylko nazw elementów w rozwiniętym wachlarzu.",
   "settings.globalAppearance.hint.weight": "Wyższa wartość pogrubia tekst. Domyślna grubość wynosi 100%.",
   "settings.globalAppearance.hint.fixedLines": "W stałych siatkach dużych folderów mniej wierszy nie zmienia rozmiaru ani liczby ikon.",
-  "settings.globalAppearance.hint.scrollLines": "Tylko dla nazw ikon w przewijanych siatkach. Nie wpływa na listy."
+  "settings.globalAppearance.hint.scrollLines": "Tylko dla nazw ikon w przewijanych siatkach. Nie wpływa na listy.",
+  "settings.taskbar.autoHide.restoredTitle": "Ponownie włączono automatyczne ukrywanie paska zadań",
+  "settings.taskbar.autoHide.restoredMessage": "SnowDesktop ukrywa pasek zadań. Aby wyłączyć automatyczne ukrywanie w systemie Windows, wybierz „Zawsze widoczne” w ustawieniach paska zadań w SnowDesktop."
 }

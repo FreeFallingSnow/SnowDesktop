@@ -3401,5 +3401,7 @@
   "settings.globalAppearance.hint.fanFont": "Only applies to item names in the expanded fan view.",
   "settings.globalAppearance.hint.weight": "Higher values make text bolder. The default is 100%.",
   "settings.globalAppearance.hint.fixedLines": "For fixed grids in large folders. Fewer lines keep the same icon size and count.",
-  "settings.globalAppearance.hint.scrollLines": "For icon names in scrolling grids only. Lists are unaffected."
+  "settings.globalAppearance.hint.scrollLines": "For icon names in scrolling grids only. Lists are unaffected.",
+  "settings.taskbar.autoHide.restoredTitle": "Taskbar auto-hide is back on",
+  "settings.taskbar.autoHide.restoredMessage": "SnowDesktop is using a hidden taskbar mode. To turn off Windows auto-hide, choose “Always visible” in SnowDesktop’s taskbar settings."
 }

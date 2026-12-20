@@ -3401,5 +3401,7 @@
   "settings.globalAppearance.hint.fanFont": "Uniquement pour les noms des éléments déployés en éventail.",
   "settings.globalAppearance.hint.weight": "Augmentez la valeur pour épaissir le texte. La valeur par défaut est de 100 %.",
   "settings.globalAppearance.hint.fixedLines": "Dans les grilles fixes des grands dossiers, réduire les lignes conserve la taille et le nombre des icônes.",
-  "settings.globalAppearance.hint.scrollLines": "Pour les noms des icônes des grilles défilantes uniquement, sans effet sur les listes."
+  "settings.globalAppearance.hint.scrollLines": "Pour les noms des icônes des grilles défilantes uniquement, sans effet sur les listes.",
+  "settings.taskbar.autoHide.restoredTitle": "Masquage automatique de la barre des tâches réactivé",
+  "settings.taskbar.autoHide.restoredMessage": "SnowDesktop masque la barre des tâches. Pour désactiver le masquage automatique de Windows, choisissez « Toujours visible » dans les paramètres de la barre des tâches de SnowDesktop."
 }
