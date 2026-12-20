@@ -203,6 +203,10 @@ void Enrich(Value& schema, const std::string& path)
         Range(schema, "itemIconSizeScale", kMinimumItemIconSizeScale, kMaximumItemIconSizeScale);
         Range(schema, "iconOpacity", 0.1, 1.0);
         Range(schema, "exposedWidgetIconOpacity", 0.1, 1.0);
+        Range(schema, "titleOpacity", 0.1, 1.0);
+        Range(schema, "titleShadowStrength", 0.0, 1.0);
+        Range(schema, "exposedWidgetTitleOpacity", 0.1, 1.0);
+        Range(schema, "exposedWidgetTitleShadowStrength", 0.0, 1.0);
         for (const auto* key : {"itemFontSizeCu", "listItemFontSizeCu", "fanTitleFontSizeCu"}) Range(schema, key, kMinimumItemFontSizeCu, kMaximumItemFontSizeCu);
         Range(schema, "itemFontWeight", font_weight_rules::kMinimumWeight, font_weight_rules::kMaximumWeight);
         Choices(schema, "desktopTitleLines", {1, 2}); Choices(schema, "largeFolderTitleLines", {1, 2}); Choices(schema, "scrollingTitleLines", {1, 2});

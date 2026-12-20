@@ -40,6 +40,29 @@ class ItemTitleRenderer
 public:
     enum class GridTitleSurface { Widget, Popup };
 
+    struct Effects
+    {
+        float opacity = 1.0f;
+        float shadowStrength = 1.0f;
+        bool operator==(const Effects&) const = default;
+    };
+    Effects desktopEffects;
+    Effects widgetEffects;
+
+    // Popup snapshots and live paints both use the original title style.
+    class PopupScope
+    {
+    public:
+        PopupScope(ItemTitleRenderer& renderer, bool popup)
+            : renderer_(renderer), previous_(std::exchange(renderer.popup_, popup)) {}
+        ~PopupScope() { renderer_.popup_ = previous_; }
+        PopupScope(const PopupScope&) = delete;
+        PopupScope& operator=(const PopupScope&) = delete;
+    private:
+        ItemTitleRenderer& renderer_;
+        bool previous_;
+    };
+
     class GridTitleItem
     {
     public:
@@ -122,10 +145,12 @@ public:
         bool glassEnabled, const ScrollOffset& scrollOffset);
 
 private:
+    enum class LabelSurface { Desktop, WidgetGrid, WidgetList };
+    bool popup_ = false;
     void DrawStyledLayout(ID2D1RenderTarget* context, D2DDrawing& drawing, ID2D1Device* device,
         IDWriteTextLayout* layout, const std::wstring& shadowKey,
         D2D1_POINT_2F origin, D2D1_SIZE_F layoutSize, float layoutScale, float opacity,
-        bool lightTheme, bool lightPanelShadow, bool componentList);
+        bool lightTheme, bool lightPanelShadow, LabelSurface surface);
 
     Microsoft::WRL::ComPtr<IDWriteTextFormat> gridFormat_;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> listFormat_;

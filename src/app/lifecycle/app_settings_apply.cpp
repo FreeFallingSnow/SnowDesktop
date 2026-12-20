@@ -800,6 +800,10 @@ bool DesktopApp::SynchronizeReloadedLayoutSettings()
     desktop.itemIconSizeScale = itemIconSizeScale_;
     desktop.iconOpacity = desktopIconOpacity_;
     desktop.exposedWidgetIconOpacity = exposedWidgetIconOpacity_;
+    desktop.titleOpacity = itemTitleRenderer_.desktopEffects.opacity;
+    desktop.titleShadowStrength = itemTitleRenderer_.desktopEffects.shadowStrength;
+    desktop.exposedWidgetTitleOpacity = itemTitleRenderer_.widgetEffects.opacity;
+    desktop.exposedWidgetTitleShadowStrength = itemTitleRenderer_.widgetEffects.shadowStrength;
     desktop.itemFontSizeCu = itemFontSizeCu_;
     desktop.listItemFontSizeCu = listItemFontSizeCu_;
     desktop.fanTitleFontSizeCu = fanTitleFontSizeCu_;
@@ -1030,6 +1034,29 @@ snowdesktop::SettingsActionResult DesktopApp::SetTemporaryGridInitialization(boo
 class DesktopApp::SettingsHostActionsAdapter final
     : public snowdesktop::SettingsHostActions
 {
+    void ApplyIconAppearance(const snowdesktop::DesktopDisplaySettings& desktop, bool preview)
+    {
+        const float opacity = std::clamp(desktop.iconOpacity, 0.1f, 1.0f);
+        const float widgetOpacity = std::clamp(desktop.exposedWidgetIconOpacity, 0.1f, 1.0f);
+        using Effects = snowdesktop::ItemTitleRenderer::Effects;
+        const Effects desktopTitles{std::clamp(desktop.titleOpacity, 0.1f, 1.0f),
+            std::clamp(desktop.titleShadowStrength, 0.0f, 1.0f)};
+        const Effects widgetTitles{std::clamp(desktop.exposedWidgetTitleOpacity, 0.1f, 1.0f),
+            std::clamp(desktop.exposedWidgetTitleShadowStrength, 0.0f, 1.0f)};
+        auto& titles = app_.itemTitleRenderer_;
+        if (opacity == app_.desktopIconOpacity_ && widgetOpacity == app_.exposedWidgetIconOpacity_ &&
+            desktopTitles == titles.desktopEffects && widgetTitles == titles.widgetEffects &&
+            (preview || !app_.iconAppearancePreviewActive_)) return;
+        app_.desktopIconOpacity_ = opacity;
+        app_.exposedWidgetIconOpacity_ = widgetOpacity;
+        titles.desktopEffects = desktopTitles;
+        titles.widgetEffects = widgetTitles;
+        app_.iconAppearancePreviewActive_ = preview;
+        app_.InvalidateDragStaticScene();
+        if (!preview) app_.SaveLayoutSlots();
+        else if (app_.hwnd_) InvalidateRect(app_.hwnd_, nullptr, FALSE);
+    }
+
 public:
     explicit SettingsHostActionsAdapter(DesktopApp& app) : app_(app) {}
 
@@ -1144,16 +1171,7 @@ public:
                 snapshot.values.desktop.iconSpacingScale);
             app_.PreviewItemIconSize(
                 snapshot.values.desktop.itemIconSizeScale);
-            const float opacity = std::clamp(snapshot.values.desktop.iconOpacity, 0.1f, 1.0f);
-            const float widgetOpacity = std::clamp(snapshot.values.desktop.exposedWidgetIconOpacity, 0.1f, 1.0f);
-            if (opacity != app_.desktopIconOpacity_ || widgetOpacity != app_.exposedWidgetIconOpacity_)
-            {
-                app_.desktopIconOpacity_ = opacity;
-                app_.exposedWidgetIconOpacity_ = widgetOpacity;
-                app_.desktopIconOpacityPreviewActive_ = true;
-                app_.InvalidateDragStaticScene();
-                if (app_.hwnd_) InvalidateRect(app_.hwnd_, nullptr, FALSE);
-            }
+            ApplyIconAppearance(snapshot.values.desktop, true);
             app_.PreviewItemFontSize(
                 snapshot.values.desktop.itemFontSizeCu);
             app_.PreviewListItemFontSize(
@@ -1542,17 +1560,7 @@ public:
             app_.SetContentSpacing(desktop.scrollingIconSpacingYScale,
                 desktop.listRowSpacingScale);
             app_.SetItemIconSize(desktop.itemIconSizeScale);
-            const float opacity = std::clamp(desktop.iconOpacity, 0.1f, 1.0f);
-            const float widgetOpacity = std::clamp(desktop.exposedWidgetIconOpacity, 0.1f, 1.0f);
-            if (opacity != app_.desktopIconOpacity_ || widgetOpacity != app_.exposedWidgetIconOpacity_ ||
-                app_.desktopIconOpacityPreviewActive_)
-            {
-                app_.desktopIconOpacity_ = opacity;
-                app_.exposedWidgetIconOpacity_ = widgetOpacity;
-                app_.desktopIconOpacityPreviewActive_ = false;
-                app_.InvalidateDragStaticScene();
-                app_.SaveLayoutSlots();
-            }
+            ApplyIconAppearance(desktop, false);
             app_.SetItemFontSize(desktop.itemFontSizeCu);
             app_.SetListItemFontSize(desktop.listItemFontSizeCu);
             app_.SetFanTitleFontSize(desktop.fanTitleFontSizeCu);

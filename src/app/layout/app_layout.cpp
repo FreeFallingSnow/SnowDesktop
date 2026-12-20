@@ -253,6 +253,10 @@ void DesktopApp::LoadLayoutSlots()
         kMinimumItemIconSizeScale, kMaximumItemIconSizeScale);
     desktopIconOpacity_ = std::clamp(document.desktopIconOpacity.value_or(1.0f), 0.1f, 1.0f);
     exposedWidgetIconOpacity_ = std::clamp(document.exposedWidgetIconOpacity.value_or(1.0f), 0.1f, 1.0f);
+    itemTitleRenderer_.desktopEffects.opacity = std::clamp(document.titleOpacity.value_or(1.0f), 0.1f, 1.0f);
+    itemTitleRenderer_.desktopEffects.shadowStrength = std::clamp(document.titleShadowStrength.value_or(1.0f), 0.0f, 1.0f);
+    itemTitleRenderer_.widgetEffects.opacity = std::clamp(document.exposedWidgetTitleOpacity.value_or(1.0f), 0.1f, 1.0f);
+    itemTitleRenderer_.widgetEffects.shadowStrength = std::clamp(document.exposedWidgetTitleShadowStrength.value_or(1.0f), 0.0f, 1.0f);
 
     if (document.shortcutArrowMode)
         shortcutArrowMode_ = std::clamp(
@@ -1273,6 +1277,10 @@ bool DesktopApp::SaveLayoutSlots(bool notifyFailure, bool background, std::wstri
          << ",\n  \"iconSizeScale\": " << itemIconSizeScale_
          << ",\n  \"desktopIconOpacity\": " << desktopIconOpacity_
          << ",\n  \"exposedWidgetIconOpacity\": " << exposedWidgetIconOpacity_
+         << ",\n  \"titleOpacity\": " << itemTitleRenderer_.desktopEffects.opacity
+         << ",\n  \"titleShadowStrength\": " << itemTitleRenderer_.desktopEffects.shadowStrength
+         << ",\n  \"exposedWidgetTitleOpacity\": " << itemTitleRenderer_.widgetEffects.opacity
+         << ",\n  \"exposedWidgetTitleShadowStrength\": " << itemTitleRenderer_.widgetEffects.shadowStrength
          << ",\n  \"shortcutArrowMode\": " << shortcutArrowMode_
          << ",\n  \"groupComponentBadges\": " << (groupComponentBadges_ ? "true" : "false")
          << ",\n  \"iconBeautifyEnabled\": " << (iconBeautifySettings_.enabled ? "true" : "false")

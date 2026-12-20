@@ -839,6 +839,10 @@ bool DecodeDocument(const JsonValue& root, Document& document,
             decoded.desktopIconOpacity, error) ||
         !ReadOptionalFloat(root, "exposedWidgetIconOpacity", "exposedWidgetIconOpacity",
             decoded.exposedWidgetIconOpacity, error) ||
+        !ReadOptionalFloat(root, "titleOpacity", "titleOpacity", decoded.titleOpacity, error) ||
+        !ReadOptionalFloat(root, "titleShadowStrength", "titleShadowStrength", decoded.titleShadowStrength, error) ||
+        !ReadOptionalFloat(root, "exposedWidgetTitleOpacity", "exposedWidgetTitleOpacity", decoded.exposedWidgetTitleOpacity, error) ||
+        !ReadOptionalFloat(root, "exposedWidgetTitleShadowStrength", "exposedWidgetTitleShadowStrength", decoded.exposedWidgetTitleShadowStrength, error) ||
         !ReadOptionalRootBoolean(root, "collectionLargeFolderTitleless",
             decoded.collectionLargeFolderTitleless, error) ||
         !ReadOptionalInteger(root, "shortcutArrowMode", "shortcutArrowMode",

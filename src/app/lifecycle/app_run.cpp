@@ -680,6 +680,10 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
         desktopSettings.itemIconSizeScale = itemIconSizeScale_;
         desktopSettings.iconOpacity = desktopIconOpacity_;
         desktopSettings.exposedWidgetIconOpacity = exposedWidgetIconOpacity_;
+        desktopSettings.titleOpacity = itemTitleRenderer_.desktopEffects.opacity;
+        desktopSettings.titleShadowStrength = itemTitleRenderer_.desktopEffects.shadowStrength;
+        desktopSettings.exposedWidgetTitleOpacity = itemTitleRenderer_.widgetEffects.opacity;
+        desktopSettings.exposedWidgetTitleShadowStrength = itemTitleRenderer_.widgetEffects.shadowStrength;
         desktopSettings.itemFontSizeCu = itemFontSizeCu_;
         desktopSettings.listItemFontSizeCu = listItemFontSizeCu_;
         desktopSettings.fanTitleFontSizeCu = fanTitleFontSizeCu_;
@@ -1225,6 +1229,10 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
         desktop.itemIconSizeScale = itemIconSizeScale_;
         desktop.iconOpacity = desktopIconOpacity_;
         desktop.exposedWidgetIconOpacity = exposedWidgetIconOpacity_;
+        desktop.titleOpacity = itemTitleRenderer_.desktopEffects.opacity;
+        desktop.titleShadowStrength = itemTitleRenderer_.desktopEffects.shadowStrength;
+        desktop.exposedWidgetTitleOpacity = itemTitleRenderer_.widgetEffects.opacity;
+        desktop.exposedWidgetTitleShadowStrength = itemTitleRenderer_.widgetEffects.shadowStrength;
         desktop.itemFontSizeCu = itemFontSizeCu_;
         desktop.listItemFontSizeCu = listItemFontSizeCu_;
         desktop.fanTitleFontSizeCu = fanTitleFontSizeCu_;

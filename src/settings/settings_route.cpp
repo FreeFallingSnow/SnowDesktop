@@ -54,6 +54,10 @@ bool IsDesktopIconAppearanceFocus(std::string_view focusId) noexcept
         focusId == "desktop.iconSize" ||
         focusId == "desktop.iconOpacity" ||
         focusId == "desktop.exposedWidgetIconOpacity" ||
+        focusId == "desktop.titleOpacity" ||
+        focusId == "desktop.titleShadowStrength" ||
+        focusId == "desktop.exposedWidgetTitleOpacity" ||
+        focusId == "desktop.exposedWidgetTitleShadowStrength" ||
         focusId == "desktop.itemFontSize" ||
         focusId == "desktop.fanTitleFontSize" || focusId == "desktop.titleOverflow" ||
         focusId == "desktop.listFontSize" ||

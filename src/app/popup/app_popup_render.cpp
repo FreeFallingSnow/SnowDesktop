@@ -126,6 +126,7 @@ void DesktopApp::DrawCollectionPopup(
     const DesktopWidget& widget = *openWidget;
     const bool fan = UsesCollectionPopupFan(widget);
     const bool inlinePreview = folderPreview_ && folderPreview_->inlineBounds;
+    const snowdesktop::ItemTitleRenderer::PopupScope titleScope(itemTitleRenderer_, !inlinePreview);
     std::optional<snowdesktop::CollectionPopupIconMaterials::DrawScope> popupIconScope;
     if (!applyAnimation || renderingFloatingPopup_)
     {
