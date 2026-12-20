@@ -542,6 +542,8 @@ bool DecodeWidgets(const JsonValue& root, Document& document,
                 error) ||
             !ReadBoolean(object, "privacyMode", path + ".privacyMode",
                 record.privacyMode, error) ||
+            !ReadBoolean(object, "positionLocked", path + ".positionLocked",
+                record.positionLocked, error) ||
             !ReadBoolean(object, "singleCellIconMode", path + ".singleCellIconMode",
                 record.singleCellIconMode, error) ||
             !ReadBoolean(object, "scrollContainerMode",
@@ -833,6 +835,8 @@ bool DecodeDocument(const JsonValue& root, Document& document,
             decoded.componentSpacing, error) ||
         !ReadOptionalFloat(root, "iconSizeScale", "iconSizeScale",
             decoded.iconSizeScale, error) ||
+        !ReadOptionalFloat(root, "desktopIconOpacity", "desktopIconOpacity",
+            decoded.desktopIconOpacity, error) ||
         !ReadOptionalRootBoolean(root, "collectionLargeFolderTitleless",
             decoded.collectionLargeFolderTitleless, error) ||
         !ReadOptionalInteger(root, "shortcutArrowMode", "shortcutArrowMode",

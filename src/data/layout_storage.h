@@ -103,6 +103,7 @@ struct WidgetRecord
     bool showSearchBox = false;
     bool showOnHoverOnly = false;
     bool privacyMode = false;
+    bool positionLocked = false;
     bool scrollContainerMode = false;
     bool singleCellIconMode = false;
     bool titleBarCollapsed = false;
@@ -175,6 +176,7 @@ struct Document
     std::optional<float> listRowSpacing;
     std::optional<float> componentSpacing;
     std::optional<float> iconSizeScale;
+    std::optional<float> desktopIconOpacity;
     // Legacy layout-wide migration input. New layouts persist the widget field.
     std::optional<bool> collectionLargeFolderTitleless;
     std::optional<int> shortcutArrowMode;

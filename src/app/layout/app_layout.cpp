@@ -251,6 +251,7 @@ void DesktopApp::LoadLayoutSlots()
     itemIconSizeScale_ = std::clamp(
         document.iconSizeScale.value_or(kDefaultItemIconSizeScale),
         kMinimumItemIconSizeScale, kMaximumItemIconSizeScale);
+    desktopIconOpacity_ = std::clamp(document.desktopIconOpacity.value_or(1.0f), 0.0f, 1.0f);
 
     if (document.shortcutArrowMode)
         shortcutArrowMode_ = std::clamp(
@@ -560,6 +561,7 @@ void DesktopApp::LoadLayoutSlots()
         }
         widget.showOnHoverOnly = saved.showOnHoverOnly;
         widget.privacyMode = saved.privacyMode;
+        widget.positionLocked = saved.positionLocked;
         widget.scrollContainerMode = saved.scrollContainerMode;
         widget.singleCellIconMode = saved.singleCellIconMode;
         widget.titleBarCollapsed = saved.titleBarCollapsed;
@@ -1268,6 +1270,7 @@ bool DesktopApp::SaveLayoutSlots(bool notifyFailure, bool background, std::wstri
          << ",\n  \"scrollingIconSpacingY\": " << scrollingIconSpacingYScale_
          << ",\n  \"listRowSpacing\": " << listRowSpacingScale_
          << ",\n  \"iconSizeScale\": " << itemIconSizeScale_
+         << ",\n  \"desktopIconOpacity\": " << desktopIconOpacity_
          << ",\n  \"shortcutArrowMode\": " << shortcutArrowMode_
          << ",\n  \"groupComponentBadges\": " << (groupComponentBadges_ ? "true" : "false")
          << ",\n  \"iconBeautifyEnabled\": " << (iconBeautifySettings_.enabled ? "true" : "false")
