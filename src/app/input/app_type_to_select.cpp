@@ -196,7 +196,9 @@ bool DesktopApp::TryHandleTypeToSelectChar(wchar_t ch, bool repeated)
             popupScrollOffset_ = snowdesktop::widget_item_layout::ScrollOffsetToReveal(
                 viewport, bounds, popupScrollOffset_,
                 GetCollectionPopupMaxScrollOffset(*widget, popupRect_));
-            ResetCollectionPopupAnimationCache();
+            // More characters can arrive while the first match is opening
+            // this popup. Refresh selection without cancelling its completion.
+            InvalidateCollectionPopupContent();
         }
     }
     else if (widget)
