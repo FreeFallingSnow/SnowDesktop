@@ -167,6 +167,7 @@ bool DesktopApp::ExecuteDropPipeline(const DragSourceList& sourceList,
                 std::ranges::any_of(*staged, [&](const auto& model) { return FindWidgetIndexById(model.id) < widgets_.size(); })) return false;
             std::vector<std::wstring> folders;
             root.keepWhenDesktopHidden = current.keepWhenDesktopHidden;
+            root.positionLocked = current.positionLocked;
             renderer::Bind(root, current);
             for (auto& model : *staged)
             {

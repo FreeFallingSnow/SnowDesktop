@@ -52,6 +52,17 @@ size_t Owner(const std::vector<DesktopWidget>& widgets, std::wstring_view member
     return widget_groups::FindParent(widgets, member, DesktopWidgetType::LuaStack).value_or(widgets.size());
 }
 
+bool PositionLocked(const std::vector<DesktopWidget>& widgets, const DesktopWidget& frame)
+{
+    // A storage member can render its own chrome inside the stack's desktop frame.
+    if (SupportsStorageRenderer(frame.type))
+    {
+        const auto owner = Owner(widgets, frame.id);
+        if (owner < widgets.size()) return widgets[owner].positionLocked;
+    }
+    return frame.positionLocked;
+}
+
 size_t StorageMember(const std::vector<DesktopWidget>& widgets, const DesktopWidget& stack)
 {
     if (stack.type != DesktopWidgetType::LuaStack) return widgets.size();
@@ -342,6 +353,7 @@ bool Combine(std::vector<DesktopWidget>& widgets, size_t source, size_t target,
         wrapper.gridSpan = widgets[target].gridSpan;
         wrapper.showOnHoverOnly = widgets[target].showOnHoverOnly;
         wrapper.keepWhenDesktopHidden = widgets[target].keepWhenDesktopHidden;
+        wrapper.positionLocked = widgets[target].positionLocked;
         wrapper.activeCategoryId = widgets[target].id;
         wrapper.childWidgetIds = destination;
         widgets.push_back(std::move(wrapper));
@@ -456,6 +468,7 @@ void Dissolve(std::vector<DesktopWidget>& widgets)
                     }
                     child.showOnHoverOnly = wrapper.showOnHoverOnly;
                     child.keepWhenDesktopHidden = wrapper.keepWhenDesktopHidden;
+                    child.positionLocked = wrapper.positionLocked;
                     break;
                 }
         widgets.erase(widgets.begin() + static_cast<std::ptrdiff_t>(i));

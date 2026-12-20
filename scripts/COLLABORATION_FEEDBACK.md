@@ -266,6 +266,8 @@
 
 ### CF-011 独立检查等待共享编辑屏障
 
+- **编辑等待续证（2026-12-20）**。Task `widget-lock-menu` 的 `begin` 等待批次 `99f11f8ef79948f28a7137c4de53985d` 时返回 `A Git transaction is running; retry after its receipt is durable.`，退出码 1。同 ID 重试进入批次 `1491487c3af84e81b07a78654faab079` 修订 0，未启动独立构建。仍建议让等待中的 `begin` 在 Git 事务释放后自行续等。
+
 - **Win10 显示桌面试验等待编辑窗口（2026-12-17）**。Task `task-7d7279fe10764e14acd0a75e122838fb` 的 `begin` 返回 `Waiting for batch 9160741f002c489095282f721f23a0b3: editing phase; editing peers task-858fce7223ae47a08a41564f2eca7f94.`。在原会话等待期间准备来宾部署和回退脚本，随后进入批次 `d159dcb4c57246dab866ee706588490d`，避开前批次仍在改动的窗口诊断文件。未为等待启动独立构建，后续沿用共同批次验证。
 
 - **文件菜单冻结检查点提交遇到 Git 租约（2026-12-11）**。Task `task-93bf660b53e14b45b479028ef44c5ef8` 在批次 `1855e41d12354ffb9c629051f89f4e81` 修订 2、Run `6b434b59b4f449d0a20b13228fda651f` 建成并激活后，`commit` 两次返回 `A cooperating Git transaction is running. Retry; shared index was not changed.`。沿用同一认领路径和冻结检查点保存为 `ae332b785`，回执确认其他暂存项无变化。未因提交争用重报构建。

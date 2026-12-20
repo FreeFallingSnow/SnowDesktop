@@ -170,6 +170,7 @@ inline void Write(std::ostream& file, const DesktopWidget& w, Escape escape, Enc
          << ", \"showSearchBox\": " << (w.showSearchBox ? "true" : "false")
          << ", \"showOnHoverOnly\": " << (w.showOnHoverOnly ? "true" : "false")
          << ", \"privacyMode\": " << (w.privacyMode ? "true" : "false")
+         << ", \"positionLocked\": " << (w.positionLocked ? "true" : "false")
          << ", \"singleCellIconMode\": " << (w.singleCellIconMode ? "true" : "false")
          << ", \"scrollContainerMode\": " << (w.scrollContainerMode ? "true" : "false")
          << ", \"titleBarCollapsed\": " << (w.titleBarCollapsed ? "true" : "false")

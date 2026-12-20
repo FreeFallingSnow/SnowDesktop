@@ -684,6 +684,7 @@ bool DesktopApp::CommitWidgetPairDrop(size_t sourceIndex, size_t targetIndex,
     group.gridSpan = widgets_[targetIndex].gridSpan;
     group.singleCellIconMode = widgets_[targetIndex].singleCellIconMode;
     group.keepWhenDesktopHidden = widgets_[targetIndex].keepWhenDesktopHidden;
+    group.positionLocked = widgets_[targetIndex].positionLocked;
     ConfigureWidgetGridLimits(group);
     if (action != pair::Action::Merge)
     {

@@ -29,6 +29,7 @@
 #include "collection_group_rules.h"
 #include "group_tab_drag_preview.h"
 #include "widget_chrome_rules.h"
+#include "lua_stack.h"
 #include "widget_folder_search.h"
 #include "single_cell_widget_rules.h"
 #include "layout/popup_scrollbar_layout.h"
@@ -886,10 +887,17 @@ RECT WidgetContainer::GetTitleRect() const
 bool WidgetContainer::HitResizeHandle(POINT pt) const
 {
     if (IsSingleCellIconMode())
-        return snowdesktop::single_cell_widget::HitArc(
-            snowdesktop::single_cell_widget::ResolveArc(GetSingleCellIconRect(), GetCellScale()), pt);
-    RECT r = GetResizeHandleRect();
-    return PtInRect(&r, pt) != FALSE;
+    {
+        if (!snowdesktop::single_cell_widget::HitArc(
+                snowdesktop::single_cell_widget::ResolveArc(GetSingleCellIconRect(), GetCellScale()), pt))
+            return false;
+    }
+    else
+    {
+        const RECT bounds = GetResizeHandleRect();
+        if (!PtInRect(&bounds, pt)) return false;
+    }
+    return !app_ || !data_ || !snowdesktop::lua_stack::PositionLocked(app_->widgets_, *data_);
 }
 
 /**
@@ -943,6 +951,7 @@ void WidgetContainer::AddControlRegion(std::vector<WidgetControlRegion>& regions
 void WidgetContainer::CollectControlRegions(std::vector<WidgetControlRegion>& regions) const
 {
     AddControlRegion(regions, L"collapse", L"Collapse or expand", GetCollapseButtonRect(), WidgetHit::CollapseToggleBtn);
+    if (app_ && data_ && snowdesktop::lua_stack::PositionLocked(app_->widgets_, *data_)) return;
     AddControlRegion(regions, L"move", L"Move widget", GetTitleRect(), WidgetHit::MoveHandle);
     AddControlRegion(regions, L"resize", L"Resize widget", GetResizeHandleRect(), WidgetHit::ResizeHandle);
 }
@@ -3466,7 +3475,7 @@ void WidgetContainer::DrawChrome(ID2D1DeviceContext* context, POINT mousePt)
         Widget::Draw(context, frame,
             desktopMarquee ? 0 : data_->selected ? 2 : PtInRect(&frame, mousePt) ? 1 : 0);
 
-        if (desktopMarquee) return;
+        if (desktopMarquee || snowdesktop::lua_stack::PositionLocked(app_->widgets_, *data_)) return;
 
         const auto arc = snowdesktop::single_cell_widget::ResolveArc(icon, GetCellScale());
         const bool handleHovered = PtInRect(&frame, mousePt) ||
@@ -3595,8 +3604,9 @@ void WidgetContainer::DrawChrome(ID2D1DeviceContext* context, POINT mousePt)
         (data_->type == DesktopWidgetType::Collection && data_->scrollContainerMode);
 
     // ── 3. Gradient bottom bar (reuses cached geometry for clip) ──
-    const bool showGradient = bottomBarTitle &&
-        (persistentBottomBar || !data_->bottomBarHover || hovered);
+    const bool locked = snowdesktop::lua_stack::PositionLocked(app_->widgets_, *data_);
+    const bool showBar = persistentBottomBar || !data_->bottomBarHover || (hovered && !locked);
+    const bool showGradient = bottomBarTitle && showBar;
     if (showGradient)
     {
         const bool topTitle = UsesTopTitleBar();
@@ -3645,8 +3655,7 @@ void WidgetContainer::DrawChrome(ID2D1DeviceContext* context, POINT mousePt)
     // Large folders without a bottom title show only the resize dot over their
     // content on hover. Otherwise the regular title-bar rules apply, so an
     // exactly filled collection keeps its bottom title and rename anchor.
-    const bool showHandle = showingFolderPreview || (largeFolder && !bottomBarTitle ? hovered :
-        persistentBottomBar || !data_->bottomBarHover || hovered);
+    const bool showHandle = showingFolderPreview || (largeFolder && !bottomBarTitle ? hovered && !locked : showBar);
 
     if (showHandle)
     {
@@ -3705,7 +3714,7 @@ void WidgetContainer::DrawChrome(ID2D1DeviceContext* context, POINT mousePt)
         }
 
         // Resize handle dot
-        if (!IsCollapsed())
+        if (!locked && !IsCollapsed())
         {
             RECT rh = GetResizeHandleRect();
             const int dot = Cu(GetResizeBarHeight() * 0.333f);

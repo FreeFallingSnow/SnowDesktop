@@ -28,6 +28,7 @@
 #include "app/popup/categorized_popup_scope.h"
 #include "native_item_drag_source.h"
 #include "widgets/group_tab_drag_preview.h"
+#include "widgets/lua_stack.h"
 
 #include <algorithm>
 #include <filesystem>
@@ -480,6 +481,15 @@ void DesktopApp::OnMouseMoveAt(
         !dragSession_.HasContext() && !dragDropController_.IsTransportActive()) return;
     if (HandleLargeIconPointerMove(current)) return;
     if (canHover) UpdateLargeIconHover();
+    const auto rejectLockedDrag = [&] {
+        POINT screen = mouseDownPoint_;
+        ClientToScreen(hwnd_, &screen);
+        if (rightButtonItemDrag_) suppressRightButtonUp_ = true;
+        CancelPointerPressWithoutCaptureRelease();
+        snowdesktop::private_pointer::ReleasePointerCapture();
+        ShowOperationHint(OperationHint::ActionResult, _LW("app.overlay.widget_locked"), screen);
+    };
+
     const bool activeWidgetGesture =
         (widgetAction_ == WidgetAction::Move ||
          widgetAction_ == WidgetAction::Resize) &&
@@ -814,6 +824,15 @@ void DesktopApp::OnMouseMoveAt(
                 });
             Container* source = capturedSource.source;
             auto sourceItems = std::move(capturedSource.items);
+            // One-cell widgets are desktop items here. Keep the selection together.
+            if (source == GetDesktopGrid() && std::ranges::any_of(sourceItems, [](const Item* item) {
+                const auto* widget = dynamic_cast<const WidgetContainer*>(item);
+                return widget && widget->GetWidgetData() && widget->GetWidgetData()->positionLocked;
+            }))
+            {
+                rejectLockedDrag();
+                return;
+            }
             DragSourceList sourceList = BuildDragSourceList(sourceItems, source);
             if (sourceItems.empty())
             {
@@ -994,6 +1013,11 @@ void DesktopApp::OnMouseMoveAt(
         && (std::abs(current.x - mouseDownPoint_.x) > kWidgetDragThreshold ||
             std::abs(current.y - mouseDownPoint_.y) > kWidgetDragThreshold))
     {
+        if (snowdesktop::lua_stack::PositionLocked(widgets_, widgets_[mouseDownWidgetIndex_]))
+        {
+            rejectLockedDrag();
+            return;
+        }
         if (widgetAction_ == WidgetAction::PendingMove)
         {
             widgetAction_ = WidgetAction::Move;

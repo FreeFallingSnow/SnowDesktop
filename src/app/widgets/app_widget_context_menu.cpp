@@ -1188,6 +1188,9 @@ void DesktopApp::ShowWidgetContextMenu(
     }
 
     const auto& visibilityOwner = stackOwner < widgets_.size() ? widgets_[stackOwner] : widget;
+    const bool canLock = !floating && visibilityOwner.gridCell.pageId != kDockPageId &&
+        !visibilityOwner.barPlacement.ReplacesDesktop() && !IsGroupedWidget(visibilityOwner);
+    const bool lockRequested = !visibilityOwner.positionLocked;
     const UINT hoverToggleCommand = visibilityOwner.showOnHoverOnly
         ? kContextWidgetShowOnHoverOff
         : kContextWidgetShowOnHoverOn;
@@ -1248,6 +1251,13 @@ void DesktopApp::ShowWidgetContextMenu(
                 _LW("app.interact.privacy_mode"), widget.privacyMode);
             AppendMenuW(menu, MF_STRING,
                 privacyToggleCommand, privacyLabel.c_str());
+        }
+        if (canLock)
+        {
+            const auto lockLabel = toggleLabel(
+                _LW("app.interact.lock_widget"), visibilityOwner.positionLocked);
+            AppendMenuW(menu, MF_STRING, kContextWidgetToggleLock, lockLabel.c_str());
+            setFluentIcon(menu, kContextWidgetToggleLock, snowdesktop::menu_fluent_glyphs::kPin);
         }
         if (showLargeFolderTitlelessOption)
         {
@@ -1881,6 +1891,32 @@ void DesktopApp::ShowWidgetContextMenu(
         SaveLayoutSlots();
         InvalidateRect(hwnd_, nullptr, TRUE);
         break;
+    case kContextWidgetToggleLock:
+    {
+        if (!canLock) break;
+        const auto index = FindWidgetIndexById(stackMenuId.empty() ? menuWidgetId : stackMenuId);
+        if (index >= widgets_.size()) break;
+        auto& frame = widgets_[index];
+        if (frame.gridCell.pageId == kDockPageId || frame.barPlacement.ReplacesDesktop() ||
+            IsGroupedWidget(frame) || frame.positionLocked == lockRequested) break;
+        if (snowdesktop::single_cell_widget::Supports(frame.type))
+        {
+            (void)applyNativeSettings(snowdesktop::control::Object({
+                {"positionLocked", snowdesktop::control::Boolean(lockRequested)}}));
+            break;
+        }
+        const auto frameId = frame.id;
+        frame.positionLocked = lockRequested;
+        const bool saved = SaveLayoutSlots();
+        const auto live = FindWidgetIndexById(frameId);
+        if (live >= widgets_.size()) break;
+        if (!saved) widgets_[live].positionLocked = !lockRequested;
+        InvalidateDragStaticScene();
+        const auto* active = ResolveDesktopStackMember(widgets_[live]);
+        const auto& surface = active && SupportsStorageRenderer(active->type) ? *active : widgets_[live];
+        if (!QueueDesktopWidgetComposition(surface.id)) InvalidateRect(hwnd_, &surface.bounds, FALSE);
+        break;
+    }
     case kContextWidgetPrivacyModeOn:
         (void)applyNativeSettings(snowdesktop::control::Object({{"privacyMode", snowdesktop::control::Boolean(true)}}));
         break;

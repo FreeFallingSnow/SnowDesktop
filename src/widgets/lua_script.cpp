@@ -13,6 +13,7 @@
 #include "widget/view/widget_clip_geometry.h"
 #include "widget/view/widget_surface_renderer.h"
 #include "widget_chrome_rules.h"
+#include "lua_stack.h"
 #include "common/types.h"
 #include "app/app.h"
 #include "common/l10n.h"
@@ -818,14 +819,16 @@ void LuaScript::DrawInternal(ID2D1DeviceContext* context, RECT rect,
         }
     }
 
-    const bool showBottomBar = snowdesktop::widget_chrome_rules::ShowsBottomBar(
-        data_->showTitle, data_->bottomBarHover, hovered);
-    const bool showResizeHandle =
+    const bool locked = snowdesktop::lua_stack::PositionLocked(app_->widgets_, presentation);
+    const bool showBottomBar = (!locked || !data_->bottomBarHover) &&
+        snowdesktop::widget_chrome_rules::ShowsBottomBar(
+            data_->showTitle, data_->bottomBarHover, hovered);
+    const bool showResizeHandle = !locked &&
         snowdesktop::widget_chrome_rules::ShowsResizeHandle(
             data_->showTitle, data_->bottomBarHover, hovered) &&
         (presentation.type != DesktopWidgetType::LuaStack || presentation.minGridSpan.columns != presentation.maxGridSpan.columns ||
          presentation.minGridSpan.rows != presentation.maxGridSpan.rows);
-    const bool showCompactMoveHandle =
+    const bool showCompactMoveHandle = !locked &&
         snowdesktop::widget_chrome_rules::ShowsCompactMoveHandle(
             data_->showTitle, hovered);
     const auto chromeForeground =

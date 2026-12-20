@@ -13,6 +13,7 @@ bool IsSurface(DesktopWidgetType type) noexcept;
 bool IsDesktopSurface(DesktopWidgetType type) noexcept;
 bool IsStorageMember(const DesktopWidget& widget) noexcept;
 size_t Owner(const std::vector<DesktopWidget>& widgets, std::wstring_view member);
+bool PositionLocked(const std::vector<DesktopWidget>& widgets, const DesktopWidget& frame);
 size_t StorageMember(const std::vector<DesktopWidget>& widgets, const DesktopWidget& stack);
 size_t Active(const std::vector<DesktopWidget>& widgets, size_t owner, const MemberDrag* presentation = nullptr);
 // Return the actual desktop surface only for a currently displayed Lua instance.

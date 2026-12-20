@@ -5,6 +5,7 @@
 #include "settings/animation_settings.h"
 #include "widget/view/widget_composition_layer_rules.h"
 #include "widgets/widget_chrome_rules.h"
+#include "widgets/lua_stack.h"
 #include "widgets/storage_title_bar_layout.h"
 #include "widgets/single_cell_widget_rules.h"
 
@@ -27,7 +28,9 @@ bool DesktopApp::UpdateWidgetHandleCursor(POINT point)
         (PtInRect(&folderPreview_->inlineResizeHandle, point) ||
             PtInRect(&folderPreview_->inlineCollapseButton, point)))
     {
-        cursor = PtInRect(&folderPreview_->inlineResizeHandle, point) ? resizeCursor : IDC_HAND;
+        const auto* host = GetFolderPreviewComponent();
+        cursor = !PtInRect(&folderPreview_->inlineResizeHandle, point) ? IDC_HAND :
+            host && snowdesktop::lua_stack::PositionLocked(widgets_, *host) ? IDC_ARROW : resizeCursor;
     }
     else if (folderPreview_ && folderPreview_->inlineBounds && IsCollectionPopupInteractive() &&
         !dragSession_.HasContext() && !HasActiveContextMenuSession())
@@ -49,7 +52,12 @@ bool DesktopApp::UpdateWidgetHandleCursor(POINT point)
         }
         WidgetHit hit = WidgetHit::None;
         const auto standalone = HitTestStandaloneWidgetIndex(point);
-        if (standalone < widgets_.size()) hit = HitTestStandaloneWidget(standalone, point);
+        const DesktopWidget* frameOwner = nullptr;
+        if (standalone < widgets_.size())
+        {
+            hit = HitTestStandaloneWidget(standalone, point);
+            frameOwner = &widgets_[standalone];
+        }
         if (hit == WidgetHit::None)
             for (auto it = containers_.rbegin(); it != containers_.rend(); ++it)
             {
@@ -57,10 +65,15 @@ bool DesktopApp::UpdateWidgetHandleCursor(POINT point)
                 const auto* widget = dynamic_cast<WidgetContainer*>(it->get());
                 if (!widget) continue;
                 hit = widget->HitTestWidget(point);
-                if (hit != WidgetHit::None) break;
+                if (hit != WidgetHit::None)
+                {
+                    frameOwner = widget->GetWidgetData();
+                    break;
+                }
             }
         if (hit == WidgetHit::ResizeHandle) cursor = resizeCursor;
-        else if (hit == WidgetHit::MoveHandle) cursor = moveCursor;
+        else if (hit == WidgetHit::MoveHandle)
+            cursor = frameOwner && snowdesktop::lua_stack::PositionLocked(widgets_, *frameOwner) ? IDC_ARROW : moveCursor;
         else if (hit == WidgetHit::CollapseToggleBtn) cursor = IDC_HAND;
     }
     if (!cursor) return false;
@@ -543,7 +556,7 @@ WidgetHit DesktopApp::HitTestStandaloneWidget(size_t widgetIndex, POINT pt) cons
     RECT frame = GetStandaloneWidgetFrameRect(widget);
     if (!PtInRect(&frame, pt)) return WidgetHit::None;
     RECT resize = GetStandaloneWidgetResizeHandleRect(widget);
-    if (PtInRect(&resize, pt) && (widget.type != DesktopWidgetType::LuaStack ||
+    if (!visibilityOwner.positionLocked && PtInRect(&resize, pt) && (widget.type != DesktopWidgetType::LuaStack ||
         widget.minGridSpan.columns != widget.maxGridSpan.columns || widget.minGridSpan.rows != widget.maxGridSpan.rows))
         return WidgetHit::ResizeHandle;
     const auto* content = ResolveLuaWidgetContent(&widget);
@@ -552,6 +565,7 @@ WidgetHit DesktopApp::HitTestStandaloneWidget(size_t widgetIndex, POINT pt) cons
             widgetEngine_->WidgetOutlineContains(content->id, GetD2DFactory(), frame, pt)
             ? WidgetHit::Content : WidgetHit::None;
     };
+    // Retain the move gesture origin for lock feedback, even when the grip is hidden.
     if (!snowdesktop::widget_chrome_rules::HasBottomBar(content ? content->showTitle : widget.showTitle))
     {
         RECT move = GetStandaloneWidgetCompactMoveHandleRect(widget);
