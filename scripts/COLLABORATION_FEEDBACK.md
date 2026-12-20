@@ -114,6 +114,8 @@
 
 - **共同候选写入拒绝续证（2026-11-19）**：`architecture-six-06-widget-package` 的原 `ready-and-wait` 前台 stderr 报 `.git/snowdesktop-execution/budget.lock` Access denied。首批 `ae006c2d60d146e0b697fc0ab11f5eca` 修订 0 保存为失败，`runId=null`，精简与完整批次回执的 `Persistent batch submission failed: ` 均缺底层错误。用户批准的受管外层环境重试后成功创建 Run `0ea248e67599439989fe983266b2fcd6`。受管只读 `.git` 和单独的持久进程启动诊断分别见本条与 CF-001，无需改 ACL。后续应在提交失败的归档回执保留 stderr 上下文。
 
+- **回执更新（2026-12-20）**  menu-letter-access 首批 23b6b07f22d3458a811f632986525916 的 ready-and-wait 在 Run 创建前失败。精简回执已保留原错误 “Access to the path …\.git\snowdesktop-execution\budget.lock is denied.”，recovery 仍为 null。已按手册重开 c6108c0f6c0641da8ee720a864622eec，后续可在提交前提示 .git 写权限要求。
+
 ### CF-003 任务关闭后同会话无法继续
 
 - **弹窗尺寸过渡实测补录（2026-11-19）**：原 Task `task-f08b7fa0dc184b2bb72060126c73a696` 关闭后，用户对「快捷访问」原位预览回复「实际观感可以接收」。Task `popup-quick-access-visual-20261119` 核对批次 `10342c557b8b418b9e5c319fb36c5465` 修订 0、Run `160e3f59103f467d9b146a087970e686`，确认保存候选、激活回执和当前运行路径的 EXE 哈希一致。原 Task 已关闭，本 Task 缺少原批次成员资格，未调用 `acceptance-start`。本地 `verify` 记录反馈，验收起点未知，复用原构建。总表第 10 项有待回填的验收记录，保留其他任务正在编辑的总表。
