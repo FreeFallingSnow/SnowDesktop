@@ -24,14 +24,12 @@
 #include "layout/item_render_layer_rules.h"
 #include "layout/collection_titleless_rules.h"
 #include "ui/render/d2d_drawing.h"
-#include "ui/render/scroll_content_clip.h"
 #include "widget/runtime/widget_item_layout.h"
 #include "storage_title_bar_layout.h"
 #include "single_cell_widget_rules.h"
 #include "collection_group_rules.h"
 #include <algorithm>
 #include <array>
-#include <optional>
 #include <shlobj.h>
 #include <shlwapi.h>
 #include "common/l10n.h"
@@ -174,7 +172,7 @@ static int CollectionScrollContentHeight(Collection* widget, size_t itemCount)
 static int CollectionScrollMaxOffset(Collection* widget)
 {
     DesktopWidget* data = widget ? widget->GetWidgetData() : nullptr;
-    if (!data || !data->scrollContainerMode) return 0;
+    if (!data || !data->scrollContainerMode || widget->IsSingleCellPresentation()) return 0;
     RECT content = CollectionScrollContentRect(widget);
     int visibleHeight = std::max<int>(1, content.bottom - content.top);
     return std::max(0, CollectionScrollContentHeight(widget,
@@ -189,9 +187,8 @@ static RECT CollectionItemRect(Collection* widget, size_t linearIndex)
 {
     DesktopWidget* data = widget ? widget->GetWidgetData() : nullptr;
     if (!data || !data->scrollContainerMode) return {};
-    int scroll = std::clamp(data->scrollOffset, 0, CollectionScrollMaxOffset(widget));
     return snowdesktop::widget_item_layout::ItemRect(
-        CollectionLocalLayout(widget), linearIndex, scroll);
+        CollectionLocalLayout(widget), linearIndex, widget->GetScrollOffset());
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -434,10 +431,6 @@ void Collection::DrawContent(ID2D1DeviceContext* context, RECT body)
     // large folders, but have no fixed capacity or final Show all cell.
     const bool scrolling = data_->scrollContainerMode;
     const RECT viewport = scrolling ? GetContentViewportRect() : GetFrameRect();
-    std::optional<snowdesktop::ScrollContentClip> contentClip;
-    if (scrolling)
-        contentClip.emplace(context, scrollContentFadeCache_, viewport,
-            GetScrollOffset(), GetTotalContentHeight(), static_cast<float>(Cu(16.0f)));
     bool compact = snowdesktop::widget_item_layout::IsCompactCollectionSpan(
         data_->gridSpan.columns, data_->gridSpan.rows);
     const int titlelessIconSize = titleless
@@ -462,7 +455,6 @@ void Collection::DrawContent(ID2D1DeviceContext* context, RECT body)
         !app_->dragSession_.IsActive() &&
         !app_->dragDropController_.IsExternalDragActive();
     const auto finishTitleLayers = [&]() {
-        contentClip.reset();
         for (const auto& [item, bounds] : foregroundTitles)
             item->DrawTitle(
                 context, bounds, true, 1.0f, lt, data_);
@@ -1179,6 +1171,31 @@ std::wstring Collection::GetDragHint(Slot* slot, HitRegion region,
 /// @{
 // ═══════════════════════════════════════════════════════════════
 
+int Collection::GetScrollOffset() const
+{
+    if (!CollectionTitlelessActive(this) || !data_->scrollContainerMode)
+        return ScrollingItemWidget::GetScrollOffset();
+    using namespace snowdesktop::widget_item_layout;
+    const auto layout = CollectionDenseLayout(const_cast<Collection*>(this)).geometry;
+    const int maximum = ContentHeight(layout, PendingFileLayout().Count(data_->itemKeys.size())) -
+        layout.vertical.extent;
+    const int offset = std::clamp(data_->scrollOffset, 0, std::max(0, maximum));
+    return NearestRow(layout.vertical, offset) * RowPitch(layout.vertical);
+}
+
+int Collection::WheelScrollDistance(int delta)
+{
+    if (!CollectionTitlelessActive(this) || !data_->scrollContainerMode)
+        return delta / 2;
+    // High-resolution wheels and touch pans can send fractions of a notch.
+    if ((wheelRemainder_ < 0 && delta > 0) || (wheelRemainder_ > 0 && delta < 0))
+        wheelRemainder_ = 0;
+    wheelRemainder_ += delta;
+    const int rows = wheelRemainder_ / WHEEL_DELTA;
+    wheelRemainder_ %= WHEEL_DELTA;
+    return rows * snowdesktop::widget_item_layout::RowPitch(CollectionDenseLayout(this).geometry.vertical);
+}
+
 int Collection::GetMaxScrollOffset() const
 {
     return CollectionScrollMaxOffset(const_cast<Collection*>(this));
@@ -1306,13 +1323,17 @@ void Collection::ApplyMarqueeSelection(const RECT& contentRect)
     // Marquee coordinates already include the scroll offset.
     const auto layout = scrolling ? CollectionLocalLayout(this)
         : snowdesktop::widget_item_layout::Layout{};
+    const int scroll = scrolling ? GetScrollOffset() : 0;
     for (size_t i = 0; i < data_->itemKeys.size(); ++i)
     {
         RECT itemRect{};
         const auto position = pending.Member(i);
         if (position && *position < interactiveCount)
-            itemRect = scrolling ? snowdesktop::widget_item_layout::ItemRect(layout, *position)
+        {
+            itemRect = scrolling ? snowdesktop::widget_item_layout::ItemRect(layout, *position, scroll)
                 : GetCollectionSlotRect(this, *position, GetBodyRect());
+            OffsetRect(&itemRect, 0, scroll);
+        }
         size_t itemIdx = app_->FindItemIndexByKey(data_->itemKeys[i]);
         if (itemIdx != static_cast<size_t>(-1))
             app_->GetDesktopItems()[itemIdx].selected =

@@ -461,7 +461,9 @@ void DesktopApp::OnMouseWheel(WPARAM wp, LPARAM lp, std::optional<bool> touchFan
         if (routeStorageEdge(data, offset, maxScroll, delta)) return;
         if (maxScroll <= 0) continue;
 
-        const int nextScroll = std::clamp(offset - delta / 2, 0, maxScroll);
+        auto* collection = dynamic_cast<Collection*>(wc);
+        const int distance = collection ? collection->WheelScrollDistance(delta) : delta / 2;
+        const int nextScroll = std::clamp(offset - distance, 0, maxScroll);
         if (nextScroll == offset) return;
         auto* search = dynamic_cast<ScrollingItemWidget*>(wc);
         if (search) search->SetContentScrollOffset(nextScroll);

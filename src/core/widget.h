@@ -690,6 +690,8 @@ public:
     int GetMemberColumnCount() const override;
     Item* GetSlotItem(size_t idx) const override;
 
+    int GetScrollOffset() const override;
+    int WheelScrollDistance(int delta);
     int  GetMaxScrollOffset() const override;
     int  GetTotalContentHeight() const override;
     int  GetVisibleContentHeight() const override;
@@ -705,6 +707,7 @@ public:
     RECT PresentedSlotBounds(size_t index, RECT modelBounds) const override;
 
 private:
+    int wheelRemainder_ = 0;
     RECT GetThumbnailIconRect(RECT rect) const;
     void DrawThumbnail(ID2D1DeviceContext* context, const DesktopItem& item,
         RECT rect, bool selected) const;

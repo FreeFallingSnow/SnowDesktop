@@ -156,9 +156,16 @@ inline bool Place(State state, size_t widgetIndex, GridCell targetCell, GridSpan
         state.items[index].slot = positions[index].slot;
     }
     state.savedIds = std::move(savedIds); state.columns = std::move(columns); state.rows = std::move(rows);
-    if (state.widgets[widgetIndex].type == DesktopWidgetType::Collection && state.widgets[widgetIndex].scrollContainerMode &&
+    auto& widget = state.widgets[widgetIndex];
+    if (widget.type == DesktopWidgetType::Collection && widget.scrollContainerMode &&
         (targetSpan.columns < 2 || targetSpan.rows < 2))
-    { state.widgets[widgetIndex].scrollContainerMode = false; state.widgets[widgetIndex].scrollOffset = 0; }
+    {
+        // A narrow titleless frame can still fit several dense rows. Even
+        // the single-cell preview must remember the mode for re-expansion.
+        if (!widget.largeFolderTitleless) widget.scrollContainerMode = false;
+        if (!widget.scrollContainerMode || (targetSpan.columns == 1 && targetSpan.rows == 1))
+            widget.scrollOffset = 0;
+    }
     services.committed();
     return true;
 }

@@ -260,24 +260,35 @@ inline int BoundedAxisCellStart(const Axis& axis, int index)
         geometry, index);
 }
 
-// Repeat the original dense rows, sharing one outside margin between
-// successive groups. The next hit cell starts exactly at the viewport end.
-inline int ScrollingSpan(const Axis& axis)
+inline int RowPitch(const Axis& axis)
 {
-    return std::max(1, axis.visualItemSize > 0
-        ? axis.extent - axis.edge : axis.cell + axis.gap);
+    return std::max(1, axis.cell + axis.gap);
+}
+
+inline int NearestRow(const Axis& axis, int offset)
+{
+    const int pitch = RowPitch(axis);
+    return (std::max(0, offset) + pitch / 2) / pitch;
 }
 
 inline int AxisCellStart(const Axis& axis, int index)
 {
-    index = std::max(0, index);
-    if (axis.visualItemSize > 0)
-    {
-        const int rows = std::max(1, axis.count);
-        return BoundedAxisCellStart(axis, index % rows) +
-            (index / rows) * ScrollingSpan(axis);
-    }
-    return axis.start + axis.edge + index * (axis.cell + axis.gap);
+    return axis.start + axis.edge + std::max(0, index) * (axis.cell + axis.gap);
+}
+
+inline int RowStart(const Layout& layout, int row, int scrollOffset)
+{
+    const auto& axis = layout.vertical;
+    if (!layout.scrolling) return BoundedAxisCellStart(axis, row) - scrollOffset;
+    if (axis.visualItemSize <= 0) return AxisCellStart(axis, row) - scrollOffset;
+
+    // Keep rounding and outside margins tied to the visible grid. Offscreen
+    // rows must reveal by an exact number of pitches for keyboard navigation.
+    const int local = row - NearestRow(axis, scrollOffset);
+    if (local < 0) return axis.start + local * RowPitch(axis);
+    if (local >= axis.count)
+        return axis.start + axis.extent + (local - axis.count) * RowPitch(axis) + axis.gap;
+    return BoundedAxisCellStart(axis, local);
 }
 
 inline RECT ItemRect(const Layout& layout, std::size_t index,
@@ -291,9 +302,7 @@ inline RECT ItemRect(const Layout& layout, std::size_t index,
     const int left = layout.scrolling && layout.horizontal.visualOuterPadding < 0
         ? AxisCellStart(layout.horizontal, column)
         : BoundedAxisCellStart(layout.horizontal, column);
-    const int top = (layout.scrolling
-        ? AxisCellStart(layout.vertical, row)
-        : BoundedAxisCellStart(layout.vertical, row)) - scrollOffset;
+    const int top = RowStart(layout, row, scrollOffset);
     return RECT{ left, top,
         left + layout.horizontal.cell,
         top + layout.vertical.cell };
@@ -309,9 +318,7 @@ inline int ContentHeight(const Layout& layout, std::size_t itemCount)
     const auto& axis = layout.vertical;
     if (layout.scrolling && axis.visualItemSize > 0)
     {
-        // Preserve the fixed grid's bottom inset even for a partial final row.
-        return axis.extent + AxisCellStart(axis, rows - 1) -
-            BoundedAxisCellStart(axis, axis.count - 1);
+        return axis.extent + std::max(0, rows - axis.count) * RowPitch(axis);
     }
     return axis.edge * 2 + rows * axis.cell + (rows - 1) * axis.gap;
 }
@@ -322,15 +329,13 @@ inline std::pair<std::size_t, std::size_t> VisibleRange(
 {
     if (itemCount == 0) return { 0, 0 };
     const auto& axis = layout.vertical;
-    const int span = ScrollingSpan(axis);
-    const int rows = axis.visualItemSize > 0 ? std::max(1, axis.count) : 1;
-    const auto scaled = [&](int pixels) {
-        return static_cast<std::int64_t>(pixels) * rows;
-    };
-    const int firstRow = std::max(0, static_cast<int>(
-        scaled(scrollOffset - axis.edge) / span) - 1);
-    const int lastRow = static_cast<int>(
-        (scaled(scrollOffset + std::max(1, visibleHeight)) + span - 1) / span) + 1;
+    const int pitch = RowPitch(axis);
+    const bool dense = layout.scrolling && axis.visualItemSize > 0;
+    const int first = dense ? NearestRow(axis, scrollOffset) : (scrollOffset - axis.edge) / pitch;
+    const int end = dense ? first + axis.count :
+        (scrollOffset + std::max(1, visibleHeight) + pitch - 1) / pitch;
+    const int firstRow = std::max(0, first - 1);
+    const int lastRow = end + 1;
     const std::size_t columns = static_cast<std::size_t>(
         std::max(1, layout.horizontal.count));
     return {

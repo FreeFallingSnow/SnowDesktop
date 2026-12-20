@@ -120,7 +120,7 @@ Value CollectionVisibility(DesktopApp* app, const std::vector<GridPage>& pages,
     model.scrollOffset = 0;
     Collection view(&model, app);
     const bool icon = snowdesktop::single_cell_widget::IsIconMode(model);
-    const bool compact = model.gridSpan.columns == 1 && model.gridSpan.rows == 1 && !model.scrollContainerMode;
+    const bool compact = view.IsSingleCellPresentation();
     const auto viewport = model.scrollContainerMode ? view.GetContentViewportRect() : view.GetFrameRect();
     size_t full = 0, partial = 0;
     const size_t thumbnails = compact && !icon ? std::min<size_t>(model.itemKeys.size(), 4) : 0;
