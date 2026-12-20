@@ -3376,6 +3376,8 @@
   "app.explorer_recovery.missing": "Nie znaleziono pulpitu Windows. Spróbuj uruchomić Eksplorator plików.",
   "app.explorer_recovery.partial": "Pasek zadań jest dostępny, ale brakuje pulpitu. Sprawdź Eksploratora Windows w Menedżerze zadań.",
   "app.explorer_recovery.reattach": "Trwa ponowne łączenie z pulpitem. Możesz też spróbować ponownie teraz.",
+  "settings.desktop.iconOpacity": "Krycie ikon",
+  "settings.desktop.iconOpacity.description": "Dotyczy tylko ikon umieszczonych bezpośrednio na pulpicie. Etykiety oraz ikony w widżetach i Docku pozostają bez zmian.",
   "app.overlay.widget_locked": "Widżet jest zablokowany. Aby go przesunąć, kliknij go prawym przyciskiem myszy i wyłącz opcję „Zablokuj widżet”.",
   "app.interact.lock_widget": "Zablokuj widżet"
 }

@@ -3376,6 +3376,8 @@
   "app.explorer_recovery.missing": "Área de trabalho do Windows não encontrada. Tente iniciar o Explorador de Arquivos.",
   "app.explorer_recovery.partial": "A barra de tarefas está disponível, mas a área de trabalho não. Verifique o Windows Explorer no Gerenciador de Tarefas.",
   "app.explorer_recovery.reattach": "Reconectando à área de trabalho. Você também pode tentar novamente agora.",
+  "settings.desktop.iconOpacity": "Opacidade dos ícones",
+  "settings.desktop.iconOpacity.description": "Aplica-se apenas aos ícones diretamente na área de trabalho. Não altera os rótulos nem os ícones dos widgets ou do Dock.",
   "app.overlay.widget_locked": "Widget bloqueado. Para movê-lo, clique nele com o botão direito e desative “Bloquear widget”.",
   "app.interact.lock_widget": "Bloquear widget"
 }

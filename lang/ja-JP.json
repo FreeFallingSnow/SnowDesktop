@@ -3376,6 +3376,8 @@
   "app.explorer_recovery.missing": "Windows デスクトップが見つかりません。エクスプローラーを起動してみてください。",
   "app.explorer_recovery.partial": "タスクバーはありますが、デスクトップを使用できません。タスク マネージャーでエクスプローラーを確認してください。",
   "app.explorer_recovery.reattach": "デスクトップに再接続しています。手動で再試行することもできます。",
+  "settings.desktop.iconOpacity": "アイコンの不透明度",
+  "settings.desktop.iconOpacity.description": "デスクトップに直接配置したアイコンにのみ適用されます。ラベルやウィジェット内、Dock 内のアイコンには影響しません。",
   "app.overlay.widget_locked": "ウィジェットはロックされています。移動するには右クリックして「ウィジェットをロック」をオフにしてください。",
   "app.interact.lock_widget": "ウィジェットをロック"
 }

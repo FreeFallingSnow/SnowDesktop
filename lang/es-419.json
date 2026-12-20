@@ -3376,6 +3376,8 @@
   "app.explorer_recovery.missing": "No se encontró el escritorio de Windows. Intenta iniciar el Explorador de archivos.",
   "app.explorer_recovery.partial": "La barra de tareas está disponible, pero falta el escritorio. Revisa el Explorador de Windows en el Administrador de tareas.",
   "app.explorer_recovery.reattach": "Reconectando con el escritorio. También puedes volver a intentarlo ahora.",
+  "settings.desktop.iconOpacity": "Opacidad de los íconos",
+  "settings.desktop.iconOpacity.description": "Solo afecta a los íconos que están directamente en el escritorio. No cambia las etiquetas ni los íconos de los widgets o del Dock.",
   "app.overlay.widget_locked": "Componente bloqueado. Para moverlo, haz clic derecho en él y desactiva «Bloquear componente».",
   "app.interact.lock_widget": "Bloquear componente"
 }
