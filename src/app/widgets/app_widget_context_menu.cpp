@@ -14,7 +14,7 @@
 #include "app/menus/background_menu_order.h"
 #include "platform/demo_collection_rules.h"
 #include "layout/collection_popup_layout.h"
-#include "layout/collection_titleless_rules.h"
+#include "widget/runtime/widget_item_layout.h"
 #include "layout/list_detail_rules.h"
 #include "ui/menu/menu_fluent_glyphs.h"
 #include "ui/menu/modern_menu_input.h"
@@ -1041,6 +1041,9 @@ void DesktopApp::ShowWidgetContextMenu(
             snowdesktop::menu_fluent_glyphs::kCollection);
     }
 
+    const bool expandedCollection = widget.type == DesktopWidgetType::Collection &&
+        !snowdesktop::widget_item_layout::IsCompactCollectionSpan(
+            widget.gridSpan.columns, widget.gridSpan.rows);
     if (widget.type == DesktopWidgetType::Collection && showWidgetCommands)
     {
         AppendMenuW(menu, MF_STRING, kContextWidgetOpen, _LW("app.interact.open_all"));
@@ -1078,16 +1081,15 @@ void DesktopApp::ShowWidgetContextMenu(
                     _LW("app.demo_category.icon_category"));
             }
         }
-        const bool compactCollection =
-            widget.gridSpan.columns <= 1 && widget.gridSpan.rows <= 1;
-        if (collectionMenu.displayMode && !compactCollection)
+        if (collectionMenu.displayMode && expandedCollection)
         {
             AppendMenuW(menu, MF_STRING,
                 kContextWidgetToggleCollectionMode,
                 collectionModeLabel.c_str());
         }
         appendContentView();
-        appendDetailsMenu();
+        if (!expandedCollection || !widget.scrollContainerMode || !widget.largeFolderTitleless)
+            appendDetailsMenu();
     }
     else if (showWidgetCommands && widget.type == DesktopWidgetType::CollectionGroup)
     {
@@ -1201,12 +1203,7 @@ void DesktopApp::ShowWidgetContextMenu(
         ? kContextWidgetPrivacyModeOff
         : kContextWidgetPrivacyModeOn;
     const bool showLargeFolderTitlelessOption =
-        collectionMenu.largeFolderTitleless && widget.type == DesktopWidgetType::Collection &&
-        snowdesktop::collection_titleless_rules::
-            IsLargeFolderMode(
-                widget.scrollContainerMode,
-                widget.gridSpan.columns,
-                widget.gridSpan.rows);
+        collectionMenu.largeFolderTitleless && expandedCollection;
     const bool showExpandOnHoverOption = collectionMenu.expandOnHover && snowdesktop::storage_title_bar::UsesTop(
         widget, CurrentPersonalization().scrollableTitleBarOnTop);
     snowdesktop::LuaStackSwitchMenu stackSwitch;

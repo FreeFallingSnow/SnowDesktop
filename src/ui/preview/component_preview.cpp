@@ -564,9 +564,7 @@ bool IsOptionVisible(const Card& card, const Option& option)
         return card.applySettings.scrollContainerMode;
     if (card.applySettings.kind == ApplyKind::Collection &&
         option.setting == OptionSetting::LargeFolderTitleless)
-        return !card.applySettings.scrollContainerMode &&
-            !(card.applySettings.columns <= 1 &&
-                card.applySettings.rows <= 1);
+        return card.applySettings.columns > 1 || card.applySettings.rows > 1;
     return true;
 }
 
@@ -1793,13 +1791,8 @@ void Window::SetOption(OptionSetting setting, bool value)
     if (OptionValue(settings, setting) == value) return;
     SetOptionValue(settings, setting, value);
     if (settings.kind == ApplyKind::Collection &&
-        setting == OptionSetting::ScrollContainerMode)
-    {
-        if (value)
-            settings.largeFolderTitleless = false;
-        else
-            settings.listMode = false;
-    }
+        setting == OptionSetting::ScrollContainerMode && !value)
+        settings.listMode = false;
     RenderCurrent();
     ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
 }

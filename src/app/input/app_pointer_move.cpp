@@ -1954,7 +1954,6 @@ void DesktopApp::OnMouseMoveAt(
                                 snowdesktop::collection_titleless_rules::
                                     IsActive(
                                         widgetData->largeFolderTitleless,
-                                        widgetData->scrollContainerMode,
                                         widgetData->gridSpan.columns,
                                         widgetData->gridSpan.rows);
                             if (item &&

@@ -167,7 +167,7 @@ snowdesktop::control_settings::NativeWidgetSettingsState DesktopApp::CaptureNati
     if (noncompactCollection)
     {
         state.editableKeys.push_back("scrollContainerMode");
-        if (!owner.scrollContainerMode) state.editableKeys.push_back("largeFolderTitleless");
+        state.editableKeys.push_back("largeFolderTitleless");
     }
     if (storage_title_bar::UsesTop(owner, CurrentPersonalization().scrollableTitleBarOnTop))
     { state.editableKeys.push_back("titleBarCollapsed"); state.editableKeys.push_back("titleBarExpandOnHover"); }
@@ -337,7 +337,7 @@ bool DesktopApp::ApplyNativeWidgetSettings(const snowdesktop::control_settings::
         const bool resetScroll = rebuild || std::any_of(patch.keys.begin(), patch.keys.end(), [](const auto& key) {
             return key == "listMode" || key == "listColumns" || key.starts_with("detail") || key == "dateHeaders" ||
                 key == "showFileCategories" || key == "showSearchBox" || key == "activeCategoryId" || key == "contentCategoryId" ||
-                key == "categoryTabOrder" || key == "scrollContainerMode";
+                key == "categoryTabOrder" || key == "scrollContainerMode" || key == "largeFolderTitleless";
         });
         if (resetScroll) owner.scrollOffset = content.scrollOffset = 0;
         if (NativeKey(patch, "categoryTabOrder") || NativeKey(patch, "activeCategoryId") || NativeKey(patch, "showFileCategories"))

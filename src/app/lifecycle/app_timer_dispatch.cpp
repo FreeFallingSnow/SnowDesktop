@@ -1029,7 +1029,6 @@ void DesktopApp::OnTimer(WPARAM timerId)
                 compactCollectionHandoffIndex_ &&
             snowdesktop::collection_titleless_rules::IsActive(
                 widget->largeFolderTitleless,
-                widget->scrollContainerMode,
                 widget->gridSpan.columns,
                 widget->gridSpan.rows);
         if (!targetMatches)

@@ -5,6 +5,8 @@
 #include "drag_drop/desktop_output_placement.h"
 #include "drag_drop/file_drop_positions.h"
 #include "icons/large_icon_renderer.h"
+#include "layout/collection_titleless_rules.h"
+#include "layout/item_visual_metrics.h"
 #include "desktop_preview_source.h"
 #include "desktop_preview_cache.h"
 #include "widgets/folder_member_order.h"
@@ -324,6 +326,17 @@ void DesktopApp::DrawFileDropPlaceholders(ID2D1DeviceContext* context, const Des
         view->GetContentViewData() && view->GetContentViewData()->listMode;
     const bool privateView = popup ? IsWidgetPrivacyActive(*widget, *popup, lastMousePoint_) :
         view->IsPrivacyActive();
+    int titlelessIconSize = 0;
+    if (!popup && !view->IsPopupHosted() &&
+        widget->type == DesktopWidgetType::Collection && widget->scrollContainerMode &&
+        snowdesktop::collection_titleless_rules::IsActive(widget->largeFolderTitleless,
+            widget->gridSpan.columns, widget->gridSpan.rows))
+    {
+        const auto metrics = view->GetItemVisualMetrics();
+        titlelessIconSize = snowdesktop::collection_titleless_rules::ResolveScrollingLayout(
+            viewport, list ? metrics.listIconSize : metrics.iconSize, metrics.sideInset,
+            list ? view->GetListSpacing() : view->GetScrollingIconSpacing()).iconSize;
+    }
     context->PushAxisAlignedClip(ToD2DRect(viewport), D2D1_ANTIALIAS_MODE_ALIASED);
     for (const auto& gap : layout.gaps)
     {
@@ -336,7 +349,20 @@ void DesktopApp::DrawFileDropPlaceholders(ID2D1DeviceContext* context, const Des
         const RECT rect = popup ? FileDropPopupCell(*popup, gap.position) :
             single ? view->GetBodyRect() : view->GetMemberLayoutRect(gap.position);
         RECT visible{};
-        if (IntersectRect(&visible, &rect, &viewport))
+        const bool inView = IntersectRect(&visible, &rect, &viewport) != FALSE;
+        if (inView && titlelessIconSize)
+        {
+            const auto* file = privateView ? nullptr : gap.file.get();
+            const RECT icon = snowdesktop::ResolveCenteredIconRect(rect, titlelessIconSize);
+            auto* bitmap = file && file->iconBitmap ? GetTargetIconBitmap(
+                context, file->iconBitmap, file->fullPath, file->iconIsMediaThumbnail) : nullptr;
+            if (bitmap)
+                DrawIconBitmap(context, bitmap, icon, 0.7f * view->MemberIconOpacity());
+            else
+                DrawPlaceholderIcon(context, file ? file->sysIconIndex : -1, icon,
+                    0.4f * view->MemberIconOpacity(), false);
+        }
+        else if (inView)
             DrawPendingFile(context, rect, privateView ? nullptr : gap.file.get(), view, list, light);
         if (single) break;
     }

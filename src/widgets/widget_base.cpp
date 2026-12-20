@@ -2717,6 +2717,10 @@ int ScrollingItemWidget::GetDetailsHeaderHeight() const
 bool ScrollingItemWidget::IsDetailsVisible() const
 {
     const auto* view = GetContentViewData();
+    if (!IsPopupHosted() && view && view == data_ && view->type == DesktopWidgetType::Collection &&
+        view->scrollContainerMode && snowdesktop::collection_titleless_rules::IsActive(
+            view->largeFolderTitleless, view->gridSpan.columns, view->gridSpan.rows))
+        return false;
     return view && view->listMode &&
         snowdesktop::list_detail_rules::HasMetadataColumns(
             view->detailShowModified,

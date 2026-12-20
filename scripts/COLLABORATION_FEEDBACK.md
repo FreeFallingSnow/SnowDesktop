@@ -104,6 +104,8 @@
 
 ### CF-002 生成目录被沙箱拒写
 
+- 2026-12-20，`compact-scroll-list` 在批次 `570325588ed0465788cf710415f5b849` 执行 `ready-and-wait` 时收到 `Access to the path 'D:\Code\Other\SnowDesktop\.git\snowdesktop-execution\budget.lock' is denied.`。回执中 `runId` 和 `recovery` 均为空，未启动编译。已保留原计划并在获准环境登记续修 `91d4f07274b84c86a89257178cc4e58c`，需重新认领、声明计划并提交。建议在冻结前检查提交者的执行锁写权限。
+
 - **归档回执复用（2026-12-19）**：`dock-popup-delete-frame` 批次 `c11f7fee6e8f44a999d73294a1eff007` 因 `budget.lock` 拒写而未创建 Run。获准环境再次执行同批次 `ready-and-wait` 只返回原失败，已通过 `repair` 转入 `484b1c8a0ae04a9183a03ab071d41f7a`。建议此类回执直接提示在可写环境续修。
 
 - **回执续证（2026-12-19）**：`tray-double-open` 的 `ready-and-wait` 批次 `39ae9d39561d4902891c2ee550b63720` 在创建 Run 前失败。精简回执已保留 `.git\snowdesktop-execution\budget.lock` 的 “Access to the path … is denied.”，仍需重新登记续修。已转入获准上下文的批次 `84a9ab4789bc4cd3bfdf3c3beee72db6`。建议在冻结前检查提交方对执行锁的访问权限。
