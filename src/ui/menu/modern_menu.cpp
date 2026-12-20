@@ -1307,7 +1307,10 @@ public:
                     auto horizontal = popup.horizontalScrollRect; OffsetRect(&horizontal, originX, originY);
                     IntersectRect(&control.clip, &control.clip, &horizontal);
                 }
-                control.name = label;
+                // Keep identity based on the original label, independent of appearance.
+                std::wstring visibleLabel;
+                const std::wstring_view caption = DisplayLabel(item, visibleLabel);
+                control.name = caption.substr(0, caption.find(L'\t'));
                 control.value = item.textInput ? item.inputText : separator == std::wstring::npos ? L"" : item.label.substr(separator + 1);
                 control.textInput = item.textInput; control.enabled = item.enabled; control.checked = item.checked;
                 control.hasChildren = !item.children.empty(); control.depth = popup.depth; control.index = index;
@@ -2851,26 +2854,18 @@ private:
 
     bool SelectByAccessKey(wchar_t character)
     {
-        Popup* active = ActivePopup();
-        if (!active || character < L' ')
-            return false;
+        // A hover-opened child owns letters even while its parent has focus.
+        // Never dispatch an unmatched letter to a command on another level.
         Popup* popup = AccessKeyPopup();
+        if (!popup || character < L' ')
+            return false;
         const auto target = std::towlower(character);
-        const auto findMatches = [target](const Popup& candidate) {
-            std::vector<int> matches;
-            for (const int index : candidate.navigationOrder)
-            {
-                const auto& item = (*candidate.items)[index];
-                if (IsSelectable(item) && item.accessKey && std::towlower(item.accessKey) == target)
-                    matches.push_back(index);
-            }
-            return matches;
-        };
-        auto matches = findMatches(*popup);
-        if (matches.empty() && popup != active)
+        std::vector<int> matches;
+        for (const int index : popup->navigationOrder)
         {
-            popup = active;
-            matches = findMatches(*popup);
+            const auto& item = (*popup->items)[index];
+            if (IsSelectable(item) && item.accessKey && std::towlower(item.accessKey) == target)
+                matches.push_back(index);
         }
         if (matches.empty())
             return false;
@@ -2888,7 +2883,7 @@ private:
 
     void SelectByCharacter(wchar_t character)
     {
-        Popup* popup = ActivePopup();
+        Popup* popup = AccessKeyPopup();
         if (!popup || !std::iswalnum(character))
             return;
         const wchar_t target = static_cast<wchar_t>(std::towlower(character));
