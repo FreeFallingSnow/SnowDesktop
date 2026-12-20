@@ -12,6 +12,29 @@ namespace snowdesktop
 namespace
 {
 
+// Simplified Chinese lexical rules operate on input and index keys only.
+// Display text always comes from the localized settings catalog.
+namespace zhCN
+{
+constexpr wchar_t labelOpacity[] = L"不透明度"; // l10n-allow: search alias matching only
+constexpr wchar_t labelIcons[] = L"图标"; // l10n-allow: search alias matching only
+constexpr wchar_t labelDesktop[] = L"桌面"; // l10n-allow: search alias matching only
+constexpr wchar_t labelExposedWidget[] = L"组件外露"; // l10n-allow: search alias matching only
+constexpr wchar_t labelSize[] = L"字号"; // l10n-allow: search alias matching only
+constexpr wchar_t labelFontSize[] = L"字体大小"; // l10n-allow: search alias matching only
+constexpr wchar_t labelVersion[] = L"版本与更新"; // l10n-allow: search alias matching only
+constexpr wchar_t labelUpdateTerms[] = L"更新 检查更新 软件更新"; // l10n-allow: search alias matching only
+constexpr wchar_t labelMonitorScope[] = L"显示范围"; // l10n-allow: search alias matching only
+constexpr wchar_t labelMonitor[] = L"显示器"; // l10n-allow: search alias matching only
+constexpr char32_t queryStartup[] = U"开机自启动"; // l10n-allow: query normalization only
+constexpr char32_t queryStartupAlias[] = U"开机自启"; // l10n-allow: query normalization only
+constexpr char32_t queryTime[] = U"屏幕时间"; // l10n-allow: query normalization only
+constexpr char32_t queryTimeAlias[] = U"屏幕使用时间"; // l10n-allow: query normalization only
+constexpr char32_t queryTransparency[] = U"透明度"; // l10n-allow: query normalization only
+constexpr char32_t queryFontSize[] = U"字体大小"; // l10n-allow: query normalization only
+constexpr char32_t querySize[] = U"字号"; // l10n-allow: query normalization only
+} // namespace zhCN
+
 char32_t FoldCase(char32_t value) noexcept
 {
     if (value >= U'A' && value <= U'Z') return value + 0x20;
@@ -307,27 +330,27 @@ void SettingsSearchIndex::Rebuild(
             entry.normalizedDescription = Normalize(descriptor.description);
         // Search synonyms only. Keep the original localized label for display.
         auto alias = descriptor.label;
-        if (const auto pos = alias.find(L"不透明度"); pos != std::wstring::npos)
+        if (const auto pos = alias.find(zhCN::labelOpacity); pos != std::wstring::npos)
         {
             alias.erase(pos, 1);
             AppendNormalized(entry.normalizedKeywords, alias);
-            if (alias.starts_with(L"图标"))
-                AppendNormalized(entry.normalizedKeywords, L"桌面" + alias);
-            if (alias.starts_with(L"组件外露"))
+            if (alias.starts_with(zhCN::labelIcons))
+                AppendNormalized(entry.normalizedKeywords, zhCN::labelDesktop + alias);
+            if (alias.starts_with(zhCN::labelExposedWidget))
                 AppendNormalized(entry.normalizedKeywords, alias.erase(2, 2));
         }
-        if (const auto pos = alias.find(L"字号"); pos != std::wstring::npos)
+        if (const auto pos = alias.find(zhCN::labelSize); pos != std::wstring::npos)
         {
-            alias.replace(pos, 2, L"字体大小");
+            alias.replace(pos, 2, zhCN::labelFontSize);
             AppendNormalized(entry.normalizedKeywords, alias);
         }
         AppendNormalized(entry.normalizedContext, descriptor.context);
         for (const auto& keyword : descriptor.keywords)
             AppendNormalized(entry.normalizedKeywords, keyword);
-        if (descriptor.focusId == "about.version" && descriptor.label == L"版本与更新")
-            AppendNormalized(entry.normalizedKeywords, L"更新 检查更新 软件更新");
-        if (descriptor.focusId.ends_with(".monitor") && descriptor.label == L"显示范围")
-            AppendNormalized(entry.normalizedKeywords, L"显示器");
+        if (descriptor.focusId == "about.version" && descriptor.label == zhCN::labelVersion)
+            AppendNormalized(entry.normalizedKeywords, zhCN::labelUpdateTerms);
+        if (descriptor.focusId.ends_with(".monitor") && descriptor.label == zhCN::labelMonitorScope)
+            AppendNormalized(entry.normalizedKeywords, zhCN::labelMonitor);
         entry.ordinal = ordinal++;
         rebuilt.push_back(std::move(entry));
     }
@@ -340,8 +363,8 @@ std::vector<SettingsSearchResult> SettingsSearchIndex::Search(
     std::wstring_view query, std::size_t maximumResults) const
 {
     auto normalizedQuery = Normalize(query);
-    if (normalizedQuery == U"开机自启动") normalizedQuery = U"开机自启";
-    if (normalizedQuery == U"屏幕时间") normalizedQuery = U"屏幕使用时间";
+    if (normalizedQuery == zhCN::queryStartup) normalizedQuery = zhCN::queryStartupAlias;
+    if (normalizedQuery == zhCN::queryTime) normalizedQuery = zhCN::queryTimeAlias;
     auto compactQuery = normalizedQuery;
     std::erase(compactQuery, U' ');
     if (normalizedQuery.empty() || maximumResults == 0) return {};
@@ -382,8 +405,8 @@ std::vector<SettingsSearchResult> SettingsSearchIndex::Search(
                 // A fragment of a long task alias is useful as a fallback,
                 // but should not pollute direct name matches.
                 if (termScore >= 10 && terms.size() == 1 && !exactAlias &&
-                    term.find(U"透明度") == std::u32string::npos &&
-                    term.find(U"字体大小") == std::u32string::npos)
+                    term.find(zhCN::queryTransparency) == std::u32string::npos &&
+                    term.find(zhCN::queryFontSize) == std::u32string::npos)
                     tier = Tier::PartialAlias;
             }
             else if (terms.size() > 1 && MatchField(entry.normalizedContext, term, 0) < 10)
@@ -416,7 +439,7 @@ std::vector<SettingsSearchResult> SettingsSearchIndex::Search(
             score -= 40;
         if (entry.result.focusId.empty() && score >= 0)
             score -= 8;
-        if (normalizedQuery == U"字体大小" || normalizedQuery == U"字号")
+        if (normalizedQuery == zhCN::queryFontSize || normalizedQuery == zhCN::querySize)
         {
             if (entry.result.focusId == "desktop.itemFontSize" ||
                 entry.result.focusId == "desktop.listFontSize" ||
