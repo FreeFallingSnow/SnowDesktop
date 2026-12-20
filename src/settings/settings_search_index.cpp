@@ -167,6 +167,22 @@ int MatchField(const std::u32string& field,
     return baseScore + 5;
 }
 
+// Match complete aliases before looser terms scattered across a label.
+// A space between a product name and a Chinese verb is optional.
+bool ContainsPhrase(std::u32string_view field, std::u32string_view phrase)
+{
+    if (phrase.empty()) return false;
+    for (auto pos = field.find(phrase); pos != std::u32string_view::npos;
+         pos = field.find(phrase, pos + 1))
+    {
+        const auto end = pos + phrase.size();
+        if ((pos == 0 || field[pos - 1] == U' ') &&
+            (end == field.size() || field[end] == U' '))
+            return true;
+    }
+    return false;
+}
+
 bool PageMayBeIndexed(SettingsPage page,
     const SettingsSearchIndexInput& input) noexcept
 {
@@ -261,6 +277,10 @@ void SettingsSearchIndex::Rebuild(
         AppendNormalized(entry.normalizedContext, descriptor.context);
         for (const auto& keyword : descriptor.keywords)
             AppendNormalized(entry.normalizedKeywords, keyword);
+        if (descriptor.focusId == "about.version" && descriptor.label == L"版本与更新")
+            AppendNormalized(entry.normalizedKeywords, L"更新 检查更新 软件更新");
+        if (descriptor.focusId.ends_with(".monitor") && descriptor.label == L"显示范围")
+            AppendNormalized(entry.normalizedKeywords, L"显示器");
         entry.ordinal = ordinal++;
         rebuilt.push_back(std::move(entry));
     }
@@ -272,7 +292,11 @@ void SettingsSearchIndex::Rebuild(
 std::vector<SettingsSearchResult> SettingsSearchIndex::Search(
     std::wstring_view query, std::size_t maximumResults) const
 {
-    const std::u32string normalizedQuery = Normalize(query);
+    auto normalizedQuery = Normalize(query);
+    if (normalizedQuery == U"开机自启动") normalizedQuery = U"开机自启";
+    if (normalizedQuery == U"屏幕时间") normalizedQuery = U"屏幕使用时间";
+    auto compactQuery = normalizedQuery;
+    std::erase(compactQuery, U' ');
     if (normalizedQuery.empty() || maximumResults == 0) return {};
     const std::vector<std::u32string> terms =
         SplitTerms(normalizedQuery);
@@ -284,7 +308,8 @@ std::vector<SettingsSearchResult> SettingsSearchIndex::Search(
     };
     std::vector<Match> matches;
     matches.reserve(entries_.size());
-    bool hasDirectMatch = false;
+    enum class Tier { Direct, PartialAlias, Description };
+    Tier bestTier = Tier::Description;
     const bool pageQuery = std::any_of(entries_.begin(), entries_.end(),
         [&](const Entry& entry) {
             return entry.result.focusId.empty() && entry.normalizedLabel == normalizedQuery;
@@ -295,20 +320,31 @@ std::vector<SettingsSearchResult> SettingsSearchIndex::Search(
         int score = 0;
         bool matched = true;
         bool primary = false;
-        bool description = false;
+        Tier tier = Tier::Direct;
+        const bool exactAlias = !pageQuery && normalizedQuery.size() > 1 &&
+            (ContainsPhrase(entry.normalizedKeywords, normalizedQuery) ||
+             (terms.size() > 1 && ContainsPhrase(entry.normalizedKeywords, compactQuery)));
         for (const std::u32string& term : terms)
         {
             int termScore = MatchField(entry.normalizedLabel, term, 0);
             if (!pageQuery && normalizedQuery.size() > 1)
                 termScore = (std::min)(termScore, MatchField(entry.normalizedKeywords, term, 10));
             if (termScore < 20)
+            {
                 primary = true;
+                // A fragment of a long task alias is useful as a fallback,
+                // but should not pollute direct name matches.
+                if (termScore >= 10 && terms.size() == 1 && !exactAlias &&
+                    term.find(U"透明度") == std::u32string::npos &&
+                    term.find(U"字体大小") == std::u32string::npos)
+                    tier = Tier::PartialAlias;
+            }
             else if (terms.size() > 1 && MatchField(entry.normalizedContext, term, 0) < 10)
                 termScore = 20;
             else if (normalizedQuery.size() > 1)
             {
                 termScore = MatchField(entry.normalizedDescription, term, 30);
-                description = true;
+                tier = Tier::Description;
             }
             if (termScore == (std::numeric_limits<int>::max)())
             {
@@ -317,18 +353,22 @@ std::vector<SettingsSearchResult> SettingsSearchIndex::Search(
             }
             score += termScore;
         }
-        if (!matched || (!primary && !description)) continue;
-        if (description && hasDirectMatch) continue;
-        if (!description && !hasDirectMatch)
+        if (!matched || (!primary && tier != Tier::Description) || tier > bestTier)
+            continue;
+        if (tier < bestTier)
         {
             matches.clear();
-            hasDirectMatch = true;
+            bestTier = tier;
         }
 
         if (entry.normalizedLabel == normalizedQuery)
             score -= entry.result.focusId.empty() ? 150 : 100;
+        else if (exactAlias)
+            score = -60;
         else if (entry.normalizedLabel.starts_with(normalizedQuery))
             score -= 40;
+        if (entry.result.focusId.empty() && score >= 0)
+            score -= 8;
         if (normalizedQuery == U"字体大小" || normalizedQuery == U"字号")
         {
             if (entry.result.focusId == "desktop.itemFontSize" ||
