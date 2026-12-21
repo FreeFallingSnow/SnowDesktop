@@ -295,8 +295,8 @@ std::wstring DesktopApp::ApplyWidgetPreviewSettings(POINT screenPoint,
 
     lastContextMenuScreenPoint_ = screenPoint;
     GridSpan span{
-        std::clamp(settings.columns, 1, 8),
-        std::clamp(settings.rows, 1, 8),
+        nativeLayer ? std::max(1, settings.columns) : std::clamp(settings.columns, 1, 8),
+        nativeLayer ? std::max(1, settings.rows) : std::clamp(settings.rows, 1, 8),
     };
     DesktopWidget widget;
     widget.id = MakeNewWidgetId();
@@ -429,7 +429,8 @@ std::wstring DesktopApp::ApplyWidgetPreviewSettings(POINT screenPoint,
         RefreshNativeWidgets();
         widget.barPlacement.position = settings.barPosition;
         ConfigureWidgetGridLimits(widget);
-        widget.gridSpan = ClampWidgetGridSpan(widget, span, 8, 8);
+        widget.gridSpan = snowdesktop::widget_displacement::ClampSpan(widget, span,
+            std::max(span.columns, widget.minGridSpan.columns), std::max(span.rows, widget.minGridSpan.rows));
         if (!nativeWidgets_ || !nativeWidgets_->Add(widget, screenPoint))
         {
             widgetEngine_->DeleteWidgetInstance(createdId);

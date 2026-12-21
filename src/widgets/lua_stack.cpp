@@ -301,7 +301,7 @@ bool CanCombine(const std::vector<DesktopWidget>& widgets, size_t source, size_t
         widget_groups::HasNativeGroup(widgets, widgets[target])) return false;
     const auto& targetPlacement = widgets[target].barPlacement;
     const bool dock = IsDockWidgetPosition(targetPlacement.position);
-    if (targetPlacement.ReplacesDesktop() && !dock) return false;
+    if (targetPlacement.ReplacesDesktop() && !targetPlacement.Native() && !dock) return false;
     const size_t member = memberDrag ? memberDrag->MemberIndex(widgets) : widgets.size();
     if (memberDrag && (member >= widgets.size() || memberDrag->OwnerIndex(widgets) != source ||
         widgets[source].childWidgetIds.size() < 2)) return false;
@@ -320,7 +320,7 @@ bool CanCombine(const std::vector<DesktopWidget>& widgets, size_t source, size_t
             if (child->collectionRenderer && collection_renderer::Owner(widgets, id) < widgets.size()) return false;
             if (IsStorageMember(*child))
             {
-                if (hasStorage || dock || child->barPlacement.OnBar()) return false;
+                if (hasStorage || dock || targetPlacement.Native() || child->barPlacement.OnBar()) return false;
                 hasStorage = true;
             }
             if (child->barPlacement.ReplacesDesktop() && id != widgets[source].id && id != widgets[target].id)
@@ -349,6 +349,11 @@ bool Combine(std::vector<DesktopWidget>& widgets, size_t source, size_t target,
         DesktopWidget wrapper;
         wrapper.id = std::move(newId);
         wrapper.type = DesktopWidgetType::LuaStack;
+        if (targetPlacement.Native())
+        {
+            wrapper.barPlacement = targetPlacement;
+            wrapper.nativePlacement = widgets[target].nativePlacement;
+        }
         wrapper.gridCell = widgets[target].gridCell;
         wrapper.gridSpan = widgets[target].gridSpan;
         wrapper.showOnHoverOnly = widgets[target].showOnHoverOnly;
@@ -371,7 +376,7 @@ bool Combine(std::vector<DesktopWidget>& widgets, size_t source, size_t target,
             else if (child.barPlacement.ReplacesDesktop())
                 child.barPlacement = {};
         }
-    wrapper.selected = !dock;
+    wrapper.selected = !dock && !targetPlacement.Native();
     if (resultingOwnerId) *resultingOwnerId = wrapper.id;
     if (memberDrag)
     {
@@ -434,7 +439,7 @@ void Normalize(std::vector<DesktopWidget>& widgets)
             if (child == widgets.end() || widget_groups::HasNativeGroup(widgets, *child) || claimed.contains(id)) return true;
             if (IsStorageMember(*child))
             {
-                if (hasStorage || dock || child->barPlacement.OnBar()) return true;
+                if (hasStorage || dock || wrapper.barPlacement.Native() || child->barPlacement.OnBar()) return true;
                 hasStorage = true;
             }
             claimed.insert(id);
@@ -462,6 +467,11 @@ void Dissolve(std::vector<DesktopWidget>& widgets)
                         SetDockPlacement(child, wrapper.barPlacement);
                     else
                     {
+                        if (wrapper.barPlacement.Native())
+                        {
+                            child.barPlacement = wrapper.barPlacement;
+                            child.nativePlacement = wrapper.nativePlacement;
+                        }
                         child.gridCell = wrapper.gridCell;
                         child.gridSpan = wrapper.gridSpan;
                         child.selected = wrapper.selected;

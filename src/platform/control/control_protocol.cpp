@@ -132,7 +132,7 @@ Value DesktopLayoutResultSchema()
         {"id", ResultField("string", "Widget instance ID. Pass this to widgets.get or widget-targeted settings queries.")},
         {"type", ResultField("string", "Instance type, such as collection, lua, or luaStack. Count type lua for Lua instances. A luaStack is the container of its child instances.")},
         {"title", ResultField("string", "Current display title. Titles can be shared by different widget instances.")},
-        {"pageId", ResultField("string", "Stored placement page. __snowdesktop_dock__ is the Dock surface.")},
+        {"pageId", ResultField("string", "Stored placement page. __snowdesktop_dock__ is the Dock surface. Native Windows desktop widgets have an empty pageId and report their active placement in bounds.")},
         {"column", ResultField("integer", "Stored zero-based starting column for the widget's grid placement.")},
         {"row", ResultField("integer", "Stored zero-based starting row for the widget's grid placement.")},
         {"columns", ResultField("integer", "Horizontal grid span in cells.")},
@@ -208,6 +208,7 @@ Value Describe()
     add("input.keyboard", true, "{sessionId:string,type:string,key?:integer,text?:string}");
     add("input.state", false, "{includeTrace?:boolean}");
     add("input.end", true, "{sessionId:string}");
+    add("ui.openTrayMenu", true, "{sessionId:string}");
     add("ui.dismissMenu", true, "{}");
     add("ui.settingsRefresh", false, "{}");
     add("ui.settingsState", false, "{id:string}");
@@ -260,6 +261,7 @@ Value Describe()
             {"demoCursor", Number(1)}, {"monitorCapture", Number(1)}, {"menus", Number(1)},
             {"settingsAutomation", Number(1)}, {"previewRender", Number(1)}, {"monitorRecording", Number(1)},
             {"nativeWidgetControls", Number(1)}, {"demoElementTargets", Number(1)},
+            {"trayMenu", Number(1)}, {"nativeDesktopWidgets", Number(1)},
             {"nativePopupControls", Number(1)}, {"menuControlValues", Number(1)}, {"settingsPrivateInput", Number(0)},
             {"directSettings", Number(1)}, {"settingsSchema", Number(1)}, {"nativeWidgetSettings", Number(1)},
             {"settingsGuidance", Number(1)}, {"settingsSearch", Number(1)}, {"widgetAgentActions", Number(1)},

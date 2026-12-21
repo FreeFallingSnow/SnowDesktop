@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "app/widgets/native_widget_layer.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "common/utils.h"
 #include "app/dock/persistent_dock_host.h"
@@ -45,6 +46,7 @@ bool DesktopApp::OwnsPrivatePointerWindow(HWND window) const
     if (!window || !IsWindow(window)) return false;
     DWORD process = 0;
     if (GetWindowThreadProcessId(window, &process) != GetCurrentThreadId() || process != GetCurrentProcessId()) return false;
+    if (nativeWidgets_ && nativeWidgets_->Owns(window)) return true;
     if (window == hwnd_ || window == inputHwnd_ || window == floatingDockInputHwnd_ ||
         window == floatingPopupHwnd_ || window == quickNavigation_->hwnd) return true;
     // The desktop host is a child of Explorer's WorkerW. Windows promotes a
@@ -84,6 +86,8 @@ HWND DesktopApp::PrivatePointerWindowAt(POINT point) const
         if (Contains(window, point)) return window;
     for (auto it = persistentDockHosts_.rbegin(); it != persistentDockHosts_.rend(); ++it)
         if (*it && Contains((*it)->hwnd, point)) return (*it)->hwnd;
+    if (nativeWidgets_)
+        if (const HWND native = nativeWidgets_->WindowAt(point); Contains(native, point)) return native;
     return Contains(hwnd_, point) ? hwnd_ : nullptr;
 }
 
@@ -208,7 +212,8 @@ snowdesktop::control::Value DesktopApp::HandlePrivatePointer(std::string_view me
         device.End(); runtime.cursor.Hide();
         return PrivatePointerState(false);
     }
-    if (method == "input.keyboard") Fields(params, {"sessionId", "type", "key", "text"});
+    if (method == "ui.openTrayMenu") Fields(params, {"sessionId"});
+    else if (method == "input.keyboard") Fields(params, {"sessionId", "type", "key", "text"});
     else Fields(params, {"sessionId", "type", "x", "y", "button", "delta"});
     if (Text(params, "sessionId") != runtime.privatePointerSessionId || !device.Current().enabled || device.Current().closing)
         throw Error("input_session_not_found", "Begin a current private input session first");
@@ -218,6 +223,32 @@ snowdesktop::control::Value DesktopApp::HandlePrivatePointer(std::string_view me
     {
         device.End(); runtime.cursor.Hide();
         throw Error("display_changed", "The private pointer monitor changed; begin a new session");
+    }
+    if (method == "ui.openTrayMenu")
+    {
+        const auto& state = device.Current();
+        if (state.pendingEvents || state.buttons || state.captured || HasActiveContextMenuSession() ||
+            dragSession_.HasContext() || runtime.trayMenuQueued)
+            throw Error("busy", "Finish the current input gesture or menu before opening the tray menu");
+        // Enter the real menu loop only after the control request has returned.
+        // A queued request never survives a session change or opens an OS menu.
+        runtime.trayMenuQueued = true;
+        if (!uiAnimationScheduler_.ScheduleOnce(1,
+            [this, id = runtime.privatePointerSessionId, anchor = state.point](auto) {
+                if (!applicationControlRuntime_) return;
+                auto& live = *applicationControlRuntime_;
+                live.trayMenuQueued = false;
+                const auto& current = live.privatePointer.Current();
+                if (exitRequested_ || live.privatePointerSessionId != id || !current.enabled ||
+                    current.closing || current.buttons || current.captured || HasActiveContextMenuSession()) return;
+                OnRightButtonDown(nullptr);
+                ShowTrayMenu(anchor);
+            }))
+        {
+            runtime.trayMenuQueued = false;
+            throw Error("input_unavailable", "Could not schedule the SnowDesktop tray menu");
+        }
+        return Object({{"status", String("accepted")}});
     }
     const auto type = Text(params, "type");
     if (method == "input.keyboard")

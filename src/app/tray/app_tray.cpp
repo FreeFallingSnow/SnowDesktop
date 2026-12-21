@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "ui/input/private_pointer.h"
 #include "app/menus/tray_context_menu_placement.h"
 #include "app/popup/popup_window_pair_z_order.h"
 #include "desktop_icon_visibility_menu.h"
@@ -30,8 +31,7 @@ constexpr UINT kTrayArrangeNativeDesktopByColumns = 40017;
 constexpr UINT kTrayArrangeNativeDesktopStartNewLine = 40018;
 constexpr UINT kTrayClearNativeDesktopLayout = 40019;
 constexpr UINT kTrayArrangeNativeDesktopSplitRows = 40020;
-constexpr UINT kNativeAdd = 40021, kNativeScale = 40022, kNativeInstance = 41000;
-constexpr int kZooms[] = {75, 90, 100, 110, 125, 150};
+constexpr UINT kNativeInstance = 52000;
 
 constexpr wchar_t kArrangeStartNewLineGlyph[] = L"\uE132"; // arrow_wrap_20_regular
 
@@ -274,31 +274,23 @@ void DesktopApp::ShowTrayMenu(POINT screenPoint)
     if (offerNativeArrange && widgetEngine_)
     {
         const bool canAdd = desktopItemsReady_ && !layoutReload_.Pending() && !ExplorerRecoveryActive() && !gameMode_.active;
-        AppendMenuW(menu, MF_STRING | (canAdd ? MF_ENABLED : MF_GRAYED), kNativeAdd, _LW("app.menu.add_widget"));
-        SetMenuItemIcon(menu, kNativeAdd, L"\uF136", MenuIconFont::FluentRegular,
-            snowdesktop::menu_icon::BuiltinIcon::Widgets);
+        AppendBarAddWidgetMenu(menu);
+        if (!canAdd) EnableMenuItem(menu, kContextBarAddWidgetMenu, MF_BYCOMMAND | MF_GRAYED);
         if (HMENU instances = CreatePopupMenu())
         {
-            int zoom = 100;
             for (const auto& w : widgets_)
             {
                 if (!w.barPlacement.Native()) continue;
-                zoom = w.nativePlacement.zoom;
                 const auto commandId = kNativeInstance + static_cast<UINT>(nativeIds.size());
                 nativeIds.push_back(w.id);
-                AppendMenuW(instances, MF_STRING, commandId, w.title.empty() ? w.packageId.c_str() : w.title.c_str());
+                const auto* active = ResolveLuaWidgetContent(&w);
+                const auto& label = active ? *active : w;
+                AppendMenuW(instances, MF_STRING, commandId,
+                    label.title.empty() ? label.packageId.c_str() : label.title.c_str());
             }
             if (nativeIds.empty()) DestroyMenu(instances);
             else
             {
-                if (HMENU scales = CreatePopupMenu())
-                {
-                    for (UINT i = 0; i < std::size(kZooms); ++i)
-                        AppendMenuW(scales, MF_STRING | (kZooms[i] == zoom ? MF_CHECKED : 0),
-                            kNativeScale + i, (std::to_wstring(kZooms[i]) + L"%").c_str());
-                    AppendMenuW(instances, MF_SEPARATOR, 0, nullptr);
-                    AppendMenuW(instances, MF_POPUP, reinterpret_cast<UINT_PTR>(scales), _LW("statusBar.scale"));
-                }
                 AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(instances), _LW("app.settings.widgets"));
                 SetMenuItemIcon(menu, reinterpret_cast<UINT_PTR>(instances), L"\uF136");
             }
@@ -368,7 +360,7 @@ void DesktopApp::ShowTrayMenu(POINT screenPoint)
     SetMenuItemIcon(menu, kTrayRestartCommand, L"");
     SetMenuItemIcon(menu, kTrayExitCommand, L"");
     HWND menuOwner = controlHwnd_ ? controlHwnd_ : hwnd_;
-    SetForegroundWindow(menuOwner);
+    if (!snowdesktop::private_pointer::Active()) SetForegroundWindow(menuOwner);
     const DesktopIconRefreshMenuScope refreshMenuScope;
     const HWND previousNativeArrangeMenu = nativeDesktopArrangeMenu_;
     const auto keepOpen = [&](UINT choice, auto& items) {
@@ -434,10 +426,11 @@ void DesktopApp::ShowTrayMenu(POINT screenPoint)
         RequestShellRefresh();
         return true;
     };
-    const UINT command = trayRow
-        ? ShowModernMenu(menu, screenPoint, menuOwner, [&, anchor = *trayRow](auto& options) {
+    const auto configure = [&](snowdesktop::modern_menu::Options& options) {
+        if (trayRow)
+        {
+            const auto& anchor = *trayRow;
             snowdesktop::tray_context_menu::ConfigureTrayRowMenu(options, screenPoint, anchor.row);
-            options.onCommand = keepOpen;
             // Keep the existing Dock floor. If the panel overtakes it, the
             // menu loop must also restore the menu above that actual HWND.
             options.zOrderFloor = [dockFloor = options.zOrderFloor, panel = anchor.panel]() -> HWND {
@@ -447,9 +440,17 @@ void DesktopApp::ShowTrayMenu(POINT screenPoint)
                 return dock && snowdesktop::popup_window_pair_z_order::IsAbove(dock, panel) ? dock : panel;
             };
             snowdesktop::diagnostics::window_order::ObserveTrayMenu(options.eventPump, anchor.panel);
-        })
-        : ShowModernMenu(menu, screenPoint, menuOwner, false, true,
-            hasTraySurface ? &traySurface : nullptr, keepOpen);
+        }
+    };
+    std::function<void()> applyWidget;
+    const UINT command = offerNativeArrange && widgetEngine_
+        ? ShowBarWidgetContextMenu(menu, screenPoint, menuOwner,
+            trayRow ? AddWidgetSurface::NativeDesktop : AddWidgetSurface::NativeTray,
+            MonitorFromPoint(screenPoint, MONITOR_DEFAULTTONEAREST), false, keepOpen, applyWidget,
+            nullptr, configure, nullptr, {}, hasTraySurface ? &traySurface : nullptr)
+        : ShowModernMenu(menu, screenPoint, menuOwner, false, !trayRow,
+            hasTraySurface ? &traySurface : nullptr, keepOpen, {}, {}, nullptr, {}, false, 0, 0,
+            {}, false, nullptr, configure);
 
     nativeDesktopArrangeMenu_ = previousNativeArrangeMenu;
     DestroyMenu(menu);
@@ -458,20 +459,12 @@ void DesktopApp::ShowTrayMenu(POINT screenPoint)
 
     if (offerNativeArrange && !customDesktopVisible_ && !generalSettings_.softwareDesktopEnabled)
     {
-        if (command == kNativeAdd) return ShowAddWidgetMenu(screenPoint, true);
+        if (applyWidget) return applyWidget();
         if (command >= kNativeInstance && command - kNativeInstance < nativeIds.size())
         {
             const auto index = FindWidgetIndexById(nativeIds[command - kNativeInstance]);
             if (index < widgets_.size() && widgets_[index].barPlacement.Native())
                 ShowWidgetContextMenu(screenPoint, index, std::nullopt, POINT{-1, -1}, "desktop", true);
-            return;
-        }
-        if (command >= kNativeScale && command - kNativeScale < std::size(kZooms))
-        {
-            for (auto& w : widgets_)
-                if (w.barPlacement.Native()) w.nativePlacement.zoom = kZooms[command - kNativeScale];
-            RefreshNativeWidgets();
-            RequestLayoutSave();
             return;
         }
     }

@@ -1560,9 +1560,9 @@ DesktopApp::BuildAddWidgetMenuPreview(
         if (native)
         {
             root.gridCell = {};
-            root.cellScale = static_cast<float>(previewDpi) / 96.f;
-            root.bounds = {0, 0, MulDiv(root.gridSpan.columns * 100 - 8, previewDpi, 96),
-                MulDiv(root.gridSpan.rows * 100 - 8, previewDpi, 96)};
+            root.cellScale = previewDpi * personalizationSettings_.nativeWidgetScale / 9600.f;
+            root.bounds = {0, 0, std::lround((root.gridSpan.columns * 100 - 8) * root.cellScale),
+                std::lround((root.gridSpan.rows * 100 - 8) * root.cellScale)};
         }
         else if (previewPage)
         {
@@ -2120,7 +2120,8 @@ UINT DesktopApp::ShowBarWidgetContextMenu(HMENU menu, POINT screenPoint, HWND ow
     std::function<void()>& applyWidget, snowdesktop::modern_menu::ExitReason* exitReason,
     const std::function<void(snowdesktop::modern_menu::Options&)>& configure,
     const snowdesktop::shell_extensions::Request* shellRequest,
-    const std::function<void(UINT, std::vector<snowdesktop::modern_menu::Item>&)>& prepareSubmenu)
+    const std::function<void(UINT, std::vector<snowdesktop::modern_menu::Item>&)>& prepareSubmenu,
+    const RECT* capturedTraySurface)
 {
     using namespace snowdesktop;
     using component_preview::ApplySettings;
@@ -2131,13 +2132,14 @@ UINT DesktopApp::ShowBarWidgetContextMenu(HMENU menu, POINT screenPoint, HWND ow
     size_t page = 0;
     bool cataloguePublished = false;
     bool allowDock = false;
-    const auto barFilter = surface == AddWidgetSurface::MergedBar
+    const bool nativeLayer = surface == AddWidgetSurface::NativeDesktop || surface == AddWidgetSurface::NativeTray;
+    const auto barFilter = nativeLayer ? std::wstring{} : surface == AddWidgetSurface::MergedBar
         ? std::wstring(_LW("app.menu.widget_merged_bar_filter"))
         : _LFW("app.menu.widget_bar_filter", _LW(surface == AddWidgetSurface::Dock
             ? "app.settings.dock_bar" : "settings.nav.statusBar"));
     const auto buildItems = [&] {
         return BuildAddWidgetMenuItems(allLuaWidgets, luaWidgets, page, search, filter,
-            false, barFilter, allowDock);
+            nativeLayer && WidgetEngine::IsSteamWorkshopBridgeAvailable(), barFilter, allowDock);
     };
     POINT widgetPoint = screenPoint;
     MONITORINFO info{sizeof(info)};
@@ -2147,10 +2149,15 @@ UINT DesktopApp::ShowBarWidgetContextMenu(HMENU menu, POINT screenPoint, HWND ow
         widgetPoint.y = std::clamp(widgetPoint.y, info.rcMonitor.top, info.rcMonitor.bottom - 1);
     }
     std::optional<ApplySettings> selected;
-    WidgetMenuPreview preview(hwnd_, menuIconDpi_, menuLightTheme_,
+    WidgetMenuPreview preview(nativeLayer ? owner : hwnd_, menuIconDpi_, menuLightTheme_,
         static_cast<modern_menu::Appearance>(menuAppearanceStyle_),
         generalSettings_.contextMenuSubmenuEffect, uiAnimationScheduler_,
         [&](UINT command, const std::wstring& packageId) {
+            if (nativeLayer)
+            {
+                lastContextMenuScreenPoint_ = widgetPoint;
+                return BuildAddWidgetMenuPreview(command, packageId, std::nullopt, true);
+            }
             if (packageId.empty() && allowDock)
             {
                 lastContextMenuScreenPoint_ = widgetPoint;
@@ -2191,9 +2198,16 @@ UINT DesktopApp::ShowBarWidgetContextMenu(HMENU menu, POINT screenPoint, HWND ow
         }
         if (cataloguePublished) return;
         performance::Scope trace("widget.menu", "catalogue.read");
-        allowDock = surface != AddWidgetSurface::StatusBar && isAvailable(true);
-        const bool allowStatus = surface != AddWidgetSurface::Dock && isAvailable(false);
-        if (widgetEngine_ && (allowDock || allowStatus))
+        allowDock = !nativeLayer && surface != AddWidgetSurface::StatusBar && isAvailable(true);
+        const bool allowStatus = !nativeLayer && surface != AddWidgetSurface::Dock && isAvailable(false);
+        if (nativeLayer)
+        {
+            allLuaWidgets = BuildLuaWidgetMenuEntries();
+            std::erase_if(allLuaWidgets, [](const auto& entry) {
+                return WidgetEngine::GetWidgetManifest(entry.packageId).extendsCollection;
+            });
+        }
+        else if (widgetEngine_ && (allowDock || allowStatus))
             for (const auto& row : widgetEngine_->BarMenuEntries())
             {
                 auto targets = row.targets;
@@ -2216,7 +2230,8 @@ UINT DesktopApp::ShowBarWidgetContextMenu(HMENU menu, POINT screenPoint, HWND ow
             if (item.command == kContextBarAddWidgetMenu) item.children = buildItems();
         });
     };
-    const UINT command = ShowModernMenu(menu, screenPoint, owner, placeOutsideDock, false, nullptr,
+    const UINT command = ShowModernMenu(menu, screenPoint, owner, placeOutsideDock,
+        surface == AddWidgetSurface::NativeTray, capturedTraySurface,
         [&](UINT choice, auto& items) {
             if (preview.Activate(choice, luaWidgets, page)) return true;
             if (const auto nextFilter = LuaWidgetMenuFilterForCommand(choice))
@@ -2260,33 +2275,35 @@ UINT DesktopApp::ShowBarWidgetContextMenu(HMENU menu, POINT screenPoint, HWND ow
         if (index < luaWidgets.size())
         {
             const auto& packageId = luaWidgets[index].packageId;
-            if (const auto target = barPositions.find(packageId); target != barPositions.end())
+            if (const auto target = barPositions.find(packageId); nativeLayer || target != barPositions.end())
             {
                 auto& settings = selected.emplace();
                 settings.kind = component_preview::ApplyKind::LuaScript;
                 settings.packageId = packageId;
-                settings.barPosition = target->second.status.value_or(WidgetBarPosition::DockLeading);
+                if (!nativeLayer) settings.barPosition = target->second.status.value_or(WidgetBarPosition::DockLeading);
                 WidgetEngine::GetWidgetDefaultSpan(packageId, settings.columns, settings.rows);
             }
         }
     }
-    if (selected)
+    if (nativeLayer && selected)
+        selected->barPosition = WidgetBarPosition::NativeDesktop;
+    if (nativeLayer && (command == kContextOpenSteamWorkshop ||
+        command == kContextOfficialWorkshopWidgets || command == kContextRecommendedWorkshopWidgets))
+        applyWidget = [this, owner, command] {
+            if (!TryOpenFilteredWorkshop(owner, command)) (void)OpenSteamWorkshop();
+        };
+    else if (selected)
         applyWidget = [this, widgetPoint, settings = std::move(*selected)] {
             ApplyWidgetPreviewSettings(widgetPoint, settings);
         };
     return command;
 }
 
-void DesktopApp::ShowAddWidgetMenu(POINT screenPoint, bool native)
+void DesktopApp::ShowAddWidgetMenu(POINT screenPoint)
 {
     lastContextMenuScreenPoint_ = screenPoint;
     PrepareMenuIconsForPoint(screenPoint);
-    auto allLuaWidgets = BuildLuaWidgetMenuEntries();
-    if (native)
-        std::erase_if(allLuaWidgets, [](const auto& entry) {
-            return WidgetEngine::GetWidgetManifest(entry.packageId).extendsCollection;
-        });
-    HWND owner = native && controlHwnd_ ? controlHwnd_ : hwnd_;
+    const auto allLuaWidgets = BuildLuaWidgetMenuEntries();
     const bool workshopAvailable = WidgetEngine::IsSteamWorkshopBridgeAvailable();
     std::wstring luaSearch;
     LuaWidgetMenuFilter luaFilter = LuaWidgetMenuFilter::All;
@@ -2295,13 +2312,13 @@ void DesktopApp::ShowAddWidgetMenu(POINT screenPoint, bool native)
     size_t luaPage = 0;
     auto items = BuildAddWidgetMenuItems(
         allLuaWidgets, luaWidgets, luaPage, luaSearch, luaFilter,
-        workshopAvailable, {}, !native);
+        workshopAvailable);
     std::optional<snowdesktop::component_preview::ApplySettings> previewApply;
-    WidgetMenuPreview preview(owner, menuIconDpi_, menuLightTheme_,
+    WidgetMenuPreview preview(hwnd_, menuIconDpi_, menuLightTheme_,
         static_cast<snowdesktop::modern_menu::Appearance>(menuAppearanceStyle_),
         generalSettings_.contextMenuSubmenuEffect, uiAnimationScheduler_,
         [&](UINT command, const std::wstring& packageId) {
-            return BuildAddWidgetMenuPreview(command, packageId, std::nullopt, native);
+            return BuildAddWidgetMenuPreview(command, packageId);
         },
         [&](const auto& settings) {
             previewApply = settings;
@@ -2311,7 +2328,7 @@ void DesktopApp::ShowAddWidgetMenu(POINT screenPoint, bool native)
     preview.window.PrefetchDesktopWallpaperBackdrop(hwnd_, screenPoint);
 
     snowdesktop::modern_menu::Options options;
-    options.owner = owner;
+    options.owner = hwnd_;
     options.zOrderCompanion = [&]() { return preview.window.Handle(); };
     preview.ConfigureEscape(options);
     options.anchor = screenPoint;
@@ -2332,7 +2349,7 @@ void DesktopApp::ShowAddWidgetMenu(POINT screenPoint, bool native)
             preview.Reset();
             currentItems = BuildAddWidgetMenuItems(allLuaWidgets,
                 luaWidgets, luaPage, luaSearch, luaFilter,
-                workshopAvailable, {}, !native);
+                workshopAvailable);
             return true;
         }
         const size_t pageCount = LuaWidgetMenuPageCount(luaWidgets.size());
@@ -2346,7 +2363,7 @@ void DesktopApp::ShowAddWidgetMenu(POINT screenPoint, bool native)
         preview.Reset();
         currentItems = BuildAddWidgetMenuItems(allLuaWidgets,
             luaWidgets, luaPage, luaSearch, luaFilter,
-            workshopAvailable, {}, !native);
+            workshopAvailable);
         return true;
     };
     options.onTextChanged = [&](UINT command, const std::wstring& text,
@@ -2360,22 +2377,20 @@ void DesktopApp::ShowAddWidgetMenu(POINT screenPoint, bool native)
         preview.Reset();
         currentItems = BuildAddWidgetMenuItems(allLuaWidgets,
             luaWidgets, luaPage, luaSearch, luaFilter,
-            workshopAvailable, {}, !native);
+            workshopAvailable);
     };
     options.onHover = [&](const snowdesktop::modern_menu::HoverInfo& hover) {
         preview.OnHover(hover, luaWidgets, luaPage);
     };
 
-    if (!native) RestoreInteractionInputFocus();
+    RestoreInteractionInputFocus();
     const UINT command = snowdesktop::modern_menu::Show(items, options).command;
     preview.window.Close();
     ClearMenuIcons();
     RestoreDesktopWindowLayer();
 
-    if (native && (customDesktopVisible_ || generalSettings_.softwareDesktopEnabled)) return;
     if (previewApply)
     {
-        if (native) previewApply->barPosition = snowdesktop::WidgetBarPosition::NativeDesktop;
         ApplyWidgetPreviewSettings(screenPoint, *previewApply);
         return;
     }
@@ -2387,19 +2402,8 @@ void DesktopApp::ShowAddWidgetMenu(POINT screenPoint, bool native)
         const size_t index = luaPage * kLuaWidgetMenuPageSize +
             static_cast<size_t>(command - kContextAddLuaWidgetFirst);
         if (index < luaWidgets.size())
-        {
-            if (!native) AddLuaWidgetAt(screenPoint, luaWidgets[index].packageId);
-            else
-            {
-                snowdesktop::component_preview::ApplySettings add;
-                add.packageId = luaWidgets[index].packageId;
-                add.kind = snowdesktop::component_preview::ApplyKind::LuaScript;
-                add.barPosition = snowdesktop::WidgetBarPosition::NativeDesktop;
-                WidgetEngine::GetWidgetDefaultSpan(add.packageId, add.columns, add.rows);
-                ApplyWidgetPreviewSettings(screenPoint, add);
-            }
-        }
-        if (!native) RestoreInteractionInputFocus();
+            AddLuaWidgetAt(screenPoint, luaWidgets[index].packageId);
+        RestoreInteractionInputFocus();
         return;
     }
 
@@ -2424,7 +2428,7 @@ void DesktopApp::ShowAddWidgetMenu(POINT screenPoint, bool native)
     default:
         break;
     }
-    if (!native) RestoreInteractionInputFocus();
+    RestoreInteractionInputFocus();
 }
 
 /**

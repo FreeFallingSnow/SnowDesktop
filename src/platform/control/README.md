@@ -84,6 +84,18 @@ preview before adding a real component, rather than an offline export renderer.
 pendingSurfaces and visible native element geometry/state. Opaque IDs identify
 models for inspection; actions describe pointer affordances. Use the current
 visible rectangle to choose a coordinate, then send raw private pointer events.
+With capability `nativeDesktopWidgets:1` the private device also routes to the
+active native desktop widget windows. Snapshot roots use surface
+`native-desktop-widget` with move and resize children on unlocked frames.
+Lua view nodes use `lua` and the active member's ID. A settled component
+panel uses `lua-popup`. These bounds are screen pixels on the selected display.
+
+With capability `trayMenu:1`, invoke `ui.openTrayMenu {sessionId}` after the
+private pointer is idle. The accepted request queues SnowDesktop's own tray
+menu at the current pointer. Wait for `ui.snapshot` to show the menu, then
+send normal private input or dismiss it. There is no access to Explorer or
+another application's tray icons.
+
 The removed `ui.perform`, `ui.pointerState` and `ui.cancelPointer` are unavailable.
 
 Capability `nativePopupControls:1` adds the settled native storage popup as

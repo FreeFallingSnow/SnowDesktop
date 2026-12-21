@@ -1,3 +1,4 @@
+#include "app/widgets/native_widget_layer.h"
 #include "lua_floating_windows.h"
 
 #include "app/app.h"
@@ -1333,6 +1334,13 @@ void DesktopApp::InitializeLuaFloatingWindows()
         return ResolveWindowBelowDragPreviewAt(point, draggedInput);
     };
     services.desktopDrop = [this](const std::wstring& id, POINT point, HWND hit) -> std::optional<POINT> {
+        if (!customDesktopVisible_ && nativeWidgets_)
+        {
+            RECT bounds{};
+            std::wstring target;
+            if (!nativeWidgets_->ContentAt(hit, point, target, bounds) || id != target) return std::nullopt;
+            return POINT{point.x - bounds.left, point.y - bounds.top};
+        }
         if (!IsWindowVisible(hwnd_) || !IsBaseDesktopHoverSurfaceWindow(hit)) return std::nullopt;
         if (!ScreenToClient(hwnd_, &point) || IsPointOccludedByOpenPopup(point)) return std::nullopt;
         const auto index = HitTestStandaloneWidgetIndex(point);
@@ -1344,6 +1352,9 @@ void DesktopApp::InitializeLuaFloatingWindows()
         return POINT{point.x - frame.left, point.y - frame.top};
     };
     services.desktopCenter = [this](const std::wstring& id) -> std::optional<POINT> {
+        if (!customDesktopVisible_ && nativeWidgets_)
+            if (const auto bounds = nativeWidgets_->Bounds(id))
+                return POINT{(bounds->left + bounds->right) / 2, (bounds->top + bounds->bottom) / 2};
         const auto index = FindWidgetIndexById(id);
         if (index >= widgets_.size()) return std::nullopt;
         const RECT frame = GetStandaloneWidgetFrameRect(widgets_[index]);

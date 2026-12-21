@@ -230,6 +230,7 @@ inline constexpr auto Fields<PersonalizationSettings> = std::to_array<Descriptio
     {"widgetEdgeHighlightStrength", "Sets the intensity of the enabled edge reflection from 0 to 1."},
     {"edgeLight", "Configures the direction, width, glow and shadows of the edge reflection."},
     {"gradientEndA", "Sets end opacity for the legacy panel gradient. A custom panel gradient uses explicit stop opacity."},
+    {"nativeWidgetScale", "Scales all current and new widgets on the native Windows desktop by a positive percentage (minimum 1, default 100), combined with each display's DPI. Groups may shrink or move to stay in the work area. Applies when the software desktop is disabled. Does not change software desktop, Dock or status bar sizing."},
     {"barHeight", "Sets the nominal height of the native component title and action strip before layout scaling."},
     {"scrollableTitleBarOnTop", "Enables the top title bar layout where scrollable native components support it. Per-component collapse and hover expansion apply only to eligible top bars."},
     {"widgetTransformCursors", "Shows the native transform cursors on supported component resize and move handles."},

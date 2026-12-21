@@ -331,6 +331,7 @@ struct PersonalizationPagePresenter::Impl
     ContinuousControl blurRadius;
     muxc::ComboBox contextMenuCombo{nullptr};
     ContinuousControl cornerRadius;
+    ContinuousControl nativeWidgetScale;
     ContinuousControl barHeight;
     ContinuousControl categorizedTabHeight;
     muxc::ToggleSwitch topTitleBarToggle{nullptr};
@@ -367,7 +368,7 @@ struct PersonalizationPagePresenter::Impl
     SettingRow contentThemeRow;
     SettingRow contextMenuRow;
 
-    std::array<ContinuousControl*, 18> continuousControls = {
+    std::array<ContinuousControl*, 19> continuousControls = {
         &widgetAlpha,
         &borderAlpha,
         &borderWidth,
@@ -379,6 +380,7 @@ struct PersonalizationPagePresenter::Impl
         &dockCornerRadius,
         &dockAttentionDotSize,
         &dockAttentionDotOffset,
+        &nativeWidgetScale,
         &barHeight,
         &categorizedTabHeight,
         &luaWidgetContentRowHeight,
@@ -882,6 +884,17 @@ struct PersonalizationPagePresenter::Impl
         SetUnit(luaWidgetContentRowHeight, L"cu");
         layoutCard.content.Children().Append(
             luaWidgetContentRowHeight.row.root);
+        InitializeContinuousControl(nativeWidgetScale,
+            &PersonalizationSettings::nativeWidgetScale,
+            1.0, 300.0, 1.0, 1.0, 100.0);
+        // Keep the common slider range useful. Direct numeric input can extend it.
+        nativeWidgetScale.number.Maximum((std::numeric_limits<float>::max)());
+        nativeWidgetScale.number.ValueChanged([this](const auto& box, const auto&) {
+            if (box.Value() > nativeWidgetScale.slider.Maximum() && std::isfinite(box.Value()))
+                nativeWidgetScale.slider.Maximum(box.Value());
+        });
+        SetUnit(nativeWidgetScale, L"%");
+        layoutCard.content.Children().Append(nativeWidgetScale.row.root);
         presenter_controls::UpdateSettingsSubrows(layoutCard.content, 0.0);
 
         widgetTransformCursors = muxc::ToggleSwitch{};
@@ -1544,6 +1557,8 @@ struct PersonalizationPagePresenter::Impl
         ContinuousControl& control,
         double rawValue)
     {
+        if (&control == &nativeWidgetScale && rawValue > control.slider.Maximum())
+            control.slider.Maximum(rawValue);
         control.binding.PatchValue(rawValue / control.scale);
     }
 
@@ -2051,6 +2066,9 @@ struct PersonalizationPagePresenter::Impl
         SetContinuousText(cornerRadius,
             "app.settings.corner_radius", L"Corner Radius",
             L("settings.globalAppearance.hint.corner"));
+        SetContinuousText(nativeWidgetScale,
+            "settings.personalization.nativeWidgetScale", L"Native desktop widget scale",
+            L("settings.globalAppearance.hint.nativeWidgetScale"));
         SetContinuousText(barHeight,
             "app.settings.bar_height", L"Bar Height",
             L("settings.globalAppearance.hint.bottom"));
@@ -2381,6 +2399,8 @@ struct PersonalizationPagePresenter::Impl
                     muxa::AutomationProperties::GetName(popupHoverOpen).c_str());
             return popupHoverDelayMs.slider;
         }
+        if (id == "personalization.nativeWidgetScale")
+            return nativeWidgetScale.slider;
         if (id == "personalization.barHeight")
             return barHeight.slider;
         if (id == "personalization.scrollableTitleBarOnTop")

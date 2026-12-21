@@ -1,3 +1,4 @@
+#include "app/widgets/native_widget_layer.h"
 #include "ui/input/private_pointer.h"
 #include "app/app.h"
 #include "widget/runtime/widget_engine.h"
@@ -154,6 +155,12 @@ int DesktopApp::GetComponentEdgeMargin(
 
 RECT DesktopApp::GetStandaloneWidgetFrameRect(const DesktopWidget& widget) const
 {
+    if (!customDesktopVisible_ && nativeWidgets_)
+        if (auto bounds = nativeWidgets_->Bounds(widget.id))
+        {
+            OffsetRect(&*bounds, -virtualLeft_, -virtualTop_);
+            return *bounds;
+        }
     const auto& owner = ResolveLuaWidgetFrameOwner(widget);
     if (&owner != &widget)
         return ResolveLuaWidgetContent(&owner) == &widget ? GetStandaloneWidgetFrameRect(owner) : RECT{};

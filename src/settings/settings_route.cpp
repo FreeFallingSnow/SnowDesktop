@@ -30,6 +30,7 @@ bool IsCustomThemeFocus(std::string_view focusId) noexcept
 bool IsWidgetLayoutFocus(std::string_view focusId) noexcept
 {
     return focusId == "personalization.cornerRadius" ||
+        focusId == "personalization.nativeWidgetScale" ||
         focusId == "personalization.barHeight" ||
         focusId == "personalization.widgetTransformCursors";
 }
@@ -263,7 +264,7 @@ SettingsRoute CanonicalizeSettingsRoute(SettingsRoute route)
             route.page = SettingsPage::AppearanceDesktopIcons;
         else if (focus == "personalization.cornerRadius" || focus == "personalization.barHeight")
             route.page = SettingsPage::AppearanceDesktopIcons;
-        else if (focus == "personalization.luaWidgetRowHeight")
+        else if (focus == "personalization.nativeWidgetScale" || focus == "personalization.luaWidgetRowHeight")
             route.page = SettingsPage::AppearanceDesktopIcons;
         else if (focus == "personalization.widgetTransformCursors")
             route.page = SettingsPage::WidgetBehavior;

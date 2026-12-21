@@ -627,7 +627,7 @@ bool DesktopApp::CommitBarWidgetDrop(
         BarWidgetMonitors(dock).empty()) return false;
     if (memberDrag && memberDrag->MemberIndex(widgets_) != index) return false;
     if (!target.stackTarget.empty()) return dock && CommitDockWidgetStack(id, target.stackTarget, memberDrag);
-    const bool shortcut = !dock && data->statusShortcut;
+    const bool shortcut = !dock && data->statusShortcut && !widgets_[index].barPlacement.Native();
     const auto ownerIndex = snowdesktop::lua_stack::Owner(widgets_, id);
     const bool detachDockMember = memberDrag && ownerIndex < widgets_.size() &&
         snowdesktop::IsDockWidgetPosition(widgets_[ownerIndex].barPlacement.position);
@@ -902,6 +902,14 @@ bool DesktopApp::RemoveBarWidgetPlacement(const std::wstring& id, std::optional<
     if (index >= widgets_.size() || !widgets_[index].barPlacement.OnBar()) return false;
     auto& widget = widgets_[index];
     const bool restoreDesktop = widget.barPlacement.ReplacesDesktop();
+    if (restoreDesktop && !customDesktopVisible_ && !generalSettings_.softwareDesktopEnabled &&
+        nativeWidgets_ && snowdesktop::lua_stack::IsSurface(widget.type))
+    {
+        POINT screen{};
+        if (desktopPoint) screen = {desktopPoint->x + virtualLeft_, desktopPoint->y + virtualTop_};
+        else GetCursorPos(&screen);
+        return MoveWidgetToNativeDesktop(id, screen, nullptr, !desktopPoint);
+    }
     std::optional<GridCell> returnCell;
     const auto previousSpan = widget.gridSpan;
     if (restoreDesktop)
@@ -1364,7 +1372,12 @@ bool DesktopApp::RouteBarWidgetPointer(HWND source, UINT message, WPARAM keys, P
         const auto& desktopId = barWidgetPointer_.DesktopDraggedId();
         const auto cell = dropping && !target
             ? FindBarWidgetDesktopDropCell(desktopId, desktop, desktopMember != nullptr) : std::nullopt;
-        const auto desktopStack = cell ? FindBarWidgetDesktopStackTarget(desktopId, desktop, desktopMember) : std::wstring{};
+        const bool nativeDrop = dropping && !target && !customDesktopVisible_ &&
+            !generalSettings_.softwareDesktopEnabled && nativeWidgets_ &&
+            !GetDockContainerAtPoint(desktop) && !(statusBar_ && statusBar_->ContainsPoint(screen)) &&
+            !IsPointOccludedByOpenPopup(desktop) && MonitorFromPoint(screen, MONITOR_DEFAULTTONULL);
+        const auto desktopStack = nativeDrop ? nativeWidgets_->TargetAt(screen, desktopId) :
+            cell ? FindBarWidgetDesktopStackTarget(desktopId, desktop, desktopMember) : std::wstring{};
         SetBarWidgetDesktopDropPreview({});
         PreviewDockStackMemberRemoval(nullptr);
         const auto drag = std::exchange(barWidgetPointer_, {});
@@ -1396,6 +1409,8 @@ bool DesktopApp::RouteBarWidgetPointer(HWND source, UINT message, WPARAM keys, P
                         RefreshBarWidgetPresentation();
                     }
                 }
+                else if (nativeDrop)
+                    committed = MoveWidgetToNativeDesktop(drag.id, screen, drag.DesktopMember());
                 else if (cell) committed = drag.DesktopMember() ? CommitLuaStackMemberDrag(*cell, drag.DesktopMember()) :
                     RemoveBarWidgetPlacement(drag.id, cell);
             }
@@ -1425,6 +1440,25 @@ void DesktopApp::UpdateBarWidgetPointerDrop()
     const auto& screen = barWidgetPointer_.lastPoint;
     const POINT desktop{screen.x - virtualLeft_, screen.y - virtualTop_};
     lastMousePoint_ = desktop;
+    if (!customDesktopVisible_ && !generalSettings_.softwareDesktopEnabled && nativeWidgets_)
+    {
+        // A bar widget has a real destination on the Windows desktop.
+        // Keep page creation, navigation and the temporary software desktop out of this drag.
+        const auto* member = barWidgetPointer_.Member();
+        snowdesktop::BarWidgetDropCapabilities guides;
+        auto target = FindBarWidgetDropTarget(barWidgetPointer_.DraggedId(), desktop, member,
+            &guides, IsPointOccludedByOpenPopup(desktop));
+        SetBarWidgetDropTarget(std::move(target), guides);
+        PreviewDockStackMemberRemoval(barWidgetPointer_.DesktopMember());
+        if (barWidgetDrop_) ShowBarWidgetDropHint(desktop);
+        else
+        {
+            const auto stack = nativeWidgets_->TargetAt(screen, barWidgetPointer_.DesktopDraggedId());
+            ShowDragHintWindowScreen(screen, _LW(stack.empty() ? "core.drag.move_widget" :
+                "core.drag.lua_stack_hint"), !stack.empty());
+        }
+        return;
+    }
     RevealSoftwareDesktopForDockDrag(desktop);
     if (!barWidgetPointer_.dragging) return;
     const bool overCreationEdge = UpdateDragPageCreationHover(desktop);

@@ -310,7 +310,8 @@ bool DesktopApp::CanStackLuaWidgets(size_t source, size_t target,
     if (SupportsStorageRenderer(widgets_[source].type) && IsDockExclusiveWidgetId(widgets_[source].id)) return false;
     const auto& destination = widgets_[target];
     const GridPage* page = FindGridPage(gridPages_, destination.gridCell.pageId);
-    if (!page || !snowdesktop::grid_occupancy::Fits(*page, destination.gridCell, destination.gridSpan)) return false;
+    if (!destination.barPlacement.Native() &&
+        (!page || !snowdesktop::grid_occupancy::Fits(*page, destination.gridCell, destination.gridSpan))) return false;
     const auto supportsDestination = [&](const std::wstring& id) {
         const size_t child = FindWidgetIndexById(id);
         if (child >= widgets_.size()) return false;
@@ -447,6 +448,13 @@ bool DesktopApp::SelectLuaStackMember(std::wstring stackId, std::wstring memberI
         (dock && widgets_[incoming].type != DesktopWidgetType::LuaScript) ||
         std::find(widgets_[current].childWidgetIds.begin(), widgets_[current].childWidgetIds.end(), memberId) ==
             widgets_[current].childWidgetIds.end()) return false;
+    if (widgets_[current].barPlacement.Native())
+    {
+        widgets_[current].activeCategoryId = memberId;
+        RefreshNativeWidgets();
+        RequestLayoutSave();
+        return true;
+    }
     if (dock)
     {
         widgets_[current].activeCategoryId = memberId;
@@ -514,6 +522,7 @@ bool DesktopApp::StepLuaWidgetStack(const std::wstring& stackId, int step)
     const size_t next = static_cast<size_t>(((position + step) % count + count) % count);
     const bool dock = snowdesktop::IsDockWidgetPosition(widgets_[index].barPlacement.position);
     if (!SelectLuaStackMember(stableId, members[next])) return false;
+    if (widgets_[index].barPlacement.Native()) return true;
     if (!dock) UpdateLuaStackIndicator(lastMousePoint_, stableId);
     else if (luaStackIndicator_.stackId == stableId && luaStackIndicator_.dockAnchor)
     {
@@ -532,6 +541,12 @@ bool DesktopApp::ReleaseLuaStackMember(const std::wstring& stackId, std::wstring
     const size_t member = release.MemberIndex(widgets_);
     if (member >= widgets_.size() || widgets_[member].id != expectedMemberId) return false;
     const bool dock = snowdesktop::IsDockWidgetPosition(widgets_[index].barPlacement.position);
+    if (widgets_[index].barPlacement.Native())
+    {
+        POINT point{};
+        GetCursorPos(&point);
+        return MoveWidgetToNativeDesktop(stackId, point, &release, true);
+    }
     const GridSpan span = dock ? widgets_[member].gridSpan : widgets_[index].gridSpan;
     const GridCell preferred = widgets_[index].gridCell;
     std::unordered_set<std::wstring> occupied;

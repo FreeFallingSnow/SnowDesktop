@@ -18,6 +18,7 @@ struct Runtime
 {
     private_pointer::Device privatePointer;
     bool privatePointerShowCursor = true;
+    bool trayMenuQueued = false;
     std::wstring privatePointerMonitor;
     std::string privatePointerSessionId;
     std::string privatePointerVisualError;

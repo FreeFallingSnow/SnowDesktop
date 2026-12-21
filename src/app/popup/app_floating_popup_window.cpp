@@ -1328,8 +1328,11 @@ void DesktopApp::UpdateCollectionPopupBackdrop(bool submit)
         OffsetRect(&screenContent, virtualLeft_, virtualTop_);
         samplingOutput = ContainingOutputBounds(screenContent);
     }
-    if (!collectionPopupBackdropCompositor_.SetPopupWindowPadding({}, samplingOutput) &&
-        !collectionPopupBackdropCompositor_.SetPopupWindowPadding({}, {}))
+    using Sampling = DesktopBackdropCompositor::PopupSampling;
+    const auto sampling = luaGlass && !customDesktopVisible_ && !luaWidgetPanelRequest_.barPopupEdge
+        ? Sampling::PanelBounds : Sampling::BlurKernel;
+    if (!collectionPopupBackdropCompositor_.SetPopupWindowPadding({}, samplingOutput, sampling) &&
+        !collectionPopupBackdropCompositor_.SetPopupWindowPadding({}, {}, sampling))
     {
         RecoverFloatingPopupCompositionFailure(L"Position popup backdrop", E_FAIL);
         return;
@@ -1634,6 +1637,11 @@ void DesktopApp::UpdateFloatingPopupWindowBounds(
             return;
         }
         ApplyCollectionPopupBackdropAnimationFrame();
+        // The native desktop has no desktop render pass to repair a separated
+        // popup pair. Keep the live glass directly behind its content at reveal.
+        if (!customDesktopVisible_ && IsLuaPanelHostedByFloatingWindow() &&
+            collectionPopupBackdropCompositor_.IsAvailable())
+            ApplyFloatingPopupLayerPolicy();
         if (topmost && !floatingPopupModalRegion_)
             snowdesktop::NativeTooltip::RestackHoveredAbove(floatingPopupHwnd_);
         snowdesktop::performance::Value("popup", "host.width", {}, windowWidth);

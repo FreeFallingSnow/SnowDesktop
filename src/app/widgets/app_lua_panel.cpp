@@ -1,3 +1,4 @@
+#include "app/widgets/native_widget_layer.h"
 #include "app/widgets/lua_floating_windows.h"
 #include "ui/input/private_pointer.h"
 #include "ui/input/touch_input.h"
@@ -101,7 +102,7 @@ void DesktopApp::OpenLuaWidgetPanel(
                 (request.anchorRect.top + request.anchorRect.bottom) / 2};
         const auto ownerIndex = FindWidgetIndexById(request.widgetId);
         if (request.floatingGesture || (ownerIndex < widgets_.size() &&
-            widgets_[ownerIndex].barPlacement.Native()))
+            ResolveLuaWidgetFrameOwner(widgets_[ownerIndex]).barPlacement.Native()))
         {
             POINT cursor{};
             if (GetCursorPos(&cursor) && ScreenToClient(hwnd_, &cursor)) return cursor;

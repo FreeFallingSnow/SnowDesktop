@@ -26,14 +26,15 @@ inline void RestorePlacement(const layout_storage::WidgetRecord& saved,
             widget.barPlacement.visibility = saved.barVisibility;
         widget.barPlacement.shortcut = saved.barShortcut && !dock;
     }
-    if (widget.type == DesktopWidgetType::LuaScript && barPosition == WidgetBarPosition::NativeDesktop)
+    if ((widget.type == DesktopWidgetType::LuaScript || widget.type == DesktopWidgetType::LuaStack) &&
+        barPosition == WidgetBarPosition::NativeDesktop)
     {
         widget.barPlacement.position = barPosition;
         widget.nativePlacement = {decode(saved.nativeDisplay), decode(saved.nativeGroup),
             std::clamp(saved.nativeAnchorX, -32, 10032), std::clamp(saved.nativeAnchorY, -32, 10032),
             std::clamp(saved.nativeX, 0, 65535), std::clamp(saved.nativeY, 0, 65535),
-            std::clamp(saved.nativeZoom, 75, 150), saved.nativeLegacy};
-        widget.gridSpan = {std::clamp(saved.width, 1, 8), std::clamp(saved.height, 1, 8)};
+            saved.nativeLegacy, std::clamp(saved.nativeFitAxis, 0, 2)};
+        widget.gridSpan = {std::clamp(saved.width, 1, 65535), std::clamp(saved.height, 1, 65535)};
     }
     widget.gridCell = widget.barPlacement.ReplacesDesktop()
         ? GridCell{} : GridCell{decode(saved.page), saved.column, saved.row};
@@ -149,7 +150,8 @@ inline void Write(std::ostream& file, const DesktopWidget& w, Escape escape, Enc
              << "\", \"nativeGroup\": \"" << escape(p.group)
              << "\", \"nativeAnchorX\": " << p.anchorX << ", \"nativeAnchorY\": " << p.anchorY
              << ", \"nativeX\": " << p.x << ", \"nativeY\": " << p.y
-             << ", \"nativeZoom\": " << p.zoom << ", \"nativeLegacy\": " << (p.legacy ? "true" : "false");
+             << ", \"nativeFitAxis\": " << p.fitAxis
+             << ", \"nativeLegacy\": " << (p.legacy ? "true" : "false");
     }
     if (w.barPlacement.OnBar())
         file << ", \"barPosition\": " << static_cast<int>(w.barPlacement.position)

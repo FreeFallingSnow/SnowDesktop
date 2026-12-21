@@ -1,5 +1,6 @@
 #include "ui/input/private_pointer.h"
 #include "app/app.h"
+#include "app/widgets/native_widget_layer.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "common/l10n.h"
 #include "widget/runtime/widget_engine.h"
@@ -286,25 +287,81 @@ snowdesktop::control::ElementSnapshot DesktopApp::ApplicationControlElements()
             }
         }
     }
-    if (widgetEngine_ && generalSettings_.softwareDesktopEnabled && customDesktopVisible_)
+    const bool native = !customDesktopVisible_ && nativeWidgets_;
+    if (native)
+    {
+        result.coveredSurfaces.push_back("native-desktop-widget");
+        for (const auto& owner : widgets_)
+        {
+            if (!owner.barPlacement.Native()) continue;
+            const auto* active = ResolveLuaWidgetContent(&owner);
+            const auto window = nativeWidgets_->WindowFor(owner.id);
+            const auto bounds = nativeWidgets_->Bounds(owner.id);
+            if (!window || !active || !bounds || !IsWindowVisible(window)) continue;
+            const std::string root = "native-desktop-widget/" + Key(owner.id);
+            auto frame = *bounds;
+            OffsetRect(&frame, -virtualLeft_, -virtualTop_);
+            auto& element = add(root, {}, "native-desktop-widget", "group", active->title, frame, frame, window,
+                {"hover", "click", "doubleClick", "drag", "contextMenu", "scroll", "drop"});
+            element.widgetId = active->id;
+            if (owner.positionLocked) continue;
+            DesktopWidget model;
+            model.type = DesktopWidgetType::LuaScript;
+            model.id = active->id;
+            model.bounds = frame;
+            model.showTitle = active->showTitle;
+            model.cellScale = static_cast<float>(frame.right - frame.left) /
+                std::max(1, owner.gridSpan.columns * 100 - 8);
+            const auto move = model.showTitle ? GetStandaloneWidgetMoveHandleRect(model) :
+                GetStandaloneWidgetCompactMoveHandleRect(model);
+            add(root + "/move", root, "native-desktop-widget", "button", active->title,
+                move, frame, window, {"drag", "hover", "contextMenu"});
+            add(root + "/resize", root, "native-desktop-widget", "separator", active->title,
+                GetStandaloneWidgetResizeHandleRect(model), frame, window, {"drag", "hover"});
+        }
+    }
+    if (IsLuaPanelHostedByFloatingWindow() && luaWidgetPanelAnimation_.IsInteractive() &&
+        floatingPopupHwnd_ && IsWindowVisible(floatingPopupHwnd_))
+    {
+        const auto root = "lua-popup/" + Key(luaWidgetPanelRequest_.widgetId);
+        const auto panel = GetLuaWidgetPanelRect();
+        add(root, {}, "lua-popup", "pane", luaWidgetPanelRequest_.title, panel, panel,
+            floatingPopupHwnd_, {"hover", "click", "scroll", "contextMenu"});
+        const auto close = GetLuaWidgetPanelCloseRect();
+        if (!IsRectEmpty(&close))
+            add(root + "/close", root, "lua-popup", "button", luaWidgetPanelRequest_.title,
+                close, panel, floatingPopupHwnd_, {"hover", "click"});
+        result.coveredSurfaces.push_back("lua-popup");
+    }
+    if (widgetEngine_ && (native || (generalSettings_.softwareDesktopEnabled && customDesktopVisible_)))
     {
         using namespace snowdesktop::widget_runtime;
         for (const auto& widget : widgetEngine_->RuntimeAccessibilitySnapshots())
         {
             if (!widget.error.empty()) continue;
             const auto root = "lua/" + Key(widget.widgetId);
-            add(root, {}, "lua", "group", Utf8ToWide(widget.name), widget.bounds, widget.bounds, hwnd_, {"hover", "contextMenu"});
-            const POINT origin{widget.bounds.left + virtualLeft_, widget.bounds.top + virtualTop_};
+            const auto window = native ? nativeWidgets_->WindowFor(widget.widgetId) : hwnd_;
+            if (!window) continue;
+            RECT frame = widget.bounds;
+            if (native)
+            {
+                auto bounds = nativeWidgets_->Bounds(widget.widgetId);
+                if (!bounds) continue;
+                frame = *bounds;
+                OffsetRect(&frame, -virtualLeft_, -virtualTop_);
+            }
+            add(root, {}, "lua", "group", Utf8ToWide(widget.name), frame, frame, window, {"hover", "contextMenu"});
+            const POINT origin{frame.left + virtualLeft_, frame.top + virtualTop_};
             for (const auto& node : widget.nodes)
             {
                 Element element;
                 element.id = root + "/" + ElementKey(node.semanticId);
                 element.parent = node.parentIndex < widget.nodes.size() ? root + "/" + ElementKey(widget.nodes[node.parentIndex].semanticId) : root;
                 element.surface = "lua"; element.role = node.role; element.name = node.name; element.value = node.valueText;
-                element.bounds = ViewBounds(node.bounds, origin); element.clip = screen(widget.bounds);
+                element.bounds = ViewBounds(node.bounds, origin); element.clip = screen(frame);
                 if (node.clip) { const auto clip = ViewBounds(*node.clip, origin); IntersectRect(&element.clip, &element.clip, &clip); }
                 IntersectRect(&element.clip, &element.clip, &desktop);
-                element.window = hwnd_; element.enabled = node.enabled && !node.busy; element.visible = !node.offscreen;
+                element.window = window; element.enabled = node.enabled && !node.busy; element.visible = !node.offscreen;
                 element.focused = node.focused; element.checked = node.checked; element.expanded = node.expanded;
                 element.password = node.password; element.backend = ElementBackend::Lua; element.widgetId = widget.widgetId; element.nodeKey = node.key;
                 element.actions = {"hover"};

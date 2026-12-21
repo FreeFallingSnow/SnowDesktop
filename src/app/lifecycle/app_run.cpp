@@ -1623,13 +1623,13 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
             {
                 if (widget.id != widgetId || widget.type != DesktopWidgetType::LuaScript)
                     continue;
-                if (widget.barPlacement.Native())
+                const auto& frameOwner = ResolveLuaWidgetFrameOwner(widget);
+                if (frameOwner.barPlacement.Native())
                 {
                     if (nativeWidgets_ && snowdesktop::widget_composition_layer_rules::SurfaceIncludesDesktop(surface))
                         nativeWidgets_->Invalidate(widgetId, requestedDirty);
                     return;
                 }
-                const auto& frameOwner = ResolveLuaWidgetFrameOwner(widget);
                 const bool dockMember = &frameOwner != &widget &&
                     snowdesktop::IsDockWidgetPosition(frameOwner.barPlacement.position);
                 if ((widget.barPlacement.OnBar() || dockMember) &&

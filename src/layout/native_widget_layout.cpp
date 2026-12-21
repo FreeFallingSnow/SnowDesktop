@@ -13,9 +13,13 @@ int Width(const Item& item) { return item.cols * 100 - 8; }
 int Height(const Item& item) { return item.rows * (item.saved.legacy ? 124 : 100) - 8; }
 LONG Px(int value, float scale) { return std::lround(value * scale); }
 
-float Scale(const Display& display, int zoom)
+float Scale(const Display& display, float zoom)
 {
-    return static_cast<float>(display.dpi) * std::clamp(zoom, 75, 150) / 9600.f;
+    // Even a single cell must fit on this output. Limit the projected scale
+    // before converting to pixels, without truncating the saved preference.
+    return std::min({static_cast<float>(display.dpi) * std::max(1.f, zoom) / 9600.f,
+        static_cast<float>(display.work.right - display.work.left) / 92.f,
+        static_cast<float>(display.work.bottom - display.work.top) / 92.f});
 }
 
 RECT Interior(const Display& display, float scale, LONG width, LONG height)
@@ -97,9 +101,8 @@ int Anchor(LONG pos, LONG travel, float scale)
 }
 }
 
-void Project(std::span<Item> items, std::span<const Display> displays)
+static bool ProjectGroups(std::span<Item> items, std::span<const Display> displays, float factor)
 {
-    if (displays.empty()) return;
     std::vector<bool> used(items.size());
     std::vector<RECT> occupied;
     // Give the attached screens priority over temporarily displaced groups.
@@ -125,7 +128,14 @@ void Project(std::span<Item> items, std::span<const Display> displays)
             right = std::max(right, p.x + Width(items[j]));
             bottom = std::max(bottom, p.y + Height(items[j]));
         }
-        const float scale = std::min({Scale(d, root.zoom),
+        float requested = Scale(d, items[i].zoom);
+        if (group.size() > 1 && root.fitAxis)
+        {
+            const float horizontal = static_cast<float>(d.work.right - d.work.left) / (right - left + 32);
+            const float vertical = static_cast<float>(d.work.bottom - d.work.top) / (bottom - top + 32);
+            requested = std::min(horizontal, vertical);
+        }
+        const float scale = std::min({requested * factor,
             static_cast<float>(d.work.right - d.work.left) / (right - left),
             static_cast<float>(d.work.bottom - d.work.top) / (bottom - top)});
         const LONG w = Px(right - left, scale), h = Px(bottom - top, scale);
@@ -144,7 +154,7 @@ void Project(std::span<Item> items, std::span<const Display> displays)
             RECT candidate = member(items[j]), hit{};
             if (std::ranges::any_of(occupied, [&](const RECT& r) { return IntersectRect(&hit, &r, &candidate); }))
             {
-                FreeRect(box, work, occupied, Px(8, scale));
+                if (!FreeRect(box, work, occupied, Px(8, scale))) return false;
                 break;
             }
         }
@@ -153,8 +163,84 @@ void Project(std::span<Item> items, std::span<const Display> displays)
             auto& it = items[j];
             it.screen = static_cast<size_t>(match - displays.begin());
             it.rect = member(it);
+            if (IsRectEmpty(&it.rect)) return false;
             it.scale = scale;
             occupied.push_back(it.rect);
+        }
+    }
+    return true;
+}
+
+// Keep saved monitor identities and anchors immutable during topology changes.
+// Try the original sizes first. On overflow, give each displaced display its
+// own temporary area and reduce the whole layout together within that area.
+void Project(std::span<Item> items, std::span<const Display> displays)
+{
+    if (displays.empty() || items.empty()) return;
+    for (auto& it : items) it.compacted = false;
+    if (ProjectGroups(items, displays, 1.f)) return;
+    for (size_t screen = 0; screen < displays.size(); ++screen)
+    {
+        std::vector<std::wstring> sources;
+        for (const auto& it : items)
+        {
+            const auto found = std::ranges::find(displays, it.saved.display, &Display::id);
+            if ((found == displays.end() ? size_t{0} : static_cast<size_t>(found - displays.begin())) != screen)
+                continue;
+            if (std::ranges::find(sources, it.saved.display) == sources.end()) sources.push_back(it.saved.display);
+        }
+        if (sources.empty()) continue;
+        const auto& display = displays[screen];
+        const auto work = display.work;
+        const int width = work.right - work.left, height = work.bottom - work.top;
+        const int count = static_cast<int>(sources.size());
+        const int columns = std::clamp(static_cast<int>(std::lround(std::sqrt(
+            static_cast<double>(count) * width / height))), 1, count);
+        const int rows = (count + columns - 1) / columns;
+        for (int part = 0; part < count; ++part)
+        {
+            Display area = display;
+            area.id = sources[part];
+            const int x = part % columns, y = part / columns;
+            const int across = std::min(columns, count - y * columns);
+            area.work = {work.left + width * x / across, work.top + height * y / rows,
+                work.left + width * (x + 1) / across, work.top + height * (y + 1) / rows};
+            std::vector<Item> group;
+            for (const auto& it : items)
+                if (it.saved.display == area.id) group.push_back(it);
+            // Layout can fail before a full area is occupied because of gaps
+            // or locked group geometry. Retry at successively smaller scales.
+            float factor = 1.f;
+            while (!ProjectGroups(group, std::span<const Display>(&area, 1), factor))
+            {
+                factor *= .9f;
+                if (factor < .001f)
+                {
+                    // Extremely small work areas may have fewer pixels than
+                    // the combined logical spans. Keep each instance reachable.
+                    const int n = static_cast<int>(group.size());
+                    const int cols = static_cast<int>(std::ceil(std::sqrt(static_cast<double>(n))));
+                    const int lines = (n + cols - 1) / cols;
+                    const auto w = std::max(1L, (area.work.right - area.work.left) / cols);
+                    const auto h = std::max(1L, (area.work.bottom - area.work.top) / lines);
+                    for (int k = 0; k < n; ++k)
+                    {
+                        auto& it = group[k];
+                        it.scale = std::min(static_cast<float>(w) / Width(it), static_cast<float>(h) / Height(it));
+                        it.rect = At(area.work.left + k % cols * w, area.work.top + k / cols * h,
+                            std::max(1L, Px(Width(it), it.scale)), std::max(1L, Px(Height(it), it.scale)));
+                    }
+                    break;
+                }
+            }
+            size_t next = 0;
+            for (auto& it : items)
+                if (it.saved.display == area.id)
+                {
+                    it = std::move(group[next++]);
+                    it.screen = screen;
+                    it.compacted = count > 1 || factor < 1.f;
+                }
         }
     }
 }
@@ -164,7 +250,9 @@ bool Place(std::span<Item> items, size_t index, std::span<const Display> display
 {
     auto& it = items[index];
     const auto& d = displays[target];
-    const float scale = Scale(d, it.saved.zoom);
+    const float scale = std::min({it.compacted && it.screen == target ? it.scale : Scale(d, it.zoom),
+        static_cast<float>(d.work.right - d.work.left) / Width(it),
+        static_cast<float>(d.work.bottom - d.work.top) / Height(it)});
     const LONG w = Px(Width(it), scale), h = Px(Height(it), scale);
     const LONG gap = Px(8, scale), radius = Px(12, scale);
     const auto work = Interior(d, scale, w, h);
@@ -203,11 +291,95 @@ bool Place(std::span<Item> items, size_t index, std::span<const Display> display
         obstacles.insert(obstacles.end(), icons.begin(), icons.end());
         if (!FreeRect(rect, work, obstacles, gap)) obstacles.resize(count);
     }
-    if (!FreeRect(rect, work, obstacles, gap)) return false;
+    if (!FreeRect(rect, work, obstacles, gap))
+    {
+        if (!automatic) return false;
+        // Adding to a full layout must not overwrite another widget. Project
+        // will compute a temporary fit after the new anchor has been saved.
+        it.saved.display = d.id;
+        it.saved.group.clear();
+        it.saved.x = it.saved.y = 0;
+        it.saved.anchorX = 10000;
+        it.saved.anchorY = 0;
+        it.compacted = true;
+        it.screen = target;
+        it.rect = At(work.right - w, work.top, w, h);
+        it.scale = scale;
+        return true;
+    }
     it.rect = rect;
     it.screen = target;
     it.scale = scale;
     return true;
+}
+
+// The last widget in a row can be slightly wider than the gap left at
+// the edge. Match the intended drop before FreeRect moves it to another row.
+// Work in logical pitches, rounding shared boundaries only once on projection.
+bool JoinEdges(std::span<Item> items, size_t index, std::span<const Display> displays,
+    size_t target, POINT origin)
+{
+    const auto& d = displays[target];
+    const auto& moving = items[index];
+    const float scale = Scale(d, moving.zoom);
+    const auto w = Px(Width(moving), scale), h = Px(Height(moving), scale);
+    const auto area = Interior(d, scale, w, h);
+    const auto tolerance = Px(24, scale);
+    for (const bool horizontal : {true, false})
+    {
+        const auto first = [&](RECT r) { return horizontal ? r.left : r.top; };
+        const auto last = [&](RECT r) { return horizontal ? r.right : r.bottom; };
+        const auto nearSide = [&](RECT r) { return horizontal ? r.top : r.left; };
+        const auto farSide = [&](RECT r) { return horizontal ? r.bottom : r.right; };
+        const auto dropped = At(origin.x, origin.y, w, h);
+        const bool farEdge = std::abs(farSide(dropped) - farSide(area)) <= tolerance;
+        if (!farEdge && std::abs(nearSide(dropped) - nearSide(area)) > tolerance) continue;
+        const bool prepend = first(dropped) <= first(area) + tolerance;
+        if (!prepend && last(dropped) < last(area) - tolerance) continue;
+        std::vector<size_t> run;
+        for (size_t i = 0; i < items.size(); ++i)
+        {
+            const auto& other = items[i];
+            if (i == index || other.screen != target || other.compacted || other.saved.display != d.id) continue;
+            const auto error = farEdge ? farSide(other.rect) - farSide(area) : nearSide(other.rect) - nearSide(area);
+            if (std::abs(error) <= tolerance) run.push_back(i);
+        }
+        if (run.empty()) continue;
+        std::ranges::sort(run, {}, [&](size_t i) { return first(items[i].rect); });
+        if (prepend ? last(items[run.back()].rect) < last(area) - tolerance :
+            first(items[run.front()].rect) > first(area) + tolerance) continue;
+        bool connected = true;
+        for (size_t i = 1; i < run.size(); ++i)
+            if (std::abs(first(items[run[i]].rect) - last(items[run[i - 1]].rect) - Px(8, scale)) > tolerance)
+                connected = false;
+        if (!connected) continue;
+        const auto remaining = prepend ? first(items[run.front()].rect) - first(area)
+            : last(area) - last(items[run.back()].rect);
+        const auto pitch = horizontal ? Width(moving) + 8 : Height(moving) + 8;
+        if (std::abs(remaining - Px(pitch, scale)) > Px(horizontal ? 100 : 124, scale)) continue;
+        run.insert(prepend ? run.begin() : run.end(), index);
+        int cross = 0;
+        for (auto i : run) cross = std::max(cross, horizontal ? Height(items[i]) : Width(items[i]));
+        auto group = moving.id + L":edge";
+        while (std::ranges::any_of(items, [&](const auto& it) { return it.saved.group == group; }))
+            group += L"#";
+        int offset = 0;
+        for (auto i : run)
+        {
+            auto& it = items[i];
+            auto& p = it.saved;
+            p.display = d.id;
+            p.group = group;
+            p.fitAxis = horizontal ? 1 : 2;
+            p.anchorX = !horizontal && farEdge ? 10000 : 0;
+            p.anchorY = horizontal && farEdge ? 10000 : 0;
+            p.x = horizontal ? offset : farEdge ? cross - Width(it) : 0;
+            p.y = !horizontal ? offset : farEdge ? cross - Height(it) : 0;
+            offset += (horizontal ? Width(it) : Height(it)) + 8;
+        }
+        return true;
+    }
+    return false;
 }
 
 void Commit(std::span<Item> items, size_t index, std::span<const Display> displays)
@@ -227,7 +399,7 @@ void Commit(std::span<Item> items, size_t index, std::span<const Display> displa
         {
             auto& other = items[j];
             if (other.screen != target || other.saved.display != display.id ||
-                other.scale != scale || !Adjacent(r, other.rect, Px(8, scale)) ||
+                other.compacted || other.scale != scale || !Adjacent(r, other.rect, Px(8, scale)) ||
                 std::ranges::find(members, j) != members.end()) continue;
             members.push_back(j);
             UnionRect(&bounds, &bounds, &other.rect);
@@ -256,9 +428,10 @@ void Commit(std::span<Item> items, size_t index, std::span<const Display> displa
         for (auto j : remaining)
         {
             auto& item = items[j];
+            if (item.compacted || item.saved.display != displays[item.screen].id) continue;
+            item.saved.fitAxis = 0;
             item.saved.group = items[remaining.front()].id;
             const auto& home = displays[item.screen];
-            if (item.saved.display != home.id) continue;
             const auto area = Interior(home, item.scale, rest.right - rest.left, rest.bottom - rest.top);
             item.saved.anchorX = Anchor(rest.left - area.left, area.right - area.left - (rest.right - rest.left), item.scale);
             item.saved.anchorY = Anchor(rest.top - area.top, area.bottom - area.top - (rest.bottom - rest.top), item.scale);
@@ -269,6 +442,7 @@ void Commit(std::span<Item> items, size_t index, std::span<const Display> displa
     for (auto j : members)
     {
         auto& it = items[j];
+        it.saved.fitAxis = 0;
         it.saved.group = group;
         it.saved.anchorX = ax;
         it.saved.anchorY = ay;

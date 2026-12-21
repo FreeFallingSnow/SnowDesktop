@@ -2083,9 +2083,9 @@ private:
     // ── Context menus ───────────────────────────────────────
     /** @brief 显示桌面背景上下文菜单。 @param screenPoint 屏幕坐标 */
     void ShowBackgroundContextMenu(POINT screenPoint);
-    enum class AddWidgetSurface { Dock, StatusBar, MergedBar };
+    enum class AddWidgetSurface { Dock, StatusBar, MergedBar, NativeDesktop, NativeTray };
     /** @brief 显示精简的“添加组件”菜单。 @param screenPoint 菜单锚点 */
-    void ShowAddWidgetMenu(POINT screenPoint, bool native = false);
+    void ShowAddWidgetMenu(POINT screenPoint);
     void AppendBarAddWidgetMenu(HMENU menu);
     UINT ShowBarWidgetContextMenu(HMENU menu, POINT screenPoint, HWND owner,
         AddWidgetSurface surface, HMONITOR monitor, bool placeOutsideDock,
@@ -2093,7 +2093,8 @@ private:
         std::function<void()>& applyWidget, snowdesktop::modern_menu::ExitReason* exitReason,
         const std::function<void(snowdesktop::modern_menu::Options&)>& configure,
         const snowdesktop::shell_extensions::Request* shellRequest = nullptr,
-        const std::function<void(UINT, std::vector<snowdesktop::modern_menu::Item>&)>& prepareSubmenu = {});
+        const std::function<void(UINT, std::vector<snowdesktop::modern_menu::Item>&)>& prepareSubmenu = {},
+        const RECT* capturedTraySurface = nullptr);
     snowdesktop::component_preview::Model BuildAddWidgetMenuPreview(
         UINT command, const std::wstring& packageId = {},
         std::optional<snowdesktop::WidgetBarPosition> barTarget = std::nullopt, bool native = false);
@@ -4146,6 +4147,8 @@ private:
     std::unique_ptr<snowdesktop::SystemPanel> systemPanel_;
     void InitializeLuaFloatingWindows();
     void RefreshNativeWidgets();
+    bool MoveWidgetToNativeDesktop(const std::wstring& id, POINT screen,
+        const snowdesktop::lua_stack::MemberDrag* member, bool automatic = false);
     std::shared_ptr<NativeWidgetLayer> nativeWidgets_;
     std::function<bool(UINT)> AppendFloatingMenu(HMENU menu, const std::wstring& widgetId);
     std::unique_ptr<WidgetEngine> widgetEngine_;

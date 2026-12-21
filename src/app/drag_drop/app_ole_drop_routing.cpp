@@ -1,6 +1,7 @@
 #include "ui/input/private_pointer.h"
 #include "ui/input/touch_input.h"
 #include "app/app.h"
+#include "app/widgets/native_widget_layer.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "app/popup/categorized_popup_scope.h"
 #include "dock/dock_window_preview.h"
@@ -15,6 +16,17 @@ size_t DesktopApp::HitTestLuaFileDropTarget(POINT point) const
 {
     if (!widgetEngine_ || IsPointOccludedByOpenPopup(point))
         return static_cast<size_t>(-1);
+    if (!customDesktopVisible_ && nativeWidgets_)
+    {
+        const POINT screen{point.x + virtualLeft_, point.y + virtualTop_};
+        std::wstring id;
+        RECT frame{};
+        if (!luaWidgetPanelRequest_.modal &&
+            nativeWidgets_->ContentAt(ResolveWindowBelowDragPreviewAt(screen), screen, id, frame) &&
+            widgetEngine_->HasFileDropTarget(id, screen.x - frame.left, screen.y - frame.top))
+            return FindWidgetIndexById(id);
+        return static_cast<size_t>(-1);
+    }
     const auto index = HitTestStandaloneWidgetIndex(point);
     if (index >= widgets_.size() || (widgets_[index].HasCollectionRenderer() || widgets_[index].collectionRenderer) || !IsLuaDesktopSurface(widgets_[index]) ||
         HitTestStandaloneWidget(index, point) != WidgetHit::Content)
@@ -59,6 +71,15 @@ std::optional<DesktopApp::LuaTextDropSurface> DesktopApp::FindLuaTextDropSurface
         if (luaWidgetPanelRequest_.modal || LuaWidgetPanelContains(panel, point)) return std::nullopt;
     }
     if (IsPointOccludedByOpenPopup(point)) return std::nullopt;
+    if (!customDesktopVisible_ && nativeWidgets_)
+    {
+        const POINT screen{point.x + virtualLeft_, point.y + virtualTop_};
+        std::wstring id;
+        RECT frame{};
+        if (nativeWidgets_->ContentAt(ResolveWindowBelowDragPreviewAt(screen), screen, id, frame))
+            return LuaTextDropSurface{id, "desktop", {screen.x - frame.left, screen.y - frame.top}};
+        return std::nullopt;
+    }
     const auto index = HitTestStandaloneWidgetIndex(point);
     if (index >= widgets_.size() ||
         HitTestStandaloneWidget(index, point) != WidgetHit::Content)
@@ -465,7 +486,7 @@ bool DesktopApp::IsDesktopInteractionSurfaceWindow(
 {
     if (!window)
         return false;
-    if (IsKnownDesktopSurfaceWindow(window))
+    if (IsKnownDesktopSurfaceWindow(window) || (nativeWidgets_ && nativeWidgets_->Owns(window)))
         return true;
 
     HWND root = GetAncestor(window, GA_ROOT);

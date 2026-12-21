@@ -61,7 +61,7 @@ Value DemoValue(const snowdesktop::demo::ExportState& state)
         {"startedUnixMs", Number(static_cast<double>(state.startedUnixMs))},
         {"finishedUnixMs", Number(static_cast<double>(state.finishedUnixMs))}, {"manifest", state.manifest}});
 }
-Value WidgetValue(const DesktopWidget& widget, bool grouped)
+Value WidgetValue(const DesktopWidget& widget, bool grouped, RECT bounds)
 {
     const char* type = "unknown";
     switch (widget.type)
@@ -80,7 +80,7 @@ Value WidgetValue(const DesktopWidget& widget, bool grouped)
         {"title", String(WideToUtf8(widget.title))}, {"pageId", String(WideToUtf8(widget.gridCell.pageId))},
         {"column", Number(widget.gridCell.column)}, {"row", Number(widget.gridCell.row)},
         {"columns", Number(widget.gridSpan.columns)}, {"rows", Number(widget.gridSpan.rows)},
-        {"grouped", Boolean(grouped)}, {"bounds", Rect(widget.bounds)},
+        {"grouped", Boolean(grouped)}, {"bounds", Rect(bounds)},
         {"activeMemberId", String(widget.type == DesktopWidgetType::LuaStack ? WideToUtf8(widget.activeCategoryId) : "")},
         {"memberCount", Number(static_cast<double>(widget.childWidgetIds.size()))}, {"memberIds", std::move(members)}});
 }
@@ -118,7 +118,8 @@ snowdesktop::control::Value DesktopApp::ApplicationControlLayout(bool includeDes
     std::unordered_map<std::wstring, std::string> owners;
     for (const auto& widget : widgets_)
     {
-        auto value = WidgetValue(widget, IsGroupedWidget(widget));
+        auto value = WidgetValue(widget, IsGroupedWidget(widget),
+            widget.barPlacement.Native() ? GetStandaloneWidgetFrameRect(widget) : widget.bounds);
         if (includeDesktopItems && IsGroupWidgetType(widget.type))
             value.object.at("activeMemberId") = String(WideToUtf8(widget.activeCategoryId));
         if (includeDesktopItems && widget.type == DesktopWidgetType::FolderMapping)
@@ -181,7 +182,7 @@ snowdesktop::control::Value DesktopApp::HandleApplicationControl(
     using namespace snowdesktop::control;
     if (!startupInitializationComplete_ || exitRequested_)
         throw Error("not_ready", "Application is starting or shutting down");
-    if (method == "input.begin" || method == "input.pointer" || method == "input.keyboard" || method == "input.state" || method == "input.end")
+    if (method == "ui.openTrayMenu" || method == "input.begin" || method == "input.pointer" || method == "input.keyboard" || method == "input.state" || method == "input.end")
         return HandlePrivatePointer(method, params);
     if (method == "settings.search" || method == "settings.catalog" || method == "settings.get" ||
         method == "settings.update" || method == "settings.reset" || method == "settings.action")
@@ -314,7 +315,8 @@ snowdesktop::control::Value DesktopApp::HandleApplicationControl(
     {
         Fields(params, {"id"});
         const auto index = widgetIndex();
-        return Object({{"widget", WidgetValue(widgets_[index], IsGroupedWidget(widgets_[index]))},
+        return Object({{"widget", WidgetValue(widgets_[index], IsGroupedWidget(widgets_[index]),
+            widgets_[index].barPlacement.Native() ? GetStandaloneWidgetFrameRect(widgets_[index]) : widgets_[index].bounds)},
             {"layoutRevision", ApplicationControlLayout().object.at("layoutRevision")}});
     }
     if (method == "widgets.agentActions")

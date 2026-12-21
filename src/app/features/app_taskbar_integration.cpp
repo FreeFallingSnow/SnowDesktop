@@ -1,3 +1,4 @@
+#include "app/widgets/native_widget_layer.h"
 #include "app/app.h"
 #include "common/l10n.h"
 #include "dock/dock_settings_rules.h"
@@ -173,6 +174,7 @@ bool DesktopApp::IsShellDesktopForegroundWindow(HWND window) const
 
 void DesktopApp::HandleDockForegroundInteractionChanged(HWND window, DWORD eventTime)
 {
+    if (nativeWidgets_) nativeWidgets_->CheckOrder();
     if (!dockActivationIntent_.expired() && window && window == GetForegroundWindow())
         ObserveDockActivationSelection(window, eventTime, false);
     if (window)

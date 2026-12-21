@@ -213,12 +213,13 @@ void LuaScript::DrawInternal(ID2D1DeviceContext* context, RECT rect,
         data_ = app_->ResolveLuaWidgetContent(data_);
         if (!data_) return;
     }
-    const auto& presentation = preview ? *data_ : app_->ResolveLuaWidgetFrameOwner(*data_);
+    const auto& presentation = preview || data_->barPlacement.Native()
+        ? *data_ : app_->ResolveLuaWidgetFrameOwner(*data_);
     recordingPhase.emplace("widget.composition", "state.prepare", data_->id);
     const auto savedPageId = presentation.gridCell.pageId;
     // A stacked collection may retain a placement on another monitor.
     // The projected frame is also the frame used by its desktop surface.
-    const RECT frame = preview ? rect : app_->GetStandaloneWidgetFrameRect(*data_);
+    const RECT frame = preview || data_->barPlacement.Native() ? rect : app_->GetStandaloneWidgetFrameRect(*data_);
     if (IsRectEmptyRect(frame)) return;
 
     const bool selected = presentation.selected || state == 2;
@@ -230,7 +231,11 @@ void LuaScript::DrawInternal(ID2D1DeviceContext* context, RECT rect,
         (ownsPopup || (presentation.selected && retainSelectionOutline));
     const bool native = !preview && presentation.barPlacement.Native();
     POINT renderPointer = preview ? GetRenderPointer() : app_->lastMousePoint_;
-    if (native && GetCursorPos(&renderPointer)) ScreenToClient(app_->hwnd_, &renderPointer);
+    if (native && snowdesktop::private_pointer::CursorPosition(&renderPointer))
+    {
+        renderPointer.x -= app_->virtualLeft_;
+        renderPointer.y -= app_->virtualTop_;
+    }
     const bool touchSelection = !preview && !snowdesktop::touch_input::CanHover() &&
         !snowdesktop::private_pointer::Active();
     const bool hovered = touchSelection ? presentation.selected : PtInRect(&frame, renderPointer) != FALSE;
@@ -483,6 +488,7 @@ void LuaScript::DrawInternal(ID2D1DeviceContext* context, RECT rect,
         engine->HasBackgroundLayer(data_->id);
     if (surfacePaint)
     {
+        if (native) surfacePaint->appearance = effectSettings;
         surfacePaint->outline = outline.local;
         surfacePaint->authoredBackground = hasBackgroundLayer;
         surfacePaint->backgroundKnown = !hasBackgroundLayer;

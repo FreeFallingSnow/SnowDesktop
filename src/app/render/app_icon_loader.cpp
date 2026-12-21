@@ -1,3 +1,4 @@
+#include "app/widgets/native_widget_layer.h"
 #include "app/app.h"
 #include "common/l10n.h"
 #include "app/tray/desktop_icon_visibility_menu.h"
@@ -800,6 +801,22 @@ void DesktopApp::SetSoftwareDesktopEnabled(bool enabled, bool persist)
 // publish a temporary reveal to settings. The ordinary toggle owns those steps.
 void DesktopApp::SetSoftwareDesktopPresentation(bool enabled)
 {
+    if (enabled != customDesktopVisible_)
+    {
+        // An outgoing Lua surface can still own capture, focus, or a queued
+        // popup replacement during either animation. Retire it before reload.
+        if (nativeWidgets_) nativeWidgets_->CancelInput();
+        luaPanelOutsidePressGeneration_ = 0;
+        luaWidgetTooltip_.Hide();
+        pendingLuaWidgetPanelOpen_.reset();
+        pendingNativeBarPanelOpen_ = {};
+        if (!luaWidgetPanelRequest_.widgetId.empty()) FinalizeCloseLuaWidgetPanel(false);
+        if (widgetEngine_)
+        {
+            widgetEngine_->CancelInteractionPointerPress("desktop");
+            widgetEngine_->BlurHostInput(false);
+        }
+    }
     if (!enabled) EndDesktopPassthrough(false);
     customDesktopVisible_ = enabled;
     RefreshNativeWidgets();

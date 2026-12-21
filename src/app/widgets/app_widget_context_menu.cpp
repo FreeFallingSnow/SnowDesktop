@@ -1244,7 +1244,7 @@ void DesktopApp::ShowWidgetContextMenu(
                 setFluentIcon(menu, reinterpret_cast<UINT_PTR>(dimensions), snowdesktop::menu_fluent_glyphs::kCompactGrid);
             }
         }
-        else AppendMenuW(menu, MF_STRING, hoverToggleCommand, hoverLabel.c_str());
+        AppendMenuW(menu, MF_STRING, hoverToggleCommand, hoverLabel.c_str());
         if (showExpandOnHoverOption)
         {
             const std::wstring expandLabel = toggleLabel(
@@ -1523,9 +1523,23 @@ void DesktopApp::ShowWidgetContextMenu(
                 luaMenuActions, luaRefreshIcons, items)) return closeMenu();
         return true;
     };
+    const bool nativeMenu = nativeLayer && !floating;
+    if (nativeMenu)
+    {
+        if (GetMenuItemCount(menu) > 0) AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        AppendBarAddWidgetMenu(menu);
+        AppendMenuW(menu, MF_STRING, kContextSettingsCommand, _LW("app.menu.settings"));
+        SetMenuItemIcon(menu, kContextSettingsCommand, L"\uF013",
+            MenuIconFont::BuiltinFluentFromLegacy, snowdesktop::menu_icon::BuiltinIcon::Settings);
+    }
     if (showWidgetCommands) snowdesktop::background_menu_order::Mark(menu);
+    std::function<void()> applyNativeWidget;
     std::function<void()> applyDockMenu;
-    const UINT command = dockRenameAnchor && widget.gridCell.pageId == kDockPageId
+    const UINT command = nativeMenu
+        ? ShowBarWidgetContextMenu(menu, screenPoint, controlHwnd_ ? controlHwnd_ : hwnd_,
+            AddWidgetSurface::NativeDesktop, MonitorFromPoint(screenPoint, MONITOR_DEFAULTTONEAREST),
+            false, applyMenuCommand, applyNativeWidget, nullptr, {}, &shellRequest, prepareSubmenu)
+        : dockRenameAnchor && widget.gridCell.pageId == kDockPageId
         ? ShowDockItemContextMenu(menu, screenPoint, hwnd_, applyDockMenu,
             applyMenuCommand, &shellRequest, prepareSubmenu)
         : ShowModernMenu(menu, screenPoint, nativeLayer ? controlHwnd_ : hwnd_, dockRenameAnchor.has_value(), false, nullptr,
@@ -1534,10 +1548,27 @@ void DesktopApp::ShowWidgetContextMenu(
     DestroyMenu(menu);
     ClearMenuIcons();
 
+    if (applyNativeWidget) return applyNativeWidget();
+    if (nativeMenu && command == kContextSettingsCommand)
+    {
+        ShowSettingsWindow();
+        return;
+    }
+    if (nativeMenu && (command == kContextWidgetShowOnHoverOn || command == kContextWidgetShowOnHoverOff))
+    {
+        const auto index = FindWidgetIndexById(stackMenuId.empty() ? menuWidgetId : stackMenuId);
+        if (index < widgets_.size() && widgets_[index].barPlacement.Native())
+        {
+            widgets_[index].showOnHoverOnly = command == kContextWidgetShowOnHoverOn;
+            RefreshNativeWidgets();
+            RequestLayoutSave();
+        }
+        return;
+    }
     if (nativeLayer && (command == kNativeShapeSquare || command == kNativeShapeClassic ||
         (command == kContextWidgetToggleLock && canLock)))
     {
-        const auto index = FindWidgetIndexById(menuWidgetId);
+        const auto index = FindWidgetIndexById(stackMenuId.empty() ? menuWidgetId : stackMenuId);
         if (index >= widgets_.size() || !widgets_[index].barPlacement.Native()) return;
         auto& frame = widgets_[index];
         if (command == kContextWidgetToggleLock) frame.positionLocked = lockRequested;
@@ -1545,6 +1576,7 @@ void DesktopApp::ShowWidgetContextMenu(
         {
             frame.nativePlacement.legacy = command == kNativeShapeClassic;
             frame.nativePlacement.group.clear();
+            frame.nativePlacement.fitAxis = 0;
             frame.nativePlacement.x = frame.nativePlacement.y = 0;
         }
         RequestLayoutSave();
@@ -1692,7 +1724,7 @@ void DesktopApp::ShowWidgetContextMenu(
         // surface (for example the logical-slot picker), which must keep the
         // focus it establishes.
         RestoreDesktopWindowLayer();
-        RestoreInteractionInputFocus();
+        if (!nativeLayer) RestoreInteractionInputFocus();
         size_t itemIndex = static_cast<size_t>(command - kContextLuaWidgetMenuFirst);
         if (itemIndex < luaMenuActions.size() && widgetEngine_ && currentLuaOwner() < widgets_.size())
         {
@@ -1707,6 +1739,11 @@ void DesktopApp::ShowWidgetContextMenu(
     {
         const bool touch = !snowdesktop::private_pointer::Active() &&
             snowdesktop::touch_input::IsCurrentTouchInput();
+        if (nativeLayer)
+        {
+            SelectLuaStackMember(stackMenuId, *member);
+            return;
+        }
         RestoreDesktopWindowLayer();
         RestoreInteractionInputFocus();
         if (SelectLuaStackMember(stackMenuId, *member))

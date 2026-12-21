@@ -1,3 +1,4 @@
+#include "app/widgets/native_widget_layer.h"
 #include "ui/input/private_pointer.h"
 #include "ui/menu/keyboard_context_menu.h"
 #include "ui/input/touch_input.h"
@@ -181,6 +182,7 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         namespace show = snowdesktop::taskbar_hook::show_desktop;
         namespace minimize = snowdesktop::dock_minimize;
         const bool minimizeAll = msg == show::PrepareMinimizeAllMessage();
+        if (nativeWidgets_) nativeWidgets_->CheckOrder();
         const auto enabledProperty = minimizeAll ? minimize::kMinimizeAllEnabledProperty : minimize::kShowDesktopSlideEnabledProperty;
         const HWND taskbar = reinterpret_cast<HWND>(wp);
         if (!taskbar || taskbar != FindWindowW(L"Shell_TrayWnd", nullptr) ||

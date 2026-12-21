@@ -6,6 +6,7 @@
 #include <optional>
 #include <vector>
 
+namespace snowdesktop::widget_runtime { struct WidgetSurfacePaint; }
 class WidgetEngine;
 struct ID2D1Device;
 struct ID2D1DeviceContext;
@@ -25,17 +26,34 @@ public:
         std::function<bool()> enabled, modal;
         std::function<std::vector<Item>()> collect;
         std::function<void(std::span<const Item>)> save;
-        std::function<void(const Item&, ID2D1DeviceContext*, const Display&, POINT)> draw;
+        std::function<void(const Item&, ID2D1DeviceContext*, const Display&, POINT,
+            snowdesktop::widget_runtime::WidgetSurfacePaint*)> draw;
         std::function<Hit(const Item&, POINT)> hit;
         std::function<bool(const Item&, POINT, POINT)> placeholder;
         std::function<void(const std::wstring&, POINT, POINT)> menu;
-        std::function<float()> radius, blur;
+        std::function<float()> zoom;
+        std::function<void()> syncTooltip;
+        std::function<bool(HWND)> registerDrop;
+        std::function<std::function<void()>(const std::wstring&)> takeDrag;
+        std::function<void(const Item&, POINT)> dragHint;
+        std::function<unsigned(const std::wstring&, bool)> press;
+        std::function<void(unsigned)> release;
+        std::function<bool(const Item&, POINT)> drop;
+        std::function<void(const std::wstring&, int)> scroll;
     };
     NativeWidgetLayer(WidgetEngine& engine, Services services);
     ~NativeWidgetLayer();
     void Refresh();
+    void CheckOrder();
+    void CancelInput();
+    bool Owns(HWND window) const;
+    HWND WindowAt(POINT screen) const;
+    HWND WindowFor(const std::wstring& id) const;
+    bool ContentAt(HWND hit, POINT screen, std::wstring& id, RECT& frame) const;
+    std::optional<RECT> Bounds(const std::wstring& id) const;
+    std::wstring TargetAt(POINT screen, const std::wstring& except) const;
     void Invalidate(const std::wstring& id, const std::optional<RECT>& dirty);
-    bool Add(DesktopWidget& widget, POINT point);
+    bool Add(DesktopWidget& widget, POINT point, bool automatic = true);
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
