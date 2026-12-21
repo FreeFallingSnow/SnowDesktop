@@ -2759,6 +2759,7 @@ struct StatusBar::Impl
         }
         static LRESULT CALLBACK Procedure(HWND window, UINT message, WPARAM wp, LPARAM lp)
         {
+            if (!private_pointer::MessageAllowed(window, message, wp, lp)) return 0;
             auto* self = reinterpret_cast<Window*>(GetWindowLongPtrW(window, GWLP_USERDATA));
             if (message == WM_NCCREATE)
             {
@@ -4054,6 +4055,49 @@ void StatusBar::CancelTrayMenuSession(HMONITOR monitor)
     // Clear every requested window before invoking policy, which can query us.
     if (changed && impl_->dockChanged) impl_->dockChanged(false);
 }
+std::vector<StatusBar::WidgetTarget> StatusBar::WidgetTargets() const
+{
+    std::vector<WidgetTarget> targets;
+    if (impl_->removingWindows) return targets;
+    for (const auto& [id, window] : impl_->windows)
+    {
+        (void)id;
+        if (!window || window->closing || !window->InputAvailable()) continue;
+        for (const auto& item : window->items)
+        {
+            if (!item.widget || item.widget->id.empty() || item.gameModeMasked || IsRectEmpty(&item.bounds)) continue;
+            auto bounds = item.bounds;
+            MapWindowPoints(window->hwnd, nullptr, reinterpret_cast<POINT*>(&bounds), 2);
+            targets.push_back({window->hwnd, item.widget->id, bounds, IsDockWidgetPosition(item.widget->position)});
+        }
+    }
+    return targets;
+}
+
+bool StatusBar::OwnsWidgetHost(HWND window) const
+{
+    return window && !impl_->removingWindows && std::ranges::any_of(impl_->windows, [window](const auto& entry) {
+        return entry.second && !entry.second->closing && entry.second->hwnd == window;
+    });
+}
+
+HWND StatusBar::WidgetWindowAt(POINT screen) const
+{
+    if (impl_->removingWindows) return nullptr;
+    for (const auto& [id, window] : impl_->windows)
+    {
+        (void)id;
+        if (!window || window->closing || !window->InputAvailable()) continue;
+        auto local = screen;
+        if (!ScreenToClient(window->hwnd, &local) || !window->OwnsPointer(local)) continue;
+        const auto hit = HitTestStatusBarItems(window->items, local);
+        if (!hit || *hit >= window->items.size()) continue;
+        const auto& item = window->items[*hit];
+        if (item.widget && !item.widget->id.empty() && !item.gameModeMasked) return window->hwnd;
+    }
+    return nullptr;
+}
+
 bool StatusBar::ContainsPoint(POINT screen) const
 {
     if (impl_->removingWindows) return false;

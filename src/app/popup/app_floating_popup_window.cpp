@@ -4,6 +4,7 @@
 #include "ui/menu/keyboard_context_menu.h"
 #include "ui/input/touch_input.h"
 #include "app/app.h"
+#include "app/widgets/native_widget_layer.h"
 #include "popup_resize_transition.h"
 #include "diagnostics/diagnostic_log.h"
 #include "diagnostics/window_order_log.h"
@@ -2004,15 +2005,18 @@ LRESULT DesktopApp::HandleFloatingPopupMessage(
                     const bool onFloatingPopup = IsSameWindowTree(floatingPopupHwnd_, hit) ||
                         collectionPopupBackdropCompositor_.IsBackdropWindow(hit);
                     const auto& dock = luaStackIndicator_.dockAnchor;
-                    const bool dockBridge = dock && PtInRect(&luaStackIndicator_.bridge, point);
+                    const HWND nativeOwner = !customDesktopVisible_ && nativeWidgets_ && !dock
+                        ? nativeWidgets_->WindowFor(luaStackIndicator_.stackId) : nullptr;
+                    const bool onNative = nativeOwner && hit == nativeOwner;
+                    const bool onBridge = (dock || nativeOwner) && PtInRect(&luaStackIndicator_.bridge, point);
                     const bool onDock = dock && IsSameWindowTree(dock->owner, hit);
-                    if (!onDesktop && !onFloatingPopup && !onDock && !dockBridge) HideLuaStackIndicator();
+                    if (!onDesktop && !onFloatingPopup && !onDock && !onNative && !onBridge) HideLuaStackIndicator();
                     else
                     {
                         const size_t owner = FindWidgetIndexById(luaStackIndicator_.stackId);
                         const RECT frame = owner < widgets_.size() ? GetStandaloneWidgetFrameRect(widgets_[owner]) : RECT{};
                         const bool onOwner = dock ? onDock && PtInRect(&dock->bounds, point) :
-                            onDesktop && PtInRect(&frame, point) && HitTestStandaloneWidgetIndex(point) == owner;
+                            PtInRect(&frame, point) && (onNative || (onDesktop && HitTestStandaloneWidgetIndex(point) == owner));
                         const bool onIndicator = PtInRect(&luaStackIndicator_.bounds, point) ||
                             PtInRect(&luaStackIndicator_.bridge, point);
                         const RECT cursor{point.x, point.y, point.x + 1, point.y + 1};

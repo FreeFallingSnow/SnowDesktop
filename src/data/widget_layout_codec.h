@@ -25,9 +25,10 @@ inline void RestorePlacement(const layout_storage::WidgetRecord& saved,
         if (saved.barVisibility >= 1 && saved.barVisibility <= kAllBarMonitorRoles)
             widget.barPlacement.visibility = saved.barVisibility;
         widget.barPlacement.shortcut = saved.barShortcut && !dock;
+        widget.barPlacement.nativeShortcut = widget.barPlacement.shortcut && !saved.nativeDisplay.empty();
     }
     if ((widget.type == DesktopWidgetType::LuaScript || widget.type == DesktopWidgetType::LuaStack) &&
-        barPosition == WidgetBarPosition::NativeDesktop)
+        (barPosition == WidgetBarPosition::NativeDesktop || widget.barPlacement.nativeShortcut))
     {
         widget.barPlacement.position = barPosition;
         widget.nativePlacement = {decode(saved.nativeDisplay), decode(saved.nativeGroup),
@@ -145,8 +146,9 @@ inline void Write(std::ostream& file, const DesktopWidget& w, Escape escape, Enc
     if (w.barPlacement.Native())
     {
         const auto& p = w.nativePlacement;
-        file << ", \"barPosition\": " << static_cast<int>(w.barPlacement.position)
-             << ", \"nativeDisplay\": \"" << escape(p.display)
+        if (!w.barPlacement.OnBar())
+            file << ", \"barPosition\": " << static_cast<int>(w.barPlacement.position);
+        file << ", \"nativeDisplay\": \"" << escape(p.display)
              << "\", \"nativeGroup\": \"" << escape(p.group)
              << "\", \"nativeAnchorX\": " << p.anchorX << ", \"nativeAnchorY\": " << p.anchorY
              << ", \"nativeX\": " << p.x << ", \"nativeY\": " << p.y

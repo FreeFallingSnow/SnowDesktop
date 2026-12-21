@@ -424,14 +424,17 @@ std::wstring DesktopApp::ApplyWidgetPreviewSettings(POINT screenPoint,
     const bool enumerateFolder =
         widget.type == DesktopWidgetType::FolderMapping;
     const std::wstring createdId = widget.id;
-    if (nativeLayer)
-    {
+    const auto placeNativeCard = [&] {
         RefreshNativeWidgets();
-        widget.barPlacement.position = settings.barPosition;
+        widget.barPlacement.position = snowdesktop::WidgetBarPosition::NativeDesktop;
         ConfigureWidgetGridLimits(widget);
         widget.gridSpan = snowdesktop::widget_displacement::ClampSpan(widget, span,
             std::max(span.columns, widget.minGridSpan.columns), std::max(span.rows, widget.minGridSpan.rows));
-        if (!nativeWidgets_ || !nativeWidgets_->Add(widget, screenPoint))
+        return nativeWidgets_ && nativeWidgets_->Add(widget, screenPoint);
+    };
+    if (nativeLayer)
+    {
+        if (!placeNativeCard())
         {
             widgetEngine_->DeleteWidgetInstance(createdId);
             snowdesktop::operation_feedback::ShowMessageBox(controlHwnd_,
@@ -494,7 +497,16 @@ std::wstring DesktopApp::ApplyWidgetPreviewSettings(POINT screenPoint,
             widgetEngine_->DeleteWidgetInstance(createdId);
             return {};
         }
-        if (!dock && presentation->statusShortcut)
+        if (!dock && presentation->statusShortcut && !generalSettings_.softwareDesktopEnabled && !customDesktopVisible_)
+        {
+            if (!placeNativeCard())
+            {
+                widgetEngine_->DeleteWidgetInstance(createdId);
+                return {};
+            }
+            widgets_.push_back(std::move(widget));
+        }
+        else if (!dock && presentation->statusShortcut)
         {
             AddWidgetToGrid(std::move(widget), span);
         }

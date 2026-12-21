@@ -351,7 +351,7 @@ bool Combine(std::vector<DesktopWidget>& widgets, size_t source, size_t target,
         wrapper.type = DesktopWidgetType::LuaStack;
         if (targetPlacement.Native())
         {
-            wrapper.barPlacement = targetPlacement;
+            wrapper.barPlacement.position = WidgetBarPosition::NativeDesktop;
             wrapper.nativePlacement = widgets[target].nativePlacement;
         }
         wrapper.gridCell = widgets[target].gridCell;
@@ -373,6 +373,8 @@ bool Combine(std::vector<DesktopWidget>& widgets, size_t source, size_t target,
             child.selected = false;
             if (dock)
                 ClearDockStackMemberPlacement(child);
+            else if (child.barPlacement.shortcut)
+                child.barPlacement.nativeShortcut = false;
             else if (child.barPlacement.ReplacesDesktop())
                 child.barPlacement = {};
         }
@@ -469,7 +471,8 @@ void Dissolve(std::vector<DesktopWidget>& widgets)
                     {
                         if (wrapper.barPlacement.Native())
                         {
-                            child.barPlacement = wrapper.barPlacement;
+                            if (child.barPlacement.shortcut) child.barPlacement.nativeShortcut = true;
+                            else child.barPlacement = wrapper.barPlacement;
                             child.nativePlacement = wrapper.nativePlacement;
                         }
                         child.gridCell = wrapper.gridCell;

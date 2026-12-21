@@ -90,6 +90,13 @@ active native desktop widget windows. Snapshot roots use surface
 Lua view nodes use `lua` and the active member's ID. A settled component
 panel uses `lua-popup`. These bounds are screen pixels on the selected display.
 
+With capability `barWidgets:1`, visible widget hit regions on standalone
+and merged bars use surfaces `dock-widget` and `status-bar-widget`. The active
+member's ID identifies the content. Visible `stack-indicator` buttons expose
+the member they select and the current selection. Use the live bounds with
+private input. Status bar routing starts only on SnowDesktop widget items,
+excluding system and notification icons.
+
 With capability `trayMenu:1`, invoke `ui.openTrayMenu {sessionId}` after the
 private pointer is idle. The accepted request queues SnowDesktop's own tray
 menu at the current pointer. Wait for `ui.snapshot` to show the menu, then

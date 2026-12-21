@@ -3248,6 +3248,21 @@ bool DockContainer::GameModeMaskContains(POINT point) const
     });
 }
 
+std::vector<snowdesktop::DockWidgetItemHit> DockContainer::VisibleWidgetItems() const
+{
+    std::vector<snowdesktop::DockWidgetItemHit> hits;
+    if (app_->gameMode_.dockMasked) return hits;
+    for (const auto& region : LayoutWidgetRegions())
+        for (std::size_t index = 0; index < region.items.size(); ++index)
+        {
+            const auto& item = region.items[index];
+            RECT visible{};
+            if (item.item.insertionPreview || !IntersectRect(&visible, &region.viewport, &item.bounds)) continue;
+            hits.push_back({item.item.id, item.item.trailing, index, visible, item.bounds});
+        }
+    return hits;
+}
+
 std::optional<snowdesktop::DockWidgetItemHit> DockContainer::WidgetAtPoint(POINT point) const
 {
     if (app_->gameMode_.dockMasked) return {};

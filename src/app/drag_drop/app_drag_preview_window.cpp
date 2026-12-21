@@ -52,8 +52,27 @@ void DesktopApp::ResetDragPreviewCompositionResources()
     dragPreviewWindowBoundsValid_ = false;
 }
 
+void DesktopApp::SetNativeWidgetDropPreview(RECT screen, bool stack)
+{
+    if (IsRectEmpty(&screen))
+    {
+        if (!IsRectEmpty(&nativeWidgetDropPreview_)) HideDragPreviewWindow();
+        return;
+    }
+    if (fileDropDrag_.dragging || trayDragPreview_ || dragSession_.IsActive()) return;
+    OffsetRect(&screen, -virtualLeft_, -virtualTop_);
+    if (EqualRect(&screen, &nativeWidgetDropPreview_) && stack == nativeWidgetStackPreview_ &&
+        IsWindowVisible(dragPreviewHwnd_)) return;
+    if (stack != nativeWidgetStackPreview_ || IsRectEmpty(&nativeWidgetDropPreview_))
+        dragPreviewRenderRevision_ = ~dragSession_.StaticSceneRevision();
+    nativeWidgetStackPreview_ = stack;
+    nativeWidgetDropPreview_ = screen;
+    PresentDragPreviewWindow(screen, false);
+}
+
 void DesktopApp::HideDragPreviewWindow()
 {
+    nativeWidgetDropPreview_ = {};
     if (dragPreviewHwnd_ &&
         IsWindow(dragPreviewHwnd_) &&
         IsWindowVisible(dragPreviewHwnd_))
@@ -219,7 +238,15 @@ bool DesktopApp::RenderDragPreviewCompositionFrame(
     const auto& dragItems = dragSession_.Items();
     snowdesktop::SystemIconPlaceholderDemand::Paint placeholderPaint(systemIconDemand_,
         snowdesktop::SystemIconPlaceholderDemand::Host::Drag, dragPreviewHwnd_);
-    if (pendingFile)
+    const bool widgetPreview = !pendingFile && !IsRectEmpty(&nativeWidgetDropPreview_);
+    if (widgetPreview)
+    {
+        const float scale = static_cast<float>(GetDpiForWindow(dragPreviewHwnd_)) / 96.f;
+        const auto accent = nativeWidgetStackPreview_ ? 0x36C68A : 0x459BFF;
+        DrawD2DRoundedRectangle(context.Get(), nativeWidgetDropPreview_, 14.f * scale,
+            D2D1::ColorF(accent, .2f), D2D1::ColorF(accent, .95f), 2.f * scale);
+    }
+    else if (pendingFile)
     {
         const auto& drag = fileDropDrag_;
         const auto appearance = drag.concealed ? nullptr : drag.appearance;
@@ -230,7 +257,7 @@ bool DesktopApp::RenderDragPreviewCompositionFrame(
         }
         else DrawPendingFile(context.Get(), dragPreviewItemBounds_.front(), nullptr);
     }
-    const std::size_t previewItemCount = pendingFile ? 0 : std::min(
+    const std::size_t previewItemCount = pendingFile || widgetPreview ? 0 : std::min(
         dragPreviewItemIndices_.size(),
         dragPreviewItemBounds_.size());
     for (std::size_t previewIndex = 0;
@@ -324,6 +351,12 @@ bool DesktopApp::RenderDragPreviewCompositionFrame(
 
 void DesktopApp::SyncDragPreviewWindow()
 {
+    if (!IsRectEmpty(&nativeWidgetDropPreview_))
+    {
+        if (!fileDropDrag_.dragging && !dragSession_.IsActive() && !trayDragPreview_ &&
+            (barWidgetPointer_.dragging || barWidgetDesktopPreview_)) return;
+        HideDragPreviewWindow();
+    }
     if (fileDropDrag_.dragging && !dragSession_.IsActive())
     {
         const auto& drag = fileDropDrag_;

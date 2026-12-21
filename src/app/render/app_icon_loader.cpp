@@ -806,6 +806,8 @@ void DesktopApp::SetSoftwareDesktopPresentation(bool enabled)
         // An outgoing Lua surface can still own capture, focus, or a queued
         // popup replacement during either animation. Retire it before reload.
         if (nativeWidgets_) nativeWidgets_->CancelInput();
+        SetNativeWidgetDropPreview();
+        HideLuaStackIndicator();
         luaPanelOutsidePressGeneration_ = 0;
         luaWidgetTooltip_.Hide();
         pendingLuaWidgetPanelOpen_.reset();

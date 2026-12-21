@@ -1083,6 +1083,7 @@ bool DesktopApp::CanCancelPointerPressAfterCaptureLoss() const
 void DesktopApp::CancelPointerPressWithoutCaptureRelease()
 {
     const bool cancelBarWidgetDrag = barWidgetPointer_.dragging;
+    SetNativeWidgetDropPreview();
     const bool revealedBarWidgets = StopBarWidgetRevealTracking();
     SetBarWidgetDesktopDropPreview({});
     PreviewDockStackMemberRemoval(nullptr);

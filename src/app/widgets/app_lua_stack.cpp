@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "native_widget_layer.h"
 #include "lua_stack_switch_menu.h"
 #include "app/menus/background_menu_order.h"
 #include "widgets/collection_renderer_binding.h"
@@ -452,6 +453,7 @@ bool DesktopApp::SelectLuaStackMember(std::wstring stackId, std::wstring memberI
     {
         widgets_[current].activeCategoryId = memberId;
         RefreshNativeWidgets();
+        if (luaStackIndicator_.stackId == stackId) InvalidateFloatingPopupWindow();
         RequestLayoutSave();
         return true;
     }
@@ -522,7 +524,6 @@ bool DesktopApp::StepLuaWidgetStack(const std::wstring& stackId, int step)
     const size_t next = static_cast<size_t>(((position + step) % count + count) % count);
     const bool dock = snowdesktop::IsDockWidgetPosition(widgets_[index].barPlacement.position);
     if (!SelectLuaStackMember(stableId, members[next])) return false;
-    if (widgets_[index].barPlacement.Native()) return true;
     if (!dock) UpdateLuaStackIndicator(lastMousePoint_, stableId);
     else if (luaStackIndicator_.stackId == stableId && luaStackIndicator_.dockAnchor)
     {
@@ -640,6 +641,9 @@ bool DesktopApp::IsLuaStackIndicatorVisible() const
     if (const auto& anchor = luaStackIndicator_.dockAnchor)
         return snowdesktop::IsDockWidgetPosition(widgets_[index].barPlacement.position) &&
             IsWindowVisible(anchor->owner);
+    if (widgets_[index].barPlacement.Native())
+        return !customDesktopVisible_ && nativeWidgets_ &&
+            IsWindowVisible(nativeWidgets_->WindowFor(widgets_[index].id));
     return customDesktopVisible_ && !desktopPassthroughActive_ &&
         (!desktopIconsHidden_ || widgets_[index].keepWhenDesktopHidden) && !IsRectEmpty(&widgets_[index].bounds);
 }
@@ -736,6 +740,19 @@ void DesktopApp::UpdateLuaStackIndicator(POINT point, std::wstring_view changedS
     size_t target = static_cast<size_t>(-1);
     if (!changedStack.empty())
         target = FindWidgetIndexById(std::wstring(changedStack));
+    else if (!customDesktopVisible_ && nativeWidgets_ && !handlingFloatingDockInput_ &&
+        !IsPointOccludedByOpenPopup(point) && !IsLuaStackIndicatorOccluded(pointer))
+    {
+        if (indicatorHover) target = FindWidgetIndexById(luaStackIndicator_.stackId);
+        else
+        {
+            const auto window = nativeWidgets_->WindowAt({point.x + virtualLeft_, point.y + virtualTop_});
+            if (window)
+                for (size_t i = 0; i < widgets_.size(); ++i)
+                    if (widgets_[i].barPlacement.Native() && widgets_[i].type == DesktopWidgetType::LuaStack &&
+                        nativeWidgets_->WindowFor(widgets_[i].id) == window) { target = i; break; }
+        }
+    }
     else if (customDesktopVisible_ && !desktopPassthroughActive_ && !handlingFloatingDockInput_ &&
         !IsPointOccludedByOpenPopup(point) && !IsLuaStackIndicatorOccluded(pointer))
         target = indicatorHover ? FindWidgetIndexById(luaStackIndicator_.stackId)
@@ -916,7 +933,7 @@ bool DesktopApp::HandleLuaStackIndicatorPointer(POINT point, bool pressed)
         const bool touch = !snowdesktop::private_pointer::Active() && snowdesktop::touch_input::IsCurrentTouchInput();
         if (activate && SelectLuaStackMember(stackId, id))
         {
-            if (touch && !dockAnchor) SelectWidgetInteractionOwner(stackId);
+            if (touch && !dockAnchor && customDesktopVisible_) SelectWidgetInteractionOwner(stackId);
             UpdateLuaStackIndicator(point, stackId, dockAnchor);
             if (dockAnchor) InvalidateFloatingPopupWindow();
         }

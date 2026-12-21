@@ -8,6 +8,7 @@
 #include "ui/input/text_input_window.h"
 #include "settings/settings_window.h"
 #include "app/dock/persistent_dock_host.h"
+#include "dock/dock_stack_indicator.h"
 #include "app_control_runtime.h"
 #include "platform/control/control_elements.h"
 #include "ui/menu/menu_control_snapshot.h"
@@ -48,8 +49,8 @@ snowdesktop::control::ElementSnapshot DesktopApp::ApplicationControlElements()
     using namespace snowdesktop::control;
     ElementSnapshot result;
     result.coveredSurfaces = {"desktop-items", "native-widget-frames", "native-widget-members",
-        "native-widget-search", "native-widget-buttons-tabs-and-details", "dock-items", "quick-navigation", "lua-accessibility", "modern-menus"};
-    result.pendingSurfaces = {"native-search-result-extra-controls", "popup-extra-controls", "native-status-bar-and-system-panels",
+        "native-widget-search", "native-widget-buttons-tabs-and-details", "dock-items", "dock-widget", "status-bar-widget", "stack-indicator", "quick-navigation", "lua-accessibility", "modern-menus"};
+    result.pendingSurfaces = {"native-search-result-extra-controls", "popup-extra-controls", "non-widget-status-bar-and-system-panels",
         "legacy-system-menus", "settings-floating-popups", "system-dialogs-and-external-applications"};
     const auto screen = [&](RECT rect) { OffsetRect(&rect, virtualLeft_, virtualTop_); return rect; };
     const RECT desktop = screen({0, 0, virtualWidth_, virtualHeight_});
@@ -213,6 +214,47 @@ snowdesktop::control::ElementSnapshot DesktopApp::ApplicationControlElements()
         }
         result.coveredSurfaces.push_back("native-storage-popup");
     }
+    const auto barWidget = [&](const std::wstring& id, HWND window, RECT frame,
+                               const std::string& root, bool dock) {
+        const auto index = FindWidgetIndexById(id);
+        if (index >= widgets_.size()) return;
+        const auto* active = ResolveLuaWidgetContent(&widgets_[index]);
+        if (!active) return;
+        auto& element = add(root + "/widget/" + Key(id), root.starts_with("dock/") ? root : "",
+            dock ? "dock-widget" : "status-bar-widget", "button", active->title, frame, frame, window,
+            {"hover", "click", "doubleClick", "contextMenu", "scroll", "drag", "drop"});
+        element.widgetId = active->id;
+    };
+    if (statusBar_)
+        for (const auto& target : statusBar_->WidgetTargets())
+        {
+            MONITORINFOEXW monitor{}; monitor.cbSize = sizeof(monitor);
+            if (!GetMonitorInfoW(MonitorFromWindow(target.window, MONITOR_DEFAULTTONULL), &monitor)) continue;
+            auto frame = target.screen;
+            OffsetRect(&frame, -virtualLeft_, -virtualTop_);
+            barWidget(target.id, target.window, frame, "status-bar/" + Key(monitor.szDevice), target.dock);
+        }
+    if (IsLuaStackIndicatorVisible() && IsWindowVisible(floatingPopupHwnd_))
+    {
+        const auto& dots = luaStackIndicator_;
+        const auto& stack = widgets_[FindWidgetIndexById(dots.stackId)];
+        const bool horizontal = dots.dockAnchor && snowdesktop::DockStackIndicatorRunsHorizontally(dots.dockAnchor->edge);
+        for (size_t i = 0; i < dots.visibleCount && dots.first + i < stack.childWidgetIds.size(); ++i)
+        {
+            const auto& id = stack.childWidgetIds[dots.first + i];
+            const auto index = FindWidgetIndexById(id);
+            if (index >= widgets_.size()) continue;
+            RECT bounds = dots.bounds;
+            const int offset = dots.padding + static_cast<int>(i) * dots.pitch;
+            if (horizontal) { bounds.left += offset; bounds.right = bounds.left + dots.pitch; }
+            else { bounds.top += offset; bounds.bottom = bounds.top + dots.pitch; }
+            auto& button = add("stack-indicator/" + Key(dots.stackId) + "/" + Key(id), {},
+                "stack-indicator", "button", widgets_[index].title, bounds, dots.bounds, floatingPopupHwnd_,
+                {"hover", "click", "scroll"});
+            button.widgetId = id;
+            button.selected = stack.activeCategoryId == id;
+        }
+    }
     POINT pointer{}; snowdesktop::private_pointer::CursorPosition(&pointer); pointer.x -= virtualLeft_; pointer.y -= virtualTop_;
     for (const auto& host : persistentDockHosts_)
     {
@@ -223,6 +265,8 @@ snowdesktop::control::ElementSnapshot DesktopApp::ApplicationControlElements()
         const auto root = "dock/" + Key(monitor.szDevice);
         const auto frame = dock->GetInteractiveBounds();
         add(root, {}, "dock", "toolbar", L"Dock", frame, frame, host->hwnd, {"hover", "scroll", "drop"});
+        for (const auto& widget : dock->VisibleWidgetItems())
+            barWidget(widget.id, host->hwnd, widget.bounds, root, true);
         for (const auto& entry : std::vector<std::pair<std::string, RECT>>{{"start", dock->GetWindowsButtonRect()}, {"search", dock->GetSearchRect()}})
             if (!IsRectEmpty(&entry.second))
                 add(root + "/" + entry.first, root, "dock", "button", entry.first == "start" ? L"Start" : L"Search",

@@ -968,3 +968,9 @@
 - **实测（2026-12-15）**。Task `win10-host-repair-1215` 的共同 Run `22b8cfa0dede4cdcbc28bee074981bee` 已通过。续接 `scripts/build.bat wait win10-host-repair-1215 -Batch f01b70748e584909bb345757421190b8 -Revision 0` 退出 1，返回 `Verification candidate slot changed; use a matching new baseline.`。同参数的 `status` 返回原批次 `passed` 和退出码 0，此时 Run `1bd1354b61e547959e1ac9fd15337f7d` 正在构建。
 - **影响与处理**。额外查询了批次状态、归档回执和激活记录。核对原批次 7 项测试通过、前后两份冻结清单中本任务 8 个文件内容一致，按原检查点提交 `159febbd1`，未重复构建或测试。
 - **后续**。检查只读等待取回终态的路径。已有批次结果时优先返回归档判定和原件路径，单独标明当前候选是否匹配。实际执行补验时保留候选槽身份校验。
+
+### CF-048 激活启动进程退出码为零时回退，运行映像与安装文件分离
+
+- **实测（2026-12-21）**。Task `native-widget-menu`，批次 `29b6c42aceab404bb00ceaf0f066c7f0`，Run `5dbebd64d7dd4bd7af2762c6c0caacc4`，`scripts/build.bat ready-and-wait` 返回 15 项通过，首次激活报 `restored-after-failure`、`New application exited during startup: 0`。宿主日志显示 PID 30276 启动，命令行带 `--wait-for-pid=35356`，控制客户端识别到映像为激活备份中的 `SnowDesktop.exe.failed`，拒绝 IPC。未确认进程交接的触发方。
+- **影响与处理**。首次回执留存任务目录。复用同一 Run 执行 `scripts/build_activate.ps1 -ArtifactRun 5dbebd64d7dd4bd7af2762c6c0caacc4`，正常退出 PID 30276，补切成功，PID 40904、安装哈希和 IPC 已核对，无重复编译。
+- **后续**。激活器在启动进程早退时应核对控制端实际映像和交接状态，避免将仍在运行的映像移到回退目录。

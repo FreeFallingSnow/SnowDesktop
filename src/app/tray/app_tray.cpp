@@ -156,10 +156,13 @@ void DesktopApp::OnTrayCallback(LPARAM lParam)
 void DesktopApp::ShowTrayMenu(POINT screenPoint)
 {
     // Capture the anchor before SetForegroundWindow can close the flyout.
-    const auto trayRow = systemPanel_
+    // The virtual pointer has no shell tray surface. Using the unrelated
+    // window under it as an exclusion rectangle can collapse the menu.
+    const bool privateAnchor = snowdesktop::private_pointer::Active();
+    const auto trayRow = !privateAnchor && systemPanel_
         ? systemPanel_->TrayRowAtPoint(screenPoint) : std::nullopt;
     RECT traySurface{};
-    const bool hasTraySurface = !trayRow && CaptureTraySurfaceAtPoint(screenPoint, traySurface);
+    const bool hasTraySurface = !privateAnchor && !trayRow && CaptureTraySurfaceAtPoint(screenPoint, traySurface);
     PrepareMenuIconsForPoint(screenPoint);
     HMENU menu = CreatePopupMenu();
     if (!menu) { ClearMenuIcons(); return; }
@@ -445,10 +448,10 @@ void DesktopApp::ShowTrayMenu(POINT screenPoint)
     std::function<void()> applyWidget;
     const UINT command = offerNativeArrange && widgetEngine_
         ? ShowBarWidgetContextMenu(menu, screenPoint, menuOwner,
-            trayRow ? AddWidgetSurface::NativeDesktop : AddWidgetSurface::NativeTray,
+            (trayRow || privateAnchor) ? AddWidgetSurface::NativeDesktop : AddWidgetSurface::NativeTray,
             MonitorFromPoint(screenPoint, MONITOR_DEFAULTTONEAREST), false, keepOpen, applyWidget,
             nullptr, configure, nullptr, {}, hasTraySurface ? &traySurface : nullptr)
-        : ShowModernMenu(menu, screenPoint, menuOwner, false, !trayRow,
+        : ShowModernMenu(menu, screenPoint, menuOwner, false, !trayRow && !privateAnchor,
             hasTraySurface ? &traySurface : nullptr, keepOpen, {}, {}, nullptr, {}, false, 0, 0,
             {}, false, nullptr, configure);
 

@@ -176,6 +176,7 @@ public:
     RECT GetInteractiveBounds() const;
     std::optional<snowdesktop::DockWidgetPlacementHit> WidgetDropTarget(
         POINT point, const std::wstring& incomingId) const;
+    std::vector<snowdesktop::DockWidgetItemHit> VisibleWidgetItems() const;
     std::optional<snowdesktop::DockWidgetItemHit> WidgetAtPoint(POINT point) const;
     bool GameModeMaskContains(POINT point) const;
     struct WidgetRefreshDamage

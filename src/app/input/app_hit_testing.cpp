@@ -139,6 +139,8 @@ bool DesktopApp::IsItemInAnyWidget(const DesktopItem& item) const
  */
 float DesktopApp::GetWidgetCellScale(const DesktopWidget& widget) const
 {
+    if (!customDesktopVisible_ && nativeWidgets_)
+        if (auto scale = nativeWidgets_->ScaleFor(widget.id)) return *scale;
     return ResolveLuaWidgetFrameOwner(widget).cellScale;
 }
 

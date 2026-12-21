@@ -923,6 +923,7 @@ private:
         const RECT& desktopBounds, bool pendingFile);
     void PresentDragPreviewWindow(RECT contentBounds, bool pendingFile);
     void SyncDragPreviewWindow();
+    void SetNativeWidgetDropPreview(RECT screen = {}, bool stack = false);
     // Tray pointer capture reuses the desktop/Dock presentation window without
     // manufacturing an Item or starting a desktop/OLE drag session.
     bool BeginTrayDragPreview(HWND captureOwner, const snowdesktop::tray::Icon& icon,
@@ -4148,7 +4149,10 @@ private:
     void InitializeLuaFloatingWindows();
     void RefreshNativeWidgets();
     bool MoveWidgetToNativeDesktop(const std::wstring& id, POINT screen,
-        const snowdesktop::lua_stack::MemberDrag* member, bool automatic = false);
+        const snowdesktop::lua_stack::MemberDrag* member, bool automatic = false, RECT* preview = nullptr);
+    bool CanDropBarWidgetOnNativeDesktop(POINT screen) const;
+    std::wstring NativeWidgetStackTarget(const std::wstring& source, POINT screen,
+        const snowdesktop::lua_stack::MemberDrag* member) const;
     std::shared_ptr<NativeWidgetLayer> nativeWidgets_;
     std::function<bool(UINT)> AppendFloatingMenu(HMENU menu, const std::wstring& widgetId);
     std::unique_ptr<WidgetEngine> widgetEngine_;
@@ -4680,6 +4684,8 @@ private:
     ComPtr<IDCompositionVisual2> dragPreviewDcompVisual_;
     ComPtr<IDCompositionSurface> dragPreviewDcompSurface_;
     RECT dragPreviewContentBounds_{};
+    RECT nativeWidgetDropPreview_{};
+    bool nativeWidgetStackPreview_ = false;
     RECT dragPreviewWindowBounds_{};
     bool dragPreviewWindowBoundsValid_ = false;
     UINT dragPreviewCompWidth_ = 0;

@@ -47,6 +47,7 @@ bool DesktopApp::OwnsPrivatePointerWindow(HWND window) const
     DWORD process = 0;
     if (GetWindowThreadProcessId(window, &process) != GetCurrentThreadId() || process != GetCurrentProcessId()) return false;
     if (nativeWidgets_ && nativeWidgets_->Owns(window)) return true;
+    if (statusBar_ && statusBar_->OwnsWidgetHost(window)) return true;
     if (window == hwnd_ || window == inputHwnd_ || window == floatingDockInputHwnd_ ||
         window == floatingPopupHwnd_ || window == quickNavigation_->hwnd) return true;
     // The desktop host is a child of Explorer's WorkerW. Windows promotes a
@@ -84,6 +85,8 @@ HWND DesktopApp::PrivatePointerWindowAt(POINT point) const
     if (modal) return hit ? hit : modal;
     for (const HWND window : {renameInputWindow_, quickNavigation_->hwnd, floatingPopupHwnd_})
         if (Contains(window, point)) return window;
+    if (statusBar_)
+        if (const HWND bar = statusBar_->WidgetWindowAt(point); Contains(bar, point)) return bar;
     for (auto it = persistentDockHosts_.rbegin(); it != persistentDockHosts_.rend(); ++it)
         if (*it && Contains((*it)->hwnd, point)) return (*it)->hwnd;
     if (nativeWidgets_)
