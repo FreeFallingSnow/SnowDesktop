@@ -35,6 +35,14 @@ enum class IconState : uint8_t {
     FullQuality
 };
 
+// Only meaningful for a successful refinement of the current file version.
+// A native 32px resource can satisfy a 64px request without being enlarged.
+struct IconRefinement
+{
+    std::uint16_t requestedSize = 0;
+    bool thumbnail = false; // Includes Shell folder previews as well as media.
+};
+
 // ── Grid Layout Types ──────────────────────
 
 /**
@@ -222,6 +230,7 @@ struct DesktopItem
     bool iconIsMediaThumbnail = false;
     bool isCut = false;
     IconState iconState = IconState::Loading;
+    IconRefinement iconRefinement;
 
     DesktopItem() = default;
 
@@ -250,7 +259,8 @@ struct DesktopItem
           shortcutTarget(std::move(other.shortcutTarget)),
           iconIsMediaThumbnail(other.iconIsMediaThumbnail),
           isCut(other.isCut),
-          iconState(other.iconState)
+          iconState(other.iconState),
+          iconRefinement(other.iconRefinement)
     {
         other.iconBitmap = nullptr;
         other.iconBitmapSize = {};
@@ -290,6 +300,7 @@ struct DesktopItem
             iconIsMediaThumbnail = other.iconIsMediaThumbnail;
             isCut = other.isCut;
             iconState = other.iconState;
+            iconRefinement = other.iconRefinement;
             other.iconBitmap = nullptr;
             other.iconBitmapSize = {};
         }
@@ -332,6 +343,7 @@ struct FolderEntry
     snowdesktop::category_collection_rules::ShortcutTarget shortcutTarget;
     bool iconIsMediaThumbnail = false;
     IconState iconState = IconState::Loading;
+    IconRefinement iconRefinement;
 
     FolderEntry() = default;
 
@@ -358,7 +370,8 @@ struct FolderEntry
           isApplicationShortcut(other.isApplicationShortcut),
           shortcutTarget(other.shortcutTarget),
           iconIsMediaThumbnail(other.iconIsMediaThumbnail),
-          iconState(other.iconState)
+          iconState(other.iconState),
+          iconRefinement(other.iconRefinement)
     {
         if (other.iconBitmap != nullptr)
         {
@@ -393,6 +406,7 @@ struct FolderEntry
             shortcutTarget = other.shortcutTarget;
             iconIsMediaThumbnail = other.iconIsMediaThumbnail;
             iconState = other.iconState;
+            iconRefinement = other.iconRefinement;
             if (other.iconBitmap != nullptr)
             {
                 iconBitmap = CopyFolderEntryBitmap(other.iconBitmap, iconBitmapSize);
@@ -451,7 +465,8 @@ public:
           isApplicationShortcut(other.isApplicationShortcut),
           shortcutTarget(std::move(other.shortcutTarget)),
           iconIsMediaThumbnail(other.iconIsMediaThumbnail),
-          iconState(other.iconState)
+          iconState(other.iconState),
+          iconRefinement(other.iconRefinement)
     {
         other.iconBitmap = nullptr;
         other.iconBitmapSize = {};
@@ -483,6 +498,7 @@ public:
             shortcutTarget = std::move(other.shortcutTarget);
             iconIsMediaThumbnail = other.iconIsMediaThumbnail;
             iconState = other.iconState;
+            iconRefinement = other.iconRefinement;
             other.iconBitmap = nullptr;
             other.iconBitmapSize = {};
         }

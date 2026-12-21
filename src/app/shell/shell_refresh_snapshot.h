@@ -165,6 +165,7 @@ inline void TransferIcon(Item& destination, Item& source)
     destination.shortcutTarget = source.shortcutTarget;
     destination.iconIsMediaThumbnail = source.iconIsMediaThumbnail;
     destination.iconState = source.iconState;
+    destination.iconRefinement = source.iconRefinement;
 }
 
 inline void PreserveRuntime(DesktopItem& item, DesktopItem& previous)

@@ -402,6 +402,8 @@ void DesktopApp::QueueIconTask(IconLoadTask value)
         result->widgetId = input->widgetId;
         result->inlinePreviewHostId = input->inlinePreviewHostId;
         result->phase = input->phase;
+        result->refinement.requestedSize = static_cast<std::uint16_t>(
+            snowdesktop::icon_render_rules::SourcePixelsForTarget(input->requestedSize));
         result->isDesktopItem = input->isDesktopItem;
         result->folderPath = input->folderPath;
         return result;
@@ -483,6 +485,7 @@ void DesktopApp::QueueIconTask(IconLoadTask value)
             shellCalls::Call(L"Bitmap.ClampAlphaToColorKey", [&] {
                 return ClampAlphaToColorKey(result->bitmap, kTransparentKey);
             });
+        result->refinement.thumbnail = iconIsThumbnail;
         result->iconIsMediaThumbnail = snowdesktop::icon_render_rules::IsMediaThumbnail(
             iconIsThumbnail, shellFolder);
         if (!result->iconIsMediaThumbnail)
@@ -669,10 +672,7 @@ void DesktopApp::RefreshIconBitmapResolution()
     const int desktopRequired = GetMaximumShellIconBitmapSize();
     for (auto& item : items_)
     {
-        if (item.iconState == IconState::FullQuality &&
-            snowdesktop::icon_render_rules::SourceLongEdgeCoversTarget(
-                item.iconBitmapSize.cx, item.iconBitmapSize.cy,
-                desktopRequired))
+        if (snowdesktop::shell_icon_request::CoversRequest(item, desktopRequired))
             continue;
 
         IconLoadTask task;
@@ -696,10 +696,7 @@ void DesktopApp::RefreshIconBitmapResolution()
         const int required = GetShellIconBitmapSizeForPage(pageId);
         for (auto& entry : widget.folderEntries)
         {
-            if (entry.iconState == IconState::FullQuality &&
-                snowdesktop::icon_render_rules::SourceLongEdgeCoversTarget(
-                    entry.iconBitmapSize.cx, entry.iconBitmapSize.cy,
-                    required))
+            if (snowdesktop::shell_icon_request::CoversRequest(entry, required))
                 continue;
 
             IconLoadTask task;

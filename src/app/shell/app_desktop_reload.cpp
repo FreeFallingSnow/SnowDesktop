@@ -1655,7 +1655,7 @@ bool DesktopApp::OnIconLoaded(WPARAM /*wParam*/, LPARAM lParam)
                         item.shortcutTarget != target);
                 const auto incomingBitmap = result->bitmap;
                 snowdesktop::shell_icon_request::ApplyBitmap(item, result->phase,
-                    result->bitmap, result->bitmapSize, result->iconIsMediaThumbnail,
+                    result->bitmap, result->bitmapSize, result->iconIsMediaThumbnail, result->refinement,
                     [this](HBITMAP bitmap) { EraseD2DIconCacheForBitmap(bitmap); });
                 if (incomingBitmap && item.iconBitmap == incomingBitmap)
                     WarmStyledIconBitmap(incomingBitmap, result->preparedPixels,
@@ -1712,7 +1712,7 @@ bool DesktopApp::OnIconLoaded(WPARAM /*wParam*/, LPARAM lParam)
                 {
                     const auto incomingBitmap = result->bitmap;
                     snowdesktop::shell_icon_request::ApplyBitmap(entry, result->phase,
-                        result->bitmap, result->bitmapSize, result->iconIsMediaThumbnail,
+                        result->bitmap, result->bitmapSize, result->iconIsMediaThumbnail, result->refinement,
                         [this](HBITMAP bitmap) { EraseD2DIconCacheForBitmap(bitmap); });
                     if (incomingBitmap && entry.iconBitmap == incomingBitmap)
                         WarmStyledIconBitmap(incomingBitmap, result->preparedPixels,

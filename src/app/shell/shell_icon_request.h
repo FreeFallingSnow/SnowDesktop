@@ -1,5 +1,6 @@
 #pragma once
 #include "common/types.h"
+#include <algorithm>
 #include <string>
 #include <utility>
 
@@ -7,15 +8,46 @@ namespace snowdesktop::shell_icon_request
 {
 enum class Phase { Phase1, Phase2, Shortcut };
 
+constexpr LONG LongEdge(SIZE size) { return std::max(size.cx, size.cy); }
+
+template<class Item>
+constexpr bool CoversRequest(const Item& item, int required)
+{
+    return item.iconBitmap && item.iconState == IconState::FullQuality &&
+        (item.iconRefinement.requestedSize >= required || LongEdge(item.iconBitmapSize) >= required);
+}
+
+// Only compare completed results for the same version. Explicit refresh and
+// changed files reset the state to Loading while retaining the old pixels.
+constexpr bool PreferCurrent(IconRefinement current, SIZE currentSize,
+    IconRefinement incoming, SIZE incomingSize)
+{
+    if (current.thumbnail != incoming.thumbnail) return current.thumbnail;
+    if (LongEdge(currentSize) != LongEdge(incomingSize))
+        return LongEdge(currentSize) > LongEdge(incomingSize);
+    return current.requestedSize > incoming.requestedSize;
+}
+
 // Refresh first images are provisional. Keep the last visible image (including
 // thumbnails) until refinement succeeds, and release every rejected result.
 // The caller supplies cache invalidation before an owned bitmap is destroyed.
 template<class Item, class EraseCachedBitmap>
 void ApplyBitmap(Item& item, Phase phase, HBITMAP& bitmap, SIZE size,
-    bool mediaThumbnail, EraseCachedBitmap eraseCachedBitmap)
+    bool mediaThumbnail, IconRefinement refinement, EraseCachedBitmap eraseCachedBitmap)
 {
     if (!bitmap) return;
-    if (phase == Phase::Shortcut || (phase == Phase::Phase1 && item.iconBitmap))
+    const bool comparable = phase == Phase::Phase2 && item.iconBitmap &&
+        item.iconState == IconState::FullQuality;
+    const bool keep = comparable && PreferCurrent(item.iconRefinement,
+        item.iconBitmapSize, refinement, size);
+    if (keep && item.iconRefinement.thumbnail == refinement.thumbnail)
+    {
+        // A larger request can hit a smaller provider fallback. Keep the
+        // better pixels without retrying on every layout refresh.
+        item.iconRefinement.requestedSize = std::max(
+            item.iconRefinement.requestedSize, refinement.requestedSize);
+    }
+    if (keep || phase == Phase::Shortcut || (phase == Phase::Phase1 && item.iconBitmap))
     {
         DeleteObject(std::exchange(bitmap, nullptr));
         return;
@@ -28,6 +60,11 @@ void ApplyBitmap(Item& item, Phase phase, HBITMAP& bitmap, SIZE size,
     item.iconBitmap = std::exchange(bitmap, nullptr);
     item.iconBitmapSize = size;
     item.iconIsMediaThumbnail = mediaThumbnail;
+    if (phase == Phase::Phase2)
+    {
+        item.iconRefinement = refinement;
+        item.iconState = IconState::FullQuality;
+    }
 }
 
 // A classification may arrive after full-quality pixels. It must not reset
@@ -41,9 +78,9 @@ void ApplyPresentation(Item& item, Phase phase, bool isShortcut, bool isApplicat
         item.isApplicationShortcut = isApplicationShortcut;
         item.shortcutArrow = isShortcut && !isApplicationShortcut;
     }
-    else if (phase == Phase::Phase2 || item.iconState != IconState::FullQuality)
+    else if (phase == Phase::Phase1 && item.iconState != IconState::FullQuality)
     {
-        item.iconState = phase == Phase::Phase1 ? IconState::IconReady : IconState::FullQuality;
+        item.iconState = IconState::IconReady;
     }
 }
 

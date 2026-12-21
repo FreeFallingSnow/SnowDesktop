@@ -84,6 +84,9 @@ inline Changes Apply(const ShellRenameResult& result, const std::wstring& newLay
             !migration::KeysEqual(item.parsingName, result.sourcePath))
             continue;
         item.layoutKey = newLayoutKey;
+        // Keep the visible pixels, but a new extension can change their
+        // provider, native resolution or thumbnail eligibility.
+        item.iconState = IconState::Loading;
         if (changes.needsReload) continue;
         Pidl absoluteCopy(ILCloneFull(absolute));
         const auto* childId = result.desktopChildId.empty()
@@ -115,6 +118,7 @@ inline Changes Apply(const ShellRenameResult& result, const std::wstring& newLay
             if (!migration::KeysEqual(entry.fullPath, result.sourcePath))
                 continue;
             entry.fullPath = result.path;
+            entry.iconState = IconState::Loading;
             entry.name = fileName;
             entry.displayName = shell_item_display_name::ForPath(
                 result.path, result.displayName, directory);

@@ -1,12 +1,14 @@
 #include "shell_icon_bitmap.h"
 
 #include "icon_render_rules.h"
+#include "icon_resource_frame.h"
 #include "shortcut_icon_resource.h"
 #include "common/utils.h"
 #include "shell/shell_call_diagnostics.h"
 #include "shell/shortcut_application_rules.h"
 
 #include <commoncontrols.h>
+#include <array>
 #include <knownfolders.h>
 #include <memory>
 #include <propkey.h>
@@ -14,11 +16,124 @@
 #include <shlwapi.h>
 #include <string>
 #include <vector>
+#include <wincodec.h>
 
 namespace shellCalls = snowdesktop::shell_call_diagnostics;
 
 namespace
 {
+namespace frames = snowdesktop::icon_resource_frame;
+
+struct IconGroup
+{
+    int index;
+    HRSRC resource = nullptr;
+
+    static BOOL CALLBACK Find(HMODULE module, LPCWSTR type, LPWSTR name, LONG_PTR context)
+    {
+        auto& group = *reinterpret_cast<IconGroup*>(context);
+        if (group.index-- != 0) return TRUE;
+        group.resource = FindResourceW(module, name, type);
+        return FALSE;
+    }
+};
+
+int NativeIconEdge(const std::wstring& path, int index, int target)
+{
+    namespace rules = snowdesktop::shortcut_application_rules;
+    const bool ico = rules::HasExtension(path, L".ico");
+    if (!ico && !rules::HasExtension(path, L".exe") &&
+        !rules::HasExtension(path, L".dll") && !rules::HasExtension(path, L".icl")) return target;
+    // Keep provider paths, remote shares and relative DLL names on their
+    // existing Shell route. Do not load executable code or its dependencies.
+    if (path.size() < 3 || path[1] != L':' || path[2] != L'\\') return target;
+    const wchar_t drive[]{path[0], L':', L'\\', L'\0'};
+    if (GetDriveTypeW(drive) != DRIVE_FIXED) return target;
+
+    int edge = 0;
+    if (ico)
+    {
+        if (index != 0) return target;
+        HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE |
+            FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file == INVALID_HANDLE_VALUE) return target;
+        std::array<std::uint8_t, frames::kHeaderBytes + frames::kFileEntryBytes * frames::kMaxEntries> buffer;
+        DWORD bytes = 0;
+        if (ReadFile(file, buffer.data(), static_cast<DWORD>(buffer.size()), &bytes, nullptr))
+            edge = frames::SelectEdge(std::span{buffer}.first(bytes), frames::kFileEntryBytes, target);
+        CloseHandle(file);
+    }
+    else
+    {
+        if (index < -65535 || index > 65535) return target;
+        HMODULE module = LoadLibraryExW(path.c_str(), nullptr,
+            LOAD_LIBRARY_AS_DATAFILE_EXCLUSIVE | LOAD_LIBRARY_AS_IMAGE_RESOURCE);
+        if (!module) return target;
+        IconGroup group{index};
+        if (index < 0)
+            group.resource = FindResourceW(module, MAKEINTRESOURCEW(-index), RT_GROUP_ICON);
+        else
+            EnumResourceNamesW(module, RT_GROUP_ICON, IconGroup::Find, reinterpret_cast<LONG_PTR>(&group));
+        if (group.resource)
+        {
+            const auto* data = static_cast<const std::uint8_t*>(LockResource(LoadResource(module, group.resource)));
+            if (data)
+                edge = frames::SelectEdge({data, SizeofResource(module, group.resource)}, frames::kGroupEntryBytes, target);
+        }
+        FreeLibrary(module);
+    }
+    return edge ? edge : target;
+}
+
+// Only the chosen native frame is decoded. Downsample in premultiplied
+// space before handing pixels to the caches; small originals stay native.
+HBITMAP IconPixels(HICON icon, int edge, int target, SIZE& size)
+{
+    if (edge == 0)
+    {
+        // SHGetFileInfo supplies a system-sized icon without reporting its
+        // dimensions. Only this last-resort path needs the extra GDI copies.
+        ICONINFO info{};
+        BITMAP bitmap{};
+        if (GetIconInfo(icon, &info))
+        {
+            if (info.hbmColor && GetObjectW(info.hbmColor, sizeof(bitmap), &bitmap) &&
+                bitmap.bmWidth == bitmap.bmHeight && bitmap.bmWidth > 0 &&
+                bitmap.bmWidth <= snowdesktop::icon_render_rules::kMaximumSourcePixels)
+                edge = bitmap.bmWidth;
+            if (info.hbmColor) DeleteObject(info.hbmColor);
+            if (info.hbmMask) DeleteObject(info.hbmMask);
+        }
+        if (!edge) edge = target;
+    }
+    if (edge > target)
+    {
+        ComPtr<IWICImagingFactory> factory;
+        ComPtr<IWICBitmap> source;
+        ComPtr<IWICBitmapSource> pixels;
+        ComPtr<IWICBitmapScaler> scaler;
+        if (SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
+                IID_PPV_ARGS(&factory))) &&
+            SUCCEEDED(factory->CreateBitmapFromHICON(icon, &source)) &&
+            SUCCEEDED(WICConvertBitmapSource(GUID_WICPixelFormat32bppPBGRA, source.Get(), &pixels)) &&
+            SUCCEEDED(factory->CreateBitmapScaler(&scaler)) &&
+            SUCCEEDED(scaler->Initialize(pixels.Get(), target, target, WICBitmapInterpolationModeFant)))
+        {
+            void* bits = nullptr;
+            HBITMAP result = CreateTopDown32BppDib(nullptr, target, target, &bits);
+            if (result && bits && SUCCEEDED(scaler->CopyPixels(nullptr, target * 4, target * target * 4,
+                    static_cast<BYTE*>(bits))))
+            {
+                size = {target, target};
+                return result;
+            }
+            if (result) DeleteObject(result);
+        }
+    }
+    const int output = std::min(edge, target);
+    return CreateAlphaBitmapFromIcon(icon, output, output, size);
+}
+
 std::wstring ExpandIconResourcePath(std::wstring_view path)
 {
     if (path.empty())
@@ -63,12 +178,13 @@ HBITMAP ExtractIconResourceBitmap(const std::wstring& resourcePath,
                                     resourcePath) == INVALID_FILE_ATTRIBUTES)
         return nullptr;
 
+    const int edge = NativeIconEdge(resourcePath, iconIndex, sourceSize);
     HICON icon = nullptr;
     const HRESULT result = shellCalls::Call(
         L"Resource.SHDefExtractIcon",
         [&] {
             return SHDefExtractIconW(resourcePath.c_str(), iconIndex, 0, &icon, nullptr,
-                                     MAKELONG(sourceSize, 0));
+                                     MAKELONG(edge, 0));
         },
         resourcePath);
     if (FAILED(result) || !icon)
@@ -81,7 +197,7 @@ HBITMAP ExtractIconResourceBitmap(const std::wstring& resourcePath,
     HBITMAP bitmap = shellCalls::Call(
         L"Resource.CreateAlphaBitmap",
         [&] {
-            return CreateAlphaBitmapFromIcon(icon, sourceSize, sourceSize, bitmapSize);
+            return IconPixels(icon, edge, sourceSize, bitmapSize);
         },
         resourcePath);
     DestroyIcon(icon);
@@ -329,12 +445,14 @@ HBITMAP GetHighResolutionShellIconBitmap(PCIDLIST_ABSOLUTE pidl,
                 });
                 if (locationResult == S_OK)
                 {
+                    const int edge = (iconFlags & (GIL_NOTFILENAME | GIL_SIMULATEDOC)) || !iconFile[0]
+                        ? sourceSize : NativeIconEdge(iconFile.data(), iconIndex, sourceSize);
                     HICON icon = nullptr;
                     HRESULT extractResult = shellCalls::Call(
                         L"Extract.Extract",
                         [&] {
                             return extractor->Extract(iconFile.data(), static_cast<UINT>(iconIndex),
-                                                      &icon, nullptr, MAKELONG(sourceSize, 0));
+                                                      &icon, nullptr, MAKELONG(edge, 0));
                         },
                         iconFile.data());
                     if (extractResult == S_FALSE && iconFile[0] != L'\0')
@@ -349,15 +467,14 @@ HBITMAP GetHighResolutionShellIconBitmap(PCIDLIST_ABSOLUTE pidl,
                             [&] {
                                 return SHDefExtractIconW(iconFile.data(), iconIndex,
                                                          iconFlags & GIL_SIMULATEDOC, &icon,
-                                                         nullptr, MAKELONG(sourceSize, 0));
+                                                         nullptr, MAKELONG(edge, 0));
                             },
                             iconFile.data());
                     }
                     if (SUCCEEDED(extractResult) && icon)
                     {
                         HBITMAP bitmap = shellCalls::Call(L"Bitmap.CreateAlphaBitmap", [&] {
-                            return CreateAlphaBitmapFromIcon(icon, sourceSize, sourceSize,
-                                                             bitmapSize);
+                            return IconPixels(icon, edge, sourceSize, bitmapSize);
                         });
                         DestroyIcon(icon);
                         if (bitmap)
@@ -441,7 +558,11 @@ HBITMAP GetHighResolutionShellIconBitmap(PCIDLIST_ABSOLUTE pidl,
         if (icon != nullptr)
         {
             HBITMAP bitmap = shellCalls::Call(L"Bitmap.CreateAlphaBitmap", [&] {
-                return CreateAlphaBitmapFromIcon(icon, sourceSize, sourceSize, bitmapSize);
+                int width = 0, height = 0;
+                const int edge = SUCCEEDED(imageList->GetIconSize(&width, &height)) && width == height &&
+                    width > 0 && width <= snowdesktop::icon_render_rules::kMaximumSourcePixels
+                    ? width : sourceSize;
+                return IconPixels(icon, edge, sourceSize, bitmapSize);
             });
             DestroyIcon(icon);
             if (bitmap != nullptr)
@@ -460,7 +581,7 @@ HBITMAP GetHighResolutionShellIconBitmap(PCIDLIST_ABSOLUTE pidl,
     if (icon != nullptr)
     {
         HBITMAP bitmap = shellCalls::Call(L"Bitmap.CreateAlphaBitmap", [&] {
-            return CreateAlphaBitmapFromIcon(icon, sourceSize, sourceSize, bitmapSize);
+            return IconPixels(icon, 0, sourceSize, bitmapSize);
         });
         DestroyIcon(icon);
         return bitmap;

@@ -47,6 +47,7 @@ struct IconLoadResult {
     HBITMAP bitmap = nullptr;
     std::shared_ptr<const snowdesktop::icon_styled_pixels::Prepared> preparedPixels;
     SIZE bitmapSize{};
+    IconRefinement refinement;
     bool shortcutArrow = false;
     bool isShortcut = false;
     bool isApplicationShortcut = false;
