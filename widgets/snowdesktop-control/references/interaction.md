@@ -16,6 +16,8 @@ Private input does not move the OS cursor or control external applications. Phys
 
 When `api.describe` reports `trayMenu:1`, move the private pointer to the desired anchor, wait until idle, then call `ui.openTrayMenu` with the current `sessionId`. Wait for menu rows in `ui.snapshot` before moving or clicking. Only the SnowDesktop tray menu is available. With `floatingWidgets:1`, find interactive widget windows under `lua-floating` by their layer name and owner `nativeControlKey`. Use a visible hit region inside the frame, avoiding transparent areas. With `barWidgets:1`, target visible `dock-widget` or `status-bar-widget` bounds on standalone and merged bars. Use `stack-indicator` buttons to select a visible stack member. Status bar system controls are outside this route. With `nativeDesktopWidgets:1`, use the `native-desktop-widget` frames and their move and resize children for desktop gestures. Settled Lua panels appear under `lua-popup`.
 
+To detach a stack member, press the native move handle or bar item, wait for capture and logical focus, then press Ctrl and move. Check the displayed member via the source frame's `nativeControlKey`. Release the pointer before Ctrl to commit. If the host lacks logical focus, end the private session to cancel.
+
 `ui.dismissMenu` closes an active modern menu once the private event queue has drained. Menu IDs are session-scoped, and names/values are separate fields. Individual component-preview button geometry and some popup/system surfaces remain explicitly pending in the catalog.
 
 ## Screen capture

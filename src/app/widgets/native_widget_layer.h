@@ -52,6 +52,7 @@ public:
     bool Owns(HWND window) const;
     HWND WindowAt(POINT screen) const;
     HWND WindowFor(const std::wstring& id) const;
+    std::wstring PresentedContentId(const std::wstring& owner) const;
     bool ContentAt(HWND hit, POINT screen, std::wstring& id, RECT& frame) const;
     std::optional<float> ScaleFor(const std::wstring& id) const;
     std::optional<RECT> Bounds(const std::wstring& id) const;

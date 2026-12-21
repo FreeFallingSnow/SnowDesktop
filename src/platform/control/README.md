@@ -94,7 +94,11 @@ With capability `floatingWidgets:1`, visible interactive Lua floating layers
 use surface `lua-floating` and the layer ID as their name. The frame can
 contain transparent space. Only the host's actual input region accepts input.
 The owner instance ID is in `nativeControlKey`. On `native-desktop-widget`,
-`dock-widget` and `status-bar-widget` this field identifies the active member.
+`dock-widget` and `status-bar-widget` this field identifies the displayed member.
+During Ctrl detachment the source previews the remaining member, while
+`widgets.list` keeps the committed selection until drop. For a private drag,
+press the move handle or bar item first to establish logical focus, then
+hold Ctrl through the pointer release. This does not activate the OS window.
 
 With capability `barWidgets:1`, visible widget hit regions on standalone
 and merged bars use surfaces `dock-widget` and `status-bar-widget`. The active

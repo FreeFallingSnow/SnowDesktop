@@ -1317,6 +1317,7 @@ bool DesktopApp::RouteBarWidgetPointer(HWND source, UINT message, WPARAM keys, P
         const std::wstring contentId = active->id;
         snowdesktop::private_pointer::SetPointerCapture(source);
         if (snowdesktop::private_pointer::Capture() != source) return false;
+        if (snowdesktop::private_pointer::Active()) snowdesktop::private_pointer::SetInputFocus(source);
         const auto pressTime = static_cast<DWORD>(GetMessageTime());
         const UINT mask = leftPress ? MK_LBUTTON : MK_MBUTTON;
         barWidgetPointer_ = {std::wstring(hit), source, screen, mask, false, screen, contentId};

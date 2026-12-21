@@ -219,7 +219,7 @@ snowdesktop::control::ElementSnapshot DesktopApp::ApplicationControlElements()
                                const std::string& root, bool dock) {
         const auto index = FindWidgetIndexById(id);
         if (index >= widgets_.size()) return;
-        const auto* active = ResolveLuaWidgetContent(&widgets_[index]);
+        const auto* active = dock ? ResolveDockWidgetContent(widgets_[index]) : ResolveLuaWidgetContent(&widgets_[index]);
         if (!active) return;
         auto& element = add(root + "/widget/" + Key(id), root.starts_with("dock/") ? root : "",
             dock ? "dock-widget" : "status-bar-widget", "button", active->title, frame, frame, window,
@@ -355,10 +355,12 @@ snowdesktop::control::ElementSnapshot DesktopApp::ApplicationControlElements()
         for (const auto& owner : widgets_)
         {
             if (!owner.barPlacement.Native()) continue;
-            const auto* active = ResolveLuaWidgetContent(&owner);
+            const auto content = FindWidgetIndexById(nativeWidgets_->PresentedContentId(owner.id));
+            if (content >= widgets_.size()) continue;
+            const auto* active = &widgets_[content];
             const auto window = nativeWidgets_->WindowFor(owner.id);
             const auto bounds = nativeWidgets_->Bounds(owner.id);
-            if (!window || !active || !bounds || !IsWindowVisible(window)) continue;
+            if (!window || !bounds || !IsWindowVisible(window)) continue;
             const std::string root = "native-desktop-widget/" + Key(owner.id);
             auto frame = *bounds;
             OffsetRect(&frame, -virtualLeft_, -virtualTop_);

@@ -105,11 +105,12 @@ local function floating(ctx, model)
     c.region("haunch",143,136,62,74,29,hint,petEvents,true)
 end
 
--- Fit the 148-unit standing silhouette to the 106-unit bed. The rest
--- of the floating canvas is transparent space for the stride and effects.
+-- Keep the standing silhouette about 1.5 times the 86-unit curled cat.
+-- The rest of the floating canvas is room for the stride and effects.
+local standingHeight, targetHeight = 148, 128
 local function petSize(scale)
     local height=math.max(32,math.min(math.floor(2048*petHeight/petWidth),
-        math.floor(petHeight*scale*106/148+.5)))
+        math.floor(petHeight*scale*targetHeight/standingHeight+.5)))
     return math.ceil(petWidth*height/petHeight),height
 end
 

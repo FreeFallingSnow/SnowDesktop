@@ -227,6 +227,12 @@ struct NativeWidgetLayer::Impl
         }
     }
 
+    const std::wstring& PresentedId(const Item& item) const
+    {
+        if (drag && drag->id == item.id && !drag->remainingMember.empty()) return drag->remainingMember;
+        return item.contentId;
+    }
+
     bool Paint(Window& win, const Item& item)
     {
         auto* device = services.device();
@@ -256,10 +262,11 @@ struct NativeWidgetLayer::Impl
             if (!item.hoverOnly || win.hover || (drag && drag->id == item.id))
             {
                 const POINT offset{origin.x - region.left, origin.y - region.top};
-                if (drag && drag->id == item.id && !drag->remainingMember.empty())
+                const auto& presented = PresentedId(item);
+                if (presented != item.contentId)
                 {
                     auto remaining = item;
-                    remaining.contentId = drag->remainingMember;
+                    remaining.contentId = presented;
                     services.draw(remaining, ctx, displays[item.screen], offset, partial ? nullptr : &paint);
                 }
                 else services.draw(item, ctx, displays[item.screen], offset, partial ? nullptr : &paint);
@@ -588,6 +595,10 @@ struct NativeWidgetLayer::Impl
             drag = Drag{it.id, it, screen, screen, hit};
             drag->outsideGeneration = services.press(it.contentId, hit == Hit::Content);
             snowdesktop::private_pointer::SetPointerCapture(win.hwnd);
+            // A no-activate drag needs a logical destination for private
+            // modifier events. Never activate the real desktop window.
+            if (hit != Hit::Content && snowdesktop::private_pointer::Active())
+                snowdesktop::private_pointer::SetInputFocus(win.hwnd);
             SetTimer(win.hwnd, kDragTimer, 35, nullptr);
             if (hit == Hit::Content)
             {
@@ -695,17 +706,23 @@ void NativeWidgetLayer::CancelInput()
     impl_->Wake(true);
 }
 
+std::wstring NativeWidgetLayer::PresentedContentId(const std::wstring& owner) const
+{
+    const auto item = std::ranges::find(impl_->items, owner, &Item::id);
+    return item == impl_->items.end() ? std::wstring{} : impl_->PresentedId(*item);
+}
+
 std::optional<float> NativeWidgetLayer::ScaleFor(const std::wstring& id) const
 {
     for (const auto& item : impl_->items)
-        if (item.id == id || item.contentId == id) return item.scale;
+        if (item.id == id || impl_->PresentedId(item) == id) return item.scale;
     return {};
 }
 
 std::optional<RECT> NativeWidgetLayer::Bounds(const std::wstring& id) const
 {
     for (const auto& item : impl_->items)
-        if (item.id == id || item.contentId == id) return item.rect;
+        if (item.id == id || impl_->PresentedId(item) == id) return item.rect;
     return {};
 }
 
@@ -720,7 +737,7 @@ HWND NativeWidgetLayer::WindowFor(const std::wstring& id) const
 {
     for (const auto& item : impl_->items)
     {
-        if (item.id != id && item.contentId != id) continue;
+        if (item.id != id && impl_->PresentedId(item) != id) continue;
         const auto window = impl_->windows.find(item.id);
         if (window != impl_->windows.end() && window->second.shown)
             return window->second.hwnd;
