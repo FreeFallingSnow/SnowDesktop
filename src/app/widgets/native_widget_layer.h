@@ -37,7 +37,8 @@ public:
         std::function<void()> syncTooltip;
         std::function<bool(HWND)> registerDrop;
         std::function<std::function<void()>(const std::wstring&)> takeDrag;
-        std::function<bool(const Item&, POINT)> dragHint;
+        std::function<bool(const Item&, POINT, std::wstring&)> dragHint;
+        std::function<void()> focusInput;
         std::function<unsigned(const std::wstring&, bool)> press;
         std::function<void(unsigned)> release;
         std::function<bool(const Item&, POINT)> drop;

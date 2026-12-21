@@ -1,5 +1,6 @@
 #include "app/app.h"
 #include "app/widgets/native_widget_layer.h"
+#include "app/widgets/lua_floating_windows.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "common/utils.h"
 #include "app/dock/persistent_dock_host.h"
@@ -46,6 +47,7 @@ bool DesktopApp::OwnsPrivatePointerWindow(HWND window) const
     if (!window || !IsWindow(window)) return false;
     DWORD process = 0;
     if (GetWindowThreadProcessId(window, &process) != GetCurrentThreadId() || process != GetCurrentProcessId()) return false;
+    if (luaFloatingWindows_ && luaFloatingWindows_->Owns(window)) return true;
     if (nativeWidgets_ && nativeWidgets_->Owns(window)) return true;
     if (statusBar_ && statusBar_->OwnsWidgetHost(window)) return true;
     if (window == hwnd_ || window == inputHwnd_ || window == floatingDockInputHwnd_ ||
@@ -85,6 +87,8 @@ HWND DesktopApp::PrivatePointerWindowAt(POINT point) const
     if (modal) return hit ? hit : modal;
     for (const HWND window : {renameInputWindow_, quickNavigation_->hwnd, floatingPopupHwnd_})
         if (Contains(window, point)) return window;
+    if (luaFloatingWindows_)
+        if (const HWND layer = luaFloatingWindows_->WindowAt(point)) return layer;
     if (statusBar_)
         if (const HWND bar = statusBar_->WidgetWindowAt(point); Contains(bar, point)) return bar;
     for (auto it = persistentDockHosts_.rbegin(); it != persistentDockHosts_.rend(); ++it)

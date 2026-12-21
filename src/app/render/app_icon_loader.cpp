@@ -805,6 +805,7 @@ void DesktopApp::SetSoftwareDesktopPresentation(bool enabled)
     {
         // An outgoing Lua surface can still own capture, focus, or a queued
         // popup replacement during either animation. Retire it before reload.
+        if (renameController_.IsWidget() && !customDesktopVisible_) CommitRename(true);
         if (nativeWidgets_) nativeWidgets_->CancelInput();
         SetNativeWidgetDropPreview();
         HideLuaStackIndicator();

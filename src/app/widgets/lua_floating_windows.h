@@ -7,6 +7,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 struct ID2D1Device;
 struct ID2D1DeviceContext;
@@ -33,6 +34,17 @@ public:
     ~LuaFloatingWindows();
     void Refresh(const std::wstring& id = {}, std::string_view surface = {});
     bool HasInput() const;
+    struct InputSurface
+    {
+        HWND window;
+        std::wstring id;
+        std::string surface;
+        RECT bounds;
+        bool draggable;
+    };
+    bool Owns(HWND window) const;
+    HWND WindowAt(POINT screen) const;
+    std::vector<InputSurface> InputSurfaces() const;
     using Icon = std::function<void(HMENU, UINT_PTR, const wchar_t*)>;
     std::function<bool(UINT)> AppendLayerMenu(HMENU menu, const std::wstring& id, const Icon& icon);
 private:

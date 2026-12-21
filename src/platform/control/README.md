@@ -90,6 +90,12 @@ active native desktop widget windows. Snapshot roots use surface
 Lua view nodes use `lua` and the active member's ID. A settled component
 panel uses `lua-popup`. These bounds are screen pixels on the selected display.
 
+With capability `floatingWidgets:1`, visible interactive Lua floating layers
+use surface `lua-floating` and the layer ID as their name. The frame can
+contain transparent space. Only the host's actual input region accepts input.
+The owner instance ID is in `nativeControlKey`. On `native-desktop-widget`,
+`dock-widget` and `status-bar-widget` this field identifies the active member.
+
 With capability `barWidgets:1`, visible widget hit regions on standalone
 and merged bars use surfaces `dock-widget` and `status-bar-widget`. The active
 member's ID identifies the content. Visible `stack-indicator` buttons expose

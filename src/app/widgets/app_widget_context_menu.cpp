@@ -2,6 +2,7 @@
 #include "ui/menu/keyboard_context_menu.h"
 #include "ui/input/touch_input.h"
 #include "app/app.h"
+#include "native_widget_layer.h"
 #include "lua_stack_switch_menu.h"
 #include "widgets/collection_renderer_binding.h"
 #include "common/l10n.h"
@@ -1214,7 +1215,7 @@ void DesktopApp::ShowWidgetContextMenu(
     if (showWidgetCommands)
     {
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-        if (!nativeLayer && CanRenameWidget(widget))
+        if (CanRenameWidget(widget))
         {
             AppendWidgetContextMenuQuickAction(menu, kContextWidgetRename,
                 _LW("app.menu.rename"), L"\U000F0A39");
@@ -1878,6 +1879,15 @@ void DesktopApp::ShowWidgetContextMenu(
             if (exitRequested_ || reloading_ || renameController_.IsActive() ||
                 HasActiveContextMenuSession() || index >= widgets_.size() || !CanRenameWidget(widgets_[index]))
                 return;
+            if (ResolveLuaWidgetFrameOwner(widgets_[index]).barPlacement.Native())
+            {
+                if (customDesktopVisible_ || !nativeWidgets_ || !nativeWidgets_->WindowFor(menuWidgetId)) return;
+                const auto anchor = GetStandaloneWidgetMoveHandleRect(widgets_[index]);
+                renameController_.BeginWidget(index);
+                if (!BeginAdjacentRename(widgets_[index].title, anchor, -1, RenameAnchorSide::Below))
+                    renameController_.Reset();
+                return;
+            }
             SelectWidgetOnly(index);
             BeginRenameSelected(dockRenameAnchor);
         };

@@ -345,8 +345,11 @@ void DesktopApp::CommitRename(bool cancel)
             ResetCollectionPopupAnimationCache();
             InvalidateFloatingPopupWindow(false);
         }
+        const bool native = renameIndex < widgets_.size() &&
+            ResolveLuaWidgetFrameOwner(widgets_[renameIndex]).barPlacement.Native();
         renameController_.Reset();
-        InvalidateRect(hwnd_, nullptr, TRUE);
+        if (native) RefreshNativeWidgets();
+        else InvalidateRect(hwnd_, nullptr, TRUE);
         if (quickNavigationRename)
             InvalidateQuickNavigationWindow();
         return;

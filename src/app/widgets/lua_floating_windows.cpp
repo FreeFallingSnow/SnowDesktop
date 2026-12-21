@@ -6,6 +6,7 @@
 #include "common/l10n.h"
 #include "common/utils.h"
 #include "ui/input/low_level_mouse_hook.h"
+#include "ui/input/private_pointer.h"
 #include "ui/menu/menu_fluent_glyphs.h"
 #include "widget/view/widget_clip_geometry.h"
 #include "platform/foreground_fullscreen.h"
@@ -81,7 +82,7 @@ struct Display
 POINT Cursor()
 {
     POINT p{};
-    GetCursorPos(&p);
+    snowdesktop::private_pointer::CursorPosition(&p);
     return p;
 }
 
@@ -185,7 +186,7 @@ struct LuaFloatingWindows::Impl
         RECT bounds{}, content{}, close{}, resize{};
         bool dirty = true, shown = false, pinned = false, locked = false;
         bool topmost = false, reset = false, busy = false, closing = false;
-        bool down = false, moving = false, sizing = false, pressedClose = false;
+        bool down = false, moving = false, sizing = false, pressedClose = false, resolvingDrop = false;
         bool dragCandidate = false, control = false, desktopDrag = false;
         std::optional<bool> through;
         POINT press{}, grab{}, lastMotion{};
@@ -627,7 +628,7 @@ struct LuaFloatingWindows::Impl
             lastMotion = press = screen;
             grab = point;
             original = bounds;
-            SetCapture(input);
+            snowdesktop::private_pointer::SetPointerCapture(input);
             // A non-activating window can lose out-of-bounds mouse messages.
             // Only observe the physical button while handling its own press.
             SetTimer(input, kDragTimer, 16, nullptr);
@@ -766,9 +767,13 @@ struct LuaFloatingWindows::Impl
                 Notify("boundsChanged", "move");
         }
 
-        FloatingDrop DropAt(POINT screen) const
+        FloatingDrop DropAt(POINT screen)
         {
+            // Let the platform perform the same hit test as an ordinary click
+            // through the dragged layer. Never drop through a different app.
+            resolvingDrop = true;
             const HWND hit = owner.services.dropWindow(screen, input);
+            resolvingDrop = false;
             if (!hit) return {};
             // Only the frontmost input surface can accept this drop. A miss
             // in its content must not expose a target behind it.
@@ -837,14 +842,14 @@ struct LuaFloatingWindows::Impl
             }
             lastFollow = GetTickCount64();
             Notify("dragStart", "move");
-            if (!(GetAsyncKeyState(VK_LBUTTON) & 0x8000))
+            if (!(snowdesktop::private_pointer::AsyncKeyState(VK_LBUTTON) & 0x8000))
             {
                 Release(false, press);
                 return;
             }
-            SetCapture(input);
-            if (WheelGrip()) dragWheel.Start(input);
-            if (!(GetAsyncKeyState(VK_LBUTTON) & 0x8000)) Release(false, Cursor());
+            snowdesktop::private_pointer::SetPointerCapture(input);
+            if (!snowdesktop::private_pointer::Active() && WheelGrip()) dragWheel.Start(input);
+            if (!(snowdesktop::private_pointer::AsyncKeyState(VK_LBUTTON) & 0x8000)) Release(false, Cursor());
             else if (!SetTimer(input, kDragTimer, 16, nullptr)) Release(true, press);
         }
 
@@ -855,7 +860,7 @@ struct LuaFloatingWindows::Impl
             down = false;
             StopDragWheel();
             KillTimer(input, kDragTimer);
-            if (GetCapture() == input) ReleaseCapture();
+            if (snowdesktop::private_pointer::Capture() == input) snowdesktop::private_pointer::ReleasePointerCapture();
             const POINT point{screen.x - bounds.left, screen.y - bounds.top};
             const POINT local{point.x - content.left, point.y - content.top};
             if (moving)
@@ -920,6 +925,7 @@ struct LuaFloatingWindows::Impl
             if (!wheelKey.empty() && (msg == WM_CAPTURECHANGED || msg == WM_CANCELMODE ||
                     msg == WM_CLOSE || msg == WM_LBUTTONUP))
                 StopDragWheel();
+            if (msg == WM_NCHITTEST && resolvingDrop) return HTTRANSPARENT;
             if (msg == WM_ERASEBKGND) return 1;
             if (msg == WM_PAINT) { ValidateRect(input, nullptr); return 0; }
             if (msg == WM_CLOSE) { RequestClose(); return 0; }
@@ -961,7 +967,7 @@ struct LuaFloatingWindows::Impl
                 else
                 {
                     TRACKMOUSEEVENT track{sizeof(TRACKMOUSEEVENT), TME_LEAVE, input, 0};
-                    TrackMouseEvent(&track);
+                    snowdesktop::private_pointer::TrackLeave(&track);
                     Mouse("onPanelMouseMove", local, 0);
                 }
                 return 0;
@@ -978,8 +984,8 @@ struct LuaFloatingWindows::Impl
             case WM_TIMER:
                 if (wp == kDragTimer && down)
                 {
-                    if (moving && (GetAsyncKeyState(VK_ESCAPE) & 0x8000)) Release(true, screen);
-                    else if (!(GetAsyncKeyState(VK_LBUTTON) & 0x8000)) Release(false, screen);
+                    if (moving && (snowdesktop::private_pointer::AsyncKeyState(VK_ESCAPE) & 0x8000)) Release(true, screen);
+                    else if (!(snowdesktop::private_pointer::AsyncKeyState(VK_LBUTTON) & 0x8000)) Release(false, screen);
                     else if (moving || dragCandidate || sizing)
                     {
                         Move(screen);
@@ -1060,6 +1066,7 @@ struct LuaFloatingWindows::Impl
 
     static LRESULT CALLBACK WindowProc(HWND window, UINT msg, WPARAM wp, LPARAM lp)
     {
+        if (!snowdesktop::private_pointer::MessageAllowed(window, msg, wp, lp)) return 0;
         const auto data = GetWindowLongPtrW(window, GWLP_USERDATA);
         if (!data) return DefWindowProcW(window, msg, wp, lp);
         if (GetWindowLongPtrW(window, 0))
@@ -1214,6 +1221,49 @@ LuaFloatingWindows::LuaFloatingWindows(WidgetEngine& engine, Services services)
     : impl_(std::make_unique<Impl>(engine, std::move(services))) {}
 LuaFloatingWindows::~LuaFloatingWindows() = default;
 
+bool LuaFloatingWindows::Owns(HWND window) const
+{
+    return window && std::ranges::any_of(impl_->layers, [window](const auto& entry) {
+        return entry.second && entry.second->input == window;
+    });
+}
+
+HWND LuaFloatingWindows::WindowAt(POINT screen) const
+{
+    // The virtual device considers only actual input regions, never a
+    // floating layer's transparent padding, shadow or visual window.
+    HWND best = nullptr;
+    std::uint64_t generation = 0;
+    bool pinned = false;
+    for (const auto& [token, layer] : impl_->layers)
+    {
+        if (!layer || !layer->shown || layer->closing || layer->Through() ||
+            layer->resolvingDrop || !PtInRect(&layer->bounds, screen)) continue;
+        HRGN area = CreateRectRgn(0, 0, 0, 0);
+        if (!area) continue;
+        const bool hit = GetWindowRgn(layer->input, area) != ERROR &&
+            PtInRegion(area, screen.x - layer->bounds.left, screen.y - layer->bounds.top);
+        DeleteObject(area);
+        if (!hit || (best && (pinned != layer->topmost ? pinned : generation > token))) continue;
+        best = layer->input;
+        generation = token;
+        pinned = layer->topmost;
+    }
+    return best;
+}
+
+std::vector<LuaFloatingWindows::InputSurface> LuaFloatingWindows::InputSurfaces() const
+{
+    std::vector<InputSurface> targets;
+    for (const auto& [token, layer] : impl_->layers)
+    {
+        (void)token;
+        if (!layer || !layer->shown || layer->closing || layer->Through() || !layer->input) continue;
+        targets.push_back({layer->input, layer->id, layer->surface, layer->bounds, layer->CanDrag()});
+    }
+    return targets;
+}
+
 bool LuaFloatingWindows::HasInput() const
 {
     for (const auto& entry : impl_->layers)
@@ -1331,6 +1381,9 @@ void DesktopApp::InitializeLuaFloatingWindows()
         if (index < widgets_.size()) ShowWidgetContextMenu(screen, index, std::nullopt, local, surface);
     };
     services.dropWindow = [this](POINT point, HWND draggedInput) {
+        if (snowdesktop::private_pointer::Active()) return PrivatePointerWindowAt(point);
+        const HWND hit = WindowFromPoint(point);
+        if (hit && hit != draggedInput && !IsDragPresentationOnlyWindow(hit)) return hit;
         return ResolveWindowBelowDragPreviewAt(point, draggedInput);
     };
     services.desktopDrop = [this](const std::wstring& id, POINT point, HWND hit) -> std::optional<POINT> {

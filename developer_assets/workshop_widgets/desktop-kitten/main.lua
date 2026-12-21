@@ -46,7 +46,13 @@ local function render(_, model)
     bed(c, model)
     props.jar(scene.at(225,115), model.lid or 1)
     if not model.away then kitten.hearts(kitten.surface(c,model),model) end
-    c.region("bed", 100, 115, 182, 106, 44, hint, bedEvents)
+    -- While carrying the cat, allow a grip above the rim (the cat is
+    -- usually held by its head). The jar and wand keep their own regions.
+    if model.away then
+        c.region("bed", 100, 98, 194, 142, 38, hint, bedEvents)
+    else
+        c.region("bed", 100, 115, 182, 106, 44, hint, bedEvents)
+    end
     if not model.away then
         c.region("curled", 97, 88, 150, 86, 34, hint, curledEvents)
     end
@@ -99,9 +105,27 @@ local function floating(ctx, model)
     c.region("haunch",143,136,62,74,29,hint,petEvents,true)
 end
 
+-- Fit the 148-unit standing silhouette to the 106-unit bed. The rest
+-- of the floating canvas is transparent space for the stride and effects.
+local function petSize(scale)
+    local height=math.max(32,math.min(math.floor(2048*petHeight/petWidth),
+        math.floor(petHeight*scale*106/148+.5)))
+    return math.ceil(petWidth*height/petHeight),height
+end
+
+local function fitToBed(ctx,m)
+    if not m.away or m.held or m.playing then return end
+    local scale=sceneScale(ctx)
+    if scale<=0 then return end
+    local width,height=petSize(scale)
+    if height==m.requestedHeight then return end
+    if widget.updateFloating(petId,{width=width,height=height}) then
+        m.requestedHeight=height
+    end
+end
+
 local function release(m, dragging, lure, scale)
-    local height=math.max(32,math.min(math.floor(2048*petHeight/petWidth),math.floor(petHeight*scale+.5)))
-    local width=math.ceil(petWidth*height/petHeight)
+    local width,height=petSize(scale)
     -- One landing box for both facings. Exclude the transparent stride
     -- canvas, shadow and effects. Playing an animation never moves the box.
     local halfWidth=65.5*(height/petHeight)/width
@@ -117,6 +141,7 @@ local function release(m, dragging, lure, scale)
     m.away = widget.openFloating(petId,options)==true
     m.failed = not m.away
     if m.away then
+        m.requestedHeight=height
         m.petScale=height/petHeight
         m.right, m.held = false, dragging or false
         kitten.act(m,"rise")
@@ -245,6 +270,12 @@ local function menu(_, model, request)
 end
 
 local function event(ctx,m,e)
+    -- Use the desktop context only. A floating event reports the pet's
+    -- own size, which would feed each resize back into the next one.
+    if not e.floatingId and (e.kind=="resize" or e.kind=="visibility" or
+        e.kind=="environment" or (e.kind=="schedule" and e.id=="idle")) then
+        fitToBed(ctx,m)
+    end
     if e.kind=="frame" and e.id=="wand.swing" then
         wand.advance(m)
         return

@@ -1,6 +1,7 @@
 #include "ui/input/private_pointer.h"
 #include "app/app.h"
 #include "app/widgets/native_widget_layer.h"
+#include "app/widgets/lua_floating_windows.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "common/l10n.h"
 #include "widget/runtime/widget_engine.h"
@@ -224,6 +225,7 @@ snowdesktop::control::ElementSnapshot DesktopApp::ApplicationControlElements()
             dock ? "dock-widget" : "status-bar-widget", "button", active->title, frame, frame, window,
             {"hover", "click", "doubleClick", "contextMenu", "scroll", "drag", "drop"});
         element.widgetId = active->id;
+        element.nativeControlKey = WideToUtf8(active->id);
     };
     if (statusBar_)
         for (const auto& target : statusBar_->WidgetTargets())
@@ -331,6 +333,21 @@ snowdesktop::control::ElementSnapshot DesktopApp::ApplicationControlElements()
             }
         }
     }
+    if (luaFloatingWindows_)
+    {
+        result.coveredSurfaces.push_back("lua-floating");
+        for (const auto& layer : luaFloatingWindows_->InputSurfaces())
+        {
+            auto frame = layer.bounds;
+            OffsetRect(&frame, -virtualLeft_, -virtualTop_);
+            const auto surface = Utf8ToWide(layer.surface.substr(9));
+            auto& element = add("lua-floating/" + Key(layer.id) + "/" + Key(surface), {},
+                "lua-floating", "group", surface, frame, frame, layer.window, {"hover", "click", "contextMenu"});
+            element.widgetId = layer.id;
+            element.nativeControlKey = WideToUtf8(layer.id);
+            if (layer.draggable) element.actions.push_back("drag");
+        }
+    }
     const bool native = !customDesktopVisible_ && nativeWidgets_;
     if (native)
     {
@@ -348,6 +365,7 @@ snowdesktop::control::ElementSnapshot DesktopApp::ApplicationControlElements()
             auto& element = add(root, {}, "native-desktop-widget", "group", active->title, frame, frame, window,
                 {"hover", "click", "doubleClick", "drag", "contextMenu", "scroll", "drop"});
             element.widgetId = active->id;
+            element.nativeControlKey = WideToUtf8(active->id);
             if (owner.positionLocked) continue;
             DesktopWidget model;
             model.type = DesktopWidgetType::LuaScript;
