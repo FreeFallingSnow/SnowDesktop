@@ -7,6 +7,7 @@
 #include "system/tray/tray_service.h"
 #include "app/popup/popup_window_pair_z_order.h"
 #include "widgets/group_tab_drag_preview.h"
+#include "ui/render/placement_preview.h"
 
 // Compact top-level DComp surface used only for the custom drag ghost. The
 // desktop, floating Dock and popup surfaces keep rendering drop guidance, but
@@ -242,9 +243,12 @@ bool DesktopApp::RenderDragPreviewCompositionFrame(
     if (widgetPreview)
     {
         const float scale = static_cast<float>(GetDpiForWindow(dragPreviewHwnd_)) / 96.f;
-        const auto accent = nativeWidgetStackPreview_ ? 0x36C68A : 0x459BFF;
-        DrawD2DRoundedRectangle(context.Get(), nativeWidgetDropPreview_, 14.f * scale,
-            D2D1::ColorF(accent, .2f), D2D1::ColorF(accent, .95f), 2.f * scale);
+        if (nativeWidgetStackPreview_)
+            DrawD2DRoundedRectangle(context.Get(), nativeWidgetDropPreview_, 10.f * scale,
+                snowdesktop::kWidgetStackPlacementFill, snowdesktop::kWidgetStackPlacementStroke, 2.5f * scale);
+        else
+            DrawD2DRoundedRectangle(context.Get(), nativeWidgetDropPreview_, 14.f * scale,
+                D2D1::ColorF(0x459BFF, .2f), D2D1::ColorF(0x459BFF, .95f), 2.f * scale);
     }
     else if (pendingFile)
     {

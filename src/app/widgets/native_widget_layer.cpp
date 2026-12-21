@@ -1,4 +1,5 @@
 #include "native_widget_layer.h"
+#include "lua_floating_windows.h"
 
 #include "app/app.h"
 #include "app/render/desktop_backdrop_compositor.h"
@@ -37,7 +38,7 @@ BOOL CALLBACK CollectDisplay(HMONITOR monitor, HDC, LPRECT, LPARAM data)
     DISPLAY_DEVICEW device{};
     device.cb = sizeof(device);
     nw::Display d;
-    d.id = EnumDisplayDevicesW(info.szDevice, 0, &device, EDD_GET_DEVICE_INTERFACE_NAME) &&
+    d.legacyDevice = EnumDisplayDevicesW(info.szDevice, 0, &device, EDD_GET_DEVICE_INTERFACE_NAME) &&
         device.DeviceID[0] ? device.DeviceID : info.szDevice;
     d.monitor = monitor;
     d.primary = (info.dwFlags & MONITORINFOF_PRIMARY) != 0;
@@ -46,8 +47,7 @@ BOOL CALLBACK CollectDisplay(HMONITOR monitor, HDC, LPRECT, LPARAM data)
     UINT y = 96;
     if (FAILED(GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &d.dpi, &y)) || !d.dpi) d.dpi = 96;
     auto& displays = *reinterpret_cast<std::vector<nw::Display>*>(data);
-    if (d.primary) displays.insert(displays.begin(), d);
-    else displays.push_back(d);
+    displays.push_back(std::move(d));
     return TRUE;
 }
 
@@ -62,6 +62,7 @@ std::vector<nw::Display> Displays()
 {
     std::vector<nw::Display> displays;
     EnumDisplayMonitors(nullptr, nullptr, CollectDisplay, reinterpret_cast<LPARAM>(&displays));
+    nw::AssignPages(displays);
     return displays;
 }
 
@@ -113,6 +114,8 @@ struct NativeWidgetLayer::Impl
         unsigned outsideGeneration = 0;
         unsigned modifiers = 0;
         std::wstring remainingMember;
+        std::vector<Item> original, candidate;
+        bool joined = false, overTarget = false;
     };
     WidgetEngine& engine;
     Services services;
@@ -229,7 +232,9 @@ struct NativeWidgetLayer::Impl
 
     const std::wstring& PresentedId(const Item& item) const
     {
-        if (drag && drag->id == item.id && !drag->remainingMember.empty()) return drag->remainingMember;
+        // A whole-card drop leaves the source transparent while its HWND
+        // retains capture. A detached page leaves the next member in place.
+        if (drag && drag->id == item.id && drag->overTarget) return drag->remainingMember;
         return item.contentId;
     }
 
@@ -259,10 +264,10 @@ struct NativeWidgetLayer::Impl
                 static_cast<float>(origin.x + region.right - region.left),
                 static_cast<float>(origin.y + region.bottom - region.top)), D2D1_ANTIALIAS_MODE_ALIASED);
             ctx->Clear(D2D1::ColorF(0.f, 0.f, 0.f, 0.f));
-            if (!item.hoverOnly || win.hover || (drag && drag->id == item.id))
+            const auto& presented = PresentedId(item);
+            if (!presented.empty() && (!item.hoverOnly || win.hover || (drag && drag->id == item.id)))
             {
                 const POINT offset{origin.x - region.left, origin.y - region.top};
-                const auto& presented = PresentedId(item);
                 if (presented != item.contentId)
                 {
                     auto remaining = item;
@@ -389,7 +394,38 @@ struct NativeWidgetLayer::Impl
             }
         }
         if (std::exchange(checkOrder, false) || reorder) RestoreOrder();
-        if (layout) services.syncTooltip();
+        if (layout)
+        {
+            services.syncTooltip();
+            services.layoutChanged();
+        }
+    }
+
+    // Preview all affected windows together. Keep item references stable
+    // across mouse messages and redraw only surfaces whose scale or span changed.
+    void Preview(std::span<const Item> layout)
+    {
+        for (size_t i = 0; i < layout.size(); ++i)
+        {
+            auto& it = items[i];
+            const auto& next = layout[i];
+            const bool move = !EqualRect(&it.rect, &next.rect);
+            const bool repaint = it.screen != next.screen || it.cols != next.cols ||
+                it.rows != next.rows || it.scale != next.scale;
+            if (!move && !repaint && it.saved.group == next.saved.group &&
+                it.saved.display == next.saved.display && it.saved.fitAxis == next.saved.fitAxis &&
+                it.saved.anchorX == next.saved.anchorX && it.saved.anchorY == next.saved.anchorY &&
+                it.saved.x == next.saved.x && it.saved.y == next.saved.y) continue;
+            it = next;
+            if (!move && !repaint) continue;
+            auto& win = windows.at(it.id);
+            if (move && win.hwnd) Position(win, it);
+            if (repaint)
+            {
+                win.full = win.dirty = true;
+                Wake();
+            }
+        }
     }
 
     void Move(Window& win, size_t index, POINT screen)
@@ -409,8 +445,15 @@ struct NativeWidgetLayer::Impl
             std::wstring remaining;
             const bool preview = services.dragHint(items[index], screen, remaining);
             if (!drag) return;
-            if (remaining != drag->remainingMember)
+            if (preview && drag->joined)
             {
+                Preview(drag->original);
+                drag->candidate.clear();
+                drag->joined = false;
+            }
+            if (preview != drag->overTarget || remaining != drag->remainingMember)
+            {
+                drag->overTarget = preview;
                 if (!drag->remainingMember.empty()) engine.SetWidgetDesktopVisible(drag->remainingMember, false);
                 drag->remainingMember = std::move(remaining);
                 // The original stack stays at the press position even when
@@ -425,9 +468,14 @@ struct NativeWidgetLayer::Impl
             }
             if (preview) return;
         }
-        auto& it = items[index];
+        // Reuse the working buffer while the pointer moves, including
+        // transitions between a fitted row and a normal free placement.
+        auto& next = drag->candidate;
+        if (next.empty() || drag->joined) next = drag->original;
+        else next[index] = drag->before;
+        auto& it = next[index];
         const auto& before = drag->before;
-        const auto previous = it;
+        const auto& previous = items[index];
         const auto target = drag->hit == Hit::Resize ? before.screen : DisplayAt(displays, screen);
         POINT origin{before.rect.left, before.rect.top};
         if (drag->hit == Hit::Resize)
@@ -454,19 +502,31 @@ struct NativeWidgetLayer::Impl
             origin = {screen.x - MulDiv(drag->start.x - origin.x, to, from),
                 screen.y - MulDiv(drag->start.y - origin.y, to, from)};
         }
-        if (!nw::Place(items, index, displays, target, origin, false))
+        const bool joined = nw::JoinEdges(next, index, displays, target, origin);
+        if (!joined && !nw::Place(next, index, displays, target, origin, false))
         {
-            it = previous;
+            if (drag->joined) Preview(drag->original);
+            drag->joined = false;
             return;
         }
-        if (EqualRect(&it.rect, &previous.rect)) return;
-        Position(win, it);
-        if (it.screen != previous.screen || it.cols != previous.cols || it.rows != previous.rows ||
-            it.scale != previous.scale)
+        drag->joined = joined;
+        Preview(next);
+    }
+
+    void CancelInput()
+    {
+        if (!drag) return;
+        const auto window = windows.find(drag->id);
+        if (!drag->remainingMember.empty()) engine.SetWidgetDesktopVisible(drag->remainingMember, false);
+        drag.reset();
+        if (window != windows.end())
         {
-            win.full = win.dirty = true;
-            Wake();
+            KillTimer(window->second.hwnd, kDragTimer);
+            if (snowdesktop::private_pointer::Capture() == window->second.hwnd) snowdesktop::private_pointer::ReleasePointerCapture();
         }
+        services.release(0);
+        engine.CancelInteractionPointerPress("desktop");
+        Wake(true);
     }
 
     LRESULT Input(Window& win, UINT msg, WPARAM wp, LPARAM lp)
@@ -479,6 +539,7 @@ struct NativeWidgetLayer::Impl
             CheckOrder();
         if (msg == WM_DISPLAYCHANGE || msg == WM_SETTINGCHANGE || msg == WM_DPICHANGED)
         {
+            if (msg == WM_DISPLAYCHANGE) CancelInput();
             Wake(true);
             return 0;
         }
@@ -512,17 +573,14 @@ struct NativeWidgetLayer::Impl
             if (!state.remainingMember.empty()) engine.SetWidgetDesktopVisible(state.remainingMember, false);
             if (state.hit != Hit::Content)
             {
-                if (cancel) it = state.before;
+                if (cancel) Preview(state.original);
+                else if (state.joined) services.save(items);
                 else if (state.hit == Hit::Move &&
                     (std::abs(screen.x - state.start.x) >= GetSystemMetrics(SM_CXDRAG) ||
                      std::abs(screen.y - state.start.y) >= GetSystemMetrics(SM_CYDRAG)) && services.drop(it, screen))
                 {
                     Wake(true);
                 }
-                else if (state.hit == Hit::Move && !EqualRect(&it.rect, &state.before.rect) &&
-                    nw::JoinEdges(items, index, displays, DisplayAt(displays, screen),
-                        {state.before.rect.left + screen.x - state.start.x, state.before.rect.top + screen.y - state.start.y}))
-                    services.save(items);
                 else if (!EqualRect(&it.rect, &state.before.rect))
                 {
                     nw::Commit(items, index, displays);
@@ -592,7 +650,12 @@ struct NativeWidgetLayer::Impl
             const bool middle = msg == WM_MBUTTONDOWN || msg == WM_MBUTTONDBLCLK;
             if (drag || (it.locked && middle)) return 0;
             const auto hit = middle ? Hit::Move : services.hit(it, local);
-            drag = Drag{it.id, it, screen, screen, hit};
+            drag.emplace();
+            drag->id = it.id;
+            drag->before = it;
+            drag->start = drag->last = screen;
+            drag->hit = hit;
+            if (hit != Hit::Content) drag->original = items;
             drag->outsideGeneration = services.press(it.contentId, hit == Hit::Content);
             snowdesktop::private_pointer::SetPointerCapture(win.hwnd);
             // A no-activate drag needs a logical destination for private
@@ -690,21 +753,7 @@ void NativeWidgetLayer::Refresh() { impl_->Wake(true); }
 
 void NativeWidgetLayer::CheckOrder() { impl_->CheckOrder(); }
 
-void NativeWidgetLayer::CancelInput()
-{
-    if (!impl_->drag) return;
-    const auto window = impl_->windows.find(impl_->drag->id);
-    if (!impl_->drag->remainingMember.empty()) impl_->engine.SetWidgetDesktopVisible(impl_->drag->remainingMember, false);
-    impl_->drag.reset();
-    if (window != impl_->windows.end())
-    {
-        KillTimer(window->second.hwnd, kDragTimer);
-        if (snowdesktop::private_pointer::Capture() == window->second.hwnd) snowdesktop::private_pointer::ReleasePointerCapture();
-    }
-    impl_->services.release(0);
-    impl_->engine.CancelInteractionPointerPress("desktop");
-    impl_->Wake(true);
-}
+void NativeWidgetLayer::CancelInput() { impl_->CancelInput(); }
 
 std::wstring NativeWidgetLayer::PresentedContentId(const std::wstring& owner) const
 {
@@ -737,7 +786,8 @@ HWND NativeWidgetLayer::WindowFor(const std::wstring& id) const
 {
     for (const auto& item : impl_->items)
     {
-        if (item.id != id && impl_->PresentedId(item) != id) continue;
+        const auto& presented = impl_->PresentedId(item);
+        if (presented.empty() || (item.id != id && presented != id)) continue;
         const auto window = impl_->windows.find(item.id);
         if (window != impl_->windows.end() && window->second.shown)
             return window->second.hwnd;
@@ -783,9 +833,9 @@ std::wstring NativeWidgetLayer::TargetAt(POINT screen, const std::wstring& excep
 
 void NativeWidgetLayer::Invalidate(const std::wstring& id, const std::optional<RECT>& dirty)
 {
-    if (impl_->drag && !impl_->drag->remainingMember.empty() && id == impl_->drag->before.contentId) return;
+    if (impl_->drag && impl_->drag->overTarget && id == impl_->drag->before.contentId) return;
     const auto item = std::ranges::find(impl_->items, id, &Item::contentId);
-    const auto& owner = impl_->drag && impl_->drag->remainingMember == id ? impl_->drag->id :
+    const auto& owner = impl_->drag && !id.empty() && impl_->drag->remainingMember == id ? impl_->drag->id :
         item == impl_->items.end() ? id : item->id;
     const auto found = impl_->windows.find(owner);
     if (found == impl_->windows.end()) return;
@@ -794,6 +844,38 @@ void NativeWidgetLayer::Invalidate(const std::wstring& id, const std::optional<R
     if (!dirty) win.full = true;
     else UnionRect(&win.damage, &win.damage, &*dirty);
     impl_->Wake();
+}
+
+std::vector<NativeWidgetLayer::Item> NativeWidgetLayer::Overflow() const
+{
+    const auto displays = impl_->services.displays();
+    if (displays.empty()) return {};
+    auto result = impl_->services.collect();
+    std::erase_if(result, [&](const Item& it) {
+        return std::ranges::any_of(displays, [&](const Display& d) {
+            return it.saved.display == d.id || it.saved.display == d.legacyDevice;
+        });
+    });
+    std::ranges::stable_sort(result, {}, [](const Item& it) { return nw::PageNumber(it.saved.display); });
+    return result;
+}
+
+bool NativeWidgetLayer::MoveOverflowToPrimary(DesktopWidget& widget)
+{
+    // The menu can outlive a display change. Never move a page that has
+    // become visible again while the user was choosing a command.
+    const auto displays = impl_->services.displays();
+    if (displays.empty() || !displays.front().primary || !impl_->services.enabled() ||
+        !widget.barPlacement.Native() || std::ranges::any_of(displays, [&](const Display& d) {
+            return widget.nativePlacement.display == d.id || widget.nativePlacement.display == d.legacyDevice;
+        })) return false;
+    const auto& work = displays.front().work;
+    auto returning = widget;
+    returning.nativePlacement = {};
+    returning.nativePlacement.legacy = widget.nativePlacement.legacy;
+    if (!Add(returning, {work.left, work.top})) return false;
+    Refresh();
+    return true;
 }
 
 bool NativeWidgetLayer::Add(DesktopWidget& widget, POINT point, bool automatic, RECT* preview)
@@ -834,9 +916,12 @@ bool NativeWidgetLayer::Add(DesktopWidget& widget, POINT point, bool automatic, 
         point.x -= std::lround((items[index].cols * 100 - 8) * scale * .5f);
         point.y -= std::lround((items[index].rows * (widget.nativePlacement.legacy ? 124 : 100) - 8) * scale * .5f);
     }
-    if (!nw::Place(items, index, displays, target, point, automatic, icons) &&
-        !nw::Place(items, index, displays, target, point, true, icons)) return false;
-    if (!items[index].compacted) nw::Commit(items, index, displays);
+    if (automatic || !nw::JoinEdges(items, index, displays, target, point))
+    {
+        if (!nw::Place(items, index, displays, target, point, automatic, icons) &&
+            !nw::Place(items, index, displays, target, point, true, icons)) return false;
+        if (!items[index].compacted) nw::Commit(items, index, displays);
+    }
     if (preview)
     {
         if (items[index].compacted) nw::Project(items, displays);
@@ -851,6 +936,26 @@ bool NativeWidgetLayer::Add(DesktopWidget& widget, POINT point, bool automatic, 
 void DesktopApp::RefreshNativeWidgets()
 {
     if (!widgetEngine_ || exitRequested_) return;
+    // Convert connected legacy device paths once, before a later primary
+    // switch can reassign the physical displays. Preserve disconnected records.
+    if (std::ranges::any_of(widgets_, [](const auto& widget) {
+        return widget.barPlacement.Native() && !nw::PageNumber(widget.nativePlacement.display);
+    }))
+    {
+        const auto displays = Displays();
+        bool migrated = false;
+        for (auto& widget : widgets_)
+        {
+            auto& home = widget.nativePlacement.display;
+            if (!widget.barPlacement.Native() || nw::PageNumber(home)) continue;
+            const auto found = home.empty() ? displays.begin() :
+                std::ranges::find(displays, home, &nw::Display::legacyDevice);
+            if (found == displays.end()) continue;
+            home = found->id;
+            migrated = true;
+        }
+        if (migrated) RequestLayoutSave();
+    }
     if (!nativeWidgets_)
     {
         NativeWidgetLayer::Services s;
@@ -910,6 +1015,15 @@ void DesktopApp::RefreshNativeWidgets()
         };
         s.zoom = [this] { return personalizationSettings_.nativeWidgetScale; };
         s.syncTooltip = [this] { SyncLuaWidgetTooltip(); };
+        s.layoutChanged = [this] {
+            if (luaFloatingWindows_) luaFloatingWindows_->Refresh();
+            if (!nativeWidgets_ || customDesktopVisible_ || luaWidgetPanelRequest_.widgetId.empty()) return;
+            const auto index = FindWidgetIndexById(luaWidgetPanelRequest_.widgetId);
+            if (index >= widgets_.size()) return;
+            const auto& owner = ResolveLuaWidgetFrameOwner(widgets_[index]);
+            if (owner.barPlacement.Native() && !owner.barPlacement.OnBar() && !nativeWidgets_->Bounds(owner.id))
+                CloseLuaWidgetPanel(luaWidgetPanelRequest_.widgetId, "hidden");
+        };
         s.press = [this](const std::wstring& id, bool content) -> unsigned {
             luaWidgetTooltip_.Hide();
             if (IsCollectionPopupHostedByFloatingWindow()) CloseCollectionPopup(true, false);

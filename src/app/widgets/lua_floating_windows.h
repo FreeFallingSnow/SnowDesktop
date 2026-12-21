@@ -21,6 +21,7 @@ public:
     {
         std::function<ID2D1Device*()> device;
         std::function<bool()> modal, suppressed;
+        std::function<bool(const std::wstring&)> pageHidden;
         std::function<void()> outside;
         std::function<void(const std::wstring&, POINT, POINT, std::string_view)> menu;
         std::function<HWND(POINT, HWND)> dropWindow;

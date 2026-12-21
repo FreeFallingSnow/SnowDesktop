@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "app/widgets/native_widget_layer.h"
 #include "ui/input/private_pointer.h"
 #include "app/menus/tray_context_menu_placement.h"
 #include "app/popup/popup_window_pair_z_order.h"
@@ -31,7 +32,7 @@ constexpr UINT kTrayArrangeNativeDesktopByColumns = 40017;
 constexpr UINT kTrayArrangeNativeDesktopStartNewLine = 40018;
 constexpr UINT kTrayClearNativeDesktopLayout = 40019;
 constexpr UINT kTrayArrangeNativeDesktopSplitRows = 40020;
-constexpr UINT kNativeInstance = 52000;
+constexpr UINT kMoveOverflowToPrimary = 52000;
 
 constexpr wchar_t kArrangeStartNewLineGlyph[] = L"\uE132"; // arrow_wrap_20_regular
 
@@ -273,29 +274,39 @@ void DesktopApp::ShowTrayMenu(POINT screenPoint)
         AppendMenuW(menu, MF_STRING, kTrayToggleDesktopMode,
             modeLabel.c_str());
     }
-    std::vector<std::wstring> nativeIds;
+    std::vector<std::wstring> overflowIds;
     if (offerNativeArrange && widgetEngine_)
     {
         const bool canAdd = desktopItemsReady_ && !layoutReload_.Pending() && !ExplorerRecoveryActive() && !gameMode_.active;
         AppendBarAddWidgetMenu(menu);
         if (!canAdd) EnableMenuItem(menu, kContextBarAddWidgetMenu, MF_BYCOMMAND | MF_GRAYED);
-        if (HMENU instances = CreatePopupMenu())
+        if (nativeWidgets_)
         {
-            for (const auto& w : widgets_)
+            const auto overflow = nativeWidgets_->Overflow();
+            HMENU entries = overflow.empty() ? nullptr : CreatePopupMenu();
+            if (entries)
             {
-                if (!w.barPlacement.Native()) continue;
-                const auto commandId = kNativeInstance + static_cast<UINT>(nativeIds.size());
-                nativeIds.push_back(w.id);
-                const auto* active = ResolveLuaWidgetContent(&w);
-                const auto& label = active ? *active : w;
-                AppendMenuW(instances, MF_STRING, commandId,
-                    label.title.empty() ? label.packageId.c_str() : label.title.c_str());
-            }
-            if (nativeIds.empty()) DestroyMenu(instances);
-            else
-            {
-                AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(instances), _LW("app.settings.widgets"));
-                SetMenuItemIcon(menu, reinterpret_cast<UINT_PTR>(instances), L"\uF136");
+                for (const auto& item : overflow)
+                {
+                    const auto index = FindWidgetIndexById(item.contentId);
+                    if (index >= widgets_.size()) continue;
+                    const auto& active = widgets_[index];
+                    const auto page = snowdesktop::native_widgets::PageNumber(item.saved.display);
+                    const auto source = _LFW("app.grid.page_label", page ? std::to_wstring(page) : L"—");
+                    const auto label = _LFW("app.interact.move_widget_to_primary", source,
+                        active.title.empty() ? active.packageId : active.title);
+                    const auto commandId = kMoveOverflowToPrimary + static_cast<UINT>(overflowIds.size());
+                    if (!AppendMenuW(entries, MF_STRING | (canAdd ? MF_ENABLED : MF_GRAYED),
+                        commandId, label.c_str())) continue;
+                    overflowIds.push_back(item.id);
+                    SetMenuItemIcon(entries, commandId, snowdesktop::menu_fluent_glyphs::kWindowsDisplaySettings,
+                        MenuIconFont::FluentRegular);
+                }
+                const auto id = reinterpret_cast<UINT_PTR>(entries);
+                if (overflowIds.empty() || !AppendMenuW(menu, MF_POPUP, id, _LW("app.interact.overflow_widgets")))
+                    DestroyMenu(entries);
+                else SetMenuItemIcon(menu, id, snowdesktop::menu_fluent_glyphs::kBarDisplayScope,
+                    MenuIconFont::FluentRegular);
             }
         }
     }
@@ -463,11 +474,11 @@ void DesktopApp::ShowTrayMenu(POINT screenPoint)
     if (offerNativeArrange && !customDesktopVisible_ && !generalSettings_.softwareDesktopEnabled)
     {
         if (applyWidget) return applyWidget();
-        if (command >= kNativeInstance && command - kNativeInstance < nativeIds.size())
+        if (command >= kMoveOverflowToPrimary && command - kMoveOverflowToPrimary < overflowIds.size())
         {
-            const auto index = FindWidgetIndexById(nativeIds[command - kNativeInstance]);
-            if (index < widgets_.size() && widgets_[index].barPlacement.Native())
-                ShowWidgetContextMenu(screenPoint, index, std::nullopt, POINT{-1, -1}, "desktop", true);
+            const auto index = FindWidgetIndexById(overflowIds[command - kMoveOverflowToPrimary]);
+            if (nativeWidgets_ && index < widgets_.size() && desktopItemsReady_ && !layoutReload_.Pending())
+                nativeWidgets_->MoveOverflowToPrimary(widgets_[index]);
             return;
         }
     }

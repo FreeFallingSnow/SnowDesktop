@@ -3,6 +3,7 @@
 #include <windows.h>
 #include <span>
 #include <string>
+#include <vector>
 
 namespace snowdesktop::native_widgets
 {
@@ -19,7 +20,7 @@ struct Placement
 
 struct Display
 {
-    std::wstring id;
+    std::wstring id, legacyDevice;
     HMONITOR monitor{};
     RECT screen{}, work{};
     UINT dpi = 96;
@@ -38,7 +39,11 @@ struct Item
     size_t screen = 0;
 };
 
-void Project(std::span<Item> items, std::span<const Display> displays);
+// The first page belongs to the Windows primary display. A missing page has
+// no projected items. Its saved placements remain in the desktop model.
+void AssignPages(std::vector<Display>& displays);
+unsigned PageNumber(const std::wstring& id);
+void Project(std::vector<Item>& items, std::span<const Display> displays);
 bool Place(std::span<Item> items, size_t index, std::span<const Display> displays,
     size_t target, POINT origin, bool automatic, std::span<const RECT> icons = {});
 bool JoinEdges(std::span<Item> items, size_t index, std::span<const Display> displays,

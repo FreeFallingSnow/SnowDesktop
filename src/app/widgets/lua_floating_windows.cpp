@@ -1099,7 +1099,7 @@ struct LuaFloatingWindows::Impl
         syncing = true;
         again = false;
         const bool layout = std::exchange(relayout, false);
-        const bool suppressed = services.suppressed();
+        const bool allHidden = services.suppressed();
         const bool modal = services.modal();
         struct Request
         {
@@ -1126,6 +1126,7 @@ struct LuaFloatingWindows::Impl
                 layers.erase(window.generation);
                 continue;
             }
+            const bool suppressed = allHidden || services.pageHidden(request.id);
             if (first && window.options.startDrag && (suppressed || modal))
             {
                 layer.Notify("failed", "hidden");
@@ -1369,6 +1370,13 @@ void DesktopApp::InitializeLuaFloatingWindows()
     services.modal = [this] { return !luaWidgetPanelRequest_.widgetId.empty() && luaWidgetPanelRequest_.modal; };
     services.suppressed = [this] {
         return exitRequested_ || ExplorerRecoveryActive() || gameMode_.active;
+    };
+    services.pageHidden = [this](const std::wstring& id) {
+        if (customDesktopVisible_ || !nativeWidgets_) return false;
+        const auto index = FindWidgetIndexById(id);
+        if (index >= widgets_.size()) return false;
+        const auto& owner = ResolveLuaWidgetFrameOwner(widgets_[index]);
+        return owner.barPlacement.Native() && !nativeWidgets_->Bounds(owner.id);
     };
     services.outside = [this] {
         if (!luaWidgetPanelRequest_.widgetId.empty() && !luaWidgetPanelRequest_.modal &&

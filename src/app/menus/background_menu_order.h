@@ -50,6 +50,8 @@ inline bool ContainsAuthorAction(const modern_menu::Item& item)
 
 inline Position Resolve(const modern_menu::Item& item)
 {
+    if (item.command == kContextBarAddWidgetMenu && item.builtinIcon == menu_icon::BuiltinIcon::Widgets)
+        return {Group::Manage, 25};
     if (item.command == kContextDockSettingsSubmenu) return {Group::Dock, 0};
     if (item.inlineAction && item.inlineGroup == kPageNavigationHeading)
         return {Group::Pages, 10};

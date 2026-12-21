@@ -34,7 +34,7 @@ public:
         std::function<float()> zoom;
         std::function<std::vector<Display>()> displays;
         std::function<void(POINT)> hover;
-        std::function<void()> syncTooltip;
+        std::function<void()> syncTooltip, layoutChanged;
         std::function<bool(HWND)> registerDrop;
         std::function<std::function<void()>(const std::wstring&)> takeDrag;
         std::function<bool(const Item&, POINT, std::wstring&)> dragHint;
@@ -58,6 +58,8 @@ public:
     std::optional<RECT> Bounds(const std::wstring& id) const;
     std::wstring TargetAt(POINT screen, const std::wstring& except) const;
     void Invalidate(const std::wstring& id, const std::optional<RECT>& dirty);
+    std::vector<Item> Overflow() const;
+    bool MoveOverflowToPrimary(DesktopWidget& widget);
     bool Add(DesktopWidget& widget, POINT point, bool automatic = true, RECT* preview = nullptr);
 private:
     struct Impl;
