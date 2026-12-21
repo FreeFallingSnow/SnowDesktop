@@ -56,6 +56,10 @@ bool FreeRect(RECT& rect, RECT work, std::span<const RECT> obstacles, LONG gap)
         ys.push_back(r.top - gap - h);
         ys.push_back(r.bottom + gap);
     }
+    // A fractional size step rounds the total span and each fixed card
+    // independently. Use the same one-pixel tolerance as Adjacent for
+    // collision tests only, keeping exact gap candidates and disallowing overlap.
+    const auto clearance = std::max(0L, gap - 1);
     double best = (std::numeric_limits<double>::max)();
     bool found = false;
     for (auto x : xs)
@@ -67,8 +71,8 @@ bool FreeRect(RECT& rect, RECT work, std::span<const RECT> obstacles, LONG gap)
             const double dx = x - x0, dy = y - y0, score = dx * dx + dy * dy;
             if (score >= best) continue;
             if (std::ranges::any_of(obstacles, [&](RECT r) {
-                return x < r.right + gap && x + w + gap > r.left &&
-                    y < r.bottom + gap && y + h + gap > r.top;
+                return x < r.right + clearance && x + w + clearance > r.left &&
+                    y < r.bottom + clearance && y + h + clearance > r.top;
             })) continue;
             rect = At(x, y, w, h);
             if (score == 0) return true;
