@@ -1,6 +1,7 @@
 #include "ui/input/private_pointer.h"
 #include "ui/menu/keyboard_context_menu.h"
 #include "app/app.h"
+#include "app/widgets/native_widget_layer.h"
 #include "layout/page_management_rules.h"
 #include "layout/desktop_item_sort_rules.h"
 #include "common/l10n.h"
@@ -1344,6 +1345,8 @@ DesktopApp::BuildAddWidgetMenuPreview(
     if (native) previewPage = nullptr;
     const PersonalizationSettings appearance = CurrentPersonalization();
     const HMONITOR previewMonitor = MonitorFromPoint(lastContextMenuScreenPoint_, MONITOR_DEFAULTTONEAREST);
+    const auto nativeGrid = native && nativeWidgets_ ? nativeWidgets_->GridFor(previewMonitor)
+        : snowdesktop::native_widgets::SizeGrid{};
     const int previewDpi = menuIconDpi_ ? static_cast<int>(menuIconDpi_) : USER_DEFAULT_SCREEN_DPI;
     const int minimumBarLength = MulDiv(200, previewDpi, 96);
     const int maximumBarLength = MulDiv(320, previewDpi, 96);
@@ -1560,9 +1563,8 @@ DesktopApp::BuildAddWidgetMenuPreview(
         if (native)
         {
             root.gridCell = {};
-            root.cellScale = previewDpi * personalizationSettings_.nativeWidgetScale / 9600.f;
-            root.bounds = {0, 0, std::lround((root.gridSpan.columns * 100 - 8) * root.cellScale),
-                std::lround((root.gridSpan.rows * 100 - 8) * root.cellScale)};
+            root.cellScale = nativeGrid.scale;
+            root.bounds = {0, 0, nativeGrid.Width(root.gridSpan.columns), nativeGrid.Height(root.gridSpan.rows)};
         }
         else if (previewPage)
         {

@@ -374,8 +374,7 @@ snowdesktop::control::ElementSnapshot DesktopApp::ApplicationControlElements()
             model.id = active->id;
             model.bounds = frame;
             model.showTitle = active->showTitle;
-            model.cellScale = static_cast<float>(frame.right - frame.left) /
-                std::max(1, owner.gridSpan.columns * 100 - 8);
+            model.cellScale = nativeWidgets_->ScaleFor(owner.id).value_or(1.f);
             const auto move = model.showTitle ? GetStandaloneWidgetMoveHandleRect(model) :
                 GetStandaloneWidgetCompactMoveHandleRect(model);
             add(root + "/move", root, "native-desktop-widget", "button", active->title,

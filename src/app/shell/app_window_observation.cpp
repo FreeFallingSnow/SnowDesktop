@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "app/widgets/native_widget_layer.h"
 #include "app/dock/persistent_dock_host.h"
 #include "diagnostics/diagnostic_log.h"
 #include "diagnostics/performance_trace.h"
@@ -34,8 +35,9 @@ void DesktopApp::RefreshWindowObservations()
     }
     const HWND desktopSurface = desktopWindows_.defView ? desktopWindows_.defView : desktopWindows_.host;
     const HWND desktopRoot = desktopSurface ? GetAncestor(desktopSurface, GA_ROOT) : nullptr;
+    const HWND nativeRoot = !customDesktopVisible_ && nativeWidgets_ ? nativeWidgets_->CoverageRoot() : nullptr;
     auto snapshot = snowdesktop::window_observation::Observe(pages, desktopRoot,
-        customDesktopVisible_ && desktop ? GetAncestor(desktop, GA_ROOT) : nullptr);
+        customDesktopVisible_ && desktop ? GetAncestor(desktop, GA_ROOT) : nativeRoot);
     if (desktop != hwnd_ || left != virtualLeft_ || top != virtualTop_) return;
 
     const bool sceneChanged = snapshot.monitors.size() != observedMonitorWindows_.size() ||
@@ -128,10 +130,18 @@ void DesktopApp::RefreshWindowObservations()
     }
     observedWindowRevision_ = revision;
     windowObservationTick_ = GetTickCount();
-    for (auto& bounds : snapshot.desktopCoverage)
-        OffsetRect(&bounds, -left, -top);
-    UpdateDesktopWidgetCoverage(std::move(snapshot.desktopCoverage));
-    if (snapshot.desktopOccludersKnown)
+    if (!customDesktopVisible_)
+    {
+        UpdateDesktopWidgetCoverage({});
+        if (nativeWidgets_) nativeWidgets_->SetCoverage(snapshot.desktopCoverage);
+    }
+    else
+    {
+        for (auto& bounds : snapshot.desktopCoverage)
+            OffsetRect(&bounds, -left, -top);
+        UpdateDesktopWidgetCoverage(std::move(snapshot.desktopCoverage));
+    }
+    if (customDesktopVisible_ && snapshot.desktopOccludersKnown)
         RefreshExposedDesktopBackdrop(desktop, std::move(snapshot.desktopOccluders));
     if (statusBar_ && fullscreenChanged) statusBar_->NotifyWindowObservations();
     if (statusBar_)

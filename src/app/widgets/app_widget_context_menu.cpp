@@ -1239,8 +1239,14 @@ void DesktopApp::ShowWidgetContextMenu(
             if (HMENU dimensions = CreatePopupMenu())
             {
                 const bool legacy = visibilityOwner.nativePlacement.legacy;
-                AppendMenuW(dimensions, MF_STRING | (!legacy ? MF_CHECKED : 0), kNativeShapeSquare, L"92 × 92");
-                AppendMenuW(dimensions, MF_STRING | (legacy ? MF_CHECKED : 0), kNativeShapeClassic, L"92 × 116");
+                const auto monitor = MonitorFromPoint(screenPoint, MONITOR_DEFAULTTONEAREST);
+                const auto label = [&](bool classic) {
+                    const auto grid = nativeWidgets_ ? nativeWidgets_->GridFor(monitor, classic) :
+                        snowdesktop::native_widgets::SizeGrid{};
+                    return std::to_wstring(grid.Width(1)) + L" × " + std::to_wstring(grid.Height(1));
+                };
+                AppendMenuW(dimensions, MF_STRING | (!legacy ? MF_CHECKED : 0), kNativeShapeSquare, label(false).c_str());
+                AppendMenuW(dimensions, MF_STRING | (legacy ? MF_CHECKED : 0), kNativeShapeClassic, label(true).c_str());
                 AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(dimensions), _LW("widget.details.size"));
                 setFluentIcon(menu, reinterpret_cast<UINT_PTR>(dimensions), snowdesktop::menu_fluent_glyphs::kCompactGrid);
             }

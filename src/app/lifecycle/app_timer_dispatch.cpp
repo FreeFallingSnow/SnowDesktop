@@ -1,6 +1,7 @@
 #include "ui/input/private_pointer.h"
 #include "platform/application_version.h"
 #include "app/app.h"
+#include "app/widgets/native_widget_layer.h"
 #include "app/tray/desktop_icon_visibility_menu.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "dock/dock_window_transition.h"
@@ -839,6 +840,7 @@ void DesktopApp::OnTimer(WPARAM timerId)
         const bool windowStateChanged = windowStateTick !=
             observedWindowRevision_;
         const bool observeDesktopWindows = customDesktopVisible_ ||
+            (nativeWidgets_ && nativeWidgets_->CoverageRoot()) ||
             generalSettings_.statusBar.enabled ||
             (generalSettings_.dockEnabled &&
                 dockSettings_.HasAppearanceScenes());

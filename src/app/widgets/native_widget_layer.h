@@ -1,6 +1,7 @@
 #pragma once
 
 #include "layout/native_widget_layout.h"
+#include "layout/native_widget_grid.h"
 #include <functional>
 #include <memory>
 #include <optional>
@@ -48,6 +49,8 @@ public:
     ~NativeWidgetLayer();
     void Refresh();
     void CheckOrder();
+    HWND CoverageRoot() const;
+    void SetCoverage(std::span<const RECT> screenRects);
     void CancelInput();
     bool Owns(HWND window) const;
     HWND WindowAt(POINT screen) const;
@@ -58,7 +61,14 @@ public:
     std::optional<RECT> Bounds(const std::wstring& id) const;
     std::wstring TargetAt(POINT screen, const std::wstring& except) const;
     void Invalidate(const std::wstring& id, const std::optional<RECT>& dirty);
-    std::vector<Item> Overflow() const;
+    snowdesktop::native_widgets::SizeGrid GridFor(HMONITOR monitor, bool legacy = false) const;
+    struct OverflowItem
+    {
+        std::wstring id, contentId;
+        unsigned page;
+        bool canMove;
+    };
+    std::vector<OverflowItem> Overflow() const;
     bool MoveOverflowToPrimary(DesktopWidget& widget);
     bool Add(DesktopWidget& widget, POINT point, bool automatic = true, RECT* preview = nullptr);
 private:

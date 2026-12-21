@@ -94,6 +94,7 @@ struct NativeWidgetLayer::Impl
         ID2D1Device* device{};
         std::wstring id;
         bool shown = false, dirty = true, full = true, hover = false, registered = false;
+        bool occluded = false;
         RECT damage{};
         ~Window()
         {
@@ -122,6 +123,7 @@ struct NativeWidgetLayer::Impl
     Window dispatchTag;
     HWND dispatcher{};
     std::vector<Display> displays;
+    std::vector<RECT> coverage;
     std::vector<Item> items;
     std::map<std::wstring, Window> windows;
     std::optional<Drag> drag;
@@ -313,6 +315,35 @@ struct NativeWidgetLayer::Impl
         if (win.scene.IsAvailable()) win.scene.Reattach(win.hwnd);
     }
 
+    bool Covered(const Item& item, const Window& win) const
+    {
+        // Hidden hover-only content already uses the runtime's hidden policy.
+        // Keep interactions live while a window is moving or awaiting a fresh scan.
+        if (item.hoverOnly || win.hover || (drag && drag->id == item.id)) return false;
+        return std::ranges::any_of(coverage, [&](const RECT& r) {
+            return r.left <= item.rect.left && r.top <= item.rect.top &&
+                r.right >= item.rect.right && r.bottom >= item.rect.bottom;
+        });
+    }
+
+    void SetOcclusion(Window& win, const Item& item, bool covered)
+    {
+        win.occluded = covered;
+        engine.SetWidgetDesktopOccluded(item.contentId, covered);
+        if (covered)
+        {
+            const auto key = reinterpret_cast<std::uintptr_t>(&win);
+            const bool spin = win.scene.PauseSrgbImageSpin(key);
+            if (win.scene.PauseSrgbMarquees(key) || spin) (void)win.scene.CommitSrgbContent();
+        }
+        else
+        {
+            // The first live draw consumes the runtime's resume flag and
+            // starts the next frame. Discard partial damage accumulated in hiding.
+            win.full = win.dirty = true;
+        }
+    }
+
     void Update()
     {
         const bool layout = refresh && (!drag || !services.enabled());
@@ -339,6 +370,7 @@ struct NativeWidgetLayer::Impl
             });
             if (items.empty())
             {
+                coverage.clear();
                 KillTimer(dispatcher, kLayerTimer);
                 KillTimer(dispatcher, kOrderTimer);
                 checkUntil = 0;
@@ -363,10 +395,17 @@ struct NativeWidgetLayer::Impl
                 DwmSetWindowAttribute(win.hwnd, DWMWA_TRANSITIONS_FORCEDISABLED,
                     &disableTransitions, sizeof(disableTransitions));
             }
+            const bool covered = Covered(it, win);
+            if (win.occluded && !covered) SetOcclusion(win, it, false);
             if (layout)
             {
                 Position(win, it);
                 win.dirty = win.full = true;
+            }
+            else if (covered && win.shown)
+            {
+                if (!win.occluded) SetOcclusion(win, it, true);
+                continue;
             }
             if (!win.dirty) continue;
             if (!Paint(win, it))
@@ -377,6 +416,9 @@ struct NativeWidgetLayer::Impl
             }
             if (layout || !win.shown || it.hoverOnly)
                 engine.SetWidgetDesktopVisible(it.contentId, !it.hoverOnly || win.hover);
+            // Initial presentation and a changed layout need a valid surface
+            // even behind a maximized app (including a newly selected member).
+            if (covered) SetOcclusion(win, it, true);
             if (!win.shown)
             {
                 const auto desktop = services.desktop();
@@ -480,19 +522,17 @@ struct NativeWidgetLayer::Impl
         POINT origin{before.rect.left, before.rect.top};
         if (drag->hit == Hit::Resize)
         {
-            const float dx = (screen.x - drag->start.x) / before.scale;
-            const float dy = (screen.y - drag->start.y) / before.scale;
-            const auto work = displays[target].work;
-            const int pitch = it.saved.legacy ? 124 : 100;
+            const auto& display = displays[target];
+            const auto grid = nw::SizeGrid::For(display.work, display.dpi, it.zoom, it.saved.legacy);
+            const auto dx = (screen.x - drag->start.x) / grid.x.step;
+            const auto dy = (screen.y - drag->start.y) / grid.y.step;
             const auto upper = [](int extent, int minimum, int maximum) {
                 return std::max(minimum, maximum > 0 ? std::min(extent, maximum) : extent);
             };
-            const int cols = static_cast<int>(((work.right - work.left) / before.scale + 8) / 100);
-            const int rows = static_cast<int>(((work.bottom - work.top) / before.scale + 8) / pitch);
-            it.cols = std::clamp(before.cols + static_cast<int>(std::lround(dx / 100.f)),
-                it.minCols, upper(cols, it.minCols, it.maxCols));
-            it.rows = std::clamp(before.rows + static_cast<int>(std::lround(dy / pitch)),
-                it.minRows, upper(rows, it.minRows, it.maxRows));
+            it.cols = std::clamp(before.cols + static_cast<int>(std::lround(dx)),
+                it.minCols, upper(grid.x.count, it.minCols, it.maxCols));
+            it.rows = std::clamp(before.rows + static_cast<int>(std::lround(dy)),
+                it.minRows, upper(grid.y.count, it.minRows, it.maxRows));
             if (it.cols == previous.cols && it.rows == previous.rows) return;
         }
         else
@@ -753,6 +793,23 @@ void NativeWidgetLayer::Refresh() { impl_->Wake(true); }
 
 void NativeWidgetLayer::CheckOrder() { impl_->CheckOrder(); }
 
+HWND NativeWidgetLayer::CoverageRoot() const
+{
+    // Native cards share the desktop band. Let the existing window observer
+    // stop at a real, visible card rather than at the hidden software desktop.
+    for (const auto& [id, win] : impl_->windows)
+        if (win.shown && IsWindowVisible(win.hwnd)) return win.hwnd;
+    return nullptr;
+}
+
+void NativeWidgetLayer::SetCoverage(std::span<const RECT> screenRects)
+{
+    if (std::ranges::equal(impl_->coverage, screenRects,
+        [](const RECT& a, const RECT& b) { return EqualRect(&a, &b) != FALSE; })) return;
+    impl_->coverage.assign(screenRects.begin(), screenRects.end());
+    impl_->Wake();
+}
+
 void NativeWidgetLayer::CancelInput() { impl_->CancelInput(); }
 
 std::wstring NativeWidgetLayer::PresentedContentId(const std::wstring& owner) const
@@ -840,35 +897,53 @@ void NativeWidgetLayer::Invalidate(const std::wstring& id, const std::optional<R
     const auto found = impl_->windows.find(owner);
     if (found == impl_->windows.end()) return;
     auto& win = found->second;
+    if (win.occluded) return;
     win.dirty = true;
     if (!dirty) win.full = true;
     else UnionRect(&win.damage, &win.damage, &*dirty);
     impl_->Wake();
 }
 
-std::vector<NativeWidgetLayer::Item> NativeWidgetLayer::Overflow() const
+nw::SizeGrid NativeWidgetLayer::GridFor(HMONITOR monitor, bool legacy) const
 {
     const auto displays = impl_->services.displays();
     if (displays.empty()) return {};
-    auto result = impl_->services.collect();
-    std::erase_if(result, [&](const Item& it) {
-        return std::ranges::any_of(displays, [&](const Display& d) {
-            return it.saved.display == d.id || it.saved.display == d.legacyDevice;
-        });
-    });
-    std::ranges::stable_sort(result, {}, [](const Item& it) { return nw::PageNumber(it.saved.display); });
+    const auto found = std::ranges::find(displays, monitor, &Display::monitor);
+    const auto& d = found != displays.end() ? *found : displays.front();
+    return nw::SizeGrid::For(d.work, d.dpi, impl_->services.zoom(), legacy);
+}
+
+std::vector<NativeWidgetLayer::OverflowItem> NativeWidgetLayer::Overflow() const
+{
+    const auto displays = impl_->services.displays();
+    if (displays.empty()) return {};
+    const auto all = impl_->services.collect();
+    auto visible = all;
+    nw::Project(visible, displays);
+    std::vector<OverflowItem> result;
+    for (const auto& item : all)
+    {
+        if (std::ranges::find(visible, item.id, &Item::id) != visible.end()) continue;
+        // Recheck actual space on the primary page before offering a move.
+        visible.push_back(item);
+        const bool canMove = nw::Place(visible, visible.size() - 1, displays, 0, {}, true) &&
+            !visible.back().compacted;
+        visible.pop_back();
+        result.push_back({item.id, item.contentId, nw::PageNumber(item.saved.display), canMove});
+    }
+    std::ranges::stable_sort(result, {}, &OverflowItem::page);
     return result;
 }
 
 bool NativeWidgetLayer::MoveOverflowToPrimary(DesktopWidget& widget)
 {
-    // The menu can outlive a display change. Never move a page that has
-    // become visible again while the user was choosing a command.
+    // The menu can outlive a display change. Recheck both the source and destination.
     const auto displays = impl_->services.displays();
     if (displays.empty() || !displays.front().primary || !impl_->services.enabled() ||
-        !widget.barPlacement.Native() || std::ranges::any_of(displays, [&](const Display& d) {
-            return widget.nativePlacement.display == d.id || widget.nativePlacement.display == d.legacyDevice;
-        })) return false;
+        !widget.barPlacement.Native()) return false;
+    const auto hidden = Overflow();
+    const auto source = std::ranges::find(hidden, widget.id, &OverflowItem::id);
+    if (source == hidden.end() || !source->canMove) return false;
     const auto& work = displays.front().work;
     auto returning = widget;
     returning.nativePlacement = {};
@@ -909,22 +984,20 @@ bool NativeWidgetLayer::Add(DesktopWidget& widget, POINT point, bool automatic, 
     }
     if (!automatic)
     {
-        const auto& work = displays[target].work;
-        const auto scale = std::min({displays[target].dpi * items[index].zoom / 9600.f,
-            static_cast<float>(work.right - work.left) / (items[index].cols * 100 - 8),
-            static_cast<float>(work.bottom - work.top) / (items[index].rows * (widget.nativePlacement.legacy ? 124 : 100) - 8)});
-        point.x -= std::lround((items[index].cols * 100 - 8) * scale * .5f);
-        point.y -= std::lround((items[index].rows * (widget.nativePlacement.legacy ? 124 : 100) - 8) * scale * .5f);
+        const auto& display = displays[target];
+        const auto& item = items[index];
+        const auto grid = nw::SizeGrid::For(display.work, display.dpi, item.zoom, item.saved.legacy);
+        point.x -= grid.Width(item.cols) / 2;
+        point.y -= grid.Height(item.rows) / 2;
     }
     if (automatic || !nw::JoinEdges(items, index, displays, target, point))
     {
-        if (!nw::Place(items, index, displays, target, point, automatic, icons) &&
-            !nw::Place(items, index, displays, target, point, true, icons)) return false;
+        if (!nw::Place(items, index, displays, target, point, automatic, icons)) return false;
         if (!items[index].compacted) nw::Commit(items, index, displays);
     }
     if (preview)
     {
-        if (items[index].compacted) nw::Project(items, displays);
+        if (items[index].compacted) return false;
         *preview = items[index].rect;
         return true;
     }
@@ -1144,8 +1217,9 @@ void DesktopApp::RefreshNativeWidgets()
             context.workArea = d.work;
             context.monitorAvailable = true;
             context.primaryMonitor = d.primary;
-            widgetEngine_->SetWidgetLayoutMetrics(copy.id, it.cols, it.rows, std::lround(92.f * it.scale),
-                std::lround((it.saved.legacy ? 116.f : 92.f) * it.scale), std::lround(8.f * it.scale),
+            const auto grid = nw::SizeGrid::For(d.work, d.dpi, it.zoom, it.saved.legacy);
+            widgetEngine_->SetWidgetLayoutMetrics(copy.id, it.cols, it.rows, grid.Width(1),
+                grid.Height(1), grid.gap,
                 static_cast<int>(CurrentPersonalization().barHeight), GetItemFontWeight(), it.scale,
                 {CurrentPersonalization().luaWidgetContentRowHeight});
             widgetEngine_->EnsureWidgetLoaded(copy.id, copy.packageId);
