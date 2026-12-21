@@ -3411,5 +3411,7 @@
   "settings.search.screenTime.range": "日別または週別に表示",
   "settings.taskbar.autoHide.disableFailed": "タスク バーの自動非表示がオフになったことを確認できませんでした。Windows のタスク バーの設定をご確認ください。",
   "settings.personalization.nativeWidgetScale": "Windows デスクトップのウィジェット倍率",
-  "settings.globalAppearance.hint.nativeWidgetScale": "Windows デスクトップ上のすべてのウィジェットのサイズを一括で調整します。アプリのデスクトップ、Dock、ステータスバーには影響しません。"
+  "settings.globalAppearance.hint.nativeWidgetScale": "Windows デスクトップ上のすべてのウィジェットのサイズを一括で調整します。アプリのデスクトップ、Dock、ステータスバーには影響しません。",
+  "app.interact.overflow_widgets": "画面外のウィジェット",
+  "app.interact.move_widget_to_primary": "{0} · {1} → メイン ディスプレイ"
 }

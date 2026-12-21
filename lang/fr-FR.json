@@ -3411,5 +3411,7 @@
   "settings.search.screenTime.range": "Vue par jour ou par semaine",
   "settings.taskbar.autoHide.disableFailed": "Impossible de confirmer la désactivation du masquage automatique de la barre des tâches. Vérifiez les paramètres de la barre des tâches de Windows.",
   "settings.personalization.nativeWidgetScale": "Échelle des widgets du bureau Windows",
-  "settings.globalAppearance.hint.nativeWidgetScale": "Redimensionne tous les widgets du bureau Windows sans modifier le bureau de l’application, le Dock ni la barre d’état."
+  "settings.globalAppearance.hint.nativeWidgetScale": "Redimensionne tous les widgets du bureau Windows sans modifier le bureau de l’application, le Dock ni la barre d’état.",
+  "app.interact.overflow_widgets": "Widgets hors écran",
+  "app.interact.move_widget_to_primary": "{0} · {1} → Écran principal"
 }

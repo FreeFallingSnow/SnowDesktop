@@ -3411,5 +3411,7 @@
   "settings.search.screenTime.range": "Ver por dia ou por semana",
   "settings.taskbar.autoHide.disableFailed": "Não foi possível confirmar se a ocultação automática da barra de tarefas foi desativada. Verifique as configurações da barra de tarefas do Windows.",
   "settings.personalization.nativeWidgetScale": "Escala dos widgets da área de trabalho do Windows",
-  "settings.globalAppearance.hint.nativeWidgetScale": "Ajusta o tamanho de todos os widgets da área de trabalho do Windows sem afetar a área de trabalho do aplicativo, o Dock ou a barra de status."
+  "settings.globalAppearance.hint.nativeWidgetScale": "Ajusta o tamanho de todos os widgets da área de trabalho do Windows sem afetar a área de trabalho do aplicativo, o Dock ou a barra de status.",
+  "app.interact.overflow_widgets": "Widgets fora da tela",
+  "app.interact.move_widget_to_primary": "{0} · {1} → Tela principal"
 }

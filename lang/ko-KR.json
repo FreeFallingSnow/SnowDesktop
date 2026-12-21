@@ -3411,5 +3411,7 @@
   "settings.search.screenTime.range": "일별 또는 주별로 보기",
   "settings.taskbar.autoHide.disableFailed": "작업 표시줄 자동 숨기기가 꺼졌는지 확인할 수 없습니다. Windows 작업 표시줄 설정을 확인하세요.",
   "settings.personalization.nativeWidgetScale": "Windows 바탕 화면 위젯 배율",
-  "settings.globalAppearance.hint.nativeWidgetScale": "Windows 바탕 화면의 모든 위젯 크기를 한 번에 조정합니다. 앱 바탕 화면, Dock 및 상태 표시줄에는 영향을 주지 않습니다."
+  "settings.globalAppearance.hint.nativeWidgetScale": "Windows 바탕 화면의 모든 위젯 크기를 한 번에 조정합니다. 앱 바탕 화면, Dock 및 상태 표시줄에는 영향을 주지 않습니다.",
+  "app.interact.overflow_widgets": "화면 밖 위젯",
+  "app.interact.move_widget_to_primary": "{0} · {1} → 주 모니터"
 }

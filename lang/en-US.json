@@ -3411,5 +3411,7 @@
   "settings.search.screenTime.range": "View by day or week",
   "settings.taskbar.autoHide.disableFailed": "Couldn’t confirm that taskbar auto-hide was turned off. Check your Windows taskbar settings.",
   "settings.personalization.nativeWidgetScale": "Native desktop widget scale",
-  "settings.globalAppearance.hint.nativeWidgetScale": "Resize all widgets on the Windows desktop without affecting the app desktop, Dock or status bar."
+  "settings.globalAppearance.hint.nativeWidgetScale": "Resize all widgets on the Windows desktop without affecting the app desktop, Dock or status bar.",
+  "app.interact.overflow_widgets": "Overflow widgets",
+  "app.interact.move_widget_to_primary": "{0} · {1} → Main display"
 }

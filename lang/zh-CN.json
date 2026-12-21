@@ -3411,5 +3411,7 @@
   "settings.search.screenTime.range": "按日或按周查看",
   "settings.taskbar.autoHide.disableFailed": "未能确认任务栏自动隐藏已关闭。请检查 Windows 的任务栏设置。",
   "settings.personalization.nativeWidgetScale": "原生桌面组件缩放",
-  "settings.globalAppearance.hint.nativeWidgetScale": "统一调整 Windows 桌面上所有组件的大小，不影响软件桌面、Dock 和状态栏。"
+  "settings.globalAppearance.hint.nativeWidgetScale": "统一调整 Windows 桌面上所有组件的大小，不影响软件桌面、Dock 和状态栏。",
+  "app.interact.overflow_widgets": "溢出组件",
+  "app.interact.move_widget_to_primary": "{0} · {1} → 主屏"
 }
