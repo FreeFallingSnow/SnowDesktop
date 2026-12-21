@@ -3409,5 +3409,7 @@
   "settings.search.type.setting": "Ayar",
   "settings.search.type.action": "İşlem",
   "settings.search.screenTime.range": "Güne veya haftaya göre görüntüle",
-  "settings.taskbar.autoHide.disableFailed": "Görev çubuğunu otomatik gizleme özelliğinin kapatıldığı doğrulanamadı. Windows görev çubuğu ayarlarını kontrol edin."
+  "settings.taskbar.autoHide.disableFailed": "Görev çubuğunu otomatik gizleme özelliğinin kapatıldığı doğrulanamadı. Windows görev çubuğu ayarlarını kontrol edin.",
+  "settings.personalization.nativeWidgetScale": "Windows masaüstü araç takımı ölçeği",
+  "settings.globalAppearance.hint.nativeWidgetScale": "Windows masaüstündeki tüm araç takımlarını yeniden boyutlandırır. Uygulama masaüstünü, Dock’u veya durum çubuğunu etkilemez."
 }

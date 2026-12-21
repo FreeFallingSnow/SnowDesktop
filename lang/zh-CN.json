@@ -3409,5 +3409,7 @@
   "settings.search.type.setting": "设置项",
   "settings.search.type.action": "操作",
   "settings.search.screenTime.range": "按日或按周查看",
-  "settings.taskbar.autoHide.disableFailed": "未能确认任务栏自动隐藏已关闭。请检查 Windows 的任务栏设置。"
+  "settings.taskbar.autoHide.disableFailed": "未能确认任务栏自动隐藏已关闭。请检查 Windows 的任务栏设置。",
+  "settings.personalization.nativeWidgetScale": "原生桌面组件缩放",
+  "settings.globalAppearance.hint.nativeWidgetScale": "统一调整 Windows 桌面上所有组件的大小，不影响软件桌面、Dock 和状态栏。"
 }

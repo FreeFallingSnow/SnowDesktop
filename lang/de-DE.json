@@ -3409,5 +3409,7 @@
   "settings.search.type.setting": "Einstellung",
   "settings.search.type.action": "Aktion",
   "settings.search.screenTime.range": "Tages- oder Wochenansicht",
-  "settings.taskbar.autoHide.disableFailed": "Es konnte nicht bestätigt werden, dass das automatische Ausblenden der Taskleiste deaktiviert wurde. Überprüfen Sie die Taskleisteneinstellungen in Windows."
+  "settings.taskbar.autoHide.disableFailed": "Es konnte nicht bestätigt werden, dass das automatische Ausblenden der Taskleiste deaktiviert wurde. Überprüfen Sie die Taskleisteneinstellungen in Windows.",
+  "settings.personalization.nativeWidgetScale": "Widget-Skalierung auf dem Windows-Desktop",
+  "settings.globalAppearance.hint.nativeWidgetScale": "Ändert die Größe aller Widgets auf dem Windows-Desktop. App-Desktop, Dock und Statusleiste bleiben unverändert."
 }

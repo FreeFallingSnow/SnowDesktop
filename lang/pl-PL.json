@@ -3409,5 +3409,7 @@
   "settings.search.type.setting": "Ustawienie",
   "settings.search.type.action": "Działanie",
   "settings.search.screenTime.range": "Widok dzienny lub tygodniowy",
-  "settings.taskbar.autoHide.disableFailed": "Nie udało się potwierdzić wyłączenia automatycznego ukrywania paska zadań. Sprawdź ustawienia paska zadań w systemie Windows."
+  "settings.taskbar.autoHide.disableFailed": "Nie udało się potwierdzić wyłączenia automatycznego ukrywania paska zadań. Sprawdź ustawienia paska zadań w systemie Windows.",
+  "settings.personalization.nativeWidgetScale": "Skala widżetów na pulpicie systemu Windows",
+  "settings.globalAppearance.hint.nativeWidgetScale": "Zmienia rozmiar wszystkich widżetów na pulpicie systemu Windows bez wpływu na pulpit aplikacji, Dock i pasek stanu."
 }
