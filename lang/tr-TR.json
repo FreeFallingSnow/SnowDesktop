@@ -3411,7 +3411,7 @@
   "settings.search.screenTime.range": "Güne veya haftaya göre görüntüle",
   "settings.taskbar.autoHide.disableFailed": "Görev çubuğunu otomatik gizleme özelliğinin kapatıldığı doğrulanamadı. Windows görev çubuğu ayarlarını kontrol edin.",
   "settings.personalization.nativeWidgetScale": "Windows masaüstü araç takımı ölçeği",
-  "settings.globalAppearance.hint.nativeWidgetScale": "Windows masaüstündeki tüm araç takımlarını yeniden boyutlandırır. Uygulama masaüstünü, Dock’u veya durum çubuğunu etkilemez.",
+  "settings.globalAppearance.hint.nativeWidgetScale": "Windows masaüstündeki bileşenlerin boyutlarını belirleyen ızgarayı ayarlayın. Ölçek büyüdükçe ekrana daha az satır ve sütun sığar. Bileşenleri serbestçe konumlandırabilirsiniz.",
   "app.interact.overflow_widgets": "Ekran dışındaki bileşenler",
   "app.interact.move_widget_to_primary": "{0} · {1} → Ana ekran"
 }
