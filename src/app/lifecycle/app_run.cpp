@@ -10,6 +10,7 @@
 #include "settings/settings_search_catalog.h"
 #include "settings/bar_settings_rules.h"
 #include "app/app.h"
+#include "app/widgets/native_widget_layer.h"
 #include "settings/settings_search_index.h"
 #include "dock/dock_window_preview.h"
 #include "common/l10n.h"
@@ -1591,6 +1592,10 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
             }
             if (widgetId.empty())
             {
+                if (!customDesktopVisible_ && nativeWidgets_ &&
+                    snowdesktop::widget_composition_layer_rules::SurfaceIncludesDesktop(surface))
+                    for (const auto& widget : widgets_)
+                        if (widget.barPlacement.Native()) nativeWidgets_->Invalidate(widget.id, std::nullopt);
                 if (customDesktopVisible_)
                     InvalidateRect(hwnd_, nullptr, FALSE);
                 return;
@@ -1618,6 +1623,12 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
             {
                 if (widget.id != widgetId || widget.type != DesktopWidgetType::LuaScript)
                     continue;
+                if (widget.barPlacement.Native())
+                {
+                    if (nativeWidgets_ && snowdesktop::widget_composition_layer_rules::SurfaceIncludesDesktop(surface))
+                        nativeWidgets_->Invalidate(widgetId, requestedDirty);
+                    return;
+                }
                 const auto& frameOwner = ResolveLuaWidgetFrameOwner(widget);
                 const bool dockMember = &frameOwner != &widget &&
                     snowdesktop::IsDockWidgetPosition(frameOwner.barPlacement.position);

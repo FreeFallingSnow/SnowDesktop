@@ -191,6 +191,7 @@ void DesktopApp::DrawStaticBackground(
          ++widgetIndex)
     {
         auto& widgetData = widgets_[widgetIndex];
+        if (widgetData.barPlacement.Native()) continue;
         const auto stackOwner = SupportsStorageRenderer(widgetData.type)
             ? snowdesktop::lua_stack::Owner(widgets_, widgetData.id) : widgets_.size();
         const auto& surfaceOwner = stackOwner < widgets_.size() ? widgets_[stackOwner] : widgetData;

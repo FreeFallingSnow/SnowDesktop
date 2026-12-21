@@ -4,12 +4,14 @@
 #include "widgets/lua_stack.h"
 #include "widgets/widget_group_membership.h"
 #include "common/l10n.h"
+#include "platform/operation_feedback.h"
 #include "native_widget_creation.h"
 #include "widget/runtime/widget_engine.h"
 #include "widget/runtime/widget_instance_manifest.h"
 #include "common/utils.h"
 #include "widget_package_source_capture.h"
 #include "widget_grid_size.h"
+#include "native_widget_layer.h"
 #include "widget/packages/widget_package.h"
 #include "widget/packages/widget_size_rules.h"
 #include "widget/preview/widget_preset_preview.h"
@@ -282,10 +284,13 @@ std::wstring DesktopApp::ApplyWidgetPreviewSettings(POINT screenPoint,
 {
     using snowdesktop::component_preview::ApplyKind;
     if (settings.kind == ApplyKind::None) return {};
-    const bool directBar = settings.barPosition != snowdesktop::WidgetBarPosition::Desktop;
+    const bool nativeLayer = settings.barPosition == snowdesktop::WidgetBarPosition::NativeDesktop;
+    if (nativeLayer && (customDesktopVisible_ || generalSettings_.softwareDesktopEnabled ||
+        !desktopItemsReady_ || layoutReload_.Pending() || ExplorerRecoveryActive() || gameMode_.active)) return {};
+    const bool directBar = !nativeLayer && settings.barPosition != snowdesktop::WidgetBarPosition::Desktop;
     const bool nativeDock = settings.kind != ApplyKind::LuaScript &&
         snowdesktop::IsDockWidgetPosition(settings.barPosition);
-    if (directBar && !nativeDock && (settings.kind != ApplyKind::LuaScript || settings.packageId.empty() ||
+    if ((directBar || nativeLayer) && !nativeDock && (settings.kind != ApplyKind::LuaScript || settings.packageId.empty() ||
         !widgetEngine_ || DeferBarWidgetPreviewApply(screenPoint, settings))) return {};
 
     lastContextMenuScreenPoint_ = screenPoint;
@@ -326,7 +331,7 @@ std::wstring DesktopApp::ApplyWidgetPreviewSettings(POINT screenPoint,
             widget.type = DesktopWidgetType::LuaScript;
             widget.collectionRenderer = manifest.extendsCollection;
             widget.acceptsStorageSources = manifest.acceptsStorageSources;
-            if (manifest.extendsCollection && directBar) return {};
+            if (manifest.extendsCollection && (directBar || nativeLayer)) return {};
             const snowdesktop::widget::PreviewVariant* variant = nullptr;
             if (!settings.sizeVariantId.empty())
                 for (const auto& candidate : manifest.previewVariants)
@@ -350,7 +355,8 @@ std::wstring DesktopApp::ApplyWidgetPreviewSettings(POINT screenPoint,
                 ScreenToClient(hwnd_, &point);
                 const auto* page = GridPageFromPoint(point);
                 const auto resolved = snowdesktop::widget::ResolveWidgetSize(size,
-                    snowdesktop::widget::WidgetSizeMetricsForPage(page, CellFromPoint(point)),
+                    nativeLayer ? snowdesktop::widget::NativeWidgetSizeMetrics() :
+                        snowdesktop::widget::WidgetSizeMetricsForPage(page, CellFromPoint(point)),
                     manifest.minColumns, manifest.minRows, manifest.maxColumns, manifest.maxRows);
                 span = {std::clamp(resolved.first, 1, 8), std::clamp(resolved.second, 1, 8)};
             }
@@ -418,6 +424,24 @@ std::wstring DesktopApp::ApplyWidgetPreviewSettings(POINT screenPoint,
     const bool enumerateFolder =
         widget.type == DesktopWidgetType::FolderMapping;
     const std::wstring createdId = widget.id;
+    if (nativeLayer)
+    {
+        RefreshNativeWidgets();
+        widget.barPlacement.position = settings.barPosition;
+        ConfigureWidgetGridLimits(widget);
+        widget.gridSpan = ClampWidgetGridSpan(widget, span, 8, 8);
+        if (!nativeWidgets_ || !nativeWidgets_->Add(widget, screenPoint))
+        {
+            widgetEngine_->DeleteWidgetInstance(createdId);
+            snowdesktop::operation_feedback::ShowMessageBox(controlHwnd_,
+                _LW("app.settings.widgets_add_to_desktop_failed"), L"SnowDesktop", MB_OK | MB_ICONWARNING);
+            return {};
+        }
+        widgets_.push_back(std::move(widget));
+        RebuildContainersAndItems();
+        RequestLayoutSave();
+        return createdId;
+    }
     if (nativeDock)
     {
         const auto type = DockEntryTypeForWidget(widget.type);

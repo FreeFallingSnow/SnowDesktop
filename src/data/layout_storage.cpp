@@ -446,6 +446,14 @@ bool DecodeWidgets(const JsonValue& root, Document& document,
                 error) ||
             !ReadString(object, "dockIconAssetId", path + ".dockIconAssetId", record.dockIconAssetId, error) ||
             !ReadInteger(object, "barPosition", path + ".barPosition", record.barPosition, error) ||
+            !ReadString(object, "nativeDisplay", path + ".nativeDisplay", record.nativeDisplay, error) ||
+            !ReadString(object, "nativeGroup", path + ".nativeGroup", record.nativeGroup, error) ||
+            !ReadInteger(object, "nativeAnchorX", path + ".nativeAnchorX", record.nativeAnchorX, error) ||
+            !ReadInteger(object, "nativeAnchorY", path + ".nativeAnchorY", record.nativeAnchorY, error) ||
+            !ReadInteger(object, "nativeX", path + ".nativeX", record.nativeX, error) ||
+            !ReadInteger(object, "nativeY", path + ".nativeY", record.nativeY, error) ||
+            !ReadInteger(object, "nativeZoom", path + ".nativeZoom", record.nativeZoom, error) ||
+            !ReadBoolean(object, "nativeLegacy", path + ".nativeLegacy", record.nativeLegacy, error) ||
             !ReadInteger(object, "barOrder", path + ".barOrder", record.barOrder, error) ||
             !ReadInteger(object, "barVisibility", path + ".barVisibility", record.barVisibility, error) ||
             !ReadBoolean(object, "barShortcut", path + ".barShortcut", record.barShortcut, error) ||

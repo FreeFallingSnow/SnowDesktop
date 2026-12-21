@@ -13,6 +13,7 @@ enum class WidgetBarPosition
     DockLeading,
     DockTrailing,
     StatusMixed,
+    NativeDesktop,
 };
 
 constexpr bool IsDockWidgetPosition(WidgetBarPosition position) noexcept
@@ -34,8 +35,9 @@ struct WidgetBarPlacement
     int visibility = kAllBarMonitorRoles;
     bool shortcut = false;
 
-    bool OnBar() const noexcept { return position != WidgetBarPosition::Desktop; }
-    bool ReplacesDesktop() const noexcept { return OnBar() && !shortcut; }
+    bool Native() const noexcept { return position == WidgetBarPosition::NativeDesktop; }
+    bool OnBar() const noexcept { return position != WidgetBarPosition::Desktop && !Native(); }
+    bool ReplacesDesktop() const noexcept { return Native() || (OnBar() && !shortcut); }
     bool operator==(const WidgetBarPlacement&) const = default;
 };
 

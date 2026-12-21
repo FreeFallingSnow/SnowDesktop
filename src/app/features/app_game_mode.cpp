@@ -225,6 +225,7 @@ void DesktopApp::ApplyGameModePresentation(GameModeTrigger trigger)
     if (desktopChanged)
     {
         if (luaFloatingWindows_) luaFloatingWindows_->Refresh();
+        RefreshNativeWidgets();
         if (active)
         {
             if (widgetEngine_)

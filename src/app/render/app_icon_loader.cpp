@@ -802,6 +802,7 @@ void DesktopApp::SetSoftwareDesktopPresentation(bool enabled)
 {
     if (!enabled) EndDesktopPassthrough(false);
     customDesktopVisible_ = enabled;
+    RefreshNativeWidgets();
 
     if (!enabled)
     {

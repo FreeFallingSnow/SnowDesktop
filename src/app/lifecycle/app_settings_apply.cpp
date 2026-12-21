@@ -2596,6 +2596,7 @@ void DesktopApp::ApplyCollectionPopupAppearance()
         widgetEngine_->SetPanelTheme(collectionPopupAppearance_, snowdesktop::widget_api::kPanelCornerRadius, true);
     }
     if (luaFloatingWindows_) luaFloatingWindows_->Refresh();
+    RefreshNativeWidgets();
     ResetLuaWidgetPanelAnimationCache();
     if (luaWidgetPanelAnimation_.IsAnimating())
         EnsureUiAnimationFrame();

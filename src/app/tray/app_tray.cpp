@@ -30,6 +30,8 @@ constexpr UINT kTrayArrangeNativeDesktopByColumns = 40017;
 constexpr UINT kTrayArrangeNativeDesktopStartNewLine = 40018;
 constexpr UINT kTrayClearNativeDesktopLayout = 40019;
 constexpr UINT kTrayArrangeNativeDesktopSplitRows = 40020;
+constexpr UINT kNativeAdd = 40021, kNativeScale = 40022, kNativeInstance = 41000;
+constexpr int kZooms[] = {75, 90, 100, 110, 125, 150};
 
 constexpr wchar_t kArrangeStartNewLineGlyph[] = L"\uE132"; // arrow_wrap_20_regular
 
@@ -268,6 +270,40 @@ void DesktopApp::ShowTrayMenu(POINT screenPoint)
         AppendMenuW(menu, MF_STRING, kTrayToggleDesktopMode,
             modeLabel.c_str());
     }
+    std::vector<std::wstring> nativeIds;
+    if (offerNativeArrange && widgetEngine_)
+    {
+        const bool canAdd = desktopItemsReady_ && !layoutReload_.Pending() && !ExplorerRecoveryActive() && !gameMode_.active;
+        AppendMenuW(menu, MF_STRING | (canAdd ? MF_ENABLED : MF_GRAYED), kNativeAdd, _LW("app.menu.add_widget"));
+        SetMenuItemIcon(menu, kNativeAdd, L"\uF136", MenuIconFont::FluentRegular,
+            snowdesktop::menu_icon::BuiltinIcon::Widgets);
+        if (HMENU instances = CreatePopupMenu())
+        {
+            int zoom = 100;
+            for (const auto& w : widgets_)
+            {
+                if (!w.barPlacement.Native()) continue;
+                zoom = w.nativePlacement.zoom;
+                const auto commandId = kNativeInstance + static_cast<UINT>(nativeIds.size());
+                nativeIds.push_back(w.id);
+                AppendMenuW(instances, MF_STRING, commandId, w.title.empty() ? w.packageId.c_str() : w.title.c_str());
+            }
+            if (nativeIds.empty()) DestroyMenu(instances);
+            else
+            {
+                if (HMENU scales = CreatePopupMenu())
+                {
+                    for (UINT i = 0; i < std::size(kZooms); ++i)
+                        AppendMenuW(scales, MF_STRING | (kZooms[i] == zoom ? MF_CHECKED : 0),
+                            kNativeScale + i, (std::to_wstring(kZooms[i]) + L"%").c_str());
+                    AppendMenuW(instances, MF_SEPARATOR, 0, nullptr);
+                    AppendMenuW(instances, MF_POPUP, reinterpret_cast<UINT_PTR>(scales), _LW("statusBar.scale"));
+                }
+                AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(instances), _LW("app.settings.widgets"));
+                SetMenuItemIcon(menu, reinterpret_cast<UINT_PTR>(instances), L"\uF136");
+            }
+        }
+    }
     if (offerNativeArrange)
     {
         const UINT arrangeAvailability = canArrangeNativeLayout() ? MF_ENABLED : MF_GRAYED;
@@ -420,6 +456,25 @@ void DesktopApp::ShowTrayMenu(POINT screenPoint)
     ClearMenuIcons();
     RestoreDesktopWindowLayer();
 
+    if (offerNativeArrange && !customDesktopVisible_ && !generalSettings_.softwareDesktopEnabled)
+    {
+        if (command == kNativeAdd) return ShowAddWidgetMenu(screenPoint, true);
+        if (command >= kNativeInstance && command - kNativeInstance < nativeIds.size())
+        {
+            const auto index = FindWidgetIndexById(nativeIds[command - kNativeInstance]);
+            if (index < widgets_.size() && widgets_[index].barPlacement.Native())
+                ShowWidgetContextMenu(screenPoint, index, std::nullopt, POINT{-1, -1}, "desktop", true);
+            return;
+        }
+        if (command >= kNativeScale && command - kNativeScale < std::size(kZooms))
+        {
+            for (auto& w : widgets_)
+                if (w.barPlacement.Native()) w.nativePlacement.zoom = kZooms[command - kNativeScale];
+            RefreshNativeWidgets();
+            RequestLayoutSave();
+            return;
+        }
+    }
     switch (command)
     {
     case kTrayToggleDesktopMode:

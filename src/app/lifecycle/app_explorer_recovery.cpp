@@ -71,6 +71,7 @@ bool DesktopApp::BeginExplorerRecovery(DWORD restartProcessId, bool clearDesktop
     desktopBackdropCompositor_.SetVisible(false);
     if (IsWindow(hwnd_)) ShowWindow(hwnd_, SW_HIDE);
     if (luaFloatingWindows_) luaFloatingWindows_->Refresh();
+    RefreshNativeWidgets();
     pendingLuaWidgetPanelOpen_.reset();
     if (!luaWidgetPanelRequest_.widgetId.empty()) FinalizeCloseLuaWidgetPanel(false);
     CancelStatusBarActivation(nullptr, true);
@@ -204,6 +205,7 @@ void DesktopApp::TryFinishExplorerRecovery()
     overlay->Finish();
     if (exitRequested_ || ExplorerRecoveryActive()) return;
     if (luaFloatingWindows_) luaFloatingWindows_->Refresh();
+    RefreshNativeWidgets();
     if (exitRequested_ || ExplorerRecoveryActive()) return;
     SyncStatusBarWhenDesktopReady();
     if (exitRequested_ || ExplorerRecoveryActive()) return;

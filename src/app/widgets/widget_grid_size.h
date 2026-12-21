@@ -7,6 +7,13 @@
 
 namespace snowdesktop::widget
 {
+inline WidgetSizeGridMetrics NativeWidgetSizeMetrics()
+{
+    auto metrics = StandardWidgetSizeGridMetrics();
+    metrics.heights = metrics.widths;
+    return metrics;
+}
+
 inline WidgetSizeGridMetrics WidgetSizeMetricsForPage(const GridPage* page, GridCell cell)
 {
     if (!page) return StandardWidgetSizeGridMetrics();

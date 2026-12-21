@@ -228,8 +228,9 @@ void LuaScript::DrawInternal(ID2D1DeviceContext* context, RECT rect,
         (app_->keyboardNavVisualFocus_ && !app_->keyboardNavInsideWidget_);
     const bool drawFocusOutline = !preview &&
         (ownsPopup || (presentation.selected && retainSelectionOutline));
-    const POINT renderPointer = preview
-        ? GetRenderPointer() : app_->lastMousePoint_;
+    const bool native = !preview && presentation.barPlacement.Native();
+    POINT renderPointer = preview ? GetRenderPointer() : app_->lastMousePoint_;
+    if (native && GetCursorPos(&renderPointer)) ScreenToClient(app_->hwnd_, &renderPointer);
     const bool touchSelection = !preview && !snowdesktop::touch_input::CanHover() &&
         !snowdesktop::private_pointer::Active();
     const bool hovered = touchSelection ? presentation.selected : PtInRect(&frame, renderPointer) != FALSE;
@@ -246,7 +247,7 @@ void LuaScript::DrawInternal(ID2D1DeviceContext* context, RECT rect,
         const GridPage* preloadPage = preview
             ? FindGridPage(app_->gridPages_, savedPageId)
             : nullptr;
-        if (!preloadPage && !preview)
+        if (!native && !preloadPage && !preview)
         {
             for (const auto& page : app_->gridPages_)
             {
@@ -260,11 +261,11 @@ void LuaScript::DrawInternal(ID2D1DeviceContext* context, RECT rect,
                 preloadPage = FindGridPage(
                     app_->gridPages_, savedPageId);
         }
-        const int preloadCellWidth = preloadPage
+        const int preloadCellWidth = native ? Cu(92.f) : preloadPage
             ? preloadPage->cellWidth
             : std::max(1, static_cast<int>(frame.right - frame.left) /
                   std::max(1, presentation.gridSpan.columns));
-        const int preloadCellHeight = preloadPage
+        const int preloadCellHeight = native ? Cu(presentation.nativePlacement.legacy ? 116.f : 92.f) : preloadPage
             ? preloadPage->cellHeight
             : std::max(1, static_cast<int>(frame.bottom - frame.top) /
                   std::max(1, presentation.gridSpan.rows));
@@ -340,7 +341,7 @@ void LuaScript::DrawInternal(ID2D1DeviceContext* context, RECT rect,
         }
     }
 
-    if (engine && widgetOk)
+    if (engine && widgetOk && !native)
     {
         const POINT center = {
             (frame.left + frame.right) / 2,

@@ -185,9 +185,11 @@ void DesktopApp::SyncBarWidgetRuntime()
             widgetEngine_->SetWidgetBarVisible(widget.id, visible && !masked);
             widgetEngine_->SetWidgetSamplingPaused(widget.id, gameMode_.active && (!visible || masked));
         }
+        if (widget.barPlacement.Native()) continue;
         if (dockMember || widget.barPlacement.ReplacesDesktop())
             widgetEngine_->SetWidgetDesktopVisible(widget.id, false);
     }
+    RefreshNativeWidgets();
 }
 
 void DesktopApp::RebuildContainersAndItems()

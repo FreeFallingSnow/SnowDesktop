@@ -78,6 +78,7 @@
 class SettingsWindow;
 class WidgetEngine;
 class LuaFloatingWindows;
+class NativeWidgetLayer;
 struct LuaCollectionSource;
 struct LuaWidgetMenuItem;
 struct LuaApplicationCatalogSnapshot;
@@ -2084,7 +2085,7 @@ private:
     void ShowBackgroundContextMenu(POINT screenPoint);
     enum class AddWidgetSurface { Dock, StatusBar, MergedBar };
     /** @brief 显示精简的“添加组件”菜单。 @param screenPoint 菜单锚点 */
-    void ShowAddWidgetMenu(POINT screenPoint);
+    void ShowAddWidgetMenu(POINT screenPoint, bool native = false);
     void AppendBarAddWidgetMenu(HMENU menu);
     UINT ShowBarWidgetContextMenu(HMENU menu, POINT screenPoint, HWND owner,
         AddWidgetSurface surface, HMONITOR monitor, bool placeOutsideDock,
@@ -2095,7 +2096,7 @@ private:
         const std::function<void(UINT, std::vector<snowdesktop::modern_menu::Item>&)>& prepareSubmenu = {});
     snowdesktop::component_preview::Model BuildAddWidgetMenuPreview(
         UINT command, const std::wstring& packageId = {},
-        std::optional<snowdesktop::WidgetBarPosition> barTarget = std::nullopt);
+        std::optional<snowdesktop::WidgetBarPosition> barTarget = std::nullopt, bool native = false);
     std::wstring ApplyWidgetPreviewSettings(POINT screenPoint,
         const snowdesktop::component_preview::ApplySettings& settings);
     bool DeferBarWidgetPreviewApply(POINT screenPoint,
@@ -4144,6 +4145,8 @@ private:
     HMONITOR statusBarQuickNavigationMonitor_ = nullptr;
     std::unique_ptr<snowdesktop::SystemPanel> systemPanel_;
     void InitializeLuaFloatingWindows();
+    void RefreshNativeWidgets();
+    std::shared_ptr<NativeWidgetLayer> nativeWidgets_;
     std::function<bool(UINT)> AppendFloatingMenu(HMENU menu, const std::wstring& widgetId);
     std::unique_ptr<WidgetEngine> widgetEngine_;
     std::shared_ptr<LuaFloatingWindows> luaFloatingWindows_;

@@ -1192,8 +1192,10 @@ void DesktopApp::ShowWidgetContextMenu(
     }
 
     const auto& visibilityOwner = stackOwner < widgets_.size() ? widgets_[stackOwner] : widget;
+    const bool nativeLayer = visibilityOwner.barPlacement.Native();
+    constexpr UINT kNativeShapeSquare = 40030, kNativeShapeClassic = 40031;
     const bool canLock = !floating && visibilityOwner.gridCell.pageId != kDockPageId &&
-        !visibilityOwner.barPlacement.ReplacesDesktop() && !IsGroupedWidget(visibilityOwner);
+        (nativeLayer || !visibilityOwner.barPlacement.ReplacesDesktop()) && !IsGroupedWidget(visibilityOwner);
     const bool lockRequested = !visibilityOwner.positionLocked;
     const UINT hoverToggleCommand = visibilityOwner.showOnHoverOnly
         ? kContextWidgetShowOnHoverOff
@@ -1212,7 +1214,7 @@ void DesktopApp::ShowWidgetContextMenu(
     if (showWidgetCommands)
     {
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-        if (CanRenameWidget(widget))
+        if (!nativeLayer && CanRenameWidget(widget))
         {
             AppendWidgetContextMenuQuickAction(menu, kContextWidgetRename,
                 _LW("app.menu.rename"), L"\U000F0A39");
@@ -1231,7 +1233,18 @@ void DesktopApp::ShowWidgetContextMenu(
         const std::wstring keepLabel = toggleLabel(
             _LW("app.interact.keep_when_hidden"),
             visibilityOwner.keepWhenDesktopHidden);
-        AppendMenuW(menu, MF_STRING, hoverToggleCommand, hoverLabel.c_str());
+        if (nativeLayer)
+        {
+            if (HMENU dimensions = CreatePopupMenu())
+            {
+                const bool legacy = visibilityOwner.nativePlacement.legacy;
+                AppendMenuW(dimensions, MF_STRING | (!legacy ? MF_CHECKED : 0), kNativeShapeSquare, L"92 × 92");
+                AppendMenuW(dimensions, MF_STRING | (legacy ? MF_CHECKED : 0), kNativeShapeClassic, L"92 × 116");
+                AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(dimensions), _LW("widget.details.size"));
+                setFluentIcon(menu, reinterpret_cast<UINT_PTR>(dimensions), snowdesktop::menu_fluent_glyphs::kCompactGrid);
+            }
+        }
+        else AppendMenuW(menu, MF_STRING, hoverToggleCommand, hoverLabel.c_str());
         if (showExpandOnHoverOption)
         {
             const std::wstring expandLabel = toggleLabel(
@@ -1239,7 +1252,7 @@ void DesktopApp::ShowWidgetContextMenu(
             AppendMenuW(menu, MF_STRING, kContextWidgetToggleExpandOnHover,
                 expandLabel.c_str());
         }
-        AppendMenuW(menu, MF_STRING, keepToggleCommand, keepLabel.c_str());
+        if (!nativeLayer) AppendMenuW(menu, MF_STRING, keepToggleCommand, keepLabel.c_str());
         if (widget.type == DesktopWidgetType::Collection ||
             widget.type == DesktopWidgetType::FileCategories ||
             widget.type == DesktopWidgetType::FolderMapping ||
@@ -1380,7 +1393,7 @@ void DesktopApp::ShowWidgetContextMenu(
         if (!isExternalForeground(menuReturnForeground))
             menuReturnForeground = nullptr;
     }
-    RestoreInteractionInputFocus();
+    if (!nativeLayer) RestoreInteractionInputFocus();
     snowdesktop::shell_extensions::Request shellRequest;
     if (effectiveSourceIndex < widgets_.size() &&
         widgets_[effectiveSourceIndex].type == DesktopWidgetType::FolderMapping &&
@@ -1515,12 +1528,29 @@ void DesktopApp::ShowWidgetContextMenu(
     const UINT command = dockRenameAnchor && widget.gridCell.pageId == kDockPageId
         ? ShowDockItemContextMenu(menu, screenPoint, hwnd_, applyDockMenu,
             applyMenuCommand, &shellRequest, prepareSubmenu)
-        : ShowModernMenu(menu, screenPoint, hwnd_, dockRenameAnchor.has_value(), false, nullptr,
+        : ShowModernMenu(menu, screenPoint, nativeLayer ? controlHwnd_ : hwnd_, dockRenameAnchor.has_value(), false, nullptr,
             applyMenuCommand, {}, {}, &shellRequest, {}, false, 0, 0, prepareSubmenu);
     const bool touchMenuCommand = snowdesktop::modern_menu::ConsumeTouchCommand(command);
     DestroyMenu(menu);
     ClearMenuIcons();
 
+    if (nativeLayer && (command == kNativeShapeSquare || command == kNativeShapeClassic ||
+        (command == kContextWidgetToggleLock && canLock)))
+    {
+        const auto index = FindWidgetIndexById(menuWidgetId);
+        if (index >= widgets_.size() || !widgets_[index].barPlacement.Native()) return;
+        auto& frame = widgets_[index];
+        if (command == kContextWidgetToggleLock) frame.positionLocked = lockRequested;
+        else
+        {
+            frame.nativePlacement.legacy = command == kNativeShapeClassic;
+            frame.nativePlacement.group.clear();
+            frame.nativePlacement.x = frame.nativePlacement.y = 0;
+        }
+        RequestLayoutSave();
+        RefreshNativeWidgets();
+        return;
+    }
     if (floatingCommand && floatingCommand(command)) return;
     if (command == kReleaseCollectionRenderer)
     {
@@ -1667,7 +1697,8 @@ void DesktopApp::ShowWidgetContextMenu(
         if (itemIndex < luaMenuActions.size() && widgetEngine_ && currentLuaOwner() < widgets_.size())
         {
             widgetEngine_->InvokeMenu(luaWidgetId, luaMenuActions[itemIndex]);
-            if (!floating) InvalidateRect(hwnd_, nullptr, FALSE);
+            if (nativeLayer) RefreshNativeWidgets();
+            else if (!floating) InvalidateRect(hwnd_, nullptr, FALSE);
         }
         return;
     }

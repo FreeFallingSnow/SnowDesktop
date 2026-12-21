@@ -99,7 +99,9 @@ void DesktopApp::OpenLuaWidgetPanel(
         if (request.hasAnchor)
             return POINT{(request.anchorRect.left + request.anchorRect.right) / 2,
                 (request.anchorRect.top + request.anchorRect.bottom) / 2};
-        if (request.floatingGesture)
+        const auto ownerIndex = FindWidgetIndexById(request.widgetId);
+        if (request.floatingGesture || (ownerIndex < widgets_.size() &&
+            widgets_[ownerIndex].barPlacement.Native()))
         {
             POINT cursor{};
             if (GetCursorPos(&cursor) && ScreenToClient(hwnd_, &cursor)) return cursor;
