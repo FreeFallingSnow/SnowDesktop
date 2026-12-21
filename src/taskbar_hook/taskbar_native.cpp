@@ -46,7 +46,7 @@ UINT PowerMenuAccessMessage() noexcept
 constexpr bool AutoHideReady(AutoHideEvidence evidence) noexcept
 {
     return evidence == AutoHideEvidence::Hidden || evidence == AutoHideEvidence::FreeEdge ||
-        evidence == AutoHideEvidence::Registered;
+        evidence == AutoHideEvidence::Registered || evidence == AutoHideEvidence::HostReserved;
 }
 
 struct AutoHideProof
@@ -636,6 +636,51 @@ constexpr AutoHideEvidence AutoHideOwner(UINT_PTR window, UINT_PTR owner) noexce
     return owner == window ? AutoHideEvidence::Registered : AutoHideEvidence::OtherOwner;
 }
 
+// The host must account for the entire inset. A second strip left for Explorer
+// or another AppBar is not equivalent to a free edge.
+constexpr bool MatchesHostReservation(UINT edge, const RECT& screen, const RECT& work,
+    const RECT& reserved, const RECT& taskbar) noexcept
+{
+    const bool horizontal = reserved.left == screen.left && reserved.right == screen.right &&
+        taskbar.left == screen.left && taskbar.right == screen.right;
+    const bool vertical = reserved.top == screen.top && reserved.bottom == screen.bottom &&
+        taskbar.top == screen.top && taskbar.bottom == screen.bottom;
+    switch (edge)
+    {
+    case ABE_BOTTOM: return horizontal && taskbar.bottom >= screen.bottom &&
+        reserved.top == work.bottom && reserved.bottom == screen.bottom;
+    case ABE_TOP: return horizontal && taskbar.top <= screen.top &&
+        reserved.bottom == work.top && reserved.top == screen.top;
+    case ABE_LEFT: return vertical && taskbar.left <= screen.left &&
+        reserved.right == work.left && reserved.left == screen.left;
+    case ABE_RIGHT: return vertical && taskbar.right >= screen.right &&
+        reserved.left == work.right && reserved.right == screen.right;
+    default: return false;
+    }
+}
+
+bool HostReservesEdge(DWORD host, HMONITOR monitor, UINT edge, const MONITORINFO& info, const RECT& taskbar)
+{
+    // The Dock reservation window is intentionally hidden. Check registration
+    // and actual placement, not visibility or the configured Dock height.
+    for (const auto* name : {L"SnowDesktop.StatusBar", L"SnowDesktop.DockAppBar"})
+    {
+        HWND bar = nullptr;
+        for (std::size_t i = 0; i < kMaximumTaskbarTargets; ++i)
+        {
+            bar = FindWindowExW(nullptr, bar, name, nullptr);
+            if (!bar) break;
+            DWORD pid = 0;
+            RECT bounds{};
+            if (GetWindowThreadProcessId(bar, &pid) && pid == host &&
+                GetPropW(bar, taskbar_monitor::kReservedMonitor) == monitor &&
+                GetWindowRect(bar, &bounds) && !IsRectEmpty(&bounds) &&
+                MatchesHostReservation(edge, info.rcMonitor, info.rcWork, bounds, taskbar)) return true;
+        }
+    }
+    return false;
+}
+
 AutoHideEvidence ConfirmNativeAutoHide(HWND window, WindowState& state, HMONITOR monitor,
     const RECT& rect, const MONITORINFO& info, bool enabled)
 {
@@ -684,7 +729,7 @@ AutoHideEvidence ConfirmNativeAutoHide(HWND window, WindowState& state, HMONITOR
 
     // The Dock itself may reserve this edge. After a display change Explorer
     // can already own auto-hide here without performing another visible slide.
-    // Only trust this exact HWND. A missing owner is not proof of auto-hide.
+    // Never override another registered owner. A null result alone is ambiguous.
     const auto now = GetTickCount64();
     if (now < state.nextOwnerCheck) return state.evidence;
     state.nextOwnerCheck = now + 5000;
@@ -697,6 +742,8 @@ AutoHideEvidence ConfirmNativeAutoHide(HWND window, WindowState& state, HMONITOR
     const auto owner = state.appBarMessage(ABM_GETAUTOHIDEBAREX, &data);
     // Shell calls can pump a nested display change. Discard the old reply.
     if (!state.nextOwnerCheck) return AutoHideEvidence::InvalidGeometry;
+    if (!owner && inset > 0 && HostReservesEdge(state.ownerId, monitor, edge, info, rect))
+        return AutoHideEvidence::HostReserved;
     return AutoHideOwner(reinterpret_cast<UINT_PTR>(window), owner);
 }
 

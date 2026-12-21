@@ -14,7 +14,8 @@ inline constexpr wchar_t kAutoHideStateProperty[] = L"SnowDesktop.Taskbar.AutoHi
 inline constexpr wchar_t kAutoHideEvidenceProperty[] = L"SnowDesktop.Taskbar.AutoHideEvidence.v1";
 enum class AutoHideEvidence : std::uintptr_t
 {
-    Unknown, Disabled, InvalidGeometry, Hidden, FreeEdge, Registered, NoOwner, OtherOwner, MonitorChanged
+    Unknown, Disabled, InvalidGeometry, Hidden, FreeEdge, Registered, NoOwner, OtherOwner, MonitorChanged,
+    HostReserved
 };
 enum class AutoHideState : std::uintptr_t { Unknown, Ready, Unavailable };
 inline AutoHideState ReadAutoHideState(HWND window) noexcept

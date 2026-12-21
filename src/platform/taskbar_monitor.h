@@ -15,6 +15,8 @@ inline HMONITOR Resolve(HWND taskbar) noexcept
 }
 
 inline constexpr wchar_t kBoundMonitor[] = L"SnowDesktop.Taskbar.BoundMonitor.v1";
+// On a SnowDesktop AppBar only while it has a negotiated work-area reservation.
+inline constexpr wchar_t kReservedMonitor[] = L"SnowDesktop.AppBar.ReservedMonitor.v1";
 
 // A sliding bar can intersect the neighbouring screen more than its own.
 // Only consider an adjacent edge if the bar also spans that monitor.

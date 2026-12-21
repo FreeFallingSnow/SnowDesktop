@@ -1,5 +1,6 @@
 #pragma once
 #include "platform/foreground_fullscreen.h"
+#include "platform/taskbar_monitor.h"
 #include <windows.h>
 #include <shellapi.h>
 #include <algorithm>
@@ -41,23 +42,26 @@ public:
         SetThickness(data_.rc, edge, thickness);
         if (reassertPosition || !positioned_ || edge != edge_ || !EqualRect(&data_.rc, &approved_))
         {
-            send_(ABM_SETPOS, data_);
+            const auto accepted = send_(ABM_SETPOS, data_);
             approved_ = data_.rc;
             edge_ = edge;
-            positioned_ = !IsRectEmpty(&approved_);
+            positioned_ = registered_ && accepted && !IsRectEmpty(&approved_);
         }
+        // A wake can replace the HMONITOR without moving the approved strip.
+        const auto current = positioned_ ? MonitorFromRect(&monitor, MONITOR_DEFAULTTONULL) : nullptr;
+        if (current) SetPropW(window, taskbar_monitor::kReservedMonitor, current);
+        else RemovePropW(window, taskbar_monitor::kReservedMonitor);
         return positioned_;
     }
     void Remove()
     {
         const bool registered = registered_;
-        registered_ = false;
-        positioned_ = false;
+        ForgetRegistration();
         approved_ = {};
         if (registered) send_(ABM_REMOVE, data_);
     }
     // Explorer lost its registrations; do not remove another generation's bar.
-    void ExplorerRestarted() { registered_ = false; positioned_ = false; }
+    void ExplorerRestarted() { ForgetRegistration(); }
     void Notify(DWORD message)
     {
         if (registered_) send_(message, data_);
@@ -77,6 +81,12 @@ public:
         }
     }
 private:
+    void ForgetRegistration()
+    {
+        if (registered_) RemovePropW(data_.hWnd, taskbar_monitor::kReservedMonitor);
+        registered_ = false;
+        positioned_ = false;
+    }
     Send send_;
     APPBARDATA data_{};
     RECT approved_{};

@@ -455,6 +455,7 @@ const wchar_t* AutoHideEvidenceName(HWND window)
     case AutoHideEvidence::NoOwner: return L"no-owner-or-error";
     case AutoHideEvidence::OtherOwner: return L"other-owner";
     case AutoHideEvidence::MonitorChanged: return L"monitor-changed";
+    case AutoHideEvidence::HostReserved: return L"host-reserved";
     default: return L"unknown";
     }
 }
