@@ -5,8 +5,8 @@
 
 namespace snowdesktop::status_bar_input_method::detail
 {
-// Owned by one sampler thread, inside its COM apartment. Retain interfaces,
-// never the active profile: different input programs can share the same HKL.
+// Each reader stays in its own apartment. The bar's UI thread queries the
+// current profile, while its worker only looks up descriptions by identity.
 class ProfileReader
 {
 public:
@@ -20,8 +20,7 @@ public:
         active = {};
         if (!manager_)
         {
-            HRESULT result = create_(CLSID_TF_InputProcessorProfiles, nullptr,
-                CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&profiles_));
+            HRESULT result = EnsureProfiles();
             if (SUCCEEDED(result)) result = profiles_.As(&manager_);
             if (FAILED(result)) { Reset(); return result; }
         }
@@ -33,15 +32,23 @@ public:
         return result;
     }
 
-    HRESULT Description(const TF_INPUTPROCESSORPROFILE& active, BSTR* description) const noexcept
+    HRESULT Description(const TF_INPUTPROCESSORPROFILE& active, BSTR* description) noexcept
     {
         if (!description) return E_POINTER;
         *description = nullptr;
-        return profiles_ ? profiles_->GetLanguageProfileDescription(active.clsid,
-            active.langid, active.guidProfile, description) : E_UNEXPECTED;
+        HRESULT result = EnsureProfiles();
+        if (SUCCEEDED(result)) result = profiles_->GetLanguageProfileDescription(active.clsid,
+            active.langid, active.guidProfile, description);
+        if (FAILED(result)) Reset();
+        return result;
     }
 
 private:
+    HRESULT EnsureProfiles() noexcept
+    {
+        return profiles_ ? S_OK : create_(CLSID_TF_InputProcessorProfiles, nullptr,
+            CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&profiles_));
+    }
     void Reset() noexcept { manager_.Reset(); profiles_.Reset(); }
     decltype(&CoCreateInstance) create_;
     Microsoft::WRL::ComPtr<ITfInputProcessorProfiles> profiles_;

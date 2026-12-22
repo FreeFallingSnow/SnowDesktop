@@ -2892,7 +2892,13 @@ struct StatusBar::Impl
                 }
                 else if (wp == kInputMethodTimer && self->owner.inputMethod)
                 {
-                    const auto input = self->owner.inputMethod->Current();
+                    // A TSF call can dispatch messages that reconfigure the bar.
+                    const auto service = self->owner.inputMethod;
+                    const auto windowIdentity = self->identity;
+                    service->RefreshActiveProfile();
+                    if (reinterpret_cast<Window*>(GetWindowLongPtrW(window, GWLP_USERDATA)) != self ||
+                        self->closing || self->identity != windowIdentity || self->owner.inputMethod != service) return 0;
+                    const auto input = service->Current();
                     if (input != self->lastInputMethod)
                     {
                         self->TraceValue("input_method.changed");
@@ -3366,7 +3372,7 @@ struct StatusBar::Impl
     std::shared_ptr<widget_runtime::WidgetSystemDataProvider> data;
     std::shared_ptr<tray::Service> tray;
     std::weak_ptr<tray::Service> sharedTray;
-    std::unique_ptr<status_bar_input_method::Service> inputMethod;
+    std::shared_ptr<status_bar_input_method::Service> inputMethod;
     Activate activate;
     Hidden hidden;
     Error error;
@@ -4540,7 +4546,7 @@ void StatusBar::Configure(StatusBarSettings settings, const PersonalizationSetti
             if (window) { window->CancelTrayMenu(); previousTray->UnsubscribeChanges(window->hwnd); }
         }
     if (self.settings.inputMethod && !self.inputMethod)
-        self.inputMethod = std::make_unique<status_bar_input_method::Service>();
+        self.inputMethod = std::make_shared<status_bar_input_method::Service>();
     else if (!self.settings.inputMethod) self.inputMethod.reset();
     self.UpdateInformationDemand();
     self.Demand("system.network.status", true, 3000);
