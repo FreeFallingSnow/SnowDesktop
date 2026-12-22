@@ -1431,6 +1431,7 @@ void SystemPanelModel::InputMethod()
         const auto choice=source_.inputMethod.choices[index];
         auto& row=Add("input.profile:"+std::to_string(index),ui::Role::ListItem,Rect(12,y,scene_.width-24,52),choice.name,L"\uE765");
         row.selected=choice.selected;row.detail=choice.language;row.enabled=static_cast<bool>(source_.inputMethod.select);
+        if (choice.selected) row.trailingGlyph=L"\uE73E";
         row.tooltip=row.accessibilityLabel=choice.name+L" · "+choice.language;
         Command(row.id,[this,choice]{const auto select=source_.inputMethod.select;if(select)select(choice);});
         y+=56;

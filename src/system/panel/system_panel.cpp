@@ -326,8 +326,15 @@ struct SystemPanel::Impl
     }
     float HiddenSlideOffset() const
     {
+        // A moving selection passes through the final position of other
+        // profiles. Keep the whole picker in place and fade it as one scene.
+        if (FadesInPlace()) return 0.f;
         return current && current->monitorLayout.position == DockPosition::Bottom
             ? static_cast<float>(height) : -static_cast<float>(height);
+    }
+    bool FadesInPlace() const
+    {
+        return current && current->action == StatusBarAction::InputMethodPanel;
     }
     float SlideOffset() const
     {
@@ -671,8 +678,8 @@ struct SystemPanel::Impl
             if(!r.confirmPower.empty())FocusControlPage(false);
             else NativeTooltip::RestackHoveredAbove(window);
         }
-        // Reconcile a switch that finished during opening. Arrange defers to
-        // the end of a composed slide, when the live scene takes over.
+        // Reconcile a switch that finished during opening. A picker can
+        // update its contents during the fade without restarting the motion.
         inputMethodOpening = r.action == StatusBarAction::InputMethodPanel;
         SetTimer(window,1,inputMethodOpening ? 120 : 500,nullptr);
         if(r.action==StatusBarAction::Tray&&r.tray)r.tray->SubscribeChanges(window);
@@ -1005,6 +1012,7 @@ struct SystemPanel::Impl
     {
         if(!model||!current||!visual||closing||width<=0||height<=0)return;
         if (composedSlide) { paintDirty = true; return; }
+        performance::Scope trace("system.panel", "paint");
         const SIZE buffer{width, height};
         if (!surface || buffer.cx != surfaceSize.cx || buffer.cy != surfaceSize.cy)
         {
@@ -1047,13 +1055,14 @@ struct SystemPanel::Impl
             resizeDrawContext.Reset();
             return;
         }
-        backdrop.SetSrgbRootPose(1.f, 0.f, SlideOffset());
+        backdrop.SetSrgbRootPose(FadesInPlace() ? slide.GetVisual().opacity : 1.f, 0.f, SlideOffset());
         if (FAILED(backdrop.SetDirectContentForSrgb(
                 srgbKey, srgbPresented, composition.Get(), visual.Get(), surface.Get())) ||
             FAILED(composition->Commit()))
             return;
         backdrop.OnDirectContentCommitted(composition.Get());
         if (!backdrop.CommitSrgbContent()) return;
+        performance::Value("system.panel", "paint.pixels", {}, static_cast<double>(buffer.cx) * buffer.cy);
         if (current && current->action == StatusBarAction::InputMethodPanel && model) RecordInputMethodScene();
         paintDirty = false;
     }
@@ -1114,6 +1123,22 @@ struct SystemPanel::Impl
             showing && !closing && !modal && !slide.IsAnimating(), offset.x);
     }
 
+    void PosePickerFade()
+    {
+        // No geometry changes between ticks. Submit only the two opacities
+        // on the shared compositor, leaving the input region and pixels alone.
+        performance::Scope trace("system.panel", "input_method.fade");
+        const float opacity = slide.GetVisual().opacity;
+        backdrop.SetSrgbRootPose(opacity, 0.f, 0.f);
+        if (Glass())
+        {
+            for (std::size_t i = 0; i < cards.size(); ++i)
+                if (!IsRectEmpty(&cards[i]))
+                    backdrop.SetPanelOpacity(cards[i], opacity, reinterpret_cast<std::uintptr_t>(this) + i);
+            backdrop.CommitVisualChanges();
+        }
+        (void)backdrop.CommitSrgbContent();
+    }
     void Pose()
     {
         if (composedSlide) return;
@@ -1136,6 +1161,7 @@ struct SystemPanel::Impl
         ApplyWindowFence(window, MakeWindowFence(y), clip.get());
         PoseInputs();
         if (!resize) composition->Commit();
+        if (FadesInPlace()) { PosePickerFade(); return; }
         if (Glass()) backdrop.CommitVisualChanges();
         if (!resize)
         {
@@ -1256,14 +1282,15 @@ struct SystemPanel::Impl
         if(!scheduler||animation::RuntimePopupEffect()==animation::NoEffect){if(opening){slide.ShowImmediately();StopComposedSlide();Pose();}else FinishClose();return;}
         slide.Configure(quick_navigation_animation_rules::Effect::Fade,animation::RuntimeDurationScale(animation::SpeedScene::Popup),false,true);const auto now=static_cast<std::uint64_t>(UiAnimationScheduler::MonotonicMilliseconds());
         if(opening){slide.ResetHidden();slide.Open(now);}else{input.Cancel();slide.Close(now);}
-        const bool composed = StartComposedSlide();
+        const bool composed = !FadesInPlace() && StartComposedSlide();
         performance::Value("system.panel", "slide.composed", {}, composed ? 1 : 0);
         if (composed) return;
         StopComposedSlide();
         Pose();
         animationToken = scheduler->StartAnimation(UiAnimationSurface::Popup, [this](double time) {
             slide.Advance(static_cast<std::uint64_t>(time));
-            Pose();
+            if (FadesInPlace()) PosePickerFade();
+            else Pose();
             if (slide.IsAnimating())
             {
                 RefreshMovingTooltip(SlideOffset());
@@ -1278,6 +1305,11 @@ struct SystemPanel::Impl
             }
             return false;
         });
+        if (!animationToken && FadesInPlace())
+        {
+            if (opening) { slide.ShowImmediately(); Pose(); }
+            else FinishClose();
+        }
     }
     void CloseOnEscape()
     {
@@ -1851,8 +1883,7 @@ struct SystemPanel::Impl
                 if(self->input.Pressed().empty()&&!self->scrollbarDragging&&!self->modal){self->Arrange();if(self->paintDirty)self->Paint();}
                 return 0;
             }
-            // Opening uses translated visuals; controls become interactive only
-            // once their drawn, hit-test and accessibility coordinates coincide.
+            // Keep input and accessibility gated until the presentation settles.
             const bool touched = touch_input::Observe(m, wp);
             if (touched && (m == WM_POINTERDOWN || m == WM_LBUTTONDOWN || m == WM_LBUTTONUP ||
                 m == WM_POINTERCAPTURECHANGED))
