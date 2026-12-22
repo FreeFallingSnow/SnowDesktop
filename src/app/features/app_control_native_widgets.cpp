@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "app/widgets/native_widget_layer.h"
 #include "common/l10n.h"
 #include "settings/animation_settings.h"
 #include "common/utils.h"
@@ -393,7 +394,10 @@ bool DesktopApp::ApplyNativeWidgetSettings(const snowdesktop::control_settings::
             if (NativeKey(patch, "titleBarCollapsed"))
             {
                 widgetHoverExpansion_.erase(owner.id);
-                hoverExpansionSuppressedWidgetId_ = owner.ViewCollapsed() ? owner.id : L"";
+                // Native windows do not receive moves over the Windows desktop.
+                // Suppress reopening only for a collapse under the pointer.
+                const bool inside = !owner.IsProjectedStorage() || (nativeWidgets_ && nativeWidgets_->Hovered(owner.id));
+                hoverExpansionSuppressedWidgetId_ = owner.ViewCollapsed() && inside ? owner.id : L"";
                 UpdateHostInputImePosition();
             }
             if (NativeKey(patch, "titleBarExpandOnHover") || NativeKey(patch, "largeFolderTitleless") ||

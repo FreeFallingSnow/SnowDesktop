@@ -210,7 +210,7 @@ struct FreePidl
     void operator()(pointer value) const { ILFree(value); }
 };
 
-HBITMAP ExtractAppsFolderExecutableIcon(IShellLinkW* link, int sourceSize,
+HBITMAP ExtractAppsFolderIcon(IShellLinkW* link, int sourceSize,
     SIZE& bitmapSize)
 {
     PIDLIST_ABSOLUTE rawTarget = nullptr;
@@ -238,11 +238,24 @@ HBITMAP ExtractAppsFolderExecutableIcon(IShellLinkW* link, int sourceSize,
         &rawExecutable);
     const std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)>
         executable(rawExecutable, CoTaskMemFree);
-    if (FAILED(pathResult) || !executable ||
-        !snowdesktop::shortcut_application_rules::HasExtension(executable.get(), L".exe"))
-        return nullptr;
+    if (SUCCEEDED(pathResult) && executable &&
+        snowdesktop::shortcut_application_rules::HasExtension(executable.get(), L".exe"))
+    {
+        if (auto bitmap = GetLocalIconResourceBitmap(executable.get(), bitmapSize, sourceSize))
+            return bitmap;
+    }
 
-    return GetLocalIconResourceBitmap(executable.get(), bitmapSize, sourceSize);
+    // Packaged shortcuts often contain only the AppsFolder PIDL and have
+    // neither a filesystem target nor an explicit icon. Query the application
+    // itself before the link's generic document icon can enter the cache.
+    ComPtr<IShellItemImageFactory> images;
+    if (FAILED(application.As(&images))) return nullptr;
+    HBITMAP image = nullptr;
+    const auto hr = images->GetImage({sourceSize, sourceSize}, SIIGBF_ICONONLY, &image);
+    if (!image) return nullptr;
+    auto bitmap = SUCCEEDED(hr) ? CopyBitmapToAlphaDib(image, bitmapSize) : nullptr;
+    DeleteObject(image);
+    return bitmap;
 }
 
 HBITMAP ExtractShellLinkSourceIcon(std::wstring_view sourcePath,
@@ -308,8 +321,8 @@ HBITMAP ExtractShellLinkSourceIcon(std::wstring_view sourcePath,
             return bitmap;
     }
 
-    return shellCalls::Call(L"Link.AppsFolderExecutableIcon", [&] {
-        return ExtractAppsFolderExecutableIcon(shellLink.Get(), sourceSize, bitmapSize);
+    return shellCalls::Call(L"Link.AppsFolderIcon", [&] {
+        return ExtractAppsFolderIcon(shellLink.Get(), sourceSize, bitmapSize);
     });
 }
 

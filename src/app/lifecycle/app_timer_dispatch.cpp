@@ -348,6 +348,12 @@ void DesktopApp::PollSteamWorkshopSubscriptions(bool bypassThrottle)
 
 void DesktopApp::RefreshDwellDragTarget(POINT clientPoint)
 {
+    if (!nativeStorageDragId_.empty())
+    {
+        RouteNativeStoragePlacement(MovingWidgetIndex(),
+            {clientPoint.x + virtualLeft_, clientPoint.y + virtualTop_}, false);
+        return;
+    }
     using snowdesktop::ole_drag_rules::DwellTargetRefreshRoute;
     const DwellTargetRefreshRoute route =
         snowdesktop::ole_drag_rules::SelectDwellTargetRefreshRoute(
@@ -934,7 +940,8 @@ void DesktopApp::OnTimer(WPARAM timerId)
     }
     else if (timerId == kDockHandoffDwellTimerId)
     {
-        if ((!dragSession_.IsActive() && widgetAction_ != WidgetAction::Move) ||
+        const bool movingWidget = MovingWidgetIndex() < widgets_.size();
+        if ((!dragSession_.IsActive() && !movingWidget) ||
             dockHandoffDwellIndex_ == static_cast<size_t>(-1))
         {
             ResetDockHandoffDwell();
@@ -943,8 +950,8 @@ void DesktopApp::OnTimer(WPARAM timerId)
         if (GetTickCount() - dockHandoffDwellStartTick_ >= kDockHandoffDwellDelayMs)
         {
             const POINT dwellPoint =
-                widgetAction_ == WidgetAction::Move ? lastMousePoint_ : dragSession_.CurrentPoint();
-            DockContainer* dock = widgetAction_ == WidgetAction::Move
+                movingWidget ? lastMousePoint_ : dragSession_.CurrentPoint();
+            DockContainer* dock = movingWidget
                 ? GetDockContainerAtPoint(dwellPoint)
                 : dynamic_cast<DockContainer*>(dragSession_.TargetContainer());
             if (!dock || !IsDockContainerInteractionVisible(dock))

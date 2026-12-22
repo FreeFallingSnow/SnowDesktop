@@ -396,7 +396,8 @@ std::wstring DesktopApp::ActiveDesktopContentDirectory() const
     return contentDirectory::Directory(generalSettings_.dockContentStorageDirectory);
 }
 
-bool DesktopApp::UpdateDesktopContentAddress(const std::wstring& oldKey, const std::wstring& destination)
+bool DesktopApp::UpdateDesktopContentAddress(const std::wstring& oldKey, const std::wstring& destination,
+    bool& usageChanged)
 {
     if (oldKey.empty() || destination.empty()) return false;
     const auto newKey = ToUpperInvariant(destination);
@@ -406,6 +407,15 @@ bool DesktopApp::UpdateDesktopContentAddress(const std::wstring& oldKey, const s
             desktopContentFileIdentities_.insert_or_assign(newKey, std::move(identity.mapped()));
         if (auto record = layoutRecords_.extract(oldKey); record)
             layoutRecords_.insert_or_assign(newKey, std::move(record.mapped()));
+        // Suggestions and frequent Dock items follow the same verified move as
+        // favorites. Duplicate reconciliation must not count a history twice.
+        if (auto previous = dockUsageStats_.extract(oldKey); previous)
+        {
+            auto& current = dockUsageStats_[newKey];
+            current.launchCount = std::max(current.launchCount, previous.mapped().launchCount);
+            current.lastUsed = std::max(current.lastUsed, previous.mapped().lastUsed);
+            usageChanged = true;
+        }
     }
     return MigrateQuickNavigationDesktopFavorite(oldKey, destination);
 }
@@ -413,16 +423,18 @@ bool DesktopApp::UpdateDesktopContentAddress(const std::wstring& oldKey, const s
 void DesktopApp::FollowDesktopFileMoves(const snowdesktop::ShellFileOperationResult& result)
 {
     const auto roots = contentDirectory::DesktopRoots(ActiveDesktopContentDirectory());
+    bool usageChanged = false;
     for (const auto& output : result.outputs)
     {
         if (output.referencesSource || PathsEqualInsensitive(output.source, output.destination) ||
             !contentDirectory::IsDesktopFile(roots, output.source) ||
             !contentDirectory::IsDesktopFile(roots, output.destination)) continue;
-        RebindDesktopContentPath(ToUpperInvariant(output.source), output.destination);
+        RebindDesktopContentPath(ToUpperInvariant(output.source), output.destination, usageChanged);
     }
+    if (usageChanged) SaveDockUsageStats();
 }
 
-void DesktopApp::RebindDesktopContentPath(const std::wstring& oldKey, const std::wstring& destination,
+void DesktopApp::RebindDesktopContentPath(const std::wstring& oldKey, const std::wstring& destination, bool& usageChanged,
     std::optional<std::string> capturedIdentity)
 {
     namespace migration = snowdesktop::desktop_item_reference_migration;
@@ -438,7 +450,7 @@ void DesktopApp::RebindDesktopContentPath(const std::wstring& oldKey, const std:
     if (folderPreview_ && folderPreview_->folderHome) rebindMapping(folderPreview_->folderHome->data);
     for (auto& [host, preview] : inactiveInlineFolderPreviews_) rebindMapping(preview.model.data);
     if (mappingChanged) SyncFolderChangeNotifications();
-    if (UpdateDesktopContentAddress(oldKey, destination))
+    if (UpdateDesktopContentAddress(oldKey, destination, usageChanged))
         NotifyQuickNavigationFavoritesChanged();
     // Moving across volumes can change the file ID.
     auto identity = capturedIdentity ? std::move(*capturedIdentity) :
@@ -497,6 +509,7 @@ bool DesktopApp::RecoverDesktopContentReferences(bool completeRead)
     }
     // A replacement remains available at its real path. The previous Dock
     // ownership is cleared only when the identity proves it is a different file.
+    bool usageChanged = false;
     if (!replaced.empty())
     {
         for (auto& widget : widgets_)
@@ -505,10 +518,33 @@ bool DesktopApp::RecoverDesktopContentReferences(bool completeRead)
             return entry.type == DockEntryType::DesktopItem &&
                 std::ranges::find(replaced, ToUpperInvariant(entry.reference)) != replaced.end();
         });
-        for (const auto& key : replaced) desktopContentFileIdentities_.erase(key);
+        for (const auto& key : replaced)
+        {
+            desktopContentFileIdentities_.erase(key);
+            usageChanged |= dockUsageStats_.erase(key) != 0;
+        }
     }
-    for (const auto& [key, path] : recovered) RebindDesktopContentPath(key, path);
+    for (const auto& [key, path] : recovered) RebindDesktopContentPath(key, path, usageChanged);
+    if (usageChanged) SaveDockUsageStats();
     return !recovered.empty() || !replaced.empty();
+}
+
+std::unordered_set<std::wstring> DesktopApp::StoredDesktopIconKeys() const
+{
+    std::unordered_set<std::wstring> owned;
+    if (!generalSettings_.UsesContentStorage() || snowdesktop::debug_profile::Enabled() ||
+        generalSettings_.demoModeEnabled) return owned;
+    const auto collect = [&](const std::wstring& key) {
+        if (snowdesktop::IsStandardDesktopIconClsid(key)) owned.insert(ToUpperInvariant(key));
+    };
+    for (const auto& entry : dockEntries_)
+        if (entry.type == DockEntryType::DesktopItem && !entry.keepOnDesktop)
+            collect(entry.reference);
+    for (const auto& widget : widgets_)
+        if ((widget.type == DesktopWidgetType::Collection || widget.type == DesktopWidgetType::FileCategories) &&
+            UsesWidgetContentStorage(widget))
+            for (const auto& key : widget.itemKeys) collect(key);
+    return owned;
 }
 
 void DesktopApp::ContinueDockContentMigration()
@@ -542,21 +578,7 @@ void DesktopApp::ContinueDockContentMigration()
     // when the directory is empty or the final storage scope was disabled.
     if (!snowdesktop::debug_profile::Enabled() && !generalSettings_.demoModeEnabled)
     {
-        std::unordered_set<std::wstring> owned;
-        const auto collect = [&](const std::wstring& key) {
-            if (snowdesktop::IsStandardDesktopIconClsid(key)) owned.insert(ToUpperInvariant(key));
-        };
-        if (enabled)
-        {
-            for (const auto& entry : dockEntries_)
-                if (entry.type == DockEntryType::DesktopItem && !entry.keepOnDesktop)
-                    collect(entry.reference);
-            for (const auto& widget : widgets_)
-                if ((widget.type == DesktopWidgetType::Collection || widget.type == DesktopWidgetType::FileCategories) &&
-                    UsesWidgetContentStorage(widget))
-                    for (const auto& key : widget.itemKeys) collect(key);
-        }
-        if (SyncStoredDesktopIcons(owned))
+        if (SyncStoredDesktopIcons(StoredDesktopIconKeys()))
         {
             shellModelWork_.Submit(L"native-desktop-icon-visibility",
                 [] { return snowdesktop::windows_desktop_layout::RefreshDesktopIcons(); },
@@ -622,6 +644,7 @@ void DesktopApp::ContinueDockContentMigration()
             int finished = 0;
             int total = 0;
             bool needsRetry = false;
+            bool usageChanged = false;
             bool moved = false;
             std::vector<NativeDesktopDrop> drops;
             std::vector<DesktopItem> additions;
@@ -666,7 +689,8 @@ void DesktopApp::ContinueDockContentMigration()
                         [this](const auto& widget) { return IsDockContentWidget(widget); });
                     desktopContentFileIdentities_.erase(oldKey);
                     if (layoutRecords_.contains(newKey)) layoutRecords_.erase(oldKey);
-                    RebindDesktopContentPath(oldKey, survivor, std::move(transfer->metadata.front().identity));
+                    RebindDesktopContentPath(oldKey, survivor, batch->usageChanged,
+                        std::move(transfer->metadata.front().identity));
                     for (auto& drop : batch->drops)
                         for (auto& path : drop.paths)
                             if (PathsEqualInsensitive(path, oldKey)) path = survivor;
@@ -706,7 +730,8 @@ void DesktopApp::ContinueDockContentMigration()
                     else if (metadata.item)
                         batch->additions.push_back(std::move(*metadata.item));
                     if (collectedKeysCache_.erase(oldKey)) collectedKeysCache_.insert(newKey);
-                    RebindDesktopContentPath(oldKey, output.destination, std::move(metadata.identity));
+                    RebindDesktopContentPath(oldKey, output.destination, batch->usageChanged,
+                        std::move(metadata.identity));
                     for (auto& drop : batch->drops)
                         for (auto& path : drop.paths)
                             if (PathsEqualInsensitive(path, output.source)) path = output.destination;
@@ -718,6 +743,7 @@ void DesktopApp::ContinueDockContentMigration()
                 batch->finished += static_cast<int>(transfer->moves.size());
                 if (batch->finished == batch->total)
                 {
+                    if (batch->usageChanged) SaveDockUsageStats();
                     if (batch->moved)
                     {
                         // DesktopIcon holds pointers into items_. Append only at

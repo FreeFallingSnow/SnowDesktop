@@ -1431,13 +1431,11 @@ bool DockContainer::HasOnlyFolderDragSource() const
                 IsExternalDragActive())
             return app_->dragDropController_.
                 ExternalSummary().foldersOnly;
-        return app_->widgetAction_ ==
-                DesktopApp::WidgetAction::Move &&
-            app_->mouseDownWidgetIndex_ <
-                app_->widgets_.size() &&
-            (app_->widgets_[app_->mouseDownWidgetIndex_].type == DesktopWidgetType::FolderMapping ||
-             app_->widgets_[app_->mouseDownWidgetIndex_].type == DesktopWidgetType::FileGroup ||
-             app_->widgets_[app_->mouseDownWidgetIndex_].type == DesktopWidgetType::FileCategories);
+        const auto moving = app_->MovingWidgetIndex();
+        if (moving >= app_->widgets_.size()) return false;
+        const auto type = app_->widgets_[moving].type;
+        return type == DesktopWidgetType::FolderMapping || type == DesktopWidgetType::FileGroup ||
+            type == DesktopWidgetType::FileCategories;
     }
     return std::all_of(sourceItems.begin(), sourceItems.end(),
         [this](Item* source) { return IsFolderDragSource(source); });
@@ -2776,7 +2774,7 @@ RECT DockContainer::GetHoveredTitleBounds(POINT pointer, std::wstring& stackId) 
 {
     if (!app_ || IsMagnificationSuppressed() || app_->IsPointOccludedByOpenPopup(pointer) ||
         app_->dragSession_.IsActive() || app_->dragDropController_.IsTransportActive() ||
-        app_->widgetAction_ == DesktopApp::WidgetAction::Move ||
+        app_->WidgetPlacementDragActive() ||
         !app_->quickNavigation_->animation.IsHidden() || app_->quickNavigation_->open ||
         app_->HasActiveContextMenuSession())
         return RECT{};

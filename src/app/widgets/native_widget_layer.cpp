@@ -355,6 +355,14 @@ struct NativeWidgetLayer::Impl
         auto* device = services.device();
         if (!device) return false;
         const auto key = reinterpret_cast<std::uintptr_t>(&win);
+        // A transparent hover-only card still owns its input window. Fold the
+        // hit region along with the animation even when painting can be skipped.
+        if (win.padding != RimPadding(item) ||
+            (!item.storageId.empty() && win.height != services.visibleHeight(item)))
+        {
+            Position(win, item);
+            win.full = true;
+        }
         if (!visible && win.shown && win.device == device && (!win.contentVisible || HideContent(win, item)))
         {
             win.damage = {};
@@ -366,12 +374,6 @@ struct NativeWidgetLayer::Impl
         {
             win.scene.Reset();
             win.device = device;
-            win.full = true;
-        }
-        if (win.padding != RimPadding(item) ||
-            (!item.storageId.empty() && win.height != services.visibleHeight(item)))
-        {
-            Position(win, item);
             win.full = true;
         }
         const LONG pad = win.padding;
@@ -1492,10 +1494,11 @@ void DesktopApp::RefreshNativeWidgets()
         s.release = [this](unsigned generation) {
             if (std::exchange(barWidgetDesktopPreview_, false))
             {
-                if (std::exchange(widgetDockTarget_, false))
+                if (!nativeStorageDragId_.empty())
                 {
-                    widgetDockTargetContainer_ = nullptr;
-                    InvalidatePersistentDockHosts();
+                    SetWidgetDockPlacement(nullptr);
+                    UpdateWidgetGroupPlacement(static_cast<size_t>(-1), {});
+                    nativeStorageDragId_.clear();
                 }
                 SetNativeWidgetDropPreview();
                 SetBarWidgetDropTarget({});
@@ -1530,12 +1533,6 @@ void DesktopApp::RefreshNativeWidgets()
             snowdesktop::lua_stack::MemberDrag detach;
             if (it.storageId == it.id)
             {
-                if (widgetDockTarget_ && !GetDockContainerAtPoint(desktop))
-                {
-                    widgetDockTarget_ = false;
-                    widgetDockTargetContainer_ = nullptr;
-                    InvalidatePersistentDockHosts();
-                }
                 if (RouteNativeStoragePlacement(FindWidgetIndexById(it.id), screen, false))
                     preview.kind = Destination::Storage;
                 return preview;

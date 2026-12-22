@@ -1180,49 +1180,16 @@ void DesktopApp::OnMouseMoveAt(
                 ? HitTestFileGroupIndex(
                     current, mouseDownWidgetIndex_)
                 : static_cast<size_t>(-1));
+        UpdateWidgetGroupPlacement(groupTarget, current);
         if (groupTarget < widgets_.size())
         {
-            if (auto* dock = GetDockContainerAtPoint(current))
-                if (auto* entry = dock->EntryAtPoint(current); entry && IsGroupDockEntryType(entry->GetEntryType()) &&
-                    dockHandoffDwellIndex_ != entry->GetEntryIndex())
-                {
-                    dockHandoffDwellIndex_ = entry->GetEntryIndex();
-                    dockHandoffDwellStartTick_ = GetTickCount();
-                    SetTimer(hwnd_, kDockHandoffDwellTimerId, kDockHandoffDwellIntervalMs, nullptr);
-                }
-            widgetCollectionGroupTargetIndex_ = groupTarget;
-            widgetCollectionGroupInsertIndex_ =
-                static_cast<size_t>(-1);
-            // The renderer's canvas replaces the group's desktop tabs.
-            if (!widgets_[groupTarget].HasCollectionRenderer() || GetOpenPopupWidget() == &widgets_[groupTarget])
-            {
-                for (auto& container : containers_)
-                {
-                    auto* group = dynamic_cast<WidgetContainer*>(container.get());
-                    if (!group || group->GetWidgetData() != &widgets_[groupTarget]) continue;
-                    Slot* slot = nullptr;
-                    const HitRegion region = group->HitTestDrag(current, slot);
-                    if (snowdesktop::group_tab_drag_preview::IsTabInsertion(slot, region))
-                        widgetCollectionGroupInsertIndex_ =
-                            std::min(group->GetDropInsertIndex(slot, region),
-                                widgets_[groupTarget].childWidgetIds.size());
-                    break;
-                }
-            }
-            widgetDockTarget_ = false;
-            widgetDockTargetContainer_ = nullptr;
+            SetWidgetDockPlacement(nullptr);
             if (widgetCollectionGroupInsertIndex_ == static_cast<size_t>(-1))
                 ShowDragHintWindow(current, _LW(movingCollection
                     ? "core.drag.move_collection_group" : "core.drag.move_file_group"));
             else HideDragHintWindow();
             return;
         }
-        widgetCollectionGroupTargetIndex_ =
-            static_cast<size_t>(-1);
-        ResetDockHandoffDwell();
-        widgetCollectionGroupInsertIndex_ =
-            static_cast<size_t>(-1);
-
         if (IsPointOccludedByOpenPopup(current))
         {
             widgetDockTarget_ = false;
@@ -1270,9 +1237,7 @@ void DesktopApp::OnMouseMoveAt(
                     DragRelation::CrossSurface);
         if (canDock)
         {
-            widgetDockTarget_ = true;
-            widgetDockTargetContainer_ = dock;
-            widgetDockInsertIndex_ = dock->GetInsertIndexAtPoint(current);
+            SetWidgetDockPlacement(dock, dock->GetInsertIndexAtPoint(current));
             ShowDragHintWindow(current, _LW("core.drag.move_widget_dock"));
             return;
         }

@@ -99,7 +99,8 @@ void DesktopApp::ApplyPendingRenames()
         const auto changes = snowdesktop::rename_model_update::Apply(
             *result, ToUpperInvariant(result->path), items_, widgets_, dockEntries_,
             dockFolderPopupOpen_ ? &dockFolderPopupWidget_ : nullptr);
-        favoritesChanged |= UpdateDesktopContentAddress(ToUpperInvariant(result->sourcePath), result->path);
+        favoritesChanged |= UpdateDesktopContentAddress(
+            ToUpperInvariant(result->sourcePath), result->path, usageChanged);
         if (changes.needsReload || changes.folderRootsChanged) RequestShellRefresh();
         changed = changed || !result->path.empty();
         desktopViewsChanged = desktopViewsChanged || (!result->path.empty() &&
@@ -111,7 +112,6 @@ void DesktopApp::ApplyPendingRenames()
                     snowdesktop::folder_sort_rules::ExtensionOf(result->sourcePath),
                     snowdesktop::folder_sort_rules::ExtensionOf(result->path)) != 0);
         popupChanged = popupChanged || changes.popup;
-        const auto oldKey = ToUpperInvariant(result->sourcePath);
         const auto newKey = ToUpperInvariant(result->path);
         if (NativeStorageActive())
         {
@@ -131,19 +131,6 @@ void DesktopApp::ApplyPendingRenames()
             }
             for (const auto& id : changes.folders)
                 rememberOwner(ResolveRenameVisibilityWidgetIndex(FindWidgetIndexById(id)));
-        }
-        if (!newKey.empty() && oldKey != newKey)
-        {
-            if (const auto oldUsage = dockUsageStats_.find(oldKey);
-                oldUsage != dockUsageStats_.end())
-            {
-                const DockUsageRecord usage = oldUsage->second;
-                dockUsageStats_.erase(oldUsage);
-                auto& destination = dockUsageStats_[newKey];
-                destination.launchCount = std::max(destination.launchCount, usage.launchCount);
-                destination.lastUsed = std::max(destination.lastUsed, usage.lastUsed);
-                usageChanged = true;
-            }
         }
         if (!result->metadataComplete || result->absoluteId.empty())
             continue;

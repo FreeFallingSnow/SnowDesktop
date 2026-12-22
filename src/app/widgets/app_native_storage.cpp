@@ -222,6 +222,69 @@ LRESULT DesktopApp::HandleNativeStorageInput(HWND window, const std::wstring& id
     return 0;
 }
 
+size_t DesktopApp::MovingWidgetIndex() const
+{
+    if (widgetAction_ == WidgetAction::Move) return mouseDownWidgetIndex_;
+    return nativeStorageDragId_.empty() ? static_cast<size_t>(-1) : FindWidgetIndexById(nativeStorageDragId_);
+}
+
+void DesktopApp::SetWidgetDockPlacement(DockContainer* dock, size_t insertion)
+{
+    if (widgetDockTargetContainer_ == dock && widgetDockTarget_ == (dock != nullptr) &&
+        widgetDockInsertIndex_ == insertion) return;
+    widgetDockTarget_ = dock != nullptr;
+    widgetDockTargetContainer_ = dock;
+    widgetDockInsertIndex_ = insertion;
+    if (!nativeStorageDragId_.empty()) InvalidatePersistentDockHosts();
+}
+
+void DesktopApp::UpdateWidgetGroupPlacement(size_t group, POINT point)
+{
+    constexpr auto none = static_cast<size_t>(-1);
+    const auto oldGroup = widgetCollectionGroupTargetIndex_;
+    const auto oldInsertion = widgetCollectionGroupInsertIndex_;
+    widgetCollectionGroupTargetIndex_ = group;
+    widgetCollectionGroupInsertIndex_ = none;
+    auto* dock = group < widgets_.size() ? GetDockContainerAtPoint(point) : nullptr;
+    auto* entry = dock && !IsPointOccludedByOpenPopup(point)
+        ? dock->EntryAtPoint(point) : nullptr;
+    if (entry && IsGroupDockEntryType(entry->GetEntryType()))
+    {
+        if (dockHandoffDwellIndex_ != entry->GetEntryIndex())
+        {
+            dockHandoffDwellIndex_ = entry->GetEntryIndex();
+            dockHandoffDwellStartTick_ = GetTickCount();
+            SetTimer(hwnd_, kDockHandoffDwellTimerId, kDockHandoffDwellIntervalMs, nullptr);
+        }
+    }
+    else
+    {
+        ResetDockHandoffDwell();
+        if (group < widgets_.size())
+        {
+            const bool popup = GetOpenPopupWidget() == &widgets_[group];
+            auto* view = popup ? GetGroupPopupView() : NativeStorageContainer(widgets_[group].id);
+            if (view && (popup || !widgets_[group].HasCollectionRenderer()))
+            {
+                Slot* slot = nullptr;
+                const auto region = view->HitTestDrag(point, slot);
+                if (snowdesktop::group_tab_drag_preview::IsTabInsertion(slot, region))
+                    widgetCollectionGroupInsertIndex_ = std::min(view->GetDropInsertIndex(slot, region),
+                        widgets_[group].childWidgetIds.size());
+            }
+        }
+    }
+    if (nativeStorageDragId_.empty() || (oldGroup == group && oldInsertion == widgetCollectionGroupInsertIndex_))
+        return;
+    const auto refresh = [&](size_t target) {
+        if (target >= widgets_.size()) return;
+        if (GetOpenPopupWidget() == &widgets_[target]) InvalidateCollectionPopupContent();
+        else if (nativeWidgets_) nativeWidgets_->Invalidate(widgets_[target].id, std::nullopt);
+    };
+    refresh(oldGroup);
+    if (oldGroup != group) refresh(group);
+}
+
 // The native card owns capture and movement. The same slot contract, pair
 // resolution and model transactions as a software handle drop own the result.
 bool DesktopApp::RouteNativeStoragePlacement(size_t index, POINT screen, bool commit, bool explicitMove)
@@ -234,6 +297,11 @@ bool DesktopApp::RouteNativeStoragePlacement(size_t index, POINT screen, bool co
     const int mods = explicitMove ? 0 : (snowdesktop::private_pointer::AsyncKeyState(VK_CONTROL) < 0 ? MK_CONTROL : 0) |
         (snowdesktop::private_pointer::AsyncKeyState(VK_SHIFT) < 0 ? MK_SHIFT : 0) |
         (snowdesktop::private_pointer::AsyncKeyState(VK_MENU) < 0 ? MK_ALT : 0);
+    if (!commit)
+    {
+        nativeStorageDragId_ = widgets_[index].id;
+        lastMousePoint_ = point;
+    }
     const auto payload = slots::PayloadForWidgetType(widgets_[index].type);
     const auto accepts = [&](slots::SlotSurfaceKind destination) {
         return slots::AcceptsSlotDrop(slots::SlotSurfaceKind::Desktop, payload,
@@ -254,22 +322,16 @@ bool DesktopApp::RouteNativeStoragePlacement(size_t index, POINT screen, bool co
             if (auto* entry = dock->EntryAtPoint(point)) return entry->GetBounds();
         return GetWidgetPlacementTargetRect(widgets_[target]);
     };
+    UpdateWidgetGroupPlacement(group, point);
     if (group < widgets_.size())
     {
-        size_t insertion = static_cast<size_t>(-1);
-        if (!dock)
+        const auto insertion = widgetCollectionGroupInsertIndex_;
+        if (!commit)
         {
-            auto* view = GetOpenPopupWidget() == &widgets_[group]
-                ? GetGroupPopupView() : NativeStorageContainer(widgets_[group].id);
-            if (view && (!widgets_[group].HasCollectionRenderer() || GetOpenPopupWidget() == &widgets_[group]))
-            {
-                Slot* slot = nullptr;
-                const auto region = view->HitTestDrag(point, slot);
-                if (snowdesktop::group_tab_drag_preview::IsTabInsertion(slot, region))
-                    insertion = std::min(view->GetDropInsertIndex(slot, region), widgets_[group].childWidgetIds.size());
-            }
+            SetWidgetDockPlacement(nullptr);
+            if (insertion != static_cast<size_t>(-1)) preview({}, L"");
+            else preview(frame(group), _LW(collection ? "core.drag.move_collection_group" : "core.drag.move_file_group"));
         }
-        if (!commit) preview(frame(group), _LW(collection ? "core.drag.move_collection_group" : "core.drag.move_file_group"));
         else if (collection) AddCollectionToGroup(index, group, insertion);
         else AddWidgetToFileGroup(index, group, insertion);
         return true;
@@ -282,7 +344,11 @@ bool DesktopApp::RouteNativeStoragePlacement(size_t index, POINT screen, bool co
         const auto action = ResolveWidgetPairAction({index, {}}, target, mods, hint);
         if (action != pair::Action::None)
         {
-            if (!commit) preview(frame(target), hint);
+            if (!commit)
+            {
+                SetWidgetDockPlacement(nullptr);
+                preview(frame(target), hint);
+            }
             else if (!CommitWidgetPairDrop(index, target, action)) MessageBeep(MB_ICONWARNING);
             return true;
         }
@@ -293,13 +359,7 @@ bool DesktopApp::RouteNativeStoragePlacement(size_t index, POINT screen, bool co
         if (!commit)
         {
             preview({}, _LW("core.drag.move_widget_dock"));
-            if (!widgetDockTarget_ || widgetDockTargetContainer_ != dock || widgetDockInsertIndex_ != insertion)
-            {
-                widgetDockTarget_ = true;
-                widgetDockTargetContainer_ = dock;
-                widgetDockInsertIndex_ = insertion;
-                InvalidatePersistentDockHosts();
-            }
+            SetWidgetDockPlacement(dock, insertion);
         }
         else
         {
@@ -315,6 +375,7 @@ bool DesktopApp::RouteNativeStoragePlacement(size_t index, POINT screen, bool co
     }
     if (!commit)
     {
+        SetWidgetDockPlacement(nullptr);
         SetNativeWidgetDropPreview();
         if (hint.empty()) HideDragHintWindow();
         else ShowDragHintWindowScreen(screen, hint, false);

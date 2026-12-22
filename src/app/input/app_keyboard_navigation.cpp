@@ -153,12 +153,13 @@ void DesktopApp::NavigateDesktopGrid(WPARAM arrowKey)
         return bounds;
     };
     const auto fileAvailable = [this](const DesktopItem& item) {
-        return !item.name.empty() && (!desktopIconsHidden_ || IsRetainedLargeIcon(item)) &&
+        return !NativeStorageActive() && !item.name.empty() && (!desktopIconsHidden_ || IsRetainedLargeIcon(item)) &&
             !IsDockExclusiveItemKey(item.layoutKey) &&
             !collectedKeysCache_.contains(ToUpperInvariant(item.layoutKey)) &&
             !IsPendingMovedFile(item.parsingName, item.layoutKey);
     };
     const auto widgetAvailable = [this](const DesktopWidget& widget) {
+        if (NativeStorageActive()) return widget.IsProjectedStorage() || widget.barPlacement.Native();
         return !IsGroupedWidget(widget) && !IsDockExclusiveWidgetId(widget.id) &&
             (!desktopIconsHidden_ || widget.keepWhenDesktopHidden);
     };
@@ -176,7 +177,7 @@ void DesktopApp::NavigateDesktopGrid(WPARAM arrowKey)
         {
             const auto& widget = widgets_[i];
             if (!widgetAvailable(widget) || IsRectEmpty(&widget.bounds) ||
-                (!gridPages_.empty() && !FindGridPage(gridPages_, widget.gridCell.pageId))) continue;
+                (!NativeStorageActive() && !gridPages_.empty() && !FindGridPage(gridPages_, widget.gridCell.pageId))) continue;
             const RECT bounds = GetStandaloneWidgetFrameRect(widget);
             if (!IsRectEmpty(&bounds))
                 targets.push_back({DesktopDirectionSurface::Widget, i, screenBounds(bounds), widget.selected});
@@ -216,6 +217,8 @@ void DesktopApp::NavigateDesktopGrid(WPARAM arrowKey)
         case DesktopDirectionSurface::Widget:
             widgets_[target.index].selected = true;
             keyboardNavVisualFocus_ = true;
+            if (widgets_[target.index].IsProjectedStorage())
+                (void)QueueDesktopWidgetComposition(widgets_[target.index].id);
             break;
         case DesktopDirectionSurface::Dock:
         {
@@ -233,7 +236,7 @@ void DesktopApp::NavigateDesktopGrid(WPARAM arrowKey)
     };
 
     const auto nextPage = [&](const std::wstring& sourcePage, RECT origin) {
-        if (!horizontal || sourcePage.empty() || sourcePage != lastMonitorPageId_ || gridPages_.empty())
+        if (NativeStorageActive() || !horizontal || sourcePage.empty() || sourcePage != lastMonitorPageId_ || gridPages_.empty())
             return false;
         const int delta = arrowKey == VK_RIGHT ? 1 : -1;
         int offset = pageOffset_;

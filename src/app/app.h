@@ -1155,6 +1155,7 @@ private:
         HMONITOR monitor = nullptr);
     bool IsDockContentWidget(const DesktopWidget& widget) const;
     bool UsesWidgetContentStorage(const DesktopWidget& widget) const;
+    std::unordered_set<std::wstring> StoredDesktopIconKeys() const;
     bool NativeStorageActive() const noexcept
     {
         return generalSettings_.nativeStorageWidgetsEnabled && !customDesktopVisible_ &&
@@ -1172,8 +1173,9 @@ private:
     void ContinueDockContentMigration();
     std::wstring ActiveDesktopContentDirectory() const;
     bool RecoverDesktopContentReferences(bool completeRead);
-    bool UpdateDesktopContentAddress(const std::wstring& oldKey, const std::wstring& destination);
-    void RebindDesktopContentPath(const std::wstring& oldKey, const std::wstring& destination,
+    bool UpdateDesktopContentAddress(const std::wstring& oldKey, const std::wstring& destination,
+        bool& usageChanged);
+    void RebindDesktopContentPath(const std::wstring& oldKey, const std::wstring& destination, bool& usageChanged,
         std::optional<std::string> capturedIdentity = std::nullopt);
     void FollowDesktopFileMoves(const snowdesktop::ShellFileOperationResult& result);
     bool IsStoredDesktopContentPath(const std::wstring& path) const;
@@ -3523,6 +3525,9 @@ private:
     snowdesktop::widget_pair_drag::Source GetWidgetPairDragSource() const;
     snowdesktop::widget_pair_drop::Action ResolveWidgetPairAction(
         const snowdesktop::widget_pair_drag::Source& source, size_t target, int mods, std::wstring& hint) const;
+    size_t MovingWidgetIndex() const;
+    void UpdateWidgetGroupPlacement(size_t group, POINT point);
+    void SetWidgetDockPlacement(DockContainer* dock, size_t insertion = 0);
     bool RouteNativeStoragePlacement(size_t index, POINT screen, bool commit, bool explicitMove = false);
     bool ReturnNativeStorageWidget(POINT point, RECT* preview);
     bool UpdateWidgetPairDragHint(POINT point, int mods);
@@ -4995,6 +5000,8 @@ private:
     snowdesktop::widget_composition_layer_rules::WidgetDragFeedbackState
         presentedWidgetDragFeedback_{};
     bool widgetPreviewOccupied_ = false;
+    // Native cards own capture outside the software desktop's pointer session.
+    std::wstring nativeStorageDragId_;
     bool widgetDockTarget_ = false;
     DockContainer* widgetDockTargetContainer_ = nullptr;
     size_t widgetDockInsertIndex_ = 0;

@@ -210,9 +210,18 @@ void DesktopApp::ShowTrayMenu(POINT screenPoint)
             { kTrayDesktopIconControlPanel, kDesktopIconClsidControlPanel, _LW("app.interact.control_panel") },
             { kTrayDesktopIconRecycleBin, kDesktopIconClsidRecycleBin, _LW("app.interact.recycle_bin") },
         };
+        const auto stored = StoredDesktopIconKeys();
         for (const auto& s : items)
-            addVisibility(iconMenu, s.cmd, ToUpperInvariant(s.clsid), s.label,
-                IsVisibleByDesktopIconSettings(s.clsid, settingsIconVisibility_));
+        {
+            // Explorer hides these on our behalf. A visibility toggle would
+            // duplicate the icon without returning it from its current owner.
+            if (stored.contains(ToUpperInvariant(s.clsid)))
+                AppendMenuW(iconMenu, MF_STRING | MF_GRAYED, s.cmd,
+                    statusLabel(s.label, _LW("app.interact.desktop_icon_collected")).c_str());
+            else
+                addVisibility(iconMenu, s.cmd, ToUpperInvariant(s.clsid), s.label,
+                    IsVisibleByDesktopIconSettings(s.clsid, settingsIconVisibility_));
+        }
 
         // The menu only needs value metadata; PIDLs stay with the read cache.
         for (const auto& source : trayNamespaceRegistrations_)
@@ -429,6 +438,7 @@ void DesktopApp::ShowTrayMenu(POINT screenPoint)
         const auto found = visibilityRows.find(choice);
         if (found == visibilityRows.end()) return false;
         auto& row = found->second;
+        if (StoredDesktopIconKeys().contains(row.clsid)) return true;
         const bool visible = IsVisibleByDesktopIconSettings(row.clsid, settingsIconVisibility_);
         if (!snowdesktop::shell_item_visibility::CommitDesktopIconVisibility(
                 row.clsid, !visible, settingsIconVisibility_, WriteDesktopIconRegistryValue))

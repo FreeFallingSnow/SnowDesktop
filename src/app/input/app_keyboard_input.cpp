@@ -1202,6 +1202,9 @@ bool DesktopApp::OnKeyDown(WPARAM key, bool repeated)
         {
             NavigateWidgetMembers(key);
             if (popupKeyboardTarget) InvalidateFloatingPopupWindow(false);
+            else if (NativeStorageActive() && keyboardNavWidgetIndex_ < widgets_.size() &&
+                widgets_[keyboardNavWidgetIndex_].IsProjectedStorage())
+                (void)QueueDesktopWidgetComposition(widgets_[keyboardNavWidgetIndex_].id);
         }
         else
             NavigateDesktopGrid(key);
