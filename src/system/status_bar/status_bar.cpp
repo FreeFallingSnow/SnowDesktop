@@ -3717,6 +3717,21 @@ HRESULT StatusBar::ShowInputMethod(RECT anchor, bool context, bool layoutPanel)
     return impl_->settings.enabled && impl_->settings.inputMethod && impl_->inputMethod ?
         impl_->inputMethod->Show(anchor, context, layoutPanel) : E_UNEXPECTED;
 }
+std::function<status_bar_input_method::ModeAction()> StatusBar::PrepareInputModeToggle(HWND owner)
+{
+    if (!impl_->inputMethod || impl_->removingWindows) return {};
+    // The clicked monitor can still show the previous mode when a newer
+    // sample is already available. Use the item the user actually saw.
+    for (const auto& [id, window] : impl_->windows)
+    {
+        (void)id;
+        if (!window || window->closing || window->hwnd != owner) continue;
+        for (const auto& item : window->items)
+            if (item.action == StatusBarAction::InputMethod && !item.widget)
+                return impl_->inputMethod->PrepareModeToggle(item.text);
+    }
+    return {};
+}
 void StatusBar::RequestInputMethodSample()
 {
     if (impl_->inputMethod) impl_->inputMethod->RequestSelectionSample();

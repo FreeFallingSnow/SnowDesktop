@@ -237,6 +237,8 @@ private:
 };
 }
 
+enum class ModeAction { Wait, Toggle, Satisfied, Cancel };
+
 // Internal to the status bar. One bounded background sampler for every monitor;
 // no reading composition text, global input hooks or cross-thread input attachment.
 // Construct, Current, Show and destruction are called on the owning UI thread.
@@ -248,6 +250,7 @@ public:
     Service(const Service&) = delete;
     Service& operator=(const Service&) = delete;
     Snapshot Current() const;
+    std::function<ModeAction()> PrepareModeToggle(const std::wstring& shown);
     void RequestSelectionSample();
     bool SelectionSampleReady() const;
     void RefreshSelection(std::vector<Choice>& choices, bool& menuAvailable) const;

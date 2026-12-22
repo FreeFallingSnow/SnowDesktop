@@ -101,6 +101,7 @@ struct DesktopApp::StatusBarActivationHold
     std::optional<RECT> toggleInputMode;
     std::optional<RECT> reopenInputMethod;
     std::function<bool()> modeTargetCurrent;
+    std::function<snowdesktop::status_bar_input_method::ModeAction()> modeCheck;
     ~StatusBarActivationHold()
     {
         if (release) release();
@@ -252,6 +253,10 @@ void DesktopApp::ActivateStatusBar(snowdesktop::StatusBarAction action, HWND own
     {
         hold->inputMethodOwner = owner;
         hold->toggleInputMode = anchor;
+        // Sample in parallel with dispatch. A panel still holding focus
+        // must finish its own return to the typing window first.
+        if ((!systemPanel_ || !systemPanel_->IsOpen()) && !HasActiveContextMenuSession())
+            hold->modeCheck = statusBar_->PrepareInputModeToggle(owner);
         pendingInputMethodSelection_ = hold;
     }
     const auto keyboardTargets = statusBar_->KeyboardTargets(false);
@@ -784,6 +789,33 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
         if (action == Action::InputMethod)
         {
             if (hold->modeTargetCurrent && (!hold->modeTargetCurrent() || !current())) return;
+            if (hold->toggleInputMode && hold->modeCheck)
+            {
+                using snowdesktop::status_bar_input_method::ModeAction;
+                const auto decision = hold->modeCheck();
+                if (decision == ModeAction::Wait)
+                {
+                    statusBarActivationToken_ = uiAnimationScheduler_.ScheduleInterval(16,
+                        [this, lifetime, current, hold, finishInput](auto token) {
+                            if (lifetime.expired()) return;
+                            const bool active = current() && token == statusBarActivationToken_;
+                            if (active && hold->toggleInputMode && hold->modeCheck() == ModeAction::Wait) return;
+                            uiAnimationScheduler_.Cancel(token);
+                            if (token == statusBarActivationToken_) statusBarActivationToken_ = 0;
+                            if (active) finishInput();
+                        });
+                    if (!statusBarActivationToken_)
+                        WriteModuleDiagnosticLogEntry(DiagnosticLogModule::System, L"StatusBar input method stage=mode-scheduler-unavailable", DiagnosticLogLevel::Error);
+                    return;
+                }
+                hold->modeCheck = {};
+                if (decision != ModeAction::Toggle)
+                {
+                    TraceStatusBarShellActivation(action, generation, L"finished", hold->shortcutStartedMilliseconds,
+                        decision == ModeAction::Satisfied ? L"mode-already-changed" : L"mode-target-cancelled");
+                    hold->toggleInputMode.reset();
+                }
+            }
             if (!hold->toggleInputMode)
             {
                 hold->shortcutFinished = true;
