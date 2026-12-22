@@ -2401,6 +2401,13 @@ void GeneralPagePresenter::ApplySnapshot(const SettingsSnapshot& snapshot)
     if (impl_) impl_->ApplySnapshot(snapshot);
 }
 
+void GeneralPagePresenter::ApplyContentMigration(const DesktopContentMigrationStatus& status)
+{
+    if (!impl_ || impl_->closed) return;
+    impl_->dockStorageMigration = status;
+    impl_->RefreshDockStorageMigration();
+}
+
 void GeneralPagePresenter::RefreshLocalizedText()
 {
     if (impl_) impl_->RefreshLocalizedText();

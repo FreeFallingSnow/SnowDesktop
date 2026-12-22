@@ -312,11 +312,19 @@ bool DesktopApp::ResolveStackMemberGridLimits(const DesktopWidget& member, Deskt
     limits.type = member.type;
     ConfigureWidgetGridLimits(limits);
     if (!lua) return member.type != DesktopWidgetType::LuaScript;
-    const auto manifest = WidgetEngine::GetWidgetManifest(lua->packageId);
-    if (!manifest.hasManifest) return false;
-    limits.minGridSpan.columns = std::max(limits.minGridSpan.columns, manifest.minColumns);
-    limits.minGridSpan.rows = std::max(limits.minGridSpan.rows, manifest.minRows);
-    limits.maxGridSpan = {manifest.maxColumns, manifest.maxRows};
+    // Pointer hit testing visits the same stack repeatedly. Loaded instances
+    // already own the manifest for their current VM, including after a reload.
+    const auto* manifest = snowdesktop::widget_runtime::LoadedManifest(widgetEngine_.get(), lua->id);
+    std::optional<LuaWidgetManifest> unloaded;
+    if (!manifest)
+    {
+        unloaded.emplace(WidgetEngine::GetWidgetManifest(lua->packageId));
+        manifest = &*unloaded;
+    }
+    if (!manifest->hasManifest) return false;
+    limits.minGridSpan.columns = std::max(limits.minGridSpan.columns, manifest->minColumns);
+    limits.minGridSpan.rows = std::max(limits.minGridSpan.rows, manifest->minRows);
+    limits.maxGridSpan = {manifest->maxColumns, manifest->maxRows};
     return true;
 }
 

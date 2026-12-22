@@ -199,7 +199,8 @@ bool DesktopApp::DispatchMaterializedFileOperation(snowdesktop::ShellFileOperati
 
 bool DesktopApp::QueueShellFileOperation(
     snowdesktop::ShellFileOperationRequest request,
-    FileOperationCompletion completion)
+    FileOperationCompletion completion,
+    std::function<void()> readOutputsOnWorker)
 {
     HWND completionWindow = controlHwnd_ && IsWindow(controlHwnd_)
         ? controlHwnd_ : hwnd_;
@@ -296,10 +297,19 @@ bool DesktopApp::QueueShellFileOperation(
             if (callback) callback(succeeded);
         };
     }
+    // Only entering the busy interval changes the layer policy for silent moves.
+    const bool updateLayer = !request.backgroundMaintenance || shellFileOperationInFlight_ == 0;
     const bool queued = shellFileOperationWorker_.Enqueue(
         std::move(request),
-        [completionWindow, result, removal](bool succeeded) {
+        [completionWindow, result, removal, readOutputs = std::move(readOutputsOnWorker)](bool succeeded) {
             if (removal) removal->ReadDepartures();
+            // Capture actual destinations on this STA before publishing the result.
+            // Missing optional metadata is filled by the subsequent Shell refresh.
+            if (readOutputs)
+            {
+                try { readOutputs(); }
+                catch (...) { /* Preserve the file operation result. */ }
+            }
             result->succeeded = succeeded;
             if (!PostMessageW(
                     completionWindow,
@@ -321,7 +331,7 @@ bool DesktopApp::QueueShellFileOperation(
     shellRefreshRevision_.Invalidate();
     readyShellRefresh_.reset();
     if (removal && !deferRemoval) BeginFileRemovalVisibility(removal->paths);
-    ApplyFloatingDockLayerPolicy();
+    if (updateLayer) ApplyFloatingDockLayerPolicy();
     return true;
 }
 

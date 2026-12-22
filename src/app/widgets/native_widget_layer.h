@@ -19,6 +19,15 @@ public:
     using Item = snowdesktop::native_widgets::Item;
     using Display = snowdesktop::native_widgets::Display;
     enum class Hit { Content, Move, Resize };
+    // The last preview owns the drop decision. A rejected transfer must
+    // never fall through to saving the previous whole-card position.
+    struct DropPreview
+    {
+        enum class Kind { Place, Restore, Storage, Bar, Stack, Detach };
+        Kind kind = Kind::Place;
+        std::wstring memberId, remainingMember, target;
+        bool Transferring() const { return kind != Kind::Place && kind != Kind::Restore; }
+    };
     struct Services
     {
         std::function<ID2D1Device*()> device;
@@ -28,6 +37,7 @@ public:
         std::function<std::vector<Item>()> collect;
         std::function<void(std::span<const Item>)> save;
         std::function<void(std::span<const Item>)> projectStorage;
+        std::function<void(const Item&)> moveStorage;
         std::function<void(Item&)> resolveStorage;
         std::function<bool(const Item&, bool)> reveal;
         std::function<bool()> dragging;
@@ -45,11 +55,11 @@ public:
         std::function<void()> syncTooltip, layoutChanged;
         std::function<bool(HWND)> registerDrop;
         std::function<std::function<void()>(const std::wstring&)> takeDrag;
-        std::function<bool(const Item&, POINT, std::wstring&)> dragHint;
+        std::function<DropPreview(const Item&, POINT, bool)> dragHint;
         std::function<void()> focusInput;
         std::function<unsigned(const std::wstring&, bool)> press;
         std::function<void(unsigned)> release;
-        std::function<bool(const Item&, POINT, bool)> drop;
+        std::function<bool(const Item&, POINT, bool, const DropPreview&)> drop;
         std::function<void(const std::wstring&, int)> scroll;
     };
     NativeWidgetLayer(WidgetEngine& engine, Services services);

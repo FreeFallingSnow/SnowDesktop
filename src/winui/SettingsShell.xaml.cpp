@@ -1902,6 +1902,28 @@ void SettingsShell::ResumeInteraction() noexcept
     }
 }
 
+bool SettingsShell::TryApplyContentMigration(
+    const snowdesktop::SettingsSnapshot& previous,
+    const snowdesktop::SettingsSnapshot& next)
+{
+    // The dispatcher can coalesce progress with a real edit or navigation.
+    // Compare against the last rendered publication, not the last one received.
+    if (closed_ || ownerThreadId_ != GetCurrentThreadId() ||
+        navigation_.Revision() != previous.revision || navigation_.Generation() != previous.generation ||
+        previous.generation != next.generation || previous.route != next.route ||
+        navigation_.Route() != next.route || previous.sessionActive != next.sessionActive ||
+        previous.initialized != next.initialized || previous.domainRevisions != next.domainRevisions ||
+        previous.dirtyDomains != next.dirtyDomains || previous.pendingPreviewDomains != next.pendingPreviewDomains ||
+        previous.pendingCommitDomains != next.pendingCommitDomains || previous.retryRequired != next.retryRequired ||
+        previous.externalReplacementPending != next.externalReplacementPending ||
+        previous.lastActionMessage != next.lastActionMessage ||
+        previous.desktopContentMigration == next.desktopContentMigration)
+        return false;
+    if (!navigation_.ApplyControllerUpdate(next.route, next.revision, next.generation)) return false;
+    if (generalPage_) generalPage_->ApplyContentMigration(next.desktopContentMigration);
+    return true;
+}
+
 bool SettingsShell::ApplySnapshot(
     const snowdesktop::SettingsSnapshot& snapshot) noexcept
 {

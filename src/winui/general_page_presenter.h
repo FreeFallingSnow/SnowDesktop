@@ -1,5 +1,6 @@
 #pragma once
 
+#include "windows_compat.h"
 #include "general_page_actions.h"
 #include "settings_focus_feedback.h"
 #include "settings/home_about_status.h"
@@ -59,6 +60,7 @@ public:
     [[nodiscard]] winrt::Microsoft::UI::Xaml::Controls::StackPanel
         DesktopContentStorageContent() const noexcept;
     void ApplySnapshot(const SettingsSnapshot& snapshot);
+    void ApplyContentMigration(const DesktopContentMigrationStatus& status);
     void RefreshLocalizedText();
     /** Re-query runtime-only state that is not persisted in SettingsSnapshot. */
     void RefreshRuntimeState() noexcept;

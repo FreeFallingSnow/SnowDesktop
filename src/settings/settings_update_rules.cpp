@@ -8,6 +8,18 @@
 namespace snowdesktop::settings_update_rules
 {
 
+bool IsGeneralContentStorageOnlyCommit(
+    const GeneralSettings& before, const GeneralSettings& after)
+{
+    // Compare all fields so a coalesced unrelated edit still gets its usual
+    // side effects, including fields introduced in future settings versions.
+    auto storage = before;
+    storage.nativeStorageWidgetsEnabled = after.nativeStorageWidgetsEnabled;
+    storage.dockContentStorageEnabled = after.dockContentStorageEnabled;
+    storage.dockContentStorageDirectory = after.dockContentStorageDirectory;
+    return storage == after && before != after;
+}
+
 bool IsGeneralShortcutOnlyCommit(
     const GeneralSettings& before,
     const GeneralSettings& after) noexcept

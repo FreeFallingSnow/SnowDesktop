@@ -30,6 +30,14 @@ struct ContentMove
     std::shared_ptr<duplicates::Match> duplicate{};
 };
 
+// Constructed on the Shell STA after collision handling has resolved the
+// actual name. Only owned PIDLs and value data cross to the UI thread.
+struct ContentMoveMetadata
+{
+    std::optional<std::string> identity;
+    std::optional<DesktopItem> item;
+};
+
 struct CheckedContent
 {
     bool complete = false;
@@ -155,7 +163,8 @@ void DesktopApp::FollowDesktopFileMoves(const snowdesktop::ShellFileOperationRes
     }
 }
 
-void DesktopApp::RebindDesktopContentPath(const std::wstring& oldKey, const std::wstring& destination)
+void DesktopApp::RebindDesktopContentPath(const std::wstring& oldKey, const std::wstring& destination,
+    std::optional<std::string> capturedIdentity)
 {
     namespace migration = snowdesktop::desktop_item_reference_migration;
     const auto newKey = ToUpperInvariant(destination);
@@ -173,7 +182,8 @@ void DesktopApp::RebindDesktopContentPath(const std::wstring& oldKey, const std:
     if (UpdateDesktopContentAddress(oldKey, destination))
         NotifyQuickNavigationFavoritesChanged();
     // Moving across volumes can change the file ID.
-    auto identity = snowdesktop::desktop_content_identity::Read(destination);
+    auto identity = capturedIdentity ? std::move(*capturedIdentity) :
+        snowdesktop::desktop_content_identity::Read(destination);
     if (identity.empty()) desktopContentFileIdentities_.erase(newKey);
     else desktopContentFileIdentities_.insert_or_assign(newKey, std::move(identity));
 }
@@ -242,13 +252,8 @@ bool DesktopApp::RecoverDesktopContentReferences(bool completeRead)
     return !recovered.empty() || !replaced.empty();
 }
 
-void DesktopApp::ContinueDockContentMigration(std::optional<bool> starting)
+void DesktopApp::ContinueDockContentMigration()
 {
-    // Report the requested direction even when the other storage scope stays
-    // enabled. Folder enumeration, duplicate comparison and deferred work can
-    // all precede the first countable Shell operation.
-    if (starting && settingsController_ && !dockContentMigrationInFlight_)
-        settingsController_->SetDesktopContentMigrationStatus({0, 0, true, false, *starting, true});
     if (exitRequested_ || dockContentMigrationInFlight_ || !desktopItemsReady_ || layoutReload_.Pending() ||
         mouseDown_ || dragSession_.HasContext() || dragDropController_.IsTransportActive() ||
         renameController_.IsActive() || !pendingRenames_.empty() ||
@@ -518,14 +523,19 @@ void DesktopApp::ContinueDockContentMigration(std::optional<bool> starting)
             bool needsRetry = false;
             bool moved = false;
             std::vector<NativeDesktopDrop> drops;
+            std::vector<DesktopItem> additions;
+            ULONGLONG lastProgress = 0;
+            bool storing = false;
         };
         auto batch = std::make_shared<Batch>();
         batch->total = static_cast<int>(moves.size());
         batch->needsRetry = needsRetry;
+        batch->storing = moves.front().storing;
+        batch->lastProgress = GetTickCount64();
         batch->drops = std::exchange(nativeDesktopDrops_, {});
         dockContentMigrationInFlight_ = true;
         if (settingsController_)
-            settingsController_->SetDesktopContentMigrationStatus({0, batch->total, true, false, moves.front().storing, true});
+            settingsController_->SetDesktopContentMigrationStatus({0, batch->total, true, false, batch->storing, true});
 
         for (const auto& move : moves)
         {
@@ -540,7 +550,27 @@ void DesktopApp::ContinueDockContentMigration(std::optional<bool> starting)
                     static_cast<FILEOP_FLAGS>(FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT | FOF_RENAMEONCOLLISION),
                     {}, move.destinationName});
 
-            auto finish = [this, batch, result = request.result, move, scheduleRetry, publishIdle, returning](bool succeeded) {
+            auto metadata = std::make_shared<ContentMoveMetadata>();
+            auto readOutputs = [metadata, result = request.result, duplicate = move.duplicate, source = move.source.wstring()] {
+                if (duplicate)
+                {
+                    metadata->identity = snowdesktop::desktop_content_identity::Read(duplicate->Keep());
+                    return;
+                }
+                // Each maintenance request has exactly one source.
+                for (const auto& output : result->outputs)
+                {
+                    if (!PathsEqualInsensitive(output.source, source) || output.destination.empty()) continue;
+                    metadata->identity = snowdesktop::desktop_content_identity::Read(output.destination);
+                    snowdesktop::shell_refresh::Request read;
+                    read.referencedFiles.push_back(output.destination);
+                    snowdesktop::shell_refresh::Snapshot snapshot;
+                    snowdesktop::shell_refresh::ReadReferencedFiles(read, snapshot);
+                    if (!snapshot.desktopItems.empty()) metadata->item.emplace(std::move(snapshot.desktopItems.front()));
+                    break;
+                }
+            };
+            auto finish = [this, batch, result = request.result, metadata, move, scheduleRetry, publishIdle, returning](bool succeeded) {
                 bool moved = false;
                 if (move.duplicate && succeeded)
                 {
@@ -551,14 +581,11 @@ void DesktopApp::ContinueDockContentMigration(std::optional<bool> starting)
                         [this](const auto& widget) { return IsDockContentWidget(widget); });
                     desktopContentFileIdentities_.erase(oldKey);
                     if (layoutRecords_.contains(newKey)) layoutRecords_.erase(oldKey);
-                    RebindDesktopContentPath(oldKey, survivor);
+                    RebindDesktopContentPath(oldKey, survivor, std::move(metadata->identity));
                     for (auto& drop : batch->drops)
                         for (auto& path : drop.paths)
                             if (PathsEqualInsensitive(path, oldKey)) path = survivor;
                     RefreshCollectedKeysCache();
-                    InvalidateDragStaticScene();
-                    InvalidateDockContainers();
-                    RequestLayoutSave();
                     moved = true;
                 }
                 for (const auto& output : result->outputs)
@@ -567,10 +594,6 @@ void DesktopApp::ContinueDockContentMigration(std::optional<bool> starting)
                     moved = true;
                     const auto oldKey = ToUpperInvariant(move.key);
                     const auto newKey = ToUpperInvariant(output.destination);
-                    snowdesktop::shell_refresh::Request read;
-                    read.referencedFiles.push_back(output.destination);
-                    snowdesktop::shell_refresh::Snapshot snapshot;
-                    snowdesktop::shell_refresh::ReadReferencedFiles(read, snapshot);
                     const auto index = FindItemIndexByKey(oldKey);
                     if (index < items_.size())
                     {
@@ -579,32 +602,43 @@ void DesktopApp::ContinueDockContentMigration(std::optional<bool> starting)
                         item.parsingName = output.destination;
                         item.absolutePidl.reset();
                         item.childPidl.reset();
-                        if (!snapshot.desktopItems.empty())
+                        if (metadata->item)
                         {
-                            auto& replacement = snapshot.desktopItems.front();
+                            auto& replacement = *metadata->item;
                             item.name = std::move(replacement.name);
                             item.absolutePidl = std::move(replacement.absolutePidl);
                             item.childPidl = std::move(replacement.childPidl);
                         }
+                        itemIndexByKeyCache_.erase(oldKey);
+                        itemIndexByKeyCache_.try_emplace(newKey, index);
                     }
-                    else if (!snapshot.desktopItems.empty())
-                        items_.push_back(std::move(snapshot.desktopItems.front()));
-                    RebindDesktopContentPath(oldKey, output.destination);
+                    else if (metadata->item)
+                        batch->additions.push_back(std::move(*metadata->item));
+                    if (collectedKeysCache_.erase(oldKey)) collectedKeysCache_.insert(newKey);
+                    RebindDesktopContentPath(oldKey, output.destination, std::move(metadata->identity));
                     for (auto& drop : batch->drops)
                         for (auto& path : drop.paths)
                             if (PathsEqualInsensitive(path, output.source)) path = output.destination;
-                    RefreshDesktopItemIndexCache();
-                    RefreshCollectedKeysCache();
-                    LayoutItems();
-                    InvalidateDragStaticScene();
-                    InvalidateDockContainers();
-                    RequestLayoutSave();
+                    break;
                 }
 
                 batch->moved |= moved;
                 batch->needsRetry |= !moved;
                 if (++batch->finished == batch->total)
                 {
+                    if (batch->moved)
+                    {
+                        // DesktopIcon holds pointers into items_. Append only at
+                        // the rebuild boundary, including after partial success.
+                        for (auto& item : batch->additions)
+                            if (FindItemIndexByKey(item.layoutKey) >= items_.size())
+                                items_.push_back(std::move(item));
+                        RefreshDesktopItemIndexCache();
+                        LayoutItems();
+                        InvalidateDragStaticScene();
+                        InvalidateDockContainers();
+                        RequestLayoutSave();
+                    }
                     dockContentMigrationInFlight_ = false;
                     for (auto& drop : batch->drops)
                     {
@@ -616,11 +650,23 @@ void DesktopApp::ContinueDockContentMigration(std::optional<bool> starting)
                     else nextDesktopContentCheck_ = 0; // Ownership may have changed while the Shell was moving files.
                     if (batch->moved) RequestShellRefresh();
                 }
-                else if (settingsController_)
-                    settingsController_->SetDesktopContentMigrationStatus({
-                        batch->finished, batch->total, true, false, move.storing, true});
+                else
+                {
+                    if (moved) RequestLayoutSave();
+                    if (!settingsController_) return;
+                    // Bound progress traffic without delaying a phase change or
+                    // the final state. Every move still updates its own references.
+                    const auto tick = GetTickCount64();
+                    if (move.storing != batch->storing || tick - batch->lastProgress >= 100)
+                    {
+                        batch->lastProgress = tick;
+                        batch->storing = move.storing;
+                        settingsController_->SetDesktopContentMigrationStatus({
+                            batch->finished, batch->total, true, false, batch->storing, true});
+                    }
+                }
             };
-            if (!QueueShellFileOperation(std::move(request), finish)) finish(false);
+            if (!QueueShellFileOperation(std::move(request), finish, std::move(readOutputs))) finish(false);
         }
     };
 

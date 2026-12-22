@@ -27,6 +27,28 @@ WidgetContainer* DesktopApp::NativeStorageContainer(const std::wstring& id) cons
     return nullptr;
 }
 
+void DesktopApp::ProjectNativeStorageItem(DesktopWidget& widget, const snowdesktop::native_widgets::Item* view)
+{
+    RECT bounds{};
+    GridSpan span{0, 0};
+    float scale = 1.0f;
+    if (view && NativeStorageActive() && widget.gridCell.pageId != kDockPageId &&
+        !IsDockExclusiveWidgetId(widget.id) &&
+        !snowdesktop::widget_groups::HasNativeGroup(widgets_, widget))
+    {
+        bounds = view->rect;
+        OffsetRect(&bounds, -virtualLeft_, -virtualTop_);
+        span = {view->cols, view->rows};
+        scale = view->scale;
+    }
+    if (EqualRect(&bounds, &widget.bounds) && widget.projectedStorageSpan.columns == span.columns &&
+        widget.projectedStorageSpan.rows == span.rows && widget.cellScale == scale) return;
+    widget.bounds = bounds;
+    widget.cellScale = scale;
+    widget.projectedStorageSpan = span;
+    if (auto* container = NativeStorageContainer(widget.id)) container->InvalidateSlots();
+}
+
 void DesktopApp::ProjectNativeStorage(std::span<const snowdesktop::native_widgets::Item> items)
 {
     if (customDesktopVisible_) return;
@@ -34,24 +56,7 @@ void DesktopApp::ProjectNativeStorage(std::span<const snowdesktop::native_widget
     {
         if (!SupportsStorageRenderer(widget.type) || (!NativeStorageActive() && !widget.IsProjectedStorage())) continue;
         const auto view = std::ranges::find(items, widget.id, &snowdesktop::native_widgets::Item::storageId);
-        RECT bounds{};
-        GridSpan span{0, 0};
-        float scale = 1.0f;
-        if (NativeStorageActive() && view != items.end() && widget.gridCell.pageId != kDockPageId &&
-            !IsDockExclusiveWidgetId(widget.id) &&
-            !snowdesktop::widget_groups::HasNativeGroup(widgets_, widget))
-        {
-            bounds = view->rect;
-            OffsetRect(&bounds, -virtualLeft_, -virtualTop_);
-            span = {view->cols, view->rows};
-            scale = view->scale;
-        }
-        if (EqualRect(&bounds, &widget.bounds) && widget.projectedStorageSpan.columns == span.columns &&
-            widget.projectedStorageSpan.rows == span.rows && widget.cellScale == scale) continue;
-        widget.bounds = bounds;
-        widget.cellScale = scale;
-        widget.projectedStorageSpan = span;
-        if (auto* container = NativeStorageContainer(widget.id)) container->InvalidateSlots();
+        ProjectNativeStorageItem(widget, view == items.end() ? nullptr : &*view);
     }
 }
 

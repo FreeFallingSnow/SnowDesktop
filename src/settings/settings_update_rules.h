@@ -5,6 +5,8 @@
 namespace snowdesktop::settings_update_rules
 {
 
+bool IsGeneralContentStorageOnlyCommit(
+    const GeneralSettings& before, const GeneralSettings& after);
 bool IsGeneralShortcutOnlyCommit(
     const GeneralSettings& before,
     const GeneralSettings& after) noexcept;

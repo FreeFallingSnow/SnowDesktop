@@ -1,5 +1,6 @@
 #pragma once
 
+#include "windows_compat.h"
 #include "SettingsShell.g.h"
 
 #include "settings/home_about_status.h"
@@ -194,6 +195,9 @@ struct SettingsShell : SettingsShellT<SettingsShell>
      */
     [[nodiscard]] bool ApplySnapshot(
         const snowdesktop::SettingsSnapshot& snapshot) noexcept;
+    [[nodiscard]] bool TryApplyContentMigration(
+        const snowdesktop::SettingsSnapshot& previous,
+        const snowdesktop::SettingsSnapshot& next);
 
     /**
      * Navigates presentation state.  notifyHost is reserved for user-like

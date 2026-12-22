@@ -508,6 +508,7 @@ struct SettingsWindowHost::Impl
     bool initialized = false;
     bool shuttingDown = false;
     bool applyingSnapshot = false;
+    ISettingsController::SnapshotPtr appliedSnapshot;
     bool interactionSuspended = true;
     bool darkTheme = false;
     bool interactiveMoveSize = false;
@@ -1325,8 +1326,16 @@ struct SettingsWindowHost::Impl
         } applyGuard{applyingSnapshot};
         try
         {
+            // Progress has no page/backend work and must not wait on a
+            // synchronous home/about request while the host moves files.
+            if (appliedSnapshot && shell->TryApplyContentMigration(*appliedSnapshot, *snapshot))
+            {
+                appliedSnapshot = std::move(snapshot);
+                return;
+            }
             if (!shell->ApplySnapshot(*snapshot))
                 return;
+            appliedSnapshot = snapshot;
             if (searchContextMenuStyle != snapshot->values.personalization.contextMenuStyle)
                 RebuildSearchIndex();
             // Ordinary controller revisions must not touch the Island's window-
@@ -3806,6 +3815,7 @@ struct SettingsWindowHost::Impl
         {
             shell->Close();
             shell = nullptr;
+            appliedSnapshot.reset();
         }
         runtime.Detach();
         ResetIntegratedTitleBar();

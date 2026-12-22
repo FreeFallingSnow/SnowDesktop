@@ -1356,8 +1356,13 @@ public:
         }
 
         const bool dockContentStorageChanged = generalCommitted && !unchangedDockContentStorage;
+        const bool storageOnly = dockContentStorageChanged && domains == SettingsDomain::General &&
+            snowdesktop::settings_update_rules::IsGeneralContentStorageOnlyCommit(
+                app_.generalSettings_, snapshot.values.general);
+        const bool nativeStorageChanged = app_.generalSettings_.nativeStorageWidgetsEnabled !=
+            snapshot.values.general.nativeStorageWidgetsEnabled;
         std::optional<bool> startingStorage;
-        if (app_.generalSettings_.nativeStorageWidgetsEnabled != snapshot.values.general.nativeStorageWidgetsEnabled)
+        if (nativeStorageChanged)
             startingStorage = snapshot.values.general.nativeStorageWidgetsEnabled;
         else if (app_.generalSettings_.dockContentStorageEnabled != snapshot.values.general.dockContentStorageEnabled)
             startingStorage = snapshot.values.general.dockContentStorageEnabled;
@@ -1465,8 +1470,28 @@ public:
             {
                 app_.nextDesktopContentCheck_ = 0;
                 app_.SyncFolderChangeNotifications();
-                app_.ContinueDockContentMigration(startingStorage);
+                // Publish the direction before replying to Settings, but leave
+                // directory scans, identity checks and queueing to a later turn.
+                if (startingStorage && app_.settingsController_ && !app_.dockContentMigrationInFlight_)
+                    app_.settingsController_->SetDesktopContentMigrationStatus(
+                        {0, 0, true, false, *startingStorage, true});
+                app_.uiAnimationScheduler_.ScheduleOnce(1u, [app = &app_](snowdesktop::UiScheduleToken) {
+                    app->ContinueDockContentMigration();
+                });
                 app_.RequestShellRefresh();
+                if (storageOnly)
+                {
+                    // Storage changes do not toggle the desktop. Keep Explorer
+                    // and unrelated Lua windows live, retiring outgoing input.
+                    if (nativeStorageChanged && !app_.customDesktopVisible_ && !app_.generalSettings_.softwareDesktopEnabled)
+                    {
+                        if (app_.NativeStorageActive()) app_.desktopIconsHidden_ = false;
+                        else if (std::ranges::any_of(app_.widgets_, [](const auto& widget) { return widget.IsProjectedStorage(); }))
+                            app_.RetireDesktopSurfaceInput(true);
+                        app_.RefreshNativeWidgets();
+                    }
+                    return snowdesktop::SettingsActionResult::Success(domains);
+                }
             }
             app_.UpdateSteamPresence();
             app_.ApplyRuntimeModulePolicy();

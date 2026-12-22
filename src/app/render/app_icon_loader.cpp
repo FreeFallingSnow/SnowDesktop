@@ -801,6 +801,35 @@ void DesktopApp::SetSoftwareDesktopEnabled(bool enabled, bool persist)
     }
 }
 
+void DesktopApp::RetireDesktopSurfaceInput(bool includeStorage)
+{
+    if (includeStorage)
+    {
+        pendingCollectionPopupOpen_.reset();
+        if (GetOpenPopupWidget()) CloseCollectionPopup(false, false);
+        if (renameController_.IsActive()) CommitRename(true);
+        if (CanCancelPointerPressAfterCaptureLoss()) CancelPointerPressWithoutCaptureRelease();
+        if (IsOwnedPointerCaptureWindow(snowdesktop::private_pointer::Capture()))
+            ReleaseCapturePreservingPointerState();
+    }
+    // An outgoing Lua surface can still own capture, focus, or a queued
+    // popup replacement during either animation. Retire it before reload.
+    if (renameController_.IsWidget() && !customDesktopVisible_) CommitRename(true);
+    if (nativeWidgets_) nativeWidgets_->CancelInput();
+    SetNativeWidgetDropPreview();
+    HideLuaStackIndicator();
+    luaPanelOutsidePressGeneration_ = 0;
+    luaWidgetTooltip_.Hide();
+    pendingLuaWidgetPanelOpen_.reset();
+    pendingNativeBarPanelOpen_ = {};
+    if (!luaWidgetPanelRequest_.widgetId.empty()) FinalizeCloseLuaWidgetPanel(false);
+    if (widgetEngine_)
+    {
+        widgetEngine_->CancelInteractionPointerPress("desktop");
+        widgetEngine_->BlurHostInput(false);
+    }
+}
+
 // Presentation-only transitions must not reload containers held by a drag or
 // publish a temporary reveal to settings. The ordinary toggle owns those steps.
 void DesktopApp::SetSoftwareDesktopPresentation(bool enabled)
@@ -808,33 +837,7 @@ void DesktopApp::SetSoftwareDesktopPresentation(bool enabled)
     const bool retiringStorage = !NativeStorageActive() && std::ranges::any_of(widgets_,
         [](const auto& widget) { return widget.IsProjectedStorage(); });
     if (enabled != customDesktopVisible_ || retiringStorage)
-    {
-        if (generalSettings_.nativeStorageWidgetsEnabled || retiringStorage)
-        {
-            pendingCollectionPopupOpen_.reset();
-            if (GetOpenPopupWidget()) CloseCollectionPopup(false, false);
-            if (renameController_.IsActive()) CommitRename(true);
-            if (CanCancelPointerPressAfterCaptureLoss()) CancelPointerPressWithoutCaptureRelease();
-            if (IsOwnedPointerCaptureWindow(snowdesktop::private_pointer::Capture()))
-                ReleaseCapturePreservingPointerState();
-        }
-        // An outgoing Lua surface can still own capture, focus, or a queued
-        // popup replacement during either animation. Retire it before reload.
-        if (renameController_.IsWidget() && !customDesktopVisible_) CommitRename(true);
-        if (nativeWidgets_) nativeWidgets_->CancelInput();
-        SetNativeWidgetDropPreview();
-        HideLuaStackIndicator();
-        luaPanelOutsidePressGeneration_ = 0;
-        luaWidgetTooltip_.Hide();
-        pendingLuaWidgetPanelOpen_.reset();
-        pendingNativeBarPanelOpen_ = {};
-        if (!luaWidgetPanelRequest_.widgetId.empty()) FinalizeCloseLuaWidgetPanel(false);
-        if (widgetEngine_)
-        {
-            widgetEngine_->CancelInteractionPointerPress("desktop");
-            widgetEngine_->BlurHostInput(false);
-        }
-    }
+        RetireDesktopSurfaceInput(generalSettings_.nativeStorageWidgetsEnabled || retiringStorage);
     if (!enabled) EndDesktopPassthrough(false);
     const bool returning = enabled && !customDesktopVisible_ && generalSettings_.softwareDesktopEnabled;
     customDesktopVisible_ = enabled;

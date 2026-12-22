@@ -125,4 +125,5 @@ struct GeneralSettings
     snowdesktop::app_fonts::Selection font;
     int tooltipFontSize = snowdesktop::kDefaultTooltipFontSize;
     char language[85] = "system";
+    bool operator==(const GeneralSettings&) const = default;
 };

@@ -1167,11 +1167,12 @@ private:
     void PlaceNativeDropIcons(std::vector<std::wstring> paths, POINT screenPoint);
     bool CommitNativeDockFileDrop(const DragSourceList& sources, DropAction action, POINT screenPoint);
     void CompleteDockFileMove(const DragSourceList& sources, const std::vector<std::wstring>& paths);
-    void ContinueDockContentMigration(std::optional<bool> starting = std::nullopt);
+    void ContinueDockContentMigration();
     std::wstring ActiveDesktopContentDirectory() const;
     bool RecoverDesktopContentReferences(bool completeRead);
     bool UpdateDesktopContentAddress(const std::wstring& oldKey, const std::wstring& destination);
-    void RebindDesktopContentPath(const std::wstring& oldKey, const std::wstring& destination);
+    void RebindDesktopContentPath(const std::wstring& oldKey, const std::wstring& destination,
+        std::optional<std::string> capturedIdentity = std::nullopt);
     void FollowDesktopFileMoves(const snowdesktop::ShellFileOperationResult& result);
     bool IsStoredDesktopContentPath(const std::wstring& path) const;
     using DockMiddleClickEntry = std::pair<DockEntryType, std::wstring>;
@@ -1477,6 +1478,7 @@ private:
     /** @brief 应用软件桌面启用状态，并可选择持久化到通用设置。 */
     void SetSoftwareDesktopEnabled(bool enabled, bool persist);
     void SetSoftwareDesktopPresentation(bool enabled);
+    void RetireDesktopSurfaceInput(bool includeStorage);
     void RevealSoftwareDesktopForDockDrag(POINT clientPoint);
     void RestoreDesktopAfterDockDrag();
     /** @brief 根据全局继承或快捷搜索覆盖项解析并应用主题。 */
@@ -2787,7 +2789,8 @@ private:
     /** @brief 将通用 Shell 文件操作请求加入独立 STA 队列。 */
     bool QueueShellFileOperation(
         snowdesktop::ShellFileOperationRequest request,
-        FileOperationCompletion completion);
+        FileOperationCompletion completion,
+        std::function<void()> readOutputsOnWorker = {});
     bool DispatchMaterializedFileOperation(snowdesktop::ShellFileOperationRequest request,
         FileOperationCompletion completion, bool synchronously);
     bool QueueFileDeletion(std::vector<std::wstring> paths, bool permanentDelete,
@@ -4176,6 +4179,7 @@ private:
         UINT message, WPARAM keys, LPARAM parameter, POINT screen);
     void InvalidateNativeStorageAt(POINT point);
     void ProjectNativeStorage(std::span<const snowdesktop::native_widgets::Item> items);
+    void ProjectNativeStorageItem(DesktopWidget& widget, const snowdesktop::native_widgets::Item* view);
     void DrawNativeStorage(const snowdesktop::native_widgets::Item& item,
         ID2D1DeviceContext* context, POINT offset, snowdesktop::widget_runtime::WidgetSurfacePaint* paint);
     bool MoveWidgetToNativeDesktop(const std::wstring& id, POINT screen,
