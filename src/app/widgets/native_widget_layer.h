@@ -72,6 +72,8 @@ public:
     struct Presentation
     {
         bool contentVisible, occluded, dragging;
+        bool hovered;
+        LONG visibleHeight;
         std::wstring contentId;
     };
     std::optional<Presentation> Inspect(const std::wstring& owner) const;
@@ -80,6 +82,7 @@ public:
     HWND CoverageRoot() const;
     void SetCoverage(std::span<const RECT> screenRects);
     void CancelInput();
+    bool Hovered(const std::wstring& owner) const;
     bool Owns(HWND window) const;
     HWND WindowAt(POINT screen) const;
     HWND WindowFor(const std::wstring& id) const;

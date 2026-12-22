@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "app/widgets/native_widget_layer.h"
 #include "core/desktop.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "dock/dock_window_transition.h"
@@ -244,13 +245,19 @@ bool DesktopApp::RenderDragPreviewCompositionFrame(
     const bool widgetPreview = !pendingFile && !IsRectEmpty(&nativeWidgetDropPreview_);
     if (widgetPreview)
     {
-        const float scale = static_cast<float>(GetDpiForWindow(dragPreviewHwnd_)) / 96.f;
-        if (nativeWidgetStackPreview_)
-            DrawD2DRoundedRectangle(context.Get(), nativeWidgetDropPreview_, 10.f * scale,
-                snowdesktop::kWidgetStackPlacementFill, snowdesktop::kWidgetStackPlacementStroke, 2.5f * scale);
-        else
-            DrawD2DRoundedRectangle(context.Get(), nativeWidgetDropPreview_, 14.f * scale,
-                D2D1::ColorF(0x459BFF, .2f), D2D1::ColorF(0x459BFF, .95f), 2.f * scale);
+        // This is the destination panel's outer contour. Keep the entire
+        // highlight inside it even for a one-cell widget on a different DPI.
+        const auto monitor = MonitorFromWindow(dragPreviewHwnd_, MONITOR_DEFAULTTONEAREST);
+        const float scale = nativeWidgets_ ? nativeWidgets_->GridFor(monitor).scale : 1.f;
+        const float radius = static_cast<float>(ScaleWidgetCu(CurrentPersonalization().cornerRadius, scale));
+        const float strokeWidth = std::max(1.f, (nativeWidgetStackPreview_ ? 2.5f : 2.f) * scale);
+        const float inset = strokeWidth * .5f;
+        const auto& r = nativeWidgetDropPreview_;
+        const auto outline = D2D1::RectF(r.left + inset, r.top + inset, r.right - inset, r.bottom - inset);
+        DrawD2DRoundedRectangle(context.Get(), outline, std::max(0.f, radius - inset),
+            nativeWidgetStackPreview_ ? snowdesktop::kWidgetStackPlacementFill : D2D1::ColorF(0x459BFF, .2f),
+            nativeWidgetStackPreview_ ? snowdesktop::kWidgetStackPlacementStroke : D2D1::ColorF(0x459BFF, .95f),
+            strokeWidth);
     }
     else if (pendingFile)
     {

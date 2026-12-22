@@ -212,10 +212,12 @@ snowdesktop::control::Value DesktopApp::HandleControlDesktopEdits(
                 if (const auto presentation = nativeWidgets_->Inspect(widget.id))
                     instances[index].object.emplace("nativePresentation", Object({
                         {"contentVisible", Boolean(presentation->contentVisible)},
+                        {"hovered", Boolean(presentation->hovered)},
+                        {"visibleHeight", Number(presentation->visibleHeight)},
                         {"occluded", Boolean(presentation->occluded)},
                         {"dragging", Boolean(presentation->dragging)},
                         {"contentId", String(WideToUtf8(presentation->contentId))},
-                        {"showOnHoverOnly", Boolean(widget.showOnHoverOnly)}}));
+                        {"showOnHoverOnly", Boolean(widget.ViewHoverOnly())}}));
             }
             if (!snowdesktop::single_cell_widget::Supports(widget.type)) continue;
             auto& fields = instances[index].object;

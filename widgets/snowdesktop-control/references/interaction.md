@@ -9,6 +9,11 @@ source. A transparent hover target can still accept input. Check
 `app.getState.desktopContentMigration` for `running`, `storing`, `completed`,
 `total` and `locationLocked`. Zero total while running means preparation.
 Recheck file membership after the operation. Older hosts omit these fields.
+With `nativeWidgetHoverState:1`, `nativePresentation.hovered` tracks pointer
+presence on the native frame and `visibleHeight` reports its current panel
+height in physical pixels, excluding the rim. Compare these with `contentVisible`
+before entry, during expansion and after leaving. A selection, drag or open
+popup can retain content after the pointer leaves.
 
 These extensions share the application control endpoint. Discover support using `api.describe` before using them.
 

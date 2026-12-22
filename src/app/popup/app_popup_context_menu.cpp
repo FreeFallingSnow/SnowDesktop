@@ -66,12 +66,12 @@ void DesktopApp::AppendDockFolderPopupDisplayMenu(HMENU menu)
     {
         const auto state = [](bool enabled) { return _LW(enabled ? "app.interact.on" : "app.interact.off"); };
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-        append(host->showOnHoverOnly ? kContextWidgetShowOnHoverOff : kContextWidgetShowOnHoverOn,
-            _LW("app.interact.hover_only"), state(host->showOnHoverOnly),
+        append(host->ViewHoverOnly() ? kContextWidgetShowOnHoverOff : kContextWidgetShowOnHoverOn,
+            _LW("app.interact.hover_only"), state(host->ViewHoverOnly()),
             snowdesktop::menu_fluent_glyphs::kWidgetHoverOnly);
         if (snowdesktop::storage_title_bar::UsesTop(*host, CurrentPersonalization().scrollableTitleBarOnTop))
             append(kContextWidgetToggleExpandOnHover, _LW("app.interact.expand_on_hover"),
-                state(host->titleBarExpandOnHover), snowdesktop::menu_fluent_glyphs::kChevronRight);
+                state(host->ViewExpandOnHover()), snowdesktop::menu_fluent_glyphs::kChevronRight);
         append(host->keepWhenDesktopHidden ? kContextWidgetKeepWhenHiddenOff : kContextWidgetKeepWhenHiddenOn,
             _LW("app.interact.keep_when_hidden"), state(host->keepWhenDesktopHidden),
             snowdesktop::menu_fluent_glyphs::kWidgetKeepWhenHidden);
@@ -97,13 +97,13 @@ bool DesktopApp::ExecuteDockFolderPopupDisplayCommand(UINT command)
             switch (command)
             {
             case kContextWidgetShowOnHoverOn: case kContextWidgetShowOnHoverOff:
-                host->showOnHoverOnly = command == kContextWidgetShowOnHoverOn; return true;
+                host->ViewHoverOnly() = command == kContextWidgetShowOnHoverOn; return true;
             case kContextWidgetKeepWhenHiddenOn: case kContextWidgetKeepWhenHiddenOff:
                 host->keepWhenDesktopHidden = command == kContextWidgetKeepWhenHiddenOn; return true;
             case kContextWidgetToggleExpandOnHover:
                 if (!snowdesktop::storage_title_bar::UsesTop(*host, CurrentPersonalization().scrollableTitleBarOnTop))
                     return false;
-                host->titleBarExpandOnHover = !host->titleBarExpandOnHover; return true;
+                host->ViewExpandOnHover() = !host->ViewExpandOnHover(); return true;
             case kContextWidgetPrivacyModeOn: case kContextWidgetPrivacyModeOff:
                 widget.privacyMode = host->privacyMode = command == kContextWidgetPrivacyModeOn; return true;
             default: return false;
@@ -113,6 +113,7 @@ bool DesktopApp::ExecuteDockFolderPopupDisplayCommand(UINT command)
         {
             SaveLayoutSlots();
             UpdateWidgetHoverExpansion(lastMousePoint_);
+            if (host->IsProjectedStorage()) RefreshNativeWidgets();
             InvalidateDragStaticScene();
             InvalidateRect(hwnd_, nullptr, FALSE);
             InvalidateCollectionPopupContent();

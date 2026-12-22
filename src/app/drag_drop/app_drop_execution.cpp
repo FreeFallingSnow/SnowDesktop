@@ -317,6 +317,23 @@ bool DesktopApp::ExecuteDropPipeline(const DragSourceList& sourceList,
             if (local.dropSelectionRevision) SelectInternalDropResults(local, preview, widgetId);
             return true;
         };
+        if (preview.action == DropAction::Move && sources.MapsDesktopFiles() &&
+            (preview.targetKind == DropTargetKind::Desktop || preview.targetKind == DropTargetKind::KeyedWidget))
+        {
+            auto local = sources;
+            local.hasFolderEntries = false;
+            local.hasDesktopIcons = true;
+            for (auto& entry : local.entries)
+            {
+                const auto index = FindItemIndexByKey(entry.desktopKey);
+                if (index >= items_.size() || !PathsEqualInsensitive(items_[index].parsingName, entry.filePath) ||
+                    IsProtectedDesktopIcon(items_[index])) return false;
+                entry.kind = DropSourceKind::DesktopIcon;
+                entry.desktopIndex = index;
+                entry.memberIndex = static_cast<size_t>(-1);
+            }
+            return commit(local);
+        }
         if (preview.targetKind != DropTargetKind::Desktop || !sources.hasFolderEntries) return commit(sources);
         if (!IsAutoArrangeDesktopMove(sources, preview.action) || !CanPinExistingDesktopPaths(sources.FilePaths()))
             return false;
@@ -763,8 +780,8 @@ bool DesktopApp::ExecuteInternalDropPlan(const DragSourceList& sourceList,
         return true;
     }
 
-    if (preview.targetKind == DropTargetKind::FolderMapping &&
-        sourceList.origin == preview.targetContainer && preview.action == DropAction::Move)
+    if (preview.targetKind == DropTargetKind::FolderMapping && preview.targetWidget &&
+        !preview.fileBacked && preview.action == DropAction::Move)
     {
         auto* targetWidget = dynamic_cast<WidgetContainer*>(preview.targetContainer);
         if (!targetWidget) return false;
@@ -802,9 +819,29 @@ bool DesktopApp::ExecuteInternalDropPlan(const DragSourceList& sourceList,
             RefreshDockFolderPopupGeometry();
             return saved;
         }
-        std::vector<size_t> indices = sourceMemberIndices();
-        if (indices.empty())
-            indices = targetWidget->GetSelectedMemberIndices();
+        std::vector<size_t> indices;
+        if (sourceList.origin == preview.targetContainer)
+        {
+            indices = sourceMemberIndices();
+            if (indices.empty()) indices = targetWidget->GetSelectedMemberIndices();
+        }
+        else
+        {
+            // The other view has its own sort order. Resolve every member
+            // against the destination snapshot before touching any placement.
+            const auto& files = preview.targetWidget->folderEntries;
+            for (const auto& entry : sourceList.entries)
+            {
+                const auto match = std::ranges::find_if(files, [&](const auto& file) {
+                    return PathsEqualInsensitive(entry.filePath, file.fullPath);
+                });
+                if (match == files.end()) return false;
+                indices.push_back(static_cast<size_t>(match - files.begin()));
+            }
+            std::sort(indices.begin(), indices.end());
+            if (CanPinExistingDesktopPaths(sourceList.FilePaths()))
+                RemoveDesktopKeysFromWidgets(sourceList.DesktopKeys());
+        }
         targetWidget->ReorderMembers(indices, preview.insertIndex);
         if (targetWidget == dockFolderPopupContainer_.get())
         {

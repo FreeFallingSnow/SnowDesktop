@@ -275,6 +275,16 @@ struct DragSourceList
 
     bool Empty() const { return entries.empty(); }
 
+    // A mapped desktop root is a second view of the same files. Keep the
+    // folder payload for local sorting, explicit copies and physical drops.
+    bool MapsDesktopFiles() const
+    {
+        return hasFolderEntries && !hasSearchResults && !entries.empty() &&
+            std::all_of(entries.begin(), entries.end(), [](const auto& entry) {
+                return entry.kind == DropSourceKind::FolderEntry && !entry.desktopKey.empty();
+            });
+    }
+
     bool HasDesktopWidgetIcons() const
     {
         return std::any_of(entries.begin(), entries.end(),

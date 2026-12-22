@@ -826,9 +826,10 @@ void DesktopApp::OnMouseMoveAt(
             Container* source = capturedSource.source;
             auto sourceItems = std::move(capturedSource.items);
             // One-cell widgets are desktop items here. Keep the selection together.
-            if (source == GetDesktopGrid() && std::ranges::any_of(sourceItems, [](const Item* item) {
+            if (source == GetDesktopGrid() && std::ranges::any_of(sourceItems, [this](const Item* item) {
                 const auto* widget = dynamic_cast<const WidgetContainer*>(item);
-                return widget && widget->GetWidgetData() && widget->GetWidgetData()->positionLocked;
+                return widget && widget->GetWidgetData() &&
+                    snowdesktop::lua_stack::PositionLocked(widgets_, *widget->GetWidgetData());
             }))
             {
                 rejectLockedDrag();
@@ -2185,7 +2186,7 @@ void DesktopApp::OnMouseMoveAt(
                  ++widgetIndex)
             {
                 const auto& w = widgets_[widgetIndex];
-                if (!w.showOnHoverOnly)
+                if (!w.ViewHoverOnly())
                     continue;
                 const RECT frame = GetDesktopWidgetHoverFrameRect(
                     w, GetStandaloneWidgetFrameRect(w));
@@ -2209,7 +2210,7 @@ void DesktopApp::OnMouseMoveAt(
                 const auto shouldRender = [&](bool pointerInside) {
                     return snowdesktop::widget_visibility_rules::
                         ShouldRenderWidget(
-                            w.showOnHoverOnly,
+                            w.ViewHoverOnly(),
                             dragSession_.IsActive(),
                             dragDropController_.IsExternalDragActive(),
                             widgetAction_ == WidgetAction::Move,

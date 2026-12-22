@@ -722,7 +722,7 @@ void DesktopApp::InvalidateLuaStackHoverVisibility(const std::wstring& stackId)
 {
     if (!hwnd_ || stackId.empty()) return;
     const size_t index = FindWidgetIndexById(stackId);
-    if (index >= widgets_.size() || !widgets_[index].showOnHoverOnly) return;
+    if (index >= widgets_.size() || !widgets_[index].ViewHoverOnly()) return;
     if (!customDesktopVisible_ && nativeWidgets_)
     {
         nativeWidgets_->RefreshInteraction();

@@ -1,3 +1,4 @@
+#include "ui/input/private_pointer.h"
 #include "desktop/desktop_content_directory.h"
 #include "app/widgets/native_widget_layer.h"
 #include "app/app.h"
@@ -194,14 +195,25 @@ DropReceipt DesktopApp::CommitDockDrop(const std::vector<Item*>& sourceItems,
             });
     if (folderEntriesOnly)
     {
+        auto sourceList = BuildDragSourceList(sourceItems, origin);
+        if (sourceList.MapsDesktopFiles())
+        {
+            const bool keep = (mods & MK_CONTROL) != 0;
+            const auto action = keep ? DropAction::Copy : DropAction::Move;
+            if (!(allowed & DropEffectFromAction(action))) return {};
+            std::vector<DockEntry> pins;
+            for (const auto& entry : sourceList.entries)
+                pins.push_back({DockEntryType::DesktopItem, entry.desktopKey, keep});
+            services.capacity = [targetDock](size_t count) { return targetDock->HasCapacity(count); };
+            if (!PinDockEntries(pins, insertIndex, services, selectionRevision, monitor)) return {};
+            return {action};
+        }
         if (!(allowed & DROPEFFECT_LINK)) return {};
         if (!targetDock->HasCapacity(sourceItems.size()))
         {
             MessageBeep(MB_ICONWARNING);
             return {};
         }
-        DragSourceList sourceList =
-            BuildDragSourceList(sourceItems, origin);
         sourceList.dropSelectionRevision = selectionRevision;
         const auto preview = targetDock->FilePinPreview(sourceList, insertIndex, dragSession_.CurrentPoint());
         return DropReceipt::Submitted(ExecuteDropPipeline(sourceList, preview), DropAction::Link);
@@ -409,7 +421,9 @@ bool DesktopApp::IsNativeDockDropAt(POINT point, const DragSourceList& sources) 
         explorerDesktopRecreatePending_ || !hwnd_ || !IsStoredDragSource(sources)) return false;
     if (GetDockContainerAtPoint(point) || IsPointOccludedByOpenPopup(point) || !ClientToScreen(hwnd_, &point)) return false;
     if (NativeStorageActive() && nativeWidgets_ && nativeWidgets_->WindowAt(point)) return false;
-    return IsBaseDesktopHoverSurfaceWindow(ResolveWindowBelowDragPreviewAt(point));
+    const HWND hit = snowdesktop::private_pointer::Active()
+        ? snowdesktop::private_pointer::WindowAtPoint(point) : ResolveWindowBelowDragPreviewAt(point);
+    return IsBaseDesktopHoverSurfaceWindow(snowdesktop::ResolveNativeTooltipHoverWindow(hit));
 }
 
 std::wstring DesktopApp::NativeDockDropHint(POINT point, DWORD modifiers) const

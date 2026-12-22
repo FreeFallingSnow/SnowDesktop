@@ -578,7 +578,8 @@ bool DesktopApp::TryGetNativeDragResumePointFromCursor(
         !snowdesktop::private_pointer::CursorPosition(&screenPoint))
         return false;
 
-    HWND hit = snowdesktop::private_pointer::WindowAtPoint(screenPoint);
+    const HWND hit = snowdesktop::ResolveNativeTooltipHoverWindow(snowdesktop::private_pointer::Active()
+        ? snowdesktop::private_pointer::WindowAtPoint(screenPoint) : ResolveWindowBelowDragPreviewAt(screenPoint));
     HWND root = hit ? GetAncestor(hit, GA_ROOT) : nullptr;
     if (!root)
         root = hit;

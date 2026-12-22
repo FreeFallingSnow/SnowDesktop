@@ -27,6 +27,14 @@ inline void RestorePlacement(const layout_storage::WidgetRecord& saved,
         widget.barPlacement.shortcut = saved.barShortcut && !dock;
         widget.barPlacement.nativeShortcut = widget.barPlacement.shortcut && !saved.nativeDisplay.empty();
     }
+    // Before these flags were split, both views used the software values.
+    // Restore even a parked card whose native span has not been assigned yet.
+    if (SupportsStorageRenderer(widget.type))
+    {
+        widget.nativeStorageHoverOnly = saved.nativeStorageHoverOnly.value_or(saved.showOnHoverOnly);
+        widget.nativeStorageCollapsed = saved.nativeStorageCollapsed.value_or(saved.titleBarCollapsed);
+        widget.nativeStorageExpandOnHover = saved.nativeStorageExpandOnHover.value_or(saved.titleBarExpandOnHover);
+    }
     const bool storage = SupportsStorageRenderer(widget.type) && saved.nativeWidth > 0 && saved.nativeHeight > 0;
     if (storage || ((widget.type == DesktopWidgetType::LuaScript || widget.type == DesktopWidgetType::LuaStack) &&
         (barPosition == WidgetBarPosition::NativeDesktop || widget.barPlacement.nativeShortcut)))
@@ -153,6 +161,10 @@ inline void Write(std::ostream& file, const DesktopWidget& w, Escape escape, Enc
          << ", \"h\": " << std::max(1, w.gridSpan.rows);
     if (w.collectionRenderer) file << ", \"collectionRenderer\": true";
     if (w.HasCollectionRenderer()) file << ", \"collectionRendererId\": \"" << escape(w.collectionRendererId) << "\"";
+    if (SupportsStorageRenderer(w.type))
+        file << ", \"nativeStorageHoverOnly\": " << (w.nativeStorageHoverOnly ? "true" : "false")
+             << ", \"nativeStorageCollapsed\": " << (w.nativeStorageCollapsed ? "true" : "false")
+             << ", \"nativeStorageExpandOnHover\": " << (w.nativeStorageExpandOnHover ? "true" : "false");
     const bool storage = SupportsStorageRenderer(w.type) && w.nativeStorageSpan.columns > 0;
     if (storage || w.barPlacement.Native())
     {

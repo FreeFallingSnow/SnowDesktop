@@ -44,7 +44,7 @@ struct Layout
 inline bool IsCollapsed(const DesktopWidget& widget, bool topEnabled,
     bool itemDragActive, bool externalDragActive, bool widgetMoveActive) noexcept
 {
-    return UsesTop(widget, topEnabled) && widget.titleBarCollapsed &&
+    return UsesTop(widget, topEnabled) && widget.ViewCollapsed() &&
         !itemDragActive && !externalDragActive && !widgetMoveActive;
 }
 

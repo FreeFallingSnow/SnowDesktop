@@ -200,7 +200,7 @@ bool DesktopApp::PresentCollectionPopupHoverChange(POINT previousHover, bool all
         // the visibility transaction when such a frame is entered or left.
         for (const auto& widget : widgets_)
         {
-            if (!widget.showOnHoverOnly) continue;
+            if (!widget.ViewHoverOnly()) continue;
             const RECT frame = GetDesktopWidgetHoverFrameRect(widget, GetStandaloneWidgetFrameRect(widget));
             if ((PtInRect(&frame, previousHover) != FALSE) != (PtInRect(&frame, lastMousePoint_) != FALSE))
                 return false;
@@ -711,7 +711,7 @@ std::uint64_t DesktopApp::HoverOnlyVisibleMask() const
          ++widgetIndex)
     {
         const auto& widget = widgets_[widgetIndex];
-        if (!widget.showOnHoverOnly)
+        if (!widget.ViewHoverOnly())
             continue;
         const RECT frame = GetDesktopWidgetHoverFrameRect(
             widget, GetStandaloneWidgetFrameRect(widget));

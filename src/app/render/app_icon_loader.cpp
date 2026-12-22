@@ -829,6 +829,13 @@ void DesktopApp::RetireDesktopSurfaceInput(bool includeStorage)
         if (CanCancelPointerPressAfterCaptureLoss()) CancelPointerPressWithoutCaptureRelease();
         if (IsOwnedPointerCaptureWindow(snowdesktop::private_pointer::Capture()))
             ReleaseCapturePreservingPointerState();
+        // The next placement may reuse the same widget ID with a different
+        // fold state. It must not inherit a live expansion or suppression.
+        if (widgetHoverExpansionFrameToken_) uiAnimationScheduler_.Cancel(widgetHoverExpansionFrameToken_);
+        widgetHoverExpansionFrameToken_ = 0;
+        widgetHoverExpansion_.clear();
+        hoverExpansionSuppressedWidgetId_.clear();
+        ClearListTitleHover();
     }
     // An outgoing Lua surface can still own capture, focus, or a queued
     // popup replacement during either animation. Retire it before reload.

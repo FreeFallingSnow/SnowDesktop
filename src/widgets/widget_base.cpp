@@ -3575,7 +3575,7 @@ void WidgetContainer::DrawChrome(ID2D1DeviceContext* context, POINT mousePt)
         app_->IsCollectionPopupHostedByFloatingWindow() &&
         (app_->GetOpenPopupWidget() == data_ ||
             (app_->dockFolderPopupOpen_ && app_->dockFolderPopupMappingWidgetId_ == data_->id));
-    const bool retainSelectionOutline = data_->showOnHoverOnly || data_->privacyMode ||
+    const bool retainSelectionOutline = data_->ViewHoverOnly() || data_->privacyMode ||
         (app_->keyboardNavVisualFocus_ && !app_->keyboardNavInsideWidget_);
     const bool drawFocusOutline = !IsPreviewRendering() &&
         (ownsPopup || (selected && retainSelectionOutline));
@@ -3773,7 +3773,7 @@ void WidgetContainer::DrawChrome(ID2D1DeviceContext* context, POINT mousePt)
             const auto color = lightTheme
                 ? D2D1::ColorF(0.11f, 0.13f, 0.17f, hot ? 1.0f : 0.72f)
                 : D2D1::ColorF(1.0f, 1.0f, 1.0f, hot ? 1.0f : 0.80f);
-            const bool hoverExpanded = !IsHosted() && data_->titleBarExpandOnHover &&
+            const bool hoverExpanded = !IsHosted() && data_->ViewExpandOnHover() &&
                 app_->CanFoldWidget(*data_) && app_->widgetHoverExpansion_.contains(data_->id);
             D2D1_MATRIX_3X2_F previousTransform;
             context->GetTransform(&previousTransform);

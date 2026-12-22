@@ -689,7 +689,7 @@ bool DesktopApp::FlushPendingDesktopWidgetComposition(bool yieldToPopupResize, b
             collapsedBounds.bottom < expandedBounds.bottom;
         const RECT bounds = drawRollSnapshot ? expandedBounds : visibleBounds;
         const bool reserveHoverSampling = widgetContainer && !widgetContainer->IsHosted() &&
-            widgetData->titleBarCollapsed && widgetData->titleBarExpandOnHover && CanFoldWidget(*widgetData);
+            widgetData->ViewCollapsed() && widgetData->ViewExpandOnHover() && CanFoldWidget(*widgetData);
         const RECT hoverSamplingEnvelope = reserveHoverSampling
             ? (animating ? expandedBounds : GetExpandedWidgetFrameRect(*widgetData)) : RECT{};
         const LONG rawWidth = bounds.right - bounds.left;
@@ -1343,7 +1343,7 @@ bool DesktopApp::SyncDesktopWidgetPresentationVisibility(
         if (!visible) fade.waitingForPixels = false;
         visible = visible || fade.motion.IsAnimating();
     }
-    SetDesktopWidgetCompositionVisible(widget.id, visible, bounds, widget.titleBarExpandOnHover);
+    SetDesktopWidgetCompositionVisible(widget.id, visible, bounds, widget.ViewExpandOnHover());
     return visible;
 }
 
@@ -1580,7 +1580,7 @@ void DesktopApp::KeepDesktopWidgetBackdropPanels()
             if (index < widgets_.size())
             {
                 const auto& widget = widgets_[index];
-                if (widget.titleBarCollapsed && widget.titleBarExpandOnHover && CanFoldWidget(widget))
+                if (widget.ViewCollapsed() && widget.ViewExpandOnHover() && CanFoldWidget(widget))
                     animationFence = GetExpandedWidgetFrameRect(widget);
             }
             desktopBackdropCompositor_.SetPanelAnimationFence(item.BackdropOwnerKey(), animationFence);

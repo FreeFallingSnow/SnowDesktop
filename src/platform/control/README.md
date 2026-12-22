@@ -113,6 +113,11 @@ progress). These may both be true while an existing bitmap is retained.
 source. `showOnHoverOnly` is the owner's visibility preference. A transparent
 hover target can still have a hit region in `ui.snapshot`. These samples do
 not contribute to the layout revision.
+With `nativeWidgetHoverState:1`, `nativePresentation.hovered` tracks pointer
+presence on the native frame and `visibleHeight` reports its current panel
+height in physical pixels, excluding the rim. Compare these with `contentVisible`
+before entry, during expansion and after leaving. A selection, drag or open
+popup can retain content after the pointer leaves.
 
 `app.getState.desktopContentMigration` reports the same `running`, `storing`,
 `completed`, `total` and `locationLocked` as Desktop Content settings. During
@@ -612,7 +617,8 @@ shown on that surface), `hidden` (explicitly hidden there), the display-role
 `pageId`, `anchorX`, `anchorY` in ten-thousandths of the available travel,
 logical `offsetX`, `offsetY` within the anchored group, `columns`, `rows` and
 `positionLocked`. The outer grid fields always describe the software desktop.
-The writable lock targets the projected placement. Read the catalog again
+The lock, `showOnHoverOnly`, `titleBarCollapsed` and `titleBarExpandOnHover` target the
+projected placement and are saved independently. Read the catalog again
 after switching desktops. Membership, groups and content settings are shared.
 Legacy callers must omit `showTitle` and `bottomBarHover` when changing or
 resetting a `native-widget` target. Collection bottom-bar behavior comes from

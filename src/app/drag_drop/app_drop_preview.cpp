@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "desktop/desktop_content_directory.h"
 #include "common/utils.h"
 #include "core/drag_target_resolver.h"
 #include "drag_drop/drop_pipeline.h"
@@ -230,6 +231,19 @@ DragSourceList DesktopApp::BuildDragSourceList(
         {
             entry.kind = DropSourceKind::FolderEntry;
             list.hasFolderEntries = true;
+            // Only bind direct children present in the Shell inventory.
+            // Names, descendants and shortcut targets are not identities.
+            const auto desktop = FindItemIndexByKey(entry.filePath);
+            if (desktop < items_.size() && !IsProtectedDesktopIcon(items_[desktop]) &&
+                PathsEqualInsensitive(entry.filePath, items_[desktop].parsingName) &&
+                AreDesktopContentPaths({entry.filePath}))
+            {
+                const auto& item = items_[desktop];
+                entry.desktopIndex = desktop;
+                entry.desktopKey = item.layoutKey;
+                entry.originalCell = item.gridCell;
+                entry.originalSpan = item.gridSpan;
+            }
             if (fileGroupOrigin)
             {
                 if (auto* logicalSource =
@@ -395,6 +409,8 @@ bool DesktopApp::IsDropFileBacked(const DragSourceList& sourceList,
     if (sourceList.Empty()) return false;
     if (targetKind == DropTargetKind::FolderMapping) return true;
     if (action == DropAction::Copy || action == DropAction::Link) return true;
+    if (action == DropAction::Move && sourceList.MapsDesktopFiles() &&
+        (targetKind == DropTargetKind::Desktop || targetKind == DropTargetKind::KeyedWidget)) return false;
     // A change of ownership within the desktop does not require a Shell drop.
     // Maintenance resolves the physical location once the new layout is saved.
     if (targetKind == DropTargetKind::Desktop && IsDockFileDrag(sourceList) &&
@@ -485,7 +501,8 @@ DropPreviewList DesktopApp::BuildDropPreviewList(const DragSourceList& sourceLis
     if (auto* dock = dynamic_cast<DockContainer*>(target); dock && region != HitRegion::Handoff && region != HitRegion::Blocked)
     {
         const auto index = dock->GetDropInsertIndex(targetSlot, region);
-        preview = dock->FilePinPreview(sourceList, index, dropPoint);
+        if (!sourceList.MapsDesktopFiles())
+            preview = dock->FilePinPreview(sourceList, index, dropPoint);
         preview.dockInsertIndex = index;
         if (dockSettings_.freeItemOrder) preview.dockSection = dock->GetSectionAtPoint(dropPoint);
         return preview;
@@ -775,7 +792,15 @@ DropPreviewList DesktopApp::BuildDropPreviewList(const DragSourceList& sourceLis
             return preview;
         const bool sourceFromDock = std::any_of(sourceList.entries.begin(), sourceList.entries.end(),
             [](const DragSourceEntry& entry) { return entry.fromDock; });
-        if (preview.targetKind == DropTargetKind::FolderMapping && sourceFromDock &&
+        // A mapped root can already show the dragged file. Resolve this
+        // before Dock's copy fallback so a local reorder never makes a copy.
+        const bool sameDesktopFolder = preview.targetKind == DropTargetKind::FolderMapping &&
+            preview.targetContainer && preview.action == DropAction::Move && !sourceList.hasSearchResults &&
+            std::ranges::all_of(sourceList.entries, [&](const auto& entry) {
+                return !entry.desktopKey.empty() && snowdesktop::desktop_content_directory::IsTopLevelFile(
+                    preview.targetWidget->sourceFolderPath, entry.filePath);
+            });
+        if (!sameDesktopFolder && preview.targetKind == DropTargetKind::FolderMapping && sourceFromDock &&
             preview.action == DropAction::Move &&
             std::ranges::any_of(sourceList.entries, [&](const auto& entry) {
                 return entry.fromDock && CanPinExistingDesktopPaths({entry.filePath});
@@ -786,7 +811,8 @@ DropPreviewList DesktopApp::BuildDropPreviewList(const DragSourceList& sourceLis
             preview.action = DropAction::Copy;
             preview.consumeDockSource = true;
         }
-        const bool reorder = !sourceList.hasSearchResults && sourceList.origin == preview.targetContainer &&
+        const bool reorder = !sourceList.hasSearchResults &&
+            (sameDesktopFolder || sourceList.origin == preview.targetContainer) &&
             preview.action == DropAction::Move && (sourceList.librarySourceFolder.empty() ||
                 PathsEqualInsensitive(sourceList.librarySourceFolder, preview.targetWidget->sourceFolderPath));
         if (preview.targetWidget->dateHeaders && reorder)

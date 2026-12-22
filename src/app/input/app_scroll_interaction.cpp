@@ -50,7 +50,7 @@ void DesktopApp::InvalidateWidgetControls(const WidgetContainer& owner, bool imm
     {
         // A shared popup view can temporarily be laid out in popup coordinates.
         // Let the desktop restore its own geometry before it draws that owner.
-        if (popupOwner || data->showOnHoverOnly || desktopBackdropFullCollectionPending_ ||
+        if (popupOwner || data->ViewHoverOnly() || desktopBackdropFullCollectionPending_ ||
             !dcompDevice_ || !dcompVisual_)
         {
             RECT bounds = GetStandaloneWidgetFrameRect(*data);
@@ -433,7 +433,7 @@ void DesktopApp::OnMouseWheel(WPARAM wp, LPARAM lp, std::optional<bool> touchFan
                 data->id, GridTitleSurface::Widget, pt, titleWheelDelta, titleDamage))
         {
             if (dcompDevice_ && dcompVisual_ && !desktopBackdropFullCollectionPending_ &&
-                !data->showOnHoverOnly)
+                !data->ViewHoverOnly())
                 (void)QueueDesktopWidgetComposition(data->id, titleDamage);
             else if (hwnd_)
                 InvalidateRect(hwnd_, &titleDamage, FALSE);

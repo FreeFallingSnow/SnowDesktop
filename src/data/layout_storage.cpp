@@ -456,6 +456,9 @@ bool DecodeWidgets(const JsonValue& root, Document& document,
             !ReadInteger(object, "nativeHeight", path + ".nativeHeight", record.nativeHeight, error) ||
             !ReadBoolean(object, "nativeStorageLocked", path + ".nativeStorageLocked", record.nativeStorageLocked, error) ||
             !ReadBoolean(object, "nativeStorageHidden", path + ".nativeStorageHidden", record.nativeStorageHidden, error) ||
+            !ReadOptionalBoolean(object, "nativeStorageHoverOnly", path + ".nativeStorageHoverOnly", record.nativeStorageHoverOnly, error) ||
+            !ReadOptionalBoolean(object, "nativeStorageCollapsed", path + ".nativeStorageCollapsed", record.nativeStorageCollapsed, error) ||
+            !ReadOptionalBoolean(object, "nativeStorageExpandOnHover", path + ".nativeStorageExpandOnHover", record.nativeStorageExpandOnHover, error) ||
             !ReadInteger(object, "nativeFitAxis", path + ".nativeFitAxis", record.nativeFitAxis, error) ||
             !ReadBoolean(object, "nativeLegacy", path + ".nativeLegacy", record.nativeLegacy, error) ||
             !ReadInteger(object, "barOrder", path + ".barOrder", record.barOrder, error) ||

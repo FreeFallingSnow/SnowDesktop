@@ -381,7 +381,7 @@ bool Combine(std::vector<DesktopWidget>& widgets, size_t source, size_t target,
         }
         else wrapper.gridCell = widgets[target].gridCell;
         wrapper.gridSpan = widgets[target].ViewSpan();
-        wrapper.showOnHoverOnly = widgets[target].showOnHoverOnly;
+        wrapper.showOnHoverOnly = widgets[target].ViewHoverOnly();
         wrapper.keepWhenDesktopHidden = widgets[target].keepWhenDesktopHidden;
         wrapper.positionLocked = PositionLocked(widgets, widgets[target]);
         wrapper.activeCategoryId = widgets[target].id;
@@ -499,6 +499,7 @@ void Dissolve(std::vector<DesktopWidget>& widgets)
                         child.nativePlacement = wrapper.nativePlacement;
                         child.nativeStorageSpan = wrapper.gridSpan;
                         child.nativeStorageLocked = wrapper.positionLocked;
+                        child.nativeStorageHoverOnly = wrapper.showOnHoverOnly;
                         child.nativeStorageHidden = false;
                         break;
                     }

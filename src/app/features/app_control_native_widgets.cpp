@@ -132,11 +132,14 @@ snowdesktop::control_settings::NativeWidgetSettingsState DesktopApp::CaptureNati
     auto& values = state.values;
     values.title = WideToUtf8(owner.title);
 #define OWNER_BOOL(name) values.name = owner.name
-    OWNER_BOOL(showOnHoverOnly); OWNER_BOOL(keepWhenDesktopHidden);
+    values.showOnHoverOnly = owner.ViewHoverOnly();
+    OWNER_BOOL(keepWhenDesktopHidden);
     values.positionLocked = owner.IsProjectedStorage() ? owner.nativeStorageLocked : owner.positionLocked;
     values.singleCellIconMode = !owner.IsProjectedStorage() && owner.singleCellIconMode;
     OWNER_BOOL(privacyMode); OWNER_BOOL(scrollContainerMode); OWNER_BOOL(largeFolderTitleless);
-    OWNER_BOOL(titleBarCollapsed); OWNER_BOOL(titleBarExpandOnHover); OWNER_BOOL(showSearchBox); OWNER_BOOL(fanPopup);
+    values.titleBarCollapsed = owner.ViewCollapsed();
+    values.titleBarExpandOnHover = owner.ViewExpandOnHover();
+    OWNER_BOOL(showSearchBox); OWNER_BOOL(fanPopup);
 #undef OWNER_BOOL
     values.demoIconCategory = WideToUtf8(owner.demoIconCategory);
 #define CONTENT_FIELD(name) values.name = content->name
@@ -304,14 +307,17 @@ bool DesktopApp::ApplyNativeWidgetSettings(const snowdesktop::control_settings::
             owner.title = owner.customTitle.empty() ? NativeDefaultTitle(owner) : owner.customTitle;
         }
 #define APPLY_OWNER(name) if (NativeKey(patch, #name)) owner.name = value.name
-        APPLY_OWNER(showOnHoverOnly); APPLY_OWNER(keepWhenDesktopHidden);
+        if (NativeKey(patch, "showOnHoverOnly")) owner.ViewHoverOnly() = value.showOnHoverOnly;
+        APPLY_OWNER(keepWhenDesktopHidden);
         if (NativeKey(patch, "positionLocked"))
         {
             if (owner.IsProjectedStorage()) owner.nativeStorageLocked = value.positionLocked;
             else owner.positionLocked = value.positionLocked;
         }
         APPLY_OWNER(privacyMode); APPLY_OWNER(singleCellIconMode); APPLY_OWNER(scrollContainerMode); APPLY_OWNER(largeFolderTitleless);
-        APPLY_OWNER(titleBarCollapsed); APPLY_OWNER(titleBarExpandOnHover); APPLY_OWNER(showSearchBox); APPLY_OWNER(fanPopup);
+        if (NativeKey(patch, "titleBarCollapsed")) owner.ViewCollapsed() = value.titleBarCollapsed;
+        if (NativeKey(patch, "titleBarExpandOnHover")) owner.ViewExpandOnHover() = value.titleBarExpandOnHover;
+        APPLY_OWNER(showSearchBox); APPLY_OWNER(fanPopup);
 #undef APPLY_OWNER
         if (NativeKey(patch, "demoIconCategory")) owner.demoIconCategory = Utf8ToWide(value.demoIconCategory);
 #define APPLY_CONTENT(name) if (NativeKey(patch, #name)) content.name = value.name
@@ -387,7 +393,7 @@ bool DesktopApp::ApplyNativeWidgetSettings(const snowdesktop::control_settings::
             if (NativeKey(patch, "titleBarCollapsed"))
             {
                 widgetHoverExpansion_.erase(owner.id);
-                hoverExpansionSuppressedWidgetId_ = owner.titleBarCollapsed ? owner.id : L"";
+                hoverExpansionSuppressedWidgetId_ = owner.ViewCollapsed() ? owner.id : L"";
                 UpdateHostInputImePosition();
             }
             if (NativeKey(patch, "titleBarExpandOnHover") || NativeKey(patch, "largeFolderTitleless") ||

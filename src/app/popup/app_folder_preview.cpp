@@ -1055,7 +1055,7 @@ void DesktopApp::RestoreFolderPreviewHome(bool present)
     const auto previousPopup = present && !folderPreview_->inlineBounds
         ? std::optional{GetPresentedCollectionPopupGeometry()} : std::nullopt;
     const auto* component = present ? GetFolderPreviewComponent() : nullptr;
-    const auto selectedOwner = component && component->showOnHoverOnly && component->selected
+    const auto selectedOwner = component && component->ViewHoverOnly() && component->selected
         ? component->id : std::wstring{};
     if (folderPreview_->inlineBounds)
         CancelInlineFolderPreviewIconLoads(folderPreview_->hostWidgetId);

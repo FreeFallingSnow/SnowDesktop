@@ -364,7 +364,7 @@ bool DesktopApp::HandleTouchScroll(HWND window, UINT message, WPARAM pointer, LP
             target.directWidgetDrag = desktopOwner &&
                 (hit == WidgetHit::MoveHandle || hit == WidgetHit::IconTitle);
             target.moveWidget = desktopOwner && hit == WidgetHit::CollectionOpenBtn;
-            if (view.IsCollapsed() || (owner.showOnHoverOnly && !owner.selected &&
+            if (view.IsCollapsed() || (owner.ViewHoverOnly() && !owner.selected &&
                 !RetainsInlineFolderPreview(owner) && !HasSelectedFilesInWidget(FindWidgetIndexById(owner.id)))) return;
             auto* scrolling = dynamic_cast<ScrollingItemWidget*>(&view);
             const bool onTab = hit == WidgetHit::CategoryTab || hit == WidgetHit::SourceTab ||

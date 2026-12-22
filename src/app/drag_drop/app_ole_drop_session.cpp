@@ -2602,10 +2602,21 @@ HRESULT DesktopApp::HandleOleQueryContinueDrag(
     if (escapePressed && TryDismissPopupForEscape())
         escapePressed = FALSE;
     POINT desktopPoint{};
-    const bool pointerOnDesktopSurface =
-        dragDropController_.IsSelfDragActive() &&
-        dragDropController_.SelfDragReturned() &&
-        TryGetNativeDragResumePointFromCursor(desktopPoint);
+    // Explorer's desktop is not one of our IDropTargets. After crossing a
+    // popup or another process, a Shell namespace object can reach button-up
+    // there without another DragEnter. Hand back before Explorer creates a link.
+    bool pointerOnDesktopSurface = false;
+    if (!escapePressed && dragDropController_.IsSelfDragActive())
+    {
+        const bool returned = dragDropController_.SelfDragReturned();
+        const bool restoring = !returned && !customDesktopVisible_ && generalSettings_.UsesContentStorage() &&
+            dragSession_.IsActive() && CanReturnDesktopIcons(dragSession_.SourceList());
+        if ((returned || restoring) && TryGetNativeDragResumePointFromCursor(desktopPoint))
+        {
+            pointerOnDesktopSurface = returned || IsNativeDockDropAt(desktopPoint, dragSession_.SourceList());
+            if (pointerOnDesktopSurface && !returned) dragDropController_.MarkSelfDragReturned();
+        }
+    }
     return dragDropController_.QueryContinueSelfDrag(
         escapePressed != FALSE,
         snowdesktop::drag_input_rules::IsPointerGestureButtonDown(

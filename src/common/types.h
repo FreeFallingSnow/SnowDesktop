@@ -567,10 +567,19 @@ struct DesktopWidget
     GridSpan nativeStorageSpan{0, 0};
     bool nativeStorageLocked = false;
     bool nativeStorageHidden = false;
+    bool nativeStorageHoverOnly = false;
+    bool nativeStorageCollapsed = false;
+    bool nativeStorageExpandOnHover = false;
     GridSpan projectedStorageSpan{0, 0}; // Runtime only. Never persisted as the software span.
     bool IsProjectedStorage() const noexcept { return projectedStorageSpan.columns > 0; }
     GridSpan ViewSpan() const noexcept { return IsProjectedStorage() ? projectedStorageSpan : gridSpan; }
     GridSpan NativeSpan() const noexcept { return nativeStorageSpan.columns > 0 ? nativeStorageSpan : gridSpan; }
+    bool ViewHoverOnly() const noexcept { return IsProjectedStorage() ? nativeStorageHoverOnly : showOnHoverOnly; }
+    bool& ViewHoverOnly() noexcept { return IsProjectedStorage() ? nativeStorageHoverOnly : showOnHoverOnly; }
+    bool ViewCollapsed() const noexcept { return IsProjectedStorage() ? nativeStorageCollapsed : titleBarCollapsed; }
+    bool& ViewCollapsed() noexcept { return IsProjectedStorage() ? nativeStorageCollapsed : titleBarCollapsed; }
+    bool ViewExpandOnHover() const noexcept { return IsProjectedStorage() ? nativeStorageExpandOnHover : titleBarExpandOnHover; }
+    bool& ViewExpandOnHover() noexcept { return IsProjectedStorage() ? nativeStorageExpandOnHover : titleBarExpandOnHover; }
     GridSpan maxGridSpan{ 0, 0 }; // 0 means unrestricted (up to the current grid page)
     RECT bounds{};
     float cellScale = 1.0f; // Runtime layout cache; recalculated by LayoutItems().

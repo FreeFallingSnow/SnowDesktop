@@ -1184,7 +1184,7 @@ bool DesktopApp::SelectWidgetInteractionOwner(const std::wstring& widgetId, bool
     if (collectionGroup < widgets_.size()) index = collectionGroup;
     else if (fileGroup < widgets_.size()) index = fileGroup;
     const auto& owner = ResolveLuaWidgetFrameOwner(widgets_[index]);
-    if (hoverOnly && (!owner.showOnHoverOnly || owner.selected)) return false;
+    if (hoverOnly && (!owner.ViewHoverOnly() || owner.selected)) return false;
     SelectWidgetOnly(index);
     if (hwnd_) InvalidateRect(hwnd_, nullptr, FALSE);
     return true;

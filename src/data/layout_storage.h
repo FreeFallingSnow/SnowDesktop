@@ -80,6 +80,9 @@ struct WidgetRecord
     int nativeFitAxis = 0;
     int nativeWidth = 0, nativeHeight = 0;
     bool nativeStorageLocked = false, nativeStorageHidden = false;
+    std::optional<bool> nativeStorageHoverOnly;
+    std::optional<bool> nativeStorageCollapsed;
+    std::optional<bool> nativeStorageExpandOnHover;
     std::string activeCategory;
     std::vector<std::string> categoryTabOrder;
     int scrollOffset = 0;

@@ -1195,12 +1195,10 @@ void DesktopApp::ShowWidgetContextMenu(
     const auto& visibilityOwner = stackOwner < widgets_.size() ? widgets_[stackOwner] : widget;
     const bool nativeStorage = visibilityOwner.IsProjectedStorage();
     const bool nativeLayer = visibilityOwner.barPlacement.Native() || nativeStorage;
-    constexpr UINT kNativeStorageHide = 40032;
-    constexpr UINT kNativeShapeSquare = 40030, kNativeShapeClassic = 40031;
     const bool canLock = !floating && visibilityOwner.gridCell.pageId != kDockPageId &&
         (nativeLayer || !visibilityOwner.barPlacement.ReplacesDesktop()) && !IsGroupedWidget(visibilityOwner);
     const bool lockRequested = !(nativeStorage ? visibilityOwner.nativeStorageLocked : visibilityOwner.positionLocked);
-    const UINT hoverToggleCommand = visibilityOwner.showOnHoverOnly
+    const UINT hoverToggleCommand = visibilityOwner.ViewHoverOnly()
         ? kContextWidgetShowOnHoverOff
         : kContextWidgetShowOnHoverOn;
     const UINT keepToggleCommand = visibilityOwner.keepWhenDesktopHidden
@@ -1232,32 +1230,15 @@ void DesktopApp::ShowWidgetContextMenu(
             return label;
         };
         const std::wstring hoverLabel = toggleLabel(
-            _LW("app.interact.hover_only"), visibilityOwner.showOnHoverOnly);
+            _LW("app.interact.hover_only"), visibilityOwner.ViewHoverOnly());
         const std::wstring keepLabel = toggleLabel(
             _LW("app.interact.keep_when_hidden"),
             visibilityOwner.keepWhenDesktopHidden);
-        if (nativeLayer)
-        {
-            if (HMENU dimensions = CreatePopupMenu())
-            {
-                const bool legacy = visibilityOwner.nativePlacement.legacy;
-                const auto monitor = MonitorFromPoint(screenPoint, MONITOR_DEFAULTTONEAREST);
-                const auto label = [&](bool classic) {
-                    const auto grid = nativeWidgets_ ? nativeWidgets_->GridFor(monitor, classic) :
-                        snowdesktop::native_widgets::SizeGrid{};
-                    return std::to_wstring(grid.Width(1)) + L" × " + std::to_wstring(grid.Height(1));
-                };
-                AppendMenuW(dimensions, MF_STRING | (!legacy ? MF_CHECKED : 0), kNativeShapeSquare, label(false).c_str());
-                AppendMenuW(dimensions, MF_STRING | (legacy ? MF_CHECKED : 0), kNativeShapeClassic, label(true).c_str());
-                AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(dimensions), _LW("widget.details.size"));
-                setFluentIcon(menu, reinterpret_cast<UINT_PTR>(dimensions), snowdesktop::menu_fluent_glyphs::kCompactGrid);
-            }
-        }
         AppendMenuW(menu, MF_STRING, hoverToggleCommand, hoverLabel.c_str());
         if (showExpandOnHoverOption)
         {
             const std::wstring expandLabel = toggleLabel(
-                _LW("app.interact.expand_on_hover"), widget.titleBarExpandOnHover);
+                _LW("app.interact.expand_on_hover"), widget.ViewExpandOnHover());
             AppendMenuW(menu, MF_STRING, kContextWidgetToggleExpandOnHover,
                 expandLabel.c_str());
         }
@@ -1300,11 +1281,6 @@ void DesktopApp::ShowWidgetContextMenu(
         if (widget.HasCollectionRenderer())
             AppendWidgetContextMenuQuickAction(menu, kReleaseCollectionRenderer,
                 widget.type == DesktopWidgetType::Collection ? _LW("app.collection_renderer.release") : _LW("app.storage_renderer.release"), L"\uE773"); // link_dismiss_20_regular
-        if (nativeStorage)
-        {
-            AppendMenuW(menu, MF_STRING, kNativeStorageHide, _LW("app.interact.hide_native_storage"));
-            setFluentIcon(menu, kNativeStorageHide, snowdesktop::menu_fluent_glyphs::kHideFrequent);
-        }
         AppendWidgetContextMenuQuickAction(menu, kContextWidgetDelete,
             _LW(stackMenuId.empty() ? "app.interact.delete_widget" : "app.lua_stack.remove_current"), L"\uF34C");
     }
@@ -1568,46 +1544,24 @@ void DesktopApp::ShowWidgetContextMenu(
         ShowSettingsWindow();
         return;
     }
-    if (nativeStorage && command == kNativeStorageHide)
-    {
-        const auto index = FindWidgetIndexById(menuWidgetId);
-        if (index < widgets_.size() && widgets_[index].IsProjectedStorage())
-        {
-            widgets_[index].nativeStorageHidden = true;
-            RequestLayoutSave();
-            RefreshNativeWidgets();
-        }
-        return;
-    }
     if (nativeMenu && (command == kContextWidgetShowOnHoverOn || command == kContextWidgetShowOnHoverOff))
     {
         const auto index = FindWidgetIndexById(stackMenuId.empty() ? menuWidgetId : stackMenuId);
         if (index < widgets_.size() && (widgets_[index].barPlacement.Native() || widgets_[index].IsProjectedStorage()))
         {
-            widgets_[index].showOnHoverOnly = command == kContextWidgetShowOnHoverOn;
+            widgets_[index].ViewHoverOnly() = command == kContextWidgetShowOnHoverOn;
             RefreshNativeWidgets();
             RequestLayoutSave();
         }
         return;
     }
-    if (nativeLayer && (command == kNativeShapeSquare || command == kNativeShapeClassic ||
-        (command == kContextWidgetToggleLock && canLock)))
+    if (nativeLayer && command == kContextWidgetToggleLock && canLock)
     {
         const auto index = FindWidgetIndexById(stackMenuId.empty() ? menuWidgetId : stackMenuId);
         if (index >= widgets_.size() || (!widgets_[index].barPlacement.Native() && !widgets_[index].IsProjectedStorage())) return;
         auto& frame = widgets_[index];
-        if (command == kContextWidgetToggleLock)
-        {
-            if (frame.IsProjectedStorage()) frame.nativeStorageLocked = lockRequested;
-            else frame.positionLocked = lockRequested;
-        }
-        else
-        {
-            frame.nativePlacement.legacy = command == kNativeShapeClassic;
-            frame.nativePlacement.group.clear();
-            frame.nativePlacement.fitAxis = 0;
-            frame.nativePlacement.x = frame.nativePlacement.y = 0;
-        }
+        if (frame.IsProjectedStorage()) frame.nativeStorageLocked = lockRequested;
+        else frame.positionLocked = lockRequested;
         RequestLayoutSave();
         RefreshNativeWidgets();
         return;
@@ -2010,18 +1964,18 @@ void DesktopApp::ShowWidgetContextMenu(
     case kContextWidgetShowOnHoverOn:
         if (snowdesktop::single_cell_widget::Supports(menuWidgetType))
         { (void)applyNativeSettings(snowdesktop::control::Object({{"showOnHoverOnly", snowdesktop::control::Boolean(true)}})); break; }
-        const_cast<DesktopWidget&>(ResolveLuaWidgetFrameOwner(widgets_[widgetIndex])).showOnHoverOnly = true;
+        const_cast<DesktopWidget&>(ResolveLuaWidgetFrameOwner(widgets_[widgetIndex])).ViewHoverOnly() = true;
         SaveLayoutSlots();
         InvalidateRect(hwnd_, nullptr, TRUE);
         break;
     case kContextWidgetToggleExpandOnHover:
         if (snowdesktop::single_cell_widget::Supports(menuWidgetType))
-        { (void)applyNativeSettings(snowdesktop::control::Object({{"titleBarExpandOnHover", snowdesktop::control::Boolean(!widgets_[widgetIndex].titleBarExpandOnHover)}})); break; }
+        { (void)applyNativeSettings(snowdesktop::control::Object({{"titleBarExpandOnHover", snowdesktop::control::Boolean(!widgets_[widgetIndex].ViewExpandOnHover())}})); break; }
         if (snowdesktop::storage_title_bar::UsesTop(widgets_[widgetIndex],
                 CurrentPersonalization().scrollableTitleBarOnTop))
         {
             auto& target = widgets_[widgetIndex];
-            target.titleBarExpandOnHover = !target.titleBarExpandOnHover;
+            target.ViewExpandOnHover() = !target.ViewExpandOnHover();
             UpdateWidgetHoverExpansion(lastMousePoint_);
             SaveLayoutSlots();
             InvalidateDragStaticScene();
@@ -2031,7 +1985,7 @@ void DesktopApp::ShowWidgetContextMenu(
     case kContextWidgetShowOnHoverOff:
         if (snowdesktop::single_cell_widget::Supports(menuWidgetType))
         { (void)applyNativeSettings(snowdesktop::control::Object({{"showOnHoverOnly", snowdesktop::control::Boolean(false)}})); break; }
-        const_cast<DesktopWidget&>(ResolveLuaWidgetFrameOwner(widgets_[widgetIndex])).showOnHoverOnly = false;
+        const_cast<DesktopWidget&>(ResolveLuaWidgetFrameOwner(widgets_[widgetIndex])).ViewHoverOnly() = false;
         SaveLayoutSlots();
         InvalidateRect(hwnd_, nullptr, TRUE);
         break;

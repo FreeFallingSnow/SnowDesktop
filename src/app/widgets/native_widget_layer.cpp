@@ -4,6 +4,7 @@
 #include "app/app.h"
 #include "app/render/desktop_backdrop_compositor.h"
 #include "core/widget.h"
+#include "theme/flat_glass_rim.h"
 #include "system/status_bar/status_bar_appbar.h"
 #include "drag_drop/drop_image_data.h"
 #include <dwmapi.h>
@@ -88,7 +89,7 @@ nw::Item Model(const DesktopWidget& w, float zoom)
     it.maxCols = w.maxGridSpan.columns;
     it.maxRows = w.maxGridSpan.rows;
     it.locked = storage ? w.nativeStorageLocked : w.positionLocked;
-    it.hoverOnly = w.showOnHoverOnly;
+    it.hoverOnly = storage ? w.nativeStorageHoverOnly : w.showOnHoverOnly;
     return it;
 }
 }
@@ -106,7 +107,7 @@ struct NativeWidgetLayer::Impl
         bool occluded = false, contentVisible = false;
         bool storageDragPaint = false;
         RECT damage{};
-        LONG height = 0;
+        LONG height = 0, padding = 0;
         ~Window()
         {
             if (!hwnd) return;
@@ -200,6 +201,7 @@ struct NativeWidgetLayer::Impl
                 else
                 {
                     self.RestoreOrder();
+                    if (wp == kLayerTimer) self.CheckHover();
                     for (auto& [id, win] : self.windows)
                         if (!win.shown || win.device != self.services.device())
                         {
@@ -218,6 +220,52 @@ struct NativeWidgetLayer::Impl
         const auto result = host.Input(window, msg, wp, lp);
         if (--host.depth == 0 && std::exchange(host.again, false)) host.Wake();
         return result;
+    }
+
+    void SetHover(Window& win, bool inside)
+    {
+        if (std::exchange(win.hover, inside) == inside) return;
+        win.full = win.dirty = true;
+        if (inside)
+        {
+            TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, win.hwnd, 0};
+            snowdesktop::private_pointer::TrackLeave(&track);
+        }
+        Wake();
+    }
+
+    // TrackMouseEvent can lose the leave during capture, menu handoff or
+    // an HWND resize. Reconcile only a previously hovered frame, using the
+    // existing desktop-band check. Never reveal by coordinates through an app.
+    void CheckHover()
+    {
+        if (drag) return;
+        for (auto& [id, win] : windows)
+        {
+            if (!win.shown || (!win.hover && !win.contentVisible)) continue;
+            const auto item = std::ranges::find(items, id, &Item::id);
+            if (item == items.end()) continue;
+            if (!win.hover)
+            {
+                // A popup or selection can outlive the leave notification.
+                // Re-evaluate visibility after that last retention ends.
+                if (item->hoverOnly && !services.reveal(*item, false)) Wake();
+                continue;
+            }
+            POINT screen{};
+            if (!snowdesktop::private_pointer::CursorPosition(&screen)) continue;
+            if (PtInRect(&item->rect, screen) && screen.y < item->rect.top + win.height &&
+                snowdesktop::ResolveNativeTooltipHoverWindow(
+                    snowdesktop::private_pointer::WindowAtPoint(screen)) == win.hwnd) continue;
+            SetHover(win, false);
+            if (item->contentId == item->storageId)
+                services.storageInput(win.hwnd, item->storageId, WM_MOUSELEAVE, 0, 0, screen);
+            else
+            {
+                engine.InvokeMouseEvent(item->contentId, "onMouseMove", -1, -1);
+                services.syncTooltip();
+            }
+        }
     }
 
     void CheckOrder()
@@ -294,6 +342,14 @@ struct NativeWidgetLayer::Impl
         return true;
     }
 
+    // The rim is centered on the panel edge. Allocate its outer samples on
+    // the color surface only. The layout, input and blur keep the card bounds.
+    static LONG RimPadding(const Item& item)
+    {
+        return !item.storageId.empty() && item.storageId == item.contentId
+            ? snowdesktop::flat_glass_rim::kPanelOverdraw : 0;
+    }
+
     bool Paint(Window& win, const Item& item, bool visible)
     {
         auto* device = services.device();
@@ -312,13 +368,18 @@ struct NativeWidgetLayer::Impl
             win.device = device;
             win.full = true;
         }
-        if (!item.storageId.empty() && win.height != services.visibleHeight(item))
+        if (win.padding != RimPadding(item) ||
+            (!item.storageId.empty() && win.height != services.visibleHeight(item)))
         {
             Position(win, item);
             win.full = true;
         }
-        const RECT frame{0, 0, item.rect.right - item.rect.left, win.height};
-        const RECT dirty = std::exchange(win.damage, RECT{});
+        const LONG pad = win.padding;
+        const RECT panel{pad, pad, pad + item.rect.right - item.rect.left, pad + win.height};
+        const RECT frame{0, 0, panel.right + pad, panel.bottom + pad};
+        RECT dirty = std::exchange(win.damage, RECT{});
+        OffsetRect(&dirty, pad, pad);
+        if (pad && !IsRectEmpty(&dirty)) InflateRect(&dirty, pad, pad);
         RECT patch{};
         bool partial = !std::exchange(win.full, false) && win.shown && IntersectRect(&patch, &frame, &dirty);
         win.dirty = false;
@@ -334,7 +395,7 @@ struct NativeWidgetLayer::Impl
             ctx->Clear(D2D1::ColorF(0.f, 0.f, 0.f, 0.f));
             if (visible)
             {
-                const POINT offset{origin.x - region.left, origin.y - region.top};
+                const POINT offset{origin.x + pad - region.left, origin.y + pad - region.top};
                 services.draw(item, ctx, displays[item.screen], offset, partial ? nullptr : &paint);
             }
             ctx->PopAxisAlignedClip();
@@ -360,7 +421,7 @@ struct NativeWidgetLayer::Impl
             if (!win.contentVisible) win.scene.SetVisualOpacity(1.f);
             win.scene.BeginFrame(true);
             if (paint.outline) win.scene.AddClippedPanel(frame, paint.outline.Get(), blur, key);
-            else win.scene.AddPanel(frame, std::round(paint.appearance->cornerRadius * item.scale), blur, key);
+            else win.scene.AddPanel(panel, std::round(paint.appearance->cornerRadius * item.scale), blur, key);
             win.scene.EndFrame(false);
         }
         else if (win.scene.IsAvailable()) win.scene.ResetBackdrop();
@@ -371,7 +432,10 @@ struct NativeWidgetLayer::Impl
     {
         const auto& r = it.rect;
         win.height = it.storageId.empty() ? r.bottom - r.top : services.visibleHeight(it);
-        win.scene.PositionPopupWindowPair(win.hwnd, {r.left, r.top, r.right, r.top + win.height});
+        win.padding = RimPadding(it);
+        RECT window{r.left, r.top, r.right, r.top + win.height};
+        InflateRect(&window, win.padding, win.padding);
+        win.scene.PositionPopupWindowPair(win.hwnd, window);
     }
 
     bool Covered(const Item& item, const Window& win) const
@@ -742,6 +806,16 @@ struct NativeWidgetLayer::Impl
     LRESULT Input(Window& win, UINT msg, WPARAM wp, LPARAM lp)
     {
         if (msg == WM_MOUSEACTIVATE) return MA_NOACTIVATE;
+        if (msg == WM_NCHITTEST && win.padding)
+        {
+            RECT client{};
+            POINT pt{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+            if (GetClientRect(win.hwnd, &client) && ScreenToClient(win.hwnd, &pt))
+            {
+                InflateRect(&client, -win.padding, -win.padding);
+                if (!PtInRect(&client, pt)) return HTTRANSPARENT;
+            }
+        }
         if (msg == WM_CLOSE) return 0;
         if (msg == WM_ERASEBKGND) return TRUE;
         if (msg == WM_WINDOWPOSCHANGED && depth == 1 && win.shown && lp &&
@@ -784,14 +858,9 @@ struct NativeWidgetLayer::Impl
             const bool press = msg == WM_LBUTTONDOWN || msg == WM_LBUTTONDBLCLK || right;
             if ((!press && msg != WM_SETCURSOR) || services.hit(it, local, right) == Hit::Content)
             {
-                if (msg == WM_MOUSEMOVE && !win.hover)
-                {
-                    TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, win.hwnd, 0};
-                    snowdesktop::private_pointer::TrackLeave(&track);
-                    win.hover = true;
-                }
-                if (msg == WM_MOUSELEAVE || (msg == WM_MOUSEMOVE && !PtInRect(&it.rect, screen)))
-                    win.hover = false;
+                if (msg == WM_MOUSEMOVE || press)
+                    SetHover(win, PtInRect(&it.rect, screen) && local.y < win.height);
+                else if (msg == WM_MOUSELEAVE) SetHover(win, false);
                 return services.storageInput(win.hwnd, it.storageId, msg, wp, lp, screen);
             }
         }
@@ -845,7 +914,7 @@ struct NativeWidgetLayer::Impl
             }
             if (!PtInRect(&it.rect, screen))
             {
-                win.hover = false;
+                SetHover(win, false);
                 engine.InvokeMouseEvent(it.contentId, "onMouseMove", -1, -1);
             }
             services.release(state.outsideGeneration);
@@ -947,13 +1016,7 @@ struct NativeWidgetLayer::Impl
             }
             else
             {
-                if (!win.hover)
-                {
-                    TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, win.hwnd, 0};
-                    snowdesktop::private_pointer::TrackLeave(&track);
-                    win.hover = win.full = win.dirty = true;
-                    Wake();
-                }
+                SetHover(win, PtInRect(&it.rect, screen) && local.y < win.height);
                 if (!down && it.id != it.contentId) services.hover(screen);
                 if (!engine.HandleHostInputPointerMove(it.contentId, local.x, local.y))
                     engine.InvokeMouseEvent(it.contentId, "onMouseMove", local.x, local.y);
@@ -961,8 +1024,7 @@ struct NativeWidgetLayer::Impl
             }
             return 0;
         case WM_MOUSELEAVE:
-            win.hover = false;
-            win.dirty = win.full = true;
+            SetHover(win, false);
             if (!down) engine.InvokeMouseEvent(it.contentId, "onMouseMove", -1, -1);
             services.syncTooltip();
             Wake();
@@ -1078,6 +1140,7 @@ std::optional<NativeWidgetLayer::Presentation> NativeWidgetLayer::Inspect(const 
     if (win == impl_->windows.end() || !win->second.shown) return {};
     return Presentation{win->second.contentVisible, win->second.occluded,
         impl_->drag && impl_->drag->id == owner && impl_->drag->started,
+        win->second.hover, win->second.height,
         PresentedContentId(owner)};
 }
 
@@ -1126,6 +1189,12 @@ std::optional<RECT> NativeWidgetLayer::Bounds(const std::wstring& id) const
     for (const auto& item : impl_->items)
         if (item.id == id || item.storageId == id || impl_->PresentedId(item) == id) return item.rect;
     return {};
+}
+
+bool NativeWidgetLayer::Hovered(const std::wstring& owner) const
+{
+    const auto win = impl_->windows.find(owner);
+    return win != impl_->windows.end() && win->second.hover;
 }
 
 bool NativeWidgetLayer::Owns(HWND window) const
@@ -1615,7 +1684,8 @@ void DesktopApp::RefreshNativeWidgets()
             const auto index = FindWidgetIndexById(it.storageId.empty() ? it.id : it.storageId);
             if (index >= widgets_.size()) return false;
             const auto& widget = widgets_[index];
-            return widget.privacyMode || widget.titleBarCollapsed || widget.HasCollectionRenderer();
+            return widget.privacyMode || widget.ViewCollapsed() || widget.HasCollectionRenderer() ||
+                (widget.type == DesktopWidgetType::Collection && !widget.scrollContainerMode);
         };
         s.reveal = [this](const nw::Item& it, bool hover) {
             const auto index = FindWidgetIndexById(it.storageId.empty() ? it.id : it.storageId);

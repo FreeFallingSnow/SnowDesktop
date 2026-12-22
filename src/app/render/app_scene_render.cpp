@@ -219,7 +219,7 @@ void DesktopApp::DrawStaticBackground(
             (!collectionOccludesPointer || GetInlineFolderPreviewData(widgetData)) &&
             (snowdesktop::touch_input::CanHover() || snowdesktop::private_pointer::Active()) &&
             PtInRect(&hoverFrame, interactionMousePoint) != FALSE;
-        const bool interactionVisible = !surfaceOwner.showOnHoverOnly ||
+        const bool interactionVisible = !surfaceOwner.ViewHoverOnly() ||
             ShouldRevealWidgetContents(widgetData, widgetIndex, pointerInHoverFrame, additionalRetention);
         const bool surfaceAvailable =
             !desktopPassthroughActive_ && !storageOwnsSurface &&
@@ -289,7 +289,7 @@ void DesktopApp::DrawStaticBackground(
         const bool wantsWidgetSurface = canPresentWidget && interactionVisible;
         const bool presentWidgetSurface = SyncDesktopWidgetPresentationVisibility(
             widgetData, widgetFrame, wantsWidgetSurface,
-            canPresentWidget && fadeOnHover && surfaceOwner.showOnHoverOnly);
+            canPresentWidget && fadeOnHover && surfaceOwner.ViewHoverOnly());
         if (presentWidgetSurface && (!IsGroupedWidget(widgetData) || presentsStackStorage) &&
             SyncDesktopWidgetOcclusion(widgetData, widgetFrame))
             continue;

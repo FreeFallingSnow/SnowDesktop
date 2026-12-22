@@ -32,7 +32,7 @@ void DesktopApp::ToggleWidgetCollapsed(size_t widgetIndex)
     // is still folded in the saved layout, so this pins it open.
     const auto state = CaptureNativeWidgetSettings(widget.id);
     const auto patch = snowdesktop::control_settings::ParseNativeWidgetSettingsPatch(state,
-        snowdesktop::control::Object({{"titleBarCollapsed", snowdesktop::control::Boolean(!widget.titleBarCollapsed)}}));
+        snowdesktop::control::Object({{"titleBarCollapsed", snowdesktop::control::Boolean(!widget.ViewCollapsed())}}));
     if (!ApplyNativeWidgetSettings(state, patch)) MessageBeep(MB_ICONWARNING);
 }
 

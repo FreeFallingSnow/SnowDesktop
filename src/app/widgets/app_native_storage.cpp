@@ -72,7 +72,8 @@ void DesktopApp::DrawNativeStorage(const snowdesktop::native_widgets::Item& item
     context->SetTransform(D2D1::Matrix3x2F::Translation(
         static_cast<float>(offset.x - bounds.left), static_cast<float>(offset.y - bounds.top)));
     const POINT cursor = lastMousePoint_;
-    if (SuppressDesktopWidgetDragTargets() || IsPointOccludedByLuaWidgetPanel(cursor) ||
+    if ((!nativeWidgets_->Hovered(item.id) && !dragSession_.IsActive()) ||
+        SuppressDesktopWidgetDragTargets() || IsPointOccludedByLuaWidgetPanel(cursor) ||
         (!GetInlineFolderPreviewData(*widget) && IsPointOccludedByOpenPopup(cursor)))
         lastMousePoint_ = {LONG_MIN, LONG_MIN};
 
@@ -195,7 +196,12 @@ LRESULT DesktopApp::HandleNativeStorageInput(HWND window, const std::wstring& id
         break;
     }
     case WM_MOUSELEAVE:
-        if (snowdesktop::private_pointer::Capture() != window) OnMouseLeave();
+        // A delayed leave from the old card must not clear the new card's
+        // pointer. Fold the old frame even if a popup or capture owns input.
+        if (snowdesktop::private_pointer::Capture() != window &&
+            nativeWidgets_->WindowAt(screen) == nullptr)
+            OnMouseLeave();
+        UpdateWidgetHoverExpansion(lastMousePoint_);
         break;
     case WM_CANCELMODE:
     case WM_CAPTURECHANGED:

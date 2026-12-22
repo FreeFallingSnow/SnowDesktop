@@ -234,7 +234,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
                 if (IsGroupedWidget(widget) || IsRectEmpty(&widget.bounds) ||
                     (desktopIconsHidden_ && !widget.keepWhenDesktopHidden)) continue;
                 const RECT visible = GetStandaloneWidgetFrameRect(widget);
-                const RECT frame = widget.showOnHoverOnly && !widget.selected
+                const RECT frame = widget.ViewHoverOnly() && !widget.selected
                     ? GetDesktopWidgetHoverFrameRect(widget, visible) : visible;
                 if (PtInRect(&frame, pt))
                 {
@@ -243,7 +243,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
                 }
             }
         }
-        if (hit < widgets_.size() && widgets_[hit].showOnHoverOnly && !widgets_[hit].selected &&
+        if (hit < widgets_.size() && widgets_[hit].ViewHoverOnly() && !widgets_[hit].selected &&
             !HasSelectedFilesInWidget(hit))
         {
             RestoreInteractionInputFocus(true);
@@ -253,7 +253,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
             return;
         }
         const bool clearHiddenSelection = std::ranges::any_of(widgets_, [&](const auto& widget) {
-            return widget.showOnHoverOnly && widget.selected &&
+            return widget.ViewHoverOnly() && widget.selected &&
                 (hit >= widgets_.size() || &widget != &widgets_[hit]);
         });
         if (clearHiddenSelection && ClearSelection()) InvalidateRect(hwnd_, nullptr, FALSE);
@@ -436,7 +436,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
                     popupOwnedByPointDock))
         {
             const RECT ownerFrame = GetStandaloneWidgetFrameRect(widgets_[popupWidgetIndex_]);
-            const bool touchingOwner = touchPress && widgets_[popupWidgetIndex_].showOnHoverOnly &&
+            const bool touchingOwner = touchPress && widgets_[popupWidgetIndex_].ViewHoverOnly() &&
                 widgets_[popupWidgetIndex_].selected && PtInRect(&ownerFrame, pt);
             CloseCollectionPopup(!touchingOwner);
             collectionPopupClosedByPointerDown = true;

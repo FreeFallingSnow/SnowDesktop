@@ -1,6 +1,7 @@
 #include "desktop_content_migration_mask.h"
 #include "common/l10n.h"
 #include "platform/shell_overlay_window.h"
+#include "ui/render/desktop_mask_card.h"
 
 #include <algorithm>
 #include <new>
@@ -18,69 +19,62 @@ struct DesktopContentMigrationMask::Progress
     std::wstring title;
     std::vector<HWND> windows;
 
-    static RECT Panel(HWND window)
+    struct Lease
     {
-        RECT client{};
-        GetClientRect(window, &client);
-        const auto dpi = GetDpiForWindow(window);
-        const LONG width = std::min<LONG>(client.right, MulDiv(460, dpi, 96));
-        const LONG height = std::min<LONG>(client.bottom, MulDiv(108, dpi, 96));
-        const LONG x = (client.right - width) / 2, y = (client.bottom - height) / 2;
-        return {x, y, x + width, y + height};
-    }
+        std::weak_ptr<Progress> owner;
+        DesktopMaskCard surface;
+        SIZE size{};
+        UINT dpi{};
+    };
 
-    void Paint(HWND window, HDC dc, RECT damage) const
+    bool Paint(HWND window) const
     {
-        const auto dpi = GetDpiForWindow(window);
-        const auto px = [dpi](int value) { return MulDiv(value, dpi, 96); };
-        HIGHCONTRASTW contrast{sizeof(contrast)};
-        const bool high = SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0) &&
-            (contrast.dwFlags & HCF_HIGHCONTRASTON);
-        const COLORREF paper = high ? GetSysColor(COLOR_WINDOW) : light ? RGB(243, 244, 247) : RGB(25, 27, 33);
-        const COLORREF text = high ? GetSysColor(COLOR_WINDOWTEXT) : light ? RGB(26, 30, 38) : RGB(245, 246, 249);
-        const auto fill = [&](RECT area, COLORREF color) {
-            SetDCBrushColor(dc, color);
-            FillRect(dc, &area, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
-        };
-        fill(damage, paper);
-        const RECT panel = Panel(window);
-        RECT line = panel;
-        line.bottom = panel.top + px(40);
-        SetBkMode(dc, TRANSPARENT);
-        SetTextColor(dc, text);
-        const auto label = [&](const std::wstring& value, int size, int weight) {
-            const HFONT font = CreateFontW(-px(size), 0, 0, 0, weight, FALSE, FALSE, FALSE,
-                DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY,
-                DEFAULT_PITCH, L"Segoe UI");
-            const auto previous = font ? SelectObject(dc, font) : nullptr;
-            DrawTextW(dc, value.c_str(), -1, &line,
-                DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
-            if (font) { SelectObject(dc, previous); DeleteObject(font); }
-        };
-        label(title, 20, FW_SEMIBOLD);
-        RECT bar = panel;
-        const LONG pad = (std::max)(0L, (panel.right - panel.left - px(284)) / 2);
-        bar.left += pad;
-        bar.right -= pad;
-        bar.top += px(54);
-        bar.bottom = bar.top + px(4);
-        fill(bar, high ? GetSysColor(COLOR_GRAYTEXT) : light ? RGB(210, 215, 226) : RGB(69, 75, 87));
-        bar.right = bar.left + MulDiv(bar.right - bar.left, completed, total);
-        fill(bar, high ? GetSysColor(COLOR_HIGHLIGHT) : light ? RGB(0, 99, 190) : RGB(119, 188, 255));
-        line.top = panel.top + px(67);
-        line.bottom = panel.bottom;
-        label(std::to_wstring(completed) + L" / " + std::to_wstring(total), 14, FW_NORMAL);
+        auto* lease = reinterpret_cast<Lease*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+        if (!lease) return false;
+        if (!lease->dpi) lease->dpi = GetDpiForWindow(window);
+        return lease->surface.Present(window, lease->size.cx, lease->size.cy, lease->dpi, light,
+            [this](HDC dc, int w, int h, bool contrast) {
+                const auto px = [h](int value) { return MulDiv(value, h, DesktopMaskCard::Height); };
+                const int x = w / 2;
+                const auto accent = contrast ? GetSysColor(COLOR_HIGHLIGHT) :
+                    (light ? RGB(0, 103, 192) : RGB(96, 193, 255));
+                const auto pen = CreatePen(PS_SOLID, std::max(1, px(2)), GetTextColor(dc));
+                const auto oldPen = SelectObject(dc, pen);
+                const auto oldBrush = SelectObject(dc, GetStockObject(NULL_BRUSH));
+                // Folder tab above the rounded front pocket.
+                const POINT tab[]{{x - px(18), px(38)}, {x - px(18), px(29)}, {x - px(6), px(29)},
+                    {x - px(1), px(34)}, {x + px(16), px(34)}, {x + px(16), px(38)}};
+                Polyline(dc, tab, static_cast<int>(std::size(tab)));
+                RoundRect(dc, x - px(18), px(38), x + px(19), px(59), px(7), px(7));
+                SelectObject(dc, oldPen);
+                DeleteObject(pen);
+                DesktopMaskCard::Line(dc, w, h, title, 72, 107, 25, FW_SEMIBOLD);
+                DesktopMaskCard::Line(dc, w, h, std::to_wstring(completed) + L" / " + std::to_wstring(total),
+                    111, 138, 16, FW_NORMAL);
+                SelectObject(dc, GetStockObject(NULL_PEN));
+                SelectObject(dc, GetStockObject(DC_BRUSH));
+                const int half = std::min(x, px(150));
+                const auto track = [&](int length, COLORREF color) {
+                    if (!length) return;
+                    SetDCBrushColor(dc, color);
+                    RoundRect(dc, x - half, px(158), x - half + length, px(163), px(5), px(5));
+                };
+                track(2 * half, contrast ? GetSysColor(COLOR_GRAYTEXT) : light ? RGB(215, 215, 215) : RGB(71, 71, 71));
+                track(MulDiv(2 * half, completed, total), accent);
+                SelectObject(dc, oldBrush);
+                SelectObject(dc, oldPen);
+            });
     }
 
     static LRESULT CALLBACK Proc(HWND window, UINT message, WPARAM wp, LPARAM lp)
     {
         // Keep only a weak reference here. A discarded Shell completion or
         // shutdown can release the batch without calling into another thread.
-        using Lease = std::weak_ptr<Progress>;
         if (message == WM_NCCREATE)
         {
             auto* source = static_cast<std::shared_ptr<Progress>*>(reinterpret_cast<CREATESTRUCTW*>(lp)->lpCreateParams);
-            auto* lease = new (std::nothrow) Lease(*source);
+            const auto* create = reinterpret_cast<CREATESTRUCTW*>(lp);
+            auto* lease = new (std::nothrow) Lease{*source, {}, {create->cx, create->cy}, 0};
             if (!lease) return FALSE;
             SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(lease));
         }
@@ -97,14 +91,13 @@ struct DesktopContentMigrationMask::Progress
             if (message == WM_PAINT)
             {
                 PAINTSTRUCT paint{};
-                const auto dc = BeginPaint(window, &paint);
-                if (const auto progress = lease->lock()) progress->Paint(window, dc, paint.rcPaint);
+                BeginPaint(window, &paint);
                 EndPaint(window, &paint);
                 return 0;
             }
             if (message == WM_TIMER)
             {
-                const auto progress = lease->lock();
+                const auto progress = lease->owner.lock();
                 if (!progress || !IsWindow(progress->desktop)) DestroyWindow(window);
                 else
                 {
@@ -181,15 +174,13 @@ void DesktopContentMigrationMask::Show(HINSTANCE instance, HWND desktop, bool li
             Progress::ClassName, L"", WS_POPUP, r.left, r.top, r.right - r.left, r.bottom - r.top,
             nullptr, nullptr, GetModuleHandleW(nullptr), &progress);
         if (!window) return TRUE;
-        if (!SetLayeredWindowAttributes(window, 0, 240, LWA_ALPHA) || !SetTimer(window, 1, 180, nullptr))
+        if (!progress->Paint(window) || !SetTimer(window, 1, 180, nullptr))
         {
             DestroyWindow(window);
             return TRUE;
         }
         progress->windows.push_back(window);
         progress->Place(window);
-        InvalidateRect(window, nullptr, FALSE);
-        UpdateWindow(window);
         return TRUE;
     }, reinterpret_cast<LPARAM>(&progress_));
 }
@@ -199,12 +190,11 @@ void DesktopContentMigrationMask::Update(bool storing, int finished)
     if (!progress_) return;
     progress_->title = storing ? _LW("settings.desktopContentStorage.migratingIn") :
         _LW("settings.desktopContentStorage.migratingOut");
-    progress_->completed = finished;
+    progress_->completed = std::clamp(finished, 0, progress_->total);
     for (const auto window : progress_->windows)
     {
         if (!IsWindow(window)) continue;
-        const RECT damage = Progress::Panel(window);
-        InvalidateRect(window, &damage, FALSE);
+        progress_->Paint(window);
     }
 }
 }
