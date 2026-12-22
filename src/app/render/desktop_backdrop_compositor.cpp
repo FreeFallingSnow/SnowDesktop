@@ -1366,6 +1366,7 @@ struct DesktopBackdropCompositor::Impl
             flags |= SWP_NOZORDER;
         if (!visibilityMatches)
             flags |= visible ? SWP_SHOWWINDOW : SWP_HIDEWINDOW;
+        snowdesktop::performance::Scope placeWindow("render", "backdrop.sync_window_pos");
         return SetWindowPos(
             backdropWindow,
             pairedZOrder ? nullptr : contentWindow,
@@ -1710,6 +1711,7 @@ struct DesktopBackdropCompositor::Impl
                 if (geometry) context->FillGeometry(geometry, ink.get());
                 for (const auto& layer : layers)
                 {
+                    snowdesktop::performance::Value("render", "backdrop.icon_mask.opacity", {}, layer.opacity);
                     ink->SetOpacity(layer.opacity);
                     context->FillGeometry(layer.outline.Get(), ink.get());
                 }
@@ -1758,6 +1760,8 @@ struct DesktopBackdropCompositor::Impl
             }
             return;
         }
+        snowdesktop::performance::Scope moveScene("render",
+            onPopup ? "backdrop.scene_to_popup" : "backdrop.scene_to_content");
         auto children = placementRoot.Children();
         if (onPopup)
         {
@@ -2092,6 +2096,8 @@ struct DesktopBackdropCompositor::Impl
             std::equal(previous.masks.begin(), previous.masks.end(),
                 geometry.strongerMasks.begin(), geometry.strongerMasks.end(),
                 [](const auto& a, const auto& b) { return a.first == b.first; });
+        snowdesktop::performance::Scope paintMask("render",
+            reuse ? "backdrop.icon_mask.repaint" : "backdrop.icon_mask.create");
         const POINT inset{allocation.left - next.bounds.left, allocation.top - next.bounds.top};
         if (reuse)
         {
@@ -3470,7 +3476,15 @@ bool DesktopBackdropCompositor::Impl::ApplyPanelIconRegions(std::uintptr_t owner
             cached.fixedIslandSample != fixedIslandSample ||
             cached.configuredIconRadius != configuredRadius ||
             !std::equal(cached.icons.begin(), cached.icons.end(), icons.begin(), icons.end(), blur::SameIcon);
-        if (!changed && panel->iconRegionsApplied) return true;
+        if (!changed && panel->iconRegionsApplied)
+        {
+            if (boundSamplesToOutline)
+                snowdesktop::performance::Value("render", "backdrop.cached_mask_count", {},
+                    static_cast<double>(cached.sample.masks.size()), ownerKey);
+            return true;
+        }
+        snowdesktop::performance::Scope applyRegions("render",
+            changed ? "backdrop.icon_regions.rebuild" : "backdrop.icon_regions.reapply");
         if (changed)
         {
             Impl::PanelVisual::IconRegions next;
@@ -3560,6 +3574,7 @@ bool DesktopBackdropCompositor::Impl::ApplyPanelIconRegions(std::uintptr_t owner
                     // Keep one uniform parent blur and the correct outline if
                     // an effect or mask surface is rejected by the backend.
                     if (iconsOnly) throw;
+                    snowdesktop::performance::Value("render", "backdrop.icon_mask.fallback", {}, error.code(), ownerKey);
                     lastError = FormatHresult(L"backdrop.icon_radius_mask", error.code());
                 }
             }

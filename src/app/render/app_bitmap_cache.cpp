@@ -676,20 +676,18 @@ void DesktopApp::RegisterIconBackdrop(ID2D1RenderTarget* target, RECT frame,
     if (renderingPersistentDockHost_)
     {
         auto& host = *renderingPersistentDockHost_;
+        snowdesktop::PanelBackdropIcon icon{frame, appearance.shape,
+            appearance.glassBlurRadius, std::move(contentClip), opacity};
         if (host.collectingPanelIcons && host.collectingMergedGlass)
         {
             if (opacity > 0.0f)
             {
-                snowdesktop::PanelBackdropIcon icon{frame, appearance.shape,
-                    appearance.glassBlurRadius, std::move(contentClip)};
                 icon.Offset(virtualLeft_, virtualTop_);
                 host.mergedGlassIcons.push_back(std::move(icon));
             }
             return;
         }
         compositor = &host.backdrop;
-        snowdesktop::PanelBackdropIcon icon{frame, appearance.shape,
-            appearance.glassBlurRadius, std::move(contentClip)};
         icon.Offset(-host.sourceRect.left, -host.sourceRect.top);
         if (host.collectingPanelIcons && opacity > 0.0f &&
             compositor->CollectStagedPanelIcon(reinterpret_cast<std::uintptr_t>(host.container), icon)) return;

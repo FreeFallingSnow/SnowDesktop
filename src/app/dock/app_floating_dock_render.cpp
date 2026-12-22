@@ -159,9 +159,9 @@ bool DesktopApp::RenderFloatingDockCompositionFrame(
     RECT contentFrame{};
     GetClientRect(host.hwnd, &contentFrame);
     RECT patch{};
-    const bool canPatch = preserveExistingFrame && !replacingSurface && !recoveringBackdrop &&
-        !host.windowRegionPending && !host.compositionRenderRecoveryPending &&
-        !merged && !host.presentationMerged && !host.mergedPresentationActive &&
+    const bool reuseDirectSurface = preserveExistingFrame && !replacingSurface && !recoveringBackdrop &&
+        !host.compositionRenderRecoveryPending && !merged && !host.presentationMerged && !host.mergedPresentationActive;
+    const bool canPatch = reuseDirectSurface && !host.windowRegionPending &&
         IntersectRect(&patch, &contentFrame, &requestedDamage) && !EqualRect(&patch, &contentFrame);
     DockContainer::VisualFootprint footprint;
     const bool reuseFootprint = widgetContentPaint && canPatch;
@@ -286,10 +286,10 @@ bool DesktopApp::RenderFloatingDockCompositionFrame(
             E_FAIL, preserveExistingFrame && !recoveringBackdrop);
         return false;
     }
-    // A widget patch updates the existing WUC scene. Rebinding the unchanged
-    // transparent DirectComposition surface would submit a separate frame.
-    // Check after drawing so newly requested thumbnails still get published.
-    const bool sceneOnly = partial && widgetContentPaint && !host.windowRegionPending &&
+    // Even a full WUC repaint can reuse the transparent DirectComposition
+    // surface. Avoid a separate commit before the glass masks are applied.
+    // Check after drawing so region and thumbnail changes still get published.
+    const bool sceneOnly = reuseDirectSurface && !host.windowRegionPending &&
         !compositionCommitPending_ && host.liveThumbnails.Empty();
     if (!sceneOnly)
     {
