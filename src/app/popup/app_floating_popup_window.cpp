@@ -10,6 +10,7 @@
 #include "diagnostics/window_order_log.h"
 #include "common/utils.h"
 #include "layout/floating_popup_rules.h"
+#include "settings/animation_settings.h"
 #include "app/dock/persistent_dock_host.h"
 #include "dock/dock_window_preview.h"
 #include "ui/render/ui_presentation_scope.h"
@@ -1225,7 +1226,8 @@ void DesktopApp::ApplyCollectionPopupBackdropAnimationFrame(bool submit)
         const RECT panel = GetLuaWidgetPanelRect();
         const POINT anchor = GetLuaWidgetPanelAnimationAnchor(panel);
         const auto key = reinterpret_cast<std::uintptr_t>(&luaWidgetPanelAnimation_);
-        if (luaWidgetPanelRequest_.barPopupEdge)
+        if (luaWidgetPanelRequest_.barPopupEdge &&
+            snowdesktop::animation::RuntimeBarPopupEffect() == snowdesktop::animation::BarSlide)
         {
             const POINT offset = GetLuaWidgetPanelSlideOffset(panel);
             const RECT projected = GetLuaWidgetPanelVisualRect();

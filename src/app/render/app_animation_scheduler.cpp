@@ -27,6 +27,7 @@ void DesktopApp::ApplyAnimationPreferences(bool systemChanged)
     if (systemChanged) (void)motion::SystemAnimationsEnabled(true);
     const bool modeChanged = motion::detail::mode.load() != generalSettings_.animationMode;
     const bool popupChanged = motion::detail::popupEffect.load() != generalSettings_.popupAnimationEffect;
+    const bool barPopupChanged = motion::detail::barPopupEffect.load() != generalSettings_.barPopupAnimationEffect;
     const bool speedChanged = motion::detail::speed.load() != generalSettings_.animationSpeed;
     const bool frameLimitChanged = motion::detail::frameLimit.load() != generalSettings_.animationFrameLimit;
     const int windowEffect = snowdesktop::runtime_modules::Allowed(snowdesktop::runtime_modules::Module::WindowMinimize)
@@ -40,7 +41,8 @@ void DesktopApp::ApplyAnimationPreferences(bool systemChanged)
         generalSettings_.popupAnimationEffect, generalSettings_.animationSpeed,
         generalSettings_.animationFrameLimit, generalSettings_.animationEnergySaver,
         generalSettings_.animationOnBattery, windowEffect,
-        static_cast<int>(dockSettings_.position), generalSettings_.animationSpeedOverrides);
+        static_cast<int>(dockSettings_.position), generalSettings_.animationSpeedOverrides,
+        generalSettings_.barPopupAnimationEffect);
 
     const bool fade = generalSettings_.popupAnimationEffect == motion::Fade;
     const double popupDuration = motion::RuntimeDurationScale(motion::SpeedScene::Popup);
@@ -51,7 +53,8 @@ void DesktopApp::ApplyAnimationPreferences(bool systemChanged)
     popupAnimation_.Configure(fade, popupDuration *
         (popupWidget && UsesCollectionPopupFan(*popupWidget) ? 2.4 : 1.0),
         !(popupWidget && UsesCollectionPopupFan(*popupWidget)));
-    luaWidgetPanelAnimation_.Configure(fade && !luaWidgetPanelRequest_.barPopupEdge, popupDuration, true);
+    const bool fromBar = luaWidgetPanelRequest_.barPopupEdge.has_value();
+    luaWidgetPanelAnimation_.Configure(motion::WidgetPanelEffect(fromBar) == motion::Fade, popupDuration, true);
 
     // Finish the old timeline when its duration/effect changes.
     // Closing finalizers also preserve queued actions and pending popup opens.
@@ -65,7 +68,9 @@ void DesktopApp::ApplyAnimationPreferences(bool systemChanged)
             ApplyCollectionPopupBackdropAnimationFrame();
         }
     }
-    if ((transitionChanged || popupSpeedChanged) && luaWidgetPanelAnimation_.IsAnimating())
+    const bool widgetEffectChanged = fromBar ? barPopupChanged : popupChanged;
+    if ((systemChanged || modeChanged || widgetEffectChanged || speedChanged || popupSpeedChanged) &&
+        luaWidgetPanelAnimation_.IsAnimating())
     {
         if (luaWidgetPanelAnimation_.IsClosing()) FinalizeCloseLuaWidgetPanel();
         else
@@ -221,7 +226,8 @@ void DesktopApp::EnsureUiAnimationFrame()
                             InvalidateRect(hwnd_, &dirty, FALSE);
                             UpdateFloatingPopupWindowBounds(true);
                         }
-                        else if (luaWidgetPanelRequest_.barPopupEdge)
+                        else if (luaWidgetPanelRequest_.barPopupEdge &&
+                            snowdesktop::animation::RuntimeBarPopupEffect() == snowdesktop::animation::BarSlide)
                             UpdateFloatingPopupWindowBounds(true);
                         else if (
                             UpdateLuaWidgetPanelCompositionAnimation(false))

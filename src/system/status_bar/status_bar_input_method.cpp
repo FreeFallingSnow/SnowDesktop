@@ -439,6 +439,7 @@ struct Service::Impl
     std::uint64_t selectionRequest = 0;
     std::uint64_t sampledRequest = 0;
     ULONGLONG modeReadUntil = 0;
+    ULONGLONG pickerReadUntil = 0;
     detail::DisplayCache display;
     std::shared_ptr<NativeState> native;
     std::wstring nativeModeName = native_menu::ModeButtonName();
@@ -449,18 +450,22 @@ struct Service::Impl
     std::jthread worker{[this](std::stop_token stop) {
         Snapshot previousTarget;
         ULONGLONG nextIdleRead = 0;
+        ULONGLONG nextModeRead = 0;
         std::uint64_t confirmingRequest = 0;
         while (!stop.stop_requested())
         {
             std::optional<ContextRequest> request;
             bool samplePending = false;
+            bool pickerActive = false;
             bool confirmOpening = false;
             std::uint64_t selection = 0;
             {
                 std::lock_guard lock(mutex);
                 request = std::exchange(contextRequest, {});
                 selection = selectionRequest;
-                samplePending = selection != sampledRequest || GetTickCount64() < modeReadUntil;
+                const auto tick = GetTickCount64();
+                samplePending = selection != sampledRequest || (tick < modeReadUntil && tick >= nextModeRead);
+                pickerActive = tick < pickerReadUntil;
             }
             if (request && !stop.stop_requested())
             {
@@ -483,13 +488,15 @@ struct Service::Impl
             LASTINPUTINFO input{sizeof(input)};
             const bool recentlyActive = !GetLastInputInfo(&input) || GetTickCount() - input.dwTime < idleIntervalMs;
             const auto now = GetTickCount64();
-            if (request || samplePending || recentlyActive || target != previousTarget || now >= nextIdleRead)
+            const bool readMode = request || samplePending || target != previousTarget ||
+                (recentlyActive && now >= nextModeRead) || now >= nextIdleRead;
+            if (readMode || pickerActive)
             {
                 // Identical HKLs can have different TSF profiles and IME
                 // conversion modes. Keep periodic readback for programmatic
                 // switches while input and focus are still.
                 previousTarget = target;
-                nextIdleRead = now + idleIntervalMs;
+                bool publishSnapshot = readMode;
                 Snapshot next;
                 TF_INPUTPROCESSORPROFILE active{};
                 {
@@ -501,7 +508,6 @@ struct Service::Impl
                     detail::ProfileReader profiles;
                     if (SUCCEEDED(apartment.result) && target.layout && !target.menuActive)
                         profiles.Active(active);
-                    // The slide shows its initial scene until the handoff.
                     // A click may beat Windows publishing the new TIP. If we
                     // still see the previous TIP, confirm it once BEFORE the
                     // picker draws. A new identity can be used immediately.
@@ -511,6 +517,7 @@ struct Service::Impl
                         const bool changed = activeProfile.dwProfileType && active.dwProfileType &&
                             active.langid == LOWORD(reinterpret_cast<ULONG_PTR>(target.layout)) &&
                             !SameProfile(activeProfile, active);
+                        publishSnapshot = publishSnapshot || changed;
                         confirmOpening = selection != sampledRequest && selection != confirmingRequest && !changed;
                         if (confirmOpening) confirmingRequest = selection;
                         else
@@ -520,16 +527,19 @@ struct Service::Impl
                             activeLayout = target.layout;
                         }
                     }
-                    if (!confirmOpening && SUCCEEDED(apartment.result))
+                    if (!confirmOpening && publishSnapshot && SUCCEEDED(apartment.result))
                     {
+                        nextIdleRead = now + idleIntervalMs;
+                        nextModeRead = now + 200;
                         try { next = Read(profiles, std::move(target), active); } catch (...) { /* Unavailable, never stale. */ }
                     }
                 }
                 std::lock_guard lock(mutex);
-                if (!confirmOpening && selection == selectionRequest) snapshot = std::move(next);
+                if (!confirmOpening && publishSnapshot && selection == selectionRequest) snapshot = std::move(next);
             }
             std::unique_lock lock(mutex);
-            wake.wait_for(lock, stop, std::chrono::milliseconds(confirmOpening ? 80 : 200), [this, selection] {
+            const auto delay = confirmOpening ? 80 : GetTickCount64() < pickerReadUntil ? 32 : 200;
+            wake.wait_for(lock, stop, std::chrono::milliseconds(delay), [this, selection] {
                 return contextRequest.has_value() || selectionRequest != selection;
             });
         }
@@ -548,6 +558,7 @@ void Service::RequestSelectionSample()
 {
     std::lock_guard lock(impl_->mutex);
     ++impl_->selectionRequest;
+    impl_->pickerReadUntil = GetTickCount64() + 250;
     impl_->wake.notify_one();
 }
 bool Service::SelectionSampleReady() const
@@ -563,6 +574,9 @@ void Service::RefreshSelection(std::vector<Choice>& choices, bool& menuAvailable
     HKL layout = nullptr;
     {
         std::lock_guard lock(impl_->mutex);
+        // Only the open picker keeps fast identity sampling alive. IME mode
+        // reads keep their usual cadence, including foreign-window messages.
+        impl_->pickerReadUntil = GetTickCount64() + 150;
         if (impl_->sampledRequest != impl_->selectionRequest || !impl_->activeProfile.dwProfileType ||
             impl_->activeProfile.langid != LOWORD(reinterpret_cast<ULONG_PTR>(impl_->activeLayout))) return;
         active = impl_->activeProfile;

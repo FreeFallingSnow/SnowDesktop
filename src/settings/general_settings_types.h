@@ -108,6 +108,7 @@ struct GeneralSettings
     snowdesktop::StatusBarSettings statusBar;
     int animationMode = snowdesktop::animation::DefaultMode;
     int popupAnimationEffect = 2;
+    int barPopupAnimationEffect = snowdesktop::animation::BarSlide;
     int contextMenuSubmenuEffect = snowdesktop::animation::submenu_effect::Off;
     int widgetHoverExpandEffect = snowdesktop::animation::NoEffect;
     static constexpr int kDefaultWidgetHoverVisibilityEffect = snowdesktop::animation::Fade;

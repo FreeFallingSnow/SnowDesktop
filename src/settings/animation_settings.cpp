@@ -19,6 +19,7 @@ namespace detail
 {
 std::atomic<int> mode{DefaultMode};
 std::atomic<int> popupEffect{Scale};
+std::atomic<int> barPopupEffect{BarSlide};
 std::atomic<int> speed{1};
 std::atomic<int> frameLimit{0};
 std::atomic<bool> energySaver{true};
@@ -132,10 +133,11 @@ bool SystemAnimationsEnabled(bool refresh) noexcept
 
 void SetRuntimePreferences(int mode, int popupEffect, int speed,
     int frameLimit, bool energySaver, bool onBattery, int windowEffect,
-    int dockPosition, const SpeedOverrides& overrides) noexcept
+    int dockPosition, const SpeedOverrides& overrides, int barPopupEffect) noexcept
 {
     detail::mode.store(NormalizeMode(mode), std::memory_order_relaxed);
     detail::popupEffect.store(NormalizePopupEffect(popupEffect), std::memory_order_relaxed);
+    detail::barPopupEffect.store(NormalizeBarPopupEffect(barPopupEffect), std::memory_order_relaxed);
     detail::speed.store(NormalizeSpeed(speed), std::memory_order_relaxed);
     for (std::size_t i = 0; i < scenePresets.size(); ++i)
         scenePresets[i].store(NormalizeSpeedOverride(overrides.*kSpeedOverrideMembers[i]) + 1,
@@ -175,6 +177,12 @@ int RuntimePopupEffect() noexcept
 {
     return RuntimeAnimationsEnabled()
         ? detail::popupEffect.load(std::memory_order_relaxed) : NoEffect;
+}
+
+int RuntimeBarPopupEffect() noexcept
+{
+    return RuntimeAnimationsEnabled()
+        ? detail::barPopupEffect.load(std::memory_order_relaxed) : NoEffect;
 }
 
 int RuntimeWindowEffect() noexcept

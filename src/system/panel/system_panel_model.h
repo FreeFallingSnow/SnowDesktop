@@ -100,6 +100,7 @@ public:
     SystemPanelModel(SystemPanelSource, StatusBarSettings, StatusBarAction, bool calendarStacked=false);
     ~SystemPanelModel();
     void Refresh(float availableHeight = 800, float availableWidth = 0);
+    bool RefreshInputMethodSelection();
     void Select(std::string page);
     bool Invoke(std::string_view id, std::optional<float> value = {});
     bool Drop(std::string_view key, D2D1_POINT_2F);

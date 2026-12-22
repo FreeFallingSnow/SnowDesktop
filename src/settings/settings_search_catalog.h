@@ -115,6 +115,8 @@ constexpr StaticSearchDefinition kStaticSearchDefinitions[] = {
         "settings.animation.nativeWindowSlide", "settings.animation.nativeWindowSlide.description"},
     {SettingsPage::AnimationPerformance, "animation.popup",
         "settings.animation.popup", "settings.animation.popup.description"},
+    {SettingsPage::AnimationPerformance, "animation.barPopup",
+        "settings.animation.barPopup", "settings.animation.barPopup.description"},
     {SettingsPage::AnimationPerformance, "animation.submenuEntrance",
         "settings.animation.submenuEntrance", "settings.animation.submenuEntrance.description"},
     {SettingsPage::AnimationPerformance, "animation.widgetHoverExpand",

@@ -217,7 +217,7 @@ struct SystemPanel::Impl
     };
     std::optional<ComposedSlide> composedSlide;
     bool arrangeAfterSlide = false;
-    bool inputMethodOpening = false;
+    int panelEffect = animation::BarSlide;
     std::optional<InputMethodPresentation> inputMethodScene;
     std::optional<PanelResize> resize;
     UiScheduleToken resizeToken = 0;
@@ -326,15 +326,9 @@ struct SystemPanel::Impl
     }
     float HiddenSlideOffset() const
     {
-        // A moving selection passes through the final position of other
-        // profiles. Keep the whole picker in place and fade it as one scene.
-        if (FadesInPlace()) return 0.f;
+        if (panelEffect != animation::BarSlide) return 0.f;
         return current && current->monitorLayout.position == DockPosition::Bottom
             ? static_cast<float>(height) : -static_cast<float>(height);
-    }
-    bool FadesInPlace() const
-    {
-        return current && current->action == StatusBarAction::InputMethodPanel;
     }
     float SlideOffset() const
     {
@@ -642,6 +636,7 @@ struct SystemPanel::Impl
         if(updatedAppearance) request.appearance=*updatedAppearance;
         if(!Ensure())return;current=std::move(request);const auto& r=*current;monitor=r.Monitor();
         inputMethodScene.reset();
+        panelEffect = animation::RuntimeBarPopupEffect();
         const UINT dpi = GetDpiForWindow(r.owner);
         preferredScale = (dpi ? static_cast<float>(dpi) / 96.f : 1.f) * r.monitorLayout.scale;
         auto source=LiveSystemPanelSource(r.data);source.calendar=calendar;source.tray=[service=r.tray]{return service?service->Current():tray::Snapshot{};};
@@ -678,10 +673,7 @@ struct SystemPanel::Impl
             if(!r.confirmPower.empty())FocusControlPage(false);
             else NativeTooltip::RestackHoveredAbove(window);
         }
-        // Reconcile a switch that finished during opening. A picker can
-        // update its contents during the fade without restarting the motion.
-        inputMethodOpening = r.action == StatusBarAction::InputMethodPanel;
-        SetTimer(window,1,inputMethodOpening ? 120 : 500,nullptr);
+        SetTimer(window,1,r.action == StatusBarAction::InputMethodPanel ? 32 : 500,nullptr);
         if(r.action==StatusBarAction::Tray&&r.tray)r.tray->SubscribeChanges(window);
         ReportTrayState(showing&&!closing&&current&&current->action==StatusBarAction::Tray&&IsWindowVisible(window)?monitor:nullptr);
     }
@@ -775,7 +767,7 @@ struct SystemPanel::Impl
         // Preserve fixed hit targets while an existing gesture or tray menu owns them.
         const bool animate = allowResize && scheduler && IsWindowVisible(window) && !slide.IsAnimating() &&
             !current->trayDragCapture && !committingTrayDrop && !dropIndicator && !context.process &&
-            !touchContact.Active() && GetCapture() != window && animation::RuntimePopupEffect() != animation::NoEffect;
+            !touchContact.Active() && GetCapture() != window && animation::RuntimeBarPopupEffect() != animation::NoEffect;
         if (animate)
         {
             if (resize && resize->Targets(next)) return ApplyGeometry({previous, cards});
@@ -829,7 +821,7 @@ struct SystemPanel::Impl
         // Prepare the first composited frame before starting the easing clock.
         if (!resize->started) resize->started = now;
         const double elapsed = now - *resize->started;
-        if (elapsed >= resize->timeline.durationMilliseconds || animation::RuntimePopupEffect() == animation::NoEffect)
+        if (elapsed >= resize->timeline.durationMilliseconds || animation::RuntimeBarPopupEffect() == animation::NoEffect)
         {
             FinishResize();
             return false;
@@ -1008,10 +1000,10 @@ struct SystemPanel::Impl
         return S_OK;
     }
 
-    void Paint(bool geometryOnly = false)
+    void Paint(bool geometryOnly = false, bool selectionOnly = false)
     {
         if(!model||!current||!visual||closing||width<=0||height<=0)return;
-        if (composedSlide) { paintDirty = true; return; }
+        if (composedSlide && !selectionOnly) { paintDirty = true; return; }
         performance::Scope trace("system.panel", "paint");
         const SIZE buffer{width, height};
         if (!surface || buffer.cx != surfaceSize.cx || buffer.cy != surfaceSize.cy)
@@ -1055,12 +1047,18 @@ struct SystemPanel::Impl
             resizeDrawContext.Reset();
             return;
         }
-        backdrop.SetSrgbRootPose(FadesInPlace() ? slide.GetVisual().opacity : 1.f, 0.f, SlideOffset());
-        if (FAILED(backdrop.SetDirectContentForSrgb(
-                srgbKey, srgbPresented, composition.Get(), visual.Get(), surface.Get())) ||
-            FAILED(composition->Commit()))
-            return;
-        backdrop.OnDirectContentCommitted(composition.Get());
+        // During a compositor slide, replace the scene pixels without
+        // reattaching the stationary visual or overwriting the offset curve.
+        if (!composedSlide)
+        {
+            backdrop.SetSrgbRootPose(1.f, 0.f, SlideOffset());
+            if (panelEffect != animation::BarSlide) SetPanelPose();
+            if (FAILED(backdrop.SetDirectContentForSrgb(
+                    srgbKey, srgbPresented, composition.Get(), visual.Get(), surface.Get())) ||
+                FAILED(composition->Commit()))
+                return;
+            backdrop.OnDirectContentCommitted(composition.Get());
+        }
         if (!backdrop.CommitSrgbContent()) return;
         performance::Value("system.panel", "paint.pixels", {}, static_cast<double>(buffer.cx) * buffer.cy);
         if (current && current->action == StatusBarAction::InputMethodPanel && model) RecordInputMethodScene();
@@ -1123,20 +1121,30 @@ struct SystemPanel::Impl
             showing && !closing && !modal && !slide.IsAnimating(), offset.x);
     }
 
-    void PosePickerFade()
+    void SetPanelPose()
     {
-        // No geometry changes between ticks. Submit only the two opacities
-        // on the shared compositor, leaving the input region and pixels alone.
-        performance::Scope trace("system.panel", "input_method.fade");
-        const float opacity = slide.GetVisual().opacity;
-        backdrop.SetSrgbRootPose(opacity, 0.f, 0.f);
+        // All cards share one anchor in panel coordinates. Keep the body and
+        // the glass on the same curve, including a reversal during opening.
+        const float progress = panelEffect == animation::NoEffect ? 1.f : slide.GetVisual().opacity;
+        const float factor = panelEffect == animation::Scale ? progress : 1.f;
+        const float opacity = panelEffect == animation::Fade ? progress : 1.f;
+        POINT anchor{current->anchor.left + (current->anchor.right - current->anchor.left) / 2,
+            current->monitorLayout.position == DockPosition::Bottom ? current->anchor.top : current->anchor.bottom};
+        ScreenToClient(window, &anchor);
+        anchor.x = std::clamp<LONG>(anchor.x, 0, width);
+        anchor.y = std::clamp<LONG>(anchor.y, 0, height);
+        const auto key = reinterpret_cast<std::uintptr_t>(this);
+        backdrop.SetSrgbContentPose(key, anchor, factor, opacity);
         if (Glass())
-        {
             for (std::size_t i = 0; i < cards.size(); ++i)
                 if (!IsRectEmpty(&cards[i]))
-                    backdrop.SetPanelOpacity(cards[i], opacity, reinterpret_cast<std::uintptr_t>(this) + i);
-            backdrop.CommitVisualChanges();
-        }
+                    backdrop.SetPopupPanelTransform(key + i, factor, opacity, anchor, false);
+    }
+    void AnimatePanelPose()
+    {
+        performance::Scope trace("system.panel", "animation.pose");
+        SetPanelPose();
+        if (Glass()) backdrop.CommitVisualChanges();
         (void)backdrop.CommitSrgbContent();
     }
     void Pose()
@@ -1161,7 +1169,7 @@ struct SystemPanel::Impl
         ApplyWindowFence(window, MakeWindowFence(y), clip.get());
         PoseInputs();
         if (!resize) composition->Commit();
-        if (FadesInPlace()) { PosePickerFade(); return; }
+        if (panelEffect != animation::BarSlide) { AnimatePanelPose(); return; }
         if (Glass()) backdrop.CommitVisualChanges();
         if (!resize)
         {
@@ -1279,17 +1287,19 @@ struct SystemPanel::Impl
         if(!opening){KillTimer(window,kTrayMenuTimer);EndDragFeedback();dropIndicator.reset();trayPanelPress.reset();middleTrayPress.reset();lastMiddleTray.reset();if(GetCapture()==window)ReleaseCapture();}
         if(!opening&&modal){if(model)model->Close();CancelPrompt();}
         if(scheduler)scheduler->Cancel(animationToken);animationToken=0;
-        if(!scheduler||animation::RuntimePopupEffect()==animation::NoEffect){if(opening){slide.ShowImmediately();StopComposedSlide();Pose();}else FinishClose();return;}
+        const auto effect = animation::RuntimeBarPopupEffect();
+        if(!scheduler||effect==animation::NoEffect){if(opening){slide.ShowImmediately();StopComposedSlide();Pose();}else FinishClose();return;}
+        if (!slide.IsAnimating()) panelEffect = effect;
         slide.Configure(quick_navigation_animation_rules::Effect::Fade,animation::RuntimeDurationScale(animation::SpeedScene::Popup),false,true);const auto now=static_cast<std::uint64_t>(UiAnimationScheduler::MonotonicMilliseconds());
         if(opening){slide.ResetHidden();slide.Open(now);}else{input.Cancel();slide.Close(now);}
-        const bool composed = !FadesInPlace() && StartComposedSlide();
+        const bool composed = panelEffect == animation::BarSlide && StartComposedSlide();
         performance::Value("system.panel", "slide.composed", {}, composed ? 1 : 0);
         if (composed) return;
         StopComposedSlide();
         Pose();
         animationToken = scheduler->StartAnimation(UiAnimationSurface::Popup, [this](double time) {
             slide.Advance(static_cast<std::uint64_t>(time));
-            if (FadesInPlace()) PosePickerFade();
+            if (panelEffect != animation::BarSlide) AnimatePanelPose();
             else Pose();
             if (slide.IsAnimating())
             {
@@ -1305,7 +1315,7 @@ struct SystemPanel::Impl
             }
             return false;
         });
-        if (!animationToken && FadesInPlace())
+        if (!animationToken)
         {
             if (opening) { slide.ShowImmediately(); Pose(); }
             else FinishClose();
@@ -1354,7 +1364,15 @@ struct SystemPanel::Impl
                 L"panel-hide",window,nullptr,backdrop.PopupBackdropWindow());
             backdrop.HidePopupWindowPair(window);backdrop.SetPopupTopmost(false);ShowWindow(window,SW_HIDE);
         }
+        // Retire the hidden scene before returning a translated root to its
+        // resting position. The next successful publication restores opacity.
+        const auto key = reinterpret_cast<std::uintptr_t>(this);
+        backdrop.SetSrgbContentPose(key, {}, 1.f, 0.f);
+        if (panelEffect != animation::BarSlide && oldRequest)
+            for (std::size_t i = 0; i < cards.size(); ++i)
+                backdrop.SetPopupPanelTransform(key + i, 1.f, 1.f, {}, false);
         StopComposedSlide();
+        (void)backdrop.CommitSrgbContent();
         arrangeAfterSlide = false;
         if(oldRequest&&oldRequest->tray&&oldModel){oldRequest->tray->CancelFocusReturn(oldRequest->owner);for(const auto& n:oldModel->View().nodes)if(n.id.starts_with("tray:"))oldRequest->tray->SetGeometry(n.id.substr(5),{});}
         oldModel.reset();oldRequest.reset();context.Reset();slide.ResetHidden();closing=false;if(accessibility)accessibility->RefreshEvents();
@@ -1877,9 +1895,19 @@ struct SystemPanel::Impl
                 }
                 else if(wp==kTrayMenuTimer)KillTimer(w,kTrayMenuTimer);
                 if(wp==kTrayMenuTimer)return 0;
-                if (std::exchange(self->inputMethodOpening, false)) SetTimer(w,1,500,nullptr);
                 if (self->current->trayDragCapture && GetCapture() != self->current->trayDragCapture)
                 { self->Animate(false); return 0; }
+                if (self->current->action == StatusBarAction::InputMethodPanel)
+                {
+                    if (self->input.Pressed().empty() && !self->scrollbarDragging && !self->resize &&
+                        self->model->RefreshInputMethodSelection())
+                    {
+                        self->input.Sync(self->model->View());
+                        self->Paint(false, true);
+                        if (self->accessibility) self->accessibility->RefreshEvents();
+                    }
+                    return 0;
+                }
                 if(self->input.Pressed().empty()&&!self->scrollbarDragging&&!self->modal){self->Arrange();if(self->paintDirty)self->Paint();}
                 return 0;
             }

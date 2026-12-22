@@ -6,6 +6,7 @@
 #include "app/navigation/quick_navigation_theme.h"
 #include "app/popup/popup_opacity_scope.h"
 #include "app/popup/popup_resize_transition.h"
+#include "settings/animation_settings.h"
 #include "system/panel/system_panel_placement.h"
 
 // Lua-widget panel layout and rendering.
@@ -242,7 +243,8 @@ RECT DesktopApp::GetLuaWidgetPanelSlideViewport(RECT panel) const
 
 POINT DesktopApp::GetLuaWidgetPanelSlideOffset(const RECT& panel) const
 {
-    if (!luaWidgetPanelRequest_.barPopupEdge || !luaWidgetPanelAnimation_.IsAnimating())
+    if (!luaWidgetPanelRequest_.barPopupEdge || !luaWidgetPanelAnimation_.IsAnimating() ||
+        snowdesktop::animation::RuntimeBarPopupEffect() != snowdesktop::animation::BarSlide)
         return {};
     // The spring unit position drives distance for bar panels and scale for
     // ordinary panels. Use the same timeline as the native bar panel.
@@ -360,7 +362,8 @@ void DesktopApp::PrepareLuaWidgetPanelAnimationCache()
             });
     if (!ready)
         luaWidgetPanelAnimationCacheRect_ = {};
-    else if (!luaWidgetPanelRequest_.barPopupEdge)
+    else if (!luaWidgetPanelRequest_.barPopupEdge ||
+        snowdesktop::animation::RuntimeBarPopupEffect() != snowdesktop::animation::BarSlide)
     {
         (void)PrepareCompositionAnimationOverlay(
             luaWidgetPanelAnimationOverlay_,
@@ -396,7 +399,8 @@ void DesktopApp::DrawLuaWidgetPanel(
     PopupOpacityScope opacity(ctx, applyAnimation, animation.opacity);
     const bool animationApplied = applyAnimation && (luaWidgetPanelRequest_.barPopupEdge
         ? luaWidgetPanelAnimation_.IsAnimating() : animation.progress < 1.0f);
-    const bool animatedSlide = animationApplied && luaWidgetPanelRequest_.barPopupEdge.has_value();
+    const bool animatedSlide = animationApplied && luaWidgetPanelRequest_.barPopupEdge &&
+        snowdesktop::animation::RuntimeBarPopupEffect() == snowdesktop::animation::BarSlide;
     if (animationApplied)
     {
         ctx->GetTransform(&previousTransform);

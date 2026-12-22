@@ -59,6 +59,7 @@ void NormalizeGeneralAnimationSettings(GeneralSettings& settings) noexcept
     using namespace snowdesktop::animation;
     settings.animationMode = NormalizeMode(settings.animationMode);
     settings.popupAnimationEffect = NormalizePopupEffect(settings.popupAnimationEffect);
+    settings.barPopupAnimationEffect = NormalizeBarPopupEffect(settings.barPopupAnimationEffect);
     settings.contextMenuSubmenuEffect = NormalizeSubmenuEffect(settings.contextMenuSubmenuEffect);
     settings.widgetHoverExpandEffect = NormalizeWidgetHoverEffect(settings.widgetHoverExpandEffect);
     settings.widgetHoverVisibilityEffect = NormalizeWidgetHoverEffect(settings.widgetHoverVisibilityEffect);
@@ -367,6 +368,8 @@ bool LoadGeneralSettings(const wchar_t* path, GeneralSettings& settings)
     ReadStringField(text, "language", settings.language, sizeof(settings.language));
     ReadIntField(text, "animationMode", settings.animationMode);
     ReadIntField(text, "popupAnimationEffect", settings.popupAnimationEffect);
+    settings.barPopupAnimationEffect = snowdesktop::animation::BarSlide;
+    ReadIntField(text, "barPopupAnimationEffect", settings.barPopupAnimationEffect);
     // Legacy profiles opt in through settings. Only fresh profile initialization
     // chooses the Windows-specific value before saving the first general file.
     settings.contextMenuSubmenuEffect = snowdesktop::animation::submenu_effect::Off;
@@ -482,6 +485,7 @@ bool SaveGeneralSettings(const wchar_t* path, const GeneralSettings& settings)
     file << "  \"barPanelAppearanceOverride\": " << barPanelOverride << ",\n";
     file << "  \"animationMode\": " << snowdesktop::animation::NormalizeMode(settings.animationMode) << ",\n";
     file << "  \"popupAnimationEffect\": " << snowdesktop::animation::NormalizePopupEffect(settings.popupAnimationEffect) << ",\n";
+    file << "  \"barPopupAnimationEffect\": " << snowdesktop::animation::NormalizeBarPopupEffect(settings.barPopupAnimationEffect) << ",\n";
     file << "  \"contextMenuSubmenuEffect\": "
          << snowdesktop::animation::NormalizeSubmenuEffect(settings.contextMenuSubmenuEffect) << ",\n";
     file << "  \"widgetHoverExpandEffect\": " << snowdesktop::animation::NormalizeWidgetHoverEffect(settings.widgetHoverExpandEffect) << ",\n";

@@ -141,6 +141,7 @@ void Enrich(Value& schema, const std::string& path)
     if (path == "general")
     {
         Choices(schema, "animationMode", {0, 1, 2}); Choices(schema, "popupAnimationEffect", {0, 1, 2});
+        Choices(schema, "barPopupAnimationEffect", {animation::NoEffect, animation::Fade, animation::Scale, animation::BarSlide});
         Choices(schema, "contextMenuSubmenuEffect",
             {animation::submenu_effect::Off, animation::submenu_effect::Slide, animation::submenu_effect::Fade});
         Choices(schema, "widgetHoverExpandEffect", {0, 1});
