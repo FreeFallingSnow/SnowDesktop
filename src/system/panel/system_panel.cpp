@@ -20,6 +20,7 @@
 #include "system/tray/tray_hover_popup.h"
 #include "ui/render/native_tooltip.h"
 #include "ui/input/touch_input.h"
+#include "ui/input/private_pointer.h"
 #include "ui/render/native_tooltip_preferences.h"
 #include "widget/view/widget_accessibility_provider.h"
 #include <d2d1_1helper.h>
@@ -300,6 +301,17 @@ struct SystemPanel::Impl
 
     D2D1_POINT_2F ModelPoint(LONG x,LONG y) const
     {return {static_cast<float>(x-kSurfacePadding)/scale,static_cast<float>(y-kSurfacePadding)/scale};}
+    bool InputMethodReady() const
+    {
+        return showing && !closing && !modal && !slide.IsAnimating() && !resize && current &&
+            current->action == StatusBarAction::InputMethodPanel && model && window && IsWindowVisible(window);
+    }
+    bool IsProfilePoint(POINT client) const
+    {
+        if (!InputMethodReady() || !ContainsClientPoint(client)) return false;
+        const auto* node = model->View().Hit(ModelPoint(client.x, client.y));
+        return node && node->enabled && node->id.starts_with("input.profile:");
+    }
     bool Glass()const{return current&&current->appearance.glassEnabled&&!HighContrast();}
     void ReportBackdropFailure(const wchar_t* stage)
     {
@@ -517,12 +529,14 @@ struct SystemPanel::Impl
         const ui::Node* node=nullptr;POINT screen{};
         bool covered = false;
         const auto pressed = input.Pressed();
-        const bool located=GetCursorPos(&screen)!=FALSE;
+        const bool privatePanel = private_pointer::Active() && InputMethodReady();
+        const bool located=(privatePanel ? private_pointer::CursorPosition(&screen) : GetCursorPos(&screen))!=FALSE;
         if(located)pointerHover.Observe(screen);
         if(showing&&!closing&&!modal&&!context.process&&pointerHover.Enabled()&&
             touch_input::CanHover()&&model&&!input.Dragging()&&!scrollbarDragging&&located)
         {
-            const auto pointerWindow=ResolveNativeTooltipHoverWindow(WindowFromPoint(screen));
+            const auto pointerWindow=ResolveNativeTooltipHoverWindow(privatePanel ?
+                private_pointer::WindowAtPoint(screen) : WindowFromPoint(screen));
             covered = IsTrayPreviewWindow(pointerWindow);
             if (covered) node = model->View().Find(hovered);
             else if(pointerWindow==window||(calendarInputs&&calendarInputs->Contains(pointerWindow)))
@@ -1198,7 +1212,9 @@ struct SystemPanel::Impl
         // dismissal can dispatch another status-bar click.
         if (!opening)
         {
+            const bool releasePrivate = private_pointer::Active() && private_pointer::Capture() == window;
             closing = true;
+            if (releasePrivate) private_pointer::ReleasePointerCapture();
             ResetTrayClicks();
             StopResize();
             ClearTrayPreviewFocus();
@@ -1253,7 +1269,9 @@ struct SystemPanel::Impl
     void HideNow()
     {
         auto release=transition.BeginRelease();if(!release)return;
+        const bool releasePrivate = private_pointer::Active() && private_pointer::Capture() == window;
         showing=false;closing=true;
+        if (releasePrivate) private_pointer::ReleasePointerCapture();
         StopResize();
         ClearTrayPreviewFocus();
         ClearPointerHover();
@@ -1647,6 +1665,9 @@ struct SystemPanel::Impl
     void Result(ui::InputResult result,POINT screen,bool keyboard=false,bool doubleClick=false)
     {
         if(result.kind==ui::InputResult::Kind::None||!model||!current||modal||closing)return;
+        if (private_pointer::IsDispatchingVirtualInput() &&
+            (!InputMethodReady() || result.kind != ui::InputResult::Kind::Invoke ||
+             !result.id.starts_with("input.profile:"))) return;
         if(result.id.starts_with("tray:")&&current->tray)
         {
             const auto key=result.id.substr(5);if(result.kind==ui::InputResult::Kind::Drag){POINT local=screen;ScreenToClient(window,&local);const auto life=lifetime;auto activeModel=model;const bool dropped=activeModel->Drop(key,ModelPoint(local.x,local.y));if(!life->alive)return;if(!dropped&&model==activeModel&&dropOutside){const auto drop=dropOutside;drop(key,screen);}if(life->alive){Arrange();Paint();}return;}
@@ -1688,6 +1709,7 @@ struct SystemPanel::Impl
     {
         auto* self=reinterpret_cast<Impl*>(GetWindowLongPtrW(w,GWLP_USERDATA));if(m==WM_NCCREATE){self=static_cast<Impl*>(reinterpret_cast<CREATESTRUCTW*>(lp)->lpCreateParams);self->window=w;SetWindowLongPtrW(w,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(self));}
         if(!self)return DefWindowProcW(w,m,wp,lp);
+        if (!private_pointer::MessageAllowed(w, m, wp, lp)) return 0;
         const auto life=self->lifetime;
         try
         {
@@ -1918,6 +1940,7 @@ struct SystemPanel::Impl
             {self->Paint();return 0;}
             if(m==WM_MBUTTONDOWN||m==WM_MBUTTONUP||m==WM_MBUTTONDBLCLK)
             {
+                if (private_pointer::IsDispatchingVirtualInput()) return 0;
                 if (m != WM_MBUTTONUP)
                 {
                     self->lastLeftTray.clear();
@@ -1927,6 +1950,8 @@ struct SystemPanel::Impl
             }
             if(m==WM_LBUTTONDOWN||m==WM_RBUTTONDOWN||m==WM_LBUTTONDBLCLK)
             {
+                if (private_pointer::IsDispatchingVirtualInput() &&
+                    (m != WM_LBUTTONDOWN || !self->IsProfilePoint({GET_X_LPARAM(lp), GET_Y_LPARAM(lp)}))) return 0;
                 if (!touch_input::routingTouch) self->trayTaps.Reset();
                 self->trayPanelPress.reset();
                 if(std::exchange(self->middleTrayPress,{})&&GetCapture()==w)ReleaseCapture();
@@ -1957,7 +1982,9 @@ struct SystemPanel::Impl
                 {
                     self->trayDoublePress = m == WM_LBUTTONDBLCLK && !previousTray.empty() &&
                         self->input.Pressed() == previousTray;
-                    SetCapture(w);SetFocus(w);self->Paint();
+                    private_pointer::SetPointerCapture(w);
+                    if (!private_pointer::Active()) SetFocus(w);
+                    self->Paint();
                 }
                 else
                 {
@@ -1986,7 +2013,7 @@ struct SystemPanel::Impl
                     else if (life->alive) self->RefreshPointer();
                     return 0;
                 }
-                self->RefreshPointer();TRACKMOUSEEVENT t{sizeof(t),TME_LEAVE,w,0};TrackMouseEvent(&t);return 0;
+                self->RefreshPointer();TRACKMOUSEEVENT t{sizeof(t),TME_LEAVE,w,0};private_pointer::TrackLeave(&t);return 0;
             }
             if(m==WM_MOUSELEAVE){self->QueuePointerRefresh();return 0;}
             if(m==WM_LBUTTONUP||m==WM_RBUTTONUP)
@@ -2019,10 +2046,10 @@ struct SystemPanel::Impl
                     self->committingTrayDrop = false;
                 }
                 self->EndDragFeedback();
-                if (GetCapture() == w)
+                if (private_pointer::Capture() == w)
                 {
                     self->releasingClickCapture = !dragging;
-                    ReleaseCapture();
+                    private_pointer::ReleasePointerCapture();
                     self->releasingClickCapture = false;
                 }
                 if (!life->alive) return 0;
@@ -2040,7 +2067,7 @@ struct SystemPanel::Impl
                 self->trayPanelPress.reset();
                 const bool wasPressed=!self->input.Pressed().empty();
                 self->EndDragFeedback();self->input.Cancel();self->scrollbarDragging=false;
-                if(m==WM_CANCELMODE&&GetCapture()==w)ReleaseCapture();
+                if(m==WM_CANCELMODE&&private_pointer::Capture()==w)private_pointer::ReleasePointerCapture();
                 if(life->alive&&wasPressed)self->Paint();return 0;
             }
             if (m == WM_MOUSEWHEEL || (m == WM_MOUSEHWHEEL && self->current->action == StatusBarAction::Tray))
@@ -2136,6 +2163,28 @@ void SystemPanel::CloseThen(std::function<void()> next, HWND destinationOwner)
 bool SystemPanel::IsOpen()const{return impl_->showing||impl_->modal||impl_->transition.Releasing()||impl_->transition.Pending()||impl_->afterClose;}
 bool SystemPanel::IsInputMethodOpen()const
 {return impl_->showing&&impl_->current&&impl_->current->action==StatusBarAction::InputMethodPanel;}
+HWND SystemPanel::InputMethodWindow() const
+{
+    return impl_->InputMethodReady() ? impl_->window : nullptr;
+}
+HWND SystemPanel::InputMethodRowAt(POINT screen) const
+{
+    const auto window = InputMethodWindow();
+    return window && ScreenToClient(window, &screen) && impl_->IsProfilePoint(screen) ? window : nullptr;
+}
+std::vector<SystemPanel::InputMethodRow> SystemPanel::InputMethodRows() const
+{
+    std::vector<InputMethodRow> rows;
+    if (!InputMethodWindow()) return rows;
+    for (const auto& node : impl_->model->View().nodes)
+    {
+        if (!node.id.starts_with("input.profile:")) continue;
+        const auto bounds = impl_->ScreenBounds(node);
+        if (!IsRectEmpty(&bounds))
+            rows.push_back({node.id, node.text, node.detail, bounds, node.selected, node.enabled});
+    }
+    return rows;
+}
 bool SystemPanel::RetainsExternalTouch(HWND target, POINT screen) const
 {
     return impl_->modal || impl_->context.ContainsPoint(screen) || impl_->IsTrayPreviewWindow(target);

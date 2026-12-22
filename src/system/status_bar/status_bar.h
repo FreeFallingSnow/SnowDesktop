@@ -144,16 +144,17 @@ public:
     bool ContainsTrayMenuPoint(HMONITOR monitor, POINT screen) const;
     void CancelTrayMenuSession(HMONITOR monitor = nullptr);
     bool ContainsPoint(POINT screen) const;
-    struct WidgetTarget
+    struct PrivatePointerTarget
     {
         HWND window;
-        std::wstring id;
+        std::wstring widgetId;
         RECT screen;
         bool dock;
+        std::wstring inputMethodTip;
     };
-    std::vector<WidgetTarget> WidgetTargets() const;
-    bool OwnsWidgetHost(HWND window) const;
-    HWND WidgetWindowAt(POINT screen) const;
+    std::vector<PrivatePointerTarget> PrivatePointerTargets() const;
+    bool OwnsPrivatePointerHost(HWND window) const;
+    HWND PrivatePointerWindowAt(POINT screen) const;
     std::vector<StatusBarKeyboardTarget> KeyboardTargets(bool horizontal) const;
     bool FocusFromDesktop(const StatusBarKeyboardTarget& target);
     bool InvokeDesktopKeyboardFocus(bool repeated, bool contextMenu = false);

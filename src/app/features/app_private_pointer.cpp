@@ -7,6 +7,7 @@
 #include "app_control_runtime.h"
 #include "ui/menu/menu_control_snapshot.h"
 #include "ui/input/text_input_window.h"
+#include "system/panel/system_panel.h"
 #include <algorithm>
 #include <limits>
 #include <stdexcept>
@@ -49,7 +50,8 @@ bool DesktopApp::OwnsPrivatePointerWindow(HWND window) const
     if (GetWindowThreadProcessId(window, &process) != GetCurrentThreadId() || process != GetCurrentProcessId()) return false;
     if (luaFloatingWindows_ && luaFloatingWindows_->Owns(window)) return true;
     if (nativeWidgets_ && nativeWidgets_->Owns(window)) return true;
-    if (statusBar_ && statusBar_->OwnsWidgetHost(window)) return true;
+    if (statusBar_ && statusBar_->OwnsPrivatePointerHost(window)) return true;
+    if (systemPanel_ && systemPanel_->InputMethodWindow() == window) return true;
     if (window == hwnd_ || window == inputHwnd_ || window == floatingDockInputHwnd_ ||
         window == floatingPopupHwnd_ || window == quickNavigation_->hwnd) return true;
     // The desktop host is a child of Explorer's WorkerW. Windows promotes a
@@ -85,12 +87,15 @@ HWND DesktopApp::PrivatePointerWindowAt(POINT point) const
         if (control.depth > hitDepth && Contains(control.window, point)) { hit = control.window; hitDepth = control.depth; }
     }
     if (modal) return hit ? hit : modal;
+    // A disabled row, footer or animating card must not click through to the desktop.
+    if (systemPanel_ && systemPanel_->IsInputMethodOpen() && systemPanel_->ContainsPoint(point))
+        return systemPanel_->InputMethodRowAt(point);
     for (const HWND window : {renameInputWindow_, quickNavigation_->hwnd, floatingPopupHwnd_})
         if (Contains(window, point)) return window;
     if (luaFloatingWindows_)
         if (const HWND layer = luaFloatingWindows_->WindowAt(point)) return layer;
     if (statusBar_)
-        if (const HWND bar = statusBar_->WidgetWindowAt(point); Contains(bar, point)) return bar;
+        if (const HWND bar = statusBar_->PrivatePointerWindowAt(point); Contains(bar, point)) return bar;
     for (auto it = persistentDockHosts_.rbegin(); it != persistentDockHosts_.rend(); ++it)
         if (*it && Contains((*it)->hwnd, point)) return (*it)->hwnd;
     if (nativeWidgets_)

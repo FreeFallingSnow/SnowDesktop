@@ -104,8 +104,19 @@ With capability `barWidgets:1`, visible widget hit regions on standalone
 and merged bars use surfaces `dock-widget` and `status-bar-widget`. The active
 member's ID identifies the content. Visible `stack-indicator` buttons expose
 the member they select and the current selection. Use the live bounds with
-private input. Status bar routing starts only on SnowDesktop widget items,
-excluding system and notification icons.
+private input. This capability covers widget items only.
+
+With `inputMethodPanel:1`, a visible layout selector configured for SnowDesktop's
+own panel appears as a `status-bar-input-method` button with
+`nativeControlKey:"inputMethodLayout"`. Left-click it, then wait for
+`input-method-panel` items. Only visible rows of the settled list are exposed.
+Each row gives the profile name, language in `value`, and the selection captured
+when the panel opened. Row keys are local to that list. Refresh after scrolling
+or reopening. Left-clicking a row runs the normal close, focus restoration and
+Windows input switch request. This product action can change the session input
+method. Check the receiving application to confirm the switch. Reopening the
+list only shows the host's view. The Windows picker, IME mode and context menu,
+settings links and notification icons are outside this route.
 
 With capability `trayMenu:1`, invoke `ui.openTrayMenu {sessionId}` after the
 private pointer is idle. The accepted request queues SnowDesktop's own tray
@@ -140,7 +151,7 @@ to the Shell; this does not make WorkerW an input target.
 detail headers/dividers and common frame controls. Geometry comes from the real
 renderer and widget hit test. `nativeControlKey` is independent of translations.
 Catalog coverage does not claim acceptance of every control or every state.
-Native status-bar/system panels, extra popup/search-result controls, system and
+Other native status-bar/system controls, extra popup/search-result controls, system and
 external windows remain explicit coverage boundaries.
 
 ## Monitor screenshots

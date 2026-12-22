@@ -179,6 +179,8 @@
 
 ### CF-010 等待结束回执过大
 
+- **编译中断恢复（2026-12-22）**。Task `ime-switch-probe` 的批次 `689cfdf1bd964cbebb2891b899b27668` 仍显示 `building`，`run status 2e6c35bcb88a482dbb0b426ee05307cd` 已报告 `interrupted`、`ownerState: exited`。核对执行者和子进程均已退出后，`recover -Batch … -ConfirmStopped` 成功归档，单人回执有 279 行。`repair` 已将未完成计划带入 `abac67f0ba174760ae7d9fdfd8a0ab9a`。建议批次摘要提示已中断的 Run，恢复回执默认只列状态和原件路径。未为反馈重跑。
+
 - **无参状态查询续证（2026-12-12）**。Task `file-drop-live-placeholders-1212` 在核对前序批次 `2d02523dffef4090a0a7271f75c82fb9` 的共享路径时调用 `scripts/build.bat status`，回执展开历史账本并被工具截断（chunk `b14b32`）。后续使用 `status -Batch` 确认边界，已在新批次 `da15e45596474ab9bd218a7e6cec7595` 继续工作。建议无参查询默认只显示当前批次摘要，历史详情按需展开。
 
 - **无参状态查询续证（2026-12-11）**。Task `task-0aaba718871743adbbc634711cf1aedb` 用 `scripts/build.bat status` 核对在建候选，回执展开历史账本并被工具截断。当时可见候选 `5b47dbc411df4450885bae2198b7b92c` 正在构建。后续沿用 `begin` 返回的批次 `2e0bd8e865864249bc2615e90ce56402` 和原等待进程。无参入口默认精简仍待处理，未为反馈增加构建。

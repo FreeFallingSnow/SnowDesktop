@@ -22,6 +22,7 @@
 #include "system/controls/system_quick_controls.h"
 #include "ui/menu/modern_menu.h"
 #include "ui/menu/keyboard_context_menu.h"
+#include "ui/input/private_pointer.h"
 #include "system/status_bar/status_bar_view.h"
 #include "system/status_bar/status_bar_shell_shortcut.h"
 #include "system/status_bar/status_bar_shell_shortcut_relay.h"
@@ -1712,8 +1713,12 @@ void DesktopApp::SyncStatusBar()
                 }
                 // Sample once at the input boundary. Deferred activation must
                 // not reinterpret either an ordinary click or a Ctrl click.
-                action = snowdesktop::ResolveStatusBarClick(action, (GetKeyState(VK_CONTROL) & 0x8000) != 0,
+                const bool privateClick = snowdesktop::private_pointer::IsDispatchingVirtualInput();
+                if (privateClick && action == snowdesktop::StatusBarAction::MenuInputMethod) return;
+                const auto control = privateClick ? snowdesktop::private_pointer::KeyState(VK_CONTROL) : GetKeyState(VK_CONTROL);
+                action = snowdesktop::ResolveStatusBarClick(action, (control & 0x8000) != 0,
                     generalSettings_.statusBar, snowdesktop::StatusBarSupportsSystemQuickSettings());
+                if (privateClick && action == snowdesktop::StatusBarAction::SystemInputMethodPanel) return;
                 ActivateStatusBar(action, owner, anchor);
             },
             [this](HMONITOR monitor) { CancelStatusBarActivation(monitor); },

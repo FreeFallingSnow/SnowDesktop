@@ -12,6 +12,7 @@
 #include "dock/dock_stack_indicator.h"
 #include "app_control_runtime.h"
 #include "platform/control/control_elements.h"
+#include "system/panel/system_panel.h"
 #include "ui/menu/menu_control_snapshot.h"
 #include "widget/view/widget_accessibility_snapshot.h"
 #include "app/popup/categorized_popup_scope.h"
@@ -51,7 +52,9 @@ snowdesktop::control::ElementSnapshot DesktopApp::ApplicationControlElements()
     ElementSnapshot result;
     result.coveredSurfaces = {"desktop-items", "native-widget-frames", "native-widget-members",
         "native-widget-search", "native-widget-buttons-tabs-and-details", "dock-items", "dock-widget", "status-bar-widget", "stack-indicator", "quick-navigation", "lua-accessibility", "modern-menus"};
-    result.pendingSurfaces = {"native-search-result-extra-controls", "popup-extra-controls", "non-widget-status-bar-and-system-panels",
+    result.coveredSurfaces.push_back("status-bar-input-method");
+    result.coveredSurfaces.push_back("input-method-panel");
+    result.pendingSurfaces = {"native-search-result-extra-controls", "popup-extra-controls", "other-status-bar-and-system-controls",
         "legacy-system-menus", "settings-floating-popups", "system-dialogs-and-external-applications"};
     const auto screen = [&](RECT rect) { OffsetRect(&rect, virtualLeft_, virtualTop_); return rect; };
     const RECT desktop = screen({0, 0, virtualWidth_, virtualHeight_});
@@ -228,14 +231,34 @@ snowdesktop::control::ElementSnapshot DesktopApp::ApplicationControlElements()
         element.nativeControlKey = WideToUtf8(active->id);
     };
     if (statusBar_)
-        for (const auto& target : statusBar_->WidgetTargets())
+        for (const auto& target : statusBar_->PrivatePointerTargets())
         {
             MONITORINFOEXW monitor{}; monitor.cbSize = sizeof(monitor);
             if (!GetMonitorInfoW(MonitorFromWindow(target.window, MONITOR_DEFAULTTONULL), &monitor)) continue;
             auto frame = target.screen;
             OffsetRect(&frame, -virtualLeft_, -virtualTop_);
-            barWidget(target.id, target.window, frame, "status-bar/" + Key(monitor.szDevice), target.dock);
+            const auto root = "status-bar/" + Key(monitor.szDevice);
+            if (!target.widgetId.empty())
+                barWidget(target.widgetId, target.window, frame, root, target.dock);
+            else
+                add(root + "/input-method", {}, "status-bar-input-method", "button",
+                    target.inputMethodTip, frame, frame, target.window, {"click"}).nativeControlKey = "inputMethodLayout";
         }
+    if (systemPanel_)
+    {
+        const auto window = systemPanel_->InputMethodWindow();
+        for (const auto& row : systemPanel_->InputMethodRows())
+        {
+            auto frame = row.screen;
+            OffsetRect(&frame, -virtualLeft_, -virtualTop_);
+            auto& item = add("input-method/" + ElementKey(row.key), {}, "input-method-panel", "item",
+                row.name, frame, frame, window, {"click", "scroll"});
+            item.nativeControlKey = row.key;
+            item.value = WideToUtf8(row.language);
+            item.selected = row.selected;
+            item.enabled = row.enabled;
+        }
+    }
     if (IsLuaStackIndicatorVisible() && IsWindowVisible(floatingPopupHwnd_))
     {
         const auto& dots = luaStackIndicator_;
