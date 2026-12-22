@@ -28,7 +28,7 @@
 | [CF-002](#cf-002-生成目录被沙箱拒写) | P0 | 沙箱拒写生成目录，被误作 ACL 问题处理 | 已加公共 Git 目录探针；原受限环境待复测 |
 | [CF-003](#cf-003-任务关闭后同会话无法继续) | P1 | 同会话无法在关闭后登记下一任务 | 已支持在 task-new 链中补录前序验收 |
 | [CF-004](#cf-004-claim-替换语义不明显) | P2 | claim 覆盖原路径集合 | 已解决：通用协调器回归通过 |
-| [CF-005](#cf-005-共享候选阻塞本任务关闭) | P2 | 其他参与者候选执行阻塞本任务关闭 | 已解决：通用协调器回归通过 |
+| [CF-005](#cf-005-共享候选阻塞本任务关闭) | P2 | 其他参与者候选执行阻塞本任务关闭 | 普通延后关闭已解决，续修继承成员的检查提示待改进 |
 | [CF-006](#cf-006-启动失败后恢复路径分散) | P2 | start-failed 的重开与提交路径难发现 | 已解决：恢复回执回归通过 |
 | [CF-007](#cf-007-预览和诊断入口难发现) | P2 | 预览位置参数和诊断入口难发现 | 已解决：过程驱动通过 |
 | [CF-008](#cf-008-插件输出与加载版本) | P2 | 关闭后 JSON 错误、状态过大、热更新版本不明 | 已解决：桥接与实际SDK检查通过 |
@@ -150,6 +150,7 @@
 - **原始反馈**：`task-close` 报 `Close only after the captured candidate attempts have ended.` 或 `Close only after the edit batch has ended; task-close never cancels their Runs.`。报告者启动失败后，其他任务在同一逻辑批次续修并测试，本任务仍不能关闭。
 - **影响**：已结束本地工作的参与者被共享执行拖住，增加等待与状态调用。
 - **处理方向**：通用 `task-close -DeferBatchResult` 允许已结束编辑且通过自身检查、已提交/交接路径的参与者关闭 Task，记录待归档批次，保留共享候选和 Run。仍在编辑、检查未通过或人工验收区间未结束时继续拒绝。
+- **续修继承（2026-12-22，CLI 实测）**　Task `task-d84f2c76f9a244e28f97434f51a862c7` 在批次 `bb511884011c4043816df5a042f8b0ad` 的 Run `7f4af474bafd4b73952d0f977c3a9cc7` 通过本任务四项检查并提交 `37ef5c1af`。其他成员续修时，批次 `33826b5dc474447d8404ad4eb158b69d` 将本任务继承为修订 1，状态为 `finished`、检查为 `pending`，没有认领文件。`task-close -DeferBatchResult` 返回 `Deferred closure requires your own finished edit and passed check; no editing authority was removed.`。另查修订并执行 `check` 后通过，未因此重编。建议拒绝回执直接给出待检查的批次、修订及对应只读检查命令，保留新输入检查。
 
 ### CF-006 启动失败后恢复路径分散
 
