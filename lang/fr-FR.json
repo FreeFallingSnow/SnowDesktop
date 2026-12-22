@@ -3423,5 +3423,6 @@
   "settings.desktopContentStorage.enableAnyway": "Activer quand même",
   "settings.animation.barPopup": "Animation des volets des barres",
   "settings.animation.barPopup.description": "Définit l’ouverture et la fermeture des volets système et des widgets de la barre d’état, ainsi que des widgets de la zone dédiée du Dock.",
-  "settings.animation.barPopup.slide": "Glissement"
+  "settings.animation.barPopup.slide": "Glissement",
+  "app.dock.open_new": "Ouvrir une nouvelle fenêtre"
 }

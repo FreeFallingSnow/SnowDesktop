@@ -3423,5 +3423,6 @@
   "settings.desktopContentStorage.enableAnyway": "Всё равно включить",
   "settings.animation.barPopup": "Анимация всплывающих панелей",
   "settings.animation.barPopup.description": "Управляет открытием и закрытием системных панелей и виджетов строки состояния, а также панелей в области виджетов Dock.",
-  "settings.animation.barPopup.slide": "Выдвижение и скрытие"
+  "settings.animation.barPopup.slide": "Выдвижение и скрытие",
+  "app.dock.open_new": "Открыть новое окно"
 }

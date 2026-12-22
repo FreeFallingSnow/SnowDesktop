@@ -3423,5 +3423,6 @@
   "settings.desktopContentStorage.enableAnyway": "仍要啟用",
   "settings.animation.barPopup": "列上快顯視窗動畫",
   "settings.animation.barPopup.description": "控制狀態列系統面板、狀態列元件和 Dock 元件區快顯視窗的開啟與關閉效果。",
-  "settings.animation.barPopup.slide": "滑入滑出"
+  "settings.animation.barPopup.slide": "滑入滑出",
+  "app.dock.open_new": "開啟新視窗"
 }

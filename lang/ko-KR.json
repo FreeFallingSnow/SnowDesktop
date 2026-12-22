@@ -3423,5 +3423,6 @@
   "settings.desktopContentStorage.enableAnyway": "그래도 켜기",
   "settings.animation.barPopup": "막대 팝업 애니메이션",
   "settings.animation.barPopup.description": "상태 표시줄의 시스템 패널 및 위젯과 Dock 위젯 영역에서 여는 팝업의 열기 및 닫기 효과를 설정합니다.",
-  "settings.animation.barPopup.slide": "밀어서 열고 닫기"
+  "settings.animation.barPopup.slide": "밀어서 열고 닫기",
+  "app.dock.open_new": "새 창 열기"
 }

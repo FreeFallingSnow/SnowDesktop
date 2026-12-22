@@ -3423,5 +3423,6 @@
   "settings.desktopContentStorage.enableAnyway": "仍要开启",
   "settings.animation.barPopup": "栏上弹窗动画",
   "settings.animation.barPopup.description": "控制状态栏系统面板、状态栏组件和 Dock 组件区弹窗的打开与关闭效果。",
-  "settings.animation.barPopup.slide": "滑入滑出"
+  "settings.animation.barPopup.slide": "滑入滑出",
+  "app.dock.open_new": "打开新窗口"
 }

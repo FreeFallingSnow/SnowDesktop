@@ -3423,5 +3423,6 @@
   "settings.desktopContentStorage.enableAnyway": "Activar de todos modos",
   "settings.animation.barPopup": "Animación de paneles de barra",
   "settings.animation.barPopup.description": "Controla cómo se abren y cierran los paneles del sistema y de los widgets de la barra de estado y los del área de widgets del Dock.",
-  "settings.animation.barPopup.slide": "Deslizar al entrar y salir"
+  "settings.animation.barPopup.slide": "Deslizar al entrar y salir",
+  "app.dock.open_new": "Abrir una ventana nueva"
 }

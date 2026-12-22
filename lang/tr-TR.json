@@ -3423,5 +3423,6 @@
   "settings.desktopContentStorage.enableAnyway": "Yine de etkinleştir",
   "settings.animation.barPopup": "Çubuk açılır pencere animasyonu",
   "settings.animation.barPopup.description": "Durum çubuğundaki sistem panellerinin ve araç takımlarının yanı sıra Dock araç takımı alanındaki panellerin açılış ve kapanış efektlerini belirler.",
-  "settings.animation.barPopup.slide": "Kayarak açıl ve kapan"
+  "settings.animation.barPopup.slide": "Kayarak açıl ve kapan",
+  "app.dock.open_new": "Yeni Pencere Aç"
 }

@@ -3423,5 +3423,6 @@
   "settings.desktopContentStorage.enableAnyway": "Trotzdem aktivieren",
   "settings.animation.barPopup": "Animation für Leisten-Popups",
   "settings.animation.barPopup.description": "Legt fest, wie sich System- und Widget-Panels der Statusleiste und die Panels im Widget-Bereich des Docks öffnen und schließen.",
-  "settings.animation.barPopup.slide": "Ein- und ausschieben"
+  "settings.animation.barPopup.slide": "Ein- und ausschieben",
+  "app.dock.open_new": "Neues Fenster öffnen"
 }

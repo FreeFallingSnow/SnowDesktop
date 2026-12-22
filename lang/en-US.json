@@ -3423,5 +3423,6 @@
   "settings.desktopContentStorage.enableAnyway": "Enable anyway",
   "settings.animation.barPopup": "Bar popup animation",
   "settings.animation.barPopup.description": "Choose how system panels and widget popups on the status bar and widget popups in the Dock widget area open and close.",
-  "settings.animation.barPopup.slide": "Slide in and out"
+  "settings.animation.barPopup.slide": "Slide in and out",
+  "app.dock.open_new": "Open New Window"
 }

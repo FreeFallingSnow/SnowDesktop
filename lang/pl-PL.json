@@ -3423,5 +3423,6 @@
   "settings.desktopContentStorage.enableAnyway": "Włącz mimo to",
   "settings.animation.barPopup": "Animacja paneli paska",
   "settings.animation.barPopup.description": "Określa, jak otwierają się i zamykają panele systemowe i widżety paska stanu oraz panele w obszarze widżetów Docka.",
-  "settings.animation.barPopup.slide": "Wsuwanie i wysuwanie"
+  "settings.animation.barPopup.slide": "Wsuwanie i wysuwanie",
+  "app.dock.open_new": "Otwórz nowe okno"
 }
