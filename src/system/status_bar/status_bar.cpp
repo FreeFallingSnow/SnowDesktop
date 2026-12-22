@@ -2892,13 +2892,7 @@ struct StatusBar::Impl
                 }
                 else if (wp == kInputMethodTimer && self->owner.inputMethod)
                 {
-                    // A TSF call can dispatch messages that reconfigure the bar.
-                    const auto service = self->owner.inputMethod;
-                    const auto windowIdentity = self->identity;
-                    service->RefreshActiveProfile();
-                    if (reinterpret_cast<Window*>(GetWindowLongPtrW(window, GWLP_USERDATA)) != self ||
-                        self->closing || self->identity != windowIdentity || self->owner.inputMethod != service) return 0;
-                    const auto input = service->Current();
+                    const auto input = self->owner.inputMethod->Current();
                     if (input != self->lastInputMethod)
                     {
                         self->TraceValue("input_method.changed");
@@ -3372,7 +3366,7 @@ struct StatusBar::Impl
     std::shared_ptr<widget_runtime::WidgetSystemDataProvider> data;
     std::shared_ptr<tray::Service> tray;
     std::weak_ptr<tray::Service> sharedTray;
-    std::shared_ptr<status_bar_input_method::Service> inputMethod;
+    std::unique_ptr<status_bar_input_method::Service> inputMethod;
     Activate activate;
     Hidden hidden;
     Error error;
@@ -3701,10 +3695,14 @@ HRESULT StatusBar::ShowInputMethod(RECT anchor, bool context, bool layoutPanel)
     return impl_->settings.enabled && impl_->settings.inputMethod && impl_->inputMethod ?
         impl_->inputMethod->Show(anchor, context, layoutPanel) : E_UNEXPECTED;
 }
-void StatusBar::RefreshInputMethodSelection(ULONGLONG opened,
+void StatusBar::RequestInputMethodSample()
+{
+    if (impl_->inputMethod) impl_->inputMethod->RequestSelectionSample();
+}
+void StatusBar::RefreshInputMethodSelection(
     std::vector<status_bar_input_method::Choice>& choices, bool& menuAvailable) const
 {
-    if (impl_->inputMethod) impl_->inputMethod->RefreshSelection(opened, choices, menuAvailable);
+    if (impl_->inputMethod) impl_->inputMethod->RefreshSelection(choices, menuAvailable);
 }
 std::shared_ptr<tray::Service> StatusBar::Tray() const { return impl_->tray; }
 void StatusBar::SetSharedTray(std::shared_ptr<tray::Service> service) { impl_->sharedTray = std::move(service); }
@@ -4546,7 +4544,7 @@ void StatusBar::Configure(StatusBarSettings settings, const PersonalizationSetti
             if (window) { window->CancelTrayMenu(); previousTray->UnsubscribeChanges(window->hwnd); }
         }
     if (self.settings.inputMethod && !self.inputMethod)
-        self.inputMethod = std::make_shared<status_bar_input_method::Service>();
+        self.inputMethod = std::make_unique<status_bar_input_method::Service>();
     else if (!self.settings.inputMethod) self.inputMethod.reset();
     self.UpdateInformationDemand();
     self.Demand("system.network.status", true, 3000);

@@ -5,8 +5,8 @@
 
 namespace snowdesktop::status_bar_input_method::detail
 {
-// Each reader stays in its own apartment. The bar's UI thread queries the
-// current profile, while its worker only looks up descriptions by identity.
+// Keep the interfaces within one observation. A long-lived reader can keep
+// returning the previous profile after Win+Space switches TIPs on the same HKL.
 class ProfileReader
 {
 public:
@@ -20,7 +20,8 @@ public:
         active = {};
         if (!manager_)
         {
-            HRESULT result = EnsureProfiles();
+            HRESULT result = create_(CLSID_TF_InputProcessorProfiles, nullptr,
+                CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&profiles_));
             if (SUCCEEDED(result)) result = profiles_.As(&manager_);
             if (FAILED(result)) { Reset(); return result; }
         }
@@ -32,23 +33,15 @@ public:
         return result;
     }
 
-    HRESULT Description(const TF_INPUTPROCESSORPROFILE& active, BSTR* description) noexcept
+    HRESULT Description(const TF_INPUTPROCESSORPROFILE& active, BSTR* description) const noexcept
     {
         if (!description) return E_POINTER;
         *description = nullptr;
-        HRESULT result = EnsureProfiles();
-        if (SUCCEEDED(result)) result = profiles_->GetLanguageProfileDescription(active.clsid,
-            active.langid, active.guidProfile, description);
-        if (FAILED(result)) Reset();
-        return result;
+        return profiles_ ? profiles_->GetLanguageProfileDescription(active.clsid,
+            active.langid, active.guidProfile, description) : E_UNEXPECTED;
     }
 
 private:
-    HRESULT EnsureProfiles() noexcept
-    {
-        return profiles_ ? S_OK : create_(CLSID_TF_InputProcessorProfiles, nullptr,
-            CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&profiles_));
-    }
     void Reset() noexcept { manager_.Reset(); profiles_.Reset(); }
     decltype(&CoCreateInstance) create_;
     Microsoft::WRL::ComPtr<ITfInputProcessorProfiles> profiles_;

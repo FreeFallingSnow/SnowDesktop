@@ -148,7 +148,7 @@ std::optional<ProfileIcon> ProfileImage(const TF_INPUTPROCESSORPROFILE& profile)
     }
     return image;
 }
-Snapshot Read(detail::ProfileReader& profiles, Snapshot result, const TF_INPUTPROCESSORPROFILE& active)
+Snapshot Read(detail::ProfileReader& profiles, Snapshot result, TF_INPUTPROCESSORPROFILE& active)
 {
     if (!result.layout || result.menuActive) return {};
     const LANGID language = LOWORD(reinterpret_cast<ULONG_PTR>(result.layout));
@@ -165,7 +165,8 @@ Snapshot Read(detail::ProfileReader& profiles, Snapshot result, const TF_INPUTPR
         result.description = imeName;
     // TSF input programs may share a language/HKL. Prefer the active profile's
     // own name so the layout button is distinct from the IME conversion mode.
-    if (active.dwProfileType && active.langid == language)
+    if (profiles.Active(active) == S_OK &&
+        active.langid == language)
     {
         result.profileKnown = true;
         if (active.dwProfileType == TF_PROFILETYPE_INPUTPROCESSOR)
@@ -435,10 +436,8 @@ struct Service::Impl
     std::condition_variable_any wake;
     Snapshot snapshot;
     TF_INPUTPROCESSORPROFILE activeProfile{};
-    ULONGLONG profileSampledAt = 0;
-    bool profileChanged = false;
-    bool queryingProfile = false; // UI thread only
-    ULONGLONG lastProfileQuery = 0;
+    std::uint64_t selectionRequest = 0;
+    std::uint64_t sampledRequest = 0;
     ULONGLONG modeReadUntil = 0;
     detail::DisplayCache display;
     std::shared_ptr<NativeState> native;
@@ -448,26 +447,23 @@ struct Service::Impl
     std::optional<ContextRequest> contextRequest;
     // Declared last so shutdown joins before its state/mutex are destroyed.
     std::jthread worker{[this](std::stop_token stop) {
-        Apartment apartment{COINIT_MULTITHREADED};
-        // Destruction releases the interfaces before this thread uninitializes COM.
-        detail::ProfileReader profiles;
         Snapshot previousTarget;
         ULONGLONG nextIdleRead = 0;
         while (!stop.stop_requested())
         {
             std::optional<ContextRequest> request;
-            bool modePending = false;
-            bool changed = false;
-            TF_INPUTPROCESSORPROFILE active{};
+            bool samplePending = false;
+            std::uint64_t selection = 0;
             {
                 std::lock_guard lock(mutex);
                 request = std::exchange(contextRequest, {});
-                modePending = GetTickCount64() < modeReadUntil;
-                changed = std::exchange(profileChanged, false);
-                active = activeProfile;
+                selection = selectionRequest;
+                samplePending = selection != sampledRequest || GetTickCount64() < modeReadUntil;
             }
             if (request && !stop.stop_requested())
             {
+                // The Shell UI Automation client needs a windowless MTA.
+                Apartment apartment{COINIT_MULTITHREADED};
                 HRESULT hr = apartment.result;
                 if (SUCCEEDED(hr))
                 {
@@ -485,7 +481,7 @@ struct Service::Impl
             LASTINPUTINFO input{sizeof(input)};
             const bool recentlyActive = !GetLastInputInfo(&input) || GetTickCount() - input.dwTime < idleIntervalMs;
             const auto now = GetTickCount64();
-            if (request || changed || modePending || recentlyActive || target != previousTarget || now >= nextIdleRead)
+            if (request || samplePending || recentlyActive || target != previousTarget || now >= nextIdleRead)
             {
                 // Identical HKLs can have different TSF profiles and IME
                 // conversion modes. Keep periodic readback for programmatic
@@ -493,56 +489,33 @@ struct Service::Impl
                 previousTarget = target;
                 nextIdleRead = now + idleIntervalMs;
                 Snapshot next;
+                TF_INPUTPROCESSORPROFILE active{};
                 {
                     performance::Scope trace("shared.status_bar", "input_method.sample");
-                    try { next = Read(profiles, std::move(target), active); } catch (...) { /* Unavailable, never stale. */ }
+                    // The UI thread's TSF manager can lag until the panel gains
+                    // focus. Read on an independent STA and release both TSF
+                    // interfaces before the next sample, even for the same HKL.
+                    Apartment apartment;
+                    detail::ProfileReader profiles;
+                    if (SUCCEEDED(apartment.result))
+                    {
+                        try { next = Read(profiles, std::move(target), active); } catch (...) { /* Unavailable, never stale. */ }
+                    }
                 }
                 std::lock_guard lock(mutex);
-                // Discard work overtaken by a new profile, even on the same HKL.
-                if (!profileChanged) snapshot = std::move(next);
+                snapshot = std::move(next);
+                activeProfile = active;
+                sampledRequest = selection;
             }
             std::unique_lock lock(mutex);
             wake.wait_for(lock, stop, std::chrono::milliseconds(200), [this] {
-                return profileChanged || contextRequest.has_value();
+                return contextRequest.has_value() || selectionRequest != sampledRequest;
             });
         }
     }};
 };
 Service::Service() : impl_(std::make_unique<Impl>()) {}
 Service::~Service() = default;
-void Service::RefreshActiveProfile()
-{
-    // Win+Space may leave a windowless worker reporting its previous TIP.
-    // Query on the same UI thread as CaptureSelection, once across monitors.
-    // Never acquire the sampler lock across COM calls.
-    const auto started = GetTickCount64();
-    if (impl_->queryingProfile) return;
-    const auto elapsed = started - impl_->lastProfileQuery;
-    if (impl_->lastProfileQuery && elapsed < Impl::idleIntervalMs)
-    {
-        LASTINPUTINFO input{sizeof(input)};
-        if (elapsed < 150 || (GetLastInputInfo(&input) &&
-            GetTickCount() - input.dwTime >= Impl::idleIntervalMs && started >= impl_->modeReadUntil)) return;
-    }
-    impl_->lastProfileQuery = started;
-    impl_->queryingProfile = true;
-    TF_INPUTPROCESSORPROFILE active{};
-    HRESULT result;
-    {
-        performance::Scope trace("shared.status_bar", "input_method.active_profile");
-        Apartment apartment;
-        detail::ProfileReader reader;
-        result = FAILED(apartment.result) ? apartment.result : reader.Active(active);
-    }
-    impl_->queryingProfile = false;
-    if (result != S_OK) return;
-    std::lock_guard lock(impl_->mutex);
-    impl_->profileSampledAt = started;
-    if (SameProfile(impl_->activeProfile, active)) return;
-    impl_->activeProfile = active;
-    impl_->profileChanged = true;
-    impl_->wake.notify_one();
-}
 Snapshot Service::Current() const
 {
     const auto current = Target();
@@ -550,21 +523,29 @@ Snapshot Service::Current() const
     return impl_->display.Get(impl_->snapshot, current,
         current.menuActive || modern_menu::ActiveRootWindow() != nullptr);
 }
-void Service::RefreshSelection(ULONGLONG opened, std::vector<Choice>& choices, bool& menuAvailable) const
+void Service::RequestSelectionSample()
 {
-    // The initial picker query is newer than any pre-open sample. A missing
-    // profile during a focus transition must not erase the last known choice.
+    std::lock_guard lock(impl_->mutex);
+    ++impl_->selectionRequest;
+    impl_->wake.notify_one();
+}
+void Service::RefreshSelection(std::vector<Choice>& choices, bool& menuAvailable) const
+{
+    // A sample that started before this opening (including a rapid reopen)
+    // must never replace the picker's initial selection.
     TF_INPUTPROCESSORPROFILE active{};
+    HKL layout = nullptr;
     {
         std::lock_guard lock(impl_->mutex);
-        if (impl_->profileSampledAt <= opened) return;
+        if (impl_->sampledRequest != impl_->selectionRequest || !impl_->snapshot.profileKnown) return;
         active = impl_->activeProfile;
+        layout = impl_->snapshot.layout;
     }
     if (std::any_of(choices.begin(), choices.end(), [&](const auto& choice) {
         return choice.selected && SameProfile(choice.profile, active);
     })) return;
     for (auto& choice : choices) choice.selected = SameProfile(choice.profile, active);
-    menuAvailable = MenuAvailable(choices, active.hkl);
+    menuAvailable = MenuAvailable(choices, layout);
 }
 HRESULT Service::Show(RECT anchor, bool context, bool layoutPanel)
 {

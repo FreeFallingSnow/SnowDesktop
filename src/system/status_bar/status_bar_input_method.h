@@ -239,7 +239,7 @@ private:
 
 // Internal to the status bar. One bounded background sampler for every monitor;
 // no reading composition text, global input hooks or cross-thread input attachment.
-// All public operations and destruction run on the bar's owning UI thread.
+// Construct, Current, Show and destruction are called on the owning UI thread.
 class Service final
 {
 public:
@@ -247,9 +247,9 @@ public:
     ~Service();
     Service(const Service&) = delete;
     Service& operator=(const Service&) = delete;
-    void RefreshActiveProfile();
     Snapshot Current() const;
-    void RefreshSelection(ULONGLONG opened, std::vector<Choice>& choices, bool& menuAvailable) const;
+    void RequestSelectionSample();
+    void RefreshSelection(std::vector<Choice>& choices, bool& menuAvailable) const;
     HRESULT Show(RECT anchor, bool context, bool layoutPanel = false);
 private:
     struct Impl;

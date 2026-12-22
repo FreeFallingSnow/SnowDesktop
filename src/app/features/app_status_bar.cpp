@@ -625,6 +625,9 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
     {
         ensureSystemPanel();
         namespace input = snowdesktop::status_bar_input_method;
+        // Sample while the scheduler captures the typing target so the
+        // first layout need not wait for a periodic picker refresh.
+        statusBar_->RequestInputMethodSample();
         auto capture = input::WindowsTargetCallbacks();
         capture.current = [this, current](auto token) {
             return current() && token == statusBarActivationToken_;
@@ -671,8 +674,8 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
                 };
                 snowdesktop::SystemPanelInputMethodActions actions;
                 actions.choices = selection.choices;
-                actions.refreshSelection = [this, current, opened = GetTickCount64()](auto& choices, bool& menuAvailable) {
-                    if (current()) statusBar_->RefreshInputMethodSelection(opened, choices, menuAvailable);
+                actions.refreshSelection = [this, current](auto& choices, bool& menuAvailable) {
+                    if (current()) statusBar_->RefreshInputMethodSelection(choices, menuAvailable);
                 };
                 actions.menuAvailable = input::MenuAvailable(selection.choices, selection.target.layout);
                 actions.select = [this, current, selection, restore, monitor, owner, hold, finishInput](const input::Choice& choice) {

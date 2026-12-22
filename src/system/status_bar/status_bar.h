@@ -169,7 +169,8 @@ public:
     // desktop placement still uses the Shell-constrained work area above.
     RECT MergedSizingWorkArea(HMONITOR monitor, RECT screenWorkArea) const;
     HRESULT ShowInputMethod(RECT anchor, bool context, bool layoutPanel = false);
-    void RefreshInputMethodSelection(ULONGLONG opened, std::vector<status_bar_input_method::Choice>& choices,
+    void RequestInputMethodSample();
+    void RefreshInputMethodSelection(std::vector<status_bar_input_method::Choice>& choices,
         bool& menuAvailable) const;
     std::shared_ptr<tray::Service> Tray() const;
     void SetSharedTray(std::shared_ptr<tray::Service> service);
