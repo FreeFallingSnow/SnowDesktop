@@ -449,6 +449,7 @@ struct Service::Impl
     std::jthread worker{[this](std::stop_token stop) {
         Snapshot previousTarget;
         ULONGLONG nextIdleRead = 0;
+        bool confirmOpening = false;
         while (!stop.stop_requested())
         {
             std::optional<ContextRequest> request;
@@ -458,7 +459,11 @@ struct Service::Impl
                 std::lock_guard lock(mutex);
                 request = std::exchange(contextRequest, {});
                 selection = selectionRequest;
-                samplePending = selection != sampledRequest || GetTickCount64() < modeReadUntil;
+                const bool opening = selection != sampledRequest;
+                samplePending = opening || confirmOpening || GetTickCount64() < modeReadUntil;
+                // An immediate click can precede Windows publishing the new
+                // TIP. Recheck once during opening, even if the desktop is idle.
+                confirmOpening = opening;
             }
             if (request && !stop.stop_requested())
             {
@@ -520,7 +525,7 @@ struct Service::Impl
                 if (selection == selectionRequest) snapshot = std::move(next);
             }
             std::unique_lock lock(mutex);
-            wake.wait_for(lock, stop, std::chrono::milliseconds(200), [this] {
+            wake.wait_for(lock, stop, std::chrono::milliseconds(confirmOpening ? 80 : 200), [this] {
                 return contextRequest.has_value() || selectionRequest != sampledRequest;
             });
         }

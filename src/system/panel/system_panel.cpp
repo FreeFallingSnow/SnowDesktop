@@ -217,6 +217,7 @@ struct SystemPanel::Impl
     };
     std::optional<ComposedSlide> composedSlide;
     bool arrangeAfterSlide = false;
+    bool inputMethodOpening = false;
     std::optional<PanelResize> resize;
     UiScheduleToken resizeToken = 0;
     SIZE surfaceSize{};
@@ -668,7 +669,10 @@ struct SystemPanel::Impl
             if(!r.confirmPower.empty())FocusControlPage(false);
             else NativeTooltip::RestackHoveredAbove(window);
         }
-        SetTimer(window,1,500,nullptr);
+        // Reconcile a switch that finished during opening. Arrange defers to
+        // the end of a composed slide, when the live scene takes over.
+        inputMethodOpening = r.action == StatusBarAction::InputMethodPanel;
+        SetTimer(window,1,inputMethodOpening ? 120 : 500,nullptr);
         if(r.action==StatusBarAction::Tray&&r.tray)r.tray->SubscribeChanges(window);
         ReportTrayState(showing&&!closing&&current&&current->action==StatusBarAction::Tray&&IsWindowVisible(window)?monitor:nullptr);
     }
@@ -1818,6 +1822,7 @@ struct SystemPanel::Impl
                 }
                 else if(wp==kTrayMenuTimer)KillTimer(w,kTrayMenuTimer);
                 if(wp==kTrayMenuTimer)return 0;
+                if (std::exchange(self->inputMethodOpening, false)) SetTimer(w,1,500,nullptr);
                 if (self->current->trayDragCapture && GetCapture() != self->current->trayDragCapture)
                 { self->Animate(false); return 0; }
                 if(self->input.Pressed().empty()&&!self->scrollbarDragging&&!self->modal){self->Arrange();if(self->paintDirty)self->Paint();}
