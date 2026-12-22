@@ -3410,8 +3410,6 @@
   "settings.search.type.action": "Acción",
   "settings.search.screenTime.range": "Ver por día o por semana",
   "settings.taskbar.autoHide.disableFailed": "No se pudo confirmar que se desactivó la opción de ocultar automáticamente la barra de tareas. Revisa la configuración de la barra de tareas de Windows.",
-  "settings.personalization.nativeWidgetScale": "Escala de los widgets del escritorio de Windows",
-  "settings.globalAppearance.hint.nativeWidgetScale": "Ajusta la cuadrícula de tamaños de los widgets del escritorio de Windows. A mayor escala, caben menos filas y columnas por pantalla. Puedes colocar los widgets libremente.",
   "app.interact.overflow_widgets": "Widgets fuera de pantalla",
   "app.interact.move_widget_to_primary": "{0} · {1} → Pantalla principal",
   "app.menu.enable_storage_widgets": "Activar widgets de organización (Beta)",
@@ -3424,5 +3422,8 @@
   "settings.animation.barPopup.description": "Controla cómo se abren y cierran los paneles del sistema y de los widgets de la barra de estado y los del área de widgets del Dock.",
   "settings.animation.barPopup.slide": "Deslizar al entrar y salir",
   "app.dock.open_new": "Abrir una ventana nueva",
-  "app.interact.desktop_icon_collected": "Guardado"
+  "app.interact.desktop_icon_collected": "Guardado",
+  "settings.pages.nativeSecondary": "Pantalla secundaria {0}",
+  "settings.pages.nativeGridHint": "Las columnas y filas determinan el tamaño de los widgets. Puedes moverlos libremente. Las pantallas secundarias se ordenan de izquierda a derecha y luego de arriba abajo. Recupera los widgets que no quepan desde el menú de desbordamiento de la bandeja del sistema.",
+  "settings.pages.nativePrimary": "Pantalla principal de Windows"
 }

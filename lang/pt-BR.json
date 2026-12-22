@@ -3410,8 +3410,6 @@
   "settings.search.type.action": "Ação",
   "settings.search.screenTime.range": "Ver por dia ou por semana",
   "settings.taskbar.autoHide.disableFailed": "Não foi possível confirmar se a ocultação automática da barra de tarefas foi desativada. Verifique as configurações da barra de tarefas do Windows.",
-  "settings.personalization.nativeWidgetScale": "Escala dos widgets da área de trabalho do Windows",
-  "settings.globalAppearance.hint.nativeWidgetScale": "Ajuste a grade de tamanhos dos widgets na área de trabalho do Windows. Quanto maior a escala, menos linhas e colunas cabem em cada tela. O posicionamento continua livre.",
   "app.interact.overflow_widgets": "Widgets fora da tela",
   "app.interact.move_widget_to_primary": "{0} · {1} → Tela principal",
   "app.menu.enable_storage_widgets": "Ativar widgets de organização (Beta)",
@@ -3424,5 +3422,8 @@
   "settings.animation.barPopup.description": "Controla como abrir e fechar os painéis do sistema e dos widgets da barra de status e os da área de widgets do Dock.",
   "settings.animation.barPopup.slide": "Deslizar ao abrir e fechar",
   "app.dock.open_new": "Abrir nova janela",
-  "app.interact.desktop_icon_collected": "Guardado"
+  "app.interact.desktop_icon_collected": "Guardado",
+  "settings.pages.nativeSecondary": "Tela secundária {0}",
+  "settings.pages.nativeGridHint": "As colunas e linhas definem o tamanho dos widgets. Mova-os livremente. As telas secundárias são ordenadas da esquerda para a direita e depois de cima para baixo. Recupere os widgets que não couberem no menu de excesso da bandeja do sistema.",
+  "settings.pages.nativePrimary": "Tela principal do Windows"
 }

@@ -3410,8 +3410,6 @@
   "settings.search.type.action": "Action",
   "settings.search.screenTime.range": "Vue par jour ou par semaine",
   "settings.taskbar.autoHide.disableFailed": "Impossible de confirmer la désactivation du masquage automatique de la barre des tâches. Vérifiez les paramètres de la barre des tâches de Windows.",
-  "settings.personalization.nativeWidgetScale": "Échelle des widgets du bureau Windows",
-  "settings.globalAppearance.hint.nativeWidgetScale": "Règle la grille de dimensionnement des widgets du bureau Windows. Une échelle plus grande réduit le nombre de lignes et de colonnes par écran. Le placement reste libre.",
   "app.interact.overflow_widgets": "Widgets hors écran",
   "app.interact.move_widget_to_primary": "{0} · {1} → Écran principal",
   "app.menu.enable_storage_widgets": "Activer les widgets de rangement (Beta)",
@@ -3424,5 +3422,8 @@
   "settings.animation.barPopup.description": "Définit l’ouverture et la fermeture des volets système et des widgets de la barre d’état, ainsi que des widgets de la zone dédiée du Dock.",
   "settings.animation.barPopup.slide": "Glissement",
   "app.dock.open_new": "Ouvrir une nouvelle fenêtre",
-  "app.interact.desktop_icon_collected": "Rangé"
+  "app.interact.desktop_icon_collected": "Rangé",
+  "settings.pages.nativeSecondary": "Écran secondaire {0}",
+  "settings.pages.nativeGridHint": "Les colonnes et les lignes définissent la taille des widgets. Déplacez-les librement. Les écrans secondaires sont classés de gauche à droite, puis de haut en bas. Retrouvez les widgets qui manquent de place dans le menu de débordement de la zone de notification.",
+  "settings.pages.nativePrimary": "Écran principal de Windows"
 }

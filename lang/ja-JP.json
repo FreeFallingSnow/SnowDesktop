@@ -3410,8 +3410,6 @@
   "settings.search.type.action": "操作",
   "settings.search.screenTime.range": "日別または週別に表示",
   "settings.taskbar.autoHide.disableFailed": "タスク バーの自動非表示がオフになったことを確認できませんでした。Windows のタスク バーの設定をご確認ください。",
-  "settings.personalization.nativeWidgetScale": "Windows デスクトップのウィジェット倍率",
-  "settings.globalAppearance.hint.nativeWidgetScale": "Windows デスクトップのウィジェットのサイズを決めるグリッドを調整します。倍率を上げると、画面ごとの行数と列数が減ります。位置は自由に決められます。",
   "app.interact.overflow_widgets": "画面外のウィジェット",
   "app.interact.move_widget_to_primary": "{0} · {1} → メイン ディスプレイ",
   "app.menu.enable_storage_widgets": "収納ウィジェットを有効にする（Beta）",
@@ -3424,5 +3422,8 @@
   "settings.animation.barPopup.description": "ステータスバーのシステムパネルやウィジェット、Dock のウィジェット領域から開くパネルの開閉効果を設定します。",
   "settings.animation.barPopup.slide": "スライドイン・アウト",
   "app.dock.open_new": "新しいウィンドウを開く",
-  "app.interact.desktop_icon_collected": "収納済み"
+  "app.interact.desktop_icon_collected": "収納済み",
+  "settings.pages.nativeSecondary": "サブ画面 {0}",
+  "settings.pages.nativeGridHint": "列数と行数でウィジェットのサイズが決まります。位置は自由に移動できます。サブ画面は左から右、次に上から下の順に並びます。収まらないウィジェットはシステムトレイのオーバーフローメニューから戻せます。",
+  "settings.pages.nativePrimary": "Windows のメイン画面"
 }

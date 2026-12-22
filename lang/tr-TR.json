@@ -3410,8 +3410,6 @@
   "settings.search.type.action": "İşlem",
   "settings.search.screenTime.range": "Güne veya haftaya göre görüntüle",
   "settings.taskbar.autoHide.disableFailed": "Görev çubuğunu otomatik gizleme özelliğinin kapatıldığı doğrulanamadı. Windows görev çubuğu ayarlarını kontrol edin.",
-  "settings.personalization.nativeWidgetScale": "Windows masaüstü araç takımı ölçeği",
-  "settings.globalAppearance.hint.nativeWidgetScale": "Windows masaüstündeki bileşenlerin boyutlarını belirleyen ızgarayı ayarlayın. Ölçek büyüdükçe ekrana daha az satır ve sütun sığar. Bileşenleri serbestçe konumlandırabilirsiniz.",
   "app.interact.overflow_widgets": "Ekran dışındaki bileşenler",
   "app.interact.move_widget_to_primary": "{0} · {1} → Ana ekran",
   "app.menu.enable_storage_widgets": "Düzenleme bileşenlerini etkinleştir (Beta)",
@@ -3424,5 +3422,8 @@
   "settings.animation.barPopup.description": "Durum çubuğundaki sistem panellerinin ve araç takımlarının yanı sıra Dock araç takımı alanındaki panellerin açılış ve kapanış efektlerini belirler.",
   "settings.animation.barPopup.slide": "Kayarak açıl ve kapan",
   "app.dock.open_new": "Yeni Pencere Aç",
-  "app.interact.desktop_icon_collected": "Saklandı"
+  "app.interact.desktop_icon_collected": "Saklandı",
+  "settings.pages.nativeSecondary": "İkincil ekran {0}",
+  "settings.pages.nativeGridHint": "Sütun ve satır sayısı bileşen boyutunu belirler. Bileşenleri serbestçe taşıyabilirsiniz. İkincil ekranlar soldan sağa, ardından yukarıdan aşağıya sıralanır. Sığmayan bileşenleri sistem tepsisindeki taşma menüsünden geri alabilirsiniz.",
+  "settings.pages.nativePrimary": "Windows ana ekranı"
 }

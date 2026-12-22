@@ -3410,8 +3410,6 @@
   "settings.search.type.action": "操作",
   "settings.search.screenTime.range": "按日或按周查看",
   "settings.taskbar.autoHide.disableFailed": "未能确认任务栏自动隐藏已关闭。请检查 Windows 的任务栏设置。",
-  "settings.personalization.nativeWidgetScale": "原生桌面组件缩放",
-  "settings.globalAppearance.hint.nativeWidgetScale": "调整 Windows 桌面上组件的尺寸网格。比例越大，每屏可容纳的行列越少。拖动位置仍然自由。",
   "app.interact.overflow_widgets": "溢出组件",
   "app.interact.move_widget_to_primary": "{0} · {1} → 主屏",
   "app.menu.enable_storage_widgets": "开启桌面收纳组件（Beta）",
@@ -3424,5 +3422,8 @@
   "settings.animation.barPopup.description": "控制状态栏系统面板、状态栏组件和 Dock 组件区弹窗的打开与关闭效果。",
   "settings.animation.barPopup.slide": "滑入滑出",
   "app.dock.open_new": "打开新窗口",
-  "app.interact.desktop_icon_collected": "已收纳"
+  "app.interact.desktop_icon_collected": "已收纳",
+  "settings.pages.nativeSecondary": "副屏 {0}",
+  "settings.pages.nativeGridHint": "行列数决定组件大小，位置可自由拖动。副屏按从左到右、再从上到下的顺序排列。放不下的组件可在托盘的溢出菜单中找回。",
+  "settings.pages.nativePrimary": "Windows 主屏"
 }

@@ -3410,8 +3410,6 @@
   "settings.search.type.action": "Action",
   "settings.search.screenTime.range": "View by day or week",
   "settings.taskbar.autoHide.disableFailed": "Couldn’t confirm that taskbar auto-hide was turned off. Check your Windows taskbar settings.",
-  "settings.personalization.nativeWidgetScale": "Native desktop widget scale",
-  "settings.globalAppearance.hint.nativeWidgetScale": "Adjust the sizing grid for widgets on the Windows desktop. Larger scales fit fewer rows and columns per display. You can still position widgets freely.",
   "app.interact.overflow_widgets": "Overflow widgets",
   "app.interact.move_widget_to_primary": "{0} · {1} → Main display",
   "app.menu.enable_storage_widgets": "Enable storage widgets (Beta)",
@@ -3424,5 +3422,8 @@
   "settings.animation.barPopup.description": "Choose how system panels and widget popups on the status bar and widget popups in the Dock widget area open and close.",
   "settings.animation.barPopup.slide": "Slide in and out",
   "app.dock.open_new": "Open New Window",
-  "app.interact.desktop_icon_collected": "Collected"
+  "app.interact.desktop_icon_collected": "Collected",
+  "settings.pages.nativeSecondary": "Secondary display {0}",
+  "settings.pages.nativeGridHint": "Columns and rows set widget size. Drag widgets freely. Secondary displays are ordered left to right, then top to bottom. Recover widgets that do not fit from the tray overflow menu.",
+  "settings.pages.nativePrimary": "Windows primary display"
 }

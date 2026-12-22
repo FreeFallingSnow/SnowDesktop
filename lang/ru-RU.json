@@ -3410,8 +3410,6 @@
   "settings.search.type.action": "Действие",
   "settings.search.screenTime.range": "Просмотр по дням или неделям",
   "settings.taskbar.autoHide.disableFailed": "Не удалось подтвердить отключение автоматического скрытия панели задач. Проверьте параметры панели задач Windows.",
-  "settings.personalization.nativeWidgetScale": "Масштаб виджетов рабочего стола Windows",
-  "settings.globalAppearance.hint.nativeWidgetScale": "Настройте сетку размеров виджетов на рабочем столе Windows. Чем больше масштаб, тем меньше строк и столбцов помещается на экране. Виджеты по-прежнему можно размещать свободно.",
   "app.interact.overflow_widgets": "Виджеты за пределами экрана",
   "app.interact.move_widget_to_primary": "{0} · {1} → Основной экран",
   "app.menu.enable_storage_widgets": "Включить виджеты для хранения файлов (Beta)",
@@ -3424,5 +3422,8 @@
   "settings.animation.barPopup.description": "Управляет открытием и закрытием системных панелей и виджетов строки состояния, а также панелей в области виджетов Dock.",
   "settings.animation.barPopup.slide": "Выдвижение и скрытие",
   "app.dock.open_new": "Открыть новое окно",
-  "app.interact.desktop_icon_collected": "В коллекции"
+  "app.interact.desktop_icon_collected": "В коллекции",
+  "settings.pages.nativeSecondary": "Дополнительный экран {0}",
+  "settings.pages.nativeGridHint": "Число столбцов и строк задаёт размер виджетов. Их можно свободно перемещать. Дополнительные экраны упорядочены слева направо, затем сверху вниз. Виджеты, которым не хватило места, можно вернуть из меню переполнения в системном трее.",
+  "settings.pages.nativePrimary": "Основной экран Windows"
 }

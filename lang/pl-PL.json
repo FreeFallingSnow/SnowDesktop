@@ -3410,8 +3410,6 @@
   "settings.search.type.action": "Działanie",
   "settings.search.screenTime.range": "Widok dzienny lub tygodniowy",
   "settings.taskbar.autoHide.disableFailed": "Nie udało się potwierdzić wyłączenia automatycznego ukrywania paska zadań. Sprawdź ustawienia paska zadań w systemie Windows.",
-  "settings.personalization.nativeWidgetScale": "Skala widżetów na pulpicie systemu Windows",
-  "settings.globalAppearance.hint.nativeWidgetScale": "Dostosuj siatkę rozmiarów widżetów na pulpicie systemu Windows. Im większa skala, tym mniej wierszy i kolumn mieści się na ekranie. Widżety można nadal swobodnie rozmieszczać.",
   "app.interact.overflow_widgets": "Widżety poza ekranem",
   "app.interact.move_widget_to_primary": "{0} · {1} → Ekran główny",
   "app.menu.enable_storage_widgets": "Włącz widżety porządkujące (Beta)",
@@ -3424,5 +3422,8 @@
   "settings.animation.barPopup.description": "Określa, jak otwierają się i zamykają panele systemowe i widżety paska stanu oraz panele w obszarze widżetów Docka.",
   "settings.animation.barPopup.slide": "Wsuwanie i wysuwanie",
   "app.dock.open_new": "Otwórz nowe okno",
-  "app.interact.desktop_icon_collected": "W kolekcji"
+  "app.interact.desktop_icon_collected": "W kolekcji",
+  "settings.pages.nativeSecondary": "Ekran dodatkowy {0}",
+  "settings.pages.nativeGridHint": "Kolumny i wiersze określają rozmiar widżetów. Możesz je swobodnie przesuwać. Dodatkowe ekrany są uporządkowane od lewej do prawej, następnie od góry do dołu. Widżety, które się nie mieszczą, przywrócisz w menu przepełnienia w zasobniku systemowym.",
+  "settings.pages.nativePrimary": "Ekran główny systemu Windows"
 }

@@ -3410,8 +3410,6 @@
   "settings.search.type.action": "操作",
   "settings.search.screenTime.range": "按日或按週檢視",
   "settings.taskbar.autoHide.disableFailed": "無法確認工作列自動隱藏功能是否已關閉。請檢查 Windows 工作列設定。",
-  "settings.personalization.nativeWidgetScale": "原生桌面元件縮放",
-  "settings.globalAppearance.hint.nativeWidgetScale": "調整 Windows 桌面上元件的尺寸格線。比例越大，每個螢幕能容納的欄列越少。仍可自由拖曳定位。",
   "app.interact.overflow_widgets": "溢出元件",
   "app.interact.move_widget_to_primary": "{0} · {1} → 主螢幕",
   "app.menu.enable_storage_widgets": "啟用桌面收納元件（Beta）",
@@ -3424,5 +3422,8 @@
   "settings.animation.barPopup.description": "控制狀態列系統面板、狀態列元件和 Dock 元件區快顯視窗的開啟與關閉效果。",
   "settings.animation.barPopup.slide": "滑入滑出",
   "app.dock.open_new": "開啟新視窗",
-  "app.interact.desktop_icon_collected": "已收納"
+  "app.interact.desktop_icon_collected": "已收納",
+  "settings.pages.nativeSecondary": "副螢幕 {0}",
+  "settings.pages.nativeGridHint": "欄數與列數決定元件大小，位置可自由拖曳。副螢幕由左至右、再由上至下排列。放不下的元件可從系統匣的溢位選單找回。",
+  "settings.pages.nativePrimary": "Windows 主螢幕"
 }

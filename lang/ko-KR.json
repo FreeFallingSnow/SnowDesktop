@@ -3410,8 +3410,6 @@
   "settings.search.type.action": "작업",
   "settings.search.screenTime.range": "일별 또는 주별로 보기",
   "settings.taskbar.autoHide.disableFailed": "작업 표시줄 자동 숨기기가 꺼졌는지 확인할 수 없습니다. Windows 작업 표시줄 설정을 확인하세요.",
-  "settings.personalization.nativeWidgetScale": "Windows 바탕 화면 위젯 배율",
-  "settings.globalAppearance.hint.nativeWidgetScale": "Windows 바탕 화면 위젯의 크기를 정하는 격자를 조정합니다. 배율을 높이면 화면당 행과 열 수가 줄어듭니다. 위치는 자유롭게 정할 수 있습니다.",
   "app.interact.overflow_widgets": "화면 밖 위젯",
   "app.interact.move_widget_to_primary": "{0} · {1} → 주 모니터",
   "app.menu.enable_storage_widgets": "정리 위젯 켜기 (Beta)",
@@ -3424,5 +3422,8 @@
   "settings.animation.barPopup.description": "상태 표시줄의 시스템 패널 및 위젯과 Dock 위젯 영역에서 여는 팝업의 열기 및 닫기 효과를 설정합니다.",
   "settings.animation.barPopup.slide": "밀어서 열고 닫기",
   "app.dock.open_new": "새 창 열기",
-  "app.interact.desktop_icon_collected": "보관됨"
+  "app.interact.desktop_icon_collected": "보관됨",
+  "settings.pages.nativeSecondary": "보조 디스플레이 {0}",
+  "settings.pages.nativeGridHint": "열과 행의 수에 따라 위젯 크기가 결정됩니다. 위치는 자유롭게 옮길 수 있습니다. 보조 디스플레이는 왼쪽에서 오른쪽으로, 그다음 위에서 아래로 정렬됩니다. 공간이 부족한 위젯은 시스템 트레이의 오버플로 메뉴에서 복원할 수 있습니다.",
+  "settings.pages.nativePrimary": "Windows 주 디스플레이"
 }

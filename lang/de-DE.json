@@ -3410,8 +3410,6 @@
   "settings.search.type.action": "Aktion",
   "settings.search.screenTime.range": "Tages- oder Wochenansicht",
   "settings.taskbar.autoHide.disableFailed": "Es konnte nicht bestätigt werden, dass das automatische Ausblenden der Taskleiste deaktiviert wurde. Überprüfen Sie die Taskleisteneinstellungen in Windows.",
-  "settings.personalization.nativeWidgetScale": "Widget-Skalierung auf dem Windows-Desktop",
-  "settings.globalAppearance.hint.nativeWidgetScale": "Passt das Größenraster für Widgets auf dem Windows-Desktop an. Je größer der Maßstab, desto weniger Zeilen und Spalten passen auf den Bildschirm. Widgets bleiben frei platzierbar.",
   "app.interact.overflow_widgets": "Nicht angezeigte Widgets",
   "app.interact.move_widget_to_primary": "{0} · {1} → Hauptbildschirm",
   "app.menu.enable_storage_widgets": "Ablage-Widgets aktivieren (Beta)",
@@ -3424,5 +3422,8 @@
   "settings.animation.barPopup.description": "Legt fest, wie sich System- und Widget-Panels der Statusleiste und die Panels im Widget-Bereich des Docks öffnen und schließen.",
   "settings.animation.barPopup.slide": "Ein- und ausschieben",
   "app.dock.open_new": "Neues Fenster öffnen",
-  "app.interact.desktop_icon_collected": "Einsortiert"
+  "app.interact.desktop_icon_collected": "Einsortiert",
+  "settings.pages.nativeSecondary": "Zusatzbildschirm {0}",
+  "settings.pages.nativeGridHint": "Spalten und Zeilen bestimmen die Widgetgröße. Widgets lassen sich frei verschieben. Weitere Bildschirme sind von links nach rechts, dann von oben nach unten sortiert. Widgets ohne Platz finden Sie im Überlaufmenü im Infobereich.",
+  "settings.pages.nativePrimary": "Windows-Hauptbildschirm"
 }
