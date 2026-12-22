@@ -456,6 +456,9 @@ bool DesktopApp::IsBaseDesktopHoverSurfaceWindow(
 {
     if (!window)
         return false;
+    if (snowdesktop::private_pointer::Active() && nativeWidgets_ &&
+        NativeStorageActive() && window == nativeWidgets_->PrivateDesktopTarget())
+        return true;
     if (desktopBackdropCompositor_.IsBackdropWindow(window))
         return true;
 
@@ -585,6 +588,7 @@ bool DesktopApp::TryGetNativeDragResumePointFromCursor(
                 IsChild(candidate, hit));
     };
     if (!IsBaseDesktopHoverSurfaceWindow(hit) &&
+        !(NativeStorageActive() && nativeWidgets_ && nativeWidgets_->Owns(hit)) &&
         !IsPersistentDockHostWindow(hit) &&
         !IsPersistentDockHostWindow(root) &&
         !belongsTo(floatingPopupHwnd_))

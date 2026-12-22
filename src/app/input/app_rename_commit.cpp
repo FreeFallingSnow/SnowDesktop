@@ -82,6 +82,7 @@ void DesktopApp::ApplyPendingRenames()
     bool usageChanged = false;
     bool categoryChanged = false;
     bool favoritesChanged = false;
+    std::vector<std::wstring> changedOwners;
     ULONGLONG shellMs = 0;
     for (const auto& result : pending)
     {
@@ -112,6 +113,25 @@ void DesktopApp::ApplyPendingRenames()
         popupChanged = popupChanged || changes.popup;
         const auto oldKey = ToUpperInvariant(result->sourcePath);
         const auto newKey = ToUpperInvariant(result->path);
+        if (NativeStorageActive())
+        {
+            // The edit window can be gone before the Shell replies. Resolve
+            // the current frame again, including a group or stack parent.
+            const auto rememberOwner = [&](size_t owner) {
+                if (owner >= widgets_.size()) return;
+                const auto& id = widgets_[owner].id;
+                if (std::find(changedOwners.begin(), changedOwners.end(), id) == changedOwners.end())
+                    changedOwners.push_back(id);
+            };
+            for (const auto index : changes.desktopItems)
+            {
+                size_t owner{};
+                (void)GetVisibleCollectionItemBounds(index, &owner);
+                rememberOwner(owner);
+            }
+            for (const auto& id : changes.folders)
+                rememberOwner(ResolveRenameVisibilityWidgetIndex(FindWidgetIndexById(id)));
+        }
         if (!newKey.empty() && oldKey != newKey)
         {
             if (const auto oldUsage = dockUsageStats_.find(oldKey);
@@ -166,6 +186,8 @@ void DesktopApp::ApplyPendingRenames()
             }
             SaveLayoutSlots();
             RebuildContainersAndItems();
+            for (const auto& id : changedOwners)
+                (void)QueueDesktopWidgetComposition(id);
         }
         if (popupChanged)
         {
@@ -272,6 +294,8 @@ void DesktopApp::CommitRename(bool cancel)
 
     DestroyWindow(edit);
     if (renameFont_) { DeleteObject(renameFont_); renameFont_ = nullptr; }
+    if (NativeStorageActive() && !interactionPinnedWidgetId_.empty())
+        (void)QueueDesktopWidgetComposition(interactionPinnedWidgetId_);
     interactionPinnedWidgetId_.clear();
     InvalidateRect(hwnd_, nullptr, FALSE);
     InvalidateCollectionPopupContent();

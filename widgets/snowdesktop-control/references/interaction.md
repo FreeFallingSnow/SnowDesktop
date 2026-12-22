@@ -34,6 +34,20 @@ stack switches or moves, query again. An absent frame can be hidden, on
 another display or in overflow. Check `placement.nativeDesktop` in the
 `native-widget` settings catalog before attempting to create a replacement.
 
+With `nativeDesktopDismiss:1` and native storage active, send a private
+`input.pointer` move and left down/up at a point on the monitor outside all
+SnowDesktop surfaces to dismiss popups and clear selection. A background
+press commits an active rename. Cancel the edit first with Escape if the
+name must stay unchanged. Check the result with `ui.snapshot`. This does
+not click Explorer. Skip the gesture on hosts without the capability.
+
+With `desktopInteractionState:1`, read `app.getState.dragPreviewVisible` during
+a held drag and after release. The Shell can take over external previews.
+During an authorized storage switch, check `desktopContentMigration.visibleMasks`
+in the same response. Expect a mask per work area during actual transfers on
+the Windows desktop and zero at rest. Do not toggle storage solely to inspect
+a mask without permission to move files.
+
 With `statusBarMetrics:1`, find `status-bar-metric` buttons by monitor and `nativeControlKey` (`cpu`, `gpu`, `memory`, `processorPower`, `traffic`, `diskIo`). Press the middle button over a readout, move past a neighbor's midpoint and release. This saves the order across monitors. Refresh `ui.snapshot` and check the bounds and `general.statusBar.metricOrder`. Skip this gesture if the capability is missing.
 
 With `inputMethodPanel:1` and the SnowDesktop input panel configured, left-click the `status-bar-input-method` button. Wait for visible `input-method-panel` rows. Match the name and language (`value`), and refresh after a wheel event or reopening. The `selected` flag reflects the host's displayed selection. A left click on a row requests a real Windows session input method change. Verify the result in the receiving app. The Windows picker, IME menu and settings links are outside this route.

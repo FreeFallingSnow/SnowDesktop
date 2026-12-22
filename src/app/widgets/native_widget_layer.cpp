@@ -104,6 +104,7 @@ struct NativeWidgetLayer::Impl
         std::wstring id;
         bool shown = false, dirty = true, full = true, hover = false, registered = false;
         bool occluded = false, contentVisible = false;
+        bool storageDragPaint = false;
         RECT damage{};
         LONG height = 0;
         ~Window()
@@ -180,6 +181,14 @@ struct NativeWidgetLayer::Impl
         if (window.host->dispatcher == hwnd)
         {
             auto& self = *window.host;
+            if (snowdesktop::private_pointer::Active() && self.services.enabled() &&
+                (msg == WM_LBUTTONDOWN || msg == WM_LBUTTONDBLCLK || msg == WM_RBUTTONDOWN ||
+                    msg == WM_RBUTTONDBLCLK || msg == WM_MBUTTONDOWN))
+            {
+                POINT screen{};
+                snowdesktop::private_pointer::CursorPosition(&screen);
+                return self.services.storageInput(nullptr, {}, msg, wp, lp, screen);
+            }
             if (msg == kUpdate || (msg == WM_TIMER && (wp == kLayerTimer || wp == kOrderTimer)))
             {
                 if (msg == kUpdate) self.posted = false;
@@ -1037,6 +1046,30 @@ void NativeWidgetLayer::Refresh()
     }
     impl_->Wake(true);
 }
+HWND NativeWidgetLayer::PrivateDesktopTarget() const
+{
+    return impl_->services.enabled() ? impl_->dispatcher : nullptr;
+}
+
+void NativeWidgetLayer::MarkStorageDragPaint(const std::wstring& owner)
+{
+    const auto found = impl_->windows.find(owner);
+    if (found != impl_->windows.end()) found->second.storageDragPaint = true;
+}
+
+void NativeWidgetLayer::InvalidateStorageDragPaint()
+{
+    // The last painted target may already have been detached or replaced.
+    // Track the actual HWND owner rather than retaining a slot pointer.
+    bool changed = false;
+    for (auto& [id, window] : impl_->windows)
+    {
+        if (!std::exchange(window.storageDragPaint, false)) continue;
+        window.full = window.dirty = changed = true;
+    }
+    if (changed) impl_->Wake();
+}
+
 void NativeWidgetLayer::RefreshInteraction() { if (!impl_->items.empty()) impl_->Wake(); }
 
 std::optional<NativeWidgetLayer::Presentation> NativeWidgetLayer::Inspect(const std::wstring& owner) const

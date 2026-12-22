@@ -53,6 +53,8 @@ set(SNOWDESKTOP_SOURCES
     src/app/shell/app_window_observation.cpp
     src/app/dock/app_dock_drop.cpp
     src/app/dock/app_dock_content_migration.cpp
+    src/app/dock/desktop_content_migration_mask.cpp
+    src/app/dock/desktop_content_migration_mask.h
     src/app/dock/app_dock_running_drag.cpp
     src/app/dock/dock_running_drag_state.h
     src/app/dock/dock_input_diagnostics.h

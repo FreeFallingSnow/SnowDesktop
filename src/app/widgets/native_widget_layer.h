@@ -66,6 +66,9 @@ public:
     ~NativeWidgetLayer();
     void Refresh();
     void RefreshInteraction();
+    HWND PrivateDesktopTarget() const;
+    void MarkStorageDragPaint(const std::wstring& owner);
+    void InvalidateStorageDragPaint();
     struct Presentation
     {
         bool contentVisible, occluded, dragging;

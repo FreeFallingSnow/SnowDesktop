@@ -1,6 +1,7 @@
 #include "ui/input/private_pointer.h"
 #include "ui/input/touch_input.h"
 #include "app/app.h"
+#include "app/widgets/native_widget_layer.h"
 #include "system/status_bar/status_bar.h"
 #include "app/drag_drop/desktop_drop_feedback.h"
 #include "app/drag_drop/file_drag_data.h"
@@ -1495,9 +1496,13 @@ void DesktopApp::OnMouseMoveAt(
                                 floatingPopupHwnd_ &&
                             IsWindow(nativeCaptureHwnd) &&
                             IsWindowVisible(nativeCaptureHwnd);
+                        const bool restoreNativeWidgetCapture =
+                            NativeStorageActive() && nativeWidgets_ &&
+                            nativeWidgets_->Owns(nativeCaptureHwnd) &&
+                            IsWindowVisible(nativeCaptureHwnd);
                         HWND restoreCapture =
                             restoreFloatingDockCapture ||
-                                restoreFloatingPopupCapture
+                                restoreFloatingPopupCapture || restoreNativeWidgetCapture
                             ? nativeCaptureHwnd : hwnd_;
                         snowdesktop::private_pointer::SetPointerCapture(restoreCapture);
                         if (snowdesktop::private_pointer::Capture() != restoreCapture &&
@@ -1512,6 +1517,9 @@ void DesktopApp::OnMouseMoveAt(
                             mouseDownHit_ = nullptr;
                             dragSession_.SetVisualVisible(true);
                             OnMouseMoveAt(0, resumePoint);
+                            if (NativeStorageActive() && dragSession_.IsActive() &&
+                                !IsWindowVisible(dragPreviewHwnd_))
+                                SyncDragPreviewWindow();
                         }
                         else
                         {

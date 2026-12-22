@@ -291,6 +291,8 @@ void DesktopApp::BeginRenameSelected(
         {
             interactionPinnedWidgetId_ =
                 widgets_[visibilityWidgetIndex].id;
+            if (NativeStorageActive())
+                (void)QueueDesktopWidgetComposition(interactionPinnedWidgetId_);
             InvalidateRect(hwnd_, nullptr, FALSE);
         }
         return;
@@ -445,6 +447,8 @@ void DesktopApp::BeginRenameSelected(
     {
         interactionPinnedWidgetId_ =
             widgets_[visibilityWidgetIndex].id;
+        if (NativeStorageActive())
+            (void)QueueDesktopWidgetComposition(interactionPinnedWidgetId_);
     }
     InvalidateRect(hwnd_, nullptr, FALSE);
     if (popupRename)

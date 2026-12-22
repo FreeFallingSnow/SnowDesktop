@@ -7,6 +7,7 @@
 #include "layout/grid_occupancy.h"
 #include "ui/input/private_pointer.h"
 #include "widget/view/widget_surface_renderer.h"
+#include "widget/runtime/widget_engine.h"
 #include "widgets/widget_group_membership.h"
 #include "widgets/group_tab_drag_preview.h"
 #include "common/l10n.h"
@@ -98,8 +99,11 @@ void DesktopApp::DrawNativeStorage(const snowdesktop::native_widgets::Item& item
     desktopWidgetCompositionDrawInProgress_ = drawing;
 
     const auto index = FindWidgetIndexById(item.storageId);
-    if ((dragSession_.IsActive() && (dragSession_.TargetContainer() == view || widgetPairTargetIndex_ == index)) ||
-        (marqueeActive_ && marqueeWidgetIndex_ == index))
+    const bool dragTarget = dragSession_.IsActive() &&
+        (dragSession_.TargetContainer() == view || widgetPairTargetIndex_ == index);
+    if (dragTarget || (dragSession_.HasContext() && dragSession_.SourceList().originWidgetId == item.storageId))
+        nativeWidgets_->MarkStorageDragPaint(item.id);
+    if (dragTarget || (marqueeActive_ && marqueeWidgetIndex_ == index))
         DrawDynamicOverlays(context, false, &bounds);
 }
 
@@ -114,6 +118,36 @@ void DesktopApp::InvalidateNativeStorageAt(POINT point)
 LRESULT DesktopApp::HandleNativeStorageInput(HWND window, const std::wstring& id,
     UINT message, WPARAM keys, LPARAM parameter, POINT screen)
 {
+    // An Explorer desktop press reaches us through the existing pointer
+    // observer. The private device only addresses our message-only window.
+    if (!window && id.empty())
+    {
+        if (!NativeStorageActive() || !nativeWidgets_ || exitRequested_ || reloading_ ||
+            mouseDown_ || dragSession_.HasContext() || dragDropController_.IsTransportActive() ||
+            HasActiveContextMenuSession() || luaWidgetPanelRequest_.modal) return 0;
+        CancelRenameClick();
+        if (renameInputWindow_) CommitRename(false);
+        if (widgetEngine_) widgetEngine_->BlurHostInput(false);
+        if (!luaWidgetPanelRequest_.widgetId.empty() && luaWidgetPanelRequest_.dismissOnOutside)
+            CloseLuaWidgetPanel(luaWidgetPanelRequest_.widgetId, "outside");
+        if (!popupAnimation_.IsHidden() && !popupAnimation_.IsClosing()) CloseCollectionPopup();
+        HideLuaStackIndicator();
+        for (const auto& container : containers_)
+        {
+            if (auto* mapping = dynamic_cast<FolderMapping*>(container.get()))
+                mapping->ClearLibraryTabFocus();
+            if (auto* view = dynamic_cast<ScrollingItemWidget*>(container.get()); view && view->IsSearchFocused())
+            {
+                view->SetSearchFocused(false);
+                InvalidateWidgetControls(*view);
+            }
+        }
+        ClearInlineFolderPreviewSelectionOutside({screen.x - virtualLeft_, screen.y - virtualTop_});
+        if (!shellFileOperationInFlight_) selectionController_.BeginInteraction();
+        ClearItemSelection();
+        nativeWidgets_->InvalidateStorageDragPaint();
+        return 0;
+    }
     if (!NativeStorageActive() || !nativeWidgets_ || !NativeStorageContainer(id)) return 0;
     // Input for the shared container tree is in virtual desktop client
     // coordinates. Capture stays on the card, never on the hidden grid.

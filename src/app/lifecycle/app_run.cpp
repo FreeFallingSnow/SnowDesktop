@@ -915,6 +915,12 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
             HandleFloatingPopupExternalPointerDown(floatingPopupMouseHookGeneration_,
                 snowdesktop::floating_popup_rules::PackScreenPoint(event.point));
 
+        // Explorer can already be foreground, so a foreground change cannot
+        // be used as the desktop click signal. Leave its input untouched.
+        if (down && NativeStorageActive() && nativeWidgets_ &&
+            IsBaseDesktopHoverSurfaceWindow(snowdesktop::private_pointer::WindowAtPoint(event.point)))
+            HandleNativeStorageInput(nullptr, {}, event.message, 0, 0, event.point);
+
         if (!touchPress || dragSession_.HasContext() || dragDropController_.IsTransportActive()) return;
         const HWND target = snowdesktop::private_pointer::WindowAtPoint(event.point);
         if (!target || IsDesktopInteractionSurfaceWindow(target) || IsFolderPreviewSearchImeWindow(target) ||

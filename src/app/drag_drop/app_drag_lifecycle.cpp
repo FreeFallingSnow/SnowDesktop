@@ -350,6 +350,7 @@ void DesktopApp::PresentPointerInteractionFrame(
     } pointerFrameScope{presentingPointerInteractionFrame_, previousPointerFrame};
     if (NativeStorageActive() && dragSession_.IsActive())
     {
+        if (nativeWidgets_) nativeWidgets_->InvalidateStorageDragPaint();
         InvalidateNativeStorageAt(dragSession_.CurrentPoint());
         if (nativeWidgets_ && !dragSession_.SourceList().originWidgetId.empty())
             nativeWidgets_->Invalidate(dragSession_.SourceList().originWidgetId, std::nullopt);
@@ -990,6 +991,8 @@ void DesktopApp::EndDragSession(bool publishDragResult)
             if (HBITMAP bitmap = source.retainedItem->GetIconBitmap()) EraseD2DIconCacheForBitmap(bitmap);
     DockContainer::FinishFreeOrderForDrag(*this, false);
     dragSession_.End();
+    if (hadDrag && nativeWidgets_)
+        nativeWidgets_->InvalidateStorageDragPaint();
     SetDesktopStackStorageDrag(false);
     if (!releasingFileSources_.empty())
         FinishFileRemovalVisibility(std::exchange(releasingFileSources_, {}), {});

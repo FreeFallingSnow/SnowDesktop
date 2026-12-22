@@ -626,6 +626,8 @@ void DesktopApp::InvalidateCollectionPopupDesktopScene(RECT previousBounds)
             ? FindWidgetIndexById(dockFolderPopupMappingWidgetId_) : popupWidgetIndex_;
         if (sourceIndex < widgets_.size())
         {
+            if (NativeStorageActive() && widgets_[sourceIndex].IsProjectedStorage())
+                (void)QueueDesktopWidgetComposition(widgets_[sourceIndex].id);
             const RECT sourceFrame = GetStandaloneWidgetFrameRect(widgets_[sourceIndex]);
             UnionRect(&dirty, &dirty, &sourceFrame);
         }
@@ -701,6 +703,8 @@ void DesktopApp::FinalizeCloseCollectionPopup()
     UnionRect(&dirty, &dirty, &sourceFrame);
     popupAnimation_.ResetHidden();
     ResetCollectionPopupAnimationCache();
+    if (NativeStorageActive() && sourceIndex < widgets_.size() && widgets_[sourceIndex].IsProjectedStorage())
+        (void)QueueDesktopWidgetComposition(widgets_[sourceIndex].id);
     if (popupWidgetIndex_ == static_cast<size_t>(-1) &&
         !dockFolderPopupOpen_ && !pendingOpen && !temporaryPreview)
     {

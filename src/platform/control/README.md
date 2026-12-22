@@ -96,6 +96,13 @@ a `native-widget` target to inspect the independent placement.
 Lua view nodes use `lua` and the active member's ID. A settled component
 panel uses `lua-popup`. These bounds are screen pixels on the selected display.
 
+With capability `nativeDesktopDismiss:1` and native storage active, an
+`input.pointer` press on a monitor outside SnowDesktop controls invokes
+SnowDesktop's desktop background handler. It clears selection, closes
+nonmodal popups and finishes an active rename, subject to the normal drag
+and modal guards. No click is sent to Explorer or other applications.
+Older hosts may reject this target.
+
 With capability `desktopPresentationState:1`, `desktop.inspect` exposes
 `items[].iconAvailable` (a cached bitmap) and `iconLoading` (initial load in
 progress). These may both be true while an existing bitmap is retained.
@@ -112,6 +119,11 @@ not contribute to the layout revision.
 preparation `running` is true with `total` zero. While running, `storing` is
 true for moving into storage and false for returning to the personal desktop.
 Completion counts attempted operations. Inspect membership to verify results.
+With `desktopInteractionState:1`, `desktopContentMigration.visibleMasks` counts
+visible work-area masks during a storage switch on the Windows desktop.
+`app.getState.dragPreviewVisible` reports visibility of the host drag preview
+window. It excludes the separate Shell drag image during external drag and
+drop. These fields describe window visibility, not pixel coverage by other apps.
 
 With capability `floatingWidgets:1`, visible interactive Lua floating layers
 use surface `lua-floating` and the layer ID as their name. The frame can

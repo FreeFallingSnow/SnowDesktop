@@ -271,6 +271,8 @@ void DesktopApp::BeginFolderEntryRenameEditor(
     {
         interactionPinnedWidgetId_ =
             widgets_[visibilityWidgetIndex].id;
+        if (NativeStorageActive())
+            (void)QueueDesktopWidgetComposition(interactionPinnedWidgetId_);
         InvalidateRect(hwnd_, nullptr, FALSE);
     }
 }
@@ -384,6 +386,8 @@ bool DesktopApp::BeginAdjacentRename(
     if (!ownerId.empty() && FindWidgetIndexById(ownerId) < widgets_.size())
     {
         interactionPinnedWidgetId_.assign(ownerId);
+        if (NativeStorageActive())
+            (void)QueueDesktopWidgetComposition(interactionPinnedWidgetId_);
         InvalidateRect(hwnd_, nullptr, FALSE);
     }
     return true;

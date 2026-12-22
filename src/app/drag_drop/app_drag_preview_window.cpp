@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "core/desktop.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "dock/dock_window_transition.h"
 #include "common/utils.h"
@@ -305,7 +306,7 @@ bool DesktopApp::RenderDragPreviewCompositionFrame(
                 context->SetTransform(previous);
             }
         }
-        else if (data && data->largeIcon)
+        else if (data && data->largeIcon && dynamic_cast<DesktopGrid*>(item->GetContainer()))
         {
             const RECT source = dragSession_.ResolveDraggedBounds(itemIndex, item->GetBounds(), dragSession_.CurrentPoint());
             DesktopWidget geometry; geometry.bounds = source; geometry.gridCell = data->gridCell;
@@ -408,12 +409,12 @@ void DesktopApp::SyncDragPreviewWindow()
         Item* item = dragItems[itemIndex];
         if (!item)
             continue;
-        const RECT itemBounds = item->GetBounds();
-        if (IsRectEmptyRect(itemBounds))
-            continue;
+        // A source slot may disappear while the pointer crosses a popup
+        // or another card. Prefer the bounds retained at drag start.
         const RECT draggedBounds =
-            dragSession_.ResolveDraggedBounds(
-                itemIndex, itemBounds, current);
+            dragSession_.ResolveDraggedBounds(itemIndex, item->GetBounds(), current);
+        if (IsRectEmptyRect(draggedBounds))
+            continue;
         ++validItemCount;
         if (firstValidIndex == dragItems.size())
         {
@@ -441,7 +442,8 @@ void DesktopApp::SyncDragPreviewWindow()
     const auto compactLargeIcon = [&](std::size_t index, RECT bounds) {
         auto* icon = dynamic_cast<DesktopIcon*>(dragItems[index]);
         const auto* data = icon ? icon->GetDesktopItem() : nullptr;
-        if (dragIconsOnly_ || !data || !data->largeIcon) return bounds;
+        if (dragIconsOnly_ || !data || !data->largeIcon ||
+            !dynamic_cast<DesktopGrid*>(icon->GetContainer())) return bounds;
         DesktopWidget geometry; geometry.gridCell = data->gridCell; geometry.bounds = bounds;
         const RECT sourceFrame = GetStandaloneWidgetFrameRect(geometry);
         geometry.bounds = GetGridRect(gridPages_, data->gridCell, {1, 1});
@@ -484,13 +486,12 @@ void DesktopApp::SyncDragPreviewWindow()
             Item* item = dragItems[itemIndex];
             if (!item || itemIndex == primaryItemIndex)
                 continue;
-            const RECT itemBounds = item->GetBounds();
-            if (IsRectEmptyRect(itemBounds))
+            const RECT draggedBounds =
+                dragSession_.ResolveDraggedBounds(itemIndex, item->GetBounds(), current);
+            if (IsRectEmptyRect(draggedBounds))
                 continue;
             secondaryIndices[secondaryCount] = itemIndex;
-            secondaryBounds[secondaryCount] =
-                compactLargeIcon(itemIndex, dragSession_.ResolveDraggedBounds(
-                    itemIndex, itemBounds, current));
+            secondaryBounds[secondaryCount] = compactLargeIcon(itemIndex, draggedBounds);
             ++secondaryCount;
         }
 

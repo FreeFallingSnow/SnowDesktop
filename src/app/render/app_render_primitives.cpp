@@ -116,7 +116,9 @@ void DesktopApp::DrawWidgetPanelBorder(
     radius = std::max(0.0f, radius);
     strokeWidth = std::max(kMinimumWidgetBorderWidth, strokeWidth);
     auto outline = ToD2DRect(frame);
-    if (!selected)
+    // The native card surface ends exactly at the frame. A centered
+    // focus stroke would lose its outer half only on the straight edges.
+    if (!selected || (NativeStorageActive() && desktopWidgetCompositionDrawInProgress_))
     {
         const float inset = strokeWidth * 0.5f;
         outline = D2D1::RectF(outline.left + inset, outline.top + inset,

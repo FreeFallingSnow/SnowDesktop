@@ -50,6 +50,7 @@ bool DesktopApp::OwnsPrivatePointerWindow(HWND window) const
     if (GetWindowThreadProcessId(window, &process) != GetCurrentThreadId() || process != GetCurrentProcessId()) return false;
     if (luaFloatingWindows_ && luaFloatingWindows_->Owns(window)) return true;
     if (nativeWidgets_ && nativeWidgets_->Owns(window)) return true;
+    if (NativeStorageActive() && nativeWidgets_ && window == nativeWidgets_->PrivateDesktopTarget()) return true;
     if (statusBar_ && statusBar_->OwnsPrivatePointerHost(window)) return true;
     if (systemPanel_ && systemPanel_->InputMethodWindow() == window) return true;
     if (window == hwnd_ || window == inputHwnd_ || window == floatingDockInputHwnd_ ||
@@ -100,6 +101,9 @@ HWND DesktopApp::PrivatePointerWindowAt(POINT point) const
         if (*it && Contains((*it)->hwnd, point)) return (*it)->hwnd;
     if (nativeWidgets_)
         if (const HWND native = nativeWidgets_->WindowAt(point); Contains(native, point)) return native;
+    // A private blank press only dismisses our own state. Never route a
+    // private message to the Explorer list view or the hidden software grid.
+    if (NativeStorageActive() && nativeWidgets_) return nativeWidgets_->PrivateDesktopTarget();
     return Contains(hwnd_, point) ? hwnd_ : nullptr;
 }
 
@@ -191,7 +195,12 @@ snowdesktop::control::Value DesktopApp::HandlePrivatePointer(std::string_view me
         std::string error;
         if (!device.Begin(monitor->bounds, initial, [this](POINT point) { return PrivatePointerWindowAt(point); },
             [this](HWND window) { return OwnsPrivatePointerWindow(window); }, error,
-            [](HWND window, POINT screen, POINT& client) {
+            [this](HWND window, POINT screen, POINT& client) {
+                if (nativeWidgets_ && NativeStorageActive() && window == nativeWidgets_->PrivateDesktopTarget())
+                {
+                    client = {}; // Message-only target; the handler reads the device's screen point.
+                    return true;
+                }
                 return snowdesktop::text_input::MapPrivatePointerPoint(window, screen, client);
             }))
         { device.SetObserver({}); throw Error(error.empty() ? "input_unavailable" : error, "Private pointer session could not start"); }

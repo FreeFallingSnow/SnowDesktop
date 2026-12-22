@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "desktop_content_migration_mask.h"
 #include "common/utils.h"
 #include "desktop/desktop_content_directory.h"
 #include "desktop/desktop_content_duplicates.h"
@@ -586,6 +587,7 @@ void DesktopApp::ContinueDockContentMigration()
             std::vector<NativeDesktopDrop> drops;
             std::vector<DesktopItem> additions;
             ULONGLONG lastProgress = 0;
+            snowdesktop::DesktopContentMigrationMask mask;
             bool storing = false;
         };
         auto batch = std::make_shared<Batch>();
@@ -595,6 +597,15 @@ void DesktopApp::ContinueDockContentMigration()
         batch->lastProgress = GetTickCount64();
         batch->drops = std::exchange(nativeDesktopDrops_, {});
         dockContentMigrationInFlight_ = true;
+        // Only explicit storage switches announce a running phase before
+        // planning. Ordinary pinning, rename and retry must not flash a mask.
+        if (!customDesktopVisible_ && !generalSettings_.softwareDesktopEnabled && settingsController_)
+        {
+            const auto snapshot = settingsController_->Snapshot();
+            if (snapshot && snapshot->desktopContentMigration.running)
+                batch->mask.Show(instance_, desktopWindows_.host, CurrentPersonalization().contentTheme == 1,
+                    batch->storing, batch->total);
+        }
         if (settingsController_)
             settingsController_->SetDesktopContentMigrationStatus({0, batch->total, true, false, batch->storing, true});
 
@@ -687,6 +698,7 @@ void DesktopApp::ContinueDockContentMigration()
                         std::erase_if(drop.paths, [this](const auto& path) { return !CanPinExistingDesktopPaths({path}); });
                         PlaceNativeDropIcons(std::move(drop.paths), drop.screenPoint);
                     }
+                    batch->mask.Hide();
                     publishIdle(returning);
                     if (batch->needsRetry) scheduleRetry();
                     else nextDesktopContentCheck_ = 0; // Ownership may have changed while the Shell was moving files.
@@ -703,6 +715,8 @@ void DesktopApp::ContinueDockContentMigration()
                     {
                         batch->lastProgress = tick;
                         batch->storing = first.storing;
+                        if (customDesktopVisible_ || generalSettings_.softwareDesktopEnabled) batch->mask.Hide();
+                        else batch->mask.Update(batch->storing, batch->finished);
                         settingsController_->SetDesktopContentMigrationStatus({
                             batch->finished, batch->total, true, false, batch->storing, true});
                     }

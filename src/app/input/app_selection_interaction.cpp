@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "app/widgets/native_widget_layer.h"
 #include "app/dock/persistent_dock_host.h"
 #include "settings/shell_extension_settings.h"
 #include "widget/runtime/widget_engine.h"
@@ -286,6 +287,13 @@ bool DesktopApp::ClearSelection(const DesktopWidget* localWidget)
     }
     bool changed = ClearDesktopSurfaceKeyboardFocus() || keyboardNavVisualFocus_;
     changed |= ClearFolderPreviewHeaderFocus();
+    if (NativeStorageActive() && nativeWidgets_)
+    {
+        // Resolve every previous selection owner before clearing its model.
+        // Input can arrive on a different card, a popup, Dock or Explorer.
+        UpdateWidgetControlSelection(localWidget, [&] { changed |= ClearSelectionModel(localWidget); });
+        return changed;
+    }
     return ClearSelectionModel(localWidget) || changed;
 }
 
@@ -503,6 +511,11 @@ void DesktopApp::UpdateWidgetControlSelection(const DesktopWidget* nextOwner, co
             })) continue;
         popupDamage |= popup == &widget ||
             (refreshPopup && dockFolderPopupOpen_ && dockFolderPopupMappingWidgetId_ == widget.id);
+        if (NativeStorageActive() && nativeWidgets_ && widget.IsProjectedStorage())
+        {
+            nativeWidgets_->Invalidate(widget.id, std::nullopt);
+            continue;
+        }
         if (IsGroupedWidget(widget) || IsRectEmpty(&widget.bounds) ||
             (desktopIconsHidden_ && !widget.keepWhenDesktopHidden)) continue;
         RECT bounds = GetStandaloneWidgetFrameRect(widget);

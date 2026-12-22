@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "app/dock/desktop_content_migration_mask.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "common/l10n.h"
 #include "diagnostics/diagnostic_log.h"
@@ -312,7 +313,9 @@ snowdesktop::control::Value DesktopApp::HandleApplicationControl(
             {"desktopEnabled", Boolean(generalSettings_.softwareDesktopEnabled)},
             {"desktopVisible", Boolean(customDesktopVisible_)},
             {"presentationReady", Boolean(!desktopStartupPresentationPending_)},
+            {"dragPreviewVisible", Boolean(dragPreviewHwnd_ && IsWindowVisible(dragPreviewHwnd_))},
             {"desktopContentMigration", Object({{"running", Boolean(migration.running)},
+                {"visibleMasks", Number(snowdesktop::DesktopContentMigrationMask::VisibleCount())},
                 {"storing", Boolean(migration.storing)}, {"completed", Number(migration.completed)},
                 {"total", Number(migration.total)}, {"locationLocked", Boolean(migration.locationLocked)}})},
             {"navigationOpen", Boolean(quickNavigation_->open)},
