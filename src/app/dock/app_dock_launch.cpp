@@ -1,3 +1,4 @@
+#include "dock_running_launch.h"
 #include "app/app.h"
 #include "dock/dock_window_rules.h"
 #include "dock/dock_window_transition.h"
@@ -252,6 +253,21 @@ bool DesktopApp::LaunchPathWithShortcutPolicy(
         ShellLaunchOwnerHwnd(owner), path, nullptr);
 }
 
+std::wstring DockRunningApplicationLaunchPath(const DockRunningAppInfo& app)
+{
+    auto appId = app.appUserModelId;
+    if (appId.empty() && app.window)
+    {
+        DWORD processId = 0;
+        GetWindowThreadProcessId(app.window, &processId);
+        appId = QueryDockProcessAppUserModelId(processId);
+    }
+    if (snowdesktop::dock_app_identity_rules::IsPackagedAppId(appId) ||
+        (app.executablePath.empty() && !appId.empty()))
+        return L"shell:AppsFolder\\" + appId;
+    return app.executablePath;
+}
+
 namespace
 {
 using snowdesktop::dock_window_thumbnail::WindowIdentity;
@@ -270,21 +286,6 @@ WindowIdentity MinimizedDockThumbnailIdentity(const DockRunningAppInfo& app)
     if (!app.minimizedThumbnail || !IsIconic(app.window)) return {};
     const auto identity = WindowIdentity::Capture(app.window);
     return identity.IsCurrent() && identity.Key() == app.identityKey ? identity : WindowIdentity{};
-}
-
-std::wstring DockRunningApplicationLaunchPath(const DockRunningAppInfo& app)
-{
-    auto appId = app.appUserModelId;
-    if (appId.empty() && app.window)
-    {
-        DWORD processId = 0;
-        GetWindowThreadProcessId(app.window, &processId);
-        appId = QueryDockProcessAppUserModelId(processId);
-    }
-    if (snowdesktop::dock_app_identity_rules::IsPackagedAppId(appId) ||
-        (app.executablePath.empty() && !appId.empty()))
-        return L"shell:AppsFolder\\" + appId;
-    return app.executablePath;
 }
 
 bool IsDockApplicationLaunchItem(const DesktopItem& item)

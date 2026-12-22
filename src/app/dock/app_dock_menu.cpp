@@ -14,12 +14,14 @@
 #include "dock/dock_drop_model.h"
 #include "dock_platform_helpers.h"
 #include "dock_running_app_pin_rules.h"
+#include "dock_running_launch.h"
 #include "dock_explorer_pin.h"
 #include "app/shell/shell_icon_request.h"
 #include "desktop/desktop_source.h"
 #include "desktop/desktop_style_presets.h"
 #include "layout/logical_slot_picker_rules.h"
 #include "steam/steam_entitlement.h"
+#include <algorithm>
 #include <commctrl.h>
 
 // Dock and running-application context menus.
@@ -1205,12 +1207,15 @@ void DesktopApp::ShowDockRunningAppContextMenu(
     // desktop refresh may replace their vectors while the menu is open.
     auto showMenu = [this, running, identity, screenPoint, explorer, readPinSources](
         std::shared_ptr<CatalogApplication> application) {
+        const auto findRunning = [&] {
+            return std::ranges::find_if(dockUnpinnedRunningApps_, [&](const auto& current) {
+                return current.identityKey == running.identityKey &&
+                    current.presence.Interactive() && !current.minimizedThumbnail;
+            });
+        };
         if (!hwnd_ || !IsWindow(hwnd_) ||
             (explorer && !snowdesktop::dock_explorer_pin::IsFolderWindow(running.window)) ||
-            std::none_of(dockUnpinnedRunningApps_.begin(),
-                dockUnpinnedRunningApps_.end(), [&](const auto& current) {
-                    return current.presence.Interactive() && current.identityKey == running.identityKey;
-                }) || dragSession_.HasContext() ||
+            findRunning() == dockUnpinnedRunningApps_.end() || dragSession_.HasContext() ||
             dragDropController_.IsTransportActive())
             return;
 
@@ -1218,10 +1223,7 @@ void DesktopApp::ShowDockRunningAppContextMenu(
         {
             // A pin changed while Shell was reading. Rebuild from a new snapshot
             // rather than expose a stale duplicate action.
-            const auto current = std::find_if(dockUnpinnedRunningApps_.begin(),
-                dockUnpinnedRunningApps_.end(), [&](const auto& value) {
-                    return value.identityKey == running.identityKey;
-                });
+            const auto current = findRunning();
             if (current != dockUnpinnedRunningApps_.end())
                 ShowDockRunningAppContextMenu(screenPoint,
                     static_cast<size_t>(current - dockUnpinnedRunningApps_.begin()));
@@ -1241,6 +1243,9 @@ void DesktopApp::ShowDockRunningAppContextMenu(
         HMENU menu = CreatePopupMenu();
         if (!menu)
             return;
+        AppendMenuW(menu, MF_STRING, kContextOpenCommand, _LW("app.dock.open_new"));
+        SetMenuItemIcon(menu, kContextOpenCommand, L"\uF08E");
+        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         if (explorer && (!application || !application->folderAlreadyPinned))
         {
             const bool hasFolder = application && application->currentFolder;
@@ -1330,6 +1335,17 @@ void DesktopApp::ShowDockRunningAppContextMenu(
             dragDropController_.IsTransportActive())
             return;
         if (applyDockMenu) { applyDockMenu(); return; }
+        if (command == kContextOpenCommand)
+        {
+            const auto current = findRunning();
+            if (current == dockUnpinnedRunningApps_.end()) return;
+            const auto path = DockRunningApplicationLaunchPath(*current);
+            if (path.empty()) return;
+            if (quickNavigation_->open) CloseQuickNavigation(false);
+            DismissDockWindowPreviewUntilLeave();
+            LaunchPathWithShortcutPolicy(nullptr, path);
+            return;
+        }
         if (command == kContextFavoriteQuickNavigationCommand)
         {
             if (!ToggleQuickNavigationFavorite(
