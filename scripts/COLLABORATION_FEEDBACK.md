@@ -733,6 +733,8 @@
 
 ### CF-025 文件观察提前结束
 
+- **状态栏排序文件等待中断（2026-12-22）**。Task `status-metrics-middle-sort` 在批次 `e69fc3b87dff4ae2b6da26d50266509f` 的 `ime-shortcut-revert` 持有状态栏实现和头文件期间执行 `watch wait --condition files`。前台工具中断，票据 `a8f469f36c097d053ab15604e8562bc3` 报告 `Worker exited. Explicit resume is required; editors were not completed.`。确认原进程已退出后用 `watch resume` 和同票据 `watch wait` 续接。批次 `28dcee59c55d46f38b0ac949c26f624c` 首次认领控制协议等路径时，前批 `9d14ac126ab841748af6edc95351018b` 尚有未提交修改，返回 `Newly claimed paths already have changes; review/adopt them explicitly with -AdoptExistingChanges. No claim was changed.`。先单独认领干净路径，保留对方修改。原票据第二次观察在 6640c68ba 后返回 eligible，已取得两个状态栏文件。协议文件在 a3d69cd27 后仍由原任务认领，单独观察剩余路径。中断原因未确认，未为此另起构建。后续可在中断回执中附上原票据的恢复命令。
+
 - **编辑中途需要同批已认领文件（2026-12-12）**。Task `desktop-content-ownership-1212` 在批次 `09b85282147e4606aa34a2dc0c38a461` 与 `auto-arrange-review-fixes-1212` 的预览和执行文件冲突。为避免自身编辑挡住前序提交，临存并撤回自己的八个文件差异，使用 `recover -ConfirmStopped` 退出自身登记。原 `watch wait --condition files` 票据 `58c013b2cde339cae3718e56b3d9a55c` 在前序提交 `4bdc81c23` 后返回，批次 `2d02523dffef4090a0a7271f75c82fb9` 重新认领并恢复成功。文件观察未提前结束。可评估在首次认领冲突时提供退出自身空登记并转入文件等待的入口，减少分批暂存和恢复操作。
 
 - **同一菜单文件的前序归属释放（2026-12-11）**。Task `task-c0612c111c9544d0baf919b8fa23b051` 保存标准箭头版本后，需要修改 `src/ui/menu/modern_menu.cpp` 接入左侧标题。该文件由 `builtin-menu-state-latency` 在 Run `cfcdcf1df15548cfad714dea405668c6` 中持有。原前台文件票据 `f21601aa4b38ffa2f2956fc11c04716f` 返回 `eligible` 后，续修批次 `2d70ce2157ca48dd98d6d82cc26ef01d` 修订 2 原子认领并完成接线，和前批原生对话框失败项的补验共享 Run `506b07f1d9c5401db096256cc09f7089`。完整保留两个 Run 的归属和结果。
