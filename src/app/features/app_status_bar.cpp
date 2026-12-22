@@ -98,7 +98,9 @@ struct DesktopApp::StatusBarActivationHold
     bool shortcutFinished = false;
     HWND trayDragCapture = nullptr;
     HWND inputMethodOwner = nullptr;
+    std::optional<RECT> toggleInputMode;
     std::optional<RECT> reopenInputMethod;
+    std::function<bool()> modeTargetCurrent;
     ~StatusBarActivationHold()
     {
         if (release) release();
@@ -175,15 +177,18 @@ void DesktopApp::ActivateStatusBar(snowdesktop::StatusBarAction action, HWND own
             now, L"task-view-visible-or-transition");
         return;
     }
-    // A second click on this picker can arrive during its closing animation or
-    // focus restoration. Keep the accepted choice and coalesce reopen requests.
-    if (action == Action::InputMethodPanel)
+    // The picker and conversion indicator share one input target. Coalesce
+    // reopens and cancel pairs of unsubmitted toggles, without replacing the
+    // close/restore continuation that still owns the selected profile.
+    if (action == Action::InputMethodPanel || action == Action::InputMethod)
     {
         if (auto pending = pendingInputMethodSelection_.lock();
             pending && pending->shortcutGeneration == *statusBarActivationGeneration_ &&
             pending->inputMethodOwner == owner)
         {
-            pending->reopenInputMethod = anchor;
+            if (action == Action::InputMethodPanel) pending->reopenInputMethod = anchor;
+            else if (pending->toggleInputMode) pending->toggleInputMode.reset();
+            else pending->toggleInputMode = anchor;
             return;
         }
     }
@@ -243,6 +248,12 @@ void DesktopApp::ActivateStatusBar(snowdesktop::StatusBarAction action, HWND own
     hold->shortcutAction = action;
     hold->shortcutGeneration = generation;
     hold->trayDragCapture = trayDragCapture;
+    if (action == Action::InputMethod)
+    {
+        hold->inputMethodOwner = owner;
+        hold->toggleInputMode = anchor;
+        pendingInputMethodSelection_ = hold;
+    }
     const auto keyboardTargets = statusBar_->KeyboardTargets(false);
     const auto keyboardSource = std::find_if(keyboardTargets.begin(), keyboardTargets.end(),
         [owner](const auto& target) { return target.window == owner && target.focused; });
@@ -595,6 +606,21 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
     }
     auto chord = snowdesktop::ResolveStatusBarShellChord(action,
         snowdesktop::StatusBarSupportsSystemQuickSettings(), IsClassicSystemTaskbar());
+    const auto finishInput = [this, current, owner, generation, hold] {
+        if (!current()) return;
+        if (hold->toggleInputMode)
+        {
+            // Keep the generation until the last Windows action is submitted.
+            // Never enter a native picker inside a scheduler callback.
+            statusBar_->PostActivation(owner, [this, current, owner, generation, hold, mode = *hold->toggleInputMode] {
+                if (current()) ContinueStatusBarActivation(Action::InputMethod, owner, mode, generation, hold);
+            });
+            return;
+        }
+        pendingInputMethodSelection_.reset();
+        if (hold->reopenInputMethod)
+            ActivateStatusBar(Action::InputMethodPanel, owner, *hold->reopenInputMethod);
+    };
     if (action == Action::InputMethodPanel)
     {
         ensureSystemPanel();
@@ -603,12 +629,12 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
         capture.current = [this, current](auto token) {
             return current() && token == statusBarActivationToken_;
         };
-        capture.finished = [this, current, owner, anchor, monitor, generation, hold](auto token, HRESULT result, input::Snapshot target) {
+        capture.finished = [this, current, owner, anchor, monitor, generation, hold, finishInput](auto token, HRESULT result, input::Snapshot target) {
             if (!current() || token != statusBarActivationToken_) return;
             statusBarActivationToken_ = 0;
             // Panel opening/native menus can pump messages. Dispatch completion
             // through the bar HWND, outside the scheduler's active snapshot.
-            statusBar_->PostActivation(owner, [this, current, owner, anchor, monitor, generation, hold, result, target] {
+            statusBar_->PostActivation(owner, [this, current, owner, anchor, monitor, generation, hold, result, target, finishInput] {
                 if (!current()) return;
                 hold->shortcutFinished = true;
                 if (result != S_OK)
@@ -649,16 +675,16 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
                     if (current()) statusBar_->RefreshInputMethodSelection(opened, choices, menuAvailable);
                 };
                 actions.menuAvailable = input::MenuAvailable(selection.choices, selection.target.layout);
-                actions.select = [this, current, selection, restore, monitor, owner, hold](const input::Choice& choice) {
+                actions.select = [this, current, selection, restore, monitor, owner, hold, finishInput](const input::Choice& choice) {
                     if (!current() || !systemPanel_) return;
                     statusBarActivationMonitor_ = monitor;
                     // Only the normal close/restore chain keeps this request alive.
                     // A dismissal or a different activation still cancels it.
                     hold->inputMethodOwner = owner;
                     pendingInputMethodSelection_ = hold;
-                    systemPanel_->CloseThen([this, current, selection, choice, restore, hold] {
+                    systemPanel_->CloseThen([this, current, selection, choice, restore, hold, finishInput] {
                         if (!current()) return;
-                        restore(selection.target, [this, current, selection, choice, hold](input::Snapshot resolved) {
+                        restore(selection.target, [this, current, selection, choice, hold, finishInput](input::Snapshot resolved) {
                             auto ready = selection;
                             ready.target = resolved;
                             const HRESULT selected = input::Select(ready, choice);
@@ -666,11 +692,32 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
                             swprintf_s(message, L"StatusBar input method profile selection hr=0x%08lX", static_cast<unsigned long>(selected));
                             WriteModuleDiagnosticLogEntry(DiagnosticLogModule::System, message, selected != S_OK ? DiagnosticLogLevel::Warning : DiagnosticLogLevel::Info);
                             if (!current()) return;
-                            pendingInputMethodSelection_.reset();
                             if (selected != S_OK)
+                            {
+                                pendingInputMethodSelection_.reset();
                                 snowdesktop::operation_feedback::ShowMessageBox(hwnd_, _LW("statusBar.inputMethodFailed"), _LW("statusBar.inputMethod"), MB_OK | MB_ICONINFORMATION);
-                            else if (hold->reopenInputMethod)
-                                ActivateStatusBar(Action::InputMethodPanel, hold->inputMethodOwner, *hold->reopenInputMethod);
+                                return;
+                            }
+                            if (choice.profile.dwProfileType != TF_PROFILETYPE_INPUTPROCESSOR)
+                                hold->toggleInputMode.reset();
+                            if (!hold->toggleInputMode) { finishInput(); return; }
+                            auto wait = input::SelectedModeTargetCallbacks(resolved, choice.profile);
+                            // Check again after the posted continuation. Focus can
+                            // move between the scheduler tick and the bar message.
+                            hold->modeTargetCurrent = [sample = wait.sample, valid = wait.valid] {
+                                return valid(sample());
+                            };
+                            wait.current = [this, current](auto id) {
+                                return current() && statusBarActivationToken_ == id;
+                            };
+                            wait.finished = [this, current, finishInput](auto id, HRESULT hr, input::Snapshot) {
+                                if (!current() || statusBarActivationToken_ != id) return;
+                                statusBarActivationToken_ = 0;
+                                if (hr == S_OK) finishInput();
+                            };
+                            statusBarActivationToken_ = input::ScheduleTarget(uiAnimationScheduler_, std::nullopt, std::move(wait));
+                            if (!statusBarActivationToken_)
+                                WriteModuleDiagnosticLogEntry(DiagnosticLogModule::System, L"StatusBar input method stage=mode-scheduler-unavailable", DiagnosticLogLevel::Error);
                         });
                     }, selection.target.foreground);
                 };
@@ -712,6 +759,18 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
     }
     else if (action == Action::InputMethod || action == Action::InputMethodMenu || action == Action::SystemInputMethodPanel)
     {
+        if (action == Action::InputMethod)
+        {
+            if (hold->modeTargetCurrent && (!hold->modeTargetCurrent() || !current())) return;
+            if (!hold->toggleInputMode)
+            {
+                hold->shortcutFinished = true;
+                finishInput();
+                return;
+            }
+            anchor = *hold->toggleInputMode;
+            hold->toggleInputMode.reset();
+        }
         const HRESULT result = statusBar_->ShowInputMethod(anchor, action == Action::InputMethodMenu,
             action == Action::SystemInputMethodPanel);
         wchar_t message[192]{};
@@ -722,9 +781,15 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
         hold->shortcutFinished = true;
         TraceStatusBarShellActivation(action, generation, L"finished", hold->shortcutStartedMilliseconds,
             SUCCEEDED(result) ? L"requested" : L"failed");
+        if (!current()) return;
         if (FAILED(result))
         {
             snowdesktop::operation_feedback::ShowMessageBox(owner, _LW("statusBar.inputMethodFailed"), _LW("statusBar.inputMethod"), MB_OK | MB_ICONINFORMATION);
+        }
+        else if (action == Action::InputMethod)
+        {
+            finishInput();
+            return;
         }
         statusBarActivationMonitor_ = nullptr;
     }

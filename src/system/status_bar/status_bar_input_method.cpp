@@ -256,6 +256,24 @@ TargetCallbacks WindowsTargetCallbacks()
     result.trace = TraceTarget;
     return result;
 }
+TargetCallbacks SelectedModeTargetCallbacks(const Snapshot& target, const TF_INPUTPROCESSORPROFILE& selected)
+{
+    // A successful selection only submits a request. Wait for the actual TIP
+    // on the restored target before toggling its mode, even for a shared HKL.
+    auto callbacks = WindowsTargetCallbacks();
+    callbacks.desktop = [] { return Snapshot{}; };
+    callbacks.valid = [target, selected](const Snapshot& observed) {
+        if (selected.dwProfileType != TF_PROFILETYPE_INPUTPROCESSOR ||
+            !SameTarget(target, observed) ||
+            LOWORD(reinterpret_cast<ULONG_PTR>(observed.layout)) != selected.langid) return false;
+        Apartment apartment;
+        if (FAILED(apartment.result)) return false;
+        detail::ProfileReader profiles;
+        TF_INPUTPROCESSORPROFILE active{};
+        return profiles.Active(active) == S_OK && SameProfile(active, selected) && SameTarget(target, Target());
+    };
+    return callbacks;
+}
 Selection CaptureSelection(const Snapshot& target)
 {
     Selection result;
@@ -396,11 +414,13 @@ HRESULT Select(const Selection& selection, const Choice& choice)
 
 struct Service::Impl
 {
+    static constexpr DWORD idleIntervalMs = 1000;
     mutable std::mutex mutex;
     std::condition_variable_any wake;
     Snapshot snapshot;
     TF_INPUTPROCESSORPROFILE activeProfile{};
     ULONGLONG sampleStarted = 0;
+    ULONGLONG modeReadUntil = 0;
     detail::DisplayCache display;
     std::shared_ptr<NativeState> native;
     std::wstring nativeModeName = native_menu::ModeButtonName();
@@ -414,13 +434,14 @@ struct Service::Impl
         detail::ProfileReader profiles;
         Snapshot previousTarget;
         ULONGLONG nextIdleRead = 0;
-        constexpr DWORD idleIntervalMs = 1000;
         while (!stop.stop_requested())
         {
             std::optional<ContextRequest> request;
+            bool modePending = false;
             {
                 std::lock_guard lock(mutex);
                 request = std::exchange(contextRequest, {});
+                modePending = GetTickCount64() < modeReadUntil;
             }
             if (request && !stop.stop_requested())
             {
@@ -441,7 +462,7 @@ struct Service::Impl
             LASTINPUTINFO input{sizeof(input)};
             const bool recentlyActive = !GetLastInputInfo(&input) || GetTickCount() - input.dwTime < idleIntervalMs;
             const auto now = GetTickCount64();
-            if (request || recentlyActive || target != previousTarget || now >= nextIdleRead)
+            if (request || modePending || recentlyActive || target != previousTarget || now >= nextIdleRead)
             {
                 // Identical HKLs can have different TSF profiles and IME
                 // conversion modes. Keep periodic readback for programmatic
@@ -505,6 +526,13 @@ HRESULT Service::Show(RECT anchor, bool context, bool layoutPanel)
         impl_->wake.notify_one();
         return S_OK; // Queued, not a claim that the popup has been displayed.
     }
+    if (!context && !layoutPanel)
+    {
+        // A bar action can arrive while Windows still reports idle input.
+        // Use the existing active sampling cadence while the IME settles.
+        std::lock_guard lock(impl_->mutex);
+        impl_->modeReadUntil = GetTickCount64() + Impl::idleIntervalMs;
+    }
     if (!impl_->native) impl_->native = std::make_shared<NativeState>();
     // Retain native state for the whole call. No Service/Impl access may follow
     // a foreign COM call: a nested message can disable or rebuild the bar.
@@ -533,9 +561,9 @@ HRESULT Service::Show(RECT anchor, bool context, bool layoutPanel)
     // conversion mode, right opens the active IME's own menu on both OS versions.
     auto hr = layoutPanel ? picker->ShowInputSwitch(&anchor) :
         picker->ClickImeModeItem(context ? 1 : 0, point, &anchor);
-    // A plain keyboard layout may have no IME mode item. Keep its language
-    // picker available without synthesizing a key or changing input mode.
-    if (!layoutPanel && (hr == S_FALSE || hr == E_NOTIMPL))
+    // A missing context menu can fall back to the language picker. A mode
+    // click must never open a different system surface on a stale indicator.
+    if (context && !layoutPanel && (hr == S_FALSE || hr == E_NOTIMPL))
         hr = picker->ShowInputSwitch(&anchor);
     if (FAILED(hr) && native->picker.Get() == picker.Get())
         native->picker.Reset(); // Allow recovery after Shell restart.

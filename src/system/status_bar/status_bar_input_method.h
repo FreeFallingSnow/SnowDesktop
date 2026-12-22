@@ -70,6 +70,7 @@ struct TargetCallbacks
     std::function<double()> nowMilliseconds = UiAnimationScheduler::MonotonicMilliseconds;
 };
 TargetCallbacks WindowsTargetCallbacks();
+TargetCallbacks SelectedModeTargetCallbacks(const Snapshot& target, const TF_INPUTPROCESSORPROFILE& selected);
 
 // nullopt acquires a target before showing the panel; a supplied snapshot
 // restores that target after closing it. Keep Windows message processing alive
