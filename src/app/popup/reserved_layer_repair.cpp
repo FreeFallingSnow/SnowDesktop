@@ -37,6 +37,21 @@ bool Position(HWND content, DesktopBackdropCompositor* backdrop, HWND after, boo
     return pair::Apply(content, nullptr, after, true, POINT{}, SIZE{}) &&
         (after == HWND_TOPMOST || GetWindow(content, GW_HWNDPREV) == after);
 }
+
+bool PositionBelowOverlay(HWND lead, DesktopBackdropCompositor* backdrop, HWND anchor, bool fromTop)
+{
+    if (Position(lead, backdrop, anchor, false)) return true;
+
+    // An external anchor can disappear between the scan and SetWindowPos.
+    // Re-resolve once here: a transient Dock's next policy refresh may find
+    // an intact topmost pair and legitimately skip all external checks.
+    if (GetWindowThreadProcessId(lead, nullptr) != GetCurrentThreadId() || !pair::IsTopmost(lead))
+        return false;
+    const HWND replacement = LowestOverlay(lead, fromTop ? GetTopWindow(nullptr) : GetWindow(lead, GW_HWNDNEXT));
+    if (replacement) return Position(lead, backdrop, replacement, false);
+    // Only an explicit restack may raise the strip when no anchor survives.
+    return fromTop && Position(lead, backdrop, HWND_TOPMOST, true);
+}
 }
 
 bool PreserveExternalOverlays(HWND content, DesktopBackdropCompositor* backdrop, HWND dock)
@@ -48,8 +63,8 @@ bool PreserveExternalOverlays(HWND content, DesktopBackdropCompositor* backdrop,
 
     // Only move our own windows. Use the existing synchronous external-anchor
     // path so a disappearing popup cannot leave a deferred batch half built.
-    if (!dock) return Position(content, backdrop, anchor, false);
-    const bool placed = Position(dock, nullptr, anchor, false);
+    if (!dock) return PositionBelowOverlay(content, backdrop, anchor, false);
+    const bool placed = PositionBelowOverlay(dock, nullptr, anchor, false);
     // Rejoin the whole strip even if the external anchor vanished.
     if (GetWindowThreadProcessId(dock, nullptr) != GetCurrentThreadId()) return false;
     return Position(content, backdrop, dock, false) && placed;
@@ -70,7 +85,7 @@ bool PlaceTopmost(HWND content, DesktopBackdropCompositor* backdrop, bool restac
     // Avoid even a transient raise above the overlays during the repair.
     if (synchronized)
         if (const HWND anchor = LowestOverlay(content, GetTopWindow(nullptr)))
-            return Position(content, backdrop, anchor, false);
+            return PositionBelowOverlay(content, backdrop, anchor, true);
 
     // Establish the band explicitly before using an external HWND. Inserting
     // after the last topmost window alone can leave a window non-topmost.

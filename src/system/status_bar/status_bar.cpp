@@ -14,6 +14,7 @@
 #include "status_bar_reveal.h"
 #include "status_bar_shell_shortcut.h"
 #include "widget/data/widget_system_data_provider.h"
+#include "app/popup/popup_window_pair_z_order.h"
 #include "app/popup/reserved_layer_repair.h"
 #include "app/render/desktop_backdrop_compositor.h"
 #include "ui/menu/modern_menu.h"
@@ -1077,19 +1078,18 @@ struct StatusBar::Impl
             }
             return true;
         }
-        bool CanRestackReservedLayer() const
+        bool CanAdjustLayer() const
         {
-            return reserveSpace && !fullscreenObserved &&
+            return !fullscreenObserved &&
                 !trayMenu.tracker.Armed() && !modern_menu::ActiveRootWindow();
         }
         bool ShouldRestackReservedLayer() const
         {
-            return reservedLayerRestackPending && CanRestackReservedLayer();
+            return reservedLayerRestackPending && reserveSpace && CanAdjustLayer();
         }
         bool RepairReservedLayer(window_observation::ReservedLayerPass pass)
         {
-            if (!CanRestackReservedLayer() || !appbar.Registered() ||
-                !WantsPresentation() || !IsWindowVisible(hwnd))
+            if (!CanAdjustLayer() || !WantsPresentation() || !IsWindowVisible(hwnd))
                 return true;
 
             const HWND dock = mergedDockHeight ? mergedPresentation.insertAfter : nullptr;
@@ -1097,6 +1097,14 @@ struct StatusBar::Impl
                 !IsWindowVisible(dock)))
                 return true;
 
+            // Without an AppBar reservation only yield within the existing
+            // topmost band. The merged Dock and bar must move as one strip.
+            if (!reserveSpace || !appbar.Registered())
+            {
+                if (!IsPresentationTopmost() || (dock && !popup_window_pair_z_order::IsTopmost(dock)))
+                    return true;
+                return reserved_layer::PreserveExternalOverlays(hwnd, &backdrop, dock);
+            }
             return reservedLayerRepair.Run(reserved_layer::Surface::Bar, pass, monitor, hwnd, backdrop, dock,
                 reservedLayerRestackPending, [&] {
                     return owner.fullscreenSourceProvider && owner.fullscreenSourceProvider(monitor).value_or(nullptr);

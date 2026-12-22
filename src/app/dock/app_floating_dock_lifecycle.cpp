@@ -13,6 +13,7 @@
 #include "system/panel/system_panel.h"
 #include "dock/dock_external_minimize.h"
 #include "app/dock/persistent_dock_host.h"
+#include "app/popup/popup_window_pair_z_order.h"
 #include "app/popup/reserved_layer_repair.h"
 #include "platform/window_observation.h"
 #include "platform/window_support/window_support_runtime.h"
@@ -78,9 +79,18 @@ bool DesktopApp::RepairReservedLayers(HMONITOR monitor, snowdesktop::window_obse
     for (const auto& host : persistentDockHosts_)
     {
         if (!host || (monitor && monitor != host->monitor) || !host->frameReady ||
-            !IsWindowVisible(host->hwnd) || !host->ShouldKeepReservedFloatingLayer())
+            !IsWindowVisible(host->hwnd) || !host->container || host->container->IsMergedWithStatusBar())
             continue;
 
+        if (!host->ShouldKeepReservedFloatingLayer())
+        {
+            // A summoned Dock may yield to a moving overlay, but only its
+            // presentation policy can promote it out of the desktop band.
+            if (host->active && snowdesktop::popup_window_pair_z_order::IsTopmost(host->hwnd) &&
+                !snowdesktop::reserved_layer::PreserveExternalOverlays(host->hwnd, &host->backdrop, nullptr))
+                restored = false;
+            continue;
+        }
         if (!host->reservedLayerRepair.Run(snowdesktop::reserved_layer::Surface::Dock, pass, host->monitor, host->hwnd,
             host->backdrop, nullptr, host->reservedLayerRestackPending,
             [&] { return RecheckFullscreenSource(host->monitor).has_value(); }))

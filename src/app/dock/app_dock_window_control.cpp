@@ -6,6 +6,8 @@
 #include "dock/dock_window_source_cloak.h"
 #include "common/utils.h"
 #include "common/l10n.h"
+#include "common/types.h"
+#include "platform/foreground_fullscreen.h"
 #include "platform/window_support/window_support_runtime.h"
 #include "dock_platform_helpers.h"
 #include "dock_document_proxies.h"
@@ -15,11 +17,59 @@
 #include "ui/input/private_pointer.h"
 #include "ui/render/native_tooltip_visibility.h"
 
+#include <algorithm>
+#include <array>
+#include <span>
 #include <shellscalingapi.h>
 
 namespace
 {
 constexpr UINT kDockPreviewSwitchDelayMs = 200;
+
+// Keep only recent movers, never ownership of an HWND. Eviction costs one
+// extra coalesced check. A hidden window may change monitors before showing.
+struct OverlayMoves
+{
+    struct Movement { HWND window; RECT frame; };
+    std::array<Movement, 8> recent{};
+    size_t next = 0;
+
+    void Forget(HWND window)
+    {
+        const auto entry = std::ranges::find(recent, window, &Movement::window);
+        if (entry != recent.end()) *entry = {};
+    }
+
+    bool EnteredScreen(HWND window, std::span<const GridPage> pages, LONG left, LONG top);
+};
+
+bool OverlayMoves::EnteredScreen(HWND window, std::span<const GridPage> pages, LONG left, LONG top)
+{
+    if (pages.empty() || !(GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOPMOST))
+        return false;
+    DWORD process = 0;
+    RECT frame{};
+    if (!GetWindowThreadProcessId(window, &process) || process == GetCurrentProcessId() ||
+        GetAncestor(window, GA_ROOT) != window || !IsWindowVisible(window) || IsIconic(window) ||
+        !GetWindowRect(window, &frame) || snowdesktop::fullscreen::IsShellWindow(window))
+        return false;
+
+    auto entry = std::ranges::find(recent, window, &Movement::window);
+    const RECT previous = entry == recent.end() ? RECT{} : entry->frame;
+    if (entry == recent.end()) entry = recent.begin() + (next++ % recent.size());
+    *entry = {window, frame};
+
+    // Match the layer scan's intersection rule, including a window that
+    // straddles two monitors before its largest portion changes sides.
+    for (const auto& page : pages)
+    {
+        RECT screen = page.bounds, overlap{};
+        OffsetRect(&screen, left, top);
+        if (IntersectRect(&overlap, &screen, &frame) && !IntersectRect(&overlap, &screen, &previous))
+            return true;
+    }
+    return false;
+}
 
 DWORD ReadAppSideCloak(HWND window)
 {
@@ -735,6 +785,9 @@ void CALLBACK DesktopApp::DockForegroundWinEventProc(HWINEVENTHOOK,
     if (event >= EVENT_OBJECT_CREATE &&
         (objectId != OBJID_WINDOW || childId != CHILDID_SELF))
         return;
+    static thread_local OverlayMoves overlays;
+    if (event == EVENT_OBJECT_HIDE || event == EVENT_OBJECT_DESTROY)
+        overlays.Forget(window);
     if (event == EVENT_OBJECT_REORDER || event == EVENT_OBJECT_SHOW)
     {
         DWORD process = 0;
@@ -768,6 +821,9 @@ void CALLBACK DesktopApp::DockForegroundWinEventProc(HWINEVENTHOOK,
         {
             app->QueueDesktopBackdropMovement(window, eventTime);
             app->QueueGameModeFullscreenRefresh(window);
+            // Tool windows may move without activation, reorder or taskbar placement.
+            if (overlays.EnteredScreen(window, app->gridPages_, app->virtualLeft_, app->virtualTop_))
+                app->ScheduleReservedLayerCheck();
         }
 
         const auto placement = snowdesktop::window_observation::ObservePlacement(window);
