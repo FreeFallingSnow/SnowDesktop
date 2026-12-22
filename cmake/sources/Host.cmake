@@ -252,6 +252,7 @@ set(SNOWDESKTOP_SOURCES
     src/app/popup/app_popup_lifecycle.cpp
     src/app/popup/app_popup_render.cpp
     src/app/popup/app_popup_transition.cpp
+    src/app/popup/reserved_layer_repair.cpp
     src/app/navigation/app_quick_navigation_interaction.cpp
     src/app/navigation/app_quick_navigation_features.cpp
     src/app/navigation/app_quick_navigation_preview.cpp

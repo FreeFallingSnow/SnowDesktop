@@ -11,6 +11,7 @@
 #include "app/dock/dock_taskbar_diagnostics.h"
 #include "app/lifecycle/startup_diagnostics.h"
 #include "app/popup/popup_window_pair_z_order.h"
+#include "app/popup/reserved_layer_repair.h"
 #include "diagnostics/performance_trace.h"
 #include "platform/window_peek_policy.h"
 #include "ui/render/composition_motion_curve.h"
@@ -1450,9 +1451,12 @@ void DesktopApp::UpdateFloatingDockWindowBounds(
             const snowdesktop::diagnostics::window_order::LayerChange layerTrace(
                 floatingLayerTopmost ? L"dock-show-topmost" : L"dock-show-ordinary",
                 dockHostHwnd, nullptr, floatingDockBackdropCompositor_.PopupBackdropWindow());
-            SetWindowPos(
-                dockHostHwnd, floatingLayerTopmost ? HWND_TOPMOST : HWND_NOTOPMOST,
-                0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            if (floatingLayerTopmost)
+                snowdesktop::reserved_layer::PlaceTopmost(
+                    dockHostHwnd, merged ? nullptr : &floatingDockBackdropCompositor_, true);
+            else
+                SetWindowPos(dockHostHwnd, HWND_NOTOPMOST,
+                    0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         }
         RECT loggedRect{};
         GetWindowRect(dockHostHwnd, &loggedRect);

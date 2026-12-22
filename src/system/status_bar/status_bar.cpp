@@ -14,7 +14,6 @@
 #include "status_bar_reveal.h"
 #include "status_bar_shell_shortcut.h"
 #include "widget/data/widget_system_data_provider.h"
-#include "app/popup/popup_window_pair_z_order.h"
 #include "app/popup/reserved_layer_repair.h"
 #include "app/render/desktop_backdrop_compositor.h"
 #include "ui/menu/modern_menu.h"
@@ -888,7 +887,10 @@ struct StatusBar::Impl
             // re-paired by EnsureSystemShowDesktopPresentation. Merged strips
             // stay under Dock policy.
             if (!mergedDockHeight && !(position.flags & SWP_NOZORDER))
-                position.hwndInsertAfter = HWND_TOPMOST;
+            {
+                if (IsPresentationTopmost()) position.flags |= SWP_NOZORDER;
+                else position.hwndInsertAfter = HWND_TOPMOST;
+            }
             const ULONGLONG now = GetTickCount64();
             if (now - showDesktopTraceTick < 1000) return;
             showDesktopTraceTick = now;
@@ -905,7 +907,7 @@ struct StatusBar::Impl
             const bool wasPresented = IsWindowVisible(hwnd) && IsPresentationTopmost() && !IsIconic(hwnd);
             const bool glass = appearance.glassEnabled && !HighContrast();
             // Explorer can move or hide the glass helper independently.
-            backdrop.SetPopupWindowPairZOrder(hwnd, HWND_TOPMOST, true);
+            reserved_layer::PlaceTopmost(hwnd, &backdrop);
             if (wasPresented)
             {
                 if (glass) backdrop.ShowPopupWindowPair(hwnd);
@@ -916,7 +918,7 @@ struct StatusBar::Impl
             const bool frameReady = !paintDirty && surface && backgroundSurface;
             if (frameReady)
             {
-                backdrop.SetPopupWindowPairZOrder(hwnd, HWND_TOPMOST, true);
+                reserved_layer::PlaceTopmost(hwnd, &backdrop);
                 SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
                 if (glass) backdrop.ShowPopupWindowPair(hwnd);
@@ -1131,8 +1133,7 @@ struct StatusBar::Impl
             // and its backdrop immediately below it.
             const bool raiseDock = frame.topmost && ShouldRestackReservedLayer() &&
                 IsWindow(frame.insertAfter);
-            const bool raised = raiseDock && popup_window_pair_z_order::Apply(
-                frame.insertAfter, nullptr, HWND_TOPMOST, true, POINT{}, SIZE{});
+            const bool raised = raiseDock && reserved_layer::PlaceTopmost(frame.insertAfter, nullptr, true);
             if (!IsWindowVisible(hwnd)) Show();
             else if (paintDirty) Paint();
             ApplyDockPose(mergedPresentation);
@@ -1277,9 +1278,9 @@ struct StatusBar::Impl
             {
                 // Restoration must stay beneath the actual merged Dock and
                 // its owned menu, even when that pair is already topmost.
-                const bool placed = backdrop.SetPopupWindowPairZOrder(hwnd,
-                    mergedDockHeight ? mergedPresentation.insertAfter : HWND_TOPMOST,
-                    mergedDockHeight ? mergedPresentation.topmost : true, nullptr, raiseBar);
+                const bool placed = mergedDockHeight
+                    ? backdrop.SetPopupWindowPairZOrder(hwnd, mergedPresentation.insertAfter, mergedPresentation.topmost)
+                    : reserved_layer::PlaceTopmost(hwnd, &backdrop, raiseBar);
                 if (showWindow)
                 {
                     SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,

@@ -15,6 +15,11 @@ using window_observation::ReservedLayerOrder;
 using window_observation::ReservedLayerPass;
 enum class Surface { Bar, Dock };
 
+// A merged strip promotes its icon window first and anchors the bar to it.
+// Only the leading window of a strip may choose an external insertion point.
+bool PlaceTopmost(HWND content, DesktopBackdropCompositor* backdrop, bool restack = false);
+bool PreserveExternalOverlays(HWND content, DesktopBackdropCompositor* backdrop, HWND dock);
+
 // The helper is the only HWND that needs moving when a popup splits a pair.
 // Recheck before deciding whether the content itself also needs attention.
 inline ReservedLayerOrder RepairBackdrop(HMONITOR monitor, HWND content,
@@ -67,14 +72,16 @@ public:
         };
         if (!current()) return false;
         auto order = InspectReservedLayer(monitor, content, helper, dock);
-        if (order.issue == LayerIssue::None || fullscreen()) return true;
+        if (order.issue == LayerIssue::None)
+            return PreserveExternalOverlays(content, &backdrop, dock);
+        if (fullscreen()) return true;
         if (!current()) return false;
         const auto initial = order;
         order = RepairBackdrop(monitor, content, backdrop, dock, order);
         if (order.issue == LayerIssue::None)
         {
             restackPending = false;
-            return true;
+            return PreserveExternalOverlays(content, &backdrop, dock);
         }
         if (order.issue == LayerIssue::Backdrop || order.issue == LayerIssue::Unavailable ||
             order.issue == LayerIssue::Unknown || !current()) return false;
@@ -98,18 +105,20 @@ public:
         }
         // Always finish a demotion by restoring the surviving host, including
         // when an intermediate SetWindowPos failed or dispatched callbacks.
-        if (dock && GetWindowThreadProcessId(dock, nullptr) == thread)
-            popup_window_pair_z_order::Apply(dock, nullptr, HWND_TOPMOST, true, POINT{}, SIZE{});
+        const bool dockPlaced = !dock || (GetWindowThreadProcessId(dock, nullptr) == thread &&
+            PlaceTopmost(dock, nullptr, true));
         if (!current())
         {
             if (reenter && GetWindowThreadProcessId(content, nullptr) == thread &&
                 IsWindowVisible(content) && !popup_window_pair_z_order::IsTopmost(content))
-                popup_window_pair_z_order::Apply(content, nullptr, HWND_TOPMOST, true, POINT{}, SIZE{});
+                PlaceTopmost(content, nullptr, true);
             return false;
         }
-        backdrop.SetPopupWindowPairZOrder(content, dock ? dock : HWND_TOPMOST, true, nullptr, !dock);
+        const bool contentPlaced = dock ? backdrop.SetPopupWindowPairZOrder(content, dock, true)
+                                        : PlaceTopmost(content, &backdrop, true);
         if (!current()) return false;
         const auto after = InspectReservedLayer(monitor, content, helper, dock);
+        const bool restored = dockPlaced && contentPlaced && after.issue == LayerIssue::None;
         if (after.issue == LayerIssue::OrdinaryAbove && after == order && !pass.retry &&
             (pass.token || (previous.token && initial == order && previous == failure)))
             pending_ = failure;
@@ -120,11 +129,11 @@ public:
                 L"pass=%llu reenter=%d obstruction=%p",
                 surface == Surface::Bar ? L"bar-restack" : L"dock-restack", monitor,
                 surface == Surface::Bar ? content : nullptr, surface == Surface::Bar ? dock : content,
-                pass.retry, after.issue == LayerIssue::None, pass.token, reenter, order.obstruction);
+                pass.retry, restored, pass.token, reenter, order.obstruction);
             WriteModuleDiagnosticLogEntry(DiagnosticLogModule::System, message);
         }
-        if (after.issue == LayerIssue::None) restackPending = false;
-        return after.issue == LayerIssue::None;
+        if (restored) restackPending = false;
+        return restored;
     }
 };
 }
