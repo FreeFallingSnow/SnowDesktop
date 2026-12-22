@@ -170,6 +170,7 @@ public:
     RECT MergedSizingWorkArea(HMONITOR monitor, RECT screenWorkArea) const;
     HRESULT ShowInputMethod(RECT anchor, bool context, bool layoutPanel = false);
     void RequestInputMethodSample();
+    bool InputMethodSampleReady() const;
     void RefreshInputMethodSelection(std::vector<status_bar_input_method::Choice>& choices,
         bool& menuAvailable) const;
     std::shared_ptr<tray::Service> Tray() const;

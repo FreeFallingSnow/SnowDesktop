@@ -249,6 +249,7 @@ public:
     Service& operator=(const Service&) = delete;
     Snapshot Current() const;
     void RequestSelectionSample();
+    bool SelectionSampleReady() const;
     void RefreshSelection(std::vector<Choice>& choices, bool& menuAvailable) const;
     HRESULT Show(RECT anchor, bool context, bool layoutPanel = false);
 private:

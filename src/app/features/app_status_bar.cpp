@@ -629,6 +629,12 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
         // first layout need not wait for a periodic picker refresh.
         statusBar_->RequestInputMethodSample();
         auto capture = input::WindowsTargetCallbacks();
+        // The UI thread may still see the old TIP until this panel takes
+        // focus. Allow the requested STA read to finish on the existing
+        // scheduler, with a bounded fallback if the provider is busy.
+        capture.valid = [this, valid = capture.valid, started = GetTickCount64()](const auto& target) {
+            return valid(target) && (statusBar_->InputMethodSampleReady() || GetTickCount64() - started >= 80);
+        };
         capture.current = [this, current](auto token) {
             return current() && token == statusBarActivationToken_;
         };
@@ -645,7 +651,10 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
                     snowdesktop::operation_feedback::ShowMessageBox(hwnd_, _LW("statusBar.inputMethodFailed"), _LW("statusBar.inputMethod"), MB_OK | MB_ICONINFORMATION);
                     return;
                 }
-                const auto selection = input::CaptureSelection(target);
+                auto selection = input::CaptureSelection(target);
+                if (!current()) return;
+                bool menuAvailable = input::MenuAvailable(selection.choices, target.layout);
+                statusBar_->RefreshInputMethodSelection(selection.choices, menuAvailable);
                 const auto restore = [this, current, owner, monitor, hold](const input::Snapshot& original,
                     std::function<void(input::Snapshot)> next) {
                     if (!current()) return;
@@ -674,10 +683,10 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
                 };
                 snowdesktop::SystemPanelInputMethodActions actions;
                 actions.choices = selection.choices;
-                actions.refreshSelection = [this, current](auto& choices, bool& menuAvailable) {
-                    if (current()) statusBar_->RefreshInputMethodSelection(choices, menuAvailable);
+                actions.refreshSelection = [this, current](auto& choices, bool& available) {
+                    if (current()) statusBar_->RefreshInputMethodSelection(choices, available);
                 };
-                actions.menuAvailable = input::MenuAvailable(selection.choices, selection.target.layout);
+                actions.menuAvailable = menuAvailable;
                 actions.select = [this, current, selection, restore, monitor, owner, hold, finishInput](const input::Choice& choice) {
                     if (!current() || !systemPanel_) return;
                     statusBarActivationMonitor_ = monitor;

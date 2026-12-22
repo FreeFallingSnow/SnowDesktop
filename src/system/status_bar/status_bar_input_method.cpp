@@ -148,7 +148,7 @@ std::optional<ProfileIcon> ProfileImage(const TF_INPUTPROCESSORPROFILE& profile)
     }
     return image;
 }
-Snapshot Read(detail::ProfileReader& profiles, Snapshot result, TF_INPUTPROCESSORPROFILE& active)
+Snapshot Read(detail::ProfileReader& profiles, Snapshot result, const TF_INPUTPROCESSORPROFILE& active)
 {
     if (!result.layout || result.menuActive) return {};
     const LANGID language = LOWORD(reinterpret_cast<ULONG_PTR>(result.layout));
@@ -165,8 +165,7 @@ Snapshot Read(detail::ProfileReader& profiles, Snapshot result, TF_INPUTPROCESSO
         result.description = imeName;
     // TSF input programs may share a language/HKL. Prefer the active profile's
     // own name so the layout button is distinct from the IME conversion mode.
-    if (profiles.Active(active) == S_OK &&
-        active.langid == language)
+    if (active.dwProfileType && active.langid == language)
     {
         result.profileKnown = true;
         if (active.dwProfileType == TF_PROFILETYPE_INPUTPROCESSOR)
@@ -436,6 +435,7 @@ struct Service::Impl
     std::condition_variable_any wake;
     Snapshot snapshot;
     TF_INPUTPROCESSORPROFILE activeProfile{};
+    HKL activeLayout = nullptr;
     std::uint64_t selectionRequest = 0;
     std::uint64_t sampledRequest = 0;
     ULONGLONG modeReadUntil = 0;
@@ -497,15 +497,27 @@ struct Service::Impl
                     // interfaces before the next sample, even for the same HKL.
                     Apartment apartment;
                     detail::ProfileReader profiles;
+                    if (SUCCEEDED(apartment.result) && target.layout && !target.menuActive)
+                        profiles.Active(active);
+                    // The picker only needs the identity. Publish it before
+                    // icon extraction and the two foreign IME mode queries.
+                    // Never publish an older request across a rapid reopen.
+                    {
+                        std::lock_guard lock(mutex);
+                        if (selection == selectionRequest)
+                        {
+                            sampledRequest = selection;
+                            activeProfile = active;
+                            activeLayout = target.layout;
+                        }
+                    }
                     if (SUCCEEDED(apartment.result))
                     {
                         try { next = Read(profiles, std::move(target), active); } catch (...) { /* Unavailable, never stale. */ }
                     }
                 }
                 std::lock_guard lock(mutex);
-                snapshot = std::move(next);
-                activeProfile = active;
-                sampledRequest = selection;
+                if (selection == selectionRequest) snapshot = std::move(next);
             }
             std::unique_lock lock(mutex);
             wake.wait_for(lock, stop, std::chrono::milliseconds(200), [this] {
@@ -529,6 +541,11 @@ void Service::RequestSelectionSample()
     ++impl_->selectionRequest;
     impl_->wake.notify_one();
 }
+bool Service::SelectionSampleReady() const
+{
+    std::lock_guard lock(impl_->mutex);
+    return impl_->sampledRequest == impl_->selectionRequest;
+}
 void Service::RefreshSelection(std::vector<Choice>& choices, bool& menuAvailable) const
 {
     // A sample that started before this opening (including a rapid reopen)
@@ -537,9 +554,10 @@ void Service::RefreshSelection(std::vector<Choice>& choices, bool& menuAvailable
     HKL layout = nullptr;
     {
         std::lock_guard lock(impl_->mutex);
-        if (impl_->sampledRequest != impl_->selectionRequest || !impl_->snapshot.profileKnown) return;
+        if (impl_->sampledRequest != impl_->selectionRequest || !impl_->activeProfile.dwProfileType ||
+            impl_->activeProfile.langid != LOWORD(reinterpret_cast<ULONG_PTR>(impl_->activeLayout))) return;
         active = impl_->activeProfile;
-        layout = impl_->snapshot.layout;
+        layout = impl_->activeLayout;
     }
     if (std::any_of(choices.begin(), choices.end(), [&](const auto& choice) {
         return choice.selected && SameProfile(choice.profile, active);

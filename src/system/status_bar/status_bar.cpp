@@ -3699,6 +3699,10 @@ void StatusBar::RequestInputMethodSample()
 {
     if (impl_->inputMethod) impl_->inputMethod->RequestSelectionSample();
 }
+bool StatusBar::InputMethodSampleReady() const
+{
+    return !impl_->inputMethod || impl_->inputMethod->SelectionSampleReady();
+}
 void StatusBar::RefreshInputMethodSelection(
     std::vector<status_bar_input_method::Choice>& choices, bool& menuAvailable) const
 {
