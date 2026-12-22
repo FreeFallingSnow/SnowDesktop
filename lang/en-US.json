@@ -3414,10 +3414,11 @@
   "settings.globalAppearance.hint.nativeWidgetScale": "Adjust the sizing grid for widgets on the Windows desktop. Larger scales fit fewer rows and columns per display. You can still position widgets freely.",
   "app.interact.overflow_widgets": "Overflow widgets",
   "app.interact.move_widget_to_primary": "{0} · {1} → Main display",
-  "app.menu.enable_storage_widgets": "Enable storage widgets…",
+  "app.menu.enable_storage_widgets": "Enable storage widgets (Beta)",
   "app.interact.hide_native_storage": "Hide on the Windows desktop",
   "app.interact.restore_native_storage": "Restore “{0}” to the primary display",
-  "settings.desktopContentStorage.widgets": "Store widget files in a separate folder and show storage widgets on the Windows desktop",
-  "settings.desktopContentStorage.widgetsDescription": "Both desktops share contents and groups. Each saves its own sizes and positions. This also enables Dock file storage. Turning it off restores your previous Dock setting.",
-  "settings.desktopContentStorage.confirmWidgets": "Files collected in Collections, Desktop Files and the Dock will move to the folder below. This includes files on the Public Desktop. Moving those files affects other users on this PC. Folder mappings keep their original locations.\n\nUncollected files in the folder will move to your personal desktop. Turning this off returns all files there except those still stored by the Dock.\n\nFiles with identical names and contents in this folder and on the Windows desktop will be merged. Extra copies go to the Recycle Bin. Merging preserves Public Desktop originals. Continue?"
+  "settings.desktopContentStorage.widgets": "Storage widgets on the Windows desktop (Beta)",
+  "settings.desktopContentStorage.widgetsDescription": "We recommend the software desktop. This option moves collected files to a separate folder. Both desktops share contents and groups. Each saves its own sizes and positions. This also enables Dock file storage. Turning it off restores your previous Dock setting.",
+  "settings.desktopContentStorage.confirmWidgets": "We recommend the software desktop. Turn it on from the tray menu to organize files in widgets without having to move them. Enable this beta feature only if you need storage widgets directly on the Windows desktop.\n\nFiles collected in Collections, Desktop Files and the Dock will move to the folder below. This includes files on the Public Desktop. Moving those files affects other users on this PC. Folder mappings keep their original locations.\n\nUncollected files in the folder will move to your personal desktop. Turning this off returns all files there except those still stored by the Dock.\n\nFiles with identical names and contents in this folder and on the Windows desktop will be merged. Extra copies go to the Recycle Bin. Merging preserves Public Desktop originals. Continue?",
+  "settings.desktopContentStorage.enableAnyway": "Enable anyway"
 }
