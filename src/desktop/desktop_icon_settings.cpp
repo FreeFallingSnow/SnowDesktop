@@ -64,6 +64,9 @@ bool TryWriteDesktopIconRegistryValue(HKEY root, const wchar_t* subKey, const st
     return status == ERROR_SUCCESS;
 }
 
+static constexpr wchar_t kDesktopIconVisibilityKey[] =
+    L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\HideDesktopIcons\\NewStartPanel";
+
 /**
  * @brief 写入桌面图标的可见性设置（NewStartPanel 路径）。
  *
@@ -75,9 +78,7 @@ bool TryWriteDesktopIconRegistryValue(HKEY root, const wchar_t* subKey, const st
 bool WriteDesktopIconRegistryValue(const std::wstring& clsid, bool visible)
 {
     DWORD value = visible ? 0 : 1;
-    return TryWriteDesktopIconRegistryValue(HKEY_CURRENT_USER,
-        L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\HideDesktopIcons\\NewStartPanel",
-        clsid, value);
+    return TryWriteDesktopIconRegistryValue(HKEY_CURRENT_USER, kDesktopIconVisibilityKey, clsid, value);
 }
 
 /**
@@ -165,4 +166,50 @@ bool IsVisibleByDesktopIconSettings(
     }
 
     return registeredNamespaceVisibleByDefault;
+}
+
+bool SyncStoredDesktopIcons(const std::unordered_set<std::wstring>& owned)
+{
+    // Explorer visibility belongs to the Windows user and outlives a restart.
+    // Only undo writes we own. In particular, absence and explicit Show are
+    // different settings and a subsequent manual Show takes precedence.
+    constexpr wchar_t record[] = L"Software\\SnowDesktop\\StoredDesktopIcons";
+    constexpr DWORD shown = 0, inherited = 2, overridden = 3;
+    bool changed = false;
+    for (const auto* id : {kDesktopIconClsidThisPC, kDesktopIconClsidUserFiles,
+             kDesktopIconClsidNetwork, kDesktopIconClsidControlPanel, kDesktopIconClsidRecycleBin})
+    {
+        DWORD previous = 0;
+        const bool managed = TryReadDesktopIconRegistryValue(HKEY_CURRENT_USER, record, id, previous);
+        const bool store = owned.contains(id);
+        if (!store && !managed) continue;
+        DWORD current = 0, size = sizeof(current);
+        const auto status = RegGetValueW(HKEY_CURRENT_USER, kDesktopIconVisibilityKey, id,
+            RRF_RT_REG_DWORD, nullptr, &current, &size);
+        if (status != ERROR_SUCCESS && status != ERROR_FILE_NOT_FOUND) continue;
+        if (managed)
+        {
+            if (store)
+            {
+                if (previous != overridden && (status != ERROR_SUCCESS || current != 1))
+                    TryWriteDesktopIconRegistryValue(HKEY_CURRENT_USER, record, id, overridden);
+                continue;
+            }
+            if (status == ERROR_SUCCESS && current == 1 && (previous == shown || previous == inherited))
+            {
+                const bool restored = previous == shown ? WriteDesktopIconRegistryValue(id, true) :
+                    RegDeleteKeyValueW(HKEY_CURRENT_USER, kDesktopIconVisibilityKey, id) == ERROR_SUCCESS;
+                if (!restored) continue;
+                changed = true;
+            }
+            RegDeleteKeyValueW(HKEY_CURRENT_USER, record, id);
+            continue;
+        }
+        if (!IsVisibleByDesktopIconSettings(id, {})) continue;
+        if (!TryWriteDesktopIconRegistryValue(HKEY_CURRENT_USER, record, id,
+                status == ERROR_SUCCESS ? shown : inherited)) continue;
+        if (WriteDesktopIconRegistryValue(id, false)) changed = true;
+        else RegDeleteKeyValueW(HKEY_CURRENT_USER, record, id);
+    }
+    return changed;
 }

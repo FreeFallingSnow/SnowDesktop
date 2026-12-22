@@ -62,6 +62,7 @@ HRESULT ArrangeIcons(const std::vector<std::vector<std::wstring>>& groups,
 
 // Run on a Shell STA after the file operation. Explorer may publish the
 // destination icons after the operation has already completed.
+HRESULT RefreshDesktopIcons();
 HRESULT PlaceDroppedIcons(std::span<const std::wstring> paths, POINT screenPoint, std::stop_token stop);
 
 // Persist a single SnowDesktop snapshot for the native desktop. The restore

@@ -20,13 +20,16 @@ DWORD DesktopApp::CommitInternalDragRelease(POINT point, DWORD keys, DWORD allow
             return ReturnNativeStorageWidget(point, nullptr) ? DROPEFFECT_MOVE : DROPEFFECT_NONE;
         }
         auto sources = dragSession_.SourceList();
-        const auto effect = IsDockFileDrag(sources) ? ChooseDropEffect(keys, allowed) : DROPEFFECT_NONE;
+        const bool returnIcons = CanReturnDesktopIcons(sources);
+        const auto effect = (returnIcons || IsDockFileDrag(sources)) ? ChooseDropEffect(keys, allowed) : DROPEFFECT_NONE;
         const bool autoCollected = effect == DROPEFFECT_MOVE && IsAutoCollectFileCategorySource(sources);
         POINT screenPoint = point;
         const bool hasScreenPoint = ClientToScreen(hwnd_, &screenPoint) != FALSE;
         EndDragSession();
         ReleaseCapturePreservingPointerState();
         if (!effect || !hasScreenPoint || autoCollected) return DROPEFFECT_NONE;
+        if (returnIcons)
+            return effect == DROPEFFECT_MOVE && ReturnDesktopIcons(sources, screenPoint) ? effect : DROPEFFECT_NONE;
         return CommitNativeDockFileDrop(sources, DropActionFromClipboardEffect(effect), screenPoint)
             ? effect : DROPEFFECT_NONE;
     }

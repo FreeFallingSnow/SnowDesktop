@@ -231,6 +231,7 @@ set(SNOWDESKTOP_SOURCES
     src/shell/shell_item_display_name.h
     src/app/render/app_navigation_render.cpp
     src/app/drag_drop/app_ole_drop_routing.cpp
+    src/app/drag_drop/app_desktop_icon_drop.cpp
     src/app/drag_drop/app_ole_drop_session.cpp
     src/drag_drop/touch_ole_drag.cpp
     src/drag_drop/touch_ole_drag.h

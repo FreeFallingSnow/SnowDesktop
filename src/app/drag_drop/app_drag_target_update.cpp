@@ -78,8 +78,9 @@ void DesktopApp::ResolveCurrentDragTargetAt(POINT clientPoint, bool committing)
     }
     dragSession_.UpdatePoint(clientPoint);
 
-    const bool external = dragDropController_.IsExternalDragActive();
     const auto& sources = dragSession_.SourceList();
+    // Explorer-provided system icons use the same targets as the shared grid.
+    const bool external = dragDropController_.IsExternalDragActive() && !sources.hasDesktopIcons;
     const bool dockLayoutDrag = std::any_of(sources.entries.begin(), sources.entries.end(),
         [](const auto& source) { return source.fromDock && IsDockLayoutEntry(source.dockEntryType); });
     if (dockLayoutDrag)

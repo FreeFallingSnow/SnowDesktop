@@ -494,7 +494,8 @@ bool DesktopApp::ChooseRightDragDropAction(POINT point, DWORD& keyState,
     const bool nativeDockDrop = !externalSource && !dockRemoval && IsNativeDockDropAt(point, dragSession_.SourceList());
     if (nativeDockDrop && !IsDockFileDrag(dragSession_.SourceList()))
     {
-        if (!NativeStorageActive() || GetWidgetPairDragSource().widgetIndex >= widgets_.size()) return false;
+        if (!CanReturnDesktopIcons(dragSession_.SourceList()) &&
+            (!NativeStorageActive() || GetWidgetPairDragSource().widgetIndex >= widgets_.size())) return false;
         allowedEffects &= DROPEFFECT_MOVE;
     }
     if (nativeDockDrop && IsAutoCollectFileCategorySource(dragSession_.SourceList()))

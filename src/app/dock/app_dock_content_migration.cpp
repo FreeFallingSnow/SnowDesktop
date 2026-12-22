@@ -1,5 +1,8 @@
 #include "app/app.h"
 #include "desktop_content_migration_mask.h"
+#include "desktop/desktop_icon_settings.h"
+#include "desktop/folder_mapping_visibility_rules.h"
+#include "desktop/windows_desktop_layout.h"
 #include "common/utils.h"
 #include "desktop/desktop_content_directory.h"
 #include "desktop/desktop_content_duplicates.h"
@@ -535,6 +538,32 @@ void DesktopApp::ContinueDockContentMigration()
         nextDesktopContentCheck_ = std::min(nextDesktopContentCheck_,
             static_cast<std::uint64_t>(GetTickCount64()) + retryDelayMs);
     };
+    // A standard Shell object has no file to move. Resolve its owners even
+    // when the directory is empty or the final storage scope was disabled.
+    if (!snowdesktop::debug_profile::Enabled() && !generalSettings_.demoModeEnabled)
+    {
+        std::unordered_set<std::wstring> owned;
+        const auto collect = [&](const std::wstring& key) {
+            if (snowdesktop::IsStandardDesktopIconClsid(key)) owned.insert(ToUpperInvariant(key));
+        };
+        if (enabled)
+        {
+            for (const auto& entry : dockEntries_)
+                if (entry.type == DockEntryType::DesktopItem && !entry.keepOnDesktop)
+                    collect(entry.reference);
+            for (const auto& widget : widgets_)
+                if ((widget.type == DesktopWidgetType::Collection || widget.type == DesktopWidgetType::FileCategories) &&
+                    UsesWidgetContentStorage(widget))
+                    for (const auto& key : widget.itemKeys) collect(key);
+        }
+        if (SyncStoredDesktopIcons(owned))
+        {
+            shellModelWork_.Submit(L"native-desktop-icon-visibility",
+                [] { return snowdesktop::windows_desktop_layout::RefreshDesktopIcons(); },
+                [](HRESULT) {}, controlHwnd_ ? controlHwnd_ : hwnd_, kBackgroundShellReadyMessage);
+            RequestShellRefresh();
+        }
+    }
     const fs::path storageDirectory = ActiveDesktopContentDirectory();
     if (storageDirectory.empty())
     {
@@ -551,9 +580,19 @@ void DesktopApp::ContinueDockContentMigration()
     for (const auto& entry : dockEntries_)
         if (entry.type == DockEntryType::DesktopItem)
             scan.references.push_back({entry.reference, !entry.keepOnDesktop, false});
-    // Resolve group members via their source widgets. Never traverse mappings.
+    // A mapping owns its desktop entrance, never the files listed inside.
+    // A converted shortcut and the directory it points at are distinct.
     for (const auto& widget : widgets_)
     {
+        if (widget.type == DesktopWidgetType::FolderMapping)
+        {
+            const auto& entrance = widget.sourceDesktopItemKey.empty()
+                ? widget.FolderSourceAddress() : widget.sourceDesktopItemKey;
+            if (!entrance.empty())
+                scan.references.push_back({snowdesktop::folder_mapping_visibility::SourcePathKey(entrance),
+                    enabled && (generalSettings_.nativeStorageWidgetsEnabled || IsDockContentWidget(widget)), true});
+            continue;
+        }
         if (widget.type != DesktopWidgetType::Collection && widget.type != DesktopWidgetType::FileCategories) continue;
         const bool owned = UsesWidgetContentStorage(widget);
         for (const auto& key : widget.itemKeys)

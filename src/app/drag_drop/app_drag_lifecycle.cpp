@@ -945,7 +945,7 @@ void DesktopApp::UpdateDesktopStackStorageDrag()
         (!external && dragSession_.HasContext() && (sources.hasWidgets || sources.hasCollectionGroupEntries ||
             sources.hasFileGroupEntries || sources.hasFileGroupSourceLabels));
     const bool eligible = external
-        ? (externalLuaFileDropAvailable_ || dragDropController_.ExternalSummary().applicationShortcut)
+        ? (sources.hasDesktopIcons || externalLuaFileDropAvailable_ || dragDropController_.ExternalSummary().applicationShortcut)
         : !SuppressDesktopWidgetDragTargets() && std::ranges::any_of(sources.entries, [](const auto& source) {
             return !source.desktopWidgetIcon &&
                 (source.kind == DropSourceKind::DesktopIcon || source.kind == DropSourceKind::FolderEntry ||

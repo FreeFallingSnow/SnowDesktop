@@ -1009,6 +1009,13 @@ snowdesktop::shell_refresh::Request DesktopApp::BuildShellRefreshRequest() const
     if (!storage.empty() && contentDirectory::ValidDirectory(storage.wstring()))
         request.extraDesktopDirectory = storage.wstring();
     const auto addReference = [&](const std::wstring& key) {
+        // Stored namespace icons may be absent from Explorer's enumeration.
+        // Their original CLSID still identifies the shared desktop model.
+        if (snowdesktop::IsStandardDesktopIconClsid(key))
+        {
+            request.referencedFiles.push_back(key);
+            return;
+        }
         const fs::path path(key);
         if (!path.is_absolute() || !path.has_filename()) return;
         request.referencedFiles.push_back(key);

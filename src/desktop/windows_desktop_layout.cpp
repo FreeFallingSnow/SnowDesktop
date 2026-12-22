@@ -766,6 +766,15 @@ HRESULT ArrangeIcons(const std::vector<std::vector<std::wstring>>& groups,
     return SaveIconLayout(arranged) ? S_OK : HRESULT_FROM_WIN32(ERROR_WRITE_FAULT);
 }
 
+HRESULT RefreshDesktopIcons()
+{
+    const wchar_t* stage = nullptr;
+    ComPtr<IShellView> shellView;
+    ComPtr<IFolderView> view;
+    const auto status = OpenView(stage, shellView, view);
+    return status == S_OK && shellView ? shellView->Refresh() : status;
+}
+
 HRESULT PlaceDroppedIcons(std::span<const std::wstring> paths, POINT screenPoint, std::stop_token stop)
 {
     if (paths.empty() || stop.stop_requested()) return S_FALSE;

@@ -339,6 +339,28 @@ void snowdesktop::shell_refresh::ReadReferencedFiles(const Request& request, Sna
     {
         const auto key = ToUpperInvariant(path);
         if (known.contains(key)) continue;
+        if (IsStandardDesktopIconClsid(key))
+        {
+            // Explorer can omit hidden objects altogether. Resolve only
+            // well-known system objects still referenced by a card or Dock.
+            DesktopItem item;
+            item.parsingName = L"::" + key;
+            PIDLIST_ABSOLUTE absolute = nullptr;
+            if (FAILED(SHParseDisplayName(item.parsingName.c_str(), nullptr, &absolute, 0, nullptr)) || !absolute)
+                continue;
+            item.absolutePidl.reset(absolute);
+            item.childPidl.reset(ILCloneFull(absolute));
+            SHFILEINFOW info{};
+            if (!item.childPidl.get() || !SHGetFileInfoW(reinterpret_cast<LPCWSTR>(absolute), 0, &info,
+                    sizeof(info), SHGFI_PIDL | SHGFI_SYSICONINDEX | SHGFI_DISPLAYNAME | SHGFI_TYPENAME)) continue;
+            item.sysIconIndex = info.iIcon;
+            item.name = info.szDisplayName;
+            item.typeName = info.szTypeName;
+            item.desktopIconClsid = item.layoutKey = key;
+            known.emplace(key, snapshot.desktopItems.size());
+            snapshot.desktopItems.push_back(std::move(item));
+            continue;
+        }
         WIN32_FIND_DATAW attributes{};
         const HANDLE search = FindFirstFileW(path.c_str(), &attributes);
         if (search == INVALID_HANDLE_VALUE) continue;

@@ -469,6 +469,13 @@ HRESULT DesktopApp::HandleOleDragEnter(
         return S_OK;
     }
 
+    if (BeginSystemIconDrop(dataObject, ScreenPointToClient(point), *effect))
+    {
+        *effect = UpdateSystemIconDrop(ScreenPointToClient(point), keyState, *effect, false);
+        PresentOleDragInteractionFrame();
+        return S_OK;
+    }
+
     const auto rejectUnsupportedSource = [&] {
         externalLuaFileDropAvailable_ = false;
         dragDropController_.EndExternalDrag();
@@ -686,6 +693,13 @@ HRESULT DesktopApp::HandleOleDragOver(
         return S_OK;
     }
 
+    if (dragDropController_.IsExternalDragActive() && dragSession_.SourceList().hasDesktopIcons)
+    {
+        *effect = UpdateSystemIconDrop(ScreenPointToClient(point), keyState, *effect, false);
+        PresentOleDragInteractionFrame();
+        return S_OK;
+    }
+
     const bool applicationShortcut = dragDropController_.ExternalSummary().applicationShortcut;
     if (!externalLuaFileDropAvailable_ && !externalOwnedContent_ && !applicationShortcut)
     {
@@ -899,6 +913,14 @@ HRESULT DesktopApp::HandleOleDropWithMenu(
     }
 
     POINT clientPoint = ScreenPointToClient(point);
+    if (dragDropController_.IsExternalDragActive() && dragSession_.SourceList().hasDesktopIcons)
+    {
+        *effect = UpdateSystemIconDrop(clientPoint, keyState, *effect, true);
+        dragDropController_.EndExternalDrag();
+        if (dragSession_.HasContext()) EndDragSession();
+        PresentOleDragInteractionFrame();
+        return S_OK;
+    }
     if (!dragDropController_.IsSelfDragActive() && !(keyState & MK_RBUTTON) &&
         OffersWidgetInputText(dataObject))
     {

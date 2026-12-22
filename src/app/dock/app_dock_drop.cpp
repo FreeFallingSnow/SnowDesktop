@@ -418,7 +418,8 @@ std::wstring DesktopApp::NativeDockDropHint(POINT point, DWORD modifiers) const
     const auto& sources = dragSession_.SourceList();
     if (NativeStorageActive() && GetWidgetPairDragSource().widgetIndex < widgets_.size())
         return IsRectEmpty(&nativeWidgetDropPreview_) ? std::wstring{} : _LW("core.drag.move_widget");
-    if (!IsDockFileDrag(sources)) return {};
+    const bool returnIcons = CanReturnDesktopIcons(sources);
+    if (returnIcons ? (modifiers & (MK_CONTROL | MK_ALT)) != 0 : !IsDockFileDrag(sources)) return {};
     if (ChooseDropEffect(modifiers, DROPEFFECT_MOVE | DROPEFFECT_COPY | DROPEFFECT_LINK) == DROPEFFECT_MOVE &&
         IsAutoCollectFileCategorySource(sources)) return {};
     return _LW("settings.desktopContentStorage.dropOnDesktop");

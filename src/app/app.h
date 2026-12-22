@@ -1162,6 +1162,8 @@ private:
     }
     bool IsStoredDragSource(const DragSourceList& sources) const;
     bool IsDockFileDrag(const DragSourceList& sources) const;
+    bool CanReturnDesktopIcons(const DragSourceList& sources) const;
+    bool ReturnDesktopIcons(const DragSourceList& sources, POINT screenPoint);
     bool IsNativeDockDropAt(POINT point, const DragSourceList& sources) const;
     std::wstring NativeDockDropHint(POINT point, DWORD modifiers) const;
     void PlaceNativeDropIcons(std::vector<std::wstring> paths, POINT screenPoint);
@@ -5073,6 +5075,8 @@ private:
     std::unordered_map<std::wstring, std::optional<std::wstring>> searchDropHandoffPaths_;
     std::unordered_map<std::wstring, std::optional<FILE_ID_INFO>> searchDropDirectoryIds_;
     DWORD ExternalFileDropPreferredEffect(POINT point) const;
+    bool BeginSystemIconDrop(IDataObject* dataObject, POINT point, DWORD allowed);
+    DWORD UpdateSystemIconDrop(POINT point, DWORD keys, DWORD allowed, bool commit);
     HRESULT HandleOleDragEnter(IDataObject* dataObject,
         DWORD keyState, POINTL point, DWORD* effect) override;
     HRESULT HandleOleDragOver(
