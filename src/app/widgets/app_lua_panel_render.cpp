@@ -241,26 +241,32 @@ RECT DesktopApp::GetLuaWidgetPanelSlideViewport(RECT panel) const
     return panel;
 }
 
+POINT DesktopApp::GetLuaWidgetPanelSlideTravel(const RECT& panel) const
+{
+    if (!luaWidgetPanelRequest_.barPopupEdge) return {};
+    const RECT viewport = GetLuaWidgetPanelSlideViewport(panel);
+    switch (*luaWidgetPanelRequest_.barPopupEdge)
+    {
+    case DockPosition::Bottom: return {0, viewport.bottom - panel.top};
+    case DockPosition::Left: return {viewport.left - panel.right, 0};
+    case DockPosition::Right: return {viewport.right - panel.left, 0};
+    default: return {0, viewport.top - panel.bottom};
+    }
+}
+
 POINT DesktopApp::GetLuaWidgetPanelSlideOffset(const RECT& panel) const
 {
     if (!luaWidgetPanelRequest_.barPopupEdge || !luaWidgetPanelAnimation_.IsAnimating() ||
         snowdesktop::animation::RuntimeBarPopupEffect() != snowdesktop::animation::BarSlide)
         return {};
-    // The spring unit position drives distance for bar panels and scale for
-    // ordinary panels. Use the same timeline as the native bar panel.
-    const auto animation = luaWidgetPanelAnimation_.GetVisual();
-    const float remaining = 1.0f - std::clamp(animation.scale, 0.0f, 1.0f);
-    const RECT viewport = GetLuaWidgetPanelSlideViewport(panel);
-    const auto travel = [remaining](LONG depth) {
-        return std::lround(remaining * static_cast<float>(depth));
-    };
-    switch (*luaWidgetPanelRequest_.barPopupEdge)
-    {
-    case DockPosition::Bottom: return {0, travel(viewport.bottom - panel.top)};
-    case DockPosition::Left: return {-travel(panel.right - viewport.left), 0};
-    case DockPosition::Right: return {travel(viewport.right - panel.left), 0};
-    default: return {0, -travel(panel.bottom - viewport.top)};
-    }
+    const float progress = luaWidgetPanelAnimationCompositorDriven_
+        ? luaWidgetPanelAnimation_.SpringPositionAt(static_cast<std::uint64_t>(
+            snowdesktop::UiAnimationScheduler::MonotonicMilliseconds()))
+        : luaWidgetPanelAnimation_.GetVisual().scale;
+    const float remaining = 1.f - std::clamp(progress, 0.f, 1.f);
+    const auto travel = GetLuaWidgetPanelSlideTravel(panel);
+    return {std::lround(remaining * static_cast<float>(travel.x)),
+        std::lround(remaining * static_cast<float>(travel.y))};
 }
 
 RECT DesktopApp::GetLuaWidgetPanelVisualRect() const
@@ -323,6 +329,10 @@ void DesktopApp::ResetLuaWidgetPanelAnimationCache()
     }
     luaWidgetPanelAnimationCompletionToken_ = 0;
     luaWidgetPanelAnimationCompositorDriven_ = false;
+    if (luaWidgetPanelRequest_.barPopupEdge)
+        collectionPopupBackdropCompositor_.StopPopupSlide(
+            reinterpret_cast<std::uintptr_t>(&luaWidgetPanelAnimationOverlay_),
+            reinterpret_cast<std::uintptr_t>(&luaWidgetPanelAnimation_));
     ResetCompositionAnimationOverlay(
         luaWidgetPanelAnimationOverlay_);
     luaWidgetPanelAnimationRenderCache_.Invalidate();
@@ -362,8 +372,7 @@ void DesktopApp::PrepareLuaWidgetPanelAnimationCache()
             });
     if (!ready)
         luaWidgetPanelAnimationCacheRect_ = {};
-    else if (!luaWidgetPanelRequest_.barPopupEdge ||
-        snowdesktop::animation::RuntimeBarPopupEffect() != snowdesktop::animation::BarSlide)
+    else
     {
         (void)PrepareCompositionAnimationOverlay(
             luaWidgetPanelAnimationOverlay_,

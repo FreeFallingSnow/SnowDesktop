@@ -127,7 +127,8 @@ public:
         float normalizedStartSlope = 0.0f,
         const snowdesktop::popup_motion_curve::Timeline* springTimeline = nullptr,
         const snowdesktop::popup_motion_curve::Timeline* opacityTimeline = nullptr,
-        std::uintptr_t panelOwnerKey = 0, std::uintptr_t contentKey = 0);
+        std::uintptr_t panelOwnerKey = 0, std::uintptr_t contentKey = 0,
+        bool deferPanelCommit = false);
     /**
      * @brief 使用与 Dock 内容相同的分片规则变形一个玻璃面板；矩形均为宿主坐标。
      *        由 CommitVisualChanges 或 EndFrame 统一提交，稳定几何不逐帧分配资源。
@@ -284,6 +285,10 @@ public:
         const D2D1_MATRIX_4X4_F& matrix, const RECT& projectedFrame);
     // Clip the translated glass output without changing its rounded shape or blur sampling.
     bool SetPopupPanelSlideClip(std::uintptr_t ownerKey, POINT offset, const RECT& visible);
+    // Move one popup and its optional glass without translating siblings.
+    bool StartPopupSlide(std::uintptr_t contentKey, std::uintptr_t panelKey,
+        POINT travel, const RECT& viewport, const snowdesktop::popup_motion_curve::Timeline& progress);
+    void StopPopupSlide(std::uintptr_t contentKey, std::uintptr_t panelKey);
     // Reserve the full footprint of an animating desktop widget in the HWND
     // region. The panel's visual clip still owns the visible contour.
     // An empty frame restores the normal panel fence.

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <utility>
 #include "popup_motion_curve.h"
 
 namespace snowdesktop::popup_animation_rules
@@ -107,6 +108,23 @@ inline bool ShouldUsePopupItemBounds(
     return popupSourceExists && popupInteractive;
 }
 
+// A native track starts at the current pose, including a close/open reversal.
+// Share its exact duration and tangents across content and glass.
+struct CompositionTrack
+{
+    Visual from;
+    float toScale;
+    float toOpacity;
+    float startSlope;
+    std::uint32_t duration;
+    popup_motion_curve::Timeline spring;
+
+    const popup_motion_curve::Timeline* Spring() const
+    {
+        return spring.segments.empty() ? nullptr : &spring;
+    }
+};
+
 class State
 {
 public:
@@ -127,6 +145,14 @@ public:
     [[nodiscard]] float EndpointOpacity(bool opening) const { return fade_ && !opening ? 0.0f : 1.0f; }
     [[nodiscard]] bool UsesSpring() const { return spring_; }
     [[nodiscard]] double Velocity() const { return motion_.velocity; }
+    // Hit testing may query a moving compositor visual without advancing
+    // the owner's clock or changing its pending completion.
+    [[nodiscard]] float SpringPositionAt(std::uint64_t now) const
+    {
+        if (!spring_ || !animating_ || now <= lastTick_) return GetVisual().scale;
+        const double elapsed = springElapsed_ + static_cast<double>(now - lastTick_);
+        return static_cast<float>(popup_motion_curve::Evaluate(springTimeline_, elapsed / 1000.0).position);
+    }
     [[nodiscard]] popup_motion_curve::Timeline RemainingTimeline() const
     {
         return popup_motion_curve::Remainder(springTimeline_, springElapsed_);
@@ -227,6 +253,18 @@ public:
     [[nodiscard]] bool IsAnimating() const
     {
         return animating_;
+    }
+
+    [[nodiscard]] CompositionTrack RemainingTrack() const
+    {
+        const auto from = GetVisual();
+        const float remaining = targetVisible_ ? 1.f - from.progress : from.progress;
+        auto curve = spring_ ? RemainingTimeline() : popup_motion_curve::Timeline{};
+        const auto duration = spring_ ? static_cast<std::uint32_t>(curve.durationMilliseconds) :
+            static_cast<std::uint32_t>(std::lround(remaining * static_cast<float>(DurationMilliseconds(targetVisible_))));
+        return {from, targetVisible_ ? 1.f : HiddenScale(), EndpointOpacity(targetVisible_),
+            ScaleSegmentNormalizedStartSlope(from.progress, targetVisible_),
+            std::max<std::uint32_t>(1, duration), std::move(curve)};
     }
 
     [[nodiscard]] bool IsInteractive() const

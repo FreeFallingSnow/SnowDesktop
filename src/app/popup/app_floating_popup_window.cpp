@@ -335,7 +335,7 @@ void DesktopApp::HandleFloatingPopupExternalPointerDown(
         (snowdesktop::floating_popup_rules::ContainsHostedPopupPoint(
                 floatingPopupCollectionRegion_, desktopPoint) ||
             (floatingPopupModalRegion_ ? PtInRect(&floatingPopupLuaPanelRegion_, desktopPoint) != FALSE :
-                LuaWidgetPanelContains(floatingPopupLuaPanelRegion_, desktopPoint)) ||
+                (IsLuaPanelHostedByFloatingWindow() && IsPointOccludedByLuaWidgetPanel(desktopPoint))) ||
             snowdesktop::floating_popup_rules::ContainsHostedPopupPoint(
                 floatingStackIndicatorRegion_, desktopPoint));
     HWND targetWindow = snowdesktop::private_pointer::WindowAtPoint(screenPoint);
@@ -1226,8 +1226,9 @@ void DesktopApp::ApplyCollectionPopupBackdropAnimationFrame(bool submit)
         const RECT panel = GetLuaWidgetPanelRect();
         const POINT anchor = GetLuaWidgetPanelAnimationAnchor(panel);
         const auto key = reinterpret_cast<std::uintptr_t>(&luaWidgetPanelAnimation_);
-        if (luaWidgetPanelRequest_.barPopupEdge &&
-            snowdesktop::animation::RuntimeBarPopupEffect() == snowdesktop::animation::BarSlide)
+        const bool sliding = luaWidgetPanelRequest_.barPopupEdge &&
+            snowdesktop::animation::RuntimeBarPopupEffect() == snowdesktop::animation::BarSlide;
+        if (sliding && !animatingNatively)
         {
             const POINT offset = GetLuaWidgetPanelSlideOffset(panel);
             const RECT projected = GetLuaWidgetPanelVisualRect();
@@ -1242,7 +1243,7 @@ void DesktopApp::ApplyCollectionPopupBackdropAnimationFrame(bool submit)
             collectionPopupBackdropCompositor_.SetPopupPanelTransform(
                 key, 1.0f, translatedVisible ? 1.0f : 0.0f, anchor, false);
         }
-        else
+        else if (!sliding)
             collectionPopupBackdropCompositor_.SetPopupPanelTransform(
                 key, visual.scale, visual.visible ? visual.opacity : 0.0f, anchor, animatingNatively);
         visible = visible || animatingNatively || visual.visible;
@@ -1441,12 +1442,17 @@ void DesktopApp::UpdateFloatingPopupWindowBounds(
     const bool nextModalRegion =
         IsLuaPanelHostedByFloatingWindow() &&
         luaWidgetPanelRequest_.modal;
+    // Reserve the full travel path once. The compositor clips the moving
+    // scene at the bar and hit testing follows its sampled position.
+    const bool nativeSlide = luaWidgetPanelAnimationCompositorDriven_ &&
+        luaWidgetPanelRequest_.barPopupEdge && luaWidgetPanelAnimation_.IsAnimating() &&
+        snowdesktop::animation::RuntimeBarPopupEffect() == snowdesktop::animation::BarSlide;
     if (IsLuaPanelHostedByFloatingWindow())
     {
         nextLuaPanelRegion = nextModalRegion
-            ? nextBounds : GetLuaWidgetPanelVisualRect();
+            ? nextBounds : nativeSlide ? GetLuaWidgetPanelReservedRect() : GetLuaWidgetPanelVisualRect();
     }
-    const int nextLuaRadius = nextModalRegion ? 0 : luaWidgetPanelRequest_.CornerRadius(nextLuaPanelRegion);
+    const int nextLuaRadius = nextModalRegion || nativeSlide ? 0 : luaWidgetPanelRequest_.CornerRadius(nextLuaPanelRegion);
     const bool regionChanged =
         nextLuaRadius != floatingPopupLuaPanelRadius_ ||
         !EqualRect(
@@ -1928,6 +1934,14 @@ LRESULT DesktopApp::HandleFloatingPopupMessage(
         UpdateFloatingPopupWindowBounds(true);
         return 0;
     case WM_NCHITTEST:
+        if (luaWidgetPanelAnimationCompositorDriven_ && luaWidgetPanelRequest_.barPopupEdge &&
+            !floatingPopupModalRegion_ && snowdesktop::animation::RuntimeBarPopupEffect() == snowdesktop::animation::BarSlide)
+        {
+            POINT point{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+            if (ScreenToClient(hwnd_, &point) && !PtInRect(&floatingStackIndicatorRegion_, point) &&
+                !PtInRect(&floatingPopupCollectionRegion_, point) && !IsPointOccludedByLuaWidgetPanel(point))
+                return HTTRANSPARENT;
+        }
         return ShouldShowFloatingPopupWindow()
             ? HTCLIENT : HTTRANSPARENT;
     case WM_SETCURSOR:

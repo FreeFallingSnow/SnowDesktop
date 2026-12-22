@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "settings/animation_settings.h"
 #include "ui/render/composition_motion_curve.h"
 #include "navigation/quick_navigation_animation_rules.h"
 #include "app/navigation/quick_navigation_state.h"
@@ -750,18 +751,9 @@ bool DesktopApp::StartCollectionPopupCompositionAnimation()
     popupAnimationFrameToken_ = 0;
     popupAnimationCompositorDriven_ = false;
 
-    const auto visual = popupAnimation_.GetVisual();
+    const auto track = popupAnimation_.RemainingTrack();
     const bool opening = popupAnimation_.IsInteractive();
-    const auto springTimeline = popupAnimation_.UsesSpring() ? popupAnimation_.RemainingTimeline() : snowdesktop::popup_motion_curve::Timeline{};
-    const float normalizedScaleStartSlope =
-        snowdesktop::popup_animation_rules::
-            ScaleSegmentNormalizedStartSlope(
-                visual.progress, opening);
-    const float remaining = opening
-        ? 1.0f - visual.progress : visual.progress;
-    const UINT duration = popupAnimation_.UsesSpring() ? std::max<UINT>(1, static_cast<UINT>(springTimeline.durationMilliseconds)) : std::max<UINT>(
-        1, static_cast<UINT>(std::lround(
-            remaining * static_cast<float>(popupAnimation_.DurationMilliseconds(opening)))));
+    const UINT duration = track.duration;
     POINT anchor{
         (popupRect_.left + popupRect_.right) / 2,
         (popupRect_.top + popupRect_.bottom) / 2,
@@ -777,12 +769,9 @@ bool DesktopApp::StartCollectionPopupCompositionAnimation()
     // Stage that material before the compositor receives either timeline.
     if (std::exchange(floatingPopupBackdropUpdatePending_, false))
         UpdateCollectionPopupBackdrop(false);
-    if (!AnimateCompositionAnimationOverlay(
-            popupAnimationOverlay_,
-            visual.scale,
-            opening ? 1.0f : popupAnimation_.HiddenScale(),
-            anchor, visual.opacity, popupAnimation_.EndpointOpacity(opening), duration,
-            normalizedScaleStartSlope, popupAnimation_.UsesSpring() ? &springTimeline : nullptr))
+    if (!AnimateCompositionAnimationOverlay(popupAnimationOverlay_,
+            track.from.scale, track.toScale, anchor, track.from.opacity, track.toOpacity,
+            duration, track.startSlope, track.Spring()))
     {
         UpdateCollectionPopupCompositionAnimation();
         return false;
@@ -790,10 +779,9 @@ bool DesktopApp::StartCollectionPopupCompositionAnimation()
     const auto* collection = GetOpenPopupWidget();
     if (collection && NeedsCollectionPopupMaterialPanel(*collection) &&
         !collectionPopupBackdropCompositor_.StartVisualTransformAnimation(
-            visual.scale, opening ? 1.0f : popupAnimation_.HiddenScale(),
-            visual.opacity, popupAnimation_.EndpointOpacity(opening),
+            track.from.scale, track.toScale, track.from.opacity, track.toOpacity,
             static_cast<float>(anchor.x), static_cast<float>(anchor.y),
-            duration, normalizedScaleStartSlope, popupAnimation_.UsesSpring() ? &springTimeline : nullptr,
+            duration, track.startSlope, track.Spring(),
             nullptr, reinterpret_cast<std::uintptr_t>(&popupAnimation_)))
     {
         // If either animation cannot start, detach both native timelines.
@@ -874,6 +862,28 @@ bool DesktopApp::StartCollectionPopupCompositionAnimation()
 
 bool DesktopApp::StartLuaWidgetPanelCompositionAnimation()
 {
+    namespace motion = snowdesktop::animation;
+    const bool fromBar = luaWidgetPanelRequest_.barPopupEdge.has_value();
+    const int effect = motion::WidgetPanelEffect(fromBar);
+    const bool sliding = effect == motion::BarSlide;
+    const bool started = TryStartLuaWidgetPanelCompositionAnimation(sliding);
+    if (fromBar)
+        snowdesktop::performance::Value("popup", sliding ? "bar.slide.composed" :
+            effect == motion::Fade ? "bar.fade.composed" : "bar.scale.composed", {}, started ? 1 : 0);
+    // The software slide draws the cached scene itself. It must not see
+    // an active snapshot or a partial translation left by the native path.
+    if (sliding && !started)
+    {
+        collectionPopupBackdropCompositor_.StopPopupSlide(
+            reinterpret_cast<std::uintptr_t>(&luaWidgetPanelAnimationOverlay_),
+            reinterpret_cast<std::uintptr_t>(&luaWidgetPanelAnimation_));
+        ResetCompositionAnimationOverlay(luaWidgetPanelAnimationOverlay_);
+    }
+    return started;
+}
+
+bool DesktopApp::TryStartLuaWidgetPanelCompositionAnimation(bool sliding)
+{
     if (!luaWidgetPanelAnimationOverlay_.active ||
         !luaWidgetPanelAnimation_.IsAnimating())
         return false;
@@ -889,52 +899,42 @@ bool DesktopApp::StartLuaWidgetPanelCompositionAnimation()
     luaPanelAnimationFrameToken_ = 0;
     luaWidgetPanelAnimationCompositorDriven_ = false;
 
-    const auto visual = luaWidgetPanelAnimation_.GetVisual();
-    const bool opening =
-        luaWidgetPanelAnimation_.IsInteractive();
-    const auto springTimeline = luaWidgetPanelAnimation_.UsesSpring() ? luaWidgetPanelAnimation_.RemainingTimeline() : snowdesktop::popup_motion_curve::Timeline{};
-    const float normalizedScaleStartSlope =
-        snowdesktop::popup_animation_rules::
-            ScaleSegmentNormalizedStartSlope(
-                visual.progress, opening);
-    const float remaining = opening
-        ? 1.0f - visual.progress : visual.progress;
-    const UINT duration = luaWidgetPanelAnimation_.UsesSpring() ? std::max<UINT>(1, static_cast<UINT>(springTimeline.durationMilliseconds)) : std::max<UINT>(
-        1, static_cast<UINT>(std::lround(
-            remaining * static_cast<float>(luaWidgetPanelAnimation_.DurationMilliseconds(opening)))));
-    const POINT anchor = GetLuaWidgetPanelAnimationAnchor(GetLuaWidgetPanelRect());
-    if (!AnimateCompositionAnimationOverlay(
-            luaWidgetPanelAnimationOverlay_,
-            visual.scale,
-            opening ? 1.0f : luaWidgetPanelAnimation_.HiddenScale(),
-            anchor, visual.opacity, luaWidgetPanelAnimation_.EndpointOpacity(opening), duration,
-            normalizedScaleStartSlope, luaWidgetPanelAnimation_.UsesSpring() ? &springTimeline : nullptr))
+    const auto track = luaWidgetPanelAnimation_.RemainingTrack();
+    const UINT duration = track.duration;
+    const RECT panel = GetLuaWidgetPanelRect();
+    const bool glass = GetLuaWidgetPanelAppearance().glassEnabled;
+    const auto panelKey = reinterpret_cast<std::uintptr_t>(&luaWidgetPanelAnimation_);
+    if (sliding)
     {
-        UpdateLuaWidgetPanelCompositionAnimation();
-        return false;
+        // Paint the live surface without the panel before revealing its
+        // snapshot. This also stages the matching glass when first opened.
+        if (!RenderFloatingPopupCompositionFrame() ||
+            !collectionPopupBackdropCompositor_.StartPopupSlide(
+                reinterpret_cast<std::uintptr_t>(&luaWidgetPanelAnimationOverlay_),
+                glass ? panelKey : 0, GetLuaWidgetPanelSlideTravel(panel),
+                GetLuaWidgetPanelSlideViewport(panel), track.spring)) return false;
     }
-    if (collectionPopupGlassTheme_ &&
-        !collectionPopupBackdropCompositor_.StartVisualTransformAnimation(
-            visual.scale, opening ? 1.0f : luaWidgetPanelAnimation_.HiddenScale(),
-            visual.opacity, luaWidgetPanelAnimation_.EndpointOpacity(opening),
-            static_cast<float>(anchor.x), static_cast<float>(anchor.y),
-            duration, normalizedScaleStartSlope, luaWidgetPanelAnimation_.UsesSpring() ? &springTimeline : nullptr,
-            nullptr, reinterpret_cast<std::uintptr_t>(&luaWidgetPanelAnimation_)))
+    else
     {
-        UpdateLuaWidgetPanelCompositionAnimation();
-        return false;
+        const POINT anchor = GetLuaWidgetPanelAnimationAnchor(panel);
+        if (!AnimateCompositionAnimationOverlay(luaWidgetPanelAnimationOverlay_,
+                track.from.scale, track.toScale, anchor, track.from.opacity, track.toOpacity,
+                duration, track.startSlope, track.Spring())) return false;
+        if (glass && !collectionPopupBackdropCompositor_.StartVisualTransformAnimation(
+                track.from.scale, track.toScale, track.from.opacity, track.toOpacity,
+                static_cast<float>(anchor.x), static_cast<float>(anchor.y),
+                duration, track.startSlope, track.Spring(), nullptr, panelKey)) return false;
     }
-    if (!FlushPendingCompositionCommit())
-    {
-        UpdateLuaWidgetPanelCompositionAnimation();
-        return false;
-    }
-
+    if (!FlushPendingCompositionCommit()) return false;
+    if (luaWidgetPanelRequest_.barPopupEdge)
+        snowdesktop::performance::Value("popup", "bar.motion.duration_ms", {}, duration);
+    luaWidgetPanelAnimation_.RebaseAnimationClock(static_cast<std::uint64_t>(
+        snowdesktop::UiAnimationScheduler::MonotonicMilliseconds()));
     luaWidgetPanelAnimationCompositorDriven_ = true;
     luaWidgetPanelAnimationCompletionToken_ =
         uiAnimationScheduler_.ScheduleOnce(
             duration + 2,
-            [this](snowdesktop::UiScheduleToken token) {
+            [this, sliding](snowdesktop::UiScheduleToken token) {
                 if (luaWidgetPanelAnimationCompletionToken_ != token)
                     return;
                 luaWidgetPanelAnimationCompletionToken_ = 0;
@@ -957,16 +957,20 @@ bool DesktopApp::StartLuaWidgetPanelCompositionAnimation()
                 }
                 const RECT dirty =
                     luaWidgetPanelAnimationCacheRect_;
+                if (luaWidgetPanelRequest_.barPopupEdge)
+                    collectionPopupBackdropCompositor_.StopPopupSlide(
+                        reinterpret_cast<std::uintptr_t>(&luaWidgetPanelAnimationOverlay_),
+                        reinterpret_cast<std::uintptr_t>(&luaWidgetPanelAnimation_));
                 PrepareCompositionAnimationOverlayRetirement(
                     luaWidgetPanelAnimationOverlay_, dirty);
                 ResetLuaWidgetPanelAnimationCache();
+                if (sliding) UpdateFloatingPopupWindowBounds(false, false);
                 if (hwnd_ && IsWindow(hwnd_))
                     InvalidateRect(hwnd_, &dirty, FALSE);
             });
     if (!luaWidgetPanelAnimationCompletionToken_)
     {
         luaWidgetPanelAnimationCompositorDriven_ = false;
-        UpdateLuaWidgetPanelCompositionAnimation();
         return false;
     }
     return true;

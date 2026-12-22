@@ -3021,6 +3021,7 @@ private:
     bool LuaWidgetPanelContains(const RECT& panel, POINT point) const;
     POINT GetLuaWidgetPanelAnimationAnchor(const RECT& panel) const;
     RECT GetLuaWidgetPanelSlideViewport(RECT panel) const;
+    POINT GetLuaWidgetPanelSlideTravel(const RECT& panel) const;
     POINT GetLuaWidgetPanelSlideOffset(const RECT& panel) const;
     RECT GetLuaWidgetPanelVisualRect() const;
     RECT GetLuaWidgetPanelContentRect() const;
@@ -3216,6 +3217,7 @@ private:
     bool StartCollectionPopupCompositionAnimation();
     void ContinueCollectionPopupSwitch();
     bool StartLuaWidgetPanelCompositionAnimation();
+    bool TryStartLuaWidgetPanelCompositionAnimation(bool sliding);
     void DrawDockEntry(ID2D1DeviceContext* ctx, const DockEntry& entry, RECT rect, int state,
         int requestedIconSize = 0, const DesktopWidget* widgetSource = nullptr,
         snowdesktop::WidgetPreviewScene* previewScene = nullptr, HMONITOR dockMonitor = nullptr);

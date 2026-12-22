@@ -617,6 +617,7 @@ struct DesktopBackdropCompositor::Impl
         std::optional<RECT> animationFence;
         // Engaged once the popup lifecycle owns this panel's scale and opacity.
         std::optional<bool> popupTransformAnimating;
+        bool popupSliding = false;
         RECT synchronizedRegionFrame{};
         float synchronizedRegionRadius = 0;
         bool regionFenceSynchronized = false;
@@ -901,6 +902,7 @@ struct DesktopBackdropCompositor::Impl
         bool sceneUsesLayers = false;
         RECT activeFrame{};
         RECT stagedFrame{};
+        bool popupSliding = false;
         bool staged = false;
         wuc::SpriteVisual visual{nullptr};
         std::shared_ptr<SrgbRetirement> retirement;
@@ -2841,7 +2843,7 @@ bool DesktopBackdropCompositor::StartVisualTransformAnimation(
     float normalizedStartSlope,
     const snowdesktop::popup_motion_curve::Timeline* springTimeline,
     const snowdesktop::popup_motion_curve::Timeline* opacityTimeline,
-    std::uintptr_t panelOwnerKey, std::uintptr_t contentKey)
+    std::uintptr_t panelOwnerKey, std::uintptr_t contentKey, bool deferPanelCommit)
 {
     if (!impl_ || !impl_->compositor || durationMilliseconds == 0 ||
         (contentKey && panelOwnerKey) ||
@@ -2961,7 +2963,9 @@ bool DesktopBackdropCompositor::StartVisualTransformAnimation(
         target.StartAnimation(L"Opacity", opacityAnimation);
         if (panelOwnerKey)
         {
-            if (!impl_->RequestCommit())
+            // A multi-card panel queues all transforms on the same controller
+            // and commits them with the content, so their clocks start together.
+            if (!deferPanelCommit && !impl_->RequestCommit())
                 return false;
             panel->popupTransformAnimating = true;
         }
@@ -4667,8 +4671,9 @@ bool DesktopBackdropCompositor::PublishSrgbContent(std::uintptr_t key, float opa
             frame.visual = std::move(visual);
             impl_->srgbContentOrderDirty = true;
         }
-        frame.visual.Offset({static_cast<float>(frame.stagedFrame.left),
-            static_cast<float>(frame.stagedFrame.top), 0.f});
+        if (!frame.popupSliding)
+            frame.visual.Offset({static_cast<float>(frame.stagedFrame.left),
+                static_cast<float>(frame.stagedFrame.top), 0.f});
         const wfn::float2 size{static_cast<float>(frame.candidate.size.cx),
             static_cast<float>(frame.candidate.size.cy)};
         frame.visual.Size(size);
@@ -5021,6 +5026,119 @@ bool DesktopBackdropCompositor::SetPanelTransform(std::uintptr_t ownerKey,
     {
         impl_->SetError(_LW("backdrop.update_panel"), error.code());
         return false;
+    }
+}
+
+bool DesktopBackdropCompositor::StartPopupSlide(std::uintptr_t contentKey, std::uintptr_t panelKey,
+    POINT travel, const RECT& viewport, const snowdesktop::popup_motion_curve::Timeline& progress)
+{
+    const auto content = impl_->srgbContent.find(contentKey);
+    const auto panel = panelKey ? impl_->FindPanel({}, panelKey) : impl_->panels.end();
+    if (content == impl_->srgbContent.end() || !content->second.visual ||
+        (panelKey && (panel == impl_->panels.end() || !impl_->available)) ||
+        progress.segments.empty() || progress.durationMilliseconds <= 0.0 || IsRectEmpty(&viewport) ||
+        (!travel.x && !travel.y)) return false;
+    try
+    {
+        // The surface, its transparent padding and the blur sample can have
+        // different origins. Move their shared edge by exactly the same amount
+        // as the content, with the opposite change in the local clip.
+        const auto animate = [&](const wuc::SpriteVisual& visual, const RECT& frame,
+            const wuc::SpriteVisual& clipped, const RECT& sample) {
+            const auto offset = [&](double p) {
+                return wfn::float3{static_cast<float>(frame.left + travel.x * (1.0 - p)),
+                    static_cast<float>(frame.top + travel.y * (1.0 - p)), 0.f};
+            };
+            const auto inset = [&](double p) {
+                const auto delta = 1.0 - p;
+                return static_cast<float>(travel.x < 0 ? viewport.left - sample.left - travel.x * delta :
+                    travel.x > 0 ? sample.right - viewport.right + travel.x * delta :
+                    travel.y < 0 ? viewport.top - sample.top - travel.y * delta :
+                    sample.bottom - viewport.bottom + travel.y * delta);
+            };
+            auto translation = impl_->compositor.CreateVector3KeyFrameAnimation();
+            auto edge = impl_->compositor.CreateScalarKeyFrameAnimation();
+            const wf::TimeSpan duration{std::llround(progress.durationMilliseconds * 10'000.0)};
+            translation.Duration(duration);
+            edge.Duration(duration);
+            translation.InsertKeyFrame(0.f, offset(progress.segments.front().constant));
+            edge.InsertKeyFrame(0.f, inset(progress.segments.front().constant));
+            for (const auto& segment : progress.segments)
+            {
+                const auto easing = impl_->compositor.CreateCubicBezierEasingFunction(
+                    {1.f / 3.f, static_cast<float>(segment.StartControl())},
+                    {2.f / 3.f, static_cast<float>(segment.EndControl())});
+                const float t = std::clamp(static_cast<float>((segment.startSeconds + segment.durationSeconds)
+                    * 1000.0 / progress.durationMilliseconds), 0.f, 1.f);
+                const auto p = segment.EvaluateLocal(segment.durationSeconds).position;
+                translation.InsertKeyFrame(t, offset(p), easing);
+                edge.InsertKeyFrame(t, inset(p), easing);
+            }
+            auto clip = impl_->compositor.CreateInsetClip();
+            clip.StartAnimation(travel.x < 0 ? L"LeftInset" : travel.x > 0 ? L"RightInset" :
+                travel.y < 0 ? L"TopInset" : L"BottomInset", edge);
+            clipped.Clip(clip);
+            visual.StartAnimation(L"Offset", translation);
+        };
+        auto& body = content->second;
+        body.popupSliding = true;
+        body.visual.Opacity(1.f);
+        body.visual.Scale({1.f, 1.f, 1.f});
+        animate(body.visual, body.stagedFrame, body.visual, body.stagedFrame);
+        impl_->srgbContentCommitPending = true;
+        if (panelKey)
+        {
+            panel->popupSliding = true;
+            panel->animationFence = viewport;
+            panel->popupTransformAnimating = true;
+            panel->SetTransform(wfn::float4x4{1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1});
+            panel->visual.Scale({1.f, 1.f, 1.f});
+            panel->visual.Opacity(1.f);
+            panel->slideClip = nullptr;
+            RECT sample = panel->sampleLocal;
+            OffsetRect(&sample, panel->frame.left, panel->frame.top);
+            animate(panel->visual, panel->frame, panel->sample, sample);
+            if (!impl_->SyncPanelWindowRegion()) return false;
+        }
+        return true;
+    }
+    catch (const winrt::hresult_error& error)
+    {
+        impl_->lastError = FormatHresult(L"backdrop.popup_slide", error.code());
+        return false;
+    }
+}
+
+void DesktopBackdropCompositor::StopPopupSlide(std::uintptr_t contentKey, std::uintptr_t panelKey)
+{
+    try
+    {
+        const auto body = impl_->srgbContent.find(contentKey);
+        if (body != impl_->srgbContent.end() && std::exchange(body->second.popupSliding, false))
+        {
+            auto& frame = body->second;
+            frame.visual.StopAnimation(L"Offset");
+            frame.visual.Offset({static_cast<float>(frame.stagedFrame.left),
+                static_cast<float>(frame.stagedFrame.top), 0.f});
+            frame.visual.Clip(nullptr);
+            impl_->srgbContentCommitPending = true;
+        }
+        const auto panel = impl_->FindPanel({}, panelKey);
+        if (panel != impl_->panels.end() && std::exchange(panel->popupSliding, false))
+        {
+            panel->visual.StopAnimation(L"Offset");
+            panel->submittedOffset.reset();
+            panel->SetOffset({static_cast<float>(panel->frame.left),
+                static_cast<float>(panel->frame.top), 0.f});
+            panel->sample.Clip(nullptr);
+            panel->animationFence.reset();
+            panel->popupTransformAnimating = false;
+            impl_->transformedRegionDirty = true;
+        }
+    }
+    catch (const winrt::hresult_error& error)
+    {
+        impl_->lastError = FormatHresult(L"backdrop.stop_popup_slide", error.code());
     }
 }
 

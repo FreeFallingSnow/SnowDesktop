@@ -496,7 +496,13 @@ void DesktopApp::CloseLuaWidgetPanel(
         return;
     }
     UpdateFloatingPopupWindowBounds(false);
-    PrepareLuaWidgetPanelAnimationCache();
+    // A reversal can keep the moving snapshot. Rebuilding it would first
+    // release the compositor's current pose and redraw the same panel.
+    RECT nextBounds = GetLuaWidgetPanelRect();
+    InflateRect(&nextBounds, 4, 4);
+    if (!luaWidgetPanelRequest_.barPopupEdge || !luaWidgetPanelAnimationCompositorDriven_ ||
+        !luaWidgetPanelAnimationOverlay_.active || !EqualRect(&nextBounds, &luaWidgetPanelAnimationCacheRect_))
+        PrepareLuaWidgetPanelAnimationCache();
     if (luaWidgetPanelAnimationOverlay_.active &&
         luaWidgetPanelAnimationOverlay_.host ==
             UiCompositionAnimationHost::Desktop)
