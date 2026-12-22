@@ -240,26 +240,22 @@ snowdesktop::control::Value DesktopApp::HandlePrivatePointer(std::string_view me
     {
         const auto& state = device.Current();
         if (state.pendingEvents || state.buttons || state.captured || HasActiveContextMenuSession() ||
-            dragSession_.HasContext() || runtime.trayMenuQueued)
+            dragSession_.HasContext())
             throw Error("busy", "Finish the current input gesture or menu before opening the tray menu");
-        // Enter the real menu loop only after the control request has returned.
-        // A queued request never survives a session change or opens an OS menu.
-        runtime.trayMenuQueued = true;
-        if (!uiAnimationScheduler_.ScheduleOnce(1,
-            [this, id = runtime.privatePointerSessionId, anchor = state.point](auto) {
+        // A modal menu pumps the animation scheduler for its own submenus.
+        // Dispatch as ordered private input so scheduler callbacks can run.
+        std::string error;
+        if (!device.QueueMenu([this, id = runtime.privatePointerSessionId](POINT anchor) {
                 if (!applicationControlRuntime_) return;
-                auto& live = *applicationControlRuntime_;
-                live.trayMenuQueued = false;
+                const auto& live = *applicationControlRuntime_;
                 const auto& current = live.privatePointer.Current();
                 if (exitRequested_ || live.privatePointerSessionId != id || !current.enabled ||
-                    current.closing || current.buttons || current.captured || HasActiveContextMenuSession()) return;
+                    current.closing || current.buttons || current.captured || HasActiveContextMenuSession() ||
+                    dragSession_.HasContext()) return;
                 OnRightButtonDown(nullptr);
                 ShowTrayMenu(anchor);
-            }))
-        {
-            runtime.trayMenuQueued = false;
+            }, error))
             throw Error("input_unavailable", "Could not schedule the SnowDesktop tray menu");
-        }
         return Object({{"status", String("accepted")}});
     }
     const auto type = Text(params, "type");

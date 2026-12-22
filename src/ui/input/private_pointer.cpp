@@ -18,7 +18,7 @@ constexpr wchar_t DispatcherClass[] = L"SnowDesktop.PrivatePointer.Dispatch.v1";
 constexpr UINT DispatchEvent = WM_APP + 71;
 constexpr std::size_t MaxPending = 512, MaxTrace = 4096;
 
-enum class Kind { Move, Down, Up, Wheel, KeyDown, KeyUp, Text };
+enum class Kind { Move, Down, Up, Wheel, KeyDown, KeyUp, Text, Menu };
 struct Event
 {
     Kind kind = Kind::Move;
@@ -28,6 +28,7 @@ struct Event
     std::uint64_t sequence = 0;
     unsigned key = 0;
     std::wstring text;
+    std::function<void(POINT)> openMenu;
 };
 
 struct Permit
@@ -274,7 +275,7 @@ struct Session
         { error = "private_pointer_not_active"; return false; }
         if (pending.size() >= MaxPending) { error = "private_pointer_queue_full"; return false; }
         event.sequence = ++nextSequence;
-        pending.push_back(event);
+        pending.push_back(std::move(event));
         if (!wakePosted)
         {
             if (!PostMessageW(dispatcher, DispatchEvent, 0, 0))
@@ -364,6 +365,16 @@ struct Session
     {
         state.sequence = event.sequence;
         state.error.clear();
+        if (event.kind == Kind::Menu)
+        {
+            // Keep a cancelled session bound until the nested menu pump exits,
+            // just like a right-button release delivered to an owned window.
+            ++dispatchDepth;
+            try { event.openMenu(event.point); }
+            catch (...) { --dispatchDepth; throw; }
+            --dispatchDepth;
+            return;
+        }
         if (event.kind == Kind::KeyDown || event.kind == Kind::KeyUp || event.kind == Kind::Text)
         { ProcessKeyboard(event); return; }
         state.point = event.point;
@@ -435,7 +446,7 @@ struct Session
     {
         wakePosted = false;
         if (!state.enabled || state.closing || pending.empty()) return;
-        const Event event = pending.front(); pending.pop_front();
+        const Event event = std::move(pending.front()); pending.pop_front();
         state.pendingEvents = pending.size();
         // Schedule the following event before calling a window procedure:
         // a menu may run a nested loop until that later event selects a row.
@@ -525,6 +536,15 @@ bool Device::Wheel(int delta, std::string& error)
 {
     if (!delta || delta < -32768 || delta > 32767) { error = "invalid_private_pointer_wheel"; return false; }
     return impl_->session.Queue({Kind::Wheel, impl_->session.projectedPoint, Button::Left, delta}, error);
+}
+bool Device::QueueMenu(std::function<void(POINT)> open, std::string& error)
+{
+    if (!open) { error = "private_pointer_menu_unavailable"; return false; }
+    Event event;
+    event.kind = Kind::Menu;
+    event.point = impl_->session.projectedPoint;
+    event.openMenu = std::move(open);
+    return impl_->session.Queue(std::move(event), error);
 }
 bool Device::KeyDown(unsigned key, std::string& error)
 {
