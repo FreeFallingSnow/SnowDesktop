@@ -396,6 +396,8 @@
 
 ### CF-013 共享资源的键级编辑与提交粒度不闭合
 
+- **运行区菜单译文提交争用（2026-12-22）**。Task `dock-running-open-new` 在批次 `c23a3ff5a071491e94b70af30cd001a0` 修订 0、Run `3494208373fb45b7b5723f927825503c` 通过后，`commit -ResourceRequests` 连续两次返回 `[Errno 32] Collaboration lease is occupied`，指向 `.build/collaboration/state.lock`。沿用 13 份回执（含重开后更新的简中键）重试成功，提交 `dbb46b6c5`，未重跑构建。建议对短时状态锁争用进行有界等待，再复核键归属。
+
 - **桌面内容映射译文提交争用（2026-12-11）**。Task `dock-content-mapping-ownership`，批次 `e8fbf64c69574473831953994c436662` 修订 0，Run `2e48ac9ec4e447dd9803eee16efe044e` 已通过 Release 和定向检查。源码保存为 `fe0c2908e` 后，两次 `commit -ResourceRequests` 返回 `[Errno 32] Collaboration lease is occupied`，指向 `state.lock`。保留原批次和 13 份请求，重试后保存为 `4c00819ea`，未重跑构建。后续可复用本条的有界退避建议。
 
 - **资源准备遇到 Git 租约（2026-12-11）**。Task `desktop-content-status-dismiss` 的续修批次 `c7fcf2ed4b2943d7afd0873157a56f3f` 修订 2，连续 `resource prepare` 在保有两份已应用回执后返回 `[Errno 32] Collaboration lease is occupied`，指向 `git.lock`。保留已应用回执，对同批剩余语言执行有界重试，无需重复登记或构建。该错误出现在准备阶段，建议为准备和应用入口统一提供保持锁顺序的有界等待。
