@@ -262,15 +262,32 @@ TargetCallbacks SelectedModeTargetCallbacks(const Snapshot& target, const TF_INP
     // on the restored target before toggling its mode, even for a shared HKL.
     auto callbacks = WindowsTargetCallbacks();
     callbacks.desktop = [] { return Snapshot{}; };
-    callbacks.valid = [target, selected](const Snapshot& observed) {
+    // The new TIP can reset conversion mode shortly after TSF publishes its
+    // identity. Require a stable run of samples before sending a single click.
+    // The scheduler and the final posted check share the same observation.
+    struct Observation
+    {
+        Apartment apartment;
+        detail::ProfileReader profiles;
+        std::optional<ULONGLONG> activeSince;
+    };
+    const auto observation = std::make_shared<Observation>();
+    callbacks.valid = [target, selected, observation](const Snapshot& observed) {
+        auto& since = observation->activeSince;
+        TF_INPUTPROCESSORPROFILE active{};
         if (selected.dwProfileType != TF_PROFILETYPE_INPUTPROCESSOR ||
             !SameTarget(target, observed) ||
-            LOWORD(reinterpret_cast<ULONG_PTR>(observed.layout)) != selected.langid) return false;
-        Apartment apartment;
-        if (FAILED(apartment.result)) return false;
-        detail::ProfileReader profiles;
-        TF_INPUTPROCESSORPROFILE active{};
-        return profiles.Active(active) == S_OK && SameProfile(active, selected) && SameTarget(target, Target());
+            LOWORD(reinterpret_cast<ULONG_PTR>(observed.layout)) != selected.langid ||
+            FAILED(observation->apartment.result) || observation->profiles.Active(active) != S_OK ||
+            !SameProfile(active, selected) || !SameTarget(target, Target()))
+        {
+            since.reset();
+            return false;
+        }
+        constexpr ULONGLONG settleMs = 96;
+        const auto now = GetTickCount64();
+        if (!since) since = now;
+        return now - *since >= settleMs;
     };
     return callbacks;
 }

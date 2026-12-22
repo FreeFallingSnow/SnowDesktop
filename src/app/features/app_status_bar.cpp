@@ -699,8 +699,18 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
                                 return;
                             }
                             if (choice.profile.dwProfileType != TF_PROFILETYPE_INPUTPROCESSOR)
+                            {
                                 hold->toggleInputMode.reset();
-                            if (!hold->toggleInputMode) { finishInput(); return; }
+                                finishInput();
+                                return;
+                            }
+                            // A click can also arrive just after Select returns.
+                            // Keep the handoff alive for a newly activated TIP.
+                            if (!hold->toggleInputMode && (choice.selected || hold->reopenInputMethod))
+                            {
+                                finishInput();
+                                return;
+                            }
                             auto wait = input::SelectedModeTargetCallbacks(resolved, choice.profile);
                             // Check again after the posted continuation. Focus can
                             // move between the scheduler tick and the bar message.
