@@ -1,4 +1,5 @@
 #include "app/widgets/lua_floating_windows.h"
+#include "app/shell/display_change_dispatch.h"
 #include "platform/force_restart_hotkey.h"
 #include "ui/input/touch_input.h"
 #include "ui/input/touch_simulator.h"
@@ -844,6 +845,7 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
     {
         WNDCLASSEXW cwc{};
         cwc.cbSize = sizeof(cwc);
+        cwc.cbWndExtra = snowdesktop::display_change::WindowBytes;
         cwc.lpfnWndProc = ControlWndProc;
         cwc.hInstance = instance;
         cwc.lpszClassName = kControlWindowClassName;

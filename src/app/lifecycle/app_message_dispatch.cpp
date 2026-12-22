@@ -31,6 +31,7 @@
 #include "desktop/desktop_hover_rules.h"
 #include "dock/floating_dock_rules.h"
 #include "app/shell/shell_change_notification.h"
+#include "app/shell/display_change_dispatch.h"
 #include "desktop/desktop_keyboard_rules.h"
 #include "desktop/desktop_source.h"
 #include "drag_drop/drag_input_rules.h"
@@ -1662,34 +1663,31 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     case WM_SETTINGCHANGE:
     {
+        namespace change = snowdesktop::display_change;
         const wchar_t* settingArea =
             reinterpret_cast<const wchar_t*>(lp);
         // The top-level control window owns environment refresh.
         if (settingArea && _wcsicmp(settingArea, L"Environment") == 0) return 0;
-        ApplyAnimationPreferences(true);
+        const LONG settings = change::Settings(settingArea);
+        LONG work = change::Animation;
         InvalidateDragHintRaster();
-        const bool traySettings = settingArea &&
-            _wcsicmp(settingArea, L"TraySettings") == 0;
-        const bool immersiveColor = settingArea &&
-            _wcsicmp(settingArea, L"ImmersiveColorSet") == 0;
-
-        if (!traySettings && !immersiveColor)
+        if (settings & change::ImmersiveColor) work |= change::DockAppearance;
+        if (settings == change::Animation)
+        {
             ScheduleDisplayTopologyRefresh();
-        if (immersiveColor)
-            ApplyPersistentDockHostAppearance();
+            if (wp != SPI_SETWORKAREA) work |= change::ReloadDesktop;
+        }
+        // Explorer can forward the same broadcast to its embedded child.
+        // Never run Shell queries or a full reload inside that callback.
+        change::Queue(controlHwnd_, work);
         InvalidateRect(hwnd_, nullptr, FALSE);
-        // Explorer also broadcasts this message for view options such as
-        // "Hidden items". Theme and taskbar notifications do not change the
-        // desktop namespace, so avoid a synchronous full item reload for them.
-        if (!traySettings && !immersiveColor && wp != SPI_SETWORKAREA)
-            ReloadItems(false);
         return 0;
     }
     case WM_FONTCHANGE:
     case WM_THEMECHANGED:
         InvalidateDragHintRaster();
         if (msg == WM_THEMECHANGED)
-            ApplyPersistentDockHostAppearance();
+            snowdesktop::display_change::Queue(controlHwnd_, snowdesktop::display_change::DockAppearance);
         InvalidateRect(hwnd_, nullptr, FALSE);
         return 0;
     case kBackgroundShellReadyMessage:

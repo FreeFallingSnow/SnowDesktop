@@ -471,6 +471,8 @@ LRESULT DesktopApp::HandleFloatingDockMessage(
     PersistentDockHost& host,
     HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 {
+    // The control window dismisses all hosts once, outside the broadcast.
+    if (msg == WM_DISPLAYCHANGE) return 0;
     if (!snowdesktop::private_pointer::MessageAllowed(hwnd, msg, wp, lp)) return 0;
     ObserveDesktopTouch(hwnd, msg, wp, lp);
     if (HandleDockTouch(hwnd, msg, wp, lp) || HandleDesktopTouchEdge(hwnd, msg, wp, lp)) return 0;
@@ -917,9 +919,6 @@ LRESULT DesktopApp::HandleFloatingDockMessage(
         // A cross-monitor handoff changes the reusable HWND's DPI but must not
         // turn that ordinary move into a Dock close.
         InvalidateFloatingDockWindow(host, false);
-        return 0;
-    case WM_DISPLAYCHANGE:
-        CloseAllFloatingDocks();
         return 0;
     case WM_CLOSE:
         CloseFloatingDock(host);

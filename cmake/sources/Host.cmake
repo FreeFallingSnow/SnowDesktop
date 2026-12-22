@@ -49,6 +49,7 @@ set(SNOWDESKTOP_SOURCES
     src/app/render/app_desktop_foreground_composition.cpp
     src/app/layout/app_desktop_layout.cpp
     src/app/shell/app_desktop_reload.cpp
+    src/app/shell/display_change_dispatch.h
     src/app/shell/app_window_observation.cpp
     src/app/dock/app_dock_drop.cpp
     src/app/dock/app_dock_content_migration.cpp
@@ -456,6 +457,8 @@ set(SNOWDESKTOP_SOURCES
     src/diagnostics/diagnostic_log.cpp
     src/diagnostics/diagnostic_log_export.cpp
     src/diagnostics/diagnostic_log_export.h
+    src/diagnostics/input_diagnostics.cpp
+    src/diagnostics/input_diagnostics.h
     src/diagnostics/window_order_log.cpp
     src/diagnostics/window_order_log.h
     src/platform/operation_feedback.cpp

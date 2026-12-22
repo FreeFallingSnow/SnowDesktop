@@ -1820,6 +1820,8 @@ POINT DesktopApp::FloatingPopupClientToDesktop(
 LRESULT DesktopApp::HandleFloatingPopupMessage(
     HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 {
+    // The control window closes both surfaces after the broadcast.
+    if (msg == WM_DISPLAYCHANGE) return 0;
     if (!snowdesktop::private_pointer::MessageAllowed(hwnd, msg, wp, lp)) return 0;
     ObserveDesktopTouch(hwnd, msg, wp, lp);
     const snowdesktop::UiImmediatePresentationScope immediatePresentation;
@@ -2122,10 +2124,6 @@ LRESULT DesktopApp::HandleFloatingPopupMessage(
     case WM_DPICHANGED:
         // Placement and regions use physical pixels from display topology.
         InvalidateFloatingPopupWindow(false);
-        return 0;
-    case WM_DISPLAYCHANGE:
-        CloseCollectionPopup(false);
-        CloseLuaWidgetPanel(L"", "display-change");
         return 0;
     case WM_CLOSE:
         CloseCollectionPopup(false);
