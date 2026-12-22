@@ -4,6 +4,7 @@
 #include "ui/input/touch_input.h"
 #include "ui/input/touch_simulator.h"
 #include "app/app.h"
+#include "widgets/single_cell_widget_rules.h"
 #include "app/input/grid_preview_shortcut.h"
 #include "widget/view/widget_surface_renderer.h"
 #include "app/navigation/quick_navigation_state.h"
@@ -1375,7 +1376,7 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         {
             auto* wc = dynamic_cast<WidgetContainer*>(it->get());
             if (!wc) continue;
-            if (wc->GetWidgetData() && wc->GetWidgetData()->singleCellIconMode &&
+            if (wc->GetWidgetData() && snowdesktop::single_cell_widget::IsIconMode(*wc->GetWidgetData()) &&
                 wc->IsSingleCellDesktopPoint(pt) && wc->HitTestWidget(pt) != WidgetHit::None)
             {
                 OnLeftButtonDown(wp, lp);

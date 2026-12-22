@@ -1033,6 +1033,15 @@ struct GeneralPagePresenter::Impl
         }
     }
 
+    void CommitContentStorage(bool GeneralSettings::* field, bool enabled)
+    {
+        // Give immediate feedback in the settings process. Subsequent host
+        // snapshots own the real totals, idle state and any rejected change.
+        dockStorageMigration = {0, 0, true, false, enabled, true};
+        RefreshDockStorageMigration();
+        CommitGeneral([field, enabled](GeneralSettings& settings) { settings.*field = enabled; });
+    }
+
     void ToggleContentStorage(bool widgets)
     {
         if (closed || !active || !hasSnapshot || updatingControls || dockStorageConfirmation ||
@@ -1041,7 +1050,7 @@ struct GeneralPagePresenter::Impl
         const auto& toggle = widgets ? storageWidgetsToggle : dockStorageToggle;
         if (!toggle.IsOn())
         {
-            CommitGeneral([field](GeneralSettings& settings) { settings.*field = false; });
+            CommitContentStorage(field, false);
             return;
         }
         updatingControls = true;
@@ -1058,7 +1067,7 @@ struct GeneralPagePresenter::Impl
                 dockStorageConfirmation.reset();
                 RefreshDockStorageMigration();
                 if (confirmed && *directory == dockStorageDirectory && !dockStorageMigration.running)
-                    CommitGeneral([field](GeneralSettings& settings) { settings.*field = true; });
+                    CommitContentStorage(field, true);
             });
     }
 

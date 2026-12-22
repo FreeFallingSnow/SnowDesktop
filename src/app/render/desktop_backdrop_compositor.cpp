@@ -1207,6 +1207,14 @@ struct DesktopBackdropCompositor::Impl
         return true;
     }
 
+    void PopupPlacement(RECT rect, POINT& origin, SIZE& size) const noexcept
+    {
+        const LONG margin = PlacementMargin();
+        origin = { rect.left - popupPadding.left - margin, rect.top - popupPadding.top - margin };
+        size.cx = std::max<LONG>(1, rect.right + popupPadding.right + margin - origin.x);
+        size.cy = std::max<LONG>(1, rect.bottom + popupPadding.bottom + margin - origin.y);
+    }
+
     bool QueryContentPlacement(HWND parent, POINT& origin, SIZE& size) const
     {
         if (!contentWindow || !IsWindow(contentWindow))
@@ -1216,10 +1224,7 @@ struct DesktopBackdropCompositor::Impl
             return false;
         if (popupMode)
         {
-            const LONG margin = PlacementMargin();
-            origin = { rect.left - popupPadding.left - margin, rect.top - popupPadding.top - margin };
-            size.cx = std::max<LONG>(1, rect.right + popupPadding.right + margin - origin.x);
-            size.cy = std::max<LONG>(1, rect.bottom + popupPadding.bottom + margin - origin.y);
+            PopupPlacement(rect, origin, size);
             return true;
         }
         if (!parent || !IsWindow(parent))
@@ -2574,6 +2579,34 @@ void DesktopBackdropCompositor::SetVisible(bool visible)
         impl_->SyncWindowPlacement();
     else
         ShowWindow(impl_->backdropWindow, SW_HIDE);
+}
+
+void DesktopBackdropCompositor::PositionPopupWindowPair(HWND contentWindow, RECT bounds)
+{
+    constexpr UINT flags = SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOCOPYBITS;
+    const auto width = bounds.right - bounds.left;
+    const auto height = bounds.bottom - bounds.top;
+    if (impl_ && impl_->available && impl_->popupMode && impl_->contentWindow == contentWindow &&
+        impl_->backdropWindow && IsWindow(impl_->backdropWindow))
+    {
+        POINT origin{};
+        SIZE size{};
+        impl_->PopupPlacement(bounds, origin, size);
+        HDWP batch = BeginDeferWindowPos(2);
+        if (batch)
+            batch = DeferWindowPos(batch, impl_->backdropWindow, nullptr,
+                origin.x, origin.y, size.cx, size.cy, flags);
+        if (batch)
+            batch = DeferWindowPos(batch, contentWindow, nullptr,
+                bounds.left, bounds.top, width, height, flags);
+        if (batch && EndDeferWindowPos(batch))
+        {
+            impl_->SyncPopupDisplayClip(origin);
+            return;
+        }
+    }
+    SetWindowPos(contentWindow, nullptr, bounds.left, bounds.top, width, height, flags);
+    if (impl_ && impl_->available) Reattach(contentWindow);
 }
 
 void DesktopBackdropCompositor::ShowPopupWindowPair(

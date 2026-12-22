@@ -25,6 +25,7 @@ struct Display
     RECT screen{}, work{};
     UINT dpi = 96;
     bool primary = false;
+    POINT iconSpacing{}; // Explorer icon pitch in this monitor's physical pixels.
 };
 
 struct Item

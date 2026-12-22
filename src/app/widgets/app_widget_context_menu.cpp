@@ -758,7 +758,7 @@ void DesktopApp::ShowWidgetContextMenu(
     const auto boundRendererId = widget.collectionRendererId;
     const auto menuWidgetType = widget.type;
     const bool dockIconMenu = ((dockRenameAnchor.has_value() && widget.gridCell.pageId == kDockPageId) ||
-        (snowdesktop::single_cell_widget::IsSingleCell(widget) && widget.singleCellIconMode)) &&
+        snowdesktop::single_cell_widget::IsIconMode(widget)) &&
         (widget.type == DesktopWidgetType::Collection || widget.type == DesktopWidgetType::FileCategories ||
          widget.type == DesktopWidgetType::CollectionGroup || widget.type == DesktopWidgetType::FileGroup ||
          widget.type == DesktopWidgetType::FolderMapping);
@@ -1031,7 +1031,7 @@ void DesktopApp::ShowWidgetContextMenu(
     std::vector<std::unique_ptr<MenuIconEntry>> luaRefreshIcons;
     HMENU demoCategoryMenu = nullptr;
 
-    if (showWidgetCommands && collectionMenu.singleCellDisplay &&
+    if (showWidgetCommands && !widget.IsProjectedStorage() && collectionMenu.singleCellDisplay &&
         snowdesktop::single_cell_widget::IsSingleCell(widget) && widget.gridCell.pageId != kDockPageId)
     {
         const auto label = statusLabel(_LW("app.interact.single_cell_display"),
@@ -1857,6 +1857,7 @@ void DesktopApp::ShowWidgetContextMenu(
     switch (command)
     {
     case kContextWidgetToggleSingleCellMode:
+        if (widgets_[widgetIndex].IsProjectedStorage()) break;
         SelectWidgetOnly(widgetIndex);
         (void)applyNativeSettings(snowdesktop::control::Object({{"singleCellIconMode", snowdesktop::control::Boolean(!widgets_[widgetIndex].singleCellIconMode)}}));
         break;

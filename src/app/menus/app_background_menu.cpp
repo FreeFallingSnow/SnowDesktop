@@ -1690,12 +1690,14 @@ DesktopApp::BuildAddWidgetMenuPreview(
         const auto prototypeCard = model.cards.back();
         for (const bool iconMode : {false, true})
         {
+            if (native && iconMode) continue;
             DesktopWidget singleCell = prototype;
             singleCell.id += iconMode ? L":single-icon" : L":single-component";
             singleCell.gridSpan = {1, 1};
             singleCell.singleCellIconMode = iconMode;
             if (previewPage)
                 singleCell.bounds = GetGridRect(gridPages_, singleCell.gridCell, singleCell.gridSpan);
+            else if (native) singleCell.bounds = {0, 0, nativeGrid.Width(1), nativeGrid.Height(1)};
             else singleCell.bounds = {0, 0, kCellWidth, kMinCellHeight};
             const RECT frame = iconMode ? singleCell.bounds : GetStandaloneWidgetFrameRect(singleCell);
             const auto id = singleCell.id;
@@ -1754,7 +1756,7 @@ DesktopApp::BuildAddWidgetMenuPreview(
     case kContextAddCollectionWidget:
     {
         model.title = _LW("app.menu.collection");
-        model.introduction = _LW("app.widget_preview.collection_intro");
+        if (!native) model.introduction = _LW("app.widget_preview.collection_intro");
         auto scrollGridScene = makeScene(true);
         DesktopWidget scrollGrid;
         scrollGrid.type = DesktopWidgetType::Collection;

@@ -257,6 +257,9 @@ void DesktopApp::RefreshDesktopStackStorageProjection()
 
 void DesktopApp::SetDesktopStackStorageDrag(bool reveal, bool componentDrag)
 {
+    // Standalone hover-only targets and collapsed cards also respond to a
+    // drag, including drags that do not change the active stack member.
+    if (!customDesktopVisible_ && nativeWidgets_) nativeWidgets_->RefreshInteraction();
     const bool showUnbound = reveal && componentDrag;
     if (revealDesktopStackStorage_ == reveal && revealUnboundStackStorage_ == showUnbound) return;
     if (dragSession_.IsActive()) dragSession_.UpdateTarget(nullptr, nullptr, HitRegion::None);
@@ -712,6 +715,11 @@ void DesktopApp::InvalidateLuaStackHoverVisibility(const std::wstring& stackId)
     if (!hwnd_ || stackId.empty()) return;
     const size_t index = FindWidgetIndexById(stackId);
     if (index >= widgets_.size() || !widgets_[index].showOnHoverOnly) return;
+    if (!customDesktopVisible_ && nativeWidgets_)
+    {
+        nativeWidgets_->RefreshInteraction();
+        return;
+    }
     const RECT frame = GetStandaloneWidgetFrameRect(widgets_[index]);
     if (!IsRectEmpty(&frame)) InvalidateRect(hwnd_, &frame, FALSE);
 }

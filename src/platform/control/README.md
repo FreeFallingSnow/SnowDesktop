@@ -91,10 +91,27 @@ With `nativeStorageWidgets:1` this surface also includes storage widgets when
 `nativeStorageWidgetsEnabled` is active. Children use the same member, search,
 tab and button hit regions as the software desktop. The root ID identifies
 the frame. Its `nativeControlKey` identifies the displayed member. Hidden
-and overflow widgets have no interactive frame. Use `settings.catalog` with
+and overflow widgets have no interactive frame. On Windows a 1×1 storage card uses a compact preview, preserves the software icon preference and omits icon mode from editable settings. Use `settings.catalog` with
 a `native-widget` target to inspect the independent placement.
 Lua view nodes use `lua` and the active member's ID. A settled component
 panel uses `lua-popup`. These bounds are screen pixels on the selected display.
+
+With capability `desktopPresentationState:1`, `desktop.inspect` exposes
+`items[].iconAvailable` (a cached bitmap) and `iconLoading` (initial load in
+progress). These may both be true while an existing bitmap is retained.
+`widgets[].nativePresentation` is present on an active Windows desktop frame.
+`contentVisible` reports whether the last submitted frame contains content,
+`occluded` reports full coverage, and `dragging` indicates a native handle drag.
+`contentId` is the current member or an empty string while a drop hides the
+source. `showOnHoverOnly` is the owner's visibility preference. A transparent
+hover target can still have a hit region in `ui.snapshot`. These samples do
+not contribute to the layout revision.
+
+`app.getState.desktopContentMigration` reports the same `running`, `storing`,
+`completed`, `total` and `locationLocked` as Desktop Content settings. During
+preparation `running` is true with `total` zero. While running, `storing` is
+true for moving into storage and false for returning to the personal desktop.
+Completion counts attempted operations. Inspect membership to verify results.
 
 With capability `floatingWidgets:1`, visible interactive Lua floating layers
 use surface `lua-floating` and the layer ID as their name. The frame can
@@ -742,7 +759,7 @@ absolute filesystem path.
 storage types. Each entry describes the purpose, supported presentations,
 minimum expanded and compact spans, and applicable controls. Read concrete
 `native-widget` catalogs for live actions and category IDs. Batch `addWidgets`
-accepts `singleCellIconMode` on a standalone 1×1 native component,
+accepts `singleCellIconMode` on a standalone 1×1 component on the software desktop,
 `showSearchBox` on searchable native component types and `showFileCategories`
 on a Desktop Files or Folder Mapping source. `desktop.inspect.widgets`
 reports the applicable presentation and visibility flags. A collection icon's

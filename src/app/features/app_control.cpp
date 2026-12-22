@@ -4,6 +4,8 @@
 #include "diagnostics/diagnostic_log.h"
 #include "common/utils.h"
 #include "settings/settings_window.h"
+#include "settings/settings_controller.h"
+#include "settings/settings_snapshot.h"
 #include "app_control_runtime.h"
 #include "platform/control/control_elements.h"
 #include "layout/widget_displacement.h"
@@ -283,6 +285,8 @@ snowdesktop::control::Value DesktopApp::HandleApplicationControl(
         const auto* popup = GetOpenPopupWidget();
         const auto popupId = dockFolderPopupOpen_ && !dockFolderPopupMappingWidgetId_.empty()
             ? WideToUtf8(dockFolderPopupMappingWidgetId_) : (popup ? WideToUtf8(popup->id) : "");
+        const auto snapshot = settingsController_ ? settingsController_->Snapshot() : nullptr;
+        const auto migration = snapshot ? snapshot->desktopContentMigration : snowdesktop::DesktopContentMigrationStatus{};
         return Object({{"processId", Number(GetCurrentProcessId())},
             {"runtimeMode", String("complete-desktop-host")},
             {"dataDirectory", String(WideToUtf8(GetDataDirectoryPath()))},
@@ -293,6 +297,9 @@ snowdesktop::control::Value DesktopApp::HandleApplicationControl(
             {"desktopEnabled", Boolean(generalSettings_.softwareDesktopEnabled)},
             {"desktopVisible", Boolean(customDesktopVisible_)},
             {"presentationReady", Boolean(!desktopStartupPresentationPending_)},
+            {"desktopContentMigration", Object({{"running", Boolean(migration.running)},
+                {"storing", Boolean(migration.storing)}, {"completed", Number(migration.completed)},
+                {"total", Number(migration.total)}, {"locationLocked", Boolean(migration.locationLocked)}})},
             {"navigationOpen", Boolean(quickNavigation_->open)},
             {"menuOpen", Boolean(snowdesktop::modern_menu::IsActive())},
             {"floatingDockVisible", Boolean(floatingDockVisible_)},

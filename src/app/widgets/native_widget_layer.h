@@ -29,6 +29,9 @@ public:
         std::function<void(std::span<const Item>)> save;
         std::function<void(std::span<const Item>)> projectStorage;
         std::function<void(Item&)> resolveStorage;
+        std::function<bool(const Item&, bool)> reveal;
+        std::function<bool()> dragging;
+        std::function<bool(const Item&)> changesOnDrag;
         std::function<LONG(const Item&)> visibleHeight;
         std::function<LRESULT(HWND, const std::wstring&, UINT, WPARAM, LPARAM, POINT)> storageInput;
         std::function<void(const Item&, ID2D1DeviceContext*, const Display&, POINT,
@@ -52,6 +55,13 @@ public:
     NativeWidgetLayer(WidgetEngine& engine, Services services);
     ~NativeWidgetLayer();
     void Refresh();
+    void RefreshInteraction();
+    struct Presentation
+    {
+        bool contentVisible, occluded, dragging;
+        std::wstring contentId;
+    };
+    std::optional<Presentation> Inspect(const std::wstring& owner) const;
     void SyncStorageViews();
     void CheckOrder();
     HWND CoverageRoot() const;

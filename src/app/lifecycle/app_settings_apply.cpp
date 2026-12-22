@@ -1356,6 +1356,11 @@ public:
         }
 
         const bool dockContentStorageChanged = generalCommitted && !unchangedDockContentStorage;
+        std::optional<bool> startingStorage;
+        if (app_.generalSettings_.nativeStorageWidgetsEnabled != snapshot.values.general.nativeStorageWidgetsEnabled)
+            startingStorage = snapshot.values.general.nativeStorageWidgetsEnabled;
+        else if (app_.generalSettings_.dockContentStorageEnabled != snapshot.values.general.dockContentStorageEnabled)
+            startingStorage = snapshot.values.general.dockContentStorageEnabled;
         const bool dockEnabledChanged = generalCommitted &&
             app_.generalSettings_.dockEnabled != snapshot.values.general.dockEnabled;
         const bool keepIdleHidden = app_.desktopIconsHidden_ && app_.desktopIdleHide_.AutoHidden() &&
@@ -1460,7 +1465,7 @@ public:
             {
                 app_.nextDesktopContentCheck_ = 0;
                 app_.SyncFolderChangeNotifications();
-                app_.ContinueDockContentMigration();
+                app_.ContinueDockContentMigration(startingStorage);
                 app_.RequestShellRefresh();
             }
             app_.UpdateSteamPresence();

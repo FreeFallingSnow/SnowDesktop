@@ -242,8 +242,13 @@ bool DesktopApp::RecoverDesktopContentReferences(bool completeRead)
     return !recovered.empty() || !replaced.empty();
 }
 
-void DesktopApp::ContinueDockContentMigration()
+void DesktopApp::ContinueDockContentMigration(std::optional<bool> starting)
 {
+    // Report the requested direction even when the other storage scope stays
+    // enabled. Folder enumeration, duplicate comparison and deferred work can
+    // all precede the first countable Shell operation.
+    if (starting && settingsController_ && !dockContentMigrationInFlight_)
+        settingsController_->SetDesktopContentMigrationStatus({0, 0, true, false, *starting, true});
     if (exitRequested_ || dockContentMigrationInFlight_ || !desktopItemsReady_ || layoutReload_.Pending() ||
         mouseDown_ || dragSession_.HasContext() || dragDropController_.IsTransportActive() ||
         renameController_.IsActive() || !pendingRenames_.empty() ||
@@ -255,17 +260,7 @@ void DesktopApp::ContinueDockContentMigration()
     // deadline is inactive. Events or an incomplete move can arm it again.
     nextDesktopContentCheck_ = UINT64_MAX;
     snowdesktop::performance::Scope trace("shared.maintenance", "desktop_content");
-    const auto scheduleRetry = [this] {
-        constexpr std::uint64_t retryDelayMs = 10000;
-        nextDesktopContentCheck_ = std::min(nextDesktopContentCheck_,
-            static_cast<std::uint64_t>(GetTickCount64()) + retryDelayMs);
-    };
     const bool enabled = generalSettings_.UsesContentStorage();
-    const fs::path desktop = snowdesktop::desktop_source::Directory();
-    const auto configured = generalSettings_.dockContentStorageDirectory;
-    if (desktop.empty()) return;
-    const fs::path storageDirectory = ActiveDesktopContentDirectory();
-    if (storageDirectory.empty() || !contentDirectory::ValidDirectory(storageDirectory.wstring())) return;
     const bool returning = !enabled;
     const auto publishIdle = [this](bool locked) {
         if (!settingsController_) return;
@@ -273,7 +268,25 @@ void DesktopApp::ContinueDockContentMigration()
         status.locationLocked = locked;
         settingsController_->SetDesktopContentMigrationStatus(status);
     };
-    if (returning) publishIdle(true);
+    const auto scheduleRetry = [this, publishIdle, returning] {
+        publishIdle(returning);
+        constexpr std::uint64_t retryDelayMs = 10000;
+        nextDesktopContentCheck_ = std::min(nextDesktopContentCheck_,
+            static_cast<std::uint64_t>(GetTickCount64()) + retryDelayMs);
+    };
+    const fs::path desktop = snowdesktop::desktop_source::Directory();
+    const auto configured = generalSettings_.dockContentStorageDirectory;
+    const fs::path storageDirectory = ActiveDesktopContentDirectory();
+    if (desktop.empty() || storageDirectory.empty() || !contentDirectory::ValidDirectory(storageDirectory.wstring()))
+    {
+        publishIdle(returning && !desktopContentManagedDirectory_.empty());
+        return;
+    }
+    if (returning && settingsController_)
+    {
+        const auto snapshot = settingsController_->Snapshot();
+        if (!snapshot || !snapshot->desktopContentMigration.running) publishIdle(true);
+    }
     const DWORD storageAttributes = GetFileAttributesW(storageDirectory.c_str());
     if (storageAttributes != INVALID_FILE_ATTRIBUTES &&
         (!(storageAttributes & FILE_ATTRIBUTE_DIRECTORY) || (storageAttributes & FILE_ATTRIBUTE_REPARSE_POINT)))
@@ -463,6 +476,7 @@ void DesktopApp::ContinueDockContentMigration()
                 PlaceNativeDropIcons(std::move(drop.paths), drop.screenPoint);
             }
             if (needsRetry) scheduleRetry();
+            else publishIdle(returning);
             return;
         }
         std::vector<std::pair<std::wstring, std::string>> previousIdentities;

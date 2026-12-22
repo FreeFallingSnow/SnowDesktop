@@ -42,7 +42,7 @@ bool DesktopApp::ShouldRevealWidgetContents(const DesktopWidget& widget,
             keyboardNavVisualFocus_, keyboardNavInsideWidget_, keyboardNavWidgetIndex_, widgetIndex);
     return snowdesktop::widget_visibility_rules::ShouldRenderWidget(
         true, dragSession_.HasContext(), dragDropController_.IsExternalDragActive(),
-        widgetAction_ == WidgetAction::Move || barWidgetPointer_.dragging,
+        WidgetPlacementDragActive(),
         widget.selected, false, interactionRetained, pointerInside) ||
         HasSelectedFilesInWidget(widgetIndex);
 }

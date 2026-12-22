@@ -168,7 +168,7 @@ RECT DesktopApp::GetStandaloneWidgetFrameRect(const DesktopWidget& widget) const
     const auto& owner = ResolveLuaWidgetFrameOwner(widget);
     if (&owner != &widget)
         return ResolveLuaWidgetContent(&owner) == &widget ? GetStandaloneWidgetFrameRect(owner) : RECT{};
-    if (snowdesktop::single_cell_widget::IsDesktopSingleCell(widget) && widget.singleCellIconMode)
+    if (snowdesktop::single_cell_widget::IsIconMode(widget))
     {
         if (IsRectEmpty(&widget.bounds)) return widget.bounds;
         const RECT title = GetItemTextRect(widget.bounds, widget.selected);
@@ -216,7 +216,7 @@ bool DesktopApp::CanFoldWidget(const DesktopWidget& widget) const
         CurrentPersonalization().scrollableTitleBarOnTop,
         // Keep the target expanded through synchronous drop submission too.
         dragSession_.HasContext(), dragDropController_.IsExternalDragActive(),
-        widgetAction_ == WidgetAction::Move || barWidgetPointer_.dragging);
+        WidgetPlacementDragActive());
 }
 
 float DesktopApp::GetWidgetExpansionProgress(const DesktopWidget& widget) const

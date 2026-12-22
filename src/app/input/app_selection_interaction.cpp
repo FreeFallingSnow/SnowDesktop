@@ -893,8 +893,7 @@ void DesktopApp::ClearSelectionOutsideDesktop()
     }
     for (auto& widget : widgets_)
     {
-        if (!widget.singleCellIconMode ||
-            !snowdesktop::single_cell_widget::IsDesktopSingleCell(widget) ||
+        if (!snowdesktop::single_cell_widget::IsIconMode(widget) ||
             IsGroupedWidget(widget))
             widget.selected = false;
         for (auto& entry : widget.folderEntries)
@@ -1119,8 +1118,7 @@ void DesktopApp::UpdateMarqueeSelection(POINT current)
         }
         for (auto& widget : widgets_)
         {
-            if (!widget.singleCellIconMode ||
-                !snowdesktop::single_cell_widget::IsDesktopSingleCell(widget) ||
+            if (!snowdesktop::single_cell_widget::IsIconMode(widget) ||
                 IsGroupedWidget(widget) || IsRectEmptyRect(widget.bounds) ||
                 (desktopIconsHidden_ && !widget.keepWhenDesktopHidden))
                 continue;

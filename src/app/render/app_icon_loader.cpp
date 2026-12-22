@@ -793,7 +793,12 @@ void DesktopApp::SetSoftwareDesktopEnabled(bool enabled, bool persist)
     }
     if (enabled && !wasEnabled) ClearHiddenHint();
     if (enabled && !wasEnabled && !explorerDesktopRecreatePending_ && hwnd_ && IsWindow(hwnd_))
-        ReloadItems();
+    {
+        // The Shell model stays live for the Dock and native widgets. Reconcile
+        // it without throwing away ready icons or cancelling pending refinements.
+        if (desktopItemsReady_ && !initialShellReadPending_) RequestShellRefresh();
+        else ReloadItems();
+    }
 }
 
 // Presentation-only transitions must not reload containers held by a drag or
@@ -831,16 +836,18 @@ void DesktopApp::SetSoftwareDesktopPresentation(bool enabled)
         }
     }
     if (!enabled) EndDesktopPassthrough(false);
-    if (enabled && !customDesktopVisible_)
-        for (auto& widget : widgets_)
-            if (widget.IsProjectedStorage())
-            {
-                widget.projectedStorageSpan = {0, 0};
-                widget.bounds = GetGridRect(gridPages_, widget.gridCell, widget.gridSpan);
-            }
+    const bool returning = enabled && !customDesktopVisible_ && generalSettings_.softwareDesktopEnabled;
     customDesktopVisible_ = enabled;
     if (NativeStorageActive()) desktopIconsHidden_ = false;
-    RefreshNativeWidgets();
+    if (returning && desktopItemsReady_ && !dragSession_.HasContext() && !dragDropController_.IsTransportActive())
+    {
+        // Restore the entire software layout (including folded, off-screen and
+        // unprojected widgets), slot caches and scale before showing the host.
+        desktopIconsHidden_ = false;
+        LayoutItems();
+        UpdateDesktopWidgetCoverage({});
+    }
+    else RefreshNativeWidgets();
 
     if (!enabled)
     {
@@ -913,6 +920,7 @@ void DesktopApp::SetSoftwareDesktopPresentation(bool enabled)
         SetTimer(controlHwnd_, kDesktopHostWatchTimerId,
             kDesktopHostWatchIntervalMs, nullptr);
     InvalidateRect(hwnd_, nullptr, TRUE);
+    if (returning && !compositionPaintInProgress_) UpdateWindow(hwnd_);
     UpdatePersistentDockHostVisibility();
     ApplyDesktopPassthroughHotkey();
 }

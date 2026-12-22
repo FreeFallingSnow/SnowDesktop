@@ -1167,7 +1167,7 @@ private:
     void PlaceNativeDropIcons(std::vector<std::wstring> paths, POINT screenPoint);
     bool CommitNativeDockFileDrop(const DragSourceList& sources, DropAction action, POINT screenPoint);
     void CompleteDockFileMove(const DragSourceList& sources, const std::vector<std::wstring>& paths);
-    void ContinueDockContentMigration();
+    void ContinueDockContentMigration(std::optional<bool> starting = std::nullopt);
     std::wstring ActiveDesktopContentDirectory() const;
     bool RecoverDesktopContentReferences(bool completeRead);
     bool UpdateDesktopContentAddress(const std::wstring& oldKey, const std::wstring& destination);
@@ -1823,6 +1823,11 @@ private:
     int HitTestItem(POINT pt) const;
     /** @brief 判断组件或其分组子组件中是否包含选中的文件。 */
     bool HasSelectedFilesInWidget(size_t widgetIndex) const;
+    bool WidgetPlacementDragActive() const noexcept
+    {
+        return widgetAction_ == WidgetAction::Move || barWidgetPointer_.dragging ||
+            (!customDesktopVisible_ && barWidgetDesktopPreview_);
+    }
     bool ShouldRevealWidgetContents(const DesktopWidget& widget, size_t widgetIndex,
         bool pointerInside, bool additionalRetention = false) const;
     bool IsWidgetPrivacyActive(const DesktopWidget& widget, const RECT& frame, POINT pointer) const;

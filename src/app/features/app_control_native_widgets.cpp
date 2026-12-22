@@ -134,7 +134,8 @@ snowdesktop::control_settings::NativeWidgetSettingsState DesktopApp::CaptureNati
 #define OWNER_BOOL(name) values.name = owner.name
     OWNER_BOOL(showOnHoverOnly); OWNER_BOOL(keepWhenDesktopHidden);
     values.positionLocked = owner.IsProjectedStorage() ? owner.nativeStorageLocked : owner.positionLocked;
-    OWNER_BOOL(privacyMode); OWNER_BOOL(singleCellIconMode); OWNER_BOOL(scrollContainerMode); OWNER_BOOL(largeFolderTitleless);
+    values.singleCellIconMode = !owner.IsProjectedStorage() && owner.singleCellIconMode;
+    OWNER_BOOL(privacyMode); OWNER_BOOL(scrollContainerMode); OWNER_BOOL(largeFolderTitleless);
     OWNER_BOOL(titleBarCollapsed); OWNER_BOOL(titleBarExpandOnHover); OWNER_BOOL(showSearchBox); OWNER_BOOL(fanPopup);
 #undef OWNER_BOOL
     values.demoIconCategory = WideToUtf8(owner.demoIconCategory);
@@ -169,7 +170,7 @@ snowdesktop::control_settings::NativeWidgetSettingsState DesktopApp::CaptureNati
         "listMode", "listColumns", "detailShowModified", "detailShowType", "detailShowSize", "detailModifiedPosition", "detailTypePosition", "detailSizePosition", "sortColumn", "sortAscending"};
     if (owner.gridCell.pageId != kDockPageId && !owner.barPlacement.ReplacesDesktop() && !IsGroupedWidget(owner))
         state.editableKeys.push_back("positionLocked");
-    if (single_cell_widget::IsDesktopSingleCell(owner)) state.editableKeys.push_back("singleCellIconMode");
+    if (!NativeStorageActive() && single_cell_widget::IsDesktopSingleCell(owner)) state.editableKeys.push_back("singleCellIconMode");
     const bool noncompactCollection = owner.type == DesktopWidgetType::Collection && (owner.ViewSpan().columns > 1 || owner.ViewSpan().rows > 1);
     if (noncompactCollection)
     {

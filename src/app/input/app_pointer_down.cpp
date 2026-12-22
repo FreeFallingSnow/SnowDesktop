@@ -1,6 +1,7 @@
 #include "ui/input/private_pointer.h"
 #include "ui/input/touch_input.h"
 #include "app/app.h"
+#include "widgets/single_cell_widget_rules.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "dock/dock_window_rules.h"
 #include "dock/dock_window_transition.h"
@@ -1188,7 +1189,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
         WidgetHit wh = wc->HitTestWidget(pt);
         if (wh == WidgetHit::None) continue;
 
-        if (widgets_[wi].singleCellIconMode && wc->IsSingleCellDesktopPoint(pt) &&
+        if (snowdesktop::single_cell_widget::IsIconMode(widgets_[wi]) && wc->IsSingleCellDesktopPoint(pt) &&
             wh != WidgetHit::ResizeHandle)
         {
             auto& widget = widgets_[wi];

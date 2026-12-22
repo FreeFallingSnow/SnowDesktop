@@ -37,7 +37,8 @@ void DesktopApp::ProjectNativeStorage(std::span<const snowdesktop::native_widget
         RECT bounds{};
         GridSpan span{0, 0};
         float scale = 1.0f;
-        if (NativeStorageActive() && view != items.end() && !IsDockContentWidget(widget) &&
+        if (NativeStorageActive() && view != items.end() && widget.gridCell.pageId != kDockPageId &&
+            !IsDockExclusiveWidgetId(widget.id) &&
             !snowdesktop::widget_groups::HasNativeGroup(widgets_, widget))
         {
             bounds = view->rect;

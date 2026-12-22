@@ -92,6 +92,8 @@ public:
     void SetVisible(bool visible);
     /** @brief 在一个延迟窗口事务中同时显示 popup 内容与 backdrop。 */
     void ShowPopupWindowPair(HWND contentWindow);
+    /** @brief 同步移动顶层内容窗口和背景窗口，保持原有层级。 */
+    void PositionPopupWindowPair(HWND contentWindow, RECT bounds);
     bool SetExcludedFromPeek(bool excluded);
     HWND PreparePeekInsertBefore(HWND contentWindow);
     /**

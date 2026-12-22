@@ -28,7 +28,9 @@ inline bool IsDesktopSingleCell(const DesktopWidget& widget) noexcept
 
 inline bool IsIconMode(const DesktopWidget& widget) noexcept
 {
-    return widget.singleCellIconMode && IsDesktopSingleCell(widget);
+    // The software icon preference survives switching surfaces. Windows
+    // always shows a compact card, with normal widget input and popup rules.
+    return !widget.IsProjectedStorage() && widget.singleCellIconMode && IsDesktopSingleCell(widget);
 }
 
 struct ArcHandle

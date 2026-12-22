@@ -1,5 +1,15 @@
 # Input, capture and rendering
 
+With capability `desktopPresentationState:1`, read `desktop.inspect` for
+`items[].iconAvailable` (bitmap cached) and `iconLoading`. For a Windows desktop
+widget, inspect `nativePresentation` on the owner. Compare `contentVisible`,
+`contentId`, `occluded`, `showOnHoverOnly` and `dragging` before, during and
+after moving or cancelling. An empty content ID indicates a suppressed drag
+source. A transparent hover target can still accept input. Check
+`app.getState.desktopContentMigration` for `running`, `storing`, `completed`,
+`total` and `locationLocked`. Zero total while running means preparation.
+Recheck file membership after the operation. Older hosts omit these fields.
+
 These extensions share the application control endpoint. Discover support using `api.describe` before using them.
 
 ## Private input

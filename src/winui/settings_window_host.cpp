@@ -2002,10 +2002,12 @@ struct SettingsWindowHost::Impl
                     }
                     shell_impl::SettingsShellDialogRequest dialog;
                     dialog.generation = generation;
-                    dialog.title = owner.L("settings.desktopContentStorage.title");
+                    dialog.title = owner.L(includeWidgets ? "settings.desktopContentStorage.widgets" :
+                        "settings.desktopContentStorage.title");
                     dialog.message = owner.L(includeWidgets ? "settings.desktopContentStorage.confirmWidgets" :
                         "settings.desktopContentStorage.confirmEnable") + L"\n\n" + path;
-                    dialog.primaryButtonText = owner.L("settings.dialog.confirm");
+                    dialog.primaryButtonText = owner.L(includeWidgets ? "settings.desktopContentStorage.enableAnyway" :
+                        "settings.dialog.confirm");
                     dialog.closeButtonText = owner.L("settings.dialog.cancel");
                     dialog.defaultClose = true;
                     if (!entries->empty())

@@ -250,8 +250,7 @@ void Widget::SetSelected(bool selected) { if (data_) data_->selected = selected;
  */
 Container* Widget::GetContainer() const
 {
-    return app_ && data_ && data_->singleCellIconMode &&
-        snowdesktop::single_cell_widget::IsDesktopSingleCell(*data_) &&
+    return app_ && data_ && snowdesktop::single_cell_widget::IsIconMode(*data_) &&
         !app_->IsGroupedWidget(*data_)
         ? app_->GetDesktopGrid() : nullptr;
 }
@@ -264,8 +263,7 @@ Container* Widget::GetContainer() const
  */
 void Widget::Draw(ID2D1DeviceContext* context, RECT rect, int state)
 {
-    if (!context || !app_ || !data_ || !data_->singleCellIconMode ||
-        !snowdesktop::single_cell_widget::IsDesktopSingleCell(*data_)) return;
+    if (!context || !app_ || !data_ || !snowdesktop::single_cell_widget::IsIconMode(*data_)) return;
     // Ordinary desktop icons use wallpaper-facing title/highlight colors.
     const bool light = false;
     app_->DrawItemSelectionBackground(context, rect, state, light);
@@ -674,7 +672,7 @@ bool WidgetContainer::IsSingleCellDesktopPoint(POINT point) const
 
 bool WidgetContainer::IsSingleCellIconMode() const
 {
-    return IsSingleCellPresentation() && data_->singleCellIconMode;
+    return IsSingleCellPresentation() && snowdesktop::single_cell_widget::IsIconMode(*data_);
 }
 
 RECT WidgetContainer::GetSingleCellIconRect() const

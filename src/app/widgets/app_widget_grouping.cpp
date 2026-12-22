@@ -310,7 +310,7 @@ std::wstring DesktopApp::ApplyWidgetPreviewSettings(POINT screenPoint,
     widget.id = MakeNewWidgetId();
     widget.listMode = settings.listMode;
     widget.scrollContainerMode = settings.scrollContainerMode;
-    widget.singleCellIconMode = settings.singleCellIconMode;
+    widget.singleCellIconMode = !nativeStorage && settings.singleCellIconMode;
     widget.largeFolderTitleless = settings.largeFolderTitleless;
     widget.dateHeaders = settings.dateHeaders;
     widget.showFileCategories = settings.showFileCategories;
