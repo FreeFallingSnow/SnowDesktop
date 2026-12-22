@@ -4182,6 +4182,8 @@ private:
     std::unique_ptr<snowdesktop::SystemPanel> systemPanel_;
     void InitializeLuaFloatingWindows();
     void RefreshNativeWidgets();
+    bool IsNativeStorageCard(const DesktopWidget& widget) const;
+    std::vector<snowdesktop::PageLayoutEntry> CaptureNativeWidgetPages() const;
     WidgetContainer* NativeStorageContainer(const std::wstring& id) const;
     HWND nativeStorageInput_ = nullptr; // Scoped source for desktop capture and context menus.
     LRESULT HandleNativeStorageInput(HWND window, const std::wstring& id,
@@ -4483,6 +4485,7 @@ private:
         static_cast<size_t>(-1);
     std::unordered_map<std::wstring, LayoutRecord> layoutRecords_;
     std::unordered_map<std::wstring, bool> settingsIconVisibility_;
+    std::unordered_map<std::wstring, GridSpan> nativePageGrids_;
     std::unordered_map<std::wstring, int> savedPageColumns_;
     std::unordered_map<std::wstring, int> savedPageRows_;
     std::unordered_map<std::wstring, std::wstring> savedPageNames_;

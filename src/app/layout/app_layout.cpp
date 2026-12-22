@@ -171,6 +171,13 @@ void DesktopApp::LoadLayoutSlots()
     desktopContentFileIdentities_.clear();
     for (const auto& [key, identity] : document.desktopContentFileIdentities)
         desktopContentFileIdentities_.try_emplace(ToUpperInvariant(Utf8ToWide(key)), identity);
+    nativePageGrids_.clear();
+    for (const auto& page : document.nativeWidgetGrids)
+    {
+        const auto id = Utf8ToWide(page.id);
+        if (snowdesktop::native_widgets::PageNumber(id) && page.columns.value_or(0) > 0 && page.rows.value_or(0) > 0)
+            nativePageGrids_[id] = {*page.columns, *page.rows};
+    }
     savedPageIds_.clear();
     savedPageNames_.clear();
     savedPageColumns_.clear();
@@ -1415,6 +1422,18 @@ bool DesktopApp::SaveLayoutSlots(bool notifyFailure, bool background, std::wstri
     if (!desktopContentManagedDirectory_.empty())
         file << "  \"desktopContentRoot\": \""
              << JsonEscapeUtf8(desktopContentManagedDirectory_) << "\",\n";
+    if (!nativePageGrids_.empty())
+    {
+        file << "  \"nativeWidgetGrids\": [\n";
+        size_t written = 0;
+        for (const auto& [id, dimensions] : nativePageGrids_)
+        {
+            snowdesktop::layout_geometry_codec::WritePage(file, id, L"", dimensions.columns,
+                dimensions.rows, nullptr, JsonEscapeUtf8);
+            file << (++written == nativePageGrids_.size() ? "\n" : ",\n");
+        }
+        file << "  ],\n";
+    }
     if (!desktopContentFileIdentities_.empty())
     {
         file << "  \"desktopContentFileIdentities\": {";

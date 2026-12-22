@@ -78,22 +78,32 @@ const Value& Arguments(const Value& params)
 
 Value Page(const PageLayoutEntry& page)
 {
-    const char* role = page.role == PageLayoutRole::FixedMonitor ? "fixed-monitor" :
+    const char* role = page.role == PageLayoutRole::NativeDesktop ? "native-desktop" :
+        page.role == PageLayoutRole::FixedMonitor ? "fixed-monitor" :
         page.role == PageLayoutRole::LastMonitorDefault ? "last-monitor-default" : "overflow";
-    return Object({{"id", String(Utf8(page.id))}, {"name", String(Utf8(page.name))},
+    auto result = Object({{"id", String(Utf8(page.id))}, {"name", String(Utf8(page.name))},
         {"columns", Number(page.columns)}, {"rows", Number(page.rows)},
         {"itemCount", Number(static_cast<double>(page.itemCount))},
         {"widgetCount", Number(static_cast<double>(page.widgetCount))},
         {"guideCount", Number(static_cast<double>(page.guideCount))},
         {"role", String(role)}, {"monitorOrdinal", Number(static_cast<double>(page.monitorOrdinal))},
         {"visible", Boolean(page.visible)}, {"activeOnLastMonitor", Boolean(page.activeOnLastMonitor)}});
+    if (page.role == PageLayoutRole::NativeDesktop)
+    {
+        result.object.emplace("gridConfigured", Boolean(page.gridConfigured));
+        result.object.emplace("maxColumns", Number(page.maxColumns));
+        result.object.emplace("maxRows", Number(page.maxRows));
+    }
+    return result;
 }
 
 Value PageState(const PageLayoutSnapshot& snapshot)
 {
     auto pages = Array();
     for (const auto& page : snapshot.pages) pages.array.push_back(Page(page));
-    return Object({{"pages", std::move(pages)}, {"monitorCount", Number(static_cast<double>(snapshot.monitorCount))},
+    auto nativePages = Array();
+    for (const auto& page : snapshot.nativePages) nativePages.array.push_back(Page(page));
+    return Object({{"pages", std::move(pages)}, {"nativePages", std::move(nativePages)}, {"monitorCount", Number(static_cast<double>(snapshot.monitorCount))},
         {"editable", Boolean(snapshot.editable)}, {"hostRevision", String(std::to_string(snapshot.revision))}});
 }
 
@@ -101,6 +111,8 @@ const PageLayoutEntry& FindPage(const PageLayoutSnapshot& snapshot, const Target
 {
     if (target.id.empty()) throw Error("invalid_params", "page target requires an id", -32602);
     const auto id = Wide(target.id);
+    for (const auto& native : snapshot.nativePages)
+        if (native.id == id) return native;
     const auto found = std::find_if(snapshot.pages.begin(), snapshot.pages.end(),
         [&](const auto& page) { return page.id == id; });
     if (found == snapshot.pages.end()) throw Error("settings_target_not_found", "Page no longer exists");
@@ -133,13 +145,33 @@ Value Pages(std::string_view method, const Value& params, const Target& target, 
     const auto state = PageState(snapshot);
     const auto revision = Revision(state);
     const PageLayoutEntry* page = target.kind == "page" ? &FindPage(snapshot, target) : nullptr;
+    const bool native = page && page->role == PageLayoutRole::NativeDesktop;
     if (method == "settings.catalog")
     {
         Fields(params, {"target"});
         auto output = Envelope(target, page ? Page(*page) : state, revision);
+        if (native)
+        {
+            auto fields = DescribePageSettingsFields();
+            fields.object.erase("name");
+            for (const auto* axis : {"columns", "rows"})
+            {
+                auto& field = fields.object.at(axis);
+                const bool horizontal = std::string_view(axis) == "columns";
+                field.object["maximum"] = Number(horizontal ? page->maxColumns : page->maxRows);
+                field.object["description"] = String(horizontal ?
+                    "Divide the usable Windows display width into columns for native widget sizes. Positions stay free. Fewer cells can put cards in tray overflow. Reset columns and rows together for automatic sizing." :
+                    "Divide the usable Windows display height into rows for native widget sizes. Roles follow the Windows primary display, then secondary displays in spatial order. Does not change software pages, Dock or status bar.");
+            }
+            output.object.emplace("fields", std::move(fields));
+            output.object.emplace("actions", Strings({"analyze-grid", "set-grid"}));
+            output.object.emplace("readOnly", Strings({"id", "name", "role", "monitorOrdinal", "visible",
+                "itemCount", "widgetCount", "guideCount", "activeOnLastMonitor", "gridConfigured", "maxColumns", "maxRows"}));
+            return output;
+        }
         output.object.emplace("fields", page ? DescribePageSettingsFields() : Object());
         output.object.emplace("actions", page ? Strings({"analyze-grid", "set-grid", "analyze-removal", "remove"}) : Strings({"add", "reorder"}));
-        output.object.emplace("readOnly", page ? Strings({"id", "itemCount", "widgetCount", "guideCount", "role", "monitorOrdinal", "visible", "activeOnLastMonitor"}) : Strings({"pages", "monitorCount", "editable", "hostRevision"}));
+        output.object.emplace("readOnly", page ? Strings({"id", "itemCount", "widgetCount", "guideCount", "role", "monitorOrdinal", "visible", "activeOnLastMonitor"}) : Strings({"pages", "nativePages", "monitorCount", "editable", "hostRevision"}));
         return output;
     }
     if (method == "settings.get")
@@ -158,6 +190,16 @@ Value Pages(std::string_view method, const Value& params, const Target& target, 
         {
             Fields(params, {"target", "ifRevision", "keys"});
             const auto* fields = params.Find("keys");
+            if (native)
+            {
+                if (!fields || !fields->IsArray() || fields->array.size() != 2 ||
+                    !fields->array[0].IsString() || !fields->array[1].IsString() ||
+                    !((fields->array[0].string == "columns" && fields->array[1].string == "rows") ||
+                      (fields->array[0].string == "rows" && fields->array[1].string == "columns")))
+                    throw Error("unsupported_setting", "Reset columns and rows together for automatic native sizing");
+                if (!context.pages.applyGrid) throw Error("settings_unavailable", "Page grid service is unavailable");
+                return PageResult(target, context.pages.applyGrid(snapshot.revision, page->id, 0, 0));
+            }
             if (!fields || !fields->IsArray() || fields->array.size() != 1 || !fields->array[0].IsString() || fields->array[0].string != "name")
                 throw Error("unsupported_setting", "Only the page name has a default; request keys:[\"name\"]");
             resetValues = Object({{"name", String("")}});
@@ -171,6 +213,7 @@ Value Pages(std::string_view method, const Value& params, const Target& target, 
         Fields(*changes, {"name", "columns", "rows"});
         if (changes->Find("name"))
         {
+            if (native) throw Error("unsupported_setting", "Native display roles cannot be renamed");
             if (changes->object.size() != 1) throw Error("invalid_params", "Rename and grid changes are separate transactions", -32602);
             const auto* nameValue = changes->Find("name");
             if (!nameValue->IsString()) throw Error("invalid_params", "Page name must be a string", -32602);
@@ -179,8 +222,8 @@ Value Pages(std::string_view method, const Value& params, const Target& target, 
             if (!context.pages.renamePage) throw Error("settings_unavailable", "Page rename is unavailable");
             return PageResult(target, context.pages.renamePage(snapshot.revision, page->id, *name));
         }
-        const int columns = changes->Find("columns") ? Integer(*changes, "columns", 1, 50) : page->columns;
-        const int rows = changes->Find("rows") ? Integer(*changes, "rows", 1, 50) : page->rows;
+        const int columns = changes->Find("columns") ? Integer(*changes, "columns", 1, page->maxColumns) : page->columns;
+        const int rows = changes->Find("rows") ? Integer(*changes, "rows", 1, page->maxRows) : page->rows;
         if (!context.pages.analyzeGrid || !context.pages.applyGrid) throw Error("settings_unavailable", "Page grid service is unavailable");
         const auto impact = context.pages.analyzeGrid(page->id, columns, rows);
         if (!impact.valid) throw Error("invalid_params", "The host rejected these grid dimensions", -32602);
@@ -217,7 +260,7 @@ Value Pages(std::string_view method, const Value& params, const Target& target, 
     if (page && (action == "analyze-grid" || action == "set-grid"))
     {
         Fields(*arguments, {"columns", "rows", "confirmed"});
-        const int columns = Integer(*arguments, "columns", 1, 50), rows = Integer(*arguments, "rows", 1, 50);
+        const int columns = Integer(*arguments, "columns", 1, page->maxColumns), rows = Integer(*arguments, "rows", 1, page->maxRows);
         if (!context.pages.analyzeGrid) throw Error("settings_unavailable", "Page grid analysis is unavailable");
         const auto impact = context.pages.analyzeGrid(page->id, columns, rows);
         if (action == "set-grid")
@@ -233,7 +276,7 @@ Value Pages(std::string_view method, const Value& params, const Target& target, 
             {"displacedWidgetCount", Number(static_cast<double>(impact.displacedWidgetCount))},
             {"resizedWidgetCount", Number(static_cast<double>(impact.resizedWidgetCount))}});
     }
-    if (page && (action == "analyze-removal" || action == "remove"))
+    if (page && !native && (action == "analyze-removal" || action == "remove"))
     {
         Fields(*arguments, {"confirmed"});
         if (!context.pages.analyzeRemoval) throw Error("settings_unavailable", "Page removal analysis is unavailable");

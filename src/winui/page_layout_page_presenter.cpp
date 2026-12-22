@@ -123,6 +123,8 @@ struct PageLayoutPagePresenter::Impl
     presenter_controls::SettingRow rowsRow;
     muxc::Button saveNameButton{nullptr};
     muxc::Button cancelNameButton{nullptr};
+    muxc::Button resetNativeGrid{nullptr};
+    winrt::event_token resetNativeToken{};
     muxc::TextBlock selectedPageText{nullptr};
     muxc::TextBlock columnsLabel{nullptr};
     muxc::NumberBox columnsBox{nullptr};
@@ -262,6 +264,9 @@ struct PageLayoutPagePresenter::Impl
         cancelNameButton = muxc::Button{};
         nameActions.Children().Append(saveNameButton);
         nameActions.Children().Append(cancelNameButton);
+        resetNativeGrid = muxc::Button{};
+        resetNativeGrid.Visibility(mux::Visibility::Collapsed);
+        nameActions.Children().Append(resetNativeGrid);
         muxc::Grid::SetColumn(nameActions, 1);
         nameEditor.Children().Append(nameActions);
         nameRow.Initialize(nameEditor, 420.0);
@@ -301,6 +306,11 @@ struct PageLayoutPagePresenter::Impl
 
     void HookEvents()
     {
+        resetNativeToken = resetNativeGrid.Click([this](const auto&, const auto&) {
+            const auto* page = SelectedPage();
+            if (!closed && active && page && page->role == PageLayoutRole::NativeDesktop && page->gridConfigured)
+                ApplyGrid(selectedPageId, 0, 0);
+        });
         selectionChangedToken = pageList.SelectionChanged(
             [this](const auto&, const auto&) {
                 if (closed || updating)
@@ -310,15 +320,27 @@ struct PageLayoutPagePresenter::Impl
                 UpdateGridEditor();
             });
         dragStartingToken = pageList.DragItemsStarting(
-            [this](const auto&, const auto&) {
-                if (!closed)
-                    pageDragActive = true;
+            [this](const auto&, const auto& args) {
+                if (closed || (args.Items().Size() && IsNativePage(PageIdFromItem(args.Items().GetAt(0)))))
+                {
+                    args.Cancel(true);
+                    return;
+                }
+                pageDragActive = true;
             });
         dragCompletedToken = pageList.DragItemsCompleted(
             [this](const auto&, const auto&) {
                 pageDragActive = false;
                 if (closed || updating)
                     return;
+                // A software row cannot be dropped between pinned Windows roles.
+                const auto items = pageList.Items();
+                for (auto i = SoftwarePageCount(); i < snapshot.pages.size(); ++i)
+                    if (i >= items.Size() || PageIdFromItem(items.GetAt(static_cast<std::uint32_t>(i))) != snapshot.pages[i].id)
+                    {
+                        RebuildPageList();
+                        return;
+                    }
                 UpdateOrderState();
                 ApplyOrder();
             });
@@ -361,13 +383,26 @@ struct PageLayoutPagePresenter::Impl
             });
     }
 
+    bool IsNativePage(const std::wstring& id) const
+    {
+        return std::ranges::any_of(snapshot.nativePages, [&](const auto& page) { return page.id == id; });
+    }
+
+    std::size_t SoftwarePageCount() const
+    {
+        return snapshot.pages.size() - snapshot.nativePages.size();
+    }
+
     [[nodiscard]] std::vector<std::wstring> CurrentOrder() const
     {
         std::vector<std::wstring> order;
         const auto items = pageList.Items();
         order.reserve(items.Size());
         for (std::uint32_t index = 0; index < items.Size(); ++index)
-            order.push_back(PageIdFromItem(items.GetAt(index)));
+        {
+            auto id = PageIdFromItem(items.GetAt(index));
+            if (!IsNativePage(id)) order.push_back(std::move(id));
+        }
         return order;
     }
 
@@ -383,11 +418,18 @@ struct PageLayoutPagePresenter::Impl
         const double value = box.Value();
         if (std::isnan(value))
             return 1;
-        return std::clamp(static_cast<int>(std::lround(value)), 1, 50);
+        return std::clamp(static_cast<int>(std::lround(value)), 1, static_cast<int>(box.Maximum()));
     }
 
     [[nodiscard]] std::wstring PageLabel(std::size_t index) const
     {
+        if (index < snapshot.pages.size() && snapshot.pages[index].role == PageLayoutRole::NativeDesktop)
+        {
+            const auto ordinal = snapshot.pages[index].monitorOrdinal;
+            const auto role = ordinal == 1 ? L("settings.pages.nativePrimary") :
+                FormatText(L("settings.pages.nativeSecondary"), {std::to_wstring(ordinal - 1)});
+            return L("app.interact.native_desktop") + L" · " + role;
+        }
         return page_management::DisplayName(FormatText(L("app.grid.page_label"),
             {std::to_wstring(index + 1)}), index < snapshot.pages.size()
             ? snapshot.pages[index].name : std::wstring_view{});
@@ -398,6 +440,8 @@ struct PageLayoutPagePresenter::Impl
     {
         switch (page.role)
         {
+        case PageLayoutRole::NativeDesktop:
+            return page.name;
         case PageLayoutRole::FixedMonitor:
             if (page.monitorOrdinal == 1)
                 return L("settings.pages.role.first");
@@ -495,6 +539,12 @@ struct PageLayoutPagePresenter::Impl
         moveDown.VerticalAlignment(mux::VerticalAlignment::Center);
         muxc::Grid::SetColumn(moveDown, 4);
         row.Children().Append(moveDown);
+        if (page.role == PageLayoutRole::NativeDesktop)
+        {
+            grip.Visibility(mux::Visibility::Collapsed);
+            moveUp.Visibility(mux::Visibility::Collapsed);
+            moveDown.Visibility(mux::Visibility::Collapsed);
+        }
 
         const std::wstring upText = FormatText(
             L("settings.pages.moveUp"), {PageLabel(index)});
@@ -581,6 +631,11 @@ struct PageLayoutPagePresenter::Impl
         PageLayoutSnapshot candidate,
         std::optional<std::size_t> preferredIndex = {})
     {
+        // Flatten only this view's copy for shared selection and editing.
+        // A local refresh can re-present an already flattened snapshot.
+        if (!candidate.nativePages.empty() &&
+            (candidate.pages.empty() || candidate.pages.back().role != PageLayoutRole::NativeDesktop))
+            candidate.pages.insert(candidate.pages.end(), candidate.nativePages.begin(), candidate.nativePages.end());
         const bool updateInPlace = PageListMatchesSnapshot(candidate);
         snapshot = std::move(candidate);
         hasSnapshot = !snapshot.pages.empty() || snapshot.revision != 0;
@@ -663,7 +718,7 @@ struct PageLayoutPagePresenter::Impl
         std::vector<std::wstring> saved;
         saved.reserve(snapshot.pages.size());
         for (const auto& page : snapshot.pages)
-            saved.push_back(page.id);
+            if (page.role != PageLayoutRole::NativeDesktop) saved.push_back(page.id);
         orderDirty = current != saved;
         UpdateOrderButtons();
     }
@@ -696,16 +751,26 @@ struct PageLayoutPagePresenter::Impl
         const bool enabled = active && hasSnapshot && snapshot.editable && !confirmationPending;
         pageList.IsEnabled(enabled && !nameDirty);
         addPageButton.IsEnabled(enabled && !nameDirty);
-        const bool gridEnabled = enabled && SelectedPage() != nullptr;
+        const auto* page = SelectedPage();
+        const bool gridEnabled = enabled && page;
+        const bool native = page && page->role == PageLayoutRole::NativeDesktop;
+        const auto softwareVisibility = native ? mux::Visibility::Collapsed : mux::Visibility::Visible;
+        gridTitle.Text(native ? L("settings.pages.grid") : L("settings.pages.details"));
+        nameBox.Visibility(softwareVisibility);
+        saveNameButton.Visibility(softwareVisibility);
+        cancelNameButton.Visibility(softwareVisibility);
+        resetNativeGrid.Visibility(native ? mux::Visibility::Visible : mux::Visibility::Collapsed);
+        resetNativeGrid.IsEnabled(gridEnabled && native && page->gridConfigured);
+        nameRow.SetText(native ? L("app.interact.native_desktop") : L("settings.pages.name"));
         columnsBox.IsEnabled(gridEnabled && !nameDirty);
         rowsBox.IsEnabled(gridEnabled && !nameDirty);
         nameBox.IsEnabled(gridEnabled);
         saveNameButton.IsEnabled(gridEnabled && nameDirty);
         cancelNameButton.IsEnabled(enabled && nameDirty);
-        nameRow.help.Text(L("settings.pages.unsavedName"));
-        nameRow.help.Visibility(nameDirty ? mux::Visibility::Visible : mux::Visibility::Collapsed);
-        deletePageButton.IsEnabled(gridEnabled && !nameDirty &&
-            snapshot.pages.size() > std::max<std::size_t>(1, snapshot.monitorCount));
+        nameRow.help.Text(native ? L("settings.pages.nativeGridHint") : L("settings.pages.unsavedName"));
+        nameRow.help.Visibility(native || nameDirty ? mux::Visibility::Visible : mux::Visibility::Collapsed);
+        deletePageButton.IsEnabled(gridEnabled && !native && !nameDirty &&
+            SoftwarePageCount() > std::max<std::size_t>(1, snapshot.monitorCount));
         muxc::ToolTipService::SetToolTip(deletePageButton, winrt::box_value(
             deletePageButton.IsEnabled() ? L("settings.pages.delete") : L("settings.pages.deleteUnavailable")));
     }
@@ -721,6 +786,8 @@ struct PageLayoutPagePresenter::Impl
                 page - snapshot.pages.data());
             selectedPageText.Text(FormatText(
                 L("settings.pages.selected"), {PageLabel(index)}));
+            columnsBox.Maximum(page->maxColumns);
+            rowsBox.Maximum(page->maxRows);
             presenter_controls::SyncNumberBoxValue(columnsBox, page->columns);
             presenter_controls::SyncNumberBoxValue(rowsBox, page->rows);
             if (!nameDirty) nameBox.Text(page->name);
@@ -734,7 +801,7 @@ struct PageLayoutPagePresenter::Impl
         }
         muxc::ToolTipService::SetToolTip(selectedPageText, winrt::box_value(selectedPageText.Text()));
         muxa::AutomationProperties::SetName(selectedPageText, selectedPageText.Text());
-        mappingText.Visibility(snapshot.monitorCount > 1 || snapshot.pages.size() > 1
+        mappingText.Visibility(!IsNativePage(selectedPageId) && (snapshot.monitorCount > 1 || SoftwarePageCount() > 1)
             ? mux::Visibility::Visible : mux::Visibility::Collapsed);
         updating = wasUpdating;
         UpdateInteractionState();
@@ -827,7 +894,7 @@ struct PageLayoutPagePresenter::Impl
         std::vector<std::wstring> saved;
         saved.reserve(snapshot.pages.size());
         for (const auto& page : snapshot.pages)
-            saved.push_back(page.id);
+            if (page.role != PageLayoutRole::NativeDesktop) saved.push_back(page.id);
         if (order == saved)
             return;
         ApplyResult(actions.applyOrder(snapshot.revision, order),
@@ -896,7 +963,7 @@ struct PageLayoutPagePresenter::Impl
     {
         if (!active || !hasSnapshot || !actions.addPage)
             return;
-        const std::size_t previousCount = snapshot.pages.size();
+        const std::size_t previousCount = SoftwarePageCount();
         ApplyResult(actions.addPage(snapshot.revision),
             L("settings.pages.added"), previousCount);
     }
@@ -935,7 +1002,7 @@ struct PageLayoutPagePresenter::Impl
 
     void DeletePage()
     {
-        if (closed || !active || nameDirty || !SelectedPage() ||
+        if (closed || !active || nameDirty || !SelectedPage() || IsNativePage(selectedPageId) ||
             !actions.analyzeRemoval || !actions.removePage) return;
         const auto id = selectedPageId;
         const auto revision = snapshot.revision;
@@ -995,6 +1062,7 @@ struct PageLayoutPagePresenter::Impl
         addPageButton.Content(winrt::box_value(L("app.menu.add_page")));
         deletePageButton.Content(winrt::box_value(L("settings.pages.delete")));
         nameRow.SetText(L("settings.pages.name"));
+        resetNativeGrid.Content(winrt::box_value(L("app.settings.restore_default")));
         nameBox.PlaceholderText(L("settings.pages.nameHint"));
         saveNameButton.Content(winrt::box_value(L("settings.pages.saveName")));
         cancelNameButton.Content(winrt::box_value(L("app.settings.cancel")));
@@ -1026,6 +1094,7 @@ struct PageLayoutPagePresenter::Impl
         {
             refreshTimer.Stop();
             refreshTimer.Tick(refreshTickToken);
+            resetNativeGrid.Click(resetNativeToken);
             pageList.SelectionChanged(selectionChangedToken);
             pageList.DragItemsStarting(dragStartingToken);
             pageList.DragItemsCompleted(dragCompletedToken);

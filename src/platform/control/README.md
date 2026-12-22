@@ -504,6 +504,16 @@ Antigravity uses `gemini-cli` (bit 5) and installs under
 copy is still installed under `~/.gemini/skills`, applying the checked
 Antigravity target installs the chosen edition and then removes that old copy.
 
+With `nativeWidgetGrid:1`, `pages.nativePages` lists connected Windows display
+roles with native widgets, including temporarily overflowing cards. Role 1 is
+Windows primary. Other roles follow left edge, then top edge. The display name
+is descriptive only. Use the returned ID with `page` to analyze and set a grid
+or update columns and rows. Each axis ranges from 1 to its reported maximum.
+Reset both keys together to use the original Explorer pitch and legacy
+`personalization.nativeWidgetScale` (now read-only). This changes size units
+and preserves free positioning. Cards that no longer fit remain in tray
+overflow. Native roles cannot be renamed, removed or included in page ordering.
+
 The `add` action on the `pages` target initializes an appended page with the current page's
 grid on the paging monitor. When those dimensions are unavailable, the host uses Explorer's
 icon spacing and the destination monitor's work area and DPI, with Windows icon and title

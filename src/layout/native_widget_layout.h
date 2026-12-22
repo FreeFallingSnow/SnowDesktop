@@ -26,6 +26,7 @@ struct Display
     UINT dpi = 96;
     bool primary = false;
     POINT iconSpacing{}; // Explorer icon pitch in this monitor's physical pixels.
+    POINT gridCounts{}; // Zero uses the Explorer pitch until this role is edited.
 };
 
 struct Item

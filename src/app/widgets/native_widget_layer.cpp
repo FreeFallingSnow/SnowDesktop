@@ -1,6 +1,7 @@
 #include "native_widget_layer.h"
 #include "lua_floating_windows.h"
 
+#include "desktop/display_color_mode.h"
 #include "app/app.h"
 #include "app/render/desktop_backdrop_compositor.h"
 #include "core/widget.h"
@@ -473,12 +474,12 @@ struct NativeWidgetLayer::Impl
     UINT pitchDpi = 96;
     bool pitchRequested = false;
 
-    std::vector<Display> DisplayMetrics()
+    std::vector<Display> DisplayMetrics(bool capturePitch = true)
     {
         namespace shell = snowdesktop::windows_desktop_layout;
         // A metrics-only read can dispatch messages. Do it off the drag path,
         // and share the same sample with placement, previews and size labels.
-        if (!pitchRequested && !drag)
+        if (capturePitch && !pitchRequested && !drag)
         {
             iconPitch = {};
             pitchRequested = true;
@@ -746,7 +747,7 @@ struct NativeWidgetLayer::Impl
         if (drag->hit == Hit::Resize)
         {
             const auto& display = displays[target];
-            const auto grid = nw::SizeGrid::For(display.work, display.dpi, it.zoom, it.saved.legacy, display.iconSpacing);
+            const auto grid = nw::SizeGrid::For(display.work, display.dpi, it.zoom, it.saved.legacy, display.iconSpacing, display.gridCounts);
             const auto dx = (screen.x - drag->start.x) / grid.x.step;
             const auto dy = (screen.y - drag->start.y) / grid.y.step;
             const auto upper = [](int extent, int minimum, int maximum) {
@@ -1281,13 +1282,19 @@ void NativeWidgetLayer::Invalidate(const std::wstring& id, const std::optional<R
     impl_->Wake();
 }
 
+std::vector<NativeWidgetLayer::Display> NativeWidgetLayer::PageDisplays() const
+{
+    // A settings snapshot must not pump Shell messages while inspecting layout.
+    return impl_->DisplayMetrics(false);
+}
+
 nw::SizeGrid NativeWidgetLayer::GridFor(HMONITOR monitor, bool legacy) const
 {
     const auto displays = impl_->DisplayMetrics();
     if (displays.empty()) return {};
     const auto found = std::ranges::find(displays, monitor, &Display::monitor);
     const auto& d = found != displays.end() ? *found : displays.front();
-    return nw::SizeGrid::For(d.work, d.dpi, impl_->services.zoom(), legacy, d.iconSpacing);
+    return nw::SizeGrid::For(d.work, d.dpi, impl_->services.zoom(), legacy, d.iconSpacing, d.gridCounts);
 }
 
 std::vector<NativeWidgetLayer::OverflowItem> NativeWidgetLayer::Overflow() const
@@ -1366,7 +1373,7 @@ bool NativeWidgetLayer::Add(DesktopWidget& widget, POINT point, bool automatic, 
     {
         const auto& display = displays[target];
         const auto& item = items[index];
-        const auto grid = nw::SizeGrid::For(display.work, display.dpi, item.zoom, item.saved.legacy, display.iconSpacing);
+        const auto grid = nw::SizeGrid::For(display.work, display.dpi, item.zoom, item.saved.legacy, display.iconSpacing, display.gridCounts);
         point.x -= grid.Width(item.cols) / 2;
         point.y -= grid.Height(item.rows) / 2;
     }
@@ -1384,6 +1391,78 @@ bool NativeWidgetLayer::Add(DesktopWidget& widget, POINT point, bool automatic, 
     widget.nativePlacement = items.back().saved;
     impl_->services.save(items);
     return true;
+}
+
+bool DesktopApp::IsNativeStorageCard(const DesktopWidget& widget) const
+{
+    return generalSettings_.nativeStorageWidgetsEnabled && SupportsStorageRenderer(widget.type) &&
+        widget.gridCell.pageId != kDockPageId && !IsDockExclusiveWidgetId(widget.id) &&
+        !snowdesktop::widget_groups::HasNativeGroup(widgets_, widget) &&
+        snowdesktop::lua_stack::StorageOwner(widgets_, widget.id, true) >= widgets_.size();
+}
+
+std::vector<snowdesktop::PageLayoutEntry> DesktopApp::CaptureNativeWidgetPages() const
+{
+    std::vector<snowdesktop::PageLayoutEntry> result;
+    if (!nativeWidgets_) return result;
+    std::unordered_map<std::wstring, size_t> counts;
+    for (const auto& widget : widgets_)
+    {
+        if (SupportsStorageRenderer(widget.type))
+        {
+            if (widget.nativeStorageHidden || !IsNativeStorageCard(widget)) continue;
+        }
+        else if (!widget.barPlacement.Native()) continue;
+        // Keep temporarily overflowing cards editable even if the whole row
+        // is waiting for space. Do not invent a page for a disconnected role.
+        ++counts[widget.nativePlacement.display.empty() ? L"windows-page:1" : widget.nativePlacement.display];
+    }
+    if (counts.empty()) return result;
+    const auto displays = nativeWidgets_->PageDisplays();
+    const auto& monitors = snowdesktop::display_color::Configurations();
+    for (const auto& display : displays)
+    {
+        const auto count = counts.find(display.id);
+        if (count == counts.end()) continue;
+        const auto grid = nw::SizeGrid::For(display.work, display.dpi,
+            personalizationSettings_.nativeWidgetScale, false, display.iconSpacing, display.gridCounts);
+        auto& entry = result.emplace_back();
+        entry.id = display.id;
+        entry.role = snowdesktop::PageLayoutRole::NativeDesktop;
+        entry.monitorOrdinal = nw::PageNumber(entry.id);
+        entry.widgetCount = count->second;
+        entry.columns = grid.x.count;
+        entry.rows = grid.y.count;
+        entry.maxColumns = std::max(1L, display.work.right - display.work.left);
+        entry.maxRows = std::max(1L, display.work.bottom - display.work.top);
+        entry.visible = !customDesktopVisible_ && !generalSettings_.softwareDesktopEnabled;
+        entry.gridConfigured = nativePageGrids_.contains(display.id);
+        // Names describe today's hardware. Only the role ID owns the grid.
+        MONITORINFOEXW info{};
+        info.cbSize = sizeof(info);
+        if (GetMonitorInfoW(display.monitor, &info))
+        {
+            std::wstring source = info.szDevice;
+            const auto match = std::ranges::find(monitors, source, &snowdesktop::display_color::Configuration::sourceName);
+            const auto slash = source.find_last_of(L'\\');
+            entry.name = source.substr(slash == std::wstring::npos ? 0 : slash + 1);
+            if (match != monitors.end() && !match->displayName.empty())
+                entry.name += L" · " + match->displayName;
+            entry.name += L" · ";
+        }
+        const auto& rect = display.screen;
+        entry.name += std::to_wstring(rect.right - rect.left) + L" × " + std::to_wstring(rect.bottom - rect.top);
+        if (!display.primary)
+        {
+            const auto& primary = displays.front().screen;
+            const bool above = rect.bottom <= primary.top, below = rect.top >= primary.bottom;
+            const bool left = rect.right <= primary.left, right = rect.left >= primary.right;
+            const wchar_t* direction = above ? (left ? L"↖ " : right ? L"↗ " : L"↑ ") :
+                below ? (left ? L"↙ " : right ? L"↘ " : L"↓ ") : left ? L"← " : L"→ ";
+            entry.name.insert(0, direction);
+        }
+    }
+    return result;
 }
 
 void DesktopApp::RefreshNativeWidgets()
@@ -1447,6 +1526,9 @@ void DesktopApp::RefreshNativeWidgets()
         };
         s.displays = [this] {
             auto displays = Displays();
+            for (auto& display : displays)
+                if (const auto it = nativePageGrids_.find(display.id); it != nativePageGrids_.end())
+                    display.gridCounts = {it->second.columns, it->second.rows};
             // rcWork only includes shell reservations. Apply the desktop-only
             // strips in screen space as well, without subtracting an AppBar twice.
             for (auto& display : displays)
@@ -1620,9 +1702,7 @@ void DesktopApp::RefreshNativeWidgets()
             {
                 if (NativeStorageActive() && SupportsStorageRenderer(widget.type))
                 {
-                    if (widget.gridCell.pageId == kDockPageId || IsDockExclusiveWidgetId(widget.id) ||
-                        snowdesktop::widget_groups::HasNativeGroup(widgets_, widget) ||
-                        snowdesktop::lua_stack::StorageOwner(widgets_, widget.id, true) < widgets_.size()) continue;
+                    if (!IsNativeStorageCard(widget)) continue;
                     ConfigureWidgetGridLimits(widget);
                     auto& it = items.emplace_back(Model(widget, personalizationSettings_.nativeWidgetScale));
                     if (widget.HasCollectionRenderer()) it.contentId = widget.collectionRendererId;
@@ -1727,7 +1807,7 @@ void DesktopApp::RefreshNativeWidgets()
             context.workArea = d.work;
             context.monitorAvailable = true;
             context.primaryMonitor = d.primary;
-            const auto grid = nw::SizeGrid::For(d.work, d.dpi, it.zoom, it.saved.legacy, d.iconSpacing);
+            const auto grid = nw::SizeGrid::For(d.work, d.dpi, it.zoom, it.saved.legacy, d.iconSpacing, d.gridCounts);
             widgetEngine_->SetWidgetLayoutMetrics(copy.id, it.cols, it.rows, grid.Width(1),
                 grid.Height(1), grid.gap,
                 static_cast<int>(CurrentPersonalization().barHeight), GetItemFontWeight(), it.scale,

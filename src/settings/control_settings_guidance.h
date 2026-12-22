@@ -232,7 +232,7 @@ inline constexpr auto Fields<PersonalizationSettings> = std::to_array<Descriptio
     {"widgetEdgeHighlightStrength", "Sets the intensity of the enabled edge reflection from 0 to 1."},
     {"edgeLight", "Configures the direction, width, glow and shadows of the edge reflection."},
     {"gradientEndA", "Sets end opacity for the legacy panel gradient. A custom panel gradient uses explicit stop opacity."},
-    {"nativeWidgetScale", "Sets the sizing grid for current and new native desktop widgets (percent, minimum 1, default 100). At 100 percent one cell approximates the Windows desktop icon spacing at the monitor DPI. The available work area after Dock reservations determines whole rows and columns. Higher values fit fewer cells. Spans stay fixed, positions remain free and edge snapping never scales a row. Cards without space wait in tray overflow. Applies with the software desktop disabled, without resizing the Dock, status bar or software desktop."},
+    {"nativeWidgetScale", "Read-only legacy percent used with Explorer icon spacing until a Windows display role has an explicit grid. Use pages.nativePages to discover the occupied roles and edit columns and rows on the corresponding page."},
     {"barHeight", "Sets the nominal height of the native component title and action strip before layout scaling."},
     {"scrollableTitleBarOnTop", "Enables the top title bar layout where scrollable native components support it. Per-component collapse and hover expansion apply only to eligible top bars."},
     {"widgetTransformCursors", "Shows the native transform cursors on supported component resize and move handles."},

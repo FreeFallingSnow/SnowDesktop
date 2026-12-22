@@ -264,6 +264,7 @@ Value Describe()
             {"trayMenu", Number(1)}, {"nativeDesktopWidgets", Number(1)}, {"nativeStorageWidgets", Number(1)},
             {"nativeDesktopDismiss", Number(1)}, {"desktopInteractionState", Number(1)},
             {"nativeWidgetHoverState", Number(1)},
+        {"nativeWidgetGrid", Number(1)},
             {"desktopPresentationState", Number(1)}, {"barWidgets", Number(1)}, {"floatingWidgets", Number(1)},
             {"statusBarMetrics", Number(1)}, {"inputMethodPanel", Number(1)}, {"inputMethodMode", Number(1)},
             {"inputMethodPresentation", Number(1)},

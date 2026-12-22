@@ -59,7 +59,7 @@ void Enrich(Value& schema, const std::string& path)
                 "windowPinBorderG", "windowPinBorderB", "windowPinBorderOpacity"}) Range(schema, key, 0, 1);
         Range(schema, "widgetBorderWidth", .5, 4); Range(schema, "widgetEdgeHighlightWidth", .5, 4);
         Range(schema, "glassBlurRadius", 4, 48); Range(schema, "barHeight", 16, 48);
-        if (auto* scale = Child(schema, "nativeWidgetScale")) scale->object["minimum"] = Number(1);
+        ReadOnly(schema, "nativeWidgetScale", "Legacy default for unconfigured Windows display roles. Use pages.nativePages and update the corresponding page grid.");
         Range(schema, "categorizedTabHeight", 24, 48); Range(schema, "luaWidgetContentRowHeight", 18, 48);
         Range(schema, "cornerRadius", 0, 100); Range(schema, "windowPinBorderWidth", 1, 20);
         Range(schema, "popupHoverDelayMs", 100, 3000); Range(schema, "tabHoverDelayMs", 100, 3000);

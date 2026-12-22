@@ -307,17 +307,17 @@ bool ReadObjectArray(const JsonValue& root, std::string_view name,
     return true;
 }
 
-bool DecodePages(const JsonValue& root, Document& document,
+bool DecodePages(const JsonValue& root, const char* key, std::vector<PageRecord>& records,
     std::string* error)
 {
     const JsonValue* pages = nullptr;
-    if (!ReadObjectArray(root, "pages", pages, error)) return false;
+    if (!ReadObjectArray(root, key, pages, error)) return false;
     if (!pages) return true;
-    document.pages.reserve(pages->array.size());
+    records.reserve(pages->array.size());
     for (size_t index = 0; index < pages->array.size(); ++index)
     {
         const JsonValue& object = pages->array[index];
-        const std::string path = "pages[" + std::to_string(index) + "]";
+        const std::string path = std::string(key) + "[" + std::to_string(index) + "]";
         PageRecord record;
         if (!ReadRequiredString(object, "id", path + ".id",
                 record.id, error) ||
@@ -330,7 +330,7 @@ bool DecodePages(const JsonValue& root, Document& document,
         {
             return false;
         }
-        document.pages.push_back(std::move(record));
+        records.push_back(std::move(record));
     }
     return true;
 }
@@ -991,7 +991,8 @@ bool DecodeDocument(const JsonValue& root, Document& document,
         !ReadOptionalFloat(root, "iconBeautifyShadowStrength",
             "iconBeautifyShadowStrength", decoded.iconBeautifyShadowStrength,
             error) ||
-        !DecodePages(root, decoded, error) ||
+        !DecodePages(root, "pages", decoded.pages, error) ||
+        !DecodePages(root, "nativeWidgetGrids", decoded.nativeWidgetGrids, error) ||
         !DecodeItems(root, decoded, error) ||
         !DecodeWidgets(root, decoded, error) ||
         !DecodeDockEntries(root, decoded, error) ||
@@ -1172,7 +1173,7 @@ bool BuildClearedDocument(std::string_view contents, std::string& cleared,
     if (!ParseJson(contents, root, error) || !DecodeDocument(root, document, error))
         return false;
     for (const char* key : {"pages", "items", "widgets", "dockEntries", "navTabOrder",
-             "firstPageMonitor", "lastPageMonitor", "desktopContentFileIdentities"})
+             "firstPageMonitor", "lastPageMonitor", "desktopContentFileIdentities", "nativeWidgetGrids"})
         root.object.erase(key);
     root.object["dockEnabled"] = BooleanValue(kDefaultDockEnabled);
     root.object["dockLayout"] = EncodeDockLayout(DockLayoutSettings{});

@@ -17,7 +17,7 @@ LONG Px(int value, float scale) { return std::lround(value * scale); }
 
 SizeGrid Sizing(const Display& display, const Item& it)
 {
-    return SizeGrid::For(display.work, display.dpi, it.zoom, it.saved.legacy, display.iconSpacing);
+    return SizeGrid::For(display.work, display.dpi, it.zoom, it.saved.legacy, display.iconSpacing, display.gridCounts);
 }
 
 RECT Interior(const Display& display, float scale, LONG width, LONG height)

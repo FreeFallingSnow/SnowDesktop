@@ -263,6 +263,7 @@ struct Document
     std::vector<IconAppearanceRecord> iconBeautifyOverrides;
     std::vector<MissingIconTargetRecord> missingIconTargets;
     std::vector<PageRecord> pages;
+    std::vector<PageRecord> nativeWidgetGrids;
     std::vector<ItemRecord> items;
     std::vector<WidgetRecord> widgets;
     std::vector<DockRecord> dockEntries;

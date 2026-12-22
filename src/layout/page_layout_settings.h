@@ -15,6 +15,7 @@ enum class PageLayoutRole : std::uint8_t
     FixedMonitor,
     LastMonitorDefault,
     Overflow,
+    NativeDesktop,
 };
 
 struct PageLayoutEntry
@@ -30,6 +31,9 @@ struct PageLayoutEntry
     std::size_t monitorOrdinal = 0;
     bool visible = false;
     bool activeOnLastMonitor = false;
+    int maxColumns = 50;
+    int maxRows = 50;
+    bool gridConfigured = false;
 
     friend bool operator==(const PageLayoutEntry&, const PageLayoutEntry&) =
         default;
@@ -41,6 +45,8 @@ struct PageLayoutSnapshot
     std::size_t monitorCount = 0;
     std::vector<PageLayoutEntry> pages;
     bool editable = false;
+    // Windows display roles are not reorderable software pages.
+    std::vector<PageLayoutEntry> nativePages;
 
     friend bool operator==(const PageLayoutSnapshot&, const PageLayoutSnapshot&) =
         default;

@@ -3406,7 +3406,7 @@ void SettingsShell::RenderPageCards(bool forcePageCards)
             PageCards().Children().Append(personalizationPage_->TypographyContent());
             registerPersonalizationFocus({"personalization.font", "personalization.tooltipFontSize",
                 "desktop.categoryLayout", "desktop.tabHeight", "personalization.tabHeight", "personalization.luaWidgetRowHeight",
-                "personalization.nativeWidgetScale", "personalization.cornerRadius", "personalization.barHeight"});
+                "personalization.cornerRadius", "personalization.barHeight"});
             personalizationPage_->Activate();
         }
         if (desktopPage_)

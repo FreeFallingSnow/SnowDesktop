@@ -75,3 +75,12 @@ For a single component, `desktop.getLayout` provides the current layout revision
 ## Open and close app surfaces
 
 Use `widgets.open` and `widgets.close`, `navigation.open` and `navigation.close`, `dock.show` and `dock.hide`, or `settings.open` when the running host supports them. After acceptance, check `app.getState` for readiness and settled animations. For an operation absent from the live catalog, point to the corresponding SnowDesktop control when available.
+
+## Windows desktop widget grids
+
+With `nativeWidgetGrid:1`, read `settings.get` for `pages`. Pick the ID from
+`values.nativePages` by display role (Windows primary first, then left to right
+and top to bottom). Only connected roles with widgets appear. Get the `page`
+revision and change `columns` and `rows` together. Reset both keys for automatic
+sizing. The change preserves anchors and can temporarily overflow cards.
+Keep these IDs out of the software page order. Older hosts lack this operation.

@@ -25,7 +25,8 @@ struct SizeGrid
     LONG Width(int columns) const { return std::max(1L, x.Pixels(columns * x.pitch) - gap); }
     LONG Height(int rows) const { return std::max(1L, y.Pixels(rows * y.pitch) - gap); }
 
-    static SizeGrid For(RECT work, UINT dpi, float zoom, bool legacy = false, POINT iconSpacing = {})
+    static SizeGrid For(RECT work, UINT dpi, float zoom, bool legacy = false, POINT iconSpacing = {},
+        POINT counts = {})
     {
         const int rowPitch = legacy ? 124 : 100;
         const auto width = std::max(1L, work.right - work.left);
@@ -39,17 +40,28 @@ struct SizeGrid
         const float pitchY = (iconSpacing.y > 0 ? static_cast<float>(iconSpacing.y) : fallback) * factor;
         grid.scale = std::min({pitchX / 100.f, pitchY / 100.f,
             static_cast<float>(width) / 124.f, static_cast<float>(height) / (rowPitch + 24)});
+        // A configured page divides its work area once. Keep horizontal and
+        // vertical steps independent; only the shared decoration scale is uniform.
+        const bool configured = counts.x > 0 && counts.y > 0;
+        if (configured)
+        {
+            counts.x = std::clamp(counts.x, 1L, width);
+            counts.y = std::clamp(counts.y, 1L, height);
+            grid.scale = std::min(static_cast<float>(width) / (100.f * counts.x + 24.f),
+                static_cast<float>(height) / (100.f * counts.y + 24.f));
+        }
         const LONG margin = std::lround(16.f * grid.scale);
         grid.gap = std::lround(8.f * grid.scale);
         // Distribute the remainder once across the available size steps,
         // independently on each axis. The last card needs no trailing gap.
-        const auto axis = [&](LONG extent, int pitch, float target) {
+        const auto axis = [&](LONG extent, int pitch, float target, LONG requested) {
             const auto available = std::max(1L, extent - 2 * margin + grid.gap);
-            const int count = std::max(1, static_cast<int>(std::floor(available / std::max(1.f, target))));
+            const int count = configured ? static_cast<int>(requested) :
+                std::max(1, static_cast<int>(std::floor(available / std::max(1.f, target))));
             return Axis{count, pitch, static_cast<double>(available) / count};
         };
-        grid.x = axis(width, 100, pitchX);
-        grid.y = axis(height, rowPitch, pitchY * (legacy ? 1.24f : 1.f));
+        grid.x = axis(width, 100, pitchX, counts.x);
+        grid.y = axis(height, rowPitch, pitchY * (legacy ? 1.24f : 1.f), counts.y);
         return grid;
     }
 };

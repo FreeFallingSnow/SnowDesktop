@@ -92,6 +92,7 @@ public:
     std::optional<RECT> Bounds(const std::wstring& id) const;
     std::wstring TargetAt(POINT screen, const std::wstring& except) const;
     void Invalidate(const std::wstring& id, const std::optional<RECT>& dirty);
+    std::vector<Display> PageDisplays() const;
     snowdesktop::native_widgets::SizeGrid GridFor(HMONITOR monitor, bool legacy = false) const;
     struct OverflowItem
     {

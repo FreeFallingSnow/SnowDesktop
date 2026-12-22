@@ -203,9 +203,9 @@ SD_IPC_FIELDS(SettingsHostActions::Request,
 SD_IPC_FIELDS(PageLayoutEntry,
     v.id, v.name, v.columns, v.rows, v.itemCount,
     v.widgetCount, v.guideCount, v.role, v.monitorOrdinal, v.visible,
-    v.activeOnLastMonitor);
+    v.activeOnLastMonitor, v.maxColumns, v.maxRows, v.gridConfigured);
 SD_IPC_FIELDS(PageLayoutSnapshot,
-    v.revision, v.monitorCount, v.pages, v.editable);
+    v.revision, v.monitorCount, v.pages, v.editable, v.nativePages);
 SD_IPC_FIELDS(PageRemovalImpact,
     v.valid, v.itemCount, v.widgetCount, v.addedPageCount);
 SD_IPC_FIELDS(PageGridChangeImpact,
