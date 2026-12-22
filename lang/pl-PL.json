@@ -3413,5 +3413,11 @@
   "settings.personalization.nativeWidgetScale": "Skala widżetów na pulpicie systemu Windows",
   "settings.globalAppearance.hint.nativeWidgetScale": "Dostosuj siatkę rozmiarów widżetów na pulpicie systemu Windows. Im większa skala, tym mniej wierszy i kolumn mieści się na ekranie. Widżety można nadal swobodnie rozmieszczać.",
   "app.interact.overflow_widgets": "Widżety poza ekranem",
-  "app.interact.move_widget_to_primary": "{0} · {1} → Ekran główny"
+  "app.interact.move_widget_to_primary": "{0} · {1} → Ekran główny",
+  "app.menu.enable_storage_widgets": "Włącz widżety porządkujące…",
+  "app.interact.hide_native_storage": "Ukryj na pulpicie systemu Windows",
+  "app.interact.restore_native_storage": "Przywróć „{0}” na ekran główny",
+  "settings.desktopContentStorage.widgets": "Przechowuj pliki widżetów osobno i pokazuj widżety porządkujące na pulpicie systemu Windows",
+  "settings.desktopContentStorage.widgetsDescription": "Oba pulpity mają wspólną zawartość i grupy, ale zapisują rozmiary i położenie osobno. Ta opcja włącza też przechowywanie plików Docka. Po jej wyłączeniu wraca poprzednie ustawienie Docka.",
+  "settings.desktopContentStorage.confirmWidgets": "Pliki z kolekcji, widżetu Pliki pulpitu i Docka zostaną przeniesione do poniższego folderu. Dotyczy to również plików z pulpitu publicznego. Ich przeniesienie wpłynie na innych użytkowników tego komputera. Mapowania folderów zachowają pierwotne lokalizacje.\n\nNieprzypisane pliki z folderu trafią na Twój pulpit osobisty. Po wyłączeniu opcji wrócą tam wszystkie pliki z wyjątkiem tych nadal przechowywanych przez Dock.\n\nPliki w tym folderze i na pulpicie systemu Windows o identycznej nazwie i zawartości zostaną scalone. Zbędne kopie trafią do Kosza. Podczas scalania oryginały z pulpitu publicznego zostaną zachowane. Kontynuować?"
 }

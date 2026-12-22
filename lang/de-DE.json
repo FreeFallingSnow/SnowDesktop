@@ -3413,5 +3413,11 @@
   "settings.personalization.nativeWidgetScale": "Widget-Skalierung auf dem Windows-Desktop",
   "settings.globalAppearance.hint.nativeWidgetScale": "Passt das Größenraster für Widgets auf dem Windows-Desktop an. Je größer der Maßstab, desto weniger Zeilen und Spalten passen auf den Bildschirm. Widgets bleiben frei platzierbar.",
   "app.interact.overflow_widgets": "Nicht angezeigte Widgets",
-  "app.interact.move_widget_to_primary": "{0} · {1} → Hauptbildschirm"
+  "app.interact.move_widget_to_primary": "{0} · {1} → Hauptbildschirm",
+  "app.menu.enable_storage_widgets": "Ablage-Widgets aktivieren…",
+  "app.interact.hide_native_storage": "Auf dem Windows-Desktop ausblenden",
+  "app.interact.restore_native_storage": "„{0}“ auf den Hauptbildschirm zurückholen",
+  "settings.desktopContentStorage.widgets": "Widget-Dateien separat speichern und Ablage-Widgets auf dem Windows-Desktop anzeigen",
+  "settings.desktopContentStorage.widgetsDescription": "Beide Desktops teilen Inhalte und Gruppen. Größe und Position werden getrennt gespeichert. Die Dock-Dateiablage wird ebenfalls aktiviert. Beim Ausschalten gilt wieder die vorherige Dock-Einstellung.",
+  "settings.desktopContentStorage.confirmWidgets": "Dateien aus Sammlungen, Desktop-Dateien und dem Dock werden in den unten angegebenen Ordner verschoben. Dazu gehören auch Dateien auf dem öffentlichen Desktop. Das Verschieben dieser Dateien betrifft andere Benutzer dieses PCs. Ordnerzuordnungen verweisen weiter auf den ursprünglichen Ort.\n\nNicht zugeordnete Dateien im Ordner werden auf Ihren persönlichen Desktop verschoben. Beim Ausschalten kehren außer den weiterhin im Dock gespeicherten Dateien alle dorthin zurück.\n\nDateien mit gleichem Namen und Inhalt im Ordner und auf dem Windows-Desktop werden zusammengeführt. Überzählige Kopien landen im Papierkorb. Beim Zusammenführen bleiben die Originale auf dem öffentlichen Desktop erhalten. Fortfahren?"
 }

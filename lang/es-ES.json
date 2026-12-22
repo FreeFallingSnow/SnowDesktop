@@ -3413,5 +3413,11 @@
   "settings.personalization.nativeWidgetScale": "Escala de los widgets del escritorio de Windows",
   "settings.globalAppearance.hint.nativeWidgetScale": "Ajusta la cuadrícula de tamaños de los widgets del escritorio de Windows. Cuanto mayor sea la escala, menos filas y columnas cabrán en cada pantalla. Puedes colocar los widgets libremente.",
   "app.interact.overflow_widgets": "Widgets fuera de pantalla",
-  "app.interact.move_widget_to_primary": "{0} · {1} → Pantalla principal"
+  "app.interact.move_widget_to_primary": "{0} · {1} → Pantalla principal",
+  "app.menu.enable_storage_widgets": "Activar widgets de organización…",
+  "app.interact.hide_native_storage": "Ocultar en el escritorio de Windows",
+  "app.interact.restore_native_storage": "Devolver «{0}» a la pantalla principal",
+  "settings.desktopContentStorage.widgets": "Guardar los archivos de los widgets aparte y mostrar los widgets de organización en el escritorio de Windows",
+  "settings.desktopContentStorage.widgetsDescription": "Los dos escritorios comparten el contenido y los grupos. El tamaño y la posición se guardan por separado. También se activa el almacenamiento del Dock. Al desactivar esta opción, el Dock recupera su ajuste anterior.",
+  "settings.desktopContentStorage.confirmWidgets": "Los archivos de las colecciones, Archivos de escritorio y el Dock se moverán a la carpeta indicada, incluidos los del escritorio público. Mover archivos públicos afecta a los demás usuarios de este equipo. Las carpetas vinculadas conservan su ubicación original.\n\nLos archivos de la carpeta que no estén organizados se moverán a tu escritorio personal. Al desactivar esta opción, todos los archivos volverán allí salvo los que el Dock siga almacenando.\n\nLos archivos con el mismo nombre y contenido en esta carpeta y en el escritorio de Windows se combinarán. Las copias sobrantes irán a la Papelera de reciclaje. Al combinar, se conservarán los originales del escritorio público. ¿Quieres continuar?"
 }

@@ -3413,5 +3413,11 @@
   "settings.personalization.nativeWidgetScale": "原生桌面组件缩放",
   "settings.globalAppearance.hint.nativeWidgetScale": "调整 Windows 桌面上组件的尺寸网格。比例越大，每屏可容纳的行列越少。拖动位置仍然自由。",
   "app.interact.overflow_widgets": "溢出组件",
-  "app.interact.move_widget_to_primary": "{0} · {1} → 主屏"
+  "app.interact.move_widget_to_primary": "{0} · {1} → 主屏",
+  "app.menu.enable_storage_widgets": "开启桌面收纳组件…",
+  "app.interact.hide_native_storage": "在原生桌面隐藏",
+  "app.interact.restore_native_storage": "将「{0}」放回主屏",
+  "settings.desktopContentStorage.widgets": "将收纳组件中的文件存入独立文件夹，并在原生桌面显示组件",
+  "settings.desktopContentStorage.widgetsDescription": "两个桌面共用内容和分组，大小和位置分别保存。开启时同时启用 Dock 文件存储，关闭后恢复 Dock 原来的设置。",
+  "settings.desktopContentStorage.confirmWidgets": "集合、桌面文件和 Dock 收纳的文件将移入下方文件夹，包括公共桌面上的文件。移动公共文件会影响此电脑上的其他用户。文件夹映射仍指向原目录。\n\n文件夹内未被收纳的文件会移到个人桌面。关闭后，除仍由 Dock 存储的文件外，其余文件也会移回个人桌面。\n\n此文件夹与 Windows 桌面中同名且内容相同的文件会合并，多余副本会送入回收站。合并时保留公共桌面上的原件。是否继续？"
 }

@@ -3413,5 +3413,11 @@
   "settings.personalization.nativeWidgetScale": "Windows 바탕 화면 위젯 배율",
   "settings.globalAppearance.hint.nativeWidgetScale": "Windows 바탕 화면 위젯의 크기를 정하는 격자를 조정합니다. 배율을 높이면 화면당 행과 열 수가 줄어듭니다. 위치는 자유롭게 정할 수 있습니다.",
   "app.interact.overflow_widgets": "화면 밖 위젯",
-  "app.interact.move_widget_to_primary": "{0} · {1} → 주 모니터"
+  "app.interact.move_widget_to_primary": "{0} · {1} → 주 모니터",
+  "app.menu.enable_storage_widgets": "정리 위젯 켜기…",
+  "app.interact.hide_native_storage": "Windows 바탕 화면에서 숨기기",
+  "app.interact.restore_native_storage": "‘{0}’을 기본 디스플레이로 복원",
+  "settings.desktopContentStorage.widgets": "위젯 파일을 별도 폴더에 저장하고 Windows 바탕 화면에 정리 위젯 표시",
+  "settings.desktopContentStorage.widgetsDescription": "두 바탕 화면에서 내용과 그룹을 공유하고 크기와 위치는 따로 저장합니다. Dock 파일 저장도 함께 켜지며 이 기능을 끄면 이전 Dock 설정으로 돌아갑니다.",
+  "settings.desktopContentStorage.confirmWidgets": "컬렉션, 데스크톱 파일 및 Dock에 정리한 파일을 아래 폴더로 이동합니다. 공용 바탕 화면의 파일도 포함됩니다. 공용 파일을 이동하면 이 PC의 다른 사용자에게도 영향을 줍니다. 폴더 매핑은 원래 위치를 유지합니다.\n\n폴더에서 정리되지 않은 파일은 개인 바탕 화면으로 이동합니다. 이 기능을 끄면 Dock이 계속 저장하는 파일을 제외한 모든 파일이 개인 바탕 화면으로 돌아갑니다.\n\n이 폴더와 Windows 바탕 화면에서 이름과 내용이 모두 같은 파일은 병합하고 불필요한 복사본은 휴지통으로 보냅니다. 병합할 때는 공용 바탕 화면의 원본을 유지합니다. 계속하시겠습니까?"
 }

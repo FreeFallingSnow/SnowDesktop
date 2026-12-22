@@ -3413,5 +3413,11 @@
   "settings.personalization.nativeWidgetScale": "Windows デスクトップのウィジェット倍率",
   "settings.globalAppearance.hint.nativeWidgetScale": "Windows デスクトップのウィジェットのサイズを決めるグリッドを調整します。倍率を上げると、画面ごとの行数と列数が減ります。位置は自由に決められます。",
   "app.interact.overflow_widgets": "画面外のウィジェット",
-  "app.interact.move_widget_to_primary": "{0} · {1} → メイン ディスプレイ"
+  "app.interact.move_widget_to_primary": "{0} · {1} → メイン ディスプレイ",
+  "app.menu.enable_storage_widgets": "収納ウィジェットを有効にする…",
+  "app.interact.hide_native_storage": "Windows デスクトップで非表示にする",
+  "app.interact.restore_native_storage": "「{0}」をメイン画面に戻す",
+  "settings.desktopContentStorage.widgets": "ウィジェットのファイルを別のフォルダーに保存し、Windows デスクトップに収納ウィジェットを表示する",
+  "settings.desktopContentStorage.widgetsDescription": "両方のデスクトップで内容とグループを共有し、サイズと位置は個別に保存します。Dock のファイル保存も有効になり、オフにすると元の設定に戻ります。",
+  "settings.desktopContentStorage.confirmWidgets": "コレクション、デスクトップ ファイル、Dock に収納したファイルを下のフォルダーに移動します。パブリック デスクトップのファイルも対象です。これらの移動は、この PC の他のユーザーにも影響します。フォルダーのマッピングは元の場所を参照し続けます。\n\nフォルダー内の未収納ファイルは個人用デスクトップに移動します。オフにすると、引き続き Dock に保存するファイルを除き、すべて個人用デスクトップに戻ります。\n\nこのフォルダーと Windows デスクトップで名前と内容が同じファイルは統合し、余分なコピーをごみ箱に移動します。統合時はパブリック デスクトップの元のファイルを残します。続行しますか？"
 }
