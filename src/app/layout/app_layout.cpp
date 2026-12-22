@@ -5,6 +5,7 @@
 #include "diagnostics/debug_profile.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "layout/page_management_rules.h"
+#include "layout/item_layout_rules.h"
 #include "common/l10n.h"
 #include "diagnostics/diagnostic_log.h"
 #include "widget/runtime/widget_engine.h"
@@ -248,9 +249,8 @@ void DesktopApp::LoadLayoutSlots()
         document.scrollingIconSpacingY, iconSpacingScale_);
     listRowSpacingScale_ = snowdesktop::layout_spacing_rules::ResolveStoredRowSpacing(
         document.listRowSpacing, iconSpacingScale_);
-    itemIconSizeScale_ = std::clamp(
-        document.iconSizeScale.value_or(kDefaultItemIconSizeScale),
-        kMinimumItemIconSizeScale, kMaximumItemIconSizeScale);
+    itemIconSizeScale_ = snowdesktop::item_layout_rules::ResolveStoredIconSizeScale(
+        document.iconSizePercent, document.iconSizeScale, initializeGridFromWindows_);
     desktopIconOpacity_ = std::clamp(document.desktopIconOpacity.value_or(1.0f), 0.1f, 1.0f);
     exposedWidgetIconOpacity_ = std::clamp(document.exposedWidgetIconOpacity.value_or(1.0f), 0.1f, 1.0f);
     itemTitleRenderer_.desktopEffects.opacity = std::clamp(document.titleOpacity.value_or(1.0f), 0.1f, 1.0f);
@@ -1274,7 +1274,7 @@ bool DesktopApp::SaveLayoutSlots(bool notifyFailure, bool background, std::wstri
          << ",\n  \"iconSpacing\": " << iconSpacingScale_
          << ",\n  \"scrollingIconSpacingY\": " << scrollingIconSpacingYScale_
          << ",\n  \"listRowSpacing\": " << listRowSpacingScale_
-         << ",\n  \"iconSizeScale\": " << itemIconSizeScale_
+         << ",\n  \"iconSizePercent\": " << snowdesktop::item_layout_rules::IconSizePercent(itemIconSizeScale_)
          << ",\n  \"desktopIconOpacity\": " << desktopIconOpacity_
          << ",\n  \"exposedWidgetIconOpacity\": " << exposedWidgetIconOpacity_
          << ",\n  \"titleOpacity\": " << itemTitleRenderer_.desktopEffects.opacity

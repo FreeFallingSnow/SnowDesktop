@@ -841,8 +841,10 @@ bool DecodeDocument(const JsonValue& root, Document& document,
             decoded.listRowSpacing, error) ||
         !ReadOptionalFloat(root, "componentSpacing", "componentSpacing",
             decoded.componentSpacing, error) ||
-        !ReadOptionalFloat(root, "iconSizeScale", "iconSizeScale",
-            decoded.iconSizeScale, error) ||
+        !ReadOptionalInteger(root, "iconSizePercent", "iconSizePercent",
+            decoded.iconSizePercent, error) ||
+        (!decoded.iconSizePercent && !ReadOptionalFloat(root, "iconSizeScale",
+            "iconSizeScale", decoded.iconSizeScale, error)) ||
         !ReadOptionalFloat(root, "desktopIconOpacity", "desktopIconOpacity",
             decoded.desktopIconOpacity, error) ||
         !ReadOptionalFloat(root, "exposedWidgetIconOpacity", "exposedWidgetIconOpacity",

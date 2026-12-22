@@ -179,7 +179,8 @@ struct Document
     std::optional<float> scrollingIconSpacingY;
     std::optional<float> listRowSpacing;
     std::optional<float> componentSpacing;
-    std::optional<float> iconSizeScale;
+    std::optional<int> iconSizePercent;
+    std::optional<float> iconSizeScale; // Legacy multiplier, read only.
     std::optional<float> desktopIconOpacity;
     std::optional<float> exposedWidgetIconOpacity;
     std::optional<float> titleOpacity;

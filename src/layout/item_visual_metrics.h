@@ -169,19 +169,17 @@ inline PageItemVisualMetrics ResolvePageItemVisualMetrics(
     const int maximumIconSize = std::clamp(
         std::min(maximumIconWidth, maximumIconHeight), 1,
         icon_render_rules::kMaximumSourcePixels);
+    const float effectiveScale = item_layout_rules::kIconSizeBaseline *
+        std::clamp(iconSizeScale, kMinimumItemIconSizeScale, kMaximumItemIconSizeScale);
     result.iconSize = std::clamp(
-        static_cast<int>(std::round(defaultIconSize * std::clamp(
-            iconSizeScale, kMinimumItemIconSizeScale,
-            kMaximumItemIconSizeScale))),
+        static_cast<int>(std::round(defaultIconSize * effectiveScale)),
         1, maximumIconSize);
     // List rows use a deliberately compact visual baseline. They still follow
     // the page-level icon-size setting, but must not inherit the much larger
     // desktop-grid icon edge length.
     result.listIconSize = std::clamp(
         static_cast<int>(std::round(
-            kListItemIconSize * result.layoutScale * std::clamp(
-                iconSizeScale, kMinimumItemIconSizeScale,
-                kMaximumItemIconSizeScale))),
+            kListItemIconSize * result.layoutScale * effectiveScale)),
         1, icon_render_rules::kMaximumSourcePixels);
     result.minimumGridWidth = result.iconSize + result.sideInset * 2;
     result.minimumGridHeight = result.topInset + result.iconSize +

@@ -17,6 +17,7 @@
 #include "control_global_settings.h"
 #include "control_settings_search.h"
 #include "control_settings_values.h"
+#include "layout/item_layout_rules.h"
 #include "layout/layout_spacing_rules.h"
 #include <cstring>
 
@@ -201,7 +202,8 @@ void Enrich(Value& schema, const std::string& path)
         Range(schema, "iconSpacingScale", layout_spacing_rules::kMinimumScale, layout_spacing_rules::kMaximumScale);
         Range(schema, "scrollingIconSpacingYScale", layout_spacing_rules::kMinimumScale, layout_spacing_rules::kMaximumRowSpacingScale);
         Range(schema, "listRowSpacingScale", layout_spacing_rules::kMinimumScale, layout_spacing_rules::kMaximumRowSpacingScale);
-        Range(schema, "itemIconSizeScale", kMinimumItemIconSizeScale, kMaximumItemIconSizeScale);
+        Range(schema, "itemIconSizeScale", kMinimumItemIconSizePercent / 100.0,
+            kMaximumItemIconSizePercent / 100.0);
         Range(schema, "iconOpacity", 0.1, 1.0);
         Range(schema, "exposedWidgetIconOpacity", 0.1, 1.0);
         Range(schema, "titleOpacity", 0.1, 1.0);
@@ -285,6 +287,11 @@ void StripReadOnly(Value& value, const Value& schema)
 Value Values(const SettingsValues& values, const Target& target)
 {
     auto result = ToValue(values);
+    // Return the editor's exact hundredths, including when clients reuse a
+    // settings.get result in settings.update.
+    if (target.kind == "global" || target.kind == "desktop")
+        result.object.at("desktop").object.at("itemIconSizeScale") =
+            Number(item_layout_rules::IconSizePercent(values.desktop.itemIconSizeScale) / 100.0);
     return target.kind == "global" ? result : result.object.at(target.kind);
 }
 Value Schema(const Target& target)
@@ -504,6 +511,9 @@ Value HandleGlobalSettings(std::string_view method, const Value& params, const T
     ValidatePatch(changes, schema, target.kind == "global" ? "" : target.kind);
     Value allChanges = target.kind == "global" ? changes : Object({{target.kind, changes}});
     auto candidate = current->values; PatchValue(candidate, allChanges);
+    if (const auto* desktop = allChanges.Find("desktop"); desktop && desktop->Find("itemIconSizeScale"))
+        candidate.desktop.itemIconSizeScale =
+            item_layout_rules::IconSizePercent(candidate.desktop.itemIconSizeScale) / 100.0f;
     if (const auto* dock = allChanges.Find("dock"); dock && dock->Find("monitorScope"))
         candidate.dock.monitorVisibility = kDefaultBarMonitorVisibility;
     if (const auto* general = allChanges.Find("general"))

@@ -11,6 +11,7 @@
 
 #include "common/constants.h"
 #include "ui/render/font_weight_rules.h"
+#include "layout/item_layout_rules.h"
 #include "layout/layout_spacing_rules.h"
 #include "settings/category_rule_creation.h"
 #include "category_creation_acknowledgement.h"
@@ -890,8 +891,8 @@ struct DesktopPagePresenter::Impl
             }, 100.0);
         listRowSpacing->SetUnit(L"%");
         iconSize = MakeDesktopNumber(
-            kMinimumItemIconSizeScale * 100.0,
-            kMaximumItemIconSizeScale * 100.0, 1.0, 0,
+            kMinimumItemIconSizePercent,
+            kMaximumItemIconSizePercent, 1.0, 0,
             [](DesktopDisplaySettings& settings, double value) {
                 settings.itemIconSizeScale =
                     static_cast<float>(value / 100.0);
@@ -1962,7 +1963,7 @@ struct DesktopPagePresenter::Impl
         iconSpacing->SetValue(settings.iconSpacingScale * 100.0);
         scrollingIconSpacingY->SetValue(settings.scrollingIconSpacingYScale * 100.0);
         listRowSpacing->SetValue(settings.listRowSpacingScale * 100.0);
-        iconSize->SetValue(settings.itemIconSizeScale * 100.0);
+        iconSize->SetValue(item_layout_rules::IconSizePercent(settings.itemIconSizeScale));
         iconOpacity->SetValue(settings.iconOpacity * 100.0);
         exposedWidgetIconOpacity->SetValue(settings.exposedWidgetIconOpacity * 100.0);
         titleOpacity->SetValue(settings.titleOpacity * 100.0);
