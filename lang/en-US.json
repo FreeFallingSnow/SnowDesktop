@@ -3420,5 +3420,8 @@
   "settings.desktopContentStorage.widgets": "Storage widgets on the Windows desktop (Beta)",
   "settings.desktopContentStorage.widgetsDescription": "We recommend the software desktop. This option moves collected files to a separate folder. Both desktops share contents and groups. Each saves its own sizes and positions. This also enables Dock file storage. Turning it off restores your previous Dock setting.",
   "settings.desktopContentStorage.confirmWidgets": "We recommend the software desktop. Turn it on from the tray menu to organize files in widgets without having to move them. Enable this beta feature only if you need storage widgets directly on the Windows desktop.\n\nFiles collected in Collections, Desktop Files and the Dock will move to the folder below. This includes files on the Public Desktop. Moving those files affects other users on this PC. Folder mappings keep their original locations.\n\nUncollected files in the folder will move to your personal desktop. Turning this off returns all files there except those still stored by the Dock.\n\nFiles with identical names and contents in this folder and on the Windows desktop will be merged. Extra copies go to the Recycle Bin. Merging preserves Public Desktop originals. Continue?",
-  "settings.desktopContentStorage.enableAnyway": "Enable anyway"
+  "settings.desktopContentStorage.enableAnyway": "Enable anyway",
+  "settings.animation.barPopup": "Bar popup animation",
+  "settings.animation.barPopup.description": "Choose how system panels and widget popups on the status bar and widget popups in the Dock widget area open and close.",
+  "settings.animation.barPopup.slide": "Slide in and out"
 }

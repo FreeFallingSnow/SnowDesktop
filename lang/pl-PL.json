@@ -3420,5 +3420,8 @@
   "settings.desktopContentStorage.widgets": "Widżety porządkujące na pulpicie systemu Windows (Beta)",
   "settings.desktopContentStorage.widgetsDescription": "Zalecamy korzystanie z pulpitu SnowDesktop. Ta opcja przenosi zebrane pliki do osobnego folderu. Oba pulpity mają wspólną zawartość i grupy, ale zapisują rozmiary i położenie osobno. Ta opcja włącza też przechowywanie plików Docka. Po jej wyłączeniu wraca poprzednie ustawienie Docka.",
   "settings.desktopContentStorage.confirmWidgets": "Zalecamy korzystanie z pulpitu SnowDesktop. Włącz go w menu w obszarze powiadomień, aby porządkować pliki w widżetach bez ich przenoszenia. Włącz tę funkcję w wersji beta tylko wtedy, gdy potrzebujesz widżetów bezpośrednio na pulpicie systemu Windows.\n\nPliki z kolekcji, widżetu Pliki pulpitu i Docka zostaną przeniesione do poniższego folderu. Dotyczy to również plików z pulpitu publicznego. Ich przeniesienie wpłynie na innych użytkowników tego komputera. Mapowania folderów zachowają pierwotne lokalizacje.\n\nNieprzypisane pliki z folderu trafią na Twój pulpit osobisty. Po wyłączeniu opcji wrócą tam wszystkie pliki z wyjątkiem tych nadal przechowywanych przez Dock.\n\nPliki w tym folderze i na pulpicie systemu Windows o identycznej nazwie i zawartości zostaną scalone. Zbędne kopie trafią do Kosza. Podczas scalania oryginały z pulpitu publicznego zostaną zachowane. Kontynuować?",
-  "settings.desktopContentStorage.enableAnyway": "Włącz mimo to"
+  "settings.desktopContentStorage.enableAnyway": "Włącz mimo to",
+  "settings.animation.barPopup": "Animacja paneli paska",
+  "settings.animation.barPopup.description": "Określa, jak otwierają się i zamykają panele systemowe i widżety paska stanu oraz panele w obszarze widżetów Docka.",
+  "settings.animation.barPopup.slide": "Wsuwanie i wysuwanie"
 }

@@ -3420,5 +3420,8 @@
   "settings.desktopContentStorage.widgets": "Ablage-Widgets auf dem Windows-Desktop (Beta)",
   "settings.desktopContentStorage.widgetsDescription": "Wir empfehlen den Softwaredesktop. Diese Option verschiebt gesammelte Dateien in einen separaten Ordner. Beide Desktops teilen Inhalte und Gruppen. Größe und Position werden getrennt gespeichert. Die Dock-Dateiablage wird ebenfalls aktiviert. Beim Ausschalten gilt wieder die vorherige Dock-Einstellung.",
   "settings.desktopContentStorage.confirmWidgets": "Wir empfehlen den Softwaredesktop. Über das Menü im Infobereich können Sie ihn aktivieren und Dateien in Widgets organisieren, ohne sie dafür zu verschieben. Aktivieren Sie diese Betafunktion nur, wenn Sie Ablage-Widgets direkt auf dem Windows-Desktop benötigen.\n\nDateien aus Sammlungen, Desktop-Dateien und dem Dock werden in den unten angegebenen Ordner verschoben. Dazu gehören auch Dateien auf dem öffentlichen Desktop. Das Verschieben dieser Dateien betrifft andere Benutzer dieses PCs. Ordnerzuordnungen verweisen weiter auf den ursprünglichen Ort.\n\nNicht zugeordnete Dateien im Ordner werden auf Ihren persönlichen Desktop verschoben. Beim Ausschalten kehren außer den weiterhin im Dock gespeicherten Dateien alle dorthin zurück.\n\nDateien mit gleichem Namen und Inhalt im Ordner und auf dem Windows-Desktop werden zusammengeführt. Überzählige Kopien landen im Papierkorb. Beim Zusammenführen bleiben die Originale auf dem öffentlichen Desktop erhalten. Fortfahren?",
-  "settings.desktopContentStorage.enableAnyway": "Trotzdem aktivieren"
+  "settings.desktopContentStorage.enableAnyway": "Trotzdem aktivieren",
+  "settings.animation.barPopup": "Animation für Leisten-Popups",
+  "settings.animation.barPopup.description": "Legt fest, wie sich System- und Widget-Panels der Statusleiste und die Panels im Widget-Bereich des Docks öffnen und schließen.",
+  "settings.animation.barPopup.slide": "Ein- und ausschieben"
 }

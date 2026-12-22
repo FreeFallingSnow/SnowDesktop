@@ -3420,5 +3420,8 @@
   "settings.desktopContentStorage.widgets": "Windows masaüstünde düzenleme bileşenleri (Beta)",
   "settings.desktopContentStorage.widgetsDescription": "Yazılım masaüstünü öneririz. Bu seçenek toplanan dosyaları ayrı bir klasöre taşır. Her iki masaüstü de içerikleri ve grupları paylaşır. Boyut ve konum ayrı kaydedilir. Dock dosya depolaması da etkinleşir. Bu özelliği kapattığınızda önceki Dock ayarı geri yüklenir.",
   "settings.desktopContentStorage.confirmWidgets": "Yazılım masaüstünü öneririz. Sistem tepsisi menüsünden etkinleştirerek dosyalarınızı taşımadan bileşenlerde düzenleyebilirsiniz. Bu beta özelliğini yalnızca düzenleme bileşenlerini doğrudan Windows masaüstünde kullanmanız gerekiyorsa etkinleştirin.\n\nKoleksiyonlar, Masaüstü dosyaları ve Dock içindeki dosyalar aşağıdaki klasöre taşınır. Ortak masaüstündeki dosyalar da buna dahildir. Bu dosyaların taşınması bilgisayardaki diğer kullanıcıları etkiler. Klasör eşlemeleri özgün konumlarını korur.\n\nKlasördeki düzenlenmemiş dosyalar kişisel masaüstünüze taşınır. Özelliği kapattığınızda Dock tarafından saklanmaya devam edenler dışındaki tüm dosyalar buraya geri döner.\n\nBu klasördeki ve Windows masaüstündeki adı ve içeriği aynı olan dosyalar birleştirilir. Fazladan kopyalar Geri Dönüşüm Kutusu’na gönderilir. Birleştirme sırasında ortak masaüstündeki özgün dosyalar korunur. Devam edilsin mi?",
-  "settings.desktopContentStorage.enableAnyway": "Yine de etkinleştir"
+  "settings.desktopContentStorage.enableAnyway": "Yine de etkinleştir",
+  "settings.animation.barPopup": "Çubuk açılır pencere animasyonu",
+  "settings.animation.barPopup.description": "Durum çubuğundaki sistem panellerinin ve araç takımlarının yanı sıra Dock araç takımı alanındaki panellerin açılış ve kapanış efektlerini belirler.",
+  "settings.animation.barPopup.slide": "Kayarak açıl ve kapan"
 }

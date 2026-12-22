@@ -3420,5 +3420,8 @@
   "settings.desktopContentStorage.widgets": "Windows デスクトップの収納ウィジェット（Beta）",
   "settings.desktopContentStorage.widgetsDescription": "ソフトウェアデスクトップをおすすめします。この設定を有効にすると、収納したファイルが専用フォルダーに移動します。両方のデスクトップで内容とグループを共有し、サイズと位置は個別に保存します。Dock のファイル保存も有効になり、オフにすると元の設定に戻ります。",
   "settings.desktopContentStorage.confirmWidgets": "ソフトウェアデスクトップをおすすめします。タスクトレイのメニューから有効にすると、ファイルの保存場所を変えずにウィジェットで整理できます。Windows デスクトップで直接収納ウィジェットを使う必要がある場合にのみ、このベータ機能を有効にしてください。\n\nコレクション、デスクトップ ファイル、Dock に収納したファイルを下のフォルダーに移動します。パブリック デスクトップのファイルも対象です。これらの移動は、この PC の他のユーザーにも影響します。フォルダーのマッピングは元の場所を参照し続けます。\n\nフォルダー内の未収納ファイルは個人用デスクトップに移動します。オフにすると、引き続き Dock に保存するファイルを除き、すべて個人用デスクトップに戻ります。\n\nこのフォルダーと Windows デスクトップで名前と内容が同じファイルは統合し、余分なコピーをごみ箱に移動します。統合時はパブリック デスクトップの元のファイルを残します。続行しますか？",
-  "settings.desktopContentStorage.enableAnyway": "それでも有効にする"
+  "settings.desktopContentStorage.enableAnyway": "それでも有効にする",
+  "settings.animation.barPopup": "バーのポップアップアニメーション",
+  "settings.animation.barPopup.description": "ステータスバーのシステムパネルやウィジェット、Dock のウィジェット領域から開くパネルの開閉効果を設定します。",
+  "settings.animation.barPopup.slide": "スライドイン・アウト"
 }

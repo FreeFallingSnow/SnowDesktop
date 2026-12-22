@@ -3420,5 +3420,8 @@
   "settings.desktopContentStorage.widgets": "原生桌面收纳组件（Beta）",
   "settings.desktopContentStorage.widgetsDescription": "推荐使用软件桌面。开启此项会把收纳的文件移入独立文件夹，同时启用 Dock 文件存储。两个桌面共用内容和分组，大小和位置分别保存。关闭后恢复原来的 Dock 设置。",
   "settings.desktopContentStorage.confirmWidgets": "推荐使用软件桌面。可以从托盘菜单开启，直接用组件整理文件，无需为此改变文件位置。仅当你需要在 Windows 原生桌面上使用收纳组件时，才建议开启此测试功能。\n\n集合、桌面文件和 Dock 收纳的文件将移入下方文件夹，包括公共桌面上的文件。移动公共文件会影响此电脑上的其他用户。文件夹映射仍指向原目录。\n\n文件夹内未被收纳的文件会移到个人桌面。关闭后，除仍由 Dock 存储的文件外，其余文件也会移回个人桌面。\n\n此文件夹与 Windows 桌面中同名且内容相同的文件会合并，多余副本会送入回收站。合并时保留公共桌面上的原件。",
-  "settings.desktopContentStorage.enableAnyway": "仍要开启"
+  "settings.desktopContentStorage.enableAnyway": "仍要开启",
+  "settings.animation.barPopup": "栏上弹窗动画",
+  "settings.animation.barPopup.description": "控制状态栏系统面板、状态栏组件和 Dock 组件区弹窗的打开与关闭效果。",
+  "settings.animation.barPopup.slide": "滑入滑出"
 }
