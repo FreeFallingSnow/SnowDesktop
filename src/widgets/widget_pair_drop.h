@@ -93,12 +93,16 @@ inline bool CanUseSource(const std::vector<DesktopWidget>& widgets,
     const auto& source = widgets[sourceIndex];
     const DesktopWidget* owner = nullptr;
     for (const auto& widget : widgets)
+    {
+        if (widget.type == DesktopWidgetType::LuaStack && SupportsStorageRenderer(source.type) &&
+            widget.barPlacement.Native() != source.IsProjectedStorage()) continue;
         for (const auto& child : widget.childWidgetIds)
             if (child == source.id)
             {
                 if (owner) return false;
                 owner = &widget;
             }
+    }
     if (sourceGroupId.empty()) return owner == nullptr;
     if (!owner || owner->id != sourceGroupId) return false;
     const auto group = GetOptions(source.type, source.type).group;
@@ -125,8 +129,12 @@ inline bool CanPair(const std::vector<DesktopWidget>& widgets,
     if (options.group != Action::BindCollection && options.group != Action::CreateLuaStack &&
         (target.collectionRenderer || source.collectionRenderer)) return false;
     for (const auto& widget : widgets)
+    {
+        if (widget.type == DesktopWidgetType::LuaStack && SupportsStorageRenderer(target.type) &&
+            widget.barPlacement.Native() != target.IsProjectedStorage()) continue;
         for (const auto& child : widget.childWidgetIds)
             if (child == target.id) return false;
+    }
     return true;
 }
 
@@ -194,6 +202,16 @@ bool Apply(std::vector<DesktopWidget>& widgets, std::vector<DockEntry>& dock,
             return false;
         group.type = action == Action::CreateCollectionGroup
             ? DesktopWidgetType::CollectionGroup : DesktopWidgetType::FileGroup;
+        const auto& destination = widgets[targetIndex];
+        if (destination.nativeStorageSpan.columns > 0 || destination.IsProjectedStorage())
+        {
+            group.nativePlacement = destination.nativePlacement;
+            const auto native = destination.NativeSpan();
+            group.nativeStorageSpan = {std::max(group.minGridSpan.columns, native.columns),
+                std::max(group.minGridSpan.rows, native.rows)};
+            group.nativeStorageLocked = destination.nativeStorageLocked;
+            group.nativeStorageHidden = destination.nativeStorageHidden;
+        }
         group.childWidgetIds = {targetId, sourceId};
         group.activeCategoryId = targetId;
         group.dissolveWhenSingle = true;
@@ -250,6 +268,13 @@ inline bool Dissolve(std::vector<DesktopWidget>& widgets, size_t groupIndex,
         child->gridCell = std::move(landing);
         child->gridSpan = group.gridSpan;
         child->positionLocked = group.positionLocked;
+        if (group.nativeStorageSpan.columns > 0)
+        {
+            child->nativeStorageSpan = group.nativeStorageSpan;
+            child->nativePlacement = group.nativePlacement;
+            child->nativeStorageLocked = group.nativeStorageLocked;
+            child->nativeStorageHidden = group.nativeStorageHidden;
+        }
         if (collection_renderer::CanTransfer(widgets, groupIndex, *child))
             child->collectionRendererId = std::move(group.collectionRendererId);
     }

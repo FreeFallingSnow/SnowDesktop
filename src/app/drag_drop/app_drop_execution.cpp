@@ -1026,7 +1026,7 @@ bool DesktopApp::ExecuteFileBackedDropPlan(const DragSourceList& sourceList,
     std::wstring storageDirectory;
     if (preview.storeInDockDirectory)
     {
-        if (!generalSettings_.dockContentStorageEnabled) return false;
+        if (!generalSettings_.UsesContentStorage()) return false;
         storageDirectory = snowdesktop::desktop_content_directory::PrepareDirectory(generalSettings_.dockContentStorageDirectory);
         if (storageDirectory.empty() || IsSelfContainedFolderDrop(sourceList.FilePaths(), storageDirectory))
         {

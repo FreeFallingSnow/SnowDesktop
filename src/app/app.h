@@ -79,6 +79,8 @@ class SettingsWindow;
 class WidgetEngine;
 class LuaFloatingWindows;
 class NativeWidgetLayer;
+namespace snowdesktop::right_drag_actions { struct Choice; }
+namespace snowdesktop::widget_runtime { struct WidgetSurfacePaint; }
 struct LuaCollectionSource;
 struct LuaWidgetMenuItem;
 struct LuaApplicationCatalogSnapshot;
@@ -1152,7 +1154,13 @@ private:
         std::optional<DockEntrySection> section, std::optional<std::uint64_t> selectionRevision,
         HMONITOR monitor = nullptr);
     bool IsDockContentWidget(const DesktopWidget& widget) const;
-    bool IsDockDragSource(const DragSourceList& sources) const;
+    bool UsesWidgetContentStorage(const DesktopWidget& widget) const;
+    bool NativeStorageActive() const noexcept
+    {
+        return generalSettings_.nativeStorageWidgetsEnabled && !customDesktopVisible_ &&
+            !generalSettings_.softwareDesktopEnabled;
+    }
+    bool IsStoredDragSource(const DragSourceList& sources) const;
     bool IsDockFileDrag(const DragSourceList& sources) const;
     bool IsNativeDockDropAt(POINT point, const DragSourceList& sources) const;
     std::wstring NativeDockDropHint(POINT point, DWORD modifiers) const;
@@ -1855,6 +1863,10 @@ private:
     void OnRightButtonUp(LPARAM lp);
     int PointerGestureVirtualKey() const;
     using RightDragMenuPresenter = std::function<UINT(HMENU, POINT, HWND)>;
+    UINT ShowRightDragChoices(std::span<const snowdesktop::right_drag_actions::Choice> choices,
+        DesktopWidgetType sourceType, POINT screenPoint, bool externalMapping,
+        const RightDragMenuPresenter& presentMenu = {});
+    bool RouteNativeStorageRightDrop(size_t index, POINT screen);
     bool ChooseRightDragDropAction(POINT point, DWORD& keyState,
         DWORD allowedEffects, bool externalSource,
         const RightDragMenuPresenter& presentMenu = {}, bool externalContent = false);
@@ -3497,6 +3509,10 @@ private:
     bool CommitWidgetPairDrop(size_t sourceIndex, size_t targetIndex,
         snowdesktop::widget_pair_drop::Action action, std::wstring_view sourceGroupId = {});
     snowdesktop::widget_pair_drag::Source GetWidgetPairDragSource() const;
+    snowdesktop::widget_pair_drop::Action ResolveWidgetPairAction(
+        const snowdesktop::widget_pair_drag::Source& source, size_t target, int mods, std::wstring& hint) const;
+    bool RouteNativeStoragePlacement(size_t index, POINT screen, bool commit, bool explicitMove = false);
+    bool ReturnNativeStorageWidget(POINT point, RECT* preview);
     bool UpdateWidgetPairDragHint(POINT point, int mods);
     bool TryCommitWidgetPairDragDrop(POINT point, int mods);
     void DissolveSingleItemWidgetGroups();
@@ -4149,6 +4165,14 @@ private:
     std::unique_ptr<snowdesktop::SystemPanel> systemPanel_;
     void InitializeLuaFloatingWindows();
     void RefreshNativeWidgets();
+    WidgetContainer* NativeStorageContainer(const std::wstring& id) const;
+    HWND nativeStorageInput_ = nullptr; // Scoped source for desktop capture and context menus.
+    LRESULT HandleNativeStorageInput(HWND window, const std::wstring& id,
+        UINT message, WPARAM keys, LPARAM parameter, POINT screen);
+    void InvalidateNativeStorageAt(POINT point);
+    void ProjectNativeStorage(std::span<const snowdesktop::native_widgets::Item> items);
+    void DrawNativeStorage(const snowdesktop::native_widgets::Item& item,
+        ID2D1DeviceContext* context, POINT offset, snowdesktop::widget_runtime::WidgetSurfacePaint* paint);
     bool MoveWidgetToNativeDesktop(const std::wstring& id, POINT screen,
         const snowdesktop::lua_stack::MemberDrag* member, bool automatic = false, RECT* preview = nullptr);
     bool CanDropBarWidgetOnNativeDesktop(POINT screen) const;

@@ -405,11 +405,13 @@ snowdesktop::control::Value DesktopApp::HandleApplicationControl(
     if (method == "widgets.open")
     {
         Fields(params, {"id"});
-        if (!generalSettings_.softwareDesktopEnabled || !customDesktopVisible_)
+        const bool native = NativeStorageActive();
+        if (!native && (!generalSettings_.softwareDesktopEnabled || !customDesktopVisible_))
             throw Error("disabled", "Desktop is not visible");
         const auto index = widgetIndex();
         const auto& widget = widgets_[index];
-        if (!SupportsStorageRenderer(widget.type) || (IsGroupedWidget(widget) && !IsPresentedStackStorage(widget)))
+        if (!SupportsStorageRenderer(widget.type) || (native && (!widget.IsProjectedStorage() || IsRectEmpty(&widget.bounds))) ||
+            (IsGroupedWidget(widget) && !IsPresentedStackStorage(widget)))
             throw Error("invalid_target", "Use a visible native storage widget");
         if (popupAnimation_.IsAnimating()) throw Error("busy", "Popup animation is active");
         const auto* current = GetOpenPopupWidget();

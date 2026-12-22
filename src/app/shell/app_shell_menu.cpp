@@ -159,7 +159,7 @@ std::vector<snowdesktop::modern_menu::Item> DesktopApp::BuildShellNewMenuItems(
 
 std::wstring DesktopApp::NewDesktopFileDirectory(const DesktopWidget* widget) const
 {
-    if (!widget || !generalSettings_.dockContentStorageEnabled || !IsDockContentWidget(*widget))
+    if (!widget || !UsesWidgetContentStorage(*widget))
         return snowdesktop::desktop_source::Directory();
 
     // Create directly in the component's physical location so Explorer never

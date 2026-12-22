@@ -133,7 +133,7 @@ snowdesktop::control_settings::NativeWidgetSettingsState DesktopApp::CaptureNati
     values.title = WideToUtf8(owner.title);
 #define OWNER_BOOL(name) values.name = owner.name
     OWNER_BOOL(showOnHoverOnly); OWNER_BOOL(keepWhenDesktopHidden);
-    OWNER_BOOL(positionLocked);
+    values.positionLocked = owner.IsProjectedStorage() ? owner.nativeStorageLocked : owner.positionLocked;
     OWNER_BOOL(privacyMode); OWNER_BOOL(singleCellIconMode); OWNER_BOOL(scrollContainerMode); OWNER_BOOL(largeFolderTitleless);
     OWNER_BOOL(titleBarCollapsed); OWNER_BOOL(titleBarExpandOnHover); OWNER_BOOL(showSearchBox); OWNER_BOOL(fanPopup);
 #undef OWNER_BOOL
@@ -156,6 +156,13 @@ snowdesktop::control_settings::NativeWidgetSettingsState DesktopApp::CaptureNati
     state.sourceFolderPath = WideToUtf8(source->FolderSourceAddress());
     state.placement = Object({{"pageId", String(WideToUtf8(owner.gridCell.pageId))}, {"column", Number(owner.gridCell.column)},
         {"row", Number(owner.gridCell.row)}, {"columns", Number(owner.gridSpan.columns)}, {"rows", Number(owner.gridSpan.rows)}});
+    const auto span = owner.NativeSpan();
+    const auto& placement = owner.nativePlacement;
+    state.placement.object.emplace("nativeDesktop", Object({
+        {"projected", Boolean(owner.IsProjectedStorage())}, {"hidden", Boolean(owner.nativeStorageHidden)},
+        {"pageId", String(WideToUtf8(placement.display))}, {"anchorX", Number(placement.anchorX)},
+        {"anchorY", Number(placement.anchorY)}, {"offsetX", Number(placement.x)}, {"offsetY", Number(placement.y)},
+        {"columns", Number(span.columns)}, {"rows", Number(span.rows)}, {"positionLocked", Boolean(owner.nativeStorageLocked)}}));
     state.editable = desktopItemsReady_ && !gridPages_.empty() && !layoutReload_.Pending() && !exitRequested_ && !reloading_ &&
         !pageMutationActive_ && !dragSession_.HasContext() && !dragDropController_.IsTransportActive() && widgetAction_ == WidgetAction::None;
     state.editableKeys = {"title", "showOnHoverOnly", "keepWhenDesktopHidden", "privacyMode",
@@ -163,7 +170,7 @@ snowdesktop::control_settings::NativeWidgetSettingsState DesktopApp::CaptureNati
     if (owner.gridCell.pageId != kDockPageId && !owner.barPlacement.ReplacesDesktop() && !IsGroupedWidget(owner))
         state.editableKeys.push_back("positionLocked");
     if (single_cell_widget::IsDesktopSingleCell(owner)) state.editableKeys.push_back("singleCellIconMode");
-    const bool noncompactCollection = owner.type == DesktopWidgetType::Collection && (owner.gridSpan.columns > 1 || owner.gridSpan.rows > 1);
+    const bool noncompactCollection = owner.type == DesktopWidgetType::Collection && (owner.ViewSpan().columns > 1 || owner.ViewSpan().rows > 1);
     if (noncompactCollection)
     {
         state.editableKeys.push_back("scrollContainerMode");
@@ -297,7 +304,11 @@ bool DesktopApp::ApplyNativeWidgetSettings(const snowdesktop::control_settings::
         }
 #define APPLY_OWNER(name) if (NativeKey(patch, #name)) owner.name = value.name
         APPLY_OWNER(showOnHoverOnly); APPLY_OWNER(keepWhenDesktopHidden);
-        APPLY_OWNER(positionLocked);
+        if (NativeKey(patch, "positionLocked"))
+        {
+            if (owner.IsProjectedStorage()) owner.nativeStorageLocked = value.positionLocked;
+            else owner.positionLocked = value.positionLocked;
+        }
         APPLY_OWNER(privacyMode); APPLY_OWNER(singleCellIconMode); APPLY_OWNER(scrollContainerMode); APPLY_OWNER(largeFolderTitleless);
         APPLY_OWNER(titleBarCollapsed); APPLY_OWNER(titleBarExpandOnHover); APPLY_OWNER(showSearchBox); APPLY_OWNER(fanPopup);
 #undef APPLY_OWNER
@@ -408,6 +419,8 @@ bool DesktopApp::ApplyNativeWidgetSettings(const snowdesktop::control_settings::
                 popupAnimation_.Configure(animation::RuntimePopupEffect() == animation::Fade,
                     animation::RuntimeDurationScale(animation::SpeedScene::Popup) * (owner.fanPopup ? 2.4 : 1.0), !owner.fanPopup);
             }
+            if (owner.IsProjectedStorage() && (NativeKey(patch, "positionLocked") || NativeKey(patch, "showOnHoverOnly")))
+                RefreshNativeWidgets();
             (void)QueueDesktopWidgetComposition(owner.id);
         }
         demoCollectionIdentityCache_.clear();

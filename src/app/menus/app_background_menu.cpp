@@ -94,6 +94,7 @@ constexpr UINT kContextPageSettings = 41558;
 constexpr UINT kContextOfficialWorkshopFilters = 41559;
 constexpr UINT kContextOfficialWorkshopWidgets = 41560;
 constexpr UINT kContextRecommendedWorkshopWidgets = 41561;
+constexpr UINT kContextStorageSettings = 41562;
 
 std::wstring WindowsDesktopSettingsValue(const wchar_t* registration, const wchar_t* name)
 {
@@ -2140,8 +2141,19 @@ UINT DesktopApp::ShowBarWidgetContextMenu(HMENU menu, POINT screenPoint, HWND ow
         : _LFW("app.menu.widget_bar_filter", _LW(surface == AddWidgetSurface::Dock
             ? "app.settings.dock_bar" : "settings.nav.statusBar"));
     const auto buildItems = [&] {
-        return BuildAddWidgetMenuItems(allLuaWidgets, luaWidgets, page, search, filter,
-            nativeLayer && WidgetEngine::IsSteamWorkshopBridgeAvailable(), barFilter, allowDock);
+        const bool storage = nativeLayer && NativeStorageActive();
+        auto items = BuildAddWidgetMenuItems(allLuaWidgets, luaWidgets, page, search, filter,
+            nativeLayer && WidgetEngine::IsSteamWorkshopBridgeAvailable(), barFilter, allowDock || storage);
+        if (nativeLayer && !storage)
+        {
+            modern_menu::Item open{kContextStorageSettings, _LW("app.menu.enable_storage_widgets"),
+                menu_fluent_glyphs::kCollection, true};
+            open.builtinIcon = BuiltinIcon::Collection;
+            if (!items.empty() && !items.front().separator)
+                items.insert(items.begin(), modern_menu::Item{0, L"", L"", false, false, true});
+            items.insert(items.begin(), std::move(open));
+        }
+        return items;
     };
     POINT widgetPoint = screenPoint;
     MONITORINFO info{sizeof(info)};
@@ -2224,7 +2236,7 @@ UINT DesktopApp::ShowBarWidgetContextMenu(HMENU menu, POINT screenPoint, HWND ow
         luaWidgets = allLuaWidgets;
         children = buildItems();
         cataloguePublished = true;
-        if (allowDock || !luaWidgets.empty()) preview.window.PrefetchDesktopWallpaperBackdrop(hwnd_, widgetPoint);
+        if (allowDock || (nativeLayer && NativeStorageActive()) || !luaWidgets.empty()) preview.window.PrefetchDesktopWallpaperBackdrop(hwnd_, widgetPoint);
     };
     const auto refresh = [&](std::vector<modern_menu::Item>& items) {
         preview.Reset();
@@ -2261,7 +2273,14 @@ UINT DesktopApp::ShowBarWidgetContextMenu(HMENU menu, POINT screenPoint, HWND ow
             preview.ConfigureEscape(options);
         });
     preview.window.Close();
-    if (!selected && allowDock)
+    if (nativeLayer && command == kContextStorageSettings)
+    {
+        applyWidget = [this] {
+            ShowSettingsWindow(SettingsRoute::ForPage(SettingsPage::DesktopContentStorage, "desktopContentStorage.widgets"));
+        };
+        return command;
+    }
+    if (!selected && (allowDock || (nativeLayer && NativeStorageActive())))
     {
         const auto native = std::ranges::find(kNativeWidgetMenuEntries, command, &NativeWidgetMenuEntry::command);
         if (native != std::end(kNativeWidgetMenuEntries))

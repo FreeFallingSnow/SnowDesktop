@@ -1,4 +1,5 @@
 #include "lua_stack.h"
+#include "common/constants.h"
 #include "collection_renderer_binding.h"
 #include "widget_group_membership.h"
 
@@ -47,9 +48,26 @@ bool IsStorageMember(const DesktopWidget& widget) noexcept
         (widget.type == DesktopWidgetType::LuaScript && widget.collectionRenderer);
 }
 
+size_t StorageOwner(const std::vector<DesktopWidget>& widgets, std::wstring_view member, bool native)
+{
+    for (size_t i = 0; i < widgets.size(); ++i)
+    {
+        const auto& stack = widgets[i];
+        if (stack.type == DesktopWidgetType::LuaStack && stack.barPlacement.Native() == native &&
+            std::ranges::find(stack.childWidgetIds, member) != stack.childWidgetIds.end()) return i;
+    }
+    return widgets.size();
+}
+
 size_t Owner(const std::vector<DesktopWidget>& widgets, std::wstring_view member)
 {
-    return widget_groups::FindParent(widgets, member, DesktopWidgetType::LuaStack).value_or(widgets.size());
+    const auto first = widget_groups::FindParent(widgets, member, DesktopWidgetType::LuaStack);
+    if (!first) return widgets.size();
+    const auto child = std::ranges::find(widgets, member, &DesktopWidget::id);
+    if (child != widgets.end() && SupportsStorageRenderer(child->type) &&
+        widgets[*first].barPlacement.Native() != child->IsProjectedStorage())
+        return StorageOwner(widgets, member, child->IsProjectedStorage());
+    return *first;
 }
 
 bool PositionLocked(const std::vector<DesktopWidget>& widgets, const DesktopWidget& frame)
@@ -59,6 +77,7 @@ bool PositionLocked(const std::vector<DesktopWidget>& widgets, const DesktopWidg
     {
         const auto owner = Owner(widgets, frame.id);
         if (owner < widgets.size()) return widgets[owner].positionLocked;
+        if (frame.IsProjectedStorage()) return frame.nativeStorageLocked;
     }
     return frame.positionLocked;
 }
@@ -141,8 +160,10 @@ bool MemberDrag::Begin(const std::vector<DesktopWidget>& widgets, size_t owner)
 size_t MemberDrag::OwnerIndex(const std::vector<DesktopWidget>& widgets) const
 {
     if (!Armed()) return widgets.size();
-    const size_t owner = Owner(widgets, memberId_);
-    return owner < widgets.size() && widgets[owner].id == ownerId_ ? owner : widgets.size();
+    const auto owner = std::ranges::find(widgets, ownerId_, &DesktopWidget::id);
+    if (owner == widgets.end() || owner->type != DesktopWidgetType::LuaStack ||
+        std::ranges::find(owner->childWidgetIds, memberId_) == owner->childWidgetIds.end()) return widgets.size();
+    return static_cast<size_t>(owner - widgets.begin());
 }
 
 size_t MemberDrag::MemberIndex(const std::vector<DesktopWidget>& widgets) const
@@ -320,12 +341,16 @@ bool CanCombine(const std::vector<DesktopWidget>& widgets, size_t source, size_t
             if (child->collectionRenderer && collection_renderer::Owner(widgets, id) < widgets.size()) return false;
             if (IsStorageMember(*child))
             {
-                if (hasStorage || dock || targetPlacement.Native() || child->barPlacement.OnBar()) return false;
+                if (hasStorage || dock || child->barPlacement.OnBar() || child->gridCell.pageId == kDockPageId) return false;
+                const bool native = targetPlacement.Native() || widgets[target].IsProjectedStorage();
+                if (native && !widgets[source].barPlacement.Native() && !widgets[source].IsProjectedStorage() &&
+                    !widgets[source].barPlacement.OnBar()) return false;
+                if (native && !SupportsStorageRenderer(child->type)) return false;
                 hasStorage = true;
             }
             if (child->barPlacement.ReplacesDesktop() && id != widgets[source].id && id != widgets[target].id)
                 return false;
-            if (!dock && checkCachedSizes && !Supports(*child, widgets[target].gridSpan)) return false;
+            if (!dock && checkCachedSizes && !Supports(*child, widgets[target].ViewSpan())) return false;
         }
     return true;
 }
@@ -349,16 +374,16 @@ bool Combine(std::vector<DesktopWidget>& widgets, size_t source, size_t target,
         DesktopWidget wrapper;
         wrapper.id = std::move(newId);
         wrapper.type = DesktopWidgetType::LuaStack;
-        if (targetPlacement.Native())
+        if (targetPlacement.Native() || widgets[target].IsProjectedStorage())
         {
             wrapper.barPlacement.position = WidgetBarPosition::NativeDesktop;
             wrapper.nativePlacement = widgets[target].nativePlacement;
         }
-        wrapper.gridCell = widgets[target].gridCell;
-        wrapper.gridSpan = widgets[target].gridSpan;
+        else wrapper.gridCell = widgets[target].gridCell;
+        wrapper.gridSpan = widgets[target].ViewSpan();
         wrapper.showOnHoverOnly = widgets[target].showOnHoverOnly;
         wrapper.keepWhenDesktopHidden = widgets[target].keepWhenDesktopHidden;
-        wrapper.positionLocked = widgets[target].positionLocked;
+        wrapper.positionLocked = PositionLocked(widgets, widgets[target]);
         wrapper.activeCategoryId = widgets[target].id;
         wrapper.childWidgetIds = destination;
         widgets.push_back(std::move(wrapper));
@@ -378,7 +403,7 @@ bool Combine(std::vector<DesktopWidget>& widgets, size_t source, size_t target,
             else if (child.barPlacement.ReplacesDesktop())
                 child.barPlacement = {};
         }
-    wrapper.selected = !dock && !targetPlacement.Native();
+    wrapper.selected = !dock && !wrapper.barPlacement.Native();
     if (resultingOwnerId) *resultingOwnerId = wrapper.id;
     if (memberDrag)
     {
@@ -419,7 +444,7 @@ bool PlaceOnDock(std::vector<DesktopWidget>& widgets, size_t index, WidgetBarPla
 
 void Normalize(std::vector<DesktopWidget>& widgets)
 {
-    std::set<std::wstring> claimed;
+    std::set<std::wstring> claimed, nativeStorage;
     for (auto& wrapper : widgets)
     {
         if (wrapper.type != DesktopWidgetType::LuaStack) continue;
@@ -438,13 +463,16 @@ void Normalize(std::vector<DesktopWidget>& widgets)
             const auto child = std::find_if(widgets.begin(), widgets.end(), [&](const auto& w) {
                 return w.id == id && IsMemberType(w.type) && !w.barPlacement.ReplacesDesktop();
             });
-            if (child == widgets.end() || widget_groups::HasNativeGroup(widgets, *child) || claimed.contains(id)) return true;
+            if (child == widgets.end() || widget_groups::HasNativeGroup(widgets, *child)) return true;
+            auto& owners = wrapper.barPlacement.Native() && SupportsStorageRenderer(child->type) ? nativeStorage : claimed;
+            if (owners.contains(id)) return true;
             if (IsStorageMember(*child))
             {
-                if (hasStorage || dock || wrapper.barPlacement.Native() || child->barPlacement.OnBar()) return true;
+                if (hasStorage || dock || child->barPlacement.OnBar() || child->gridCell.pageId == kDockPageId ||
+                    (wrapper.barPlacement.Native() && !SupportsStorageRenderer(child->type))) return true;
                 hasStorage = true;
             }
-            claimed.insert(id);
+            owners.insert(id);
             if (dock) ClearDockStackMemberPlacement(*child);
             return false;
         });
@@ -465,6 +493,15 @@ void Dissolve(std::vector<DesktopWidget>& widgets)
                 if (child.id == wrapper.childWidgetIds.front() && IsMemberType(child.type) &&
                     (!dock || !child.barPlacement.ReplacesDesktop()))
                 {
+                    if (wrapper.barPlacement.Native() && SupportsStorageRenderer(child.type))
+                    {
+                        // Unwrapping this view must never move the software grid cell.
+                        child.nativePlacement = wrapper.nativePlacement;
+                        child.nativeStorageSpan = wrapper.gridSpan;
+                        child.nativeStorageLocked = wrapper.positionLocked;
+                        child.nativeStorageHidden = false;
+                        break;
+                    }
                     if (dock)
                         SetDockPlacement(child, wrapper.barPlacement);
                     else

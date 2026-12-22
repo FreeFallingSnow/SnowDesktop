@@ -27,9 +27,13 @@ public:
         std::function<bool()> enabled, modal;
         std::function<std::vector<Item>()> collect;
         std::function<void(std::span<const Item>)> save;
+        std::function<void(std::span<const Item>)> projectStorage;
+        std::function<void(Item&)> resolveStorage;
+        std::function<LONG(const Item&)> visibleHeight;
+        std::function<LRESULT(HWND, const std::wstring&, UINT, WPARAM, LPARAM, POINT)> storageInput;
         std::function<void(const Item&, ID2D1DeviceContext*, const Display&, POINT,
             snowdesktop::widget_runtime::WidgetSurfacePaint*)> draw;
-        std::function<Hit(const Item&, POINT)> hit;
+        std::function<Hit(const Item&, POINT, bool)> hit;
         std::function<bool(const Item&, POINT, POINT)> placeholder;
         std::function<void(const std::wstring&, POINT, POINT)> menu;
         std::function<float()> zoom;
@@ -42,12 +46,13 @@ public:
         std::function<void()> focusInput;
         std::function<unsigned(const std::wstring&, bool)> press;
         std::function<void(unsigned)> release;
-        std::function<bool(const Item&, POINT)> drop;
+        std::function<bool(const Item&, POINT, bool)> drop;
         std::function<void(const std::wstring&, int)> scroll;
     };
     NativeWidgetLayer(WidgetEngine& engine, Services services);
     ~NativeWidgetLayer();
     void Refresh();
+    void SyncStorageViews();
     void CheckOrder();
     HWND CoverageRoot() const;
     void SetCoverage(std::span<const RECT> screenRects);

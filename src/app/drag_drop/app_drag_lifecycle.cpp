@@ -1,5 +1,6 @@
 #include "ui/input/private_pointer.h"
 #include "app/app.h"
+#include "app/widgets/native_widget_layer.h"
 #include "system/status_bar/status_bar.h"
 #include "app/drag_drop/desktop_drop_feedback.h"
 #include "dock/dock_window_rules.h"
@@ -347,6 +348,12 @@ void DesktopApp::PresentPointerInteractionFrame(
         bool previous;
         ~PointerFrameScope() { active = previous; }
     } pointerFrameScope{presentingPointerInteractionFrame_, previousPointerFrame};
+    if (NativeStorageActive() && dragSession_.IsActive())
+    {
+        InvalidateNativeStorageAt(dragSession_.CurrentPoint());
+        if (nativeWidgets_ && !dragSession_.SourceList().originWidgetId.empty())
+            nativeWidgets_->Invalidate(dragSession_.SourceList().originWidgetId, std::nullopt);
+    }
 
     if (folderPreview_ && marqueeActive_ && marqueeDockFolderPopup_)
     {
@@ -1066,6 +1073,7 @@ bool DesktopApp::IsOwnedPointerCaptureWindow(HWND window) const
     return window &&
         (window == hwnd_ ||
          IsPersistentDockHostWindow(window) ||
+         (nativeWidgets_ && nativeWidgets_->Owns(window)) ||
          window == floatingPopupHwnd_);
 }
 

@@ -83,24 +83,41 @@ snowdesktop::control::ElementSnapshot DesktopApp::ApplicationControlElements()
                 element.selected = item->IsSelected();
             }
         }
+    }
+    const bool windowsStorage = NativeStorageActive() && nativeWidgets_;
+    if ((generalSettings_.softwareDesktopEnabled && customDesktopVisible_) || windowsStorage)
+    {
         for (const auto& container : containers_)
         {
             auto* widget = dynamic_cast<WidgetContainer*>(container.get());
             if (!widget || !widget->GetWidgetData() ||
                 (IsGroupedWidget(*widget->GetWidgetData()) && !IsPresentedStackStorage(*widget->GetWidgetData()))) continue;
             const auto* data = widget->GetWidgetData();
-            const std::string root = "widget/" + Key(data->id);
+            if (windowsStorage && (!data->IsProjectedStorage() ||
+                (data->HasCollectionRenderer() && !widget->UsesNativeDragPresentation()))) continue;
+            const auto stack = windowsStorage ? snowdesktop::lua_stack::Owner(widgets_, data->id) : widgets_.size();
+            const auto& owner = stack < widgets_.size() ? widgets_[stack] : *data;
+            const std::string surface = windowsStorage ? "native-desktop-widget" : "widget";
+            const std::string root = surface + "/" + Key(owner.id);
             const RECT frame = widget->GetFrameRect();
-            const auto window = widget->IsPopupHosted() && IsWindow(floatingPopupHwnd_) ? floatingPopupHwnd_ : hwnd_;
-            auto& parent = add(root, {}, "widget", "group", widget->GetTitle(), frame, frame, window,
+            const auto window = widget->IsPopupHosted() && IsWindow(floatingPopupHwnd_) ? floatingPopupHwnd_ :
+                windowsStorage ? nativeWidgets_->WindowFor(owner.id) : hwnd_;
+            if (windowsStorage && (!window || IsRectEmpty(&frame) || !IsWindowVisible(window))) continue;
+            auto& parent = add(root, {}, surface, "group", widget->GetTitle(), frame, frame, window,
                 {"hover", "contextMenu", "scroll", "drop"});
             parent.widgetId = data->id; parent.selected = data->selected; parent.expanded = !widget->IsCollapsed();
+            if (windowsStorage)
+            {
+                parent.nativeControlKey = WideToUtf8(data->id);
+                parent.actions.push_back("click");
+                parent.actions.push_back("doubleClick");
+            }
             for (const auto& control : widget->GetControlRegions())
             {
                 std::vector<std::string> actions{"click", "hover"};
                 if (control.hit == WidgetHit::MoveHandle) actions = {"drag", "hover", "contextMenu"};
                 if (control.hit == WidgetHit::ResizeHandle || control.role == "separator") actions = {"drag", "hover"};
-                auto& child = add(root + "/" + Key(control.key), root, "widget", control.role, control.name,
+                auto& child = add(root + "/" + Key(control.key), root, surface, control.role, control.name,
                     control.bounds, frame, window, std::move(actions));
                 child.widgetId = data->id; child.nativeControlKey = WideToUtf8(control.key);
                 child.checked = control.checked; child.selected = control.selected;
@@ -118,7 +135,7 @@ snowdesktop::control::ElementSnapshot DesktopApp::ApplicationControlElements()
                 auto* item = slot->GetItem(); if (!item) continue;
                 const auto key = ItemKey(*item);
                 const auto ordinal = occurrences[key]++;
-                auto& child = add(root + "/member/" + key + "/" + std::to_string(ordinal), root, "widget", "item",
+                auto& child = add(root + "/member/" + key + "/" + std::to_string(ordinal), root, surface, "item",
                     item->GetTitle(), slot->GetBounds(), widget->GetContentViewportRect(), window,
                     {"click", "doubleClick", "contextMenu", "hover", "drag", "drop"});
                 child.selected = item->IsSelected(); child.widgetId = data->id;
@@ -385,9 +402,15 @@ snowdesktop::control::ElementSnapshot DesktopApp::ApplicationControlElements()
         result.coveredSurfaces.push_back("native-desktop-widget");
         for (const auto& owner : widgets_)
         {
-            if (!owner.barPlacement.Native()) continue;
+            if (!owner.barPlacement.Native() && !owner.IsProjectedStorage()) continue;
             const auto content = FindWidgetIndexById(nativeWidgets_->PresentedContentId(owner.id));
-            if (content >= widgets_.size()) continue;
+            if (content >= widgets_.size() || SupportsStorageRenderer(widgets_[content].type)) continue;
+            if (widgets_[content].collectionRenderer && windowsStorage)
+            {
+                const auto& storage = ResolveLuaWidgetFrameOwner(widgets_[content]);
+                const auto* view = NativeStorageContainer(storage.id);
+                if (view && view->UsesNativeDragPresentation()) continue;
+            }
             const auto* active = &widgets_[content];
             const auto window = nativeWidgets_->WindowFor(owner.id);
             const auto bounds = nativeWidgets_->Bounds(owner.id);
@@ -399,7 +422,7 @@ snowdesktop::control::ElementSnapshot DesktopApp::ApplicationControlElements()
                 {"hover", "click", "doubleClick", "drag", "contextMenu", "scroll", "drop"});
             element.widgetId = active->id;
             element.nativeControlKey = WideToUtf8(active->id);
-            if (owner.positionLocked) continue;
+            if (snowdesktop::lua_stack::PositionLocked(widgets_, owner)) continue;
             DesktopWidget model;
             model.type = DesktopWidgetType::LuaScript;
             model.id = active->id;

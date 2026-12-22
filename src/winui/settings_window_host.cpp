@@ -1975,7 +1975,7 @@ struct SettingsWindowHost::Impl
             }
         };
         general.confirmDockContentStorage = [weak](std::uint64_t generation,
-            const std::wstring& path, std::function<void(bool)> completed) {
+            const std::wstring& path, bool includeWidgets, std::function<void(bool)> completed) {
             const auto state = weak.lock();
             if (!state || !state->alive.load() || !state->owner)
             {
@@ -1983,7 +1983,7 @@ struct SettingsWindowHost::Impl
                 return;
             }
             ReadStorageEntriesInBackground(state->dispatcher, path,
-                [weak, generation, path, completed = std::move(completed)](
+                [weak, generation, path, includeWidgets, completed = std::move(completed)](
                     std::optional<std::vector<std::wstring>> entries) mutable {
                     const auto state = weak.lock();
                     if (!state || !state->alive.load() || !state->owner || !state->owner->shell ||
@@ -2003,7 +2003,8 @@ struct SettingsWindowHost::Impl
                     shell_impl::SettingsShellDialogRequest dialog;
                     dialog.generation = generation;
                     dialog.title = owner.L("settings.desktopContentStorage.title");
-                    dialog.message = owner.L("settings.desktopContentStorage.confirmEnable") + L"\n\n" + path;
+                    dialog.message = owner.L(includeWidgets ? "settings.desktopContentStorage.confirmWidgets" :
+                        "settings.desktopContentStorage.confirmEnable") + L"\n\n" + path;
                     dialog.primaryButtonText = owner.L("settings.dialog.confirm");
                     dialog.closeButtonText = owner.L("settings.dialog.cancel");
                     dialog.defaultClose = true;

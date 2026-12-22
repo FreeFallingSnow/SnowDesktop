@@ -87,6 +87,12 @@ visible rectangle to choose a coordinate, then send raw private pointer events.
 With capability `nativeDesktopWidgets:1` the private device also routes to the
 active native desktop widget windows. Snapshot roots use surface
 `native-desktop-widget` with move and resize children on unlocked frames.
+With `nativeStorageWidgets:1` this surface also includes storage widgets when
+`nativeStorageWidgetsEnabled` is active. Children use the same member, search,
+tab and button hit regions as the software desktop. The root ID identifies
+the frame. Its `nativeControlKey` identifies the displayed member. Hidden
+and overflow widgets have no interactive frame. Use `settings.catalog` with
+a `native-widget` target to inspect the independent placement.
 Lua view nodes use `lua` and the active member's ID. A settled component
 panel uses `lua-popup`. These bounds are screen pixels on the selected display.
 
@@ -550,6 +556,14 @@ folder source paths are read-only here; use the existing placement operation
 for layout changes. Native configuration applies through the shared host
 transaction and reports a persistence failure instead of successful application
 when the previous model must be restored.
+The optional read-only `placement.nativeDesktop` object describes the independent
+Windows desktop placement of the same storage ID. It reports `projected` (currently
+shown on that surface), `hidden` (explicitly hidden there), the display-role
+`pageId`, `anchorX`, `anchorY` in ten-thousandths of the available travel,
+logical `offsetX`, `offsetY` within the anchored group, `columns`, `rows` and
+`positionLocked`. The outer grid fields always describe the software desktop.
+The writable lock targets the projected placement. Read the catalog again
+after switching desktops. Membership, groups and content settings are shared.
 Legacy callers must omit `showTitle` and `bottomBarHover` when changing or
 resetting a `native-widget` target. Collection bottom-bar behavior comes from
 the saved layout and the native creation defaults.
@@ -639,7 +653,7 @@ is independent of the Lua component `apiVersion`.
 | `widgets.agentActions` | `{id}` | English descriptions and argument types of actions declared by the loaded Lua instance |
 | `widgets.invokeAgentAction` | `{id,action,arguments?}` | Validate the named action and arguments, then deliver an untrusted `agent.action` event to that instance |
 | `widgets.place` | `{id,pageId,column,row,columns,rows,ifLayoutRevision}` | Move or resize a desktop component using the existing displacement rules. Bar-only components have no desktop placement. |
-| `widgets.open` | `{id}` | Request a standalone native storage widget's popup |
+| `widgets.open` | `{id}` | Open a visible storage widget's popup. With nativeStorageWidgets:1 this includes cards projected on the Windows desktop. Hidden and overflow cards have no popup anchor. |
 | `widgets.close` | `{}` | Request closing the current storage popup |
 | `navigation.open` | `{}` | Open Quick Navigation |
 | `navigation.close` | `{}` | Close Quick Navigation |

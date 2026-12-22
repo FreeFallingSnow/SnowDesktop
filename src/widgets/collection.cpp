@@ -89,8 +89,8 @@ static bool CollectionTitlelessActive(const Collection* widget)
     return data && !widget->IsPopupHosted() &&
         snowdesktop::collection_titleless_rules::IsActive(
             data->largeFolderTitleless,
-            data->gridSpan.columns,
-            data->gridSpan.rows);
+            data->ViewSpan().columns,
+            data->ViewSpan().rows);
 }
 
 static snowdesktop::collection_titleless_rules::DenseLayout
@@ -101,7 +101,7 @@ CollectionDenseLayout(Collection* widget)
     const auto metrics = CollectionVisualMetrics(widget);
     auto dense = snowdesktop::collection_titleless_rules::ResolveDenseLayout(
         widget->GetFrameRect(),
-        data->gridSpan.columns, data->gridSpan.rows,
+        data->ViewSpan().columns, data->ViewSpan().rows,
         metrics.iconSize, metrics.sideInset, metrics.topInset,
         widget->GetLayoutSpacingScale());
     dense.geometry.scrolling = data->scrollContainerMode;
@@ -120,7 +120,7 @@ static snowdesktop::widget_item_layout::Layout CollectionLocalLayout(
         content = CollectionScrollContentRect(widget);
     else if (snowdesktop::widget_item_layout::CollectionUsesFullFrame(
             data->scrollContainerMode,
-            data->gridSpan.columns, data->gridSpan.rows))
+            data->ViewSpan().columns, data->ViewSpan().rows))
         // Large folders have no title bar; fixed rows use the complete frame.
         content = widget->GetFrameRect();
     else
@@ -138,7 +138,7 @@ static snowdesktop::widget_item_layout::Layout CollectionLocalLayout(
             widget->GetListSpacing(), snowdesktop::list_detail_rules::ListColumns(*data));
     }
     auto layout = snowdesktop::widget_item_layout::ResolveGrid(
-        content, std::max(1, data->gridSpan.columns), fixedRows,
+        content, std::max(1, data->ViewSpan().columns), fixedRows,
         metrics.minimumGridWidth, metrics.minimumGridHeight,
         spacing);
     const int savedTitleHeight = std::max(0,
@@ -147,7 +147,7 @@ static snowdesktop::widget_item_layout::Layout CollectionLocalLayout(
     if (!data->scrollContainerMode && savedTitleHeight > 0)
     {
         layout = snowdesktop::widget_item_layout::ResolveGrid(
-            content, std::max(1, data->gridSpan.columns), fixedRows,
+            content, std::max(1, data->ViewSpan().columns), fixedRows,
             metrics.minimumGridWidth, metrics.minimumGridHeight + savedTitleHeight, spacing);
         layout = snowdesktop::widget_item_layout::CompressFixedGridRows(
             layout, savedTitleHeight);
@@ -213,9 +213,9 @@ static size_t GetCollectionPhysicalCapacity(
         ? collection->GetWidgetData() : nullptr;
     if (!widget) return 0;
     if (snowdesktop::widget_item_layout::IsCompactCollectionSpan(
-            widget->gridSpan.columns, widget->gridSpan.rows)) return 4;
-    int columns = std::max(1, widget->gridSpan.columns);
-    int rows = std::max(1, widget->gridSpan.rows);
+            widget->ViewSpan().columns, widget->ViewSpan().rows)) return 4;
+    int columns = std::max(1, widget->ViewSpan().columns);
+    int rows = std::max(1, widget->ViewSpan().rows);
     if (CollectionTitlelessActive(collection))
     {
         const auto dense = CollectionDenseLayout(
@@ -242,8 +242,8 @@ GetCollectionPresentation(
             GetCollectionPhysicalCapacity(collection),
             snowdesktop::widget_item_layout::
                 IsCompactCollectionSpan(
-                    widget->gridSpan.columns,
-                    widget->gridSpan.rows),
+                    widget->ViewSpan().columns,
+                    widget->ViewSpan().rows),
             compatibleItemDrag);
 }
 
@@ -298,12 +298,12 @@ static RECT GetCollectionSlotRect(const Collection* collection, size_t slot, REC
     if (!data || !app) return {};
 
     bool compact = snowdesktop::widget_item_layout::IsCompactCollectionSpan(
-        data->gridSpan.columns, data->gridSpan.rows);
+        data->ViewSpan().columns, data->ViewSpan().rows);
     if (compact)
         return GetCollectionCompactSlotRect(collection, slot, body,
             collection->Cu(6.0f));
 
-    int rows = std::max(1, data->gridSpan.rows);
+    int rows = std::max(1, data->ViewSpan().rows);
     (void)body;
     return snowdesktop::widget_item_layout::ItemRect(
         CollectionLocalLayout(const_cast<Collection*>(collection), rows),
@@ -432,7 +432,7 @@ void Collection::DrawContent(ID2D1DeviceContext* context, RECT body)
     const bool scrolling = data_->scrollContainerMode;
     const RECT viewport = scrolling ? GetContentViewportRect() : GetFrameRect();
     bool compact = snowdesktop::widget_item_layout::IsCompactCollectionSpan(
-        data_->gridSpan.columns, data_->gridSpan.rows);
+        data_->ViewSpan().columns, data_->ViewSpan().rows);
     const int titlelessIconSize = titleless
         ? CollectionDenseLayout(this).iconSize : 0;
     auto& slots = GetSlots();
@@ -901,7 +901,7 @@ RECT Collection::GetAllButtonRect() const
     if (!data_ || !app_) return {};
     if (data_->scrollContainerMode) return {};
     RECT body = GetBodyRect();
-    bool compact = data_->gridSpan.columns <= 1 && data_->gridSpan.rows <= 1;
+    bool compact = data_->ViewSpan().columns <= 1 && data_->ViewSpan().rows <= 1;
     if (compact)
     {
         InflateRect(&body, -Cu(6.0f), -Cu(6.0f));
@@ -1004,7 +1004,7 @@ WidgetHit Collection::HitTestWidget(POINT pt) const
 
     if (base == WidgetHit::MoveHandle) return base;
 
-    const bool compact = data_->gridSpan.columns <= 1 && data_->gridSpan.rows <= 1;
+    const bool compact = data_->ViewSpan().columns <= 1 && data_->ViewSpan().rows <= 1;
     if (compact)
         return base == WidgetHit::Content ? WidgetHit::CollectionOpenBtn : base;
 
@@ -1047,7 +1047,7 @@ HitRegion Collection::HitTestDrag(POINT pt, Slot*& outSlot)
 
     if (data_ && !data_->scrollContainerMode &&
         !snowdesktop::widget_item_layout::IsCompactCollectionSpan(
-            data_->gridSpan.columns, data_->gridSpan.rows))
+            data_->ViewSpan().columns, data_->ViewSpan().rows))
     {
         const RECT allButton = GetAllButtonRect();
         if (!IsRectEmptyRect(allButton) &&
@@ -1276,7 +1276,7 @@ int Collection::GetMemberColumnCount() const
 {
     if (!data_ || IsSingleCellPresentation() ||
         (!data_->scrollContainerMode && !CollectionTitlelessActive(this)))
-        return data_ ? std::max(1, data_->gridSpan.columns) : 1;
+        return data_ ? std::max(1, data_->ViewSpan().columns) : 1;
     return CollectionLocalLayout(
         const_cast<Collection*>(this)).horizontal.count;
 }

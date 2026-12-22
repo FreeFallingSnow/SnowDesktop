@@ -125,7 +125,7 @@ bool DesktopApp::IsStoredDesktopContentPath(const std::wstring& path) const
 
 std::wstring DesktopApp::ActiveDesktopContentDirectory() const
 {
-    if (!generalSettings_.dockContentStorageEnabled) return desktopContentManagedDirectory_;
+    if (!generalSettings_.UsesContentStorage()) return desktopContentManagedDirectory_;
     return contentDirectory::Directory(generalSettings_.dockContentStorageDirectory);
 }
 
@@ -260,7 +260,7 @@ void DesktopApp::ContinueDockContentMigration()
         nextDesktopContentCheck_ = std::min(nextDesktopContentCheck_,
             static_cast<std::uint64_t>(GetTickCount64()) + retryDelayMs);
     };
-    const bool enabled = generalSettings_.dockContentStorageEnabled;
+    const bool enabled = generalSettings_.UsesContentStorage();
     const fs::path desktop = snowdesktop::desktop_source::Directory();
     const auto configured = generalSettings_.dockContentStorageDirectory;
     if (desktop.empty()) return;
@@ -313,22 +313,30 @@ void DesktopApp::ContinueDockContentMigration()
         return index < items_.size() && !items_[index].parsingName.empty() ? items_[index].parsingName : key;
     };
 
-    // A mapping provides another route to an item. Only an actual placement
-    // in Dock or one of its storage components gives it Dock ownership.
-    std::unordered_set<std::wstring> dockOwned;
+    // Membership, not the active desktop, owns a physical file. Resolve group
+    // members once via their source widgets and never traverse mapped folders.
+    std::unordered_set<std::wstring> storageOwned;
     std::vector<std::wstring> references;
     for (const auto& entry : dockEntries_)
         if (entry.type == DockEntryType::DesktopItem)
         {
             references.push_back(entry.reference);
-            if (!entry.keepOnDesktop) dockOwned.insert(ToUpperInvariant(actualPath(entry.reference)));
+            if (!entry.keepOnDesktop) storageOwned.insert(ToUpperInvariant(actualPath(entry.reference)));
         }
     for (const auto& widget : widgets_)
     {
         if (widget.type != DesktopWidgetType::Collection && widget.type != DesktopWidgetType::FileCategories) continue;
         references.insert(references.end(), widget.itemKeys.begin(), widget.itemKeys.end());
-        if (IsDockContentWidget(widget))
-            for (const auto& key : widget.itemKeys) dockOwned.insert(ToUpperInvariant(actualPath(key)));
+        if (!UsesWidgetContentStorage(widget)) continue;
+        for (const auto& key : widget.itemKeys)
+        {
+            const fs::path path(actualPath(key));
+            // Personal and public desktops follow the same Shell move
+            // policy as the Dock. Never move a folder into itself.
+            if (path.is_absolute() && contentDirectory::Contains(path.lexically_normal(), storageDirectory.lexically_normal()))
+                continue;
+            storageOwned.insert(ToUpperInvariant(path.wstring()));
+        }
     }
 
     std::unordered_set<std::wstring> visited;
@@ -340,8 +348,8 @@ void DesktopApp::ContinueDockContentMigration()
         const auto actualKey = ToUpperInvariant(path.wstring());
         if (!visited.insert(actualKey).second || !path.has_filename()) return;
         const bool stored = contentDirectory::IsTopLevelFile(storageDirectory, path);
-        const bool collectedInDock = dockOwned.contains(actualKey);
-        const bool belongsInStorage = enabled && collectedInDock;
+        const bool collected = storageOwned.contains(actualKey);
+        const bool belongsInStorage = enabled && collected;
         // Compare only files which span the extra directory and Windows.
         // Two Windows desktop folders never form a pair with each other.
         if (stored && !snowdesktop::shell_item_visibility::IsAlwaysHidden(actualKey))
@@ -353,7 +361,7 @@ void DesktopApp::ContinueDockContentMigration()
                 if (index >= items_.size() || !PathsEqualInsensitive(items_[index].parsingName, other)) continue;
                 const bool shared = !PathsEqualInsensitive(root.wstring(), desktop.wstring());
                 const bool keepStored = !shared && enabled &&
-                    (collectedInDock || dockOwned.contains(ToUpperInvariant(other)));
+                    (collected || storageOwned.contains(ToUpperInvariant(other)));
                 candidates.push_back({path.wstring(), items_[index].parsingName, shared, keepStored});
             }
         }

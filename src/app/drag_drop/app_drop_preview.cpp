@@ -792,12 +792,14 @@ DropPreviewList DesktopApp::BuildDropPreviewList(const DragSourceList& sourceLis
         if (preview.targetWidget->dateHeaders && reorder)
             return preview;
         preview.fileBacked = !reorder && IsDropFileBacked(sourceList, preview.targetKind, preview.action);
-        if (preview.fileBacked && generalSettings_.dockContentStorageEnabled && preview.targetKind == DropTargetKind::KeyedWidget &&
-            preview.targetWidget && IsDockContentWidget(*preview.targetWidget) &&
-            (!sourceList.hasOriginWidget || sourceList.originWidgetId != preview.targetWidget->id))
+        if (preview.fileBacked && preview.targetKind == DropTargetKind::KeyedWidget &&
+            preview.targetWidget && UsesWidgetContentStorage(*preview.targetWidget) &&
+            (generalSettings_.nativeStorageWidgetsEnabled || !sourceList.hasOriginWidget ||
+                sourceList.originWidgetId != preview.targetWidget->id))
         {
             const auto paths = sourceList.FilePaths();
-            preview.storeInDockDirectory = paths.size() == sourceList.entries.size() && AreDesktopContentPaths(paths);
+            preview.storeInDockDirectory = generalSettings_.nativeStorageWidgetsEnabled ||
+                (paths.size() == sourceList.entries.size() && AreDesktopContentPaths(paths));
         }
         for (const auto* entry : snowdesktop::desktop_icon_drop_order::WidgetInsertionSources(
                 sourceList, savedPageIds_))

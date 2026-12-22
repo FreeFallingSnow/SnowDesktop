@@ -758,6 +758,7 @@ constexpr StaticSearchDefinition kStaticSearchDefinitions[] = {
         "app.settings.widgets_runtime_diagnostics",
         "settings.developer.tools.description"},
     {SettingsPage::DesktopContentStorage, "desktopContentStorage.enabled", "settings.desktopContentStorage.enabled", "settings.desktopContentStorage.description"},
+    {SettingsPage::DesktopContentStorage, "desktopContentStorage.widgets", "settings.desktopContentStorage.widgets", "settings.desktopContentStorage.widgetsDescription"},
     {SettingsPage::DiagnosticLogs, "diagnostic-logs.export", "settings.logs.export.button", "settings.logs.export.description"},
     {SettingsPage::DiagnosticLogs, "debug.logs.all", "settings.debug.logs.all", "settings.debug.logs.description"},
     {SettingsPage::DiagnosticLogs, "debug.logs.runtime", "settings.debug.logs.runtime", "settings.debug.logs.description"},

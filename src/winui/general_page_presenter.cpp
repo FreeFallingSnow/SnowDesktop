@@ -286,6 +286,7 @@ struct GeneralPagePresenter::Impl
 
     muxc::StackPanel desktopContentStorageRoot{nullptr};
     muxc::ToggleSwitch dockStorageToggle{nullptr};
+    muxc::ToggleSwitch storageWidgetsToggle{nullptr};
     muxc::Button dockStorageBrowse{nullptr};
     muxc::Button dockStorageOpen{nullptr};
     muxc::Button dockStorageReset{nullptr};
@@ -293,8 +294,10 @@ struct GeneralPagePresenter::Impl
     muxc::InfoBar dockStorageMigrationNotice{nullptr};
     muxc::ProgressBar dockStorageProgress{nullptr};
     SettingRow dockStorageToggleRow;
+    SettingRow storageWidgetsToggleRow;
     SettingRow dockStorageDirectoryRow;
     winrt::event_token dockStorageToggleToken{};
+    winrt::event_token storageWidgetsToggleToken{};
     winrt::event_token dockStorageBrowseToken{};
     winrt::event_token dockStorageOpenToken{};
     std::wstring dockStorageDirectory;
@@ -475,6 +478,7 @@ struct GeneralPagePresenter::Impl
         muxc::StackPanel storageRows;
         presenter_controls::InitializeSettingsGroup(storageGroup, nullptr, storageRows, cardStyle);
         dockStorageToggle = muxc::ToggleSwitch{};
+        storageWidgetsToggle = muxc::ToggleSwitch{};
         dockStorageBrowse = muxc::Button{};
         dockStorageOpen = muxc::Button{};
         muxc::StackPanel directoryActions;
@@ -484,8 +488,9 @@ struct GeneralPagePresenter::Impl
         directoryActions.Children().Append(dockStorageBrowse);
         directoryActions.Children().Append(dockStorageOpen);
         dockStorageToggleRow.Initialize(dockStorageToggle);
+        storageWidgetsToggleRow.Initialize(storageWidgetsToggle);
         dockStorageDirectoryRow.Initialize(directoryActions, 0.0);
-        for (auto* row : {&dockStorageToggleRow, &dockStorageDirectoryRow})
+        for (auto* row : {&dockStorageToggleRow, &storageWidgetsToggleRow, &dockStorageDirectoryRow})
         {
             row->SetControlAlignment(mux::HorizontalAlignment::Right);
             storageRows.Children().Append(row->root);
@@ -1028,33 +1033,39 @@ struct GeneralPagePresenter::Impl
         }
     }
 
+    void ToggleContentStorage(bool widgets)
+    {
+        if (closed || !active || !hasSnapshot || updatingControls || dockStorageConfirmation ||
+            dockStorageMigration.running || (!widgets && storageWidgetsToggle.IsOn())) return;
+        const auto field = widgets ? &GeneralSettings::nativeStorageWidgetsEnabled : &GeneralSettings::dockContentStorageEnabled;
+        const auto& toggle = widgets ? storageWidgetsToggle : dockStorageToggle;
+        if (!toggle.IsOn())
+        {
+            CommitGeneral([field](GeneralSettings& settings) { settings.*field = false; });
+            return;
+        }
+        updatingControls = true;
+        toggle.IsOn(false);
+        updatingControls = false;
+        if (!actions.confirmDockContentStorage) return;
+
+        dockStorageConfirmation = std::make_shared<const std::wstring>(dockStorageDirectory);
+        RefreshDockStorageMigration();
+        actions.confirmDockContentStorage(generation, *dockStorageConfirmation, widgets,
+            [this, field, pending = std::weak_ptr{dockStorageConfirmation}](bool confirmed) {
+                const auto directory = pending.lock();
+                if (!directory) return;
+                dockStorageConfirmation.reset();
+                RefreshDockStorageMigration();
+                if (confirmed && *directory == dockStorageDirectory && !dockStorageMigration.running)
+                    CommitGeneral([field](GeneralSettings& settings) { settings.*field = true; });
+            });
+    }
+
     void HookEvents()
     {
-        dockStorageToggleToken = dockStorageToggle.Toggled([this](auto&&, auto&&) {
-            if (closed || !active || !hasSnapshot || updatingControls || dockStorageConfirmation ||
-                dockStorageMigration.running) return;
-            if (!dockStorageToggle.IsOn())
-            {
-                CommitGeneral([](GeneralSettings& settings) { settings.dockContentStorageEnabled = false; });
-                return;
-            }
-            updatingControls = true;
-            dockStorageToggle.IsOn(false);
-            updatingControls = false;
-            if (!actions.confirmDockContentStorage) return;
-
-            dockStorageConfirmation = std::make_shared<const std::wstring>(dockStorageDirectory);
-            RefreshDockStorageMigration();
-            actions.confirmDockContentStorage(generation, *dockStorageConfirmation,
-                [this, pending = std::weak_ptr{dockStorageConfirmation}](bool confirmed) {
-                    const auto directory = pending.lock();
-                    if (!directory) return;
-                    dockStorageConfirmation.reset();
-                    RefreshDockStorageMigration();
-                    if (confirmed && *directory == dockStorageDirectory && !dockStorageMigration.running)
-                        CommitGeneral([](GeneralSettings& settings) { settings.dockContentStorageEnabled = true; });
-            });
-        });
+        dockStorageToggleToken = dockStorageToggle.Toggled([this](auto&&, auto&&) { ToggleContentStorage(false); });
+        storageWidgetsToggleToken = storageWidgetsToggle.Toggled([this](auto&&, auto&&) { ToggleContentStorage(true); });
         dockStorageBrowseToken = dockStorageBrowse.Click([this](auto&&, auto&&) {
             if (closed || !active || dockStorageConfirmation || !actions.selectDockContentStorageDirectory) return;
             const auto selected = actions.selectDockContentStorageDirectory();
@@ -1378,7 +1389,8 @@ struct GeneralPagePresenter::Impl
             }
             dockStorageCrossVolume = desktopVolume && storageVolume && *desktopVolume != *storageVolume;
         }
-        dockStorageEnabled = settings.dockContentStorageEnabled;
+        dockStorageEnabled = settings.UsesContentStorage();
+        storageWidgetsToggle.IsOn(settings.nativeStorageWidgetsEnabled);
         dockStorageToggle.IsOn(dockStorageEnabled);
         dockStorageHasCustomDirectory = !settings.dockContentStorageDirectory.empty();
         dockStorageOpen.IsEnabled(!dockStorageDirectory.empty() && static_cast<bool>(actions.openDockContentStorageDirectory));
@@ -1615,7 +1627,8 @@ struct GeneralPagePresenter::Impl
         const auto& status = dockStorageMigration;
         const bool editing = !status.running && !dockStorageConfirmation;
         const bool canChangeDirectory = editing && !dockStorageEnabled && !status.locationLocked;
-        dockStorageToggle.IsEnabled(editing);
+        dockStorageToggle.IsEnabled(editing && !storageWidgetsToggle.IsOn());
+        storageWidgetsToggle.IsEnabled(editing);
         dockStorageBrowse.IsEnabled(canChangeDirectory);
         dockStorageReset.IsEnabled(canChangeDirectory && dockStorageHasCustomDirectory);
         const bool visible = status.running;
@@ -1720,12 +1733,15 @@ struct GeneralPagePresenter::Impl
     void RefreshLocalizedText()
     {
         dockStorageToggleRow.SetText(L("settings.desktopContentStorage.enabled"), L("settings.desktopContentStorage.description"));
+        storageWidgetsToggleRow.SetText(L("settings.desktopContentStorage.widgets"),
+            L("settings.desktopContentStorage.widgetsDescription"));
         RefreshDockStorageMigration();
         RefreshDockStorageDirectoryText();
         presenter_controls::ConfigureRestoreDefaultButton(dockStorageReset, L("app.settings.restore_default"));
         dockStorageBrowse.Content(winrt::box_value(L("settings.desktopContentStorage.chooseDirectory")));
         dockStorageOpen.Content(winrt::box_value(L("app.settings.open")));
         muxa::AutomationProperties::SetName(dockStorageToggle, dockStorageToggleRow.label.Text());
+        muxa::AutomationProperties::SetName(storageWidgetsToggle, storageWidgetsToggleRow.label.Text());
         muxa::AutomationProperties::SetName(dockStorageBrowse, L("settings.desktopContentStorage.chooseDirectory"));
         muxa::AutomationProperties::SetName(dockStorageOpen, L("app.interact.open_folder"));
         if (closed) return;
@@ -2291,6 +2307,7 @@ struct GeneralPagePresenter::Impl
             enableSoftwareDesktopButton.Click(enableSoftwareDesktopToken);
             softwareDesktopToggle.Toggled(softwareDesktopToken);
             dockStorageToggle.Toggled(dockStorageToggleToken);
+            storageWidgetsToggle.Toggled(storageWidgetsToggleToken);
             dockStorageBrowse.Click(dockStorageBrowseToken);
             dockStorageOpen.Click(dockStorageOpenToken);
             softwareDesktopHotkeyToggle.Toggled(softwareDesktopHotkeyToken);
@@ -2406,6 +2423,7 @@ void GeneralPagePresenter::RegisterFocusTargets(
     };
 
     registerAliases(impl_->dockStorageToggle, {"desktopContentStorage.enabled"});
+    registerAliases(impl_->storageWidgetsToggle, {"desktopContentStorage.widgets"});
     registerAliases(impl_->autoStartToggle,
         {"general.startup", "general.autoStart"});
     registerAliases(impl_->autoStartPriorityCombo, {"general.autoStartPriority"});

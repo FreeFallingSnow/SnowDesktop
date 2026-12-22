@@ -1231,6 +1231,7 @@ public:
             return snowdesktop::SettingsActionResult::Success(domains);
         }
         const bool unchangedDockContentStorage =
+            app_.generalSettings_.nativeStorageWidgetsEnabled == snapshot.values.general.nativeStorageWidgetsEnabled &&
             app_.generalSettings_.dockContentStorageEnabled == snapshot.values.general.dockContentStorageEnabled &&
             app_.generalSettings_.dockContentStorageDirectory == snapshot.values.general.dockContentStorageDirectory;
         if (HasSettingsDomain(domains, SettingsDomain::General) && !unchangedDockContentStorage &&
@@ -1238,15 +1239,15 @@ public:
             return snowdesktop::SettingsActionResult::Failure(_LW("settings.desktopContentStorage.migrationBusy"));
         if (HasSettingsDomain(domains, SettingsDomain::General) &&
             app_.generalSettings_.dockContentStorageDirectory != snapshot.values.general.dockContentStorageDirectory &&
-            (app_.generalSettings_.dockContentStorageEnabled || !app_.desktopContentManagedDirectory_.empty()))
+            (app_.generalSettings_.UsesContentStorage() || !app_.desktopContentManagedDirectory_.empty()))
             return snowdesktop::SettingsActionResult::Failure(_LW("settings.desktopContentStorage.locationLocked"));
         if (HasSettingsDomain(domains, SettingsDomain::General) &&
             !snowdesktop::desktop_content_directory::CanChangeDirectory(app_.generalSettings_.dockContentStorageDirectory,
                 snapshot.values.general.dockContentStorageDirectory))
             return snowdesktop::SettingsActionResult::Failure(
                 _LW("settings.desktopContentStorage.chooseEmptyLocation"), SettingsDomain::General);
-        if (HasSettingsDomain(domains, SettingsDomain::General) && app_.generalSettings_.dockContentStorageEnabled &&
-            !snapshot.values.general.dockContentStorageEnabled && app_.desktopContentManagedDirectory_.empty())
+        if (HasSettingsDomain(domains, SettingsDomain::General) && app_.generalSettings_.UsesContentStorage() &&
+            !snapshot.values.general.UsesContentStorage() && app_.desktopContentManagedDirectory_.empty())
         {
             // Settings can close storage before the first maintenance pass.
             // Keep its authorized path across that transition and a restart.

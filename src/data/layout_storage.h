@@ -78,6 +78,8 @@ struct WidgetRecord
     int nativeAnchorX = 10000, nativeAnchorY = 0, nativeX = 0, nativeY = 0;
     bool nativeLegacy = false;
     int nativeFitAxis = 0;
+    int nativeWidth = 0, nativeHeight = 0;
+    bool nativeStorageLocked = false, nativeStorageHidden = false;
     std::string activeCategory;
     std::vector<std::string> categoryTabOrder;
     int scrollOffset = 0;

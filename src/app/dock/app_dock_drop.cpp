@@ -1,4 +1,5 @@
 #include "desktop/desktop_content_directory.h"
+#include "app/widgets/native_widget_layer.h"
 #include "app/app.h"
 #include "common/l10n.h"
 #include "common/utils.h"
@@ -372,20 +373,31 @@ bool DesktopApp::IsDockContentWidget(const DesktopWidget& widget) const
     });
 }
 
-bool DesktopApp::IsDockDragSource(const DragSourceList& sources) const
+bool DesktopApp::UsesWidgetContentStorage(const DesktopWidget& widget) const
 {
+    // Folder mappings own their source directory. A File Group delegates
+    // writes to its resolved active source, including a mapped folder.
+    return generalSettings_.UsesContentStorage() && SupportsStorageRenderer(widget.type) &&
+        widget.type != DesktopWidgetType::FolderMapping &&
+        (generalSettings_.nativeStorageWidgetsEnabled || IsDockContentWidget(widget));
+}
+
+bool DesktopApp::IsStoredDragSource(const DragSourceList& sources) const
+{
+    if (NativeStorageActive() && sources.HasDesktopWidgetIcons()) return true;
     const auto widget = FindWidgetIndexById(sources.originWidgetId);
     return dynamic_cast<DockContainer*>(sources.origin) ||
         (sources.origin && (sources.origin == dockFolderPopupContainer_.get() ||
             sources.origin == dockFolderPopupDragSourceContainer_.get())) ||
-        (widget < widgets_.size() && IsDockContentWidget(widgets_[widget]));
+        (widget < widgets_.size() && (IsDockContentWidget(widgets_[widget]) ||
+            (NativeStorageActive() && SupportsStorageRenderer(widgets_[widget].type))));
 }
 
 bool DesktopApp::IsDockFileDrag(const DragSourceList& sources) const
 {
     if (sources.entries.empty() || sources.hasWidgets || sources.hasCollectionGroupEntries ||
         sources.hasFileGroupEntries || sources.HasDesktopWidgetIcons()) return false;
-    return IsDockDragSource(sources) && std::ranges::all_of(sources.entries, [](const auto& source) {
+    return IsStoredDragSource(sources) && std::ranges::all_of(sources.entries, [](const auto& source) {
         return !source.protectedDesktopIcon && !source.filePath.empty() &&
             std::filesystem::path(source.filePath).is_absolute();
     });
@@ -393,9 +405,10 @@ bool DesktopApp::IsDockFileDrag(const DragSourceList& sources) const
 
 bool DesktopApp::IsNativeDockDropAt(POINT point, const DragSourceList& sources) const
 {
-    if (!generalSettings_.dockContentStorageEnabled || customDesktopVisible_ || desktopPassthroughActive_ ||
-        explorerDesktopRecreatePending_ || !hwnd_ || !IsDockDragSource(sources)) return false;
+    if (!generalSettings_.UsesContentStorage() || customDesktopVisible_ || desktopPassthroughActive_ ||
+        explorerDesktopRecreatePending_ || !hwnd_ || !IsStoredDragSource(sources)) return false;
     if (GetDockContainerAtPoint(point) || IsPointOccludedByOpenPopup(point) || !ClientToScreen(hwnd_, &point)) return false;
+    if (NativeStorageActive() && nativeWidgets_ && nativeWidgets_->WindowAt(point)) return false;
     return IsBaseDesktopHoverSurfaceWindow(ResolveWindowBelowDragPreviewAt(point));
 }
 
@@ -403,6 +416,8 @@ std::wstring DesktopApp::NativeDockDropHint(POINT point, DWORD modifiers) const
 {
     if (auto removal = GetDockDragOutRemovalHint(point); !removal.empty()) return removal;
     const auto& sources = dragSession_.SourceList();
+    if (NativeStorageActive() && GetWidgetPairDragSource().widgetIndex < widgets_.size())
+        return IsRectEmpty(&nativeWidgetDropPreview_) ? std::wstring{} : _LW("core.drag.move_widget");
     if (!IsDockFileDrag(sources)) return {};
     if (ChooseDropEffect(modifiers, DROPEFFECT_MOVE | DROPEFFECT_COPY | DROPEFFECT_LINK) == DROPEFFECT_MOVE &&
         IsAutoCollectFileCategorySource(sources)) return {};

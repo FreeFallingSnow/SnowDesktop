@@ -12,6 +12,9 @@ class MemberDrag;
 bool IsSurface(DesktopWidgetType type) noexcept;
 bool IsDesktopSurface(DesktopWidgetType type) noexcept;
 bool IsStorageMember(const DesktopWidget& widget) noexcept;
+// A shared storage widget may be in one stack per desktop. Lua instances
+// still have exactly one parent. Owner follows the currently projected view.
+size_t StorageOwner(const std::vector<DesktopWidget>& widgets, std::wstring_view member, bool native);
 size_t Owner(const std::vector<DesktopWidget>& widgets, std::wstring_view member);
 bool PositionLocked(const std::vector<DesktopWidget>& widgets, const DesktopWidget& frame);
 size_t StorageMember(const std::vector<DesktopWidget>& widgets, const DesktopWidget& stack);

@@ -18,7 +18,7 @@ constexpr bool Supports(DesktopWidgetType type) noexcept
 inline bool IsSingleCell(const DesktopWidget& widget) noexcept
 {
     return Supports(widget.type) &&
-        widget.gridSpan.columns == 1 && widget.gridSpan.rows == 1;
+        widget.ViewSpan().columns == 1 && widget.ViewSpan().rows == 1;
 }
 
 inline bool IsDesktopSingleCell(const DesktopWidget& widget) noexcept

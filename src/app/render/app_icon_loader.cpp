@@ -1,5 +1,7 @@
 #include "app/widgets/native_widget_layer.h"
 #include "app/app.h"
+#include "app/layout/grid_geometry.h"
+#include "ui/input/private_pointer.h"
 #include "common/l10n.h"
 #include "app/tray/desktop_icon_visibility_menu.h"
 #include "app/navigation/quick_navigation_state.h"
@@ -786,7 +788,7 @@ void DesktopApp::SetSoftwareDesktopEnabled(bool enabled, bool persist)
         POINT cursor{};
         (void)GetCursorPos(&cursor);
         if (SetTimer(hwnd_, kHiddenHintTimerId, kHiddenHintVisibleMs, nullptr))
-            ShowOperationHint(OperationHint::DesktopHidden, _LW(generalSettings_.dockContentStorageEnabled
+            ShowOperationHint(OperationHint::DesktopHidden, _LW(generalSettings_.UsesContentStorage()
                 ? "settings.desktopContentStorage.nativeEnabled" : "settings.desktopContentStorage.nativeDisabled"), cursor);
     }
     if (enabled && !wasEnabled) ClearHiddenHint();
@@ -798,8 +800,19 @@ void DesktopApp::SetSoftwareDesktopEnabled(bool enabled, bool persist)
 // publish a temporary reveal to settings. The ordinary toggle owns those steps.
 void DesktopApp::SetSoftwareDesktopPresentation(bool enabled)
 {
-    if (enabled != customDesktopVisible_)
+    const bool retiringStorage = !NativeStorageActive() && std::ranges::any_of(widgets_,
+        [](const auto& widget) { return widget.IsProjectedStorage(); });
+    if (enabled != customDesktopVisible_ || retiringStorage)
     {
+        if (generalSettings_.nativeStorageWidgetsEnabled || retiringStorage)
+        {
+            pendingCollectionPopupOpen_.reset();
+            if (GetOpenPopupWidget()) CloseCollectionPopup(false, false);
+            if (renameController_.IsActive()) CommitRename(true);
+            if (CanCancelPointerPressAfterCaptureLoss()) CancelPointerPressWithoutCaptureRelease();
+            if (IsOwnedPointerCaptureWindow(snowdesktop::private_pointer::Capture()))
+                ReleaseCapturePreservingPointerState();
+        }
         // An outgoing Lua surface can still own capture, focus, or a queued
         // popup replacement during either animation. Retire it before reload.
         if (renameController_.IsWidget() && !customDesktopVisible_) CommitRename(true);
@@ -818,7 +831,15 @@ void DesktopApp::SetSoftwareDesktopPresentation(bool enabled)
         }
     }
     if (!enabled) EndDesktopPassthrough(false);
+    if (enabled && !customDesktopVisible_)
+        for (auto& widget : widgets_)
+            if (widget.IsProjectedStorage())
+            {
+                widget.projectedStorageSpan = {0, 0};
+                widget.bounds = GetGridRect(gridPages_, widget.gridCell, widget.gridSpan);
+            }
     customDesktopVisible_ = enabled;
+    if (NativeStorageActive()) desktopIconsHidden_ = false;
     RefreshNativeWidgets();
 
     if (!enabled)
@@ -914,7 +935,7 @@ void DesktopApp::RevealSoftwareDesktopForDockDrag(POINT clientPoint)
         (source && source == dockFolderPopupDragSourceContainer_.get()) ||
         (widgetSource && collectionPopupDockHost_ && popupWidgetIndex_ < widgets_.size() &&
             widgetSource->GetWidgetData() == &widgets_[popupWidgetIndex_]);
-    if (!fromDock || !hwnd_ || !IsWindow(hwnd_) || generalSettings_.dockContentStorageEnabled) return;
+    if (!fromDock || !hwnd_ || !IsWindow(hwnd_) || generalSettings_.UsesContentStorage()) return;
     POINT screenPoint = clientPoint;
     if (!ClientToScreen(hwnd_, &screenPoint) ||
         !IsBaseDesktopHoverSurfaceWindow(ResolveWindowBelowDragPreviewAt(screenPoint))) return;

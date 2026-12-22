@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "native_widget_layer.h"
 #include "diagnostics/diagnostic_log.h"
 #include "common/utils.h"
 #include "app/render/desktop_backdrop_update_rules.h"
@@ -205,6 +206,11 @@ bool DesktopApp::QueueDesktopWidgetComposition(
     if (memberIndex < widgets_.size())
     {
         const auto& owner = ResolveLuaWidgetFrameOwner(widgets_[memberIndex]);
+        if (NativeStorageActive() && owner.IsProjectedStorage() && nativeWidgets_)
+        {
+            nativeWidgets_->Invalidate(owner.id, std::nullopt);
+            return true;
+        }
         if (owner.id != widgetId)
             return ResolveLuaWidgetContent(&owner) == &widgets_[memberIndex]
                 ? QueueDesktopWidgetComposition(owner.id, damage) : true;

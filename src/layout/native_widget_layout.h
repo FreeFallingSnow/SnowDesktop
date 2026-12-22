@@ -30,6 +30,8 @@ struct Display
 struct Item
 {
     std::wstring id, contentId;
+    std::wstring storageId; // Presented storage source, also when a stack hosts it.
+    bool hidden = false;
     Placement saved;
     int cols = 1, rows = 1, minCols = 1, minRows = 1, maxCols = 0, maxRows = 0;
     bool locked = false, compacted = false, hoverOnly = false;

@@ -210,6 +210,16 @@ const DesktopWidget* DesktopApp::ResolveDesktopStackMember(const DesktopWidget& 
         }
     }
     const size_t active = snowdesktop::lua_stack::Active(widgets_, owner, &luaStackMemberDrag_);
+    if (stack.barPlacement.Native() && !NativeStorageActive() && active < widgets_.size() &&
+        SupportsStorageRenderer(widgets_[active].type))
+    {
+        for (const auto& id : stack.childWidgetIds)
+        {
+            const auto index = FindWidgetIndexById(id);
+            if (index < widgets_.size() && widgets_[index].type == DesktopWidgetType::LuaScript) return &widgets_[index];
+        }
+        return nullptr;
+    }
     return active < widgets_.size() ? &widgets_[active] : nullptr;
 }
 
@@ -224,11 +234,11 @@ void DesktopApp::RefreshDesktopStackStorageProjection()
     using namespace snowdesktop::lua_stack;
     for (auto& stack : widgets_)
     {
-        if (stack.type != DesktopWidgetType::LuaStack || stack.barPlacement.OnBar()) continue;
+        if (stack.type != DesktopWidgetType::LuaStack || stack.barPlacement.OnBar() || stack.barPlacement.Native()) continue;
         const size_t storage = StorageMember(widgets_, stack);
         if (storage >= widgets_.size()) continue;
         auto& member = widgets_[storage];
-        if (!SupportsStorageRenderer(member.type)) continue;
+        if (!SupportsStorageRenderer(member.type) || member.IsProjectedStorage()) continue;
         const bool showing = ResolveDesktopStackMember(stack) == &member;
         const RECT next = showing ? stack.bounds : RECT{};
         const bool geometryChanged = !EqualRect(&member.bounds, &next) || member.cellScale != stack.cellScale;
@@ -267,6 +277,14 @@ void DesktopApp::SetDesktopStackStorageDrag(bool reveal, bool componentDrag)
             if (GetInlineFolderPreviewData(*popup)) SuspendInlineFolderPreview();
             else CloseCollectionPopup(false, false);
         }
+    }
+    if (NativeStorageActive())
+    {
+        if (std::ranges::any_of(widgets_, [this](const auto& stack) {
+            return stack.barPlacement.Native() && stack.type == DesktopWidgetType::LuaStack &&
+                snowdesktop::lua_stack::StorageMember(widgets_, stack) < widgets_.size();
+        })) RefreshNativeWidgets();
+        return;
     }
     RefreshDesktopStackStorageProjection();
     for (const auto& stack : widgets_)
@@ -311,14 +329,14 @@ bool DesktopApp::CanStackLuaWidgets(size_t source, size_t target,
     if (SupportsStorageRenderer(widgets_[source].type) && IsDockExclusiveWidgetId(widgets_[source].id)) return false;
     const auto& destination = widgets_[target];
     const GridPage* page = FindGridPage(gridPages_, destination.gridCell.pageId);
-    if (!destination.barPlacement.Native() &&
+    if (!destination.barPlacement.Native() && !destination.IsProjectedStorage() &&
         (!page || !snowdesktop::grid_occupancy::Fits(*page, destination.gridCell, destination.gridSpan))) return false;
     const auto supportsDestination = [&](const std::wstring& id) {
         const size_t child = FindWidgetIndexById(id);
         if (child >= widgets_.size()) return false;
         DesktopWidget limits;
         return ResolveStackMemberGridLimits(widgets_[child], limits) &&
-            snowdesktop::lua_stack::Supports(limits, destination.gridSpan);
+            snowdesktop::lua_stack::Supports(limits, destination.ViewSpan());
     };
     const auto incoming = memberDrag
         ? std::vector<std::wstring>{widgets_[memberDrag->MemberIndex(widgets_)].id}
@@ -372,6 +390,11 @@ bool DesktopApp::SelectLuaStackMember(std::wstring stackId, std::wstring memberI
         widgetAction_ != WidgetAction::None || dragSession_.HasContext()) return false;
     auto& stack = widgets_[index];
     if (std::find(stack.childWidgetIds.begin(), stack.childWidgetIds.end(), memberId) == stack.childWidgetIds.end()) return false;
+    if (stack.barPlacement.Native() && !NativeStorageActive())
+    {
+        const auto target = FindWidgetIndexById(memberId);
+        if (target < widgets_.size() && SupportsStorageRenderer(widgets_[target].type)) return false;
+    }
     if (stack.activeCategoryId == memberId) return true;
     const auto originalPosition = stack.barPlacement.position;
     const bool dock = snowdesktop::IsDockWidgetPosition(originalPosition);
@@ -516,9 +539,15 @@ bool DesktopApp::StepLuaWidgetStack(const std::wstring& stackId, int step)
     const size_t index = FindWidgetIndexById(stableId);
     if (index >= widgets_.size() || widgets_[index].type != DesktopWidgetType::LuaStack) return false;
     if (!step) return true;
-    const auto members = widgets_[index].childWidgetIds;
+    auto members = widgets_[index].childWidgetIds;
+    if (widgets_[index].barPlacement.Native() && !NativeStorageActive())
+        std::erase_if(members, [&](const auto& id) {
+            const auto child = FindWidgetIndexById(id);
+            return child >= widgets_.size() || SupportsStorageRenderer(widgets_[child].type);
+        });
     if (members.empty()) return true;
-    const auto active = std::find(members.begin(), members.end(), widgets_[index].activeCategoryId);
+    const auto* shown = ResolveDesktopStackMember(widgets_[index]);
+    const auto active = std::find(members.begin(), members.end(), shown ? shown->id : widgets_[index].activeCategoryId);
     const auto count = static_cast<std::int64_t>(members.size());
     const auto position = active == members.end() ? 0 : static_cast<std::int64_t>(active - members.begin());
     const size_t next = static_cast<size_t>(((position + step) % count + count) % count);

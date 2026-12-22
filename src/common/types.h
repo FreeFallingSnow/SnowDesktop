@@ -562,6 +562,15 @@ struct DesktopWidget
     GridSpan minGridSpan{ 1, 1 };
     snowdesktop::WidgetBarPlacement barPlacement;
     snowdesktop::native_widgets::Placement nativePlacement;
+    // Storage components share an ID and members. Their software grid is
+    // always authoritative for grid occupancy, even when Windows is visible.
+    GridSpan nativeStorageSpan{0, 0};
+    bool nativeStorageLocked = false;
+    bool nativeStorageHidden = false;
+    GridSpan projectedStorageSpan{0, 0}; // Runtime only. Never persisted as the software span.
+    bool IsProjectedStorage() const noexcept { return projectedStorageSpan.columns > 0; }
+    GridSpan ViewSpan() const noexcept { return IsProjectedStorage() ? projectedStorageSpan : gridSpan; }
+    GridSpan NativeSpan() const noexcept { return nativeStorageSpan.columns > 0 ? nativeStorageSpan : gridSpan; }
     GridSpan maxGridSpan{ 0, 0 }; // 0 means unrestricted (up to the current grid page)
     RECT bounds{};
     float cellScale = 1.0f; // Runtime layout cache; recalculated by LayoutItems().

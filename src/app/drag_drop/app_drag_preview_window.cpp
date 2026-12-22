@@ -60,7 +60,8 @@ void DesktopApp::SetNativeWidgetDropPreview(RECT screen, bool stack)
         if (!IsRectEmpty(&nativeWidgetDropPreview_)) HideDragPreviewWindow();
         return;
     }
-    if (fileDropDrag_.dragging || trayDragPreview_ || dragSession_.IsActive()) return;
+    if (fileDropDrag_.dragging || trayDragPreview_ || (dragSession_.IsActive() &&
+        (!NativeStorageActive() || GetWidgetPairDragSource().widgetIndex >= widgets_.size()))) return;
     OffsetRect(&screen, -virtualLeft_, -virtualTop_);
     if (EqualRect(&screen, &nativeWidgetDropPreview_) && stack == nativeWidgetStackPreview_ &&
         IsWindowVisible(dragPreviewHwnd_)) return;
@@ -355,6 +356,17 @@ bool DesktopApp::RenderDragPreviewCompositionFrame(
 
 void DesktopApp::SyncDragPreviewWindow()
 {
+    if (NativeStorageActive() && dragSession_.IsActive() &&
+        GetWidgetPairDragSource().widgetIndex < widgets_.size() &&
+        IsNativeDockDropAt(dragSession_.CurrentPoint(), dragSession_.SourceList()))
+    {
+        RECT preview{};
+        if (ReturnNativeStorageWidget(dragSession_.CurrentPoint(), &preview))
+        {
+            SetNativeWidgetDropPreview(preview);
+            return;
+        }
+    }
     if (!IsRectEmpty(&nativeWidgetDropPreview_))
     {
         if (!fileDropDrag_.dragging && !dragSession_.IsActive() && !trayDragPreview_ &&

@@ -12,7 +12,7 @@ inline bool IsTitlelessScroll(const DesktopWidget& widget) noexcept
 {
     return widget.type == DesktopWidgetType::Collection &&
         widget.scrollContainerMode && widget.largeFolderTitleless &&
-        (widget.gridSpan.columns > 1 || widget.gridSpan.rows > 1);
+        (widget.ViewSpan().columns > 1 || widget.ViewSpan().rows > 1);
 }
 
 inline bool UsesTop(const DesktopWidget& widget, bool enabled) noexcept
@@ -22,7 +22,7 @@ inline bool UsesTop(const DesktopWidget& widget, bool enabled) noexcept
     {
     case DesktopWidgetType::Collection:
         return widget.scrollContainerMode && !widget.largeFolderTitleless &&
-            (widget.gridSpan.columns > 1 || widget.gridSpan.rows > 1);
+            (widget.ViewSpan().columns > 1 || widget.ViewSpan().rows > 1);
     case DesktopWidgetType::FileCategories:
     case DesktopWidgetType::FolderMapping:
     case DesktopWidgetType::CollectionGroup:

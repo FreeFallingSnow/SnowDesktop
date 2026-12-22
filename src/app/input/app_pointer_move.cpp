@@ -1235,17 +1235,12 @@ void DesktopApp::OnMouseMoveAt(
         std::wstring pairHint;
         if (widgetPairTargetIndex_ < widgets_.size())
         {
-            const auto options = pair::GetOptions(widgets_, mouseDownWidgetIndex_, widgetPairTargetIndex_);
-            widgetPairAction_ = rightButtonItemDrag_ ? pair::Action::None : pair::ResolveAction(options,
-                (snowdesktop::private_pointer::AsyncKeyState(VK_CONTROL) & 0x8000) != 0,
-                (snowdesktop::private_pointer::AsyncKeyState(VK_SHIFT) & 0x8000) != 0,
-                (snowdesktop::private_pointer::AsyncKeyState(VK_MENU) & 0x8000) != 0);
-            if ((widgetPairAction_ == pair::Action::CreateCollectionGroup ||
-                 widgetPairAction_ == pair::Action::CreateFileGroup ||
-                 widgetPairAction_ == pair::Action::CreateLuaStack ||
-                 widgetPairAction_ == pair::Action::BindCollection) &&
-                !GetWidgetPairGroupSpan(mouseDownWidgetIndex_, widgetPairTargetIndex_))
-                widgetPairAction_ = pair::Action::None;
+            const int pairMods = rightButtonItemDrag_ ? MK_ALT :
+                (snowdesktop::private_pointer::AsyncKeyState(VK_CONTROL) < 0 ? MK_CONTROL : 0) |
+                (snowdesktop::private_pointer::AsyncKeyState(VK_SHIFT) < 0 ? MK_SHIFT : 0) |
+                (snowdesktop::private_pointer::AsyncKeyState(VK_MENU) < 0 ? MK_ALT : 0);
+            widgetPairAction_ = ResolveWidgetPairAction(
+                {mouseDownWidgetIndex_, {}}, widgetPairTargetIndex_, pairMods, pairHint);
             if (widgetPairAction_ != pair::Action::None)
             {
                 widgetDockTarget_ = false;
@@ -1256,26 +1251,9 @@ void DesktopApp::OnMouseMoveAt(
                     navAutoFlipDir_ = 0;
                     navAutoFlipTick_ = 0;
                 }
-                const char* key = widgetPairAction_ == pair::Action::BindCollection ? (movingType == DesktopWidgetType::Collection ? "app.collection_renderer.bind" : "app.storage_renderer.bind") :
-                    widgetPairAction_ == pair::Action::Merge
-                    ? (movingType == DesktopWidgetType::Collection
-                        ? "core.drag.merge_collections" : "core.drag.merge_desktop_files")
-                    : (widgetPairAction_ == pair::Action::CreateCollectionGroup
-                        ? "core.drag.create_collection_group" : "core.drag.create_file_group");
-                if (widgetPairAction_ == pair::Action::CreateLuaStack)
-                {
-                    key = "core.drag.create_lua_stack";
-                    widgetPreviewCell_ = ResolveGridSpanDragCell(gridPages_, current,
-                        widgetDragAnchor_, widgetDragOriginalSpan_, GetFirstPageGridPage());
-                }
-                ShowDragHintWindow(current, _LW(key), true);
+                ShowDragHintWindow(current, pairHint, true);
                 return;
             }
-            pairHint = options.group == pair::Action::BindCollection ? (movingType == DesktopWidgetType::Collection ? _LW("app.collection_renderer.bind") : _LW("app.storage_renderer.bind")) :
-                options.group == pair::Action::CreateLuaStack ? _LW("core.drag.lua_stack_hint") : _LW(options.merge
-                ? (movingType == DesktopWidgetType::Collection
-                    ? "core.drag.collection_pair_hint" : "core.drag.desktop_files_pair_hint")
-                : "core.drag.file_source_pair_hint");
         }
 
         DockContainer* dock = GetDockContainerAtPoint(current);
@@ -1711,7 +1689,7 @@ void DesktopApp::OnMouseMoveAt(
         if (const std::wstring removalHint = GetDockDragOutRemovalHint(current);
             !removalHint.empty())
             hint = removalHint;
-        else if (generalSettings_.dockContentStorageEnabled &&
+        else if (generalSettings_.UsesContentStorage() &&
             snowdesktop::dock_drop_rules::WantsDesktopMapping(static_cast<DWORD>(currentMods)) &&
             dragSession_.Source() == GetDesktopGrid() &&
             dynamic_cast<DockContainer*>(dragSession_.TargetContainer()) &&

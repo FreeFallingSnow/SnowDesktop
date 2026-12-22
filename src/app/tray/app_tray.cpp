@@ -288,13 +288,17 @@ void DesktopApp::ShowTrayMenu(POINT screenPoint)
             {
                 for (const auto& item : overflow)
                 {
-                    const auto index = FindWidgetIndexById(item.contentId);
+                    const auto owner = FindWidgetIndexById(item.id);
+                    const bool storage = owner < widgets_.size() && SupportsStorageRenderer(widgets_[owner].type);
+                    const auto index = storage ? owner : FindWidgetIndexById(item.contentId);
                     if (index >= widgets_.size()) continue;
                     const auto& active = widgets_[index];
                     const auto page = item.page;
                     const auto source = _LFW("app.grid.page_label", page ? std::to_wstring(page) : L"—");
-                    const auto label = _LFW("app.interact.move_widget_to_primary", source,
-                        active.title.empty() ? active.packageId : active.title);
+                    const auto& title = active.title.empty() ? active.packageId : active.title;
+                    const auto label = storage && active.nativeStorageHidden
+                        ? _LFW("app.interact.restore_native_storage", title)
+                        : _LFW("app.interact.move_widget_to_primary", source, title);
                     const auto commandId = kMoveOverflowToPrimary + static_cast<UINT>(overflowIds.size());
                     if (!AppendMenuW(entries, MF_STRING | (canAdd && item.canMove ? MF_ENABLED : MF_GRAYED),
                         commandId, label.c_str())) continue;

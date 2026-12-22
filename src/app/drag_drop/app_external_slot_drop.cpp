@@ -86,7 +86,7 @@ DWORD DesktopApp::ExternalFileDropPreferredEffect(POINT point) const
                 libraryItem->Drop().directory).value_or(DROPEFFECT_COPY);
         return DROPEFFECT_MOVE;
     }
-    if (generalSettings_.dockContentStorageEnabled && dynamic_cast<const DockContainer*>(target))
+    if (generalSettings_.UsesContentStorage() && dynamic_cast<const DockContainer*>(target))
     {
         if (AreDesktopContentPaths(externalFileDropPaths_)) return DROPEFFECT_MOVE;
         auto directory = snowdesktop::desktop_content_directory::Directory(generalSettings_.dockContentStorageDirectory);
@@ -105,6 +105,12 @@ DWORD DesktopApp::ExternalFileDropPreferredEffect(POINT point) const
             dragSession_.TargetSlot(), dragSession_.TargetRegion(), MK_CONTROL, point);
         if (preview.targetKind == DropTargetKind::FolderMapping && preview.targetWidget)
             directory = preview.targetWidget->sourceFolderPath;
+        else if (preview.targetKind == DropTargetKind::KeyedWidget && preview.targetWidget &&
+            UsesWidgetContentStorage(*preview.targetWidget))
+        {
+            if (AreDesktopContentPaths(externalFileDropPaths_)) return DROPEFFECT_MOVE;
+            directory = ActiveDesktopContentDirectory();
+        }
         else if (preview.targetKind != DropTargetKind::KeyedWidget) return DROPEFFECT_MOVE;
     }
     if (directory.empty())
@@ -189,7 +195,7 @@ DesktopApp::CaptureExternalSlotDestination(POINT point, DWORD keyState)
         result.preview.action = DropAction::Link;
         result.preview.fileBacked = true;
         result.preview.pinMaterializedItemsToDock = true;
-        result.preview.storeInDockDirectory = generalSettings_.dockContentStorageEnabled;
+        result.preview.storeInDockDirectory = generalSettings_.UsesContentStorage();
         if (result.preview.storeInDockDirectory)
         {
             result.preview.action = DropActionFromMods(static_cast<int>(keyState));
@@ -206,8 +212,8 @@ DesktopApp::CaptureExternalSlotDestination(POINT point, DWORD keyState)
         if (result.preview.Empty() || !result.preview.targetWidget)
             return std::nullopt;
         const auto& widget = *result.preview.targetWidget;
-        result.preview.storeInDockDirectory = generalSettings_.dockContentStorageEnabled &&
-            result.preview.targetKind == DropTargetKind::KeyedWidget && IsDockContentWidget(widget);
+        result.preview.storeInDockDirectory = result.preview.targetKind == DropTargetKind::KeyedWidget &&
+            UsesWidgetContentStorage(widget);
         result.widgetId = widget.id;
         result.widgetType = widget.type;
         result.folderPath = widget.sourceFolderPath;

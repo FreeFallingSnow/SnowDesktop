@@ -299,14 +299,18 @@ bool LoadGeneralSettings(const wchar_t* path, GeneralSettings& settings)
     JsonValue appearanceDocument;
     if (!ParseJson(text, appearanceDocument)) return false;
     settings.dockContentStorageEnabled = false;
+    settings.nativeStorageWidgetsEnabled = false;
     settings.dockContentStorageDirectory.clear();
     if (const auto* value = appearanceDocument.Find("dockContentStorageDirectory"); value && value->IsString())
         settings.dockContentStorageDirectory = Utf8ToWide(value->string);
     if (const auto* value = appearanceDocument.Find("dockContentStorageEnabled"); value && value->IsBoolean())
         settings.dockContentStorageEnabled = value->boolean;
+    if (const auto* value = appearanceDocument.Find("nativeStorageWidgetsEnabled"); value && value->IsBoolean())
+        settings.nativeStorageWidgetsEnabled = value->boolean;
     if (!snowdesktop::dock_content_storage::ValidDirectory(settings.dockContentStorageDirectory))
     {
         settings.dockContentStorageEnabled = false;
+        settings.nativeStorageWidgetsEnabled = false;
         settings.dockContentStorageDirectory.clear();
     }
     settings.gameMode = {};
@@ -433,6 +437,7 @@ bool SaveGeneralSettings(const wchar_t* path, const GeneralSettings& settings)
     };
     file << "{\n";
     file << "  \"dockContentStorageEnabled\": " << (settings.dockContentStorageEnabled ? "true" : "false") << ",\n";
+    file << "  \"nativeStorageWidgetsEnabled\": " << (settings.nativeStorageWidgetsEnabled ? "true" : "false") << ",\n";
     file << "  \"dockContentStorageDirectory\": " << quote(WideToUtf8(settings.dockContentStorageDirectory)) << ",\n";
     file << "  \"font\": {\"package\":" << quote(settings.font.package)
          << ",\"family\":" << quote(settings.font.family) << "},\n";

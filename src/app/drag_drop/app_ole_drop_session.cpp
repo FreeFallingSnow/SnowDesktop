@@ -607,11 +607,11 @@ HRESULT DesktopApp::HandleOleDragEnter(
         dynamic_cast<DockContainer*>(targetContainer) &&
         targetRegion != HitRegion::Handoff &&
         targetRegion != HitRegion::Blocked;
-    const bool explicitDockMapping = externalDockTarget && generalSettings_.dockContentStorageEnabled &&
+    const bool explicitDockMapping = externalDockTarget && generalSettings_.UsesContentStorage() &&
         snowdesktop::dock_drop_rules::WantsDesktopMapping(keyState) &&
         AreDesktopContentPaths(externalFileDropPaths_);
     const bool externalDockMapping = explicitDockMapping ||
-        (externalDockTarget && !generalSettings_.dockContentStorageEnabled);
+        (externalDockTarget && !generalSettings_.UsesContentStorage());
     const bool externalLogicalReference =
         dynamic_cast<LuaLogicalSlotContainer*>(targetContainer) != nullptr &&
         targetRegion != HitRegion::Blocked;
@@ -744,11 +744,11 @@ HRESULT DesktopApp::HandleOleDragOver(
         dynamic_cast<DockContainer*>(targetContainer) &&
         targetRegion != HitRegion::Handoff &&
         targetRegion != HitRegion::Blocked;
-    const bool explicitDockMapping = externalDockTarget && generalSettings_.dockContentStorageEnabled &&
+    const bool explicitDockMapping = externalDockTarget && generalSettings_.UsesContentStorage() &&
         snowdesktop::dock_drop_rules::WantsDesktopMapping(keyState) &&
         AreDesktopContentPaths(externalFileDropPaths_);
     const bool externalDockMapping = explicitDockMapping ||
-        (externalDockTarget && !generalSettings_.dockContentStorageEnabled);
+        (externalDockTarget && !generalSettings_.UsesContentStorage());
     const bool externalLogicalReference =
         dynamic_cast<LuaLogicalSlotContainer*>(targetContainer) != nullptr &&
         targetRegion != HitRegion::Blocked;

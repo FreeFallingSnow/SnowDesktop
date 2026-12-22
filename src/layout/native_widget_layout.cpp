@@ -205,7 +205,7 @@ unsigned PageNumber(const std::wstring& id)
 void Project(std::vector<Item>& items, std::span<const Display> displays)
 {
     std::erase_if(items, [&](const Item& it) {
-        return std::ranges::find(displays, it.saved.display, &Display::id) == displays.end();
+        return it.hidden || std::ranges::find(displays, it.saved.display, &Display::id) == displays.end();
     });
     if (items.empty()) return;
     for (auto& it : items) it.compacted = false;

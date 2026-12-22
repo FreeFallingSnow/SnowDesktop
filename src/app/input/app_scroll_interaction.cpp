@@ -1,6 +1,7 @@
 #include "ui/input/private_pointer.h"
 #include "ui/input/touch_input.h"
 #include "app/app.h"
+#include "app/widgets/native_widget_layer.h"
 #include "app/dock/persistent_dock_host.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "widget/runtime/widget_engine.h"
@@ -36,6 +37,12 @@ void DesktopApp::InvalidateWidgetControls(const WidgetContainer& owner, bool imm
     const auto* data = owner.GetWidgetData();
     if (!data) return;
     const bool popupOwner = data == GetOpenPopupWidget();
+    if (data->IsProjectedStorage() && NativeStorageActive() && nativeWidgets_)
+    {
+        nativeWidgets_->Invalidate(data->id, std::nullopt);
+        if (popupOwner) InvalidateCollectionPopupControls(immediate);
+        return;
+    }
     const auto index = FindWidgetIndexById(data->id);
     if (index < widgets_.size() && &widgets_[index] == data &&
         (!IsGroupedWidget(*data) || IsPresentedStackStorage(*data)) && !IsRectEmpty(&data->bounds) &&

@@ -1044,7 +1044,7 @@ void DesktopApp::ShowWidgetContextMenu(
 
     const bool expandedCollection = widget.type == DesktopWidgetType::Collection &&
         !snowdesktop::widget_item_layout::IsCompactCollectionSpan(
-            widget.gridSpan.columns, widget.gridSpan.rows);
+            widget.ViewSpan().columns, widget.ViewSpan().rows);
     if (widget.type == DesktopWidgetType::Collection && showWidgetCommands)
     {
         AppendMenuW(menu, MF_STRING, kContextWidgetOpen, _LW("app.interact.open_all"));
@@ -1193,11 +1193,13 @@ void DesktopApp::ShowWidgetContextMenu(
     }
 
     const auto& visibilityOwner = stackOwner < widgets_.size() ? widgets_[stackOwner] : widget;
-    const bool nativeLayer = visibilityOwner.barPlacement.Native();
+    const bool nativeStorage = visibilityOwner.IsProjectedStorage();
+    const bool nativeLayer = visibilityOwner.barPlacement.Native() || nativeStorage;
+    constexpr UINT kNativeStorageHide = 40032;
     constexpr UINT kNativeShapeSquare = 40030, kNativeShapeClassic = 40031;
     const bool canLock = !floating && visibilityOwner.gridCell.pageId != kDockPageId &&
         (nativeLayer || !visibilityOwner.barPlacement.ReplacesDesktop()) && !IsGroupedWidget(visibilityOwner);
-    const bool lockRequested = !visibilityOwner.positionLocked;
+    const bool lockRequested = !(nativeStorage ? visibilityOwner.nativeStorageLocked : visibilityOwner.positionLocked);
     const UINT hoverToggleCommand = visibilityOwner.showOnHoverOnly
         ? kContextWidgetShowOnHoverOff
         : kContextWidgetShowOnHoverOn;
@@ -1274,7 +1276,7 @@ void DesktopApp::ShowWidgetContextMenu(
         if (canLock)
         {
             const auto lockLabel = toggleLabel(
-                _LW("app.interact.lock_widget"), visibilityOwner.positionLocked);
+                _LW("app.interact.lock_widget"), !lockRequested);
             AppendMenuW(menu, MF_STRING, kContextWidgetToggleLock, lockLabel.c_str());
             setFluentIcon(menu, kContextWidgetToggleLock, snowdesktop::menu_fluent_glyphs::kPin);
         }
@@ -1298,6 +1300,11 @@ void DesktopApp::ShowWidgetContextMenu(
         if (widget.HasCollectionRenderer())
             AppendWidgetContextMenuQuickAction(menu, kReleaseCollectionRenderer,
                 widget.type == DesktopWidgetType::Collection ? _LW("app.collection_renderer.release") : _LW("app.storage_renderer.release"), L"\uE773"); // link_dismiss_20_regular
+        if (nativeStorage)
+        {
+            AppendMenuW(menu, MF_STRING, kNativeStorageHide, _LW("app.interact.hide_native_storage"));
+            setFluentIcon(menu, kNativeStorageHide, snowdesktop::menu_fluent_glyphs::kHideFrequent);
+        }
         AppendWidgetContextMenuQuickAction(menu, kContextWidgetDelete,
             _LW(stackMenuId.empty() ? "app.interact.delete_widget" : "app.lua_stack.remove_current"), L"\uF34C");
     }
@@ -1561,10 +1568,21 @@ void DesktopApp::ShowWidgetContextMenu(
         ShowSettingsWindow();
         return;
     }
+    if (nativeStorage && command == kNativeStorageHide)
+    {
+        const auto index = FindWidgetIndexById(menuWidgetId);
+        if (index < widgets_.size() && widgets_[index].IsProjectedStorage())
+        {
+            widgets_[index].nativeStorageHidden = true;
+            RequestLayoutSave();
+            RefreshNativeWidgets();
+        }
+        return;
+    }
     if (nativeMenu && (command == kContextWidgetShowOnHoverOn || command == kContextWidgetShowOnHoverOff))
     {
         const auto index = FindWidgetIndexById(stackMenuId.empty() ? menuWidgetId : stackMenuId);
-        if (index < widgets_.size() && widgets_[index].barPlacement.Native())
+        if (index < widgets_.size() && (widgets_[index].barPlacement.Native() || widgets_[index].IsProjectedStorage()))
         {
             widgets_[index].showOnHoverOnly = command == kContextWidgetShowOnHoverOn;
             RefreshNativeWidgets();
@@ -1576,9 +1594,13 @@ void DesktopApp::ShowWidgetContextMenu(
         (command == kContextWidgetToggleLock && canLock)))
     {
         const auto index = FindWidgetIndexById(stackMenuId.empty() ? menuWidgetId : stackMenuId);
-        if (index >= widgets_.size() || !widgets_[index].barPlacement.Native()) return;
+        if (index >= widgets_.size() || (!widgets_[index].barPlacement.Native() && !widgets_[index].IsProjectedStorage())) return;
         auto& frame = widgets_[index];
-        if (command == kContextWidgetToggleLock) frame.positionLocked = lockRequested;
+        if (command == kContextWidgetToggleLock)
+        {
+            if (frame.IsProjectedStorage()) frame.nativeStorageLocked = lockRequested;
+            else frame.positionLocked = lockRequested;
+        }
         else
         {
             frame.nativePlacement.legacy = command == kNativeShapeClassic;
@@ -1603,23 +1625,6 @@ void DesktopApp::ShowWidgetContextMenu(
             DeleteWidgetFromContextMenu(boundRendererId, packageId, DesktopWidgetType::LuaScript, screenPoint);
             return;
         }
-        std::unordered_set<std::wstring> occupied;
-        const auto stack = snowdesktop::lua_stack::Owner(widgets_, menuWidgetId);
-        if (stack < widgets_.size() ? widgets_[stack].id != stackMenuId : !stackMenuId.empty()) return;
-        const auto releasedIndex = stack < widgets_.size() ? owner : child;
-        GridSpan span = widgets_[releasedIndex].gridSpan;
-        const GridCell preferred = widgets_[child].gridCell;
-        auto landing = FindFileGroupReleaseLanding(releasedIndex, preferred, occupied, &span);
-        if (!landing)
-        {
-            GridCell freeCell;
-            if (!FindDockReturnCell(occupied, preferred.pageId, 0, span, freeCell))
-            {
-                MessageBeep(MB_ICONWARNING);
-                return;
-            }
-            landing = freeCell;
-        }
         if (GetOpenPopupWidget() == &widgets_[owner] ||
             (dockFolderPopupOpen_ && dockFolderPopupMappingWidgetId_ == menuWidgetId) ||
             (folderPreview_ && folderPreview_->hostWidgetId == menuWidgetId))
@@ -1636,6 +1641,72 @@ void DesktopApp::ShowWidgetContextMenu(
         auto& renderer = widgets_[liveChild];
         const auto liveStack = snowdesktop::lua_stack::Owner(widgets_, collection.id);
         if (liveStack < widgets_.size() ? widgets_[liveStack].id != stackMenuId : !stackMenuId.empty()) return;
+        if (nativeLayer)
+        {
+            if (!NativeStorageActive() || !nativeWidgets_ || !collection.IsProjectedStorage()) return;
+            // Releasing a face in a stack leaves the Lua widget in the stack.
+            // The shared collection keeps its grid placement in both cases.
+            const bool stacked = liveStack < widgets_.size();
+            auto released = stacked ? collection : renderer;
+            released.nativePlacement = {};
+            released.selected = false;
+            if (stacked)
+            {
+                const auto& wrapper = widgets_[liveStack];
+                if (!wrapper.barPlacement.Native() ||
+                    std::ranges::find(wrapper.childWidgetIds, collection.id) == wrapper.childWidgetIds.end() ||
+                    std::ranges::find(wrapper.childWidgetIds, renderer.id) != wrapper.childWidgetIds.end()) return;
+                released.nativeStorageSpan = wrapper.gridSpan;
+                released.nativeStorageHidden = false;
+                released.collectionRendererId.clear();
+            }
+            else
+            {
+                released.barPlacement = {};
+                released.barPlacement.position = snowdesktop::WidgetBarPosition::NativeDesktop;
+                released.gridCell = {};
+                released.gridSpan = collection.NativeSpan();
+            }
+            ConfigureWidgetGridLimits(released);
+            if (!nativeWidgets_->Add(released, screenPoint))
+            {
+                MessageBeep(MB_ICONWARNING);
+                return;
+            }
+            if (stacked)
+            {
+                auto& wrapper = widgets_[liveStack];
+                *std::ranges::find(wrapper.childWidgetIds, collection.id) = renderer.id;
+                if (wrapper.activeCategoryId == collection.id) wrapper.activeCategoryId = renderer.id;
+                renderer.gridSpan = wrapper.gridSpan;
+                renderer.gridCell = {};
+                renderer.barPlacement = {};
+                collection.nativeStorageSpan = released.nativeStorageSpan;
+                collection.nativeStorageHidden = false;
+                collection.nativePlacement = released.nativePlacement;
+            }
+            else renderer = std::move(released);
+            collection.collectionRendererId.clear();
+            if (widgetEngine_) widgetEngine_->UnloadWidget(boundRendererId);
+            LayoutItems();
+            RequestLayoutSave();
+            return;
+        }
+        std::unordered_set<std::wstring> occupied;
+        const auto releasedIndex = liveStack < widgets_.size() ? liveOwner : liveChild;
+        GridSpan span = widgets_[releasedIndex].gridSpan;
+        const GridCell preferred = renderer.gridCell;
+        auto landing = FindFileGroupReleaseLanding(releasedIndex, preferred, occupied, &span);
+        if (!landing)
+        {
+            GridCell freeCell;
+            if (!FindDockReturnCell(occupied, preferred.pageId, 0, span, freeCell))
+            {
+                MessageBeep(MB_ICONWARNING);
+                return;
+            }
+            landing = freeCell;
+        }
         const DesktopWidget* retainedFrame = nullptr;
         if (liveStack < widgets_.size())
         {

@@ -100,6 +100,7 @@ int DesktopApp::HitTestItem(POINT pt) const
  */
 DesktopIcon* DesktopApp::HitTestIcon(POINT pt) const
 {
+    if (NativeStorageActive()) return nullptr;
     for (int i = static_cast<int>(items_oo_.size()) - 1; i >= 0; --i)
     {
         auto* icon = dynamic_cast<DesktopIcon*>(items_oo_[i].get());
@@ -157,12 +158,13 @@ int DesktopApp::GetComponentEdgeMargin(
 
 RECT DesktopApp::GetStandaloneWidgetFrameRect(const DesktopWidget& widget) const
 {
-    if (!customDesktopVisible_ && nativeWidgets_)
+    if (!customDesktopVisible_ && nativeWidgets_ && !widget.IsProjectedStorage())
         if (auto bounds = nativeWidgets_->Bounds(widget.id))
         {
             OffsetRect(&*bounds, -virtualLeft_, -virtualTop_);
             return *bounds;
         }
+    if (NativeStorageActive() && !widget.IsProjectedStorage() && !widget.barPlacement.Native()) return {};
     const auto& owner = ResolveLuaWidgetFrameOwner(widget);
     if (&owner != &widget)
         return ResolveLuaWidgetContent(&owner) == &widget ? GetStandaloneWidgetFrameRect(owner) : RECT{};
@@ -265,7 +267,7 @@ void DesktopApp::UpdateWidgetHoverExpansion(POINT point)
             ? widgets_[snowdesktop::lua_stack::Owner(widgets_, widget.id)] : widget;
         const bool eligible = widget.titleBarCollapsed && widget.titleBarExpandOnHover &&
             snowdesktop::storage_title_bar::UsesTop(widget, scrollableTitleBarOnTop) &&
-            customDesktopVisible_ && !desktopPassthroughActive_ &&
+            (customDesktopVisible_ || widget.IsProjectedStorage()) && !desktopPassthroughActive_ &&
             (!desktopIconsHidden_ || visibilityOwner.keepWhenDesktopHidden) &&
             !IsRectEmptyRect(widget.bounds) && (!IsGroupedWidget(widget) || stackStorage);
         if (!eligible)
@@ -313,6 +315,7 @@ void DesktopApp::UpdateWidgetHoverExpansion(POINT point)
             suppressed, pointerInFrame, widget.selected, selectedFilesRetain, retained);
         if (expand == wasExpanded) continue;
         markWidgetDamage(frame);
+        if (widget.IsProjectedStorage() && nativeWidgets_) nativeWidgets_->Invalidate(widget.id, std::nullopt);
 
         auto& expansion = widgetHoverExpansion_[widget.id];
         if (hwnd_ && generalSettings_.widgetHoverExpandEffect == motion::Roll &&
@@ -383,6 +386,11 @@ bool DesktopApp::AdvanceWidgetHoverExpansion(double nowMilliseconds, bool finish
         else if (expansion.IsInteractive()) expansion.ShowImmediately();
         else expansion.ResetHidden();
         active |= expansion.IsAnimating();
+        if (widget.IsProjectedStorage() && nativeWidgets_)
+        {
+            nativeWidgets_->Invalidate(widget.id, std::nullopt);
+            continue;
+        }
 
         // The compositor advances both clips. The scheduler still tracks the
         // visible hit area and repaints the resting frame at the endpoint.
@@ -427,6 +435,7 @@ bool DesktopApp::AdvanceWidgetHoverExpansion(double nowMilliseconds, bool finish
 RECT DesktopApp::GetExpandedWidgetFrameRect(const DesktopWidget& widget) const
 {
     RECT frame = widget.bounds;
+    if (widget.IsProjectedStorage() || IsRectEmpty(&frame)) return frame;
     for (const auto& page : gridPages_)
     {
         if (page.id != widget.gridCell.pageId) continue;
@@ -553,6 +562,8 @@ WidgetHit DesktopApp::HitTestStandaloneWidget(size_t widgetIndex, POINT pt) cons
 {
     if (gameMode_.active || widgetIndex >= widgets_.size()) return WidgetHit::None;
     const DesktopWidget& widget = widgets_[widgetIndex];
+    if (NativeStorageActive() && !widget.IsProjectedStorage() && !widget.barPlacement.Native())
+        return WidgetHit::None;
     const auto stackOwner = snowdesktop::lua_stack::Owner(widgets_, widget.id);
     const auto& visibilityOwner = stackOwner < widgets_.size() ? widgets_[stackOwner] : widget;
     if (desktopIconsHidden_ && !visibilityOwner.keepWhenDesktopHidden)

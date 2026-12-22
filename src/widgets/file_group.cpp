@@ -259,7 +259,7 @@ public:
         savedSearchCompositionCursor_ =
             source_->GetSearchCompositionCursor();
 
-        sourceData_->gridSpan = groupData_->gridSpan;
+        sourceData_->gridSpan = groupData_->ViewSpan();
         // Hosted item geometry (notably icon-mode cell height) resolves its
         // grid page from gridCell.pageId.  Inherit the parent page while the
         // child is hosted so cross-monitor DPI/cell sizing follows the file
@@ -390,7 +390,7 @@ snowdesktop::widget_item_layout::Layout FileGroupSearchLocalLayout(
         content, group->IsPopupHosted()
             ? snowdesktop::collection_popup_layout::ResolveGridColumnCount(
                 content.right - content.left, metrics.minimumGridWidth)
-            : std::max(1, data->gridSpan.columns), 0,
+            : std::max(1, data->ViewSpan().columns), 0,
         metrics.minimumGridWidth, metrics.minimumGridHeight,
         spacing);
 }

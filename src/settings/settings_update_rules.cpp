@@ -50,6 +50,9 @@ bool IsGeneralShortcutOnlyCommit(
         before.autoStartEnabled == after.autoStartEnabled &&
         before.autoStartPriority == after.autoStartPriority &&
         before.softwareDesktopEnabled == after.softwareDesktopEnabled &&
+        before.nativeStorageWidgetsEnabled == after.nativeStorageWidgetsEnabled &&
+        before.dockContentStorageEnabled == after.dockContentStorageEnabled &&
+        before.dockContentStorageDirectory == after.dockContentStorageDirectory &&
         before.nativeDesktopArrangeByRows == after.nativeDesktopArrangeByRows &&
         before.nativeDesktopArrangeSplitRows == after.nativeDesktopArrangeSplitRows &&
         before.nativeDesktopArrangeStartNewLine == after.nativeDesktopArrangeStartNewLine &&
@@ -104,6 +107,9 @@ bool IsGeneralLoggingOnlyCommit(const GeneralSettings& before,
         before.autoStartEnabled == after.autoStartEnabled &&
         before.autoStartPriority == after.autoStartPriority &&
         before.softwareDesktopEnabled == after.softwareDesktopEnabled &&
+        before.nativeStorageWidgetsEnabled == after.nativeStorageWidgetsEnabled &&
+        before.dockContentStorageEnabled == after.dockContentStorageEnabled &&
+        before.dockContentStorageDirectory == after.dockContentStorageDirectory &&
         before.nativeDesktopArrangeByRows == after.nativeDesktopArrangeByRows &&
         before.nativeDesktopArrangeSplitRows == after.nativeDesktopArrangeSplitRows &&
         before.nativeDesktopArrangeStartNewLine == after.nativeDesktopArrangeStartNewLine &&

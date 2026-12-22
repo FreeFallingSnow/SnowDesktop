@@ -61,10 +61,21 @@ inline bool CanTransfer(const std::vector<DesktopWidget>& widgets, size_t from,
 inline void Bind(DesktopWidget& collection, DesktopWidget& renderer)
 {
     collection.collectionRendererId = renderer.id;
-    std::swap(collection.gridCell, renderer.gridCell);
-    std::swap(collection.gridSpan, renderer.gridSpan);
-    // Park the source lock with its old placement until the binding is released.
-    std::swap(collection.positionLocked, renderer.positionLocked);
+    if (renderer.barPlacement.Native())
+    {
+        collection.nativeStorageSpan = renderer.gridSpan;
+        collection.nativePlacement = renderer.nativePlacement;
+        collection.nativeStorageLocked = renderer.positionLocked;
+        collection.nativeStorageHidden = false;
+        renderer.barPlacement = {};
+    }
+    else if (!collection.IsProjectedStorage())
+    {
+        std::swap(collection.gridCell, renderer.gridCell);
+        std::swap(collection.gridSpan, renderer.gridSpan);
+        // Park the source lock with its old placement until the binding is released.
+        std::swap(collection.positionLocked, renderer.positionLocked);
+    }
     renderer.selected = false;
     renderer.bounds = {};
 }

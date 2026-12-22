@@ -27,7 +27,7 @@ struct GeneralPageActions
     std::function<std::optional<std::wstring>()> selectDockContentStorageDirectory;
     std::function<void(const std::wstring&)> openDockContentStorageDirectory;
     std::function<void(std::uint64_t generation, const std::wstring& directory,
-        std::function<void(bool)> completed)> confirmDockContentStorage;
+        bool includeWidgets, std::function<void(bool)> completed)> confirmDockContentStorage;
     using GeneralEdit = std::function<void(GeneralSettings&)>;
     using NavigationEdit = std::function<void(NavigationSettings&)>;
     using DockEdit = std::function<void(DockSettings&)>;

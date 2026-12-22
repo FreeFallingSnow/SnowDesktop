@@ -1330,7 +1330,8 @@ void DesktopApp::UpdateCollectionPopupBackdrop(bool submit)
         samplingOutput = ContainingOutputBounds(screenContent);
     }
     using Sampling = DesktopBackdropCompositor::PopupSampling;
-    const auto sampling = luaGlass && !customDesktopVisible_ && !luaWidgetPanelRequest_.barPopupEdge
+    const bool nativeCard = popup && popup->IsProjectedStorage();
+    const auto sampling = nativeCard || (luaGlass && !customDesktopVisible_ && !luaWidgetPanelRequest_.barPopupEdge)
         ? Sampling::PanelBounds : Sampling::BlurKernel;
     if (!collectionPopupBackdropCompositor_.SetPopupWindowPadding({}, samplingOutput, sampling) &&
         !collectionPopupBackdropCompositor_.SetPopupWindowPadding({}, {}, sampling))

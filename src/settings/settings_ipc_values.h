@@ -116,7 +116,7 @@ SD_IPC_FIELDS(animation::SpeedOverrides, v.popup, v.windowTransition, v.contextM
 
 SD_IPC_FIELDS(GeneralSettings,
     v.agentOperationsEnabled, v.steamShowRunningStatus, v.steamRoomVisible, v.runtimeModules,
-    v.diagnosticLogModules, v.autoStartEnabled, v.autoStartPriority, v.softwareDesktopEnabled, v.dockContentStorageEnabled, v.dockContentStorageDirectory, v.demoModeEnabled, v.doubleClickHideDesktop,
+    v.diagnosticLogModules, v.autoStartEnabled, v.autoStartPriority, v.softwareDesktopEnabled, v.dockContentStorageEnabled, v.nativeStorageWidgetsEnabled, v.dockContentStorageDirectory, v.demoModeEnabled, v.doubleClickHideDesktop,
     v.desktopIdleHideEnabled, v.desktopIdleHideDelaySeconds, v.desktopIdleHideAutoRestore, v.desktopIdleHidePauseWithWindows,
     v.screenTimeEnabled,
     v.softwareDesktopHotkeyEnabled, v.softwareDesktopHotkeyModifiers, v.softwareDesktopHotkeyVirtualKey,

@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "app/widgets/native_widget_layer.h"
 #include "widgets/collection_renderer_binding.h"
 #include "widgets/collection_renderer_drop_target.h"
 #include "widgets/lua_stack.h"
@@ -19,6 +20,8 @@
 void DesktopApp::LayoutItems()
 {
     ++layoutPassRevision_;
+    for (auto& widget : widgets_)
+        widget.projectedStorageSpan = {0, 0};
     snowdesktop::startup_diagnostics::Scope startup(L"LayoutItems");
     RefreshCollectedKeysCache();
     // Guide is a temporary empty-page placeholder. Do not mutate the model
@@ -417,6 +420,7 @@ void DesktopApp::RebuildContainersAndItems()
     for (auto& container : containers_)
         if (auto* widget = dynamic_cast<ScrollingItemWidget*>(container.get()))
             for (const auto& state : searchPresentations) widget->RestoreSearchPresentation(state);
+    if (NativeStorageActive() && nativeWidgets_) nativeWidgets_->SyncStorageViews();
     if (!retainedPopupSource) RebindDragSourceAfterRebuild();
     if (wasDragging && !dragSession_.IsActive())
     {

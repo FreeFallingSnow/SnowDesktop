@@ -16,6 +16,14 @@ Private input does not move the OS cursor or control external applications. Phys
 
 When `api.describe` reports `trayMenu:1`, move the private pointer to the desired anchor, wait until idle, then call `ui.openTrayMenu` with the current `sessionId`. Wait for menu rows in `ui.snapshot` before moving or clicking. Only the SnowDesktop tray menu is available. With `floatingWidgets:1`, find interactive widget windows under `lua-floating` by their layer name and owner `nativeControlKey`. Use a visible hit region inside the frame, avoiding transparent areas. With `barWidgets:1`, target visible `dock-widget` or `status-bar-widget` bounds on standalone and merged bars. Use `stack-indicator` buttons to select a visible stack member. With `nativeDesktopWidgets:1`, use the `native-desktop-widget` frames and their move and resize children for desktop gestures. Settled Lua panels appear under `lua-popup`.
 
+With `nativeStorageWidgets:1`, use `ui.snapshot` on the Windows desktop to find
+the same storage controls, tabs, search boxes and file slots under
+`native-desktop-widget`. Match the current member by the root's
+`nativeControlKey` and use the visible control bounds. After tab changes,
+stack switches or moves, query again. An absent frame can be hidden, on
+another display or in overflow. Check `placement.nativeDesktop` in the
+`native-widget` settings catalog before attempting to create a replacement.
+
 With `inputMethodPanel:1` and the SnowDesktop input panel configured, left-click the `status-bar-input-method` button. Wait for visible `input-method-panel` rows. Match the name and language (`value`), and refresh after a wheel event or reopening. The `selected` flag reflects the host's displayed selection. A left click on a row requests a real Windows session input method change. Verify the result in the receiving app. The Windows picker, IME menu and settings links are outside this route.
 
 With `inputMethodMode:1`, use the separate `status-bar-input-mode` button (`nativeControlKey:"inputMethod"`) to switch conversion mode. Its `value` shows the current bar label, such as 中 or 英. Keep the intended editor focused. A private left click requests a real IME mode change. Refresh the snapshot and verify the result in the editor because the label can lag. Skip this action when the capability or button is absent.

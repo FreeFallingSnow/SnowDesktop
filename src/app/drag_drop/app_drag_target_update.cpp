@@ -101,6 +101,12 @@ void DesktopApp::ResolveCurrentDragTargetAt(POINT clientPoint, bool committing)
         if (popupHit) return target;
 
         const auto visible = [&](const Container& candidate) {
+            if (NativeStorageActive())
+            {
+                if (dynamic_cast<const DesktopGrid*>(&candidate)) return false;
+                if (const auto* view = dynamic_cast<const WidgetContainer*>(&candidate))
+                    return view->GetWidgetData() && view->GetWidgetData()->IsProjectedStorage();
+            }
             return !desktopIconsHidden_ || IsRetainedContainer(&candidate);
         };
         if (external) return dragDropController_.ResolveExternalTarget(containers_, clientPoint, visible);
@@ -310,13 +316,13 @@ std::wstring DesktopApp::GetCurrentDragTargetHint(
             (AreDesktopContentPaths(externalFileDropPaths_) || (!customDesktopVisible_ && externalFileDropPaths_.empty()));
         const bool softwareDesktopFiles = !dragDropController_.IsExternalDragActive() &&
             sources.origin == (containers_.empty() ? nullptr : containers_.front().get()) && AreDesktopContentPaths(sources.FilePaths());
-        if (!generalSettings_.dockContentStorageEnabled && (nativeDesktopFiles || softwareDesktopFiles))
+        if (!generalSettings_.UsesContentStorage() && (nativeDesktopFiles || softwareDesktopFiles))
         {
             auto hint = dock->GetDragHint(slot, region, dragSession_.Items(), dragSession_.Source(), mods);
             if (!hint.empty()) hint += L" · ";
             return hint + _LW("settings.desktopContentStorage.dragInNotice");
         }
-        if (generalSettings_.dockContentStorageEnabled && !externalOwnedContent_ &&
+        if (generalSettings_.UsesContentStorage() && !externalOwnedContent_ &&
             (nativeDesktopFiles || softwareDesktopFiles || dragDropController_.IsExternalDragActive()))
         {
             const auto effect = negotiatedEffect.value_or(DropEffectFromAction(DropActionFromMods(mods)));

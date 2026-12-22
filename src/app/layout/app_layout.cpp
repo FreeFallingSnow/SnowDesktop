@@ -819,7 +819,7 @@ void DesktopApp::LoadLayoutSlots()
     {
         // Layouts from before the managed root was recorded can establish
         // ownership through an existing binding into the configured directory.
-        if (desktopContentManagedDirectory_.empty() && !generalSettings_.dockContentStorageEnabled &&
+        if (desktopContentManagedDirectory_.empty() && !generalSettings_.UsesContentStorage() &&
             contentDirectory::ValidDirectory(storage.wstring()))
         {
             const auto isStored = [&](const std::wstring& key) {
@@ -840,7 +840,8 @@ void DesktopApp::LoadLayoutSlots()
         };
         for (auto& widget : widgets_)
         {
-            if (widget.type != DesktopWidgetType::FileCategories || !IsDockContentWidget(widget)) continue;
+            if (widget.type != DesktopWidgetType::FileCategories ||
+                (!generalSettings_.nativeStorageWidgetsEnabled && !IsDockContentWidget(widget))) continue;
             std::vector<std::wstring> invalid;
             for (const auto& key : widget.itemKeys)
                 if (isStorageContainer(key)) invalid.push_back(key);

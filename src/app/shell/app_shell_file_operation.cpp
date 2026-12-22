@@ -908,7 +908,7 @@ void DesktopApp::RefreshShellItemsAsync()
             if (widgetEngine_) widgetEngine_->NotifyDesktopChanged("reload");
             // An edit can turn a same-named pair into identical files without
             // changing desktop membership. Preserve the backoff on failed IO.
-            if (generalSettings_.dockContentStorageEnabled && nextDesktopContentCheck_ == UINT64_MAX)
+            if (generalSettings_.UsesContentStorage() && nextDesktopContentCheck_ == UINT64_MAX)
                 nextDesktopContentCheck_ = 0;
             ContinueDockContentMigration();
         }

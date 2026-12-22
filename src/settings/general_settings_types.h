@@ -47,6 +47,9 @@ struct GeneralSettings
     snowdesktop::runtime_modules::Policy runtimeModules;
     bool softwareDesktopEnabled = true;
     bool dockContentStorageEnabled = false;
+    // Preserve the standalone Dock preference across enabling and disabling storage widgets.
+    bool nativeStorageWidgetsEnabled = false;
+    bool UsesContentStorage() const noexcept { return dockContentStorageEnabled || nativeStorageWidgetsEnabled; }
     std::wstring dockContentStorageDirectory;
     bool nativeDesktopArrangeByRows = false;
     bool nativeDesktopArrangeSplitRows = false;

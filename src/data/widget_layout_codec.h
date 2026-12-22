@@ -27,15 +27,25 @@ inline void RestorePlacement(const layout_storage::WidgetRecord& saved,
         widget.barPlacement.shortcut = saved.barShortcut && !dock;
         widget.barPlacement.nativeShortcut = widget.barPlacement.shortcut && !saved.nativeDisplay.empty();
     }
-    if ((widget.type == DesktopWidgetType::LuaScript || widget.type == DesktopWidgetType::LuaStack) &&
-        (barPosition == WidgetBarPosition::NativeDesktop || widget.barPlacement.nativeShortcut))
+    const bool storage = SupportsStorageRenderer(widget.type) && saved.nativeWidth > 0 && saved.nativeHeight > 0;
+    if (storage || ((widget.type == DesktopWidgetType::LuaScript || widget.type == DesktopWidgetType::LuaStack) &&
+        (barPosition == WidgetBarPosition::NativeDesktop || widget.barPlacement.nativeShortcut)))
     {
-        widget.barPlacement.position = barPosition;
+        if (storage)
+        {
+            widget.nativeStorageSpan = {std::min(saved.nativeWidth, 65535), std::min(saved.nativeHeight, 65535)};
+            widget.nativeStorageLocked = saved.nativeStorageLocked;
+            widget.nativeStorageHidden = saved.nativeStorageHidden;
+        }
+        else
+        {
+            widget.barPlacement.position = barPosition;
+            widget.gridSpan = {std::clamp(saved.width, 1, 65535), std::clamp(saved.height, 1, 65535)};
+        }
         widget.nativePlacement = {decode(saved.nativeDisplay), decode(saved.nativeGroup),
             std::clamp(saved.nativeAnchorX, -32, 10032), std::clamp(saved.nativeAnchorY, -32, 10032),
             std::clamp(saved.nativeX, 0, 65535), std::clamp(saved.nativeY, 0, 65535),
             saved.nativeLegacy, std::clamp(saved.nativeFitAxis, 0, 2)};
-        widget.gridSpan = {std::clamp(saved.width, 1, 65535), std::clamp(saved.height, 1, 65535)};
     }
     widget.gridCell = widget.barPlacement.ReplacesDesktop()
         ? GridCell{} : GridCell{decode(saved.page), saved.column, saved.row};
@@ -143,10 +153,16 @@ inline void Write(std::ostream& file, const DesktopWidget& w, Escape escape, Enc
          << ", \"h\": " << std::max(1, w.gridSpan.rows);
     if (w.collectionRenderer) file << ", \"collectionRenderer\": true";
     if (w.HasCollectionRenderer()) file << ", \"collectionRendererId\": \"" << escape(w.collectionRendererId) << "\"";
-    if (w.barPlacement.Native())
+    const bool storage = SupportsStorageRenderer(w.type) && w.nativeStorageSpan.columns > 0;
+    if (storage || w.barPlacement.Native())
     {
         const auto& p = w.nativePlacement;
-        if (!w.barPlacement.OnBar())
+        if (storage)
+            file << ", \"nativeWidth\": " << w.nativeStorageSpan.columns
+                 << ", \"nativeHeight\": " << w.nativeStorageSpan.rows
+                 << ", \"nativeStorageLocked\": " << (w.nativeStorageLocked ? "true" : "false")
+                 << ", \"nativeStorageHidden\": " << (w.nativeStorageHidden ? "true" : "false");
+        else if (!w.barPlacement.OnBar())
             file << ", \"barPosition\": " << static_cast<int>(w.barPlacement.position);
         file << ", \"nativeDisplay\": \"" << escape(p.display)
              << "\", \"nativeGroup\": \"" << escape(p.group)

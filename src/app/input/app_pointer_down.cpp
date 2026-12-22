@@ -306,7 +306,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
         !IsPointOccludedByOpenPopup(pt) && HitTestStandaloneWidgetIndex(pt) == rendererPopupOwner &&
         HitTestStandaloneWidget(rendererPopupOwner, pt) == WidgetHit::Content;
     bool collectionPopupClosedByPointerDown = false;
-    HWND interactionCaptureHwnd = hwnd_;
+    HWND interactionCaptureHwnd = nativeStorageInput_ ? nativeStorageInput_ : hwnd_;
     if (handlingFloatingDockInput_ &&
         handlingPersistentDockHost_ &&
         handlingPersistentDockHost_->hwnd &&
@@ -1113,7 +1113,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
         if (!resize) widgetDragAnchor_ = CaptureGridDragAnchor(owner.bounds, pt);
         mouseDownWidgetIndex_ = index;
         mouseDownHit_ = nullptr;
-        snowdesktop::private_pointer::SetPointerCapture(hwnd_);
+        snowdesktop::private_pointer::SetPointerCapture(nativeStorageInput_ ? nativeStorageInput_ : hwnd_);
         InvalidateRect(hwnd_, nullptr, FALSE);
         return true;
     };
@@ -1147,7 +1147,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
             : SelectWidgetOnly(wi);
         mouseDownWidgetIndex_ = wi;
         mouseDownHit_ = nullptr;
-        snowdesktop::private_pointer::SetPointerCapture(hwnd_);
+        snowdesktop::private_pointer::SetPointerCapture(nativeStorageInput_ ? nativeStorageInput_ : hwnd_);
         if (widgetEngine_ && IsLuaDesktopSurface(widgets_[wi]))
         {
             luaDesktopContentPressed_ = true;
@@ -1224,7 +1224,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
             mouseDownHit_ = wc;
             mouseDownWidgetIndex_ = wi;
             SyncKeyboardNavFromSelection();
-            snowdesktop::private_pointer::SetPointerCapture(hwnd_);
+            snowdesktop::private_pointer::SetPointerCapture(nativeStorageInput_ ? nativeStorageInput_ : hwnd_);
             InvalidateRect(hwnd_, nullptr, FALSE);
             return;
         }
@@ -1267,7 +1267,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
             pendingWidgetButtonAction_ = wh;
             mouseDownWidgetIndex_ = wi;
             mouseDownHit_ = nullptr;
-            snowdesktop::private_pointer::SetPointerCapture(hwnd_);
+            snowdesktop::private_pointer::SetPointerCapture(nativeStorageInput_ ? nativeStorageInput_ : hwnd_);
             InvalidateRect(hwnd_, &widgets_[wi].bounds, FALSE);
             return;
         }
@@ -1302,7 +1302,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
                 1, header.right - header.left);
             mouseDownWidgetIndex_ = wi;
             mouseDownHit_ = nullptr;
-            snowdesktop::private_pointer::SetPointerCapture(hwnd_);
+            snowdesktop::private_pointer::SetPointerCapture(nativeStorageInput_ ? nativeStorageInput_ : hwnd_);
             snowdesktop::private_pointer::Cursor(LoadCursorW(nullptr, IDC_SIZEWE));
             return;
         }
@@ -1695,7 +1695,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
     else if (!ctrl)
         ClearSelection();
 
-    snowdesktop::private_pointer::SetPointerCapture(hwnd_);
+    snowdesktop::private_pointer::SetPointerCapture(nativeStorageInput_ ? nativeStorageInput_ : hwnd_);
     InvalidateRect(hwnd_, nullptr, FALSE);
     SyncKeyboardNavFromSelection();
 }

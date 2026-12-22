@@ -352,6 +352,7 @@ void SettingsController::UpdateGeneral(
     if (state_->desktopContentMigration_.running)
     {
         settings.dockContentStorageEnabled = state_->values_.general.dockContentStorageEnabled;
+        settings.nativeStorageWidgetsEnabled = state_->values_.general.nativeStorageWidgetsEnabled;
         settings.dockContentStorageDirectory = state_->values_.general.dockContentStorageDirectory;
     }
     NormalizeGeneralAnimationSettings(settings);

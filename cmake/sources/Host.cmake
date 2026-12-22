@@ -199,6 +199,7 @@ set(SNOWDESKTOP_SOURCES
     src/app/widgets/lua_floating_windows.h
     src/app/widgets/lua_floating_windows.cpp
     src/app/widgets/native_widget_layer.cpp
+    src/app/widgets/app_native_storage.cpp
     src/layout/native_widget_layout.cpp
     src/app/widgets/app_lua_panel_render.cpp
     src/app/widgets/app_lua_bridge.cpp

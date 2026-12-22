@@ -551,12 +551,15 @@ Value HandleGlobalSettings(std::string_view method, const Value& params, const T
     result.object.emplace("message", String(values_detail::Utf8(outcome.message)));
     result.object.emplace("completedDomains", Number(static_cast<unsigned>(outcome.completedDomains)));
     result.object.emplace("failedDomains", Number(static_cast<unsigned>(outcome.failedDomains)));
+    const auto* generalChanges = allChanges.Find("general");
+    const bool storageChanged = generalChanges &&
+        (generalChanges->Find("nativeStorageWidgetsEnabled") || generalChanges->Find("dockContentStorageEnabled"));
     result.object.emplace("effects", Object({{"restartRequired", Boolean(allChanges.Find("general") && allChanges.Find("general")->Find("font"))},
-        {"systemChangesMayBeAsynchronous", Boolean(allChanges.Find("dock") != nullptr)},
+        {"systemChangesMayBeAsynchronous", Boolean(storageChanged || allChanges.Find("dock") != nullptr)},
         {"desktopPresentationMayChange", Boolean(allChanges.Find("general") &&
-            (allChanges.Find("general")->Find("softwareDesktopEnabled") || allChanges.Find("general")->Find("demoModeEnabled") ||
+            (storageChanged || allChanges.Find("general")->Find("softwareDesktopEnabled") || allChanges.Find("general")->Find("demoModeEnabled") ||
              allChanges.Find("general")->Find("dockEnabled")))},
-        {"collectionMembershipMayChange", Boolean(allChanges.Find("category") != nullptr)}}));
+        {"collectionMembershipMayChange", Boolean(storageChanged || allChanges.Find("category") != nullptr)}}));
     return result;
 }
 }

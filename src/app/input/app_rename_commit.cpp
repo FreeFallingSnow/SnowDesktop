@@ -346,7 +346,8 @@ void DesktopApp::CommitRename(bool cancel)
             InvalidateFloatingPopupWindow(false);
         }
         const bool native = renameIndex < widgets_.size() &&
-            ResolveLuaWidgetFrameOwner(widgets_[renameIndex]).barPlacement.Native();
+            (widgets_[renameIndex].IsProjectedStorage() ||
+                ResolveLuaWidgetFrameOwner(widgets_[renameIndex]).barPlacement.Native());
         renameController_.Reset();
         if (native) RefreshNativeWidgets();
         else InvalidateRect(hwnd_, nullptr, TRUE);

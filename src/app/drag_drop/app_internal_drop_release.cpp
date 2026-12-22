@@ -14,6 +14,11 @@ DWORD DesktopApp::CommitInternalDragRelease(POINT point, DWORD keys, DWORD allow
     bool removeDockPin = !GetDockDragOutRemovalHint(point).empty();
     if (!removeDockPin && IsNativeDockDropAt(point, dragSession_.SourceList()))
     {
+        if (NativeStorageActive() && GetWidgetPairDragSource().widgetIndex < widgets_.size())
+        {
+            if (!(allowed & DROPEFFECT_MOVE)) return DROPEFFECT_NONE;
+            return ReturnNativeStorageWidget(point, nullptr) ? DROPEFFECT_MOVE : DROPEFFECT_NONE;
+        }
         auto sources = dragSession_.SourceList();
         const auto effect = IsDockFileDrag(sources) ? ChooseDropEffect(keys, allowed) : DROPEFFECT_NONE;
         const bool autoCollected = effect == DROPEFFECT_MOVE && IsAutoCollectFileCategorySource(sources);

@@ -601,8 +601,7 @@ bool DesktopApp::PasteClipboardToFolderPath(
             auto target = CaptureWidgetPasteDestination(widgets_[index]);
             if (!target) return false;
             target->preview.action = DropAction::Move;
-            target->preview.storeInDockDirectory = generalSettings_.dockContentStorageEnabled &&
-                IsDockContentWidget(widgets_[index]);
+            target->preview.storeInDockDirectory = UsesWidgetContentStorage(widgets_[index]);
             return CommitExternalSlotPaths(*target, localPaths, false, false,
                 std::move(operationCompletion), false, {});
         }

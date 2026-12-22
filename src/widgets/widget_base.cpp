@@ -390,7 +390,7 @@ bool HasPersistentStorageBar(const DesktopWidget& widget)
         widget.type == DesktopWidgetType::CollectionGroup ||
         widget.type == DesktopWidgetType::FileGroup ||
         (widget.type == DesktopWidgetType::Collection && (widget.scrollContainerMode ||
-            (widget.gridSpan.columns <= 1 && widget.gridSpan.rows <= 1)));
+            (widget.ViewSpan().columns <= 1 && widget.ViewSpan().rows <= 1)));
 }
 
 snowdesktop::storage_title_bar::Layout StorageChromeLayout(
@@ -580,7 +580,7 @@ std::vector<std::unique_ptr<Slot>> WidgetContainer::BuildSlots()
 
 int WidgetContainer::GetMemberColumnCount() const
 {
-    return data_ ? std::max(1, data_->gridSpan.columns) : 1;
+    return data_ ? std::max(1, data_->ViewSpan().columns) : 1;
 }
 
 /**
@@ -817,7 +817,7 @@ bool WidgetContainer::IsLargeFolderMode() const
         !IsPopupHosted() &&
         snowdesktop::widget_item_layout::CollectionUsesFullFrame(
             data_->scrollContainerMode,
-            data_->gridSpan.columns, data_->gridSpan.rows);
+            data_->ViewSpan().columns, data_->ViewSpan().rows);
 }
 
 /**
@@ -3567,7 +3567,7 @@ void WidgetContainer::DrawChrome(ID2D1DeviceContext* context, POINT mousePt)
         {
             app_->folderPreview_->SetInlineGeometry(*this);
             app_->dockFolderPopupWidget_.bounds = frame;
-            app_->dockFolderPopupWidget_.gridSpan = data_->gridSpan;
+            app_->dockFolderPopupWidget_.gridSpan = data_->ViewSpan();
             app_->popupPageId_ = data_->gridCell.pageId;
         }
     }

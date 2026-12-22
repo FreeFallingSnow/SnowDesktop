@@ -207,6 +207,7 @@ void DesktopApp::OnRightButtonDown(
     Item* pressed = nullptr;
     mouseDownWidgetIndex_ = static_cast<size_t>(-1);
     const auto beginWidgetMove = [&](size_t index) {
+        if (nativeStorageInput_) return;
         if (index < widgets_.size() && IsPresentedStackStorage(widgets_[index]))
             index = snowdesktop::lua_stack::Owner(widgets_, widgets_[index].id);
         if (index >= widgets_.size() || IsGroupedWidget(widgets_[index])) return;
@@ -224,7 +225,7 @@ void DesktopApp::OnRightButtonDown(
         widgetPreviewCell_ = widgetDragOriginalCell_;
         widgetPreviewSpan_ = widgetDragOriginalSpan_;
         widgetDragAnchor_ = CaptureGridDragAnchor(widgets_[index].bounds, point);
-        snowdesktop::private_pointer::SetPointerCapture(hwnd_);
+        snowdesktop::private_pointer::SetPointerCapture(nativeStorageInput_ ? nativeStorageInput_ : hwnd_);
         InvalidateRect(hwnd_, nullptr, FALSE);
     };
     auto* popupGroup = IsPointOccludedByOpenPopup(point) ? GetGroupPopupView() : nullptr;
@@ -364,7 +365,7 @@ void DesktopApp::OnRightButtonDown(
     luaDesktopContentPressed_ = false;
     rightButtonItemDrag_ = true;
     const HWND capture = dockHost ? dockHost->hwnd :
-        handlingFloatingPopupInput_ ? floatingPopupHwnd_ : hwnd_;
+        handlingFloatingPopupInput_ ? floatingPopupHwnd_ : nativeStorageInput_ ? nativeStorageInput_ : hwnd_;
     snowdesktop::private_pointer::SetPointerCapture(capture);
     SyncKeyboardNavFromSelection();
     InvalidateRect(hwnd_, nullptr, FALSE);
@@ -377,6 +378,82 @@ int DesktopApp::PointerGestureVirtualKey() const
     // buttons even when the system's primary/secondary mapping is swapped.
     const bool swapped = GetSystemMetrics(SM_SWAPBUTTON) != 0;
     return rightButtonItemDrag_ != swapped ? VK_RBUTTON : VK_LBUTTON;
+}
+
+UINT DesktopApp::ShowRightDragChoices(std::span<const snowdesktop::right_drag_actions::Choice> choices,
+    DesktopWidgetType sourceType, POINT screenPoint, bool externalMapping,
+    const RightDragMenuPresenter& presentMenu)
+{
+    HMENU menu = CreatePopupMenu();
+    if (!menu) return 0;
+    for (const auto& choice : choices)
+        AppendMenuW(menu, MF_STRING, choice.command, _LW(choice.label));
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(menu, MF_STRING, 4, _LW("app.settings.cancel"));
+
+    PrepareMenuIconsForPoint(screenPoint);
+    SetMenuItemIcon(menu, 1, L"\uF0B2");
+    SetMenuItemIcon(menu, 2, snowdesktop::menu_fluent_glyphs::kCopy,
+        MenuIconFont::FluentRegular);
+    SetMenuItemIcon(menu, 3, snowdesktop::menu_fluent_glyphs::kLinkAdd,
+        MenuIconFont::FluentRegular);
+    SetMenuItemIcon(menu, 5, L"\uF066");
+    SetMenuItemIcon(menu, 6, sourceType == DesktopWidgetType::Collection
+        ? snowdesktop::menu_fluent_glyphs::kCollectionGroup : snowdesktop::menu_fluent_glyphs::kFileGroup,
+        MenuIconFont::FluentRegular);
+    if (externalMapping)
+    {
+        // Dock ingress maps a reference even when the source only offers copy.
+        for (const auto& choice : choices)
+            SetMenuItemIcon(menu, choice.command,
+                snowdesktop::menu_fluent_glyphs::kLinkAdd,
+                MenuIconFont::FluentRegular);
+    }
+    SetMenuItemIcon(menu, 4, L"\uF00D");
+
+    const UINT command = presentMenu ? presentMenu(menu, screenPoint, hwnd_)
+        : ShowModernMenu(menu, screenPoint, hwnd_);
+    DestroyMenu(menu);
+    ClearMenuIcons();
+    RestoreDesktopWindowLayer();
+    return command;
+}
+
+bool DesktopApp::RouteNativeStorageRightDrop(size_t index, POINT screen)
+{
+    // The layer saves the free placement only when we return false. All other
+    // outcomes (including cancel and a stale menu) discard its transient preview.
+    namespace pair = snowdesktop::widget_pair_drop;
+    namespace actions = snowdesktop::right_drag_actions;
+    if (!NativeStorageActive() || index >= widgets_.size()) return true;
+    const POINT point{screen.x - virtualLeft_, screen.y - virtualTop_};
+    const auto id = widgets_[index].id;
+    const auto type = widgets_[index].type;
+    const auto target = HitTestWidgetPairTarget(point, index);
+    const auto targetId = target < widgets_.size() ? widgets_[target].id : std::wstring{};
+    const auto options = target < widgets_.size()
+        ? snowdesktop::widget_right_drag::PairChoices(type, pair::GetOptions(widgets_, index, target),
+            GetWidgetPairGroupSpan(index, target).has_value())
+        : std::vector<snowdesktop::widget_right_drag::PairChoice>{};
+    actions::Context context;
+    context.allowedEffects = DROPEFFECT_MOVE;
+    context.handleDrag = context.nativeMove = true;
+    context.displayDockTarget = GetDockContainerAtPoint(point) != nullptr;
+    const auto choices = actions::Build(context, options);
+    SetNativeWidgetDropPreview();
+    HideDragHintWindow();
+    const auto* choice = actions::Select(choices, ShowRightDragChoices(choices, type, screen, false));
+    const auto source = FindWidgetIndexById(id);
+    if (!choice || !NativeStorageActive() || source >= widgets_.size() || widgets_[source].type != type ||
+        !widgets_[source].IsProjectedStorage() || widgets_[source].nativeStorageLocked) return true;
+    const auto rebound = HitTestWidgetPairTarget(point, source);
+    if ((rebound < widgets_.size() ? widgets_[rebound].id : std::wstring{}) != targetId ||
+        (GetDockContainerAtPoint(point) != nullptr) != context.displayDockTarget) return true;
+    if (choice->pairAction == pair::Action::None)
+        return RouteNativeStoragePlacement(source, screen, true, true);
+    if (rebound < widgets_.size() && !CommitWidgetPairDrop(source, rebound, choice->pairAction))
+        MessageBeep(MB_ICONWARNING);
+    return true;
 }
 
 bool DesktopApp::ChooseRightDragDropAction(POINT point, DWORD& keyState,
@@ -415,7 +492,11 @@ bool DesktopApp::ChooseRightDragDropAction(POINT point, DWORD& keyState,
     const HitRegion region = dragSession_.TargetRegion();
     const bool dockRemoval = !externalSource && !GetDockDragOutRemovalHint(point).empty();
     const bool nativeDockDrop = !externalSource && !dockRemoval && IsNativeDockDropAt(point, dragSession_.SourceList());
-    if (nativeDockDrop && !IsDockFileDrag(dragSession_.SourceList())) return false;
+    if (nativeDockDrop && !IsDockFileDrag(dragSession_.SourceList()))
+    {
+        if (!NativeStorageActive() || GetWidgetPairDragSource().widgetIndex >= widgets_.size()) return false;
+        allowedEffects &= DROPEFFECT_MOVE;
+    }
     if (nativeDockDrop && IsAutoCollectFileCategorySource(dragSession_.SourceList()))
         allowedEffects &= ~DROPEFFECT_MOVE;
     const bool nativeGridClear = handleDrag && std::none_of(widgets_.begin(), widgets_.end(),
@@ -468,7 +549,7 @@ bool DesktopApp::ChooseRightDragDropAction(POINT point, DWORD& keyState,
     menuContext.handoff = nativeDockDrop || region == HitRegion::Handoff;
     menuContext.sourceHasPaths = !dragSession_.SourceList().FilePaths().empty();
     menuContext.externalFileCount = dragDropController_.ExternalSummary().fileCount;
-    menuContext.dockStorageTarget = menuContext.targetDock && generalSettings_.dockContentStorageEnabled && !externalContent;
+    menuContext.dockStorageTarget = menuContext.targetDock && generalSettings_.UsesContentStorage() && !externalContent;
     menuContext.desktopFilesToDock = menuContext.dockStorageTarget && !menuContext.sourceDock && region != HitRegion::Handoff &&
         AreDesktopContentPaths(externalSource ? externalFileDropPaths_ : dragSession_.SourceList().FilePaths());
     if (menuContext.dockStorageTarget && externalSource && menuContext.externalFileCount > 0)
@@ -479,35 +560,6 @@ bool DesktopApp::ChooseRightDragDropAction(POINT point, DWORD& keyState,
     };
     const auto choices = snowdesktop::right_drag_actions::Build(menuContext, pairChoices);
     if (choices.empty()) return false;
-    HMENU menu = CreatePopupMenu();
-    if (!menu) return false;
-    for (const auto& choice : choices)
-        AppendMenuW(menu, MF_STRING, choice.command, _LW(choice.label));
-    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(menu, MF_STRING, 4, _LW("app.settings.cancel"));
-
-    POINT screenPoint = point;
-    ClientToScreen(hwnd_, &screenPoint);
-    PrepareMenuIconsForPoint(screenPoint);
-    SetMenuItemIcon(menu, 1, L"\uF0B2");
-    SetMenuItemIcon(menu, 2, snowdesktop::menu_fluent_glyphs::kCopy,
-        MenuIconFont::FluentRegular);
-    SetMenuItemIcon(menu, 3, snowdesktop::menu_fluent_glyphs::kLinkAdd,
-        MenuIconFont::FluentRegular);
-    SetMenuItemIcon(menu, 5, L"\uF066");
-    SetMenuItemIcon(menu, 6, sourceType == DesktopWidgetType::Collection
-        ? snowdesktop::menu_fluent_glyphs::kCollectionGroup : snowdesktop::menu_fluent_glyphs::kFileGroup,
-        MenuIconFont::FluentRegular);
-    if (externalSource && !externalContent && dynamic_cast<DockContainer*>(target))
-    {
-        // Dock ingress maps a reference even when the source only offers copy.
-        for (const auto& choice : choices)
-            SetMenuItemIcon(menu, choice.command,
-                snowdesktop::menu_fluent_glyphs::kLinkAdd,
-                MenuIconFont::FluentRegular);
-    }
-    SetMenuItemIcon(menu, 4, L"\uF00D");
-
     // Retain source/target bindings while the menu pumps messages, with no
     // active pointer gesture that could update the destination or commit twice.
     dragSession_.DeactivateForDrop();
@@ -516,11 +568,10 @@ bool DesktopApp::ChooseRightDragDropAction(POINT point, DWORD& keyState,
     mouseDownHit_ = nullptr;
     ReleaseCapturePreservingPointerState();
     CommitDragVisualEndBeforeShellOperation();
-    const UINT command = presentMenu ? presentMenu(menu, screenPoint, hwnd_)
-        : ShowModernMenu(menu, screenPoint, hwnd_);
-    DestroyMenu(menu);
-    ClearMenuIcons();
-    RestoreDesktopWindowLayer();
+    POINT screenPoint = point;
+    ClientToScreen(hwnd_, &screenPoint);
+    const UINT command = ShowRightDragChoices(choices, sourceType, screenPoint,
+        externalSource && !externalContent && menuContext.targetDock, presentMenu);
     const auto* selected = snowdesktop::right_drag_actions::Select(choices, command);
     if (!selected) return false;
     {
