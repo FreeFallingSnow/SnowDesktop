@@ -151,8 +151,9 @@ public:
         std::wstring widgetId;
         RECT screen;
         bool dock;
-        std::wstring inputMethodTip;
-        std::wstring inputModeLabel;
+        std::wstring tip;
+        std::wstring value;
+        std::string metricKey{};
     };
     std::vector<PrivatePointerTarget> PrivatePointerTargets() const;
     bool OwnsPrivatePointerHost(HWND window) const;

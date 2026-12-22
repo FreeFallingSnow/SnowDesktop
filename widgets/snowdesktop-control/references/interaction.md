@@ -34,6 +34,8 @@ stack switches or moves, query again. An absent frame can be hidden, on
 another display or in overflow. Check `placement.nativeDesktop` in the
 `native-widget` settings catalog before attempting to create a replacement.
 
+With `statusBarMetrics:1`, find `status-bar-metric` buttons by monitor and `nativeControlKey` (`cpu`, `gpu`, `memory`, `processorPower`, `traffic`, `diskIo`). Press the middle button over a readout, move past a neighbor's midpoint and release. This saves the order across monitors. Refresh `ui.snapshot` and check the bounds and `general.statusBar.metricOrder`. Skip this gesture if the capability is missing.
+
 With `inputMethodPanel:1` and the SnowDesktop input panel configured, left-click the `status-bar-input-method` button. Wait for visible `input-method-panel` rows. Match the name and language (`value`), and refresh after a wheel event or reopening. The `selected` flag reflects the host's displayed selection. A left click on a row requests a real Windows session input method change. Verify the result in the receiving app. The Windows picker, IME menu and settings links are outside this route.
 
 With `inputMethodMode:1`, use the separate `status-bar-input-mode` button (`nativeControlKey:"inputMethod"`) to switch conversion mode. Its `value` shows the current bar label, such as 中 or 英. Keep the intended editor focused. A private left click requests a real IME mode change. Refresh the snapshot and verify the result in the editor because the label can lag. Skip this action when the capability or button is absent.

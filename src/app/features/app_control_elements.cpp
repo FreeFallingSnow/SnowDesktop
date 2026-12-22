@@ -52,6 +52,7 @@ snowdesktop::control::ElementSnapshot DesktopApp::ApplicationControlElements()
     ElementSnapshot result;
     result.coveredSurfaces = {"desktop-items", "native-widget-frames", "native-widget-members",
         "native-widget-search", "native-widget-buttons-tabs-and-details", "dock-items", "dock-widget", "status-bar-widget", "stack-indicator", "quick-navigation", "lua-accessibility", "modern-menus"};
+    result.coveredSurfaces.push_back("status-bar-metric");
     result.coveredSurfaces.push_back("status-bar-input-method");
     result.coveredSurfaces.push_back("status-bar-input-mode");
     result.coveredSurfaces.push_back("input-method-panel");
@@ -258,16 +259,23 @@ snowdesktop::control::ElementSnapshot DesktopApp::ApplicationControlElements()
             const auto root = "status-bar/" + Key(monitor.szDevice);
             if (!target.widgetId.empty())
                 barWidget(target.widgetId, target.window, frame, root, target.dock);
-            else if (!target.inputModeLabel.empty())
+            else if (!target.metricKey.empty())
+            {
+                auto& metric = add(root + "/metric/" + target.metricKey, {}, "status-bar-metric", "button",
+                    target.tip, frame, frame, target.window, {"hover", "click", "drag", "drop"});
+                metric.nativeControlKey = target.metricKey;
+                metric.value = WideToUtf8(target.value);
+            }
+            else if (!target.value.empty())
             {
                 auto& mode = add(root + "/input-mode", {}, "status-bar-input-mode", "button",
-                    target.inputMethodTip, frame, frame, target.window, {"click"});
+                    target.tip, frame, frame, target.window, {"click"});
                 mode.nativeControlKey = "inputMethod";
-                mode.value = WideToUtf8(target.inputModeLabel);
+                mode.value = WideToUtf8(target.value);
             }
             else
                 add(root + "/input-method", {}, "status-bar-input-method", "button",
-                    target.inputMethodTip, frame, frame, target.window, {"click"}).nativeControlKey = "inputMethodLayout";
+                    target.tip, frame, frame, target.window, {"click"}).nativeControlKey = "inputMethodLayout";
         }
     if (systemPanel_)
     {

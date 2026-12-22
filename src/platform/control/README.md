@@ -129,6 +129,15 @@ member's ID identifies the content. Visible `stack-indicator` buttons expose
 the member they select and the current selection. Use the live bounds with
 private input. This capability covers widget items only.
 
+With `statusBarMetrics:1`, native readouts on standalone and merged bars appear
+as `status-bar-metric` buttons. Match `nativeControlKey` to `cpu`, `gpu`, `memory`,
+`processorPower`, `traffic` or `diskIo` on the intended monitor. The `value` field
+contains the displayed readings. Hidden or game-masked items are omitted.
+Drag with the middle or left button past a neighbor's midpoint to preview the
+order. Release to save the shared `general.statusBar.metricOrder`. A middle click
+alone does nothing. A left click invokes the configured action. Refresh the
+snapshot after reordering.
+
 With `inputMethodPanel:1`, a visible layout selector configured for SnowDesktop's
 own panel appears as a `status-bar-input-method` button with
 `nativeControlKey:"inputMethodLayout"`. Left-click it, then wait for
