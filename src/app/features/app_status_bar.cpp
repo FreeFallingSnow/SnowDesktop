@@ -1739,7 +1739,8 @@ void DesktopApp::SyncStatusBar()
                 // Sample once at the input boundary. Deferred activation must
                 // not reinterpret either an ordinary click or a Ctrl click.
                 const bool privateClick = snowdesktop::private_pointer::IsDispatchingVirtualInput();
-                if (privateClick && action == snowdesktop::StatusBarAction::MenuInputMethod) return;
+                if (privateClick && (action == snowdesktop::StatusBarAction::MenuInputMethod ||
+                    action == snowdesktop::StatusBarAction::InputMethodMenu)) return;
                 const auto control = privateClick ? snowdesktop::private_pointer::KeyState(VK_CONTROL) : GetKeyState(VK_CONTROL);
                 action = snowdesktop::ResolveStatusBarClick(action, (control & 0x8000) != 0,
                     generalSettings_.statusBar, snowdesktop::StatusBarSupportsSystemQuickSettings());

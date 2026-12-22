@@ -152,6 +152,7 @@ public:
         RECT screen;
         bool dock;
         std::wstring inputMethodTip;
+        std::wstring inputModeLabel;
     };
     std::vector<PrivatePointerTarget> PrivatePointerTargets() const;
     bool OwnsPrivatePointerHost(HWND window) const;

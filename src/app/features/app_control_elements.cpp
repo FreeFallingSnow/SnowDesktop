@@ -53,6 +53,7 @@ snowdesktop::control::ElementSnapshot DesktopApp::ApplicationControlElements()
     result.coveredSurfaces = {"desktop-items", "native-widget-frames", "native-widget-members",
         "native-widget-search", "native-widget-buttons-tabs-and-details", "dock-items", "dock-widget", "status-bar-widget", "stack-indicator", "quick-navigation", "lua-accessibility", "modern-menus"};
     result.coveredSurfaces.push_back("status-bar-input-method");
+    result.coveredSurfaces.push_back("status-bar-input-mode");
     result.coveredSurfaces.push_back("input-method-panel");
     result.pendingSurfaces = {"native-search-result-extra-controls", "popup-extra-controls", "other-status-bar-and-system-controls",
         "legacy-system-menus", "settings-floating-popups", "system-dialogs-and-external-applications"};
@@ -240,6 +241,13 @@ snowdesktop::control::ElementSnapshot DesktopApp::ApplicationControlElements()
             const auto root = "status-bar/" + Key(monitor.szDevice);
             if (!target.widgetId.empty())
                 barWidget(target.widgetId, target.window, frame, root, target.dock);
+            else if (!target.inputModeLabel.empty())
+            {
+                auto& mode = add(root + "/input-mode", {}, "status-bar-input-mode", "button",
+                    target.inputMethodTip, frame, frame, target.window, {"click"});
+                mode.nativeControlKey = "inputMethod";
+                mode.value = WideToUtf8(target.inputModeLabel);
+            }
             else
                 add(root + "/input-method", {}, "status-bar-input-method", "button",
                     target.inputMethodTip, frame, frame, target.window, {"click"}).nativeControlKey = "inputMethodLayout";

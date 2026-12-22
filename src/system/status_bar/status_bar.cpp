@@ -4067,7 +4067,8 @@ bool IsPrivatePointerItem(const StatusBarItem& item, const StatusBarSettings& se
 {
     if (item.gameModeMasked || IsRectEmpty(&item.bounds)) return false;
     if (item.widget) return !item.widget->id.empty();
-    return item.action == StatusBarAction::InputMethodPanel && !settings.inputMethodSystemPanel;
+    return item.action == StatusBarAction::InputMethod ||
+        (item.action == StatusBarAction::InputMethodPanel && !settings.inputMethodSystemPanel);
 }
 }
 std::vector<StatusBar::PrivatePointerTarget> StatusBar::PrivatePointerTargets() const
@@ -4084,9 +4085,10 @@ std::vector<StatusBar::PrivatePointerTarget> StatusBar::PrivatePointerTargets() 
             auto bounds = item.bounds;
             MapWindowPoints(window->hwnd, nullptr, reinterpret_cast<POINT*>(&bounds), 2);
             if (item.widget)
-                targets.push_back({window->hwnd, item.widget->id, bounds, IsDockWidgetPosition(item.widget->position), {}});
+                targets.push_back({window->hwnd, item.widget->id, bounds, IsDockWidgetPosition(item.widget->position), {}, {}});
             else
-                targets.push_back({window->hwnd, {}, bounds, false, item.tip});
+                targets.push_back({window->hwnd, {}, bounds, false, item.tip,
+                    item.action == StatusBarAction::InputMethod ? item.text : std::wstring{}});
         }
     }
     return targets;

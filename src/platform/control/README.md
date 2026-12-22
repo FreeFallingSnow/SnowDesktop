@@ -110,13 +110,20 @@ With `inputMethodPanel:1`, a visible layout selector configured for SnowDesktop'
 own panel appears as a `status-bar-input-method` button with
 `nativeControlKey:"inputMethodLayout"`. Left-click it, then wait for
 `input-method-panel` items. Only visible rows of the settled list are exposed.
-Each row gives the profile name, language in `value`, and the selection captured
-when the panel opened. Row keys are local to that list. Refresh after scrolling
+Each row gives the profile name, language in `value`, and the selection shown
+by the panel. Row keys are local to that list. Refresh after scrolling
 or reopening. Left-clicking a row runs the normal close, focus restoration and
 Windows input switch request. This product action can change the session input
 method. Check the receiving application to confirm the switch. Reopening the
-list only shows the host's view. The Windows picker, IME mode and context menu,
-settings links and notification icons are outside this route.
+list only shows the host's view. The Windows picker, IME context menu, settings
+links and notification icons are outside this route.
+
+With `inputMethodMode:1`, a visible conversion mode indicator appears separately
+as a `status-bar-input-mode` button with `nativeControlKey:"inputMethod"`.
+Its `value` is the displayed label (for example, 中 or 英). A private left click
+requests a real mode change for the active IME. Keep the intended editor focused
+and verify its actual mode, since the displayed label may reflect an earlier
+sample. Skip this action when the capability or button is absent.
 
 With capability `trayMenu:1`, invoke `ui.openTrayMenu {sessionId}` after the
 private pointer is idle. The accepted request queues SnowDesktop's own tray
