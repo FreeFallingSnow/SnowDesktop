@@ -2360,7 +2360,10 @@ struct StatusBar::Impl
                 CancelTrayMenu();
                 if (owner.tray) owner.tray->CancelFocusReturn();
                 POINT point{};
-                if (context || IsStatusBarContextMenuAction(invocation->action) ||
+                // The picker owns the selection once invoked. A stationary
+                // pointer must not leave the previous profile over its slide.
+                if (context || invocation->action == StatusBarAction::InputMethodPanel ||
+                    IsStatusBarContextMenuAction(invocation->action) ||
                     !private_pointer::CursorPosition(&point) || !ScreenToClient(hwnd, &point))
                     ClearHover();
                 else ClearHoverOutsideTarget(point);
