@@ -48,6 +48,7 @@ struct Selection
     std::vector<Choice> choices;
 };
 Selection CaptureSelection(const Snapshot& target);
+bool MenuAvailable(const std::vector<Choice>& choices, HKL layout);
 HRESULT Select(const Selection&, const Choice&);
 
 // A live target is separate from the last successful display sample. No cached
@@ -246,6 +247,7 @@ public:
     Service(const Service&) = delete;
     Service& operator=(const Service&) = delete;
     Snapshot Current() const;
+    void RefreshSelection(ULONGLONG opened, std::vector<Choice>& choices, bool& menuAvailable) const;
     HRESULT Show(RECT anchor, bool context, bool layoutPanel = false);
 private:
     struct Impl;

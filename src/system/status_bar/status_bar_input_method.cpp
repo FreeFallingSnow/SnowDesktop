@@ -148,7 +148,7 @@ std::optional<ProfileIcon> ProfileImage(const TF_INPUTPROCESSORPROFILE& profile)
     }
     return image;
 }
-Snapshot Read(detail::ProfileReader& profiles, Snapshot result)
+Snapshot Read(detail::ProfileReader& profiles, Snapshot result, TF_INPUTPROCESSORPROFILE& active)
 {
     if (!result.layout || result.menuActive) return {};
     const LANGID language = LOWORD(reinterpret_cast<ULONG_PTR>(result.layout));
@@ -165,7 +165,6 @@ Snapshot Read(detail::ProfileReader& profiles, Snapshot result)
         result.description = imeName;
     // TSF input programs may share a language/HKL. Prefer the active profile's
     // own name so the layout button is distinct from the IME conversion mode.
-    TF_INPUTPROCESSORPROFILE active{};
     if (profiles.Active(active) == S_OK &&
         active.langid == language)
     {
@@ -313,6 +312,12 @@ Selection CaptureSelection(const Snapshot& target)
     WriteModuleDiagnosticLogEntry(DiagnosticLogModule::System, message);
     return result;
 }
+bool MenuAvailable(const std::vector<Choice>& choices, HKL layout)
+{
+    return std::any_of(choices.begin(), choices.end(), [](const auto& choice) {
+        return choice.selected && choice.profile.dwProfileType == TF_PROFILETYPE_INPUTPROCESSOR;
+    }) || (layout && ImmIsIME(layout));
+}
 HRESULT Select(const Selection& selection, const Choice& choice)
 {
     const Snapshot current = Target();
@@ -394,6 +399,8 @@ struct Service::Impl
     mutable std::mutex mutex;
     std::condition_variable_any wake;
     Snapshot snapshot;
+    TF_INPUTPROCESSORPROFILE activeProfile{};
+    ULONGLONG sampleStarted = 0;
     detail::DisplayCache display;
     std::shared_ptr<NativeState> native;
     std::wstring nativeModeName = native_menu::ModeButtonName();
@@ -442,12 +449,15 @@ struct Service::Impl
                 previousTarget = target;
                 nextIdleRead = now + idleIntervalMs;
                 Snapshot next;
+                TF_INPUTPROCESSORPROFILE active{};
                 {
                     performance::Scope trace("shared.status_bar", "input_method.sample");
-                    try { next = Read(profiles, std::move(target)); } catch (...) { /* Unavailable, never stale. */ }
+                    try { next = Read(profiles, std::move(target), active); } catch (...) { /* Unavailable, never stale. */ }
                 }
                 std::lock_guard lock(mutex);
                 snapshot = std::move(next);
+                activeProfile = active;
+                sampleStarted = now;
             }
             std::unique_lock lock(mutex);
             wake.wait_for(lock, stop, std::chrono::milliseconds(200), [this] { return contextRequest.has_value(); });
@@ -462,6 +472,24 @@ Snapshot Service::Current() const
     std::lock_guard lock(impl_->mutex);
     return impl_->display.Get(impl_->snapshot, current,
         current.menuActive || modern_menu::ActiveRootWindow() != nullptr);
+}
+void Service::RefreshSelection(ULONGLONG opened, std::vector<Choice>& choices, bool& menuAvailable) const
+{
+    // The initial picker query is newer than any pre-open sample. A missing
+    // profile during a focus transition must not erase the last known choice.
+    TF_INPUTPROCESSORPROFILE active{};
+    HKL layout = nullptr;
+    {
+        std::lock_guard lock(impl_->mutex);
+        if (impl_->sampleStarted <= opened || !impl_->snapshot.profileKnown) return;
+        active = impl_->activeProfile;
+        layout = impl_->snapshot.layout;
+    }
+    if (std::any_of(choices.begin(), choices.end(), [&](const auto& choice) {
+        return choice.selected && SameProfile(choice.profile, active);
+    })) return;
+    for (auto& choice : choices) choice.selected = SameProfile(choice.profile, active);
+    menuAvailable = MenuAvailable(choices, layout);
 }
 HRESULT Service::Show(RECT anchor, bool context, bool layoutPanel)
 {

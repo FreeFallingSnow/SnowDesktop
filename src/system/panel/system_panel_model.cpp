@@ -1419,6 +1419,9 @@ void SystemPanelModel::Refresh(float availableHeight,float availableWidth)
 }
 void SystemPanelModel::InputMethod()
 {
+    // Keep row identities stable while Windows changes the active input profile.
+    auto& picker = source_.inputMethod;
+    if (picker.refreshSelection) picker.refreshSelection(picker.choices, picker.menuAvailable);
     scene_.width=(std::min)(360.f,availableWidth_);
     auto& title=Add("input.title",ui::Role::Text,Rect(16,10,scene_.width-32,32),_LW("statusBar.inputMethod"));
     title.bold=true;title.fontSize=16;bodyStart_=48;

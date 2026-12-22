@@ -55,6 +55,7 @@ struct SystemPanelInputMethodActions
     std::function<void()> menu;
     std::function<void(const wchar_t*)> settings;
     bool menuAvailable = false;
+    std::function<void(std::vector<status_bar_input_method::Choice>&, bool&)> refreshSelection;
 };
 enum class SystemPanelShortcut { TaskManager, Terminal, Settings, TerminalAdmin };
 // All live effects live at this boundary; offline rendering supplies fixtures.

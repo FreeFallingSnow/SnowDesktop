@@ -24,6 +24,7 @@ struct PanelBackdropIcon;
 namespace window_observation { struct ReservedLayerPass; }
 namespace widget_runtime { class WidgetSystemDataProvider; }
 namespace tray { class Service; struct Icon; }
+namespace status_bar_input_method { struct Choice; }
 // One application-owned drag surface shared with Dock. Only the captured
 // source starts/ends it; both destinations independently preview a drop.
 struct TrayDragFeedback
@@ -167,6 +168,8 @@ public:
     // desktop placement still uses the Shell-constrained work area above.
     RECT MergedSizingWorkArea(HMONITOR monitor, RECT screenWorkArea) const;
     HRESULT ShowInputMethod(RECT anchor, bool context, bool layoutPanel = false);
+    void RefreshInputMethodSelection(ULONGLONG opened, std::vector<status_bar_input_method::Choice>& choices,
+        bool& menuAvailable) const;
     std::shared_ptr<tray::Service> Tray() const;
     void SetSharedTray(std::shared_ptr<tray::Service> service);
     void SetTrayDragHandlers(std::function<void(const StatusBarSettings&)> changed,

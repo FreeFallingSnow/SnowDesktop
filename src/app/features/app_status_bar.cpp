@@ -24,6 +24,7 @@
 #include "ui/menu/keyboard_context_menu.h"
 #include "ui/input/private_pointer.h"
 #include "system/status_bar/status_bar_view.h"
+#include "system/status_bar/status_bar_input_method.h"
 #include "system/status_bar/status_bar_shell_shortcut.h"
 #include "system/status_bar/status_bar_shell_shortcut_relay.h"
 #include "system/status_bar/status_bar_task_view_input.h"
@@ -31,6 +32,7 @@
 #include "platform/taskbar_monitor.h"
 #include "taskbar_hook/taskbar_native.h"
 #include <shellscalingapi.h>
+#include <optional>
 #include <utility>
 
 namespace
@@ -95,6 +97,8 @@ struct DesktopApp::StatusBarActivationHold
     std::uint64_t shortcutGeneration = 0;
     bool shortcutFinished = false;
     HWND trayDragCapture = nullptr;
+    HWND inputMethodOwner = nullptr;
+    std::optional<RECT> reopenInputMethod;
     ~StatusBarActivationHold()
     {
         if (release) release();
@@ -170,6 +174,18 @@ void DesktopApp::ActivateStatusBar(snowdesktop::StatusBarAction action, HWND own
         TraceStatusBarShellActivation(action, *statusBarActivationGeneration_, L"ignored",
             now, L"task-view-visible-or-transition");
         return;
+    }
+    // A second click on this picker can arrive during its closing animation or
+    // focus restoration. Keep the accepted choice and coalesce reopen requests.
+    if (action == Action::InputMethodPanel)
+    {
+        if (auto pending = pendingInputMethodSelection_.lock();
+            pending && pending->shortcutGeneration == *statusBarActivationGeneration_ &&
+            pending->inputMethodOwner == owner)
+        {
+            pending->reopenInputMethod = anchor;
+            return;
+        }
     }
     uiAnimationScheduler_.Cancel(statusBarActivationToken_);
     statusBarActivationToken_ = 0;
@@ -629,23 +645,32 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
                 };
                 snowdesktop::SystemPanelInputMethodActions actions;
                 actions.choices = selection.choices;
-                actions.menuAvailable = std::any_of(selection.choices.begin(), selection.choices.end(), [](const auto& choice) {
-                    return choice.selected && choice.profile.dwProfileType == TF_PROFILETYPE_INPUTPROCESSOR;
-                }) || (selection.target.layout && ImmIsIME(selection.target.layout));
-                actions.select = [this, current, selection, restore, monitor](const input::Choice& choice) {
+                actions.refreshSelection = [this, current, opened = GetTickCount64()](auto& choices, bool& menuAvailable) {
+                    if (current()) statusBar_->RefreshInputMethodSelection(opened, choices, menuAvailable);
+                };
+                actions.menuAvailable = input::MenuAvailable(selection.choices, selection.target.layout);
+                actions.select = [this, current, selection, restore, monitor, owner, hold](const input::Choice& choice) {
                     if (!current() || !systemPanel_) return;
                     statusBarActivationMonitor_ = monitor;
-                    systemPanel_->CloseThen([this, current, selection, choice, restore] {
+                    // Only the normal close/restore chain keeps this request alive.
+                    // A dismissal or a different activation still cancels it.
+                    hold->inputMethodOwner = owner;
+                    pendingInputMethodSelection_ = hold;
+                    systemPanel_->CloseThen([this, current, selection, choice, restore, hold] {
                         if (!current()) return;
-                        restore(selection.target, [this, selection, choice](input::Snapshot resolved) {
+                        restore(selection.target, [this, current, selection, choice, hold](input::Snapshot resolved) {
                             auto ready = selection;
                             ready.target = resolved;
                             const HRESULT selected = input::Select(ready, choice);
                             wchar_t message[128]{};
                             swprintf_s(message, L"StatusBar input method profile selection hr=0x%08lX", static_cast<unsigned long>(selected));
                             WriteModuleDiagnosticLogEntry(DiagnosticLogModule::System, message, selected != S_OK ? DiagnosticLogLevel::Warning : DiagnosticLogLevel::Info);
+                            if (!current()) return;
+                            pendingInputMethodSelection_.reset();
                             if (selected != S_OK)
                                 snowdesktop::operation_feedback::ShowMessageBox(hwnd_, _LW("statusBar.inputMethodFailed"), _LW("statusBar.inputMethod"), MB_OK | MB_ICONINFORMATION);
+                            else if (hold->reopenInputMethod)
+                                ActivateStatusBar(Action::InputMethodPanel, hold->inputMethodOwner, *hold->reopenInputMethod);
                         });
                     }, selection.target.foreground);
                 };

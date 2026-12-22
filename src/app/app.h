@@ -4140,6 +4140,7 @@ private:
     snowdesktop::UiScheduleToken statusBarActivationToken_ = 0;
     snowdesktop::TaskViewTransitionGuard statusBarTaskViewTransition_;
     std::shared_ptr<std::uint64_t> statusBarActivationGeneration_ = std::make_shared<std::uint64_t>(0);
+    std::weak_ptr<StatusBarActivationHold> pendingInputMethodSelection_;
     HMONITOR statusBarActivationMonitor_ = nullptr;
     HMONITOR statusBarMenuMonitor_ = nullptr;
     HWND statusBarMenuOwner_ = nullptr;
