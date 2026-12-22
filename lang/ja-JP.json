@@ -3415,7 +3415,6 @@
   "app.interact.overflow_widgets": "画面外のウィジェット",
   "app.interact.move_widget_to_primary": "{0} · {1} → メイン ディスプレイ",
   "app.menu.enable_storage_widgets": "収納ウィジェットを有効にする（Beta）",
-  "app.interact.hide_native_storage": "Windows デスクトップで非表示にする",
   "app.interact.restore_native_storage": "「{0}」をメイン画面に戻す",
   "settings.desktopContentStorage.widgets": "Windows デスクトップの収納ウィジェット（Beta）",
   "settings.desktopContentStorage.widgetsDescription": "ソフトウェアデスクトップをおすすめします。この設定を有効にすると、収納したファイルが専用フォルダーに移動します。両方のデスクトップで内容とグループを共有し、サイズと位置は個別に保存します。Dock のファイル保存も有効になり、オフにすると元の設定に戻ります。",
@@ -3424,5 +3423,6 @@
   "settings.animation.barPopup": "バーのポップアップアニメーション",
   "settings.animation.barPopup.description": "ステータスバーのシステムパネルやウィジェット、Dock のウィジェット領域から開くパネルの開閉効果を設定します。",
   "settings.animation.barPopup.slide": "スライドイン・アウト",
-  "app.dock.open_new": "新しいウィンドウを開く"
+  "app.dock.open_new": "新しいウィンドウを開く",
+  "app.interact.desktop_icon_collected": "収納済み"
 }

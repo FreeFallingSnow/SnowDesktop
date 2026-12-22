@@ -3415,7 +3415,6 @@
   "app.interact.overflow_widgets": "Nicht angezeigte Widgets",
   "app.interact.move_widget_to_primary": "{0} · {1} → Hauptbildschirm",
   "app.menu.enable_storage_widgets": "Ablage-Widgets aktivieren (Beta)",
-  "app.interact.hide_native_storage": "Auf dem Windows-Desktop ausblenden",
   "app.interact.restore_native_storage": "„{0}“ auf den Hauptbildschirm zurückholen",
   "settings.desktopContentStorage.widgets": "Ablage-Widgets auf dem Windows-Desktop (Beta)",
   "settings.desktopContentStorage.widgetsDescription": "Wir empfehlen den Softwaredesktop. Diese Option verschiebt gesammelte Dateien in einen separaten Ordner. Beide Desktops teilen Inhalte und Gruppen. Größe und Position werden getrennt gespeichert. Die Dock-Dateiablage wird ebenfalls aktiviert. Beim Ausschalten gilt wieder die vorherige Dock-Einstellung.",
@@ -3424,5 +3423,6 @@
   "settings.animation.barPopup": "Animation für Leisten-Popups",
   "settings.animation.barPopup.description": "Legt fest, wie sich System- und Widget-Panels der Statusleiste und die Panels im Widget-Bereich des Docks öffnen und schließen.",
   "settings.animation.barPopup.slide": "Ein- und ausschieben",
-  "app.dock.open_new": "Neues Fenster öffnen"
+  "app.dock.open_new": "Neues Fenster öffnen",
+  "app.interact.desktop_icon_collected": "Einsortiert"
 }

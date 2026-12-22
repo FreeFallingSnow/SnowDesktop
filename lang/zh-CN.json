@@ -3415,7 +3415,6 @@
   "app.interact.overflow_widgets": "溢出组件",
   "app.interact.move_widget_to_primary": "{0} · {1} → 主屏",
   "app.menu.enable_storage_widgets": "开启桌面收纳组件（Beta）",
-  "app.interact.hide_native_storage": "在原生桌面隐藏",
   "app.interact.restore_native_storage": "将「{0}」放回主屏",
   "settings.desktopContentStorage.widgets": "原生桌面收纳组件（Beta）",
   "settings.desktopContentStorage.widgetsDescription": "推荐使用软件桌面。开启此项会把收纳的文件移入独立文件夹，同时启用 Dock 文件存储。两个桌面共用内容和分组，大小和位置分别保存。关闭后恢复原来的 Dock 设置。",
@@ -3424,5 +3423,6 @@
   "settings.animation.barPopup": "栏上弹窗动画",
   "settings.animation.barPopup.description": "控制状态栏系统面板、状态栏组件和 Dock 组件区弹窗的打开与关闭效果。",
   "settings.animation.barPopup.slide": "滑入滑出",
-  "app.dock.open_new": "打开新窗口"
+  "app.dock.open_new": "打开新窗口",
+  "app.interact.desktop_icon_collected": "已收纳"
 }

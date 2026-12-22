@@ -3415,7 +3415,6 @@
   "app.interact.overflow_widgets": "Widgets fora da tela",
   "app.interact.move_widget_to_primary": "{0} · {1} → Tela principal",
   "app.menu.enable_storage_widgets": "Ativar widgets de organização (Beta)",
-  "app.interact.hide_native_storage": "Ocultar na área de trabalho do Windows",
   "app.interact.restore_native_storage": "Restaurar “{0}” na tela principal",
   "settings.desktopContentStorage.widgets": "Widgets de organização na área de trabalho do Windows (Beta)",
   "settings.desktopContentStorage.widgetsDescription": "Recomendamos a área de trabalho por software. Esta opção move os arquivos organizados para uma pasta separada. As duas áreas de trabalho compartilham conteúdo e grupos. Cada uma salva os próprios tamanhos e posições. O armazenamento do Dock também é ativado. Ao desativar esta opção, o Dock recupera a configuração anterior.",
@@ -3424,5 +3423,6 @@
   "settings.animation.barPopup": "Animação dos painéis da barra",
   "settings.animation.barPopup.description": "Controla como abrir e fechar os painéis do sistema e dos widgets da barra de status e os da área de widgets do Dock.",
   "settings.animation.barPopup.slide": "Deslizar ao abrir e fechar",
-  "app.dock.open_new": "Abrir nova janela"
+  "app.dock.open_new": "Abrir nova janela",
+  "app.interact.desktop_icon_collected": "Guardado"
 }

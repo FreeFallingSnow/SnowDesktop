@@ -3415,7 +3415,6 @@
   "app.interact.overflow_widgets": "Widgets hors écran",
   "app.interact.move_widget_to_primary": "{0} · {1} → Écran principal",
   "app.menu.enable_storage_widgets": "Activer les widgets de rangement (Beta)",
-  "app.interact.hide_native_storage": "Masquer sur le bureau Windows",
   "app.interact.restore_native_storage": "Remettre « {0} » sur l’écran principal",
   "settings.desktopContentStorage.widgets": "Widgets de rangement sur le bureau Windows (Beta)",
   "settings.desktopContentStorage.widgetsDescription": "Nous recommandons le bureau logiciel. Cette option déplace les fichiers rangés dans un dossier distinct. Les deux bureaux partagent le contenu et les groupes. La taille et la position sont enregistrées séparément. Le stockage du Dock est aussi activé. À la désactivation, le Dock retrouve son réglage précédent.",
@@ -3424,5 +3423,6 @@
   "settings.animation.barPopup": "Animation des volets des barres",
   "settings.animation.barPopup.description": "Définit l’ouverture et la fermeture des volets système et des widgets de la barre d’état, ainsi que des widgets de la zone dédiée du Dock.",
   "settings.animation.barPopup.slide": "Glissement",
-  "app.dock.open_new": "Ouvrir une nouvelle fenêtre"
+  "app.dock.open_new": "Ouvrir une nouvelle fenêtre",
+  "app.interact.desktop_icon_collected": "Rangé"
 }

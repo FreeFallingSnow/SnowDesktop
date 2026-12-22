@@ -3415,7 +3415,6 @@
   "app.interact.overflow_widgets": "溢出元件",
   "app.interact.move_widget_to_primary": "{0} · {1} → 主螢幕",
   "app.menu.enable_storage_widgets": "啟用桌面收納元件（Beta）",
-  "app.interact.hide_native_storage": "在 Windows 桌面隱藏",
   "app.interact.restore_native_storage": "將「{0}」放回主螢幕",
   "settings.desktopContentStorage.widgets": "原生桌面收納元件（Beta）",
   "settings.desktopContentStorage.widgetsDescription": "建議優先使用軟體桌面。此選項會將收納的檔案移至獨立資料夾。兩個桌面共用內容和群組，大小與位置分別儲存。啟用時會一併開啟 Dock 檔案儲存功能，停用後會還原 Dock 原本的設定。",
@@ -3424,5 +3423,6 @@
   "settings.animation.barPopup": "列上快顯視窗動畫",
   "settings.animation.barPopup.description": "控制狀態列系統面板、狀態列元件和 Dock 元件區快顯視窗的開啟與關閉效果。",
   "settings.animation.barPopup.slide": "滑入滑出",
-  "app.dock.open_new": "開啟新視窗"
+  "app.dock.open_new": "開啟新視窗",
+  "app.interact.desktop_icon_collected": "已收納"
 }

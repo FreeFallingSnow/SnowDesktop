@@ -3415,7 +3415,6 @@
   "app.interact.overflow_widgets": "Widgets fuera de pantalla",
   "app.interact.move_widget_to_primary": "{0} · {1} → Pantalla principal",
   "app.menu.enable_storage_widgets": "Activar widgets de organización (Beta)",
-  "app.interact.hide_native_storage": "Ocultar en el escritorio de Windows",
   "app.interact.restore_native_storage": "Devolver «{0}» a la pantalla principal",
   "settings.desktopContentStorage.widgets": "Widgets de organización en el escritorio de Windows (Beta)",
   "settings.desktopContentStorage.widgetsDescription": "Te recomendamos el escritorio por software. Esta opción mueve los archivos organizados a una carpeta independiente. Los dos escritorios comparten el contenido y los grupos. El tamaño y la posición se guardan por separado. También se activa el almacenamiento del Dock. Al desactivar esta opción, el Dock recupera su ajuste anterior.",
@@ -3424,5 +3423,6 @@
   "settings.animation.barPopup": "Animación de paneles de barra",
   "settings.animation.barPopup.description": "Controla cómo se abren y cierran los paneles del sistema y de los widgets de la barra de estado y los del área de widgets del Dock.",
   "settings.animation.barPopup.slide": "Deslizar al entrar y salir",
-  "app.dock.open_new": "Abrir una ventana nueva"
+  "app.dock.open_new": "Abrir una ventana nueva",
+  "app.interact.desktop_icon_collected": "Guardado"
 }

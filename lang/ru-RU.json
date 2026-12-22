@@ -3415,7 +3415,6 @@
   "app.interact.overflow_widgets": "Виджеты за пределами экрана",
   "app.interact.move_widget_to_primary": "{0} · {1} → Основной экран",
   "app.menu.enable_storage_widgets": "Включить виджеты для хранения файлов (Beta)",
-  "app.interact.hide_native_storage": "Скрыть на рабочем столе Windows",
   "app.interact.restore_native_storage": "Вернуть «{0}» на основной экран",
   "settings.desktopContentStorage.widgets": "Виджеты для хранения файлов на рабочем столе Windows (Beta)",
   "settings.desktopContentStorage.widgetsDescription": "Рекомендуем программный рабочий стол. Этот параметр перемещает собранные файлы в отдельную папку. На обоих рабочих столах общие файлы и группы. Размеры и положение сохраняются отдельно. Также включается хранение файлов Dock. При отключении этой функции восстанавливается прежняя настройка Dock.",
@@ -3424,5 +3423,6 @@
   "settings.animation.barPopup": "Анимация всплывающих панелей",
   "settings.animation.barPopup.description": "Управляет открытием и закрытием системных панелей и виджетов строки состояния, а также панелей в области виджетов Dock.",
   "settings.animation.barPopup.slide": "Выдвижение и скрытие",
-  "app.dock.open_new": "Открыть новое окно"
+  "app.dock.open_new": "Открыть новое окно",
+  "app.interact.desktop_icon_collected": "В коллекции"
 }

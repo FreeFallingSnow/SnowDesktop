@@ -3415,7 +3415,6 @@
   "app.interact.overflow_widgets": "화면 밖 위젯",
   "app.interact.move_widget_to_primary": "{0} · {1} → 주 모니터",
   "app.menu.enable_storage_widgets": "정리 위젯 켜기 (Beta)",
-  "app.interact.hide_native_storage": "Windows 바탕 화면에서 숨기기",
   "app.interact.restore_native_storage": "‘{0}’을 기본 디스플레이로 복원",
   "settings.desktopContentStorage.widgets": "Windows 바탕 화면의 정리 위젯 (Beta)",
   "settings.desktopContentStorage.widgetsDescription": "소프트웨어 바탕 화면을 권장합니다. 이 옵션을 켜면 정리한 파일이 별도 폴더로 이동합니다. 두 바탕 화면에서 내용과 그룹을 공유하고 크기와 위치는 따로 저장합니다. Dock 파일 저장도 함께 켜지며 이 기능을 끄면 이전 Dock 설정으로 돌아갑니다.",
@@ -3424,5 +3423,6 @@
   "settings.animation.barPopup": "막대 팝업 애니메이션",
   "settings.animation.barPopup.description": "상태 표시줄의 시스템 패널 및 위젯과 Dock 위젯 영역에서 여는 팝업의 열기 및 닫기 효과를 설정합니다.",
   "settings.animation.barPopup.slide": "밀어서 열고 닫기",
-  "app.dock.open_new": "새 창 열기"
+  "app.dock.open_new": "새 창 열기",
+  "app.interact.desktop_icon_collected": "보관됨"
 }

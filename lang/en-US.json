@@ -3415,7 +3415,6 @@
   "app.interact.overflow_widgets": "Overflow widgets",
   "app.interact.move_widget_to_primary": "{0} · {1} → Main display",
   "app.menu.enable_storage_widgets": "Enable storage widgets (Beta)",
-  "app.interact.hide_native_storage": "Hide on the Windows desktop",
   "app.interact.restore_native_storage": "Restore “{0}” to the primary display",
   "settings.desktopContentStorage.widgets": "Storage widgets on the Windows desktop (Beta)",
   "settings.desktopContentStorage.widgetsDescription": "We recommend the software desktop. This option moves collected files to a separate folder. Both desktops share contents and groups. Each saves its own sizes and positions. This also enables Dock file storage. Turning it off restores your previous Dock setting.",
@@ -3424,5 +3423,6 @@
   "settings.animation.barPopup": "Bar popup animation",
   "settings.animation.barPopup.description": "Choose how system panels and widget popups on the status bar and widget popups in the Dock widget area open and close.",
   "settings.animation.barPopup.slide": "Slide in and out",
-  "app.dock.open_new": "Open New Window"
+  "app.dock.open_new": "Open New Window",
+  "app.interact.desktop_icon_collected": "Collected"
 }
