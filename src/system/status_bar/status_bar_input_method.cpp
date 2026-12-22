@@ -449,21 +449,18 @@ struct Service::Impl
     std::jthread worker{[this](std::stop_token stop) {
         Snapshot previousTarget;
         ULONGLONG nextIdleRead = 0;
-        bool confirmOpening = false;
+        std::uint64_t confirmingRequest = 0;
         while (!stop.stop_requested())
         {
             std::optional<ContextRequest> request;
             bool samplePending = false;
+            bool confirmOpening = false;
             std::uint64_t selection = 0;
             {
                 std::lock_guard lock(mutex);
                 request = std::exchange(contextRequest, {});
                 selection = selectionRequest;
-                const bool opening = selection != sampledRequest;
-                samplePending = opening || confirmOpening || GetTickCount64() < modeReadUntil;
-                // An immediate click can precede Windows publishing the new
-                // TIP. Recheck once during opening, even if the desktop is idle.
-                confirmOpening = opening;
+                samplePending = selection != sampledRequest || GetTickCount64() < modeReadUntil;
             }
             if (request && !stop.stop_requested())
             {
@@ -504,29 +501,36 @@ struct Service::Impl
                     detail::ProfileReader profiles;
                     if (SUCCEEDED(apartment.result) && target.layout && !target.menuActive)
                         profiles.Active(active);
-                    // The picker only needs the identity. Publish it before
-                    // icon extraction and the two foreign IME mode queries.
-                    // Never publish an older request across a rapid reopen.
+                    // The slide shows its initial scene until the handoff.
+                    // A click may beat Windows publishing the new TIP. If we
+                    // still see the previous TIP, confirm it once BEFORE the
+                    // picker draws. A new identity can be used immediately.
                     {
                         std::lock_guard lock(mutex);
-                        if (selection == selectionRequest)
+                        if (selection != selectionRequest) continue;
+                        const bool changed = activeProfile.dwProfileType && active.dwProfileType &&
+                            active.langid == LOWORD(reinterpret_cast<ULONG_PTR>(target.layout)) &&
+                            !SameProfile(activeProfile, active);
+                        confirmOpening = selection != sampledRequest && selection != confirmingRequest && !changed;
+                        if (confirmOpening) confirmingRequest = selection;
+                        else
                         {
                             sampledRequest = selection;
                             activeProfile = active;
                             activeLayout = target.layout;
                         }
                     }
-                    if (SUCCEEDED(apartment.result))
+                    if (!confirmOpening && SUCCEEDED(apartment.result))
                     {
                         try { next = Read(profiles, std::move(target), active); } catch (...) { /* Unavailable, never stale. */ }
                     }
                 }
                 std::lock_guard lock(mutex);
-                if (selection == selectionRequest) snapshot = std::move(next);
+                if (!confirmOpening && selection == selectionRequest) snapshot = std::move(next);
             }
             std::unique_lock lock(mutex);
-            wake.wait_for(lock, stop, std::chrono::milliseconds(confirmOpening ? 80 : 200), [this] {
-                return contextRequest.has_value() || selectionRequest != sampledRequest;
+            wake.wait_for(lock, stop, std::chrono::milliseconds(confirmOpening ? 80 : 200), [this, selection] {
+                return contextRequest.has_value() || selectionRequest != selection;
             });
         }
     }};

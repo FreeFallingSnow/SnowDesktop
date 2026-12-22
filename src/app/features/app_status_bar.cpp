@@ -630,10 +630,10 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
         statusBar_->RequestInputMethodSample();
         auto capture = input::WindowsTargetCallbacks();
         // The UI thread may still see the old TIP until this panel takes
-        // focus. Allow the requested STA read to finish on the existing
-        // scheduler, with a bounded fallback if the provider is busy.
+        // focus. Leave room for the worker's 80 ms confirmation before
+        // committing the slide, but keep a fallback for a busy provider.
         capture.valid = [this, valid = capture.valid, started = GetTickCount64()](const auto& target) {
-            return valid(target) && (statusBar_->InputMethodSampleReady() || GetTickCount64() - started >= 80);
+            return valid(target) && (statusBar_->InputMethodSampleReady() || GetTickCount64() - started >= 128);
         };
         capture.current = [this, current](auto token) {
             return current() && token == statusBarActivationToken_;
