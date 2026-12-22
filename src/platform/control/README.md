@@ -150,6 +150,18 @@ method. Check the receiving application to confirm the switch. Reopening the
 list only shows the host's view. The Windows picker, IME context menu, settings
 links and notification icons are outside this route.
 
+With `inputMethodPresentation:1`, `ui.snapshot` also reports an optional
+`inputMethodPresentation` object while the host picker is open, including
+during its opening animation (`opening`). The first committed scene supplies
+`firstKey` and `firstName`. The latest committed scene supplies `selectedKey`,
+`selectedName` and `hoveredKey`. Keys match row `nativeControlKey` values in
+the same opening. Empty strings mean no corresponding row. `selectionChanges`
+counts changes of the selected key across committed scenes since opening.
+These are read-only observations of the host, independent of the element
+catalog's `snapshotRevision`. They do not describe Windows state or individual
+display frames. Wait for actionable rows before clicking. Clients without
+this capability can inspect settled rows only.
+
 With `inputMethodMode:1`, a visible conversion mode indicator appears separately
 as a `status-bar-input-mode` button with `nativeControlKey:"inputMethod"`.
 Its `value` is the displayed label (for example, 中 or 英). A private left click

@@ -8,6 +8,7 @@
 #include "settings/settings_snapshot.h"
 #include "app_control_runtime.h"
 #include "platform/control/control_elements.h"
+#include "system/panel/system_panel.h"
 #include "layout/widget_displacement.h"
 #include "platform/control/control_protocol.h"
 #include "data/data_paths.h"
@@ -270,7 +271,21 @@ snowdesktop::control::Value DesktopApp::HandleApplicationControl(
         if (method == "capture.cancel" && state.status == "running") applicationControlRuntime_->capture.Cancel();
         return CaptureValue(applicationControlRuntime_->capture.Current());
     }
-    if (method == "ui.snapshot") { Fields(params, {}); return ApplicationControlElements().ToJson(); }
+    if (method == "ui.snapshot")
+    {
+        Fields(params, {});
+        auto result = ApplicationControlElements().ToJson();
+        if (systemPanel_)
+        {
+            if (const auto scene = systemPanel_->InputMethodScene())
+                result.object.emplace("inputMethodPresentation", Object({
+                    {"opening", Boolean(scene->opening)}, {"firstKey", String(scene->firstKey)},
+                    {"firstName", String(WideToUtf8(scene->firstName))}, {"selectedKey", String(scene->selectedKey)},
+                    {"selectedName", String(WideToUtf8(scene->selectedName))}, {"hoveredKey", String(scene->hoveredKey)},
+                    {"selectionChanges", Number(scene->selectionChanges)}}));
+        }
+        return result;
+    }
     if (method == "ui.dismissMenu")
     {
         Fields(params, {});

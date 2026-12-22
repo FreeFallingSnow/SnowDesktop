@@ -218,6 +218,7 @@ struct SystemPanel::Impl
     std::optional<ComposedSlide> composedSlide;
     bool arrangeAfterSlide = false;
     bool inputMethodOpening = false;
+    std::optional<InputMethodPresentation> inputMethodScene;
     std::optional<PanelResize> resize;
     UiScheduleToken resizeToken = 0;
     SIZE surfaceSize{};
@@ -633,6 +634,7 @@ struct SystemPanel::Impl
         if(modal||transition.Releasing()){transition.Defer(std::move(request));return;}
         if(updatedAppearance) request.appearance=*updatedAppearance;
         if(!Ensure())return;current=std::move(request);const auto& r=*current;monitor=r.Monitor();
+        inputMethodScene.reset();
         const UINT dpi = GetDpiForWindow(r.owner);
         preferredScale = (dpi ? static_cast<float>(dpi) / 96.f : 1.f) * r.monitorLayout.scale;
         auto source=LiveSystemPanelSource(r.data);source.calendar=calendar;source.tray=[service=r.tray]{return service?service->Current():tray::Snapshot{};};
@@ -1052,7 +1054,28 @@ struct SystemPanel::Impl
             return;
         backdrop.OnDirectContentCommitted(composition.Get());
         if (!backdrop.CommitSrgbContent()) return;
+        if (current && current->action == StatusBarAction::InputMethodPanel && model) RecordInputMethodScene();
         paintDirty = false;
+    }
+    void RecordInputMethodScene()
+    {
+        // The compositor can move this scene for the entire opening without
+        // another paint. Preserve its first selection even for late observers.
+        const auto& nodes = model->View().nodes;
+        const auto selected = std::find_if(nodes.begin(), nodes.end(), [](const auto& node) {
+            return node.selected && node.id.starts_with("input.profile:");
+        });
+        const std::string key = selected == nodes.end() ? std::string{} : selected->id;
+        if (!inputMethodScene)
+        {
+            auto& first = inputMethodScene.emplace();
+            first.firstKey = key;
+            if (selected != nodes.end()) first.firstName = selected->text;
+        }
+        else if (inputMethodScene->selectedKey != key) ++inputMethodScene->selectionChanges;
+        inputMethodScene->selectedKey = key;
+        inputMethodScene->selectedName = selected == nodes.end() ? std::wstring{} : selected->text;
+        inputMethodScene->hoveredKey = hovered.starts_with("input.profile:") ? hovered : std::string{};
     }
     OwnedRegion MakeWindowFence(float y) const
     {
@@ -2168,6 +2191,13 @@ void SystemPanel::CloseThen(std::function<void()> next, HWND destinationOwner)
 bool SystemPanel::IsOpen()const{return impl_->showing||impl_->modal||impl_->transition.Releasing()||impl_->transition.Pending()||impl_->afterClose;}
 bool SystemPanel::IsInputMethodOpen()const
 {return impl_->showing&&impl_->current&&impl_->current->action==StatusBarAction::InputMethodPanel;}
+std::optional<SystemPanel::InputMethodPresentation> SystemPanel::InputMethodScene() const
+{
+    if (!IsInputMethodOpen() || impl_->closing || !IsWindowVisible(impl_->window)) return {};
+    auto scene = impl_->inputMethodScene;
+    if (scene) scene->opening = impl_->slide.IsAnimating();
+    return scene;
+}
 HWND SystemPanel::InputMethodWindow() const
 {
     return impl_->InputMethodReady() ? impl_->window : nullptr;

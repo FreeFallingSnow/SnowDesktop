@@ -45,6 +45,14 @@ public:
     HWND InputMethodWindow() const;
     HWND InputMethodRowAt(POINT screen) const;
     std::vector<InputMethodRow> InputMethodRows() const;
+    struct InputMethodPresentation
+    {
+        std::string firstKey, selectedKey, hoveredKey;
+        std::wstring firstName, selectedName;
+        unsigned selectionChanges = 0;
+        bool opening = false;
+    };
+    std::optional<InputMethodPresentation> InputMethodScene() const;
     bool IsOpenForMonitor(HMONITOR monitor) const;
     // Includes visible cards and the active prompt/retained tray menu.
     bool ContainsPoint(POINT screen) const;

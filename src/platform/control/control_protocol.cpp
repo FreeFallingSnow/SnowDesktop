@@ -264,6 +264,7 @@ Value Describe()
             {"trayMenu", Number(1)}, {"nativeDesktopWidgets", Number(1)}, {"nativeStorageWidgets", Number(1)},
             {"desktopPresentationState", Number(1)}, {"barWidgets", Number(1)}, {"floatingWidgets", Number(1)},
             {"statusBarMetrics", Number(1)}, {"inputMethodPanel", Number(1)}, {"inputMethodMode", Number(1)},
+            {"inputMethodPresentation", Number(1)},
             {"nativePopupControls", Number(1)}, {"menuControlValues", Number(1)}, {"settingsPrivateInput", Number(0)},
             {"directSettings", Number(1)}, {"settingsSchema", Number(1)}, {"nativeWidgetSettings", Number(1)},
             {"settingsGuidance", Number(1)}, {"settingsSearch", Number(1)}, {"widgetAgentActions", Number(1)},
