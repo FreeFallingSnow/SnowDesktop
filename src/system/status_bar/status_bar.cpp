@@ -4631,7 +4631,10 @@ void StatusBar::Configure(StatusBarSettings settings, const PersonalizationSetti
         {
             window = std::make_unique<Impl::Window>(self);
             window->monitor = monitor.monitor;
-            window->hwnd = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP,
+            // USER32 can clear an external editor's foreground before it
+            // sends WM_MOUSEACTIVATE. Keep the typing target throughout
+            // the press, so a mode click reaches the editor's IME.
+            window->hwnd = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP | WS_EX_NOACTIVATE,
                 cls.lpszClassName, _LW("settings.nav.statusBar"), WS_POPUP,
                 0, 0, 1, 1, nullptr, nullptr, cls.hInstance, window.get());
             if (!window->hwnd)
