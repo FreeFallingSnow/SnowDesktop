@@ -69,7 +69,7 @@ public:
 
 inline bool ExecuteTrackedDropStep(const ShellFileOperationStep& step,
     const std::shared_ptr<ShellFileOperationResult>& result, HRESULT& failure,
-    bool& shellHandledErrors, const std::wstring& requestedName)
+    bool& shellHandledErrors, const std::wstring& requestedName, bool independentMoves = false)
 {
     shellHandledErrors = false;
     using namespace Microsoft::WRL;
@@ -77,10 +77,10 @@ inline bool ExecuteTrackedDropStep(const ShellFileOperationStep& step,
     failure = CoCreateInstance(CLSID_FileOperation, nullptr, CLSCTX_INPROC_SERVER,
         IID_PPV_ARGS(&operation));
     if (FAILED(failure)) return false;
-    // No-error-UI otherwise means Skip/Continue to Shell. Stop its remaining
-    // operations at the first failure; already committed outputs stay recorded.
+    // A drag is one gesture. Maintenance groups independent files and can
+    // commit siblings when one is locked, just like separate MoveItem calls.
     failure = operation->SetOperationFlags(static_cast<DWORD>(step.flags) |
-        ((step.flags & FOF_NOERRORUI) ? FOFX_EARLYFAILURE : 0u));
+        ((step.flags & FOF_NOERRORUI) && !independentMoves ? FOFX_EARLYFAILURE : 0u));
     if (FAILED(failure)) return false;
 
     auto folder = std::filesystem::path(step.destination);
@@ -111,6 +111,7 @@ inline bool ExecuteTrackedDropStep(const ShellFileOperationStep& step,
         {
             if (SUCCEEDED(failure)) failure = sourceStatus;
             scheduledAll = false;
+            if (independentMoves) continue;
             break;
         }
         auto sink = Make<DropFileProgress>();
@@ -122,12 +123,17 @@ inline bool ExecuteTrackedDropStep(const ShellFileOperationStep& step,
         const HRESULT queued = step.function == FO_MOVE
             ? operation->MoveItem(source.Get(), destination.Get(), newName, sink.Get())
             : operation->CopyItem(source.Get(), destination.Get(), newName, sink.Get());
-        if (FAILED(queued)) { failure = queued; scheduledAll = false; break; }
-        else sinks.push_back(std::move(sink));
+        if (FAILED(queued))
+        {
+            if (SUCCEEDED(failure)) failure = queued;
+            scheduledAll = false;
+            if (independentMoves) continue;
+            break;
+        }
+        sinks.push_back(std::move(sink));
     }
-    // Nothing has entered filesystem execution if preparation already failed.
-    // Releasing the operation leaves every queued-but-unstarted source intact.
-    if (sinks.empty() || !scheduledAll) return false;
+    // A regular drop must not start if any source could not be prepared.
+    if (sinks.empty() || (!scheduledAll && !independentMoves)) return false;
     shellHandledErrors = SUCCEEDED(failure) && !(step.flags & FOF_NOERRORUI);
     const HRESULT performed = operation->PerformOperations();
     BOOL aborted = TRUE;

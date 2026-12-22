@@ -315,6 +315,13 @@ void DesktopApp::DrainBackgroundShellWork()
     const bool pointerInteraction = dragSession_.HasContext() || dragDropController_.IsTransportActive() || mouseDown_;
     if (fileOperationActive || pointerInteraction)
     {
+        // A silent storage move can span many frames. Existing icons can
+        // accept pixels while listing, shortcut and membership changes wait.
+        if (dockContentMigrationInFlight_ && fileOperationActive && !pointerInteraction)
+        {
+            iconWork_.DrainImages();
+            dockIconWork_.Drain();
+        }
         // Running-Dock lookup completions update only this gesture's pin
         // capability and indicator; actual pin commits retain the idle fence.
         if (dockRunningDrag_)
@@ -333,6 +340,17 @@ void DesktopApp::DrainBackgroundShellWork()
             iconWork_.Drain(prefix);
         }
         return;
+    }
+    // Superseding a queued layout save can cancel its callback altogether.
+    // Discard that plan even if the replacement write has not finished yet.
+    using Outcome = DesktopContentCheckpoint::Outcome;
+    if (desktopContentCheckpoint_.complete && desktopContentCheckpoint_.revision != layoutSaveRevision_)
+        desktopContentCheckpoint_.outcome = Outcome::Superseded;
+    if (desktopContentCheckpoint_.outcome != Outcome::Pending)
+    {
+        auto checkpoint = std::exchange(desktopContentCheckpoint_, {});
+        checkpoint.complete(checkpoint.outcome);
+        if (shellFileOperationInFlight_) return;
     }
     folderReadDelivery_.Drain(
         [this](const auto& key) { return folderReadVersions_[key]; },

@@ -4326,6 +4326,16 @@ private:
     std::wstring desktopContentManagedDirectory_;
     std::unordered_map<std::wstring, std::string> desktopContentFileIdentities_;
     bool dockContentMigrationInFlight_ = false;
+    // A pending layout write may be superseded by a later edit. Only the
+    // matching durable snapshot may release its prepared file moves.
+    struct DesktopContentCheckpoint
+    {
+        enum class Outcome { Pending, Saved, Failed, Superseded };
+        std::uint64_t revision = 0;
+        Outcome outcome = Outcome::Pending;
+        std::function<void(Outcome)> complete;
+    };
+    DesktopContentCheckpoint desktopContentCheckpoint_;
     std::uint64_t nextDesktopContentCheck_ = 0;
     // Folder classification participates in Dock layout, hit-testing and
     // painting. Resolving a .lnk uses Shell COM and querying a system folder

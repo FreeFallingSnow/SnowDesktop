@@ -28,6 +28,8 @@ struct ContentMove
     bool storing = false;
     std::wstring destinationName{};
     std::shared_ptr<duplicates::Match> duplicate{};
+    std::string identity{};
+    bool batchable = false;
 };
 
 // Constructed on the Shell STA after collision handling has resolved the
@@ -38,9 +40,65 @@ struct ContentMoveMetadata
     std::optional<DesktopItem> item;
 };
 
+// One bounded Shell operation. Match by source, never by completion order:
+// a skipped file must not inherit another file's collision-resolved name.
+struct ContentTransfer
+{
+    std::vector<ContentMove> moves;
+    std::vector<ContentMoveMetadata> metadata;
+    std::shared_ptr<snowdesktop::ShellFileOperationResult> result =
+        std::make_shared<snowdesktop::ShellFileOperationResult>();
+
+    snowdesktop::ShellFileOperationRequest Take(std::vector<ContentMove>& pending, size_t& next)
+    {
+        constexpr size_t maxFiles = 8;
+        moves.push_back(std::move(pending[next++]));
+        while (moves.size() < maxFiles && next < pending.size() && moves.front().batchable &&
+            pending[next].batchable && pending[next].directory == moves.front().directory)
+            moves.push_back(std::move(pending[next++]));
+        metadata.resize(moves.size());
+
+        snowdesktop::ShellFileOperationRequest request;
+        request.backgroundMaintenance = true;
+        request.result = result;
+        request.desktopDuplicate = moves.front().duplicate;
+        if (request.desktopDuplicate) return request;
+
+        // Keep Shell no-overwrite protection for collisions after planning.
+        auto& step = request.steps.emplace_back();
+        step.function = FO_MOVE;
+        step.destination = moves.front().directory.wstring();
+        step.flags = FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT | FOF_RENAMEONCOLLISION;
+        if (moves.size() == 1) step.destinationName = moves.front().destinationName;
+        for (const auto& move : moves) step.sources.push_back(move.source.wstring());
+        return request;
+    }
+
+    void ReadOutputs()
+    {
+        if (const auto& duplicate = moves.front().duplicate)
+        {
+            metadata.front().identity = snowdesktop::desktop_content_identity::Read(duplicate->Keep());
+            return;
+        }
+        snowdesktop::shell_refresh::Request read;
+        for (const auto& output : result->outputs)
+            if (!output.destination.empty()) read.referencedFiles.push_back(output.destination);
+        snowdesktop::shell_refresh::Snapshot snapshot;
+        snowdesktop::shell_refresh::ReadReferencedFiles(read, snapshot);
+        for (size_t i = 0; i < result->outputs.size(); ++i)
+        {
+            const auto& path = result->outputs[i].destination;
+            if (path.empty()) continue;
+            metadata[i].identity = snowdesktop::desktop_content_identity::Read(path);
+            const auto item = std::ranges::find(snapshot.desktopItems, ToUpperInvariant(path), &DesktopItem::layoutKey);
+            if (item != snapshot.desktopItems.end()) metadata[i].item.emplace(std::move(*item));
+        }
+    }
+};
+
 struct CheckedContent
 {
-    bool complete = false;
     std::unordered_set<std::wstring> deferred;
     std::vector<std::shared_ptr<duplicates::Match>> matches;
 };
@@ -70,8 +128,205 @@ CheckedContent CheckContent(std::vector<duplicates::Candidate> candidates)
             result.deferred.insert(ToUpperInvariant(match->candidate.desktop));
         }
     }
-    result.complete = true;
     return result;
+}
+
+// Snapshot only names and membership on the UI thread. Never retain an
+// item pointer, a live widget or an apartment-bound Shell object here.
+struct ContentScan
+{
+    struct Reference
+    {
+        std::wstring key;
+        bool owned;
+        bool widget;
+    };
+    std::vector<Reference> references;
+    std::vector<std::wstring> layoutKeys;
+    std::vector<std::pair<std::wstring, std::wstring>> items;
+};
+
+struct ContentPlan
+{
+    enum class State { Failed, InvalidDirectory, Ready, Returned };
+    State state = State::Failed;
+    bool createdDirectory = false;
+    bool retry = false;
+    std::vector<ContentMove> moves;
+};
+
+ContentPlan PrepareContentMoves(const ContentScan& scan, const fs::path& storageDirectory, bool enabled)
+{
+    snowdesktop::performance::Scope trace("shared.maintenance", "desktop_content_scan");
+    ContentPlan plan;
+    const fs::path desktop = snowdesktop::desktop_source::Directory();
+    if (desktop.empty() || !contentDirectory::ValidDirectory(storageDirectory.wstring()))
+    {
+        plan.state = ContentPlan::State::InvalidDirectory;
+        return plan;
+    }
+    const DWORD attributes = GetFileAttributesW(storageDirectory.c_str());
+    if (attributes != INVALID_FILE_ATTRIBUTES &&
+        (!(attributes & FILE_ATTRIBUTE_DIRECTORY) || (attributes & FILE_ATTRIBUTE_REPARSE_POINT)))
+        return plan;
+    if (enabled && attributes == INVALID_FILE_ATTRIBUTES)
+    {
+        if (contentDirectory::PrepareDirectory(storageDirectory.wstring()).empty()) return plan;
+        plan.createdDirectory = true;
+    }
+    const auto desktops = snowdesktop::debug_profile::Enabled()
+        ? std::vector<fs::path>{desktop} : snowdesktop::desktop_source::SystemDesktops();
+
+    const auto inWindowsDesktop = [&](const fs::path& path) {
+        return std::ranges::any_of(desktops, [&](const auto& root) {
+            return contentDirectory::IsTopLevelFile(root, path);
+        });
+    };
+    std::unordered_map<std::wstring, const std::wstring*> paths;
+    paths.reserve(scan.items.size());
+    for (const auto& [key, path] : scan.items)
+        if (!key.empty()) paths.try_emplace(ToUpperInvariant(key), &path);
+    const auto actualPath = [&](const std::wstring& key) -> const std::wstring& {
+        const auto found = paths.find(ToUpperInvariant(key));
+        return found != paths.end() && !found->second->empty() ? *found->second : key;
+    };
+
+    std::unordered_set<std::wstring> storageOwned;
+    for (const auto& reference : scan.references)
+    {
+        if (!reference.owned) continue;
+        const fs::path path(actualPath(reference.key));
+        // A collected folder cannot be moved into itself.
+        if (reference.widget && path.is_absolute() &&
+            contentDirectory::Contains(path.lexically_normal(), storageDirectory.lexically_normal())) continue;
+        storageOwned.insert(ToUpperInvariant(path.wstring()));
+    }
+
+    std::unordered_set<std::wstring> visited;
+    auto& moves = plan.moves;
+    std::vector<duplicates::Candidate> candidates;
+    auto& needsRetry = plan.retry;
+    const auto consider = [&](const std::wstring& key) {
+        const fs::path path = actualPath(key);
+        const auto actualKey = ToUpperInvariant(path.wstring());
+        if (!visited.insert(actualKey).second || !path.has_filename()) return;
+        const bool stored = contentDirectory::IsTopLevelFile(storageDirectory, path);
+        const bool collected = storageOwned.contains(actualKey);
+        const bool belongsInStorage = enabled && collected;
+        // Compare only files which span the extra directory and Windows.
+        // Two Windows desktop folders never form a pair with each other.
+        if (stored && !snowdesktop::shell_item_visibility::IsAlwaysHidden(actualKey))
+        {
+            for (const auto& root : desktops)
+            {
+                const auto other = (root / path.filename()).wstring();
+                const auto found = paths.find(ToUpperInvariant(other));
+                if (found == paths.end() || !PathsEqualInsensitive(*found->second, other)) continue;
+                const bool shared = !PathsEqualInsensitive(root.wstring(), desktop.wstring());
+                const bool keepStored = !shared && enabled &&
+                    (collected || storageOwned.contains(ToUpperInvariant(other)));
+                candidates.push_back({path.wstring(), *found->second, shared, keepStored});
+            }
+        }
+        if (stored == belongsInStorage) return;
+        if (!stored && !inWindowsDesktop(path)) return;
+        const DWORD sourceAttributes = GetFileAttributesW(path.c_str());
+        if (sourceAttributes == INVALID_FILE_ATTRIBUTES)
+        {
+            const DWORD error = GetLastError();
+            needsRetry |= error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND;
+            return;
+        }
+        moves.push_back({key, path, belongsInStorage ? storageDirectory : desktop, belongsInStorage});
+        // Preserve Shell's stop-on-error semantics for directory trees.
+        moves.back().batchable = !(sourceAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT));
+    };
+    for (const auto& reference : scan.references)
+        consider(reference.key);
+    for (const auto& key : scan.layoutKeys)
+        if (contentDirectory::IsTopLevelFile(storageDirectory, actualPath(key)))
+            consider(key);
+
+    for (const auto& [key, path] : scan.items)
+        if (contentDirectory::IsTopLevelFile(storageDirectory, path) &&
+            !snowdesktop::shell_item_visibility::IsAlwaysHidden(path))
+            consider(key);
+
+    if (!enabled)
+    {
+        // This also sees files that have no layout entry, including hidden
+        // user files. A disabled, never-authorized directory is never scanned.
+        std::error_code error;
+        bool hasFiles = false;
+        for (fs::directory_iterator entry(storageDirectory, error), end;
+            !error && entry != end; entry.increment(error))
+        {
+            const auto path = entry->path().wstring();
+            if (snowdesktop::shell_item_visibility::IsAlwaysHidden(path)) continue;
+            hasFiles = true;
+            consider(ToUpperInvariant(path));
+        }
+        if (error == std::errc::no_such_file_or_directory)
+        {
+            std::error_code parentError;
+            if (fs::is_directory(storageDirectory.parent_path(), parentError)) error.clear();
+        }
+        needsRetry |= static_cast<bool>(error);
+        if (!hasFiles && !needsRetry && moves.empty())
+        {
+            plan.state = ContentPlan::State::Returned;
+            return plan;
+        }
+        if (hasFiles && moves.empty()) needsRetry = true;
+    }
+
+    if (!candidates.empty())
+    {
+        auto checked = CheckContent(std::move(candidates));
+        auto skip = std::move(checked.deferred);
+        needsRetry |= !skip.empty();
+        for (const auto& match : checked.matches)
+        {
+            skip.insert(ToUpperInvariant(match->Keep()));
+            skip.insert(ToUpperInvariant(match->Discard()));
+        }
+        std::erase_if(moves, [&](const auto& move) { return skip.contains(ToUpperInvariant(move.source.wstring())); });
+        for (auto& match : checked.matches)
+            moves.push_back({ToUpperInvariant(match->Discard()), match->Discard(), {},
+                match->candidate.keepStored, {}, std::move(match)});
+    }
+
+    // Only a collision at the actual destination requires an alternate name.
+    // Reserve full paths, so unrelated moves can still use the same name.
+    std::unordered_set<std::wstring> destinations;
+    for (auto& move : moves)
+    {
+        if (move.duplicate) continue;
+        const auto sourceKey = ToUpperInvariant(move.source.wstring());
+        for (unsigned occurrence = 0; occurrence < 10000; ++occurrence)
+        {
+            const auto name = occurrence == 0 ? move.source.filename() :
+                contentDirectory::CollisionName(move.source, sourceKey, occurrence);
+            const auto candidate = move.directory / name;
+            const auto key = ToUpperInvariant(candidate.wstring());
+            if (destinations.contains(key)) continue;
+            if (GetFileAttributesW(candidate.c_str()) != INVALID_FILE_ATTRIBUTES) continue;
+            const DWORD error = GetLastError();
+            if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND) break;
+            destinations.insert(key);
+            move.destinationName = name.wstring();
+            if (occurrence != 0) move.batchable = false;
+            break;
+        }
+        needsRetry |= move.destinationName.empty();
+    }
+    std::erase_if(moves, [](const auto& move) { return !move.duplicate && move.destinationName.empty(); });
+
+    for (auto& move : moves)
+        if (!move.duplicate)
+            move.identity = snowdesktop::desktop_content_identity::Read(move.source.wstring());
+    plan.state = ContentPlan::State::Ready;
+    return plan;
 }
 
 // Resolve competing placements before the normal path migration rebinds
@@ -279,12 +534,10 @@ void DesktopApp::ContinueDockContentMigration()
         nextDesktopContentCheck_ = std::min(nextDesktopContentCheck_,
             static_cast<std::uint64_t>(GetTickCount64()) + retryDelayMs);
     };
-    const fs::path desktop = snowdesktop::desktop_source::Directory();
-    const auto configured = generalSettings_.dockContentStorageDirectory;
     const fs::path storageDirectory = ActiveDesktopContentDirectory();
-    if (desktop.empty() || storageDirectory.empty() || !contentDirectory::ValidDirectory(storageDirectory.wstring()))
+    if (storageDirectory.empty())
     {
-        publishIdle(returning && !desktopContentManagedDirectory_.empty());
+        publishIdle(false);
         return;
     }
     if (returning && settingsController_)
@@ -292,187 +545,26 @@ void DesktopApp::ContinueDockContentMigration()
         const auto snapshot = settingsController_->Snapshot();
         if (!snapshot || !snapshot->desktopContentMigration.running) publishIdle(true);
     }
-    const DWORD storageAttributes = GetFileAttributesW(storageDirectory.c_str());
-    if (storageAttributes != INVALID_FILE_ATTRIBUTES &&
-        (!(storageAttributes & FILE_ATTRIBUTE_DIRECTORY) || (storageAttributes & FILE_ATTRIBUTE_REPARSE_POINT)))
-    {
-        scheduleRetry();
-        return;
-    }
-    if (enabled && storageAttributes == INVALID_FILE_ATTRIBUTES)
-    {
-        if (contentDirectory::PrepareDirectory(configured).empty())
-        {
-            scheduleRetry();
-            return;
-        }
-        SyncFolderChangeNotifications();
-    }
-    if (enabled && !PathsEqualInsensitive(desktopContentManagedDirectory_, storageDirectory.wstring()))
-    {
-        const auto previous = std::exchange(desktopContentManagedDirectory_, storageDirectory.wstring());
-        if (!SaveLayoutSlots(false))
-        {
-            desktopContentManagedDirectory_ = previous;
-            scheduleRetry();
-            return;
-        }
-    }
-    const auto desktops = snowdesktop::debug_profile::Enabled()
-        ? std::vector<fs::path>{desktop} : snowdesktop::desktop_source::SystemDesktops();
 
-    const auto inWindowsDesktop = [&](const fs::path& path) {
-        return std::ranges::any_of(desktops, [&](const auto& root) {
-            return contentDirectory::IsTopLevelFile(root, path);
-        });
-    };
-    const auto actualPath = [this](const std::wstring& key) -> std::wstring {
-        const auto index = FindItemIndexByKey(key);
-        return index < items_.size() && !items_[index].parsingName.empty() ? items_[index].parsingName : key;
-    };
-
-    // Membership, not the active desktop, owns a physical file. Resolve group
-    // members once via their source widgets and never traverse mapped folders.
-    std::unordered_set<std::wstring> storageOwned;
-    std::vector<std::wstring> references;
+    ContentScan scan;
     for (const auto& entry : dockEntries_)
         if (entry.type == DockEntryType::DesktopItem)
-        {
-            references.push_back(entry.reference);
-            if (!entry.keepOnDesktop) storageOwned.insert(ToUpperInvariant(actualPath(entry.reference)));
-        }
+            scan.references.push_back({entry.reference, !entry.keepOnDesktop, false});
+    // Resolve group members via their source widgets. Never traverse mappings.
     for (const auto& widget : widgets_)
     {
         if (widget.type != DesktopWidgetType::Collection && widget.type != DesktopWidgetType::FileCategories) continue;
-        references.insert(references.end(), widget.itemKeys.begin(), widget.itemKeys.end());
-        if (!UsesWidgetContentStorage(widget)) continue;
+        const bool owned = UsesWidgetContentStorage(widget);
         for (const auto& key : widget.itemKeys)
-        {
-            const fs::path path(actualPath(key));
-            // Personal and public desktops follow the same Shell move
-            // policy as the Dock. Never move a folder into itself.
-            if (path.is_absolute() && contentDirectory::Contains(path.lexically_normal(), storageDirectory.lexically_normal()))
-                continue;
-            storageOwned.insert(ToUpperInvariant(path.wstring()));
-        }
+            scan.references.push_back({key, owned, true});
     }
-
-    std::unordered_set<std::wstring> visited;
-    std::vector<ContentMove> planned;
-    std::vector<duplicates::Candidate> candidates;
-    bool retryPending = false;
-    const auto consider = [&](const std::wstring& key) {
-        const fs::path path = actualPath(key);
-        const auto actualKey = ToUpperInvariant(path.wstring());
-        if (!visited.insert(actualKey).second || !path.has_filename()) return;
-        const bool stored = contentDirectory::IsTopLevelFile(storageDirectory, path);
-        const bool collected = storageOwned.contains(actualKey);
-        const bool belongsInStorage = enabled && collected;
-        // Compare only files which span the extra directory and Windows.
-        // Two Windows desktop folders never form a pair with each other.
-        if (stored && !snowdesktop::shell_item_visibility::IsAlwaysHidden(actualKey))
-        {
-            for (const auto& root : desktops)
-            {
-                const auto other = (root / path.filename()).wstring();
-                const auto index = FindItemIndexByKey(other);
-                if (index >= items_.size() || !PathsEqualInsensitive(items_[index].parsingName, other)) continue;
-                const bool shared = !PathsEqualInsensitive(root.wstring(), desktop.wstring());
-                const bool keepStored = !shared && enabled &&
-                    (collected || storageOwned.contains(ToUpperInvariant(other)));
-                candidates.push_back({path.wstring(), items_[index].parsingName, shared, keepStored});
-            }
-        }
-        if (stored == belongsInStorage) return;
-        if (!stored && !inWindowsDesktop(path)) return;
-        if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES)
-        {
-            const DWORD error = GetLastError();
-            retryPending |= error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND;
-            return;
-        }
-        planned.push_back({key, path, belongsInStorage ? storageDirectory : desktop, belongsInStorage});
-    };
-    for (const auto& key : references)
-        consider(key);
-    for (const auto& entry : layoutRecords_)
-        if (contentDirectory::IsTopLevelFile(storageDirectory, actualPath(entry.first)))
-            consider(entry.first);
-
-    // A desktop grid record remembers where an icon is shown. The file itself
-    // supplies the path, and only the existing Dock/component references own it.
-    for (const auto& item : items_)
-        if (contentDirectory::IsTopLevelFile(storageDirectory, item.parsingName) &&
-            !snowdesktop::shell_item_visibility::IsAlwaysHidden(item.parsingName))
-            consider(item.layoutKey);
-
-    if (returning)
-    {
-        // This also sees files that have no layout entry, including hidden
-        // user files. A disabled, never-authorized directory is never scanned.
-        std::error_code error;
-        bool hasFiles = false;
-        for (fs::directory_iterator entry(storageDirectory, error), end;
-            !error && entry != end; entry.increment(error))
-        {
-            const auto path = entry->path().wstring();
-            if (snowdesktop::shell_item_visibility::IsAlwaysHidden(path)) continue;
-            hasFiles = true;
-            consider(ToUpperInvariant(path));
-        }
-        if (error == std::errc::no_such_file_or_directory)
-        {
-            std::error_code parentError;
-            if (fs::is_directory(storageDirectory.parent_path(), parentError)) error.clear();
-        }
-        retryPending |= static_cast<bool>(error);
-        if (!hasFiles && !retryPending && planned.empty())
-        {
-            auto root = std::exchange(desktopContentManagedDirectory_, {});
-            auto identities = std::exchange(desktopContentFileIdentities_, {});
-            if (SaveLayoutSlots(false))
-            {
-                publishIdle(false);
-                SyncFolderChangeNotifications();
-            }
-            else
-            {
-                desktopContentManagedDirectory_ = std::move(root);
-                desktopContentFileIdentities_ = std::move(identities);
-                scheduleRetry();
-            }
-            return;
-        }
-        if (hasFiles && planned.empty()) retryPending = true;
-    }
+    scan.layoutKeys.reserve(layoutRecords_.size());
+    for (const auto& entry : layoutRecords_) scan.layoutKeys.push_back(entry.first);
+    scan.items.reserve(items_.size());
+    for (const auto& item : items_) scan.items.emplace_back(item.layoutKey, item.parsingName);
 
     const auto submit = [this, returning, scheduleRetry, publishIdle](
         std::vector<ContentMove> moves, bool needsRetry) {
-        // Only a collision at the actual destination requires an alternate name.
-        // Reserve full paths, so unrelated moves can still use the same name.
-        std::unordered_set<std::wstring> destinations;
-        for (auto& move : moves)
-        {
-            if (move.duplicate) continue;
-            const auto sourceKey = ToUpperInvariant(move.source.wstring());
-            for (unsigned occurrence = 0; occurrence < 10000; ++occurrence)
-            {
-                const auto name = occurrence == 0 ? move.source.filename() :
-                    contentDirectory::CollisionName(move.source, sourceKey, occurrence);
-                const auto candidate = move.directory / name;
-                const auto key = ToUpperInvariant(candidate.wstring());
-                if (destinations.contains(key)) continue;
-                if (GetFileAttributesW(candidate.c_str()) != INVALID_FILE_ATTRIBUTES) continue;
-                const DWORD error = GetLastError();
-                if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND) break;
-                destinations.insert(key);
-                move.destinationName = name.wstring();
-                break;
-            }
-            needsRetry |= move.destinationName.empty();
-        }
-        std::erase_if(moves, [](const auto& move) { return !move.duplicate && move.destinationName.empty(); });
-
         if (moves.empty())
         {
             for (auto& drop : std::exchange(nativeDesktopDrops_, {}))
@@ -482,37 +574,6 @@ void DesktopApp::ContinueDockContentMigration()
             }
             if (needsRetry) scheduleRetry();
             else publishIdle(returning);
-            return;
-        }
-        std::vector<std::pair<std::wstring, std::string>> previousIdentities;
-        for (const auto& move : moves)
-        {
-            // A recycled copy has a different identity from its survivor. Never
-            // restore the discarded object's identity onto the retained path.
-            if (move.duplicate) continue;
-            const auto key = ToUpperInvariant(move.key);
-            auto identity = snowdesktop::desktop_content_identity::Read(move.source.wstring());
-            const auto previous = desktopContentFileIdentities_.find(key);
-            if (!identity.empty() && (previous == desktopContentFileIdentities_.end() || previous->second != identity))
-            {
-                previousIdentities.emplace_back(key,
-                    previous == desktopContentFileIdentities_.end() ? std::string{} : previous->second);
-                desktopContentFileIdentities_.insert_or_assign(key, std::move(identity));
-            }
-        }
-        // An already tracked file can have a brand new owner (or none at all).
-        // Persist that decision before moving, even when its file ID hasn't changed.
-        if ((layoutSavePending_ || !previousIdentities.empty()) && !SaveLayoutSlots(false))
-        {
-            // Leave the source in place until we can save the ordinary layout
-            // identity that will let us find it after an interruption.
-            for (auto& [key, previous] : previousIdentities)
-            {
-                if (previous.empty()) desktopContentFileIdentities_.erase(key);
-                else desktopContentFileIdentities_.insert_or_assign(key, std::move(previous));
-            }
-            nextDesktopContentCheck_ = UINT64_MAX;
-            scheduleRetry();
             return;
         }
         nextDesktopContentCheck_ = UINT64_MAX;
@@ -537,62 +598,42 @@ void DesktopApp::ContinueDockContentMigration()
         if (settingsController_)
             settingsController_->SetDesktopContentMigrationStatus({0, batch->total, true, false, batch->storing, true});
 
-        for (const auto& move : moves)
+        for (size_t next = 0; next < moves.size();)
         {
-            snowdesktop::ShellFileOperationRequest request;
-            request.backgroundMaintenance = true;
-            request.result = std::make_shared<snowdesktop::ShellFileOperationResult>();
-            // Keep the Shell's no-overwrite collision behavior if another process
-            // creates the chosen name after planning and before the move runs.
-            if (move.duplicate) request.desktopDuplicate = move.duplicate;
-            else
-                request.steps.push_back({FO_MOVE, {move.source.wstring()}, move.directory.wstring(),
-                    static_cast<FILEOP_FLAGS>(FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT | FOF_RENAMEONCOLLISION),
-                    {}, move.destinationName});
-
-            auto metadata = std::make_shared<ContentMoveMetadata>();
-            auto readOutputs = [metadata, result = request.result, duplicate = move.duplicate, source = move.source.wstring()] {
-                if (duplicate)
+            auto transfer = std::make_shared<ContentTransfer>();
+            auto request = transfer->Take(moves, next);
+            auto readOutputs = [transfer] { transfer->ReadOutputs(); };
+            auto finish = [this, batch, transfer, scheduleRetry, publishIdle, returning](bool succeeded) {
+                snowdesktop::performance::Scope delivery("shared.maintenance", "desktop_content_apply");
+                const auto& first = transfer->moves.front();
+                size_t committed = 0;
+                if (first.duplicate && succeeded)
                 {
-                    metadata->identity = snowdesktop::desktop_content_identity::Read(duplicate->Keep());
-                    return;
-                }
-                // Each maintenance request has exactly one source.
-                for (const auto& output : result->outputs)
-                {
-                    if (!PathsEqualInsensitive(output.source, source) || output.destination.empty()) continue;
-                    metadata->identity = snowdesktop::desktop_content_identity::Read(output.destination);
-                    snowdesktop::shell_refresh::Request read;
-                    read.referencedFiles.push_back(output.destination);
-                    snowdesktop::shell_refresh::Snapshot snapshot;
-                    snowdesktop::shell_refresh::ReadReferencedFiles(read, snapshot);
-                    if (!snapshot.desktopItems.empty()) metadata->item.emplace(std::move(snapshot.desktopItems.front()));
-                    break;
-                }
-            };
-            auto finish = [this, batch, result = request.result, metadata, move, scheduleRetry, publishIdle, returning](bool succeeded) {
-                bool moved = false;
-                if (move.duplicate && succeeded)
-                {
-                    const auto& survivor = move.duplicate->Keep();
-                    const auto oldKey = ToUpperInvariant(move.duplicate->Discard());
+                    const auto& survivor = first.duplicate->Keep();
+                    const auto oldKey = ToUpperInvariant(first.duplicate->Discard());
                     const auto newKey = ToUpperInvariant(survivor);
-                    MergePlacements(widgets_, dockEntries_, oldKey, newKey, move.duplicate->candidate.publicDesktop,
+                    MergePlacements(widgets_, dockEntries_, oldKey, newKey, first.duplicate->candidate.publicDesktop,
                         [this](const auto& widget) { return IsDockContentWidget(widget); });
                     desktopContentFileIdentities_.erase(oldKey);
                     if (layoutRecords_.contains(newKey)) layoutRecords_.erase(oldKey);
-                    RebindDesktopContentPath(oldKey, survivor, std::move(metadata->identity));
+                    RebindDesktopContentPath(oldKey, survivor, std::move(transfer->metadata.front().identity));
                     for (auto& drop : batch->drops)
                         for (auto& path : drop.paths)
                             if (PathsEqualInsensitive(path, oldKey)) path = survivor;
                     RefreshCollectedKeysCache();
-                    moved = true;
+                    ++committed;
                 }
-                for (const auto& output : result->outputs)
+                // Shell reports completed outputs even on partial failure.
+                for (size_t i = 0; i < transfer->result->outputs.size(); ++i)
                 {
-                    if (!PathsEqualInsensitive(output.source, move.source.wstring()) || output.destination.empty()) continue;
-                    moved = true;
-                    const auto oldKey = ToUpperInvariant(move.key);
+                    const auto& output = transfer->result->outputs[i];
+                    const auto source = std::ranges::find_if(transfer->moves, [&](const auto& move) {
+                        return PathsEqualInsensitive(output.source, move.source.wstring());
+                    });
+                    if (source == transfer->moves.end() || output.destination.empty()) continue;
+                    auto& metadata = transfer->metadata[i];
+                    ++committed;
+                    const auto oldKey = ToUpperInvariant(source->key);
                     const auto newKey = ToUpperInvariant(output.destination);
                     const auto index = FindItemIndexByKey(oldKey);
                     if (index < items_.size())
@@ -602,9 +643,9 @@ void DesktopApp::ContinueDockContentMigration()
                         item.parsingName = output.destination;
                         item.absolutePidl.reset();
                         item.childPidl.reset();
-                        if (metadata->item)
+                        if (metadata.item)
                         {
-                            auto& replacement = *metadata->item;
+                            auto& replacement = *metadata.item;
                             item.name = std::move(replacement.name);
                             item.absolutePidl = std::move(replacement.absolutePidl);
                             item.childPidl = std::move(replacement.childPidl);
@@ -612,19 +653,20 @@ void DesktopApp::ContinueDockContentMigration()
                         itemIndexByKeyCache_.erase(oldKey);
                         itemIndexByKeyCache_.try_emplace(newKey, index);
                     }
-                    else if (metadata->item)
-                        batch->additions.push_back(std::move(*metadata->item));
+                    else if (metadata.item)
+                        batch->additions.push_back(std::move(*metadata.item));
                     if (collectedKeysCache_.erase(oldKey)) collectedKeysCache_.insert(newKey);
-                    RebindDesktopContentPath(oldKey, output.destination, std::move(metadata->identity));
+                    RebindDesktopContentPath(oldKey, output.destination, std::move(metadata.identity));
                     for (auto& drop : batch->drops)
                         for (auto& path : drop.paths)
                             if (PathsEqualInsensitive(path, output.source)) path = output.destination;
-                    break;
                 }
 
+                const bool moved = committed != 0;
                 batch->moved |= moved;
-                batch->needsRetry |= !moved;
-                if (++batch->finished == batch->total)
+                batch->needsRetry |= committed != transfer->moves.size();
+                batch->finished += static_cast<int>(transfer->moves.size());
+                if (batch->finished == batch->total)
                 {
                     if (batch->moved)
                     {
@@ -657,10 +699,10 @@ void DesktopApp::ContinueDockContentMigration()
                     // Bound progress traffic without delaying a phase change or
                     // the final state. Every move still updates its own references.
                     const auto tick = GetTickCount64();
-                    if (move.storing != batch->storing || tick - batch->lastProgress >= 100)
+                    if (first.storing != batch->storing || tick - batch->lastProgress >= 100)
                     {
                         batch->lastProgress = tick;
-                        batch->storing = move.storing;
+                        batch->storing = first.storing;
                         settingsController_->SetDesktopContentMigrationStatus({
                             batch->finished, batch->total, true, false, batch->storing, true});
                     }
@@ -670,42 +712,125 @@ void DesktopApp::ContinueDockContentMigration()
         }
     };
 
-    if (candidates.empty())
-    {
-        submit(std::move(planned), retryPending);
-        return;
-    }
-    dockContentMigrationInFlight_ = true;
+    // Never start a move on mere queue acceptance. A later layout write,
+    // Shell event or active interaction invalidates the prepared operation.
+    using Outcome = DesktopContentCheckpoint::Outcome;
+    const auto checkpoint = [this](std::function<void(Outcome)> complete) {
+        dockContentMigrationInFlight_ = true;
+        const bool accepted = SaveLayoutSlots(false, true);
+        nextDesktopContentCheck_ = UINT64_MAX;
+        if (accepted && layoutSavePending_)
+            desktopContentCheckpoint_ = {layoutSaveRevision_, Outcome::Pending, std::move(complete)};
+        else
+            complete(accepted ? Outcome::Saved : Outcome::Failed); // Synchronous fallback or enqueue failure.
+    };
+    const auto rescan = [this] {
+        // The initial Shell refresh from Settings may have landed while
+        // scanning. Use its new model without waiting for the watchdog.
+        nextDesktopContentCheck_ = 0;
+        if (!shellReloadPending_) ContinueDockContentMigration();
+    };
     const auto revision = layoutSaveRevision_;
-    const auto shellRevision = shellRefreshRevision_.Current();
+    const auto current = [this, enabled, storageDirectory, shellRevision = shellRefreshRevision_.Current()] {
+        return !exitRequested_ && desktopItemsReady_ && !layoutReload_.Pending() &&
+            shellRevision == shellRefreshRevision_.Current() && enabled == generalSettings_.UsesContentStorage() &&
+            storageDirectory == ActiveDesktopContentDirectory() && !shellFileOperationInFlight_ &&
+            pendingRenames_.empty() && !mouseDown_ && !dragSession_.HasContext() &&
+            !dragDropController_.IsTransportActive() && !renameController_.IsActive() && !HasActiveContextMenuSession();
+    };
+    dockContentMigrationInFlight_ = true;
     const HWND receiver = controlHwnd_ ? controlHwnd_ : hwnd_;
-    const bool queued = shellModelWork_.Submit(L"desktop-content-compare",
-        [pairs = std::move(candidates)]() mutable { return CheckContent(std::move(pairs)); },
-        [this, revision, shellRevision, submit, scheduleRetry,
-            moves = std::move(planned), needsRetry = retryPending](CheckedContent checked) mutable {
+    const bool queued = shellModelWork_.Submit(L"desktop-content-plan",
+        [scan = std::move(scan), storageDirectory, enabled] {
+            return PrepareContentMoves(scan, storageDirectory, enabled);
+        },
+        [this, revision, current, storageDirectory, enabled, submit, checkpoint, scheduleRetry, publishIdle, rescan](ContentPlan plan) {
             dockContentMigrationInFlight_ = false;
             if (exitRequested_) return;
-            if (!checked.complete) { scheduleRetry(); return; }
-            if (revision != layoutSaveRevision_ || shellRevision != shellRefreshRevision_.Current() ||
-                layoutReload_.Pending() || shellFileOperationInFlight_ || !pendingRenames_.empty() ||
-                mouseDown_ || dragSession_.HasContext() || dragDropController_.IsTransportActive() ||
-                renameController_.IsActive() || HasActiveContextMenuSession())
+            if (plan.createdDirectory) SyncFolderChangeNotifications();
+            if (revision != layoutSaveRevision_ || !current())
             {
-                nextDesktopContentCheck_ = 0;
+                rescan();
                 return;
             }
-            auto skip = std::move(checked.deferred);
-            needsRetry |= !skip.empty();
-            for (const auto& match : checked.matches)
+            if (plan.state == ContentPlan::State::Failed) { scheduleRetry(); return; }
+            if (plan.state == ContentPlan::State::InvalidDirectory) { publishIdle(!enabled); return; }
+            if (plan.state == ContentPlan::State::Returned)
             {
-                skip.insert(ToUpperInvariant(match->Keep()));
-                skip.insert(ToUpperInvariant(match->Discard()));
+                auto root = std::exchange(desktopContentManagedDirectory_, {});
+                auto identities = std::exchange(desktopContentFileIdentities_, {});
+                checkpoint([this, root = std::move(root), identities = std::move(identities),
+                    scheduleRetry, publishIdle](Outcome outcome) mutable {
+                    dockContentMigrationInFlight_ = false;
+                    if (outcome == Outcome::Failed)
+                    {
+                        desktopContentManagedDirectory_ = std::move(root);
+                        desktopContentFileIdentities_ = std::move(identities);
+                        scheduleRetry();
+                        return;
+                    }
+                    publishIdle(!desktopContentManagedDirectory_.empty());
+                    SyncFolderChangeNotifications();
+                    if (outcome == Outcome::Superseded) nextDesktopContentCheck_ = 0;
+                });
+                return;
             }
-            std::erase_if(moves, [&](const auto& move) { return skip.contains(ToUpperInvariant(move.source.wstring())); });
-            for (auto& match : checked.matches)
-                moves.push_back({ToUpperInvariant(match->Discard()), match->Discard(), {},
-                    match->candidate.keepStored, {}, std::move(match)});
-            submit(std::move(moves), needsRetry);
+
+            const bool newRoot = enabled && !PathsEqualInsensitive(desktopContentManagedDirectory_, storageDirectory.wstring());
+            auto previousRoot = desktopContentManagedDirectory_;
+            if (newRoot) desktopContentManagedDirectory_ = storageDirectory.wstring();
+            std::vector<std::pair<std::wstring, std::string>> previousIdentities;
+            for (auto& move : plan.moves)
+            {
+                // A recycled copy has a different identity from its survivor. Never
+                // restore the discarded object's identity onto the retained path.
+                if (move.duplicate) continue;
+                const auto key = ToUpperInvariant(move.key);
+                auto& identity = move.identity;
+                const auto previous = desktopContentFileIdentities_.find(key);
+                if (!identity.empty() && (previous == desktopContentFileIdentities_.end() || previous->second != identity))
+                {
+                    previousIdentities.emplace_back(key,
+                        previous == desktopContentFileIdentities_.end() ? std::string{} : previous->second);
+                    desktopContentFileIdentities_.insert_or_assign(key, std::move(identity));
+                }
+            }
+            // Persist ownership before moving, even when the file ID is unchanged.
+            if (!newRoot && previousIdentities.empty() && (plan.moves.empty() || !layoutSavePending_))
+            {
+                submit(std::move(plan.moves), plan.retry);
+                return;
+            }
+            checkpoint([this, current, submit, scheduleRetry, rescan, plan = std::move(plan),
+                previousRoot = std::move(previousRoot), previousIdentities = std::move(previousIdentities)]
+                (Outcome outcome) mutable {
+                dockContentMigrationInFlight_ = false;
+                if (outcome == Outcome::Superseded)
+                {
+                    rescan();
+                    return;
+                }
+                if (outcome == Outcome::Failed)
+                {
+                    // Leave the source in place until we can save the ordinary layout
+                    // identity that will let us find it after an interruption.
+                    desktopContentManagedDirectory_ = std::move(previousRoot);
+                    for (auto& [key, previous] : previousIdentities)
+                    {
+                        if (previous.empty()) desktopContentFileIdentities_.erase(key);
+                        else desktopContentFileIdentities_.insert_or_assign(key, std::move(previous));
+                    }
+                    nextDesktopContentCheck_ = UINT64_MAX;
+                    scheduleRetry();
+                    return;
+                }
+                if (!current())
+                {
+                    rescan();
+                    return;
+                }
+                submit(std::move(plan.moves), plan.retry);
+            });
         }, receiver, kBackgroundShellReadyMessage);
     if (!queued)
     {

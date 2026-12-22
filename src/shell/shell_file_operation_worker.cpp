@@ -1016,7 +1016,8 @@ bool ShellFileOperationWorker::Execute(
             }
             HRESULT status = S_OK;
             bool shellHandledErrors = false;
-            if (!ExecuteTrackedDropStep(step, result, status, shellHandledErrors, name))
+            if (!ExecuteTrackedDropStep(step, result, status, shellHandledErrors, name,
+                    request.backgroundMaintenance && step.function == FO_MOVE && step.sources.size() > 1))
             {
                 allSucceeded = false;
                 if (!shellHandledErrors || isCancellation(static_cast<DWORD>(status)))

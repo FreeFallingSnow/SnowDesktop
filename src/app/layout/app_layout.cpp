@@ -991,6 +991,11 @@ void DesktopApp::RequestLayoutSave()
 bool DesktopApp::FinishLayoutSave(const snowdesktop::LayoutSaveQueue::Result& result,
     std::uint64_t revision, bool notifyFailure, std::wstring* failureDetail)
 {
+    // A flush can run inside a newer save. Record the receipt here and
+    // let the normal idle delivery path resume migration outside the writer.
+    if (desktopContentCheckpoint_.complete && desktopContentCheckpoint_.revision == revision)
+        desktopContentCheckpoint_.outcome = result.saved ?
+            DesktopContentCheckpoint::Outcome::Saved : DesktopContentCheckpoint::Outcome::Failed;
     const bool current = revision == layoutSaveRevision_;
     if (!current && !failureDetail) return result.saved;
     if (result.saved)
