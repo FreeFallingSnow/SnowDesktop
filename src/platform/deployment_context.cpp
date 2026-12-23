@@ -8,6 +8,7 @@
 #include "injectable_runtime_cache.h"
 #include "hook_entry_deployment.h"
 #include "data/data_paths.h"
+#include "diagnostics/debug_profile.h"
 #include "diagnostics/diagnostic_log.h"
 #include "taskbar_hook/taskbar_hook_protocol.h"
 #include "taskbar_hook/taskbar_hook_lifecycle.h"
@@ -705,6 +706,30 @@ private:
     HANDLE ownerHandle_ = INVALID_HANDLE_VALUE;
 };
 
+// Explorer keeps one taskbar owner across profile changes. Its implementation
+// belongs to this deployment, while settings and other caches stay per profile.
+// Both publication and resident-path validation must use the very same pool.
+snowdesktop::deployment::InjectableRuntimeCache& RuntimeCacheFor(bool taskbar)
+{
+    using snowdesktop::deployment::InjectableRuntimeCache;
+    namespace profile = snowdesktop::debug_profile;
+    const auto root = [](const std::filesystem::path& data) {
+        if (data.empty()) return std::filesystem::path{};
+        return data / L"ShellHook" / L"shared";
+    };
+    if (taskbar && profile::Enabled())
+    {
+        static InjectableRuntimeCache shared(root(profile::Current().paths.normalData));
+        return shared;
+    }
+    static InjectableRuntimeCache local([&] {
+        const std::filesystem::path data = GetDataDirectoryPath();
+        if (!data.empty()) CleanupLegacyRuntimeRootsOnce(data);
+        return root(data);
+    }());
+    return local;
+}
+
 std::wstring DeployInjectableRuntimeCopy(const wchar_t* filename,
     const std::filesystem::path& excluded = {})
 {
@@ -718,19 +743,19 @@ std::wstring DeployInjectableRuntimeCopy(const wchar_t* filename,
 
     if (_wcsicmp(source.extension().c_str(), L".dll") == 0)
     {
-        static snowdesktop::deployment::InjectableRuntimeCache cache([] {
-            const std::filesystem::path data = GetDataDirectoryPath();
-            if (data.empty()) return std::filesystem::path{};
-            CleanupLegacyRuntimeRootsOnce(data);
-            return data / L"ShellHook" / L"shared";
-        }());
         const bool taskbar = _wcsicmp(filename, kTaskbarHookFilename) == 0;
+        auto& cache = RuntimeCacheFor(taskbar);
         const bool dock64 = _wcsicmp(filename, L"SnowDesktopDockMinimizeHook.dll") == 0;
         const bool dock32 = _wcsicmp(filename, L"SnowDesktopDockMinimizeHook32.dll") == 0;
         const auto payload = taskbar ? snowdesktop::hook_entry::Payload::Taskbar
             : dock32 ? snowdesktop::hook_entry::Payload::Dock32 : snowdesktop::hook_entry::Payload::Dock64;
         const auto excludeImplementation = !excluded.empty() && (taskbar || dock64 || dock32)
             ? snowdesktop::hook_entry::CurrentImplementation(payload) : excluded;
+        if (!excluded.empty() && excludeImplementation.empty())
+        {
+            SetLastError(ERROR_NOT_READY);
+            return {};
+        }
         const auto shared = cache.Deploy(source, excludeImplementation);
         if (!shared.empty() && cache.Expanded())
         {
@@ -1000,10 +1025,7 @@ std::wstring GetResidentTaskbarHookPath(std::uint32_t explorerProcessId,
     std::uintptr_t module)
 {
     if (!explorerProcessId || !module) return {};
-    const auto data = GetDataDirectoryPath();
-    if (data.empty()) return {};
-    return InjectableRuntimeCache::ResidentModulePath(
-        std::filesystem::path(data) / L"ShellHook" / L"shared",
+    return RuntimeCacheFor(true).ResidentModulePath(
         kTaskbarHookFilename, explorerProcessId, module).wstring();
 }
 
