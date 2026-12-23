@@ -565,6 +565,8 @@
 
 ### CF-016 候选回收与人工验收登记存在竞争
 
+- **状态栏中英切换（2026-12-23）**。用户在 `3dcd2a3ec` 交付后确认「可以了」。后继 Task `task-2bd714a1fc6846f9aaff470a8a0a022e` 对 `ime-codex-mode` 批次 `33826b5dc474447d8404ad4eb158b69d` 修订 0、Run `dd96729b285549859abf65624b6cdd35` 执行 `acceptance-record`，返回 `Saved runtime was retired by the retention policy`。登记时 Release 已由后续批次替换，用户未指明实测文件。用独立 `verify` 保存反馈，未重编。后续可按保留清单关联原改动，单独标记实测文件身份未知。
+
 - **毛玻璃闪黑复测（2026-12-18）**。后继 Task `task-341c6e589d314e11a71ad1093a727612` 为原 Task `task-001b186d67ad48ada76fa64b3d8dce26` 的批次 `9160741f002c489095282f721f23a0b3` 修订 0、Run `42118ffb6ff14889bd0a7691639c9872` 执行 `acceptance-record -AcceptanceOutcome failed`，返回 `Saved runtime was retired by the retention policy`。外拍和日志确认跨组刷新后仍有黑底，用户安装包哈希未知。以独立 `verify` 保存实屏结论，未重编。建议支持按保留清单登记失败反馈，分别标明候选回收状态和实测文件身份。
 
 - **托盘右键延迟（2026-12-17）**。后继 Task `task-abb05783c63b4fa3991e40a7175d8b53` 收到用户反馈问题解决，对 `trayasync1217` 批次 `4a5a95850b704acfbe3ad79f80c1a34f` 修订 0、Run `7f6df6b7dcec4862809a30a00ad9020e` 执行 `acceptance-record` 返回 `Saved runtime was retired by the retention policy`。改用独立 verify 记录反馈，不重编。后续建议允许按保留的清单登记事后反馈，并标明运行文件已回收。
