@@ -281,12 +281,17 @@ struct NativeWidgetLayer::Impl
             if (it == windows.end()) continue;
             auto& win = it->second;
             const bool inside = PtInRect(&item.rect, screen) != FALSE;
-            if (inside && screen.y < item.rect.top + win.height)
+            const bool overWindow = inside && screen.y < item.rect.top + win.height;
+            if (overWindow)
             {
-                if (win.foldedPointer) SetHover(win, true);
-                continue;
+                // Growing underneath a stationary cursor does not deliver a
+                // move to this HWND. Keep observing until Input actually takes
+                // over; a jump straight back to Explorer may have no leave.
+                if (!win.foldedPointer || (win.shown && !win.occluded &&
+                    snowdesktop::ResolveNativeTooltipHoverWindow(
+                        snowdesktop::private_pointer::WindowAtPoint(screen)) == win.hwnd)) continue;
             }
-            const bool overSlot = inside && CanObserve(item, win) && services.desktopAt(screen);
+            const bool overSlot = inside && !overWindow && CanObserve(item, win) && services.desktopAt(screen);
             if (overSlot == win.foldedPointer) continue;
             SetHover(win, overSlot, overSlot);
             changed = true;
