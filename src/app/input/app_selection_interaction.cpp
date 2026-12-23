@@ -997,6 +997,14 @@ RECT DesktopApp::GetMarqueeViewportRect() const
     return {};
 }
 
+void DesktopApp::RememberMarqueeSelection(const std::vector<SelectionController::Target>& targets)
+{
+    // Targets may be rebuilt while scrolling or switching views. Retain identities only.
+    for (const auto& target : targets)
+        if (target.selected && *target.selected)
+            marqueeInitialKeys_.insert(target.key);
+}
+
 void DesktopApp::UpdateMarqueeSelection(POINT current)
 {
     if (marqueeDockFolderPopup_ &&
@@ -1113,6 +1121,14 @@ void DesktopApp::UpdateMarqueeSelection(POINT current)
                 }
             }
         }
+        if (!marqueeInitialKeys_.empty())
+        {
+            const auto targets = popupWidgetIndex_ == marqueeWidgetIndex_
+                ? GetPopupSelectionTargets() : GetWidgetSelectionTargets(marqueeWidgetIndex_);
+            for (const auto& target : targets)
+                if (target.selected && marqueeInitialKeys_.contains(target.key))
+                    *target.selected = true;
+        }
     }
     else
     {
@@ -1127,7 +1143,8 @@ void DesktopApp::UpdateMarqueeSelection(POINT current)
                 continue;
             RECT selectionRect = item->largeIcon ? GetLargeIconFrameRect(*item)
                 : GetItemSelectionRect(item->bounds, false);
-            item->selected = RectsIntersect(selectionRect, marqueeRect_);
+            item->selected = RectsIntersect(selectionRect, marqueeRect_) ||
+                (!marqueeInitialKeys_.empty() && marqueeInitialKeys_.contains(DesktopSelectionKey(*item)));
         }
         for (auto& widget : widgets_)
         {
@@ -1136,7 +1153,8 @@ void DesktopApp::UpdateMarqueeSelection(POINT current)
                 (desktopIconsHidden_ && !widget.keepWhenDesktopHidden))
                 continue;
             widget.selected = RectsIntersect(
-                GetItemSelectionRect(widget.bounds, false), marqueeRect_);
+                GetItemSelectionRect(widget.bounds, false), marqueeRect_) ||
+                (!marqueeInitialKeys_.empty() && marqueeInitialKeys_.contains(L"widget:" + widget.id));
         }
     }
 }

@@ -362,6 +362,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
     dockFolderPopupMarqueeInitialSelection_.clear();
     marqueeAnchorPoint_ = pt;
     marqueeInitialScrollOffset_ = 0;
+    marqueeInitialKeys_.clear();
     pendingCtrlToggleDesktopIndex_ = static_cast<size_t>(-1);
     pendingCtrlToggleWidgetItem_ = nullptr;
     marqueeRect_ = MakeRect(pt.x, pt.y, pt.x, pt.y);
@@ -840,11 +841,12 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
             }
             break;
         }
-        if (!clickedPopupItem && !ctrl)
-            ClearSelection();
-
         if (!clickedPopupItem)
+        {
+            if (ctrl) RememberMarqueeSelection(GetPopupSelectionTargets());
+            else ClearSelection();
             mouseDownHit_ = nullptr;
+        }
         marqueeWidgetIndex_ = popupWidgetIndex_;
         marqueeInitialScrollOffset_ = popupScrollOffset_;
         // The popup owns this press. Its item and marquee already carry the
@@ -1385,7 +1387,9 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
                 return;
             }
 
-            // Empty content selects the widget itself.
+            // Preserve the press-time selection for a Ctrl marquee. A plain
+            // background click still selects the card itself.
+            if (ctrl) RememberMarqueeSelection(GetWidgetSelectionTargets(wi));
             ClearSelection();
             widgets_[wi].selected = true;
             mouseDownWidgetIndex_ = wi;
@@ -1693,7 +1697,9 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
         if (!shift)
             selectionController_.RememberAnchor(selectionScope, selectionKey);
     }
-    else if (!ctrl)
+    else if (ctrl)
+        RememberMarqueeSelection(GetDesktopSelectionTargets({}));
+    else
         ClearSelection();
 
     snowdesktop::private_pointer::SetPointerCapture(nativeStorageInput_ ? nativeStorageInput_ : hwnd_);

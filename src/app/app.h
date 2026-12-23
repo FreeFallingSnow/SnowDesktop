@@ -2058,6 +2058,7 @@ private:
     /** @brief 判断当前捕获状态是否属于待启动或进行中的框选手势。 */
     bool IsMarqueePointerGesturePendingOrActive() const;
     /** @brief 按当前鼠标位置更新框选矩形及命中状态。 */
+    void RememberMarqueeSelection(const std::vector<SelectionController::Target>& targets);
     void UpdateMarqueeSelection(POINT current);
     /**
      * @brief 处理翻页导航按钮的点击事件。
@@ -4893,6 +4894,7 @@ private:
     bool marqueeDockFolderPopup_ = false;
     POINT marqueeAnchorPoint_{};
     int marqueeInitialScrollOffset_ = 0;
+    std::unordered_set<std::wstring> marqueeInitialKeys_;
     size_t pendingCtrlToggleDesktopIndex_ = static_cast<size_t>(-1);
     size_t pendingCtrlToggleWidgetIndex_ = static_cast<size_t>(-1);
     Item*  pendingCtrlToggleWidgetItem_ = nullptr;
