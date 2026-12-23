@@ -135,6 +135,7 @@ inline bool Apply(std::vector<DockEntry>& entries, std::vector<DesktopWidget>& w
             const auto index = FindWidget(widgets, entry.reference);
             if (index >= widgets.size()) continue;
             widgets[index].gridCell = landing.cell;
+            widgets[index].dockReturnCell = {};
         }
         restored.push_back(landing.entryIndex);
     }

@@ -564,6 +564,8 @@ struct DesktopWidget
     snowdesktop::native_widgets::Placement nativePlacement;
     // Storage components share an ID and members. Their software grid is
     // always authoritative for grid occupancy, even when Windows is visible.
+    // A native return has no software drop coordinate. This hint never reserves cells.
+    GridCell dockReturnCell;
     GridSpan nativeStorageSpan{0, 0};
     bool nativeStorageLocked = false;
     bool nativeStorageHidden = false;

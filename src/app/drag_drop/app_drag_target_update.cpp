@@ -1187,7 +1187,7 @@ bool DesktopApp::UpdateDragPageCreationHover(POINT point)
     return false;
 }
 
-void DesktopApp::AppendPageFromDragEdge()
+void DesktopApp::HandleDragPageDwell()
 {
     POINT point{};
     const bool movingWidget = widgetAction_ == WidgetAction::Move;
@@ -1205,17 +1205,37 @@ void DesktopApp::AppendPageFromDragEdge()
         ? widgetCapture && snowdesktop::private_pointer::CursorPosition(&point) && ScreenToClient(hwnd_, &point) &&
             !IsExternalDropWindowAt(point)
         : TryGetNativeDragHoverPointFromCursor(point));
-    if (!pointKnown || HasActiveContextMenuSession() || !UpdateDragPageCreationHover(point))
+    if (!pointKnown || HasActiveContextMenuSession() || IsPointOccludedByOpenPopup(point) ||
+        IsPointOccludedByLuaWidgetPanel(point))
     {
         SetPageNavHotEdgeHover(0);
         return;
     }
 
-    AddNewPage(true, true);
-    RefreshPageNavHotEdgeHoverAt(point);
-    InvalidateDragStaticScene();
-    cachedDropPreview_ = {};
-    cachedDropPreviewPoint_ = {-1, -1};
+    if (navHotEdgeCreatesPage_)
+    {
+        if (!UpdateDragPageCreationHover(point))
+        {
+            SetPageNavHotEdgeHover(0);
+            return;
+        }
+        AddNewPage(true, true);
+        RefreshPageNavHotEdgeHoverAt(point);
+        InvalidateDragStaticScene();
+        cachedDropPreview_ = {};
+        cachedDropPreviewPoint_ = {-1, -1};
+    }
+    else
+    {
+        // A stationary pointer may never send another move or DragOver. Recheck
+        // the live edge and use the same page mapping and target refresh as a move.
+        const int previous = pageOffset_;
+        if (movingWidget || movingBarWidget)
+            UpdateWidgetDragPageNavigation(point, true);
+        else if (!UpdateDragPageNavigation(point, true))
+            return;
+        if (previous == pageOffset_) return;
+    }
     if (widgetAction_ == WidgetAction::Move)
         OnMouseMoveAt(0, point);
     else if (barWidgetPointer_.dragging)
@@ -1234,7 +1254,7 @@ void DesktopApp::AppendPageFromDragEdge()
  * @param clientPoint 当前鼠标客户端坐标
  * @return 拖拽会话仍可继续时返回 true
  */
-bool DesktopApp::UpdateDragPageNavigation(POINT clientPoint)
+bool DesktopApp::UpdateDragPageNavigation(POINT clientPoint, bool dwell)
 {
     lastMousePoint_ = clientPoint;
     if (desktopIconsHidden_)
@@ -1281,7 +1301,8 @@ bool DesktopApp::UpdateDragPageNavigation(POINT clientPoint)
         navAutoFlipTick_ = now;
         return true;
     }
-    if (now - navAutoFlipTick_ <= snowdesktop::page_navigation_rules::kHotEdgeHintDelayMs)
+    if (!dwell && (navHotEdgeHintToken_ ||
+        now - navAutoFlipTick_ < snowdesktop::page_navigation_rules::kHotEdgeHintDelayMs))
         return true;
 
     const int newOffset = NextNonEmptyOffset(pageOffset_, navSide);
@@ -1296,6 +1317,7 @@ bool DesktopApp::UpdateDragPageNavigation(POINT clientPoint)
     // icons here can repack the group around occupied cells before release,
     // while its ghost still uses the drag-start snapshot.
     LayoutItems();
+    SetPageNavHotEdgeHover(0);
     RefreshPageNavHotEdgeHoverAt(clientPoint);
     if (!dragSession_.IsActive() || (hasInternalItems && dragSession_.Items().empty()))
     {

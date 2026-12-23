@@ -428,10 +428,23 @@ bool DesktopApp::ReturnNativeStorageWidget(POINT point, RECT* preview)
         for (const auto& item : items_)
             if (!item.name.empty() && !IsItemInAnyWidget(item) && item.gridCell.pageId != kDockPageId)
                 MarkGridArea(occupied, item.gridCell, item.gridSpan);
+        if (fromDock && !widget.dockReturnCell.pageId.empty()) landing = widget.dockReturnCell;
         const auto* page = FindGridPage(gridPages_, landing.pageId);
-        if ((!page || !GridAreaFitsPage(*page, landing, widget.gridSpan) ||
-                AreGridSlotsMarked(occupied, landing, widget.gridSpan)) &&
-            !FindDockReturnCell(occupied, widget.gridCell.pageId, 0, widget.gridSpan, landing)) return false;
+        GridPage hiddenPage{};
+        if (!page && std::ranges::find(savedPageIds_, landing.pageId) != savedPageIds_.end())
+        {
+            const auto span = SavedOrDefaultPageGridDimensions(landing.pageId);
+            hiddenPage.id = landing.pageId;
+            hiddenPage.columns = span.columns;
+            hiddenPage.rows = span.rows;
+            page = &hiddenPage;
+        }
+        if (!page || !GridAreaFitsPage(*page, landing, widget.gridSpan) ||
+            AreGridSlotsMarked(occupied, landing, widget.gridSpan))
+        {
+            const auto preferred = landing.pageId;
+            if (!FindDockReturnCell(occupied, preferred, 0, widget.gridSpan, landing)) return false;
+        }
     }
     if (!nativeWidgets_->Add(card, screen, false)) return false;
     if (fromDock)

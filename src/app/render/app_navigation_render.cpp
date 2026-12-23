@@ -163,9 +163,9 @@ void DesktopApp::SetPageNavHotEdgeHover(int side)
                 if (!navHotEdgeHover_ ||
                     navHoverSide_ != side)
                     return;
-                if (navHotEdgeCreatesPage_)
+                if (navHotEdgeCreatesPage_ || (navAutoFlipDir_ == side && IsPageNavDragActive()))
                 {
-                    AppendPageFromDragEdge();
+                    HandleDragPageDwell();
                     return;
                 }
                 navHotEdgeHintVisible_ = true;

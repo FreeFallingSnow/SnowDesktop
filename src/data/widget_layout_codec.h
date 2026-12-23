@@ -1,5 +1,6 @@
 #pragma once
 
+#include "common/constants.h"
 #include "common/types.h"
 #include "data/layout_storage.h"
 #include "layout/folder_sort_rules.h"
@@ -57,6 +58,10 @@ inline void RestorePlacement(const layout_storage::WidgetRecord& saved,
     }
     widget.gridCell = widget.barPlacement.ReplacesDesktop()
         ? GridCell{} : GridCell{decode(saved.page), saved.column, saved.row};
+    if (widget.gridCell.pageId == kDockPageId && SupportsStorageRenderer(widget.type) &&
+        !saved.dockReturnPage.empty() && saved.dockReturnColumn >= 0 && saved.dockReturnColumn < 65536 &&
+        saved.dockReturnRow >= 0 && saved.dockReturnRow < 65536)
+        widget.dockReturnCell = {decode(saved.dockReturnPage), saved.dockReturnColumn, saved.dockReturnRow};
 }
 
 template<class Decode, class NormalizeKey>
@@ -165,6 +170,10 @@ inline void Write(std::ostream& file, const DesktopWidget& w, Escape escape, Enc
         file << ", \"nativeStorageHoverOnly\": " << (w.nativeStorageHoverOnly ? "true" : "false")
              << ", \"nativeStorageCollapsed\": " << (w.nativeStorageCollapsed ? "true" : "false")
              << ", \"nativeStorageExpandOnHover\": " << (w.nativeStorageExpandOnHover ? "true" : "false");
+    if (gridCell.pageId == kDockPageId && SupportsStorageRenderer(w.type) && !w.dockReturnCell.pageId.empty())
+        file << ", \"dockReturnPage\": \"" << escape(w.dockReturnCell.pageId)
+             << "\", \"dockReturnColumn\": " << w.dockReturnCell.column
+             << ", \"dockReturnRow\": " << w.dockReturnCell.row;
     const bool storage = SupportsStorageRenderer(w.type) && w.nativeStorageSpan.columns > 0;
     if (storage || w.barPlacement.Native())
     {

@@ -676,7 +676,7 @@ private:
     bool CanMoveBarWidgetToDesktopPage() const;
     bool CanAppendPageDuringDrag() const;
     bool UpdateDragPageCreationHover(POINT point);
-    void AppendPageFromDragEdge();
+    void HandleDragPageDwell();
     /** @brief 按当前指针位置和翻页边界重新计算热边悬停。 */
     void RefreshPageNavHotEdgeHoverAt(POINT point);
     /** @brief 使拖拽静态场景缓存失效，下次拖拽时重建缓存。 */
@@ -760,9 +760,9 @@ private:
      * @param clientPoint 当前鼠标客户端坐标
      * @return 拖拽会话仍可继续时返回 true
      */
-    bool UpdateDragPageNavigation(POINT clientPoint);
+    bool UpdateDragPageNavigation(POINT clientPoint, bool dwell = false);
     /** @brief 更新组件拖拽期间的热边反馈和延迟翻页。 */
-    void UpdateWidgetDragPageNavigation(POINT clientPoint);
+    void UpdateWidgetDragPageNavigation(POINT clientPoint, bool dwell = false);
 
     // ── Data ────────────────────────────────────────────────
     /** @brief 从 Explorer 加载桌面项数据（IShellFolder 枚举）。 */

@@ -255,7 +255,7 @@ void DesktopApp::OnMiddleButtonUpAt(WPARAM wp, POINT point)
         OpenCollectionPopupAt(FindWidgetIndexById(popupSourceId), point);
 }
 
-void DesktopApp::UpdateWidgetDragPageNavigation(POINT clientPoint)
+void DesktopApp::UpdateWidgetDragPageNavigation(POINT clientPoint, bool dwell)
 {
     lastMousePoint_ = clientPoint;
     int navSide = 0;
@@ -294,9 +294,8 @@ void DesktopApp::UpdateWidgetDragPageNavigation(POINT clientPoint)
         navAutoFlipTick_ = now;
         return;
     }
-    if (now - navAutoFlipTick_ <=
-        snowdesktop::page_navigation_rules::
-            kHotEdgeHintDelayMs)
+    if (!dwell && (navHotEdgeHintToken_ ||
+        now - navAutoFlipTick_ < snowdesktop::page_navigation_rules::kHotEdgeHintDelayMs))
         return;
 
     const int newOffset =
@@ -308,6 +307,7 @@ void DesktopApp::UpdateWidgetDragPageNavigation(POINT clientPoint)
     pageOffset_ = newOffset;
     ApplyPageMapping();
     LayoutItems();
+    SetPageNavHotEdgeHover(0);
     RefreshPageNavHotEdgeHoverAt(clientPoint);
     // The source page may now be hidden. Keep the original grab offset;
     // empty/rebuilt model bounds are not a new pointer coordinate system.

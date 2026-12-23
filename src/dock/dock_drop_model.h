@@ -174,6 +174,8 @@ inline void MakeExclusive(State state, const DockEntry& entry, const Services& s
             group.activeCategoryId = collection_group_rules::ResolveActiveItem(group.childWidgetIds, group.activeCategoryId);
         }
     }
+    if (SupportsStorageRenderer(child->type) && child->gridCell.pageId != kDockPageId)
+        child->dockReturnCell = child->gridCell;
     child->gridCell = {kDockPageId, 0, 0};
 }
 
