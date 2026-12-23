@@ -284,7 +284,16 @@ void DesktopApp::UpdateWidgetHoverExpansion(POINT point)
         const RECT frame = GetExpandedWidgetFrameRect(widget);
         const bool inFrame = PtInRect(&frame, point) != FALSE &&
             (!widget.IsProjectedStorage() || (nativeWidgets_ && nativeWidgets_->Hovered(visibilityOwner.id)));
-        const bool suppressed = hoverExpansionSuppressedWidgetId_ == widget.id && inFrame;
+        bool suppressed = hoverExpansionSuppressedWidgetId_ == widget.id;
+        if (suppressed && !inFrame)
+        {
+            // Leaving the folded HWND can hand the pointer to the observer
+            // inside the same slot. Only leaving the full slot ends suppression.
+            POINT screen{};
+            suppressed = widget.IsProjectedStorage() &&
+                snowdesktop::private_pointer::CursorPosition(&screen) &&
+                PtInRect(&frame, POINT{screen.x - virtualLeft_, screen.y - virtualTop_});
+        }
         suppressionStillInside |= suppressed;
         const auto existing = widgetHoverExpansion_.find(widget.id);
         const bool wasExpanded = existing != widgetHoverExpansion_.end() &&

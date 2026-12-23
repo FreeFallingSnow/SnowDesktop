@@ -1881,7 +1881,9 @@ WidgetEngine::RuntimeAccessibilitySnapshots() const
     std::vector<LuaWidgetAccessibilitySnapshot> result;
     for (const auto& widget : widgets_)
     {
-        if (!widget.valid || widget.preview || !widget.hostVisible)
+        // A bar, popup or hidden page can keep the runtime alive after the
+        // desktop view has gone away. Its last bounds no longer identify a target.
+        if (!widget.valid || widget.preview || !widget.desktopVisible)
             continue;
         LuaWidgetAccessibilitySnapshot snapshot;
         snapshot.widgetId = widget.widgetId;
@@ -1998,7 +2000,7 @@ bool WidgetEngine::RuntimeSetAccessibilityFocus(
     const int index = FindWidget(widgetId);
     if (index < 0 || !RuntimeIsWidgetSelected(widgetId)) return false;
     auto& widget = widgets_[index];
-    if (!widget.valid || widget.preview || !widget.hostVisible ||
+    if (!widget.valid || widget.preview || !widget.desktopVisible ||
         !widget.interactionRegions.IsKeyboardFocusable(nodeKey))
         return false;
     WidgetSurfaceScope surfaceScope(d2dState_, "desktop");
@@ -2116,7 +2118,7 @@ bool WidgetEngine::RuntimePerformAccessibilityAction(
     if (index < 0 || !RuntimeIsWidgetSelected(request.widgetId))
         return false;
     auto& widget = widgets_[index];
-    if (!widget.valid || widget.preview || !widget.hostVisible ||
+    if (!widget.valid || widget.preview || !widget.desktopVisible ||
         request.nodeKey.empty())
         return false;
     WidgetSurfaceScope surfaceScope(d2dState_, "desktop");

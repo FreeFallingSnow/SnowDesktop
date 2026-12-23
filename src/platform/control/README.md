@@ -93,7 +93,10 @@ tab and button hit regions as the software desktop. The root ID identifies
 the frame. Its `nativeControlKey` identifies the displayed member. Hidden
 and overflow widgets have no interactive frame. On Windows a 1×1 storage card uses a compact preview, preserves the software icon preference and omits icon mode from editable settings. Use `settings.catalog` with
 a `native-widget` target to inspect the independent placement.
-Lua view nodes use `lua` and the active member's ID. A settled component
+Lua desktop view nodes use `lua` and the active member's ID. A widget running
+only on a bar or in a panel has no interactive desktop node at its former
+bounds. Use the visible `dock-widget` or `status-bar-widget` node for bar
+input. A retained desktop view still has its own nodes. A settled component
 panel uses `lua-popup`. These bounds are screen pixels on the selected display.
 On both desktop surfaces, storage members retain their IDs when folded or
 scrolled away. Only members intersecting both the content viewport and the
