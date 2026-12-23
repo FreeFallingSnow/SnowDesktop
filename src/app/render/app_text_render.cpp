@@ -470,8 +470,13 @@ void snowdesktop::ItemTitleRenderer::DrawGrid(ID2D1RenderTarget* context, D2DDra
     {
         const LONG available = gridTitlePaint_->bottom_ - textRect.top;
         if (available <= 0) return;
-        titleHeight = std::min<int>(titleHeight, available);
-        if (!selected && titleLines > 1 && available < item_layout_rules::TextHeightForLineCount(lineHeight, titleLines))
+        // A short cell can have less than one line left even after trimming.
+        // Use the gap above the label and keep the same baseline when selected.
+        const int oneLine = item_layout_rules::TextHeightForLineCount(lineHeight, 1);
+        if (available < oneLine)
+            OffsetRect(&textRect, 0, available - oneLine);
+        titleHeight = std::min<int>(titleHeight, std::max<LONG>(oneLine, available));
+        if (titleLines > 1 && available < item_layout_rules::TextHeightForLineCount(lineHeight, titleLines))
             titleLines = 1;
     }
     const float tw = static_cast<float>(std::max<LONG>(1, textRect.right - textRect.left));
