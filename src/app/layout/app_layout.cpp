@@ -865,6 +865,9 @@ void DesktopApp::LoadLayoutSlots()
         if (widget.type == DesktopWidgetType::FolderMapping) continue;
         for (const auto& key : widget.itemKeys)
             storedKeys.insert(ToUpperInvariant(key));
+        for (const auto& missing : widget.missingItems)
+            if (snowdesktop::IsStandardDesktopIconClsid(missing.key))
+                storedKeys.insert(ToUpperInvariant(missing.key));
     }
 
     // Dock coordinates are not desktop pages. Migrate both current Dock
@@ -1184,7 +1187,24 @@ bool DesktopApp::SaveLayoutSlots(bool notifyFailure, bool background, std::wstri
     }
     demoCollectionIdentityCache_.clear();
     extern inline const GridPage* FindGridPage(const std::vector<GridPage>& pages, const std::wstring& pageId);
-    layoutRecords_.clear();
+    // A hidden system icon has no live DesktopItem. Keep its last geometry
+    // across saves without occupying a cell or resurrecting a removed page.
+    std::erase_if(layoutRecords_, [this](const auto& pair) {
+        const auto& [key, record] = pair;
+        return !record.hasGrid || !key.starts_with(L'{') ||
+            !snowdesktop::IsStandardDesktopIconClsid(key) || FindItemIndexByKey(key) < items_.size() ||
+            (record.cell.pageId != kDockPageId && std::ranges::find(savedPageIds_, record.cell.pageId) == savedPageIds_.end());
+    });
+    std::vector<DesktopItem> hiddenSystemIcons;
+    for (const auto& [key, record] : layoutRecords_)
+    {
+        auto& saved = hiddenSystemIcons.emplace_back();
+        saved.layoutKey = key;
+        saved.gridCell = record.cell;
+        saved.gridSpan = record.span;
+        saved.largeIcon = record.largeIcon;
+        saved.slot = record.legacySlot;
+    }
     for (const auto& item : items_)
     {
         if (!item.parsingName.empty())
@@ -1205,6 +1225,7 @@ bool DesktopApp::SaveLayoutSlots(bool notifyFailure, bool background, std::wstri
 
     std::vector<const DesktopItem*> sorted;
     for (const auto& item : items_) sorted.push_back(&item);
+    for (const auto& item : hiddenSystemIcons) sorted.push_back(&item);
     std::sort(sorted.begin(), sorted.end(), [](const DesktopItem* a, const DesktopItem* b) {
         if (a->gridCell.pageId != b->gridCell.pageId) return a->gridCell.pageId < b->gridCell.pageId;
         if (a->gridCell.column != b->gridCell.column) return a->gridCell.column < b->gridCell.column;
