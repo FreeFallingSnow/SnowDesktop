@@ -76,8 +76,10 @@ snowdesktop::control::ElementSnapshot DesktopApp::ApplicationControlElements()
                 hwnd_, {"hover", "contextMenu", "drop"});
         for (const auto& item : items_oo_)
         {
-            if (dynamic_cast<DesktopIcon*>(item.get()))
+            if (const auto* icon = dynamic_cast<DesktopIcon*>(item.get()))
             {
+                if (desktopIconsHidden_ && (!icon->GetDesktopItem() ||
+                    !IsRetainedLargeIcon(*icon->GetDesktopItem()))) continue;
                 auto& element = add("item/" + ItemKey(*item), {}, "desktop", "item", item->GetTitle(),
                     item->GetBounds(), {0, 0, virtualWidth_, virtualHeight_}, hwnd_,
                     {"click", "doubleClick", "contextMenu", "hover", "drag", "drop"});
@@ -96,6 +98,7 @@ snowdesktop::control::ElementSnapshot DesktopApp::ApplicationControlElements()
             auto* widget = dynamic_cast<WidgetContainer*>(container.get());
             if (!widget || !widget->GetWidgetData() ||
                 (IsGroupedWidget(*widget->GetWidgetData()) && !IsPresentedStackStorage(*widget->GetWidgetData()))) continue;
+            if (!windowsStorage && desktopIconsHidden_ && !IsRetainedContainer(widget)) continue;
             const auto* data = widget->GetWidgetData();
             if (windowsStorage && (!data->IsProjectedStorage() ||
                 (data->HasCollectionRenderer() && !widget->UsesNativeDragPresentation()))) continue;

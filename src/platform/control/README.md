@@ -84,6 +84,9 @@ preview before adding a real component, rather than an offline export renderer.
 pendingSurfaces and visible native element geometry/state. Opaque IDs identify
 models for inspection; actions describe pointer affordances. Use the current
 visible rectangle to choose a coordinate, then send raw private pointer events.
+When desktop content is hidden on the software desktop, `ui.snapshot` keeps
+only retained desktop icons and widgets as input targets. Use `desktop.inspect`
+to read the underlying layout, including hidden items.
 With capability `nativeDesktopWidgets:1` the private device also routes to the
 active native desktop widget windows. Snapshot roots use surface
 `native-desktop-widget` with move and resize children on unlocked frames.
