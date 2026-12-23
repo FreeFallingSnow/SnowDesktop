@@ -968,6 +968,14 @@ struct DesktopBackdropCompositor::Impl
         });
     }
 
+    bool ResizedPopupSample(const RECT& previous, const RECT& next) const noexcept
+    {
+        return srgbRootOnPopup && stableWindowRegion && popupSampling == PopupSampling::PanelBounds &&
+            !IsRectEmpty(&previous) &&
+            (previous.right - previous.left != next.right - next.left ||
+             previous.bottom - previous.top != next.bottom - next.top);
+    }
+
     void RefreshGlassInputs(std::uintptr_t key, std::size_t& count)
     {
         if (!key || popupMode) return;
@@ -3931,10 +3939,14 @@ bool DesktopBackdropCompositor::UpdatePanel(
         }
         const bool keepDockSampling = customClip && existing->iconRegionsApplied &&
             !IsRectEmpty(&existing->iconRegions.samplingFrame);
+        // The pass-through HWND stays fixed while a title opens. Keeping
+        // its short effect surface can repeat the last sampled row across
+        // the newly exposed body. Reuse the factory, not the sized brush.
+        const bool resizedSample = impl_->ResizedPopupSample(existing->frame, frame);
         existing->frame = frame;
         existing->SetTransform(wfn::float4x4{1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1});
 
-        if (existing->blurRadius != blurKey || !existing->baseBlur)
+        if (existing->blurRadius != blurKey || !existing->baseBlur || resizedSample)
         {
             impl_->blurFactoriesDirty = true;
             existing->blurRadius = blurKey;
@@ -4719,7 +4731,10 @@ bool DesktopBackdropCompositor::PublishSrgbContent(std::uintptr_t key, float opa
             static_cast<float>(frame.candidate.size.cy)};
         frame.visual.Size(size);
         if (opacity >= 0.f) frame.visual.Opacity(std::clamp(opacity, 0.f, 1.f));
-        // Keep the backdrop input attached to the same visual across content changes.
+        // Refresh the scene's live input in the same commit as the glass
+        // when the sampled area changes. Ordinary content updates retain it.
+        if (impl_->ResizedPopupSample(frame.activeFrame, frame.stagedFrame))
+            frame.sceneEffect.SetSourceParameter(L"backdrop", impl_->compositor.CreateBackdropBrush());
         // The back buffer becomes visible only after its complete draw succeeded.
         frame.sceneBrush.Surface(frame.candidate.surface);
         if (useLayers)
