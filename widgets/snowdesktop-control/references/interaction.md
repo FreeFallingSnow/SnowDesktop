@@ -31,6 +31,9 @@ Private input does not move the OS cursor or control external applications. Phys
 
 When `api.describe` reports `trayMenu:1`, move the private pointer to the desired anchor, wait until idle, then call `ui.openTrayMenu` with the current `sessionId`. Wait for menu rows in `ui.snapshot` before moving or clicking. Only the SnowDesktop tray menu is available. With `floatingWidgets:1`, find interactive widget windows under `lua-floating` by their layer name and owner `nativeControlKey`. Use a visible hit region inside the frame, avoiding transparent areas. With `barWidgets:1`, target visible `dock-widget` or `status-bar-widget` bounds on standalone and merged bars. Use `stack-indicator` buttons to select a visible stack member. With `nativeDesktopWidgets:1`, use the `native-desktop-widget` frames and their move and resize children for desktop gestures. Settled Lua panels appear under `lua-popup`.
 
+After scrolling the Dock, refresh `ui.snapshot`. Target the intersection of
+`bounds` and `clip` for a visible slot to avoid the fixed Start and Search buttons.
+
 With `nativeStorageWidgets:1`, use `ui.snapshot` on the Windows desktop to find
 the same storage controls, tabs, search boxes and file slots under
 `native-desktop-widget`. Match the current member by the root's

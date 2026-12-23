@@ -3822,7 +3822,27 @@ bool DockContainer::IsPointInScrollViewport(POINT point) const
     return IsPointInScrollViewport(point, GetVisualScrollViewport(point));
 }
 
+RECT DockContainer::GetSlotInteractionClip(RECT frame, POINT pointer, const Item* item) const
+{
+    const auto& layout = GetMagnificationLayout();
+    if (layout.maxScrollOffset <= 0) return frame;
+    const auto* entry = dynamic_cast<const DockEntryItem*>(item);
+    if (!layout.scrollsFiles && (!item || (entry && entry->GetEntryIndex() >= FolderEntryBegin())))
+        return frame;
+
+    const auto viewport = ScrollInteractionBounds(GetVisualScrollViewport(pointer));
+    RECT clip{};
+    IntersectRect(&clip, &frame, &viewport);
+    return clip;
+}
+
 bool DockContainer::IsPointInScrollViewport(POINT point, RECT viewport) const
+{
+    const auto bounds = ScrollInteractionBounds(viewport);
+    return PtInRect(&bounds, point) != FALSE;
+}
+
+RECT DockContainer::ScrollInteractionBounds(RECT viewport) const
 {
     if (!IsMagnificationSuppressed())
     {
@@ -3831,7 +3851,7 @@ bool DockContainer::IsPointInScrollViewport(POINT point, RECT viewport) const
                 Position(), ItemIconSize(),
                 GetMaximumMagnificationScale(), MonitorLayout().hoverEffect == 1);
     }
-    return PtInRect(&viewport, point) != FALSE;
+    return viewport;
 }
 
 bool DockContainer::CanScrollAt(POINT pointer) const

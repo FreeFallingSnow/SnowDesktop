@@ -375,14 +375,17 @@ snowdesktop::control::ElementSnapshot DesktopApp::ApplicationControlElements()
         for (const auto& entry : std::vector<std::pair<std::string, RECT>>{{"start", dock->GetWindowsButtonRect()}, {"search", dock->GetSearchRect()}})
             if (!IsRectEmpty(&entry.second))
                 add(root + "/" + entry.first, root, "dock", "button", entry.first == "start" ? L"Start" : L"Search",
-                    dock->GetElementVisualRect(entry.second, pointer), frame, host->hwnd, {"click", "hover"});
+                    dock->GetElementVisualRect(entry.second, pointer),
+                    entry.first == "start" ? frame : dock->GetSlotInteractionClip(frame, pointer, nullptr),
+                    host->hwnd, {"click", "hover"});
         std::unordered_map<std::string, unsigned> occurrences;
         for (const auto& slot : dock->GetSlots())
         {
             auto* item = slot->GetItem(); if (!item) continue;
             const auto key = ItemKey(*item); const auto ordinal = occurrences[key]++;
             add(root + "/" + key + "/" + std::to_string(ordinal), root, "dock", "button", item->GetTitle(),
-                dock->GetElementVisualRect(slot->GetBounds(), pointer), frame, host->hwnd,
+                dock->GetElementVisualRect(slot->GetBounds(), pointer),
+                dock->GetSlotInteractionClip(frame, pointer, item), host->hwnd,
                 {"click", "doubleClick", "contextMenu", "hover", "drag", "drop"});
         }
     }

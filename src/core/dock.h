@@ -205,6 +205,8 @@ public:
     VisualFootprint GetVisualFootprint(POINT pointer) const;
     bool ContainsInteractivePoint(POINT pt) const;
     RECT GetElementVisualRect(RECT baseRect, POINT pointer) const;
+    // A null item denotes the implicit search slot.
+    RECT GetSlotInteractionClip(RECT frame, POINT pointer, const Item* item) const;
     int GetElementIconSize(const RECT& baseRect, const RECT& visualRect) const;
     RECT GetVisualPanelBounds(POINT pointer) const;
     RECT GetVisualIslandBounds(POINT pointer) const;
@@ -413,6 +415,7 @@ private:
     RECT GetVisualScrollViewport(POINT pointer, const MagnificationLayout& layout, const RECT& focus) const;
     int GetMaxScrollOffset(const RECT& bounds) const;
     bool IsPointInScrollViewport(POINT point) const;
+    RECT ScrollInteractionBounds(RECT viewport) const;
     bool IsPointInScrollViewport(POINT point, RECT viewport) const;
     size_t InsertIndexFor(Slot* slot, HitRegion region) const;
     HitRegion RedirectDragToNearestInsertion(

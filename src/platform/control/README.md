@@ -104,6 +104,8 @@ panel uses `lua-popup`. These bounds are screen pixels on the selected display.
 On both desktop surfaces, storage members retain their IDs when folded or
 scrolled away. Only members intersecting both the content viewport and the
 current frame report visible. Use the intersection of bounds and clip for input.
+Dock slots use the magnified scroll viewport for `clip`. Fixed buttons retain
+their own hit area. Fully clipped slots keep their IDs and report `visible: false`.
 
 With capability `nativeDesktopDismiss:1` and native storage active, an
 `input.pointer` press on a monitor outside SnowDesktop controls invokes
