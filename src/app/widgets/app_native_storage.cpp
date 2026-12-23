@@ -146,6 +146,9 @@ LRESULT DesktopApp::HandleNativeStorageInput(HWND window, const std::wstring& id
         ClearInlineFolderPreviewSelectionOutside({screen.x - virtualLeft_, screen.y - virtualTop_});
         if (!shellFileOperationInFlight_) selectionController_.BeginInteraction();
         ClearItemSelection();
+        // Explorer owns the next mouse move. Recalculate after releasing
+        // selection and search retention, even when the pointer stays put.
+        UpdateWidgetHoverExpansion({screen.x - virtualLeft_, screen.y - virtualTop_});
         nativeWidgets_->InvalidateStorageDragPaint();
         return 0;
     }

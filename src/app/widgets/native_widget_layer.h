@@ -43,6 +43,9 @@ public:
         std::function<bool()> dragging;
         std::function<bool(const Item&)> changesOnDrag;
         std::function<LONG(const Item&)> visibleHeight;
+        std::function<bool(const Item&)> foldedHover;
+        std::function<bool(POINT)> desktopAt;
+        std::function<void(POINT)> expansionPointer;
         std::function<LRESULT(HWND, const std::wstring&, UINT, WPARAM, LPARAM, POINT)> storageInput;
         std::function<void(const Item&, ID2D1DeviceContext*, const Display&, POINT,
             snowdesktop::widget_runtime::WidgetSurfacePaint*)> draw;

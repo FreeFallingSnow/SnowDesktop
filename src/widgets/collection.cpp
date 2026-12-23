@@ -446,6 +446,9 @@ void Collection::DrawContent(ID2D1DeviceContext* context, RECT body)
         ? snowdesktop::widget_item_layout::CollectionPresentation{}
         : GetCollectionPresentation(this, app_->CanCurrentDragUseCollectionPopup());
     const size_t inlineCapacity = scrolling ? displayItemCount : presentation.visibleItemCount;
+    const auto pointer = GetRenderPointer();
+    const auto hit = !preview && PtInRect(&viewport, pointer) ? HitTestWidget(pointer) : WidgetHit::None;
+    const bool memberHover = hit == WidgetHit::Content || hit == WidgetHit::CollectionOpenBtn;
     std::vector<std::pair<Item*, RECT>>
         foregroundTitles;
     std::wstring hoveredTooltipTitle;
@@ -503,11 +506,7 @@ void Collection::DrawContent(ID2D1DeviceContext* context, RECT body)
                     di.name, false, !titleless, titleless, titlelessIconSize);
             else
             {
-                const bool pointerOver = !preview &&
-                    PtInRect(&slotRect,
-                        GetRenderPointer()) != FALSE &&
-                    PtInRect(&viewport,
-                        GetRenderPointer()) != FALSE;
+                const bool pointerOver = memberHover && PtInRect(&slotRect, pointer);
                 if (titleless)
                 {
                     icon->Draw(context, slotRect,
@@ -650,9 +649,7 @@ void Collection::DrawContent(ID2D1DeviceContext* context, RECT body)
                     collectionTitle, false, 1.0f,
                     app_->IsLightContentTheme(), true, app_->ResolveItemTitleLines(data_, IsPopupHosted()));
             }
-            else if (canShowTitlelessTooltip &&
-                PtInRect(&allRect,
-                    GetRenderPointer()) != FALSE)
+            else if (canShowTitlelessTooltip && memberHover && PtInRect(&allRect, pointer))
             {
                 hoveredTooltipTitle = collectionTitle;
                 hoveredTooltipAnchor = mosaicRect;

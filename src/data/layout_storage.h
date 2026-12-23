@@ -293,6 +293,9 @@ LoadResult LoadDocument(const std::filesystem::path& layoutPath,
     Document& document);
 bool SaveDocument(const std::filesystem::path& layoutPath,
     std::string_view contents, std::string* error = nullptr);
+// A new desktop root must not recover placements from the previous root.
+bool SaveReboundDocument(const std::filesystem::path& layoutPath,
+    std::string_view contents, std::string* error = nullptr);
 std::string SerializeDockLayout(const DockLayoutSettings& settings, int monitorVisibility = kDefaultBarMonitorVisibility);
 std::string SerializeMissingItems(const std::vector<MissingItemRecord>& items);
 std::string SerializeMissingIconTargets(const std::vector<MissingIconTargetRecord>& targets);

@@ -32,7 +32,7 @@ namespace
 namespace nw = snowdesktop::native_widgets;
 constexpr wchar_t kWindowClass[] = L"SnowDesktop.NativeWidget";
 constexpr UINT kUpdate = WM_APP + 1;
-constexpr UINT_PTR kLayerTimer = 1, kDragTimer = 2, kOrderTimer = 3;
+constexpr UINT_PTR kLayerTimer = 1, kDragTimer = 2, kOrderTimer = 3, kFoldTimer = 4;
 
 BOOL CALLBACK CollectDisplay(HMONITOR monitor, HDC, LPRECT, LPARAM data)
 {
@@ -106,7 +106,7 @@ struct NativeWidgetLayer::Impl
         std::wstring id;
         bool shown = false, dirty = true, full = true, hover = false, registered = false;
         bool occluded = false, contentVisible = false;
-        bool storageDragPaint = false;
+        bool storageDragPaint = false, foldedPointer = false;
         RECT damage{};
         LONG height = 0, padding = 0;
         ~Window()
@@ -191,6 +191,17 @@ struct NativeWidgetLayer::Impl
                 snowdesktop::private_pointer::CursorPosition(&screen);
                 return self.services.storageInput(nullptr, {}, msg, wp, lp, screen);
             }
+            if (msg == WM_TIMER && wp == kFoldTimer)
+            {
+                if (!self.depth)
+                {
+                    ++self.depth;
+                    self.ObserveFoldedArea();
+                    --self.depth;
+                    if (std::exchange(self.again, false)) self.Wake();
+                }
+                return 0;
+            }
             if (msg == kUpdate || (msg == WM_TIMER && (wp == kLayerTimer || wp == kOrderTimer)))
             {
                 if (msg == kUpdate) self.posted = false;
@@ -223,16 +234,64 @@ struct NativeWidgetLayer::Impl
         return result;
     }
 
-    void SetHover(Window& win, bool inside)
+    void SetHover(Window& win, bool inside, bool foldedPointer = false)
     {
-        if (std::exchange(win.hover, inside) == inside) return;
+        const bool handoff = std::exchange(win.foldedPointer, foldedPointer) != foldedPointer;
+        if (std::exchange(win.hover, inside) == inside && !handoff) return;
         win.full = win.dirty = true;
-        if (inside)
+        if (inside && !foldedPointer)
         {
             TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, win.hwnd, 0};
             snowdesktop::private_pointer::TrackLeave(&track);
         }
         Wake();
+    }
+
+    // A rolled-up HWND ends at its title. Observe only the missing part of
+    // the original slot, without extending the input window over Explorer.
+    bool observingFolded = false;
+
+    bool CanObserve(const Item& item, const Window& win) const
+    {
+        return win.shown && !win.occluded && !item.storageId.empty() &&
+            win.height < item.rect.bottom - item.rect.top && services.foldedHover(item);
+    }
+
+    void SyncFoldTimer()
+    {
+        const bool needed = std::ranges::any_of(items, [&](const Item& item) {
+            const auto it = windows.find(item.id);
+            return it != windows.end() && (it->second.foldedPointer || CanObserve(item, it->second));
+        });
+        if (std::exchange(observingFolded, needed) == needed) return;
+        if (needed) SetTimer(dispatcher, kFoldTimer, 50, nullptr);
+        else KillTimer(dispatcher, kFoldTimer);
+    }
+
+    void ObserveFoldedArea()
+    {
+        POINT screen{};
+        if (drag || !services.enabled() || services.modal() || services.dragging() ||
+            !snowdesktop::private_pointer::CursorPosition(&screen)) return;
+        bool changed = false;
+        for (const auto& item : items)
+        {
+            if (item.storageId.empty()) continue;
+            const auto it = windows.find(item.id);
+            if (it == windows.end()) continue;
+            auto& win = it->second;
+            const bool inside = PtInRect(&item.rect, screen) != FALSE;
+            if (inside && screen.y < item.rect.top + win.height)
+            {
+                if (win.foldedPointer) SetHover(win, true);
+                continue;
+            }
+            const bool overSlot = inside && CanObserve(item, win) && services.desktopAt(screen);
+            if (overSlot == win.foldedPointer) continue;
+            SetHover(win, overSlot, overSlot);
+            changed = true;
+        }
+        if (changed) services.expansionPointer(screen);
     }
 
     // TrackMouseEvent can lose the leave during capture, menu handoff or
@@ -243,7 +302,7 @@ struct NativeWidgetLayer::Impl
         if (drag) return;
         for (auto& [id, win] : windows)
         {
-            if (!win.shown || (!win.hover && !win.contentVisible)) continue;
+            if (!win.shown || win.foldedPointer || (!win.hover && !win.contentVisible)) continue;
             const auto item = std::ranges::find(items, id, &Item::id);
             if (item == items.end()) continue;
             if (!win.hover)
@@ -647,6 +706,7 @@ struct NativeWidgetLayer::Impl
                 reorder = true;
             }
         }
+        SyncFoldTimer();
         if (std::exchange(checkOrder, false) || reorder) RestoreOrder();
         if (layout)
         {
@@ -1774,6 +1834,25 @@ void DesktopApp::RefreshNativeWidgets()
                 (it.id != it.storageId && !it.storageId.empty() && revealDesktopStackStorage_);
             return ShouldRevealWidgetContents(widgets_[index], index, hover, retained);
         };
+        s.foldedHover = [this](const nw::Item& it) {
+            const auto index = FindWidgetIndexById(it.storageId);
+            if (index >= widgets_.size()) return false;
+            const auto& widget = widgets_[index];
+            return widget.IsProjectedStorage() && (widget.ViewExpandOnHover() || widget.ViewHoverOnly()) &&
+                CanFoldWidget(widget);
+        };
+        s.desktopAt = [this](POINT screen) {
+            namespace pointer = snowdesktop::private_pointer;
+            if (mouseDown_ || HasActiveContextMenuSession() || pointer::Capture() ||
+                pointer::AsyncKeyState(VK_LBUTTON) < 0 || pointer::AsyncKeyState(VK_RBUTTON) < 0)
+                return false;
+            return IsBaseDesktopHoverSurfaceWindow(
+                snowdesktop::ResolveNativeTooltipHoverWindow(pointer::WindowAtPoint(screen)));
+        };
+        s.expansionPointer = [this](POINT screen) {
+            lastMousePoint_ = {screen.x - virtualLeft_, screen.y - virtualTop_};
+            UpdateWidgetHoverExpansion(lastMousePoint_);
+        };
         s.visibleHeight = [this](const nw::Item& it) {
             const LONG height = it.rect.bottom - it.rect.top;
             const auto index = FindWidgetIndexById(it.storageId);
@@ -1879,7 +1958,10 @@ void DesktopApp::RefreshNativeWidgets()
         };
         s.menu = [this](const std::wstring& id, POINT screen, POINT local) {
             const auto index = FindWidgetIndexById(id);
-            if (index < widgets_.size()) ShowWidgetContextMenu(screen, index, std::nullopt, local);
+            if (index >= widgets_.size()) return;
+            if (widgets_[index].IsProjectedStorage() && !widgets_[index].selected)
+                UpdateWidgetControlSelection(&widgets_[index], [&] { SelectWidgetOnly(index); });
+            ShowWidgetContextMenu(screen, index, std::nullopt, local);
         };
         nativeWidgets_ = std::make_shared<NativeWidgetLayer>(*widgetEngine_, std::move(s));
     }

@@ -139,6 +139,13 @@ snowdesktop::control::ElementSnapshot DesktopApp::ApplicationControlElements()
                 auto& child = add(root + "/member/" + key + "/" + std::to_string(ordinal), root, surface, "item",
                     item->GetTitle(), slot->GetBounds(), widget->GetContentViewportRect(), window,
                     {"click", "doubleClick", "contextMenu", "hover", "drag", "drop"});
+                // A collapsed container can retain its last expanded slots.
+                // Keep their identities, but expose only the rendered area.
+                RECT clipped{}, visible{};
+                const auto screenFrame = screen(frame);
+                const bool intersects = IntersectRect(&clipped, &screenFrame, &child.clip) != FALSE;
+                child.clip = clipped;
+                child.visible = child.visible && intersects && IntersectRect(&visible, &child.bounds, &clipped);
                 child.selected = item->IsSelected(); child.widgetId = data->id;
             }
         }

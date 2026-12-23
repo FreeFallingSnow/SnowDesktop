@@ -84,6 +84,7 @@ public:
         GridTitlePaint(ItemTitleRenderer& renderer, ID2D1RenderTarget* target,
             const std::wstring& owner, GridTitleSurface surface);
         ~GridTitlePaint();
+        void LimitBottom(LONG y) { bottom_ = y; }
         GridTitlePaint(const GridTitlePaint&) = delete;
         GridTitlePaint& operator=(const GridTitlePaint&) = delete;
 
@@ -97,6 +98,7 @@ public:
         const std::wstring& owner_;
         GridTitleRegions& regions_;
         GridTitlePaint* previousPaint_;
+        LONG bottom_ = LONG_MAX;
         std::vector<GridTitleRegion> previousRegions_;
     };
 

@@ -3603,6 +3603,19 @@ void WidgetContainer::DrawChrome(ID2D1DeviceContext* context, POINT mousePt)
     app_->DrawWidgetPanelBackground(context, frame, radius, fillColor, transparentBorder,
         false, strokeW, &backgroundAppearance, ShouldRegisterBackdrop());
 
+    const bool largeFolder = IsLargeFolderMode();
+    // Large folders omit the bottom title only while the inline Show all cell
+    // (or a titleless grid) already owns the name; an ordinary final cell keeps
+    // the bottom title as the collection's only visible name. The bar overlays
+    // the content edge instead of reserving height.
+    const bool bottomBarTitle = !HidesBottomBarTitle();
+    const bool locked = snowdesktop::lua_stack::PositionLocked(app_->widgets_, *data_);
+    const bool showBar = HasPersistentStorageBar(*data_) || (hovered && !locked);
+    const bool showGradient = bottomBarTitle && showBar;
+    if (gridTitles && largeFolder && showGradient && data_->showTitle && !data_->title.empty() &&
+        !showingFolderPreview && !UsesTopTitleBar())
+        gridTitles->LimitBottom(GetMoveHandleRect().top);
+
     // ── 2. Content (clipped to rounded frame via cached geometry) ──
     if (!IsCollapsed())
     {
@@ -3624,16 +3637,7 @@ void WidgetContainer::DrawChrome(ID2D1DeviceContext* context, POINT mousePt)
         if (clipGeo) context->PopLayer();
     }
 
-    const bool largeFolder = IsLargeFolderMode();
-    // Large folders omit the bottom title only while the inline Show all cell
-    // (or a titleless grid) already owns the name; an ordinary final cell keeps
-    // the bottom title as the collection's only visible name. The bar overlays
-    // the content edge instead of reserving height.
-    const bool bottomBarTitle = !HidesBottomBarTitle();
     // ── 3. Gradient bottom bar (reuses cached geometry for clip) ──
-    const bool locked = snowdesktop::lua_stack::PositionLocked(app_->widgets_, *data_);
-    const bool showBar = HasPersistentStorageBar(*data_) || (hovered && !locked);
-    const bool showGradient = bottomBarTitle && showBar;
     if (showGradient)
     {
         const bool topTitle = UsesTopTitleBar();

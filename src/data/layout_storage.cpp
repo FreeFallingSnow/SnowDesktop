@@ -1186,6 +1186,13 @@ bool BuildClearedDocument(std::string_view contents, std::string& cleared,
     return ValidateDocument(cleared, error);
 }
 
+bool SaveReboundDocument(const std::filesystem::path& layoutPath,
+    std::string_view contents, std::string* error)
+{
+    return ValidateDocument(contents, error) &&
+        atomic_file::WriteWithRecovery(layoutPath, contents, error);
+}
+
 bool SaveClearedDocument(const std::filesystem::path& layoutPath,
     std::string_view cleared, std::string* error)
 {

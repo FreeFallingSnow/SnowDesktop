@@ -95,6 +95,9 @@ and overflow widgets have no interactive frame. On Windows a 1×1 storage card u
 a `native-widget` target to inspect the independent placement.
 Lua view nodes use `lua` and the active member's ID. A settled component
 panel uses `lua-popup`. These bounds are screen pixels on the selected display.
+On both desktop surfaces, storage members retain their IDs when folded or
+scrolled away. Only members intersecting both the content viewport and the
+current frame report visible. Use the intersection of bounds and clip for input.
 
 With capability `nativeDesktopDismiss:1` and native storage active, an
 `input.pointer` press on a monitor outside SnowDesktop controls invokes

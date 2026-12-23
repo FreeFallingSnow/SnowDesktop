@@ -119,6 +119,8 @@ auto snowdesktop::ItemTitleRenderer::GridTitlePaint::Track(RECT titleRect,
         titleRect.right, static_cast<LONG>(std::ceil(naturalTop + naturalHeight))};
     RECT viewport{};
     if (!IntersectRect(&viewport, &naturalBounds, &clip->bounds)) return nullptr;
+    viewport.bottom = std::min(viewport.bottom, bottom_);
+    if (viewport.bottom <= viewport.top) return nullptr;
     const float visibleHeight = static_cast<float>(viewport.bottom - viewport.top);
     const float maximum = naturalHeight - visibleHeight;
     if (maximum <= 0.5f) return nullptr;
@@ -457,10 +459,21 @@ void snowdesktop::ItemTitleRenderer::DrawGrid(ID2D1RenderTarget* context, D2DDra
     const bool selected = style.selected;
     const bool componentPanel = style.componentPanel;
     const bool lightTheme = style.lightTheme;
-    const int titleLines = style.lines;
+    int titleLines = style.lines;
     const float fontSize = style.fontSize;
     const float fontScale = style.fontScale;
     const float lineHeight = fontSize * 7.0f / 6.0f;
+    // An overlaid collection title owns the bottom band. Keep the icon and
+    // slot fixed, fit complete text lines and retain selected-title scrolling.
+    int titleHeight = style.titleHeight;
+    if (gridTitlePaint_ && gridTitlePaint_->target_ == context && gridTitlePaint_->bottom_ != LONG_MAX)
+    {
+        const LONG available = gridTitlePaint_->bottom_ - textRect.top;
+        if (available <= 0) return;
+        titleHeight = std::min<int>(titleHeight, available);
+        if (!selected && titleLines > 1 && available < item_layout_rules::TextHeightForLineCount(lineHeight, titleLines))
+            titleLines = 1;
+    }
     const float tw = static_cast<float>(std::max<LONG>(1, textRect.right - textRect.left));
     float th = static_cast<float>(std::max<LONG>(1, textRect.bottom - textRect.top));
     if (!selected)
@@ -589,7 +602,7 @@ void snowdesktop::ItemTitleRenderer::DrawGrid(ID2D1RenderTarget* context, D2DDra
 
     float ty = static_cast<float>(textRect.top);
     if (componentPanel && !selected && titleLines == 1)
-        ty += std::max(0.0f, (static_cast<float>(style.titleHeight) - th) / 2.0f);
+        ty += std::max(0.0f, (static_cast<float>(titleHeight) - th) / 2.0f);
     DWRITE_TEXT_METRICS metrics{};
     layoutIt->second.layout->GetMetrics(&metrics);
     if (selected)
@@ -620,14 +633,14 @@ void snowdesktop::ItemTitleRenderer::DrawGrid(ID2D1RenderTarget* context, D2DDra
                 const float collapsedClipHeight = static_cast<float>(
                     snowdesktop::item_layout_rules::TextHeightForLineCount(lineHeight, titleLines));
                 ty += std::max(0.0f,
-                    (static_cast<float>(style.titleHeight) - collapsedClipHeight) * 0.5f);
+                    (static_cast<float>(titleHeight) - collapsedClipHeight) * 0.5f);
             }
         }
         else
         {
             // Preserve the existing wide-measurement fallback for titles
             // that contain explicit newlines or barely exceed one line.
-            ty = textRect.top + (static_cast<float>(style.titleHeight) - th) * 0.5f;
+            ty = textRect.top + (static_cast<float>(titleHeight) - th) * 0.5f;
         }
     }
 

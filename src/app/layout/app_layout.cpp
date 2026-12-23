@@ -1460,7 +1460,7 @@ bool DesktopApp::SaveLayoutSlots(bool notifyFailure, bool background, std::wstri
     auto write = [path = std::filesystem::path(GetLayoutPath()), contents = file.str(), changedDesktop] {
         snowdesktop::LayoutSaveQueue::Result result;
         result.saved = changedDesktop
-            ? snowdesktop::layout_storage::SaveClearedDocument(path, contents, &result.error)
+            ? snowdesktop::layout_storage::SaveReboundDocument(path, contents, &result.error)
             : snowdesktop::layout_storage::SaveDocument(path, contents, &result.error);
         return result;
     };
