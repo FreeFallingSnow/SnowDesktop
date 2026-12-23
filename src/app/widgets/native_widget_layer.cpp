@@ -476,19 +476,29 @@ struct NativeWidgetLayer::Impl
         // once. Use that exact material and outline for the real backdrop.
         const float blur = paint.appearance && paint.appearance->glassEnabled
             ? std::clamp(paint.appearance->glassBlurRadius, 4.f, 48.f) : 0.f;
-        if (blur > 0)
+        // HWND clipping is immediate. Present the title, body and glass in
+        // the same target so resizing the input window cannot cut the old
+        // frame in half. Only the visible panel contributes blur samples.
+        const LONG reserveBelow = item.rect.bottom - item.rect.top - win.height;
+        const bool onBackdrop = !item.storageId.empty() && (reserveBelow > 0 || services.foldedHover(item));
+        if (blur > 0 || onBackdrop)
         {
             if (!win.scene.IsAvailable())
             {
-                win.scene.InitializePopup(win.hwnd, false, win.shown);
+                if (!win.scene.InitializePopup(win.hwnd, false, win.shown))
+                    return win.scene.PublishSrgbContent(key) && win.scene.CommitSrgbContent();
                 win.scene.SetExcludedFromPeek(true);
                 checkOrder = true;
             }
-            win.scene.SetPopupWindowPadding({}, {}, DesktopBackdropCompositor::PopupSampling::PanelBounds);
+            if (!win.scene.SetPopupWindowPadding({0, 0, 0, reserveBelow}, {},
+                    DesktopBackdropCompositor::PopupSampling::PanelBounds) ||
+                !win.scene.BeginPopupSceneFrame(onBackdrop)) return false;
             if (!win.contentVisible) win.scene.SetVisualOpacity(1.f);
-            win.scene.BeginFrame(true);
-            if (paint.outline) win.scene.AddClippedPanel(frame, paint.outline.Get(), blur, key);
-            else win.scene.AddPanel(panel, std::round(paint.appearance->cornerRadius * item.scale), blur, key);
+            if (blur > 0)
+            {
+                if (paint.outline) win.scene.AddClippedPanel(frame, paint.outline.Get(), blur, key);
+                else win.scene.AddPanel(panel, std::round(paint.appearance->cornerRadius * item.scale), blur, key);
+            }
             win.scene.EndFrame(false);
         }
         else if (win.scene.IsAvailable()) win.scene.ResetBackdrop();
@@ -502,7 +512,7 @@ struct NativeWidgetLayer::Impl
         win.padding = RimPadding(it);
         RECT window{r.left, r.top, r.right, r.top + win.height};
         InflateRect(&window, win.padding, win.padding);
-        win.scene.PositionPopupWindowPair(win.hwnd, window);
+        win.scene.PositionPopupWindowPair(win.hwnd, window, r.bottom - r.top - win.height);
     }
 
     bool Covered(const Item& item, const Window& win) const

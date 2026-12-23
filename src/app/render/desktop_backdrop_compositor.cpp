@@ -2589,7 +2589,7 @@ void DesktopBackdropCompositor::SetVisible(bool visible)
         ShowWindow(impl_->backdropWindow, SW_HIDE);
 }
 
-void DesktopBackdropCompositor::PositionPopupWindowPair(HWND contentWindow, RECT bounds)
+void DesktopBackdropCompositor::PositionPopupWindowPair(HWND contentWindow, RECT bounds, LONG reserveBelow)
 {
     constexpr UINT flags = SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOCOPYBITS;
     const auto width = bounds.right - bounds.left;
@@ -2599,7 +2599,15 @@ void DesktopBackdropCompositor::PositionPopupWindowPair(HWND contentWindow, RECT
     {
         POINT origin{};
         SIZE size{};
+        // Calculate against the new input bounds. Applying padding to the old
+        // bounds first would resize the visual window twice during a fold.
+        impl_->popupPadding.bottom = reserveBelow;
         impl_->PopupPlacement(bounds, origin, size);
+        RECT current{};
+        const RECT target{origin.x, origin.y, origin.x + size.cx, origin.y + size.cy};
+        if (GetWindowRect(impl_->backdropWindow, &current) && EqualRect(&target, &current) &&
+            SetWindowPos(contentWindow, nullptr, bounds.left, bounds.top, width, height, flags))
+            return;
         HDWP batch = BeginDeferWindowPos(2);
         if (batch)
             batch = DeferWindowPos(batch, impl_->backdropWindow, nullptr,
@@ -3226,6 +3234,24 @@ void DesktopBackdropCompositor::BeginFrame(bool completeCollection, const RECT* 
             if (panel != impl_->panels.end() && EqualRect(&panel->frame, &changed.frame)) panel->seen = false;
         }
     }
+}
+
+bool DesktopBackdropCompositor::BeginPopupSceneFrame(bool presentOnBackdrop)
+{
+    if (!impl_->available || !impl_->popupMode || !impl_->srgbContentRoot || !impl_->srgbContentTarget)
+        return false;
+    try
+    {
+        impl_->SetSrgbRootOnPopup(presentOnBackdrop);
+    }
+    catch (const winrt::hresult_error& error)
+    {
+        impl_->SetError(L"backdrop.popup_scene_target", error.code());
+        return false;
+    }
+    BeginFrame(true);
+    impl_->stableWindowRegion = presentOnBackdrop;
+    return true;
 }
 
 void DesktopBackdropCompositor::CancelFrame()

@@ -93,7 +93,7 @@ public:
     /** @brief 在一个延迟窗口事务中同时显示 popup 内容与 backdrop。 */
     void ShowPopupWindowPair(HWND contentWindow);
     /** @brief 同步移动顶层内容窗口和背景窗口，保持原有层级。 */
-    void PositionPopupWindowPair(HWND contentWindow, RECT bounds);
+    void PositionPopupWindowPair(HWND contentWindow, RECT bounds, LONG reserveBelow = 0);
     bool SetExcludedFromPeek(bool excluded);
     HWND PreparePeekInsertBefore(HWND contentWindow);
     /**
@@ -144,6 +144,9 @@ public:
     void ClearGenieTransform();
     /** @brief 开始收集一帧的玻璃区域。完整帧会在 EndFrame 清理未再次出现的视觉。 */
     void BeginFrame(bool completeCollection, const RECT* desktopIconDamage = nullptr);
+    // A folding panel can keep foreground and glass on the stationary,
+    // pass-through window while the input HWND follows the visible frame.
+    bool BeginPopupSceneFrame(bool presentOnBackdrop);
     /** @brief 停止本次收集，跳过未重绘玻璃的清理和原生窗口裁剪。 */
     void CancelFrame();
     void QueueIconPanelRecollection(const RECT& iconFrame, std::uintptr_t ownerKey);
