@@ -65,10 +65,14 @@ void DesktopApp::SetNativeWidgetDropPreview(RECT screen, bool stack)
     if (fileDropDrag_.dragging || trayDragPreview_ || (dragSession_.IsActive() &&
         (!NativeStorageActive() || GetWidgetPairDragSource().widgetIndex >= widgets_.size()))) return;
     OffsetRect(&screen, -virtualLeft_, -virtualTop_);
-    if (EqualRect(&screen, &nativeWidgetDropPreview_) && stack == nativeWidgetStackPreview_ &&
-        IsWindowVisible(dragPreviewHwnd_)) return;
-    if (stack != nativeWidgetStackPreview_ || IsRectEmpty(&nativeWidgetDropPreview_))
+    if (dragPreviewItemIndices_.empty() && EqualRect(&screen, &nativeWidgetDropPreview_) &&
+        stack == nativeWidgetStackPreview_ && IsWindowVisible(dragPreviewHwnd_)) return;
+    if (!dragPreviewItemIndices_.empty() || stack != nativeWidgetStackPreview_ || IsRectEmpty(&nativeWidgetDropPreview_))
         dragPreviewRenderRevision_ = ~dragSession_.StaticSceneRevision();
+    // A bare destination (including a stack) must never reuse drag items
+    // left over from an earlier desktop, Dock or group-tab preview.
+    dragPreviewItemIndices_.clear();
+    dragPreviewItemBounds_.clear();
     nativeWidgetStackPreview_ = stack;
     nativeWidgetDropPreview_ = screen;
     PresentDragPreviewWindow(screen, false);
@@ -270,7 +274,7 @@ bool DesktopApp::RenderDragPreviewCompositionFrame(
         }
         else DrawPendingFile(context.Get(), dragPreviewItemBounds_.front(), nullptr);
     }
-    const std::size_t previewItemCount = pendingFile || widgetPreview ? 0 : std::min(
+    const std::size_t previewItemCount = pendingFile ? 0 : std::min(
         dragPreviewItemIndices_.size(),
         dragPreviewItemBounds_.size());
     for (std::size_t previewIndex = 0;
@@ -364,6 +368,7 @@ bool DesktopApp::RenderDragPreviewCompositionFrame(
 
 void DesktopApp::SyncDragPreviewWindow()
 {
+    RECT tabLanding{};
     if (NativeStorageActive() && dragSession_.IsActive() &&
         GetWidgetPairDragSource().widgetIndex < widgets_.size() &&
         IsNativeDockDropAt(dragSession_.CurrentPoint(), dragSession_.SourceList()))
@@ -371,11 +376,20 @@ void DesktopApp::SyncDragPreviewWindow()
         RECT preview{};
         if (ReturnNativeStorageWidget(dragSession_.CurrentPoint(), &preview))
         {
-            SetNativeWidgetDropPreview(preview);
-            return;
+            const auto& source = dragSession_.SourceList();
+            if (!(source.hasCollectionGroupEntries || source.hasFileGroupSourceLabels) ||
+                !snowdesktop::group_tab_drag_preview::ShouldShowFloatingPreview(dragSession_))
+            {
+                SetNativeWidgetDropPreview(preview);
+                return;
+            }
+            // Reuse the software desktop's retained label bounds and stacking.
+            // Both cues share one scene until the pointer leaves the landing.
+            tabLanding = preview;
+            OffsetRect(&tabLanding, -virtualLeft_, -virtualTop_);
         }
     }
-    if (!IsRectEmpty(&nativeWidgetDropPreview_))
+    if (IsRectEmpty(&tabLanding) && !IsRectEmpty(&nativeWidgetDropPreview_))
     {
         if (!fileDropDrag_.dragging && !dragSession_.IsActive() && !trayDragPreview_ &&
             (barWidgetPointer_.dragging || barWidgetDesktopPreview_)) return;
@@ -461,6 +475,12 @@ void DesktopApp::SyncDragPreviewWindow()
     firstValidBounds = compactLargeIcon(firstValidIndex, firstValidBounds);
     primaryBounds = compactLargeIcon(primaryItemIndex, primaryBounds);
 
+    const auto relativeToLanding = [](RECT bounds, RECT landing) {
+        OffsetRect(&bounds, -landing.left, -landing.top);
+        return bounds;
+    };
+    const RECT previousLabel = !IsRectEmpty(&nativeWidgetDropPreview_) && dragPreviewItemBounds_.size() == 1
+        ? relativeToLanding(dragPreviewItemBounds_.front(), nativeWidgetDropPreview_) : RECT{};
     dragPreviewItemIndices_.clear();
     dragPreviewItemBounds_.clear();
     dragPreviewItemIndices_.reserve(
@@ -544,6 +564,19 @@ void DesktopApp::SyncDragPreviewWindow()
             contentBounds.bottom, itemBounds.bottom);
     }
 
+    if (!IsRectEmpty(&tabLanding))
+    {
+        // Reuse a translated scene unless snapping changed the label's
+        // position within the outline. Multiple labels share a compact stack.
+        const auto label = relativeToLanding(contentBounds, tabLanding);
+        if (dragPreviewItemBounds_.size() != 1 || !EqualRect(&label, &previousLabel) ||
+            tabLanding.right - tabLanding.left != nativeWidgetDropPreview_.right - nativeWidgetDropPreview_.left ||
+            tabLanding.bottom - tabLanding.top != nativeWidgetDropPreview_.bottom - nativeWidgetDropPreview_.top)
+            dragPreviewRenderRevision_ = ~dragSession_.StaticSceneRevision();
+        nativeWidgetDropPreview_ = tabLanding;
+        nativeWidgetStackPreview_ = false;
+        UnionRect(&contentBounds, &contentBounds, &tabLanding);
+    }
     PresentDragPreviewWindow(contentBounds, false);
 }
 

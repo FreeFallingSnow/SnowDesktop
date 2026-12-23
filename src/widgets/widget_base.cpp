@@ -1034,6 +1034,11 @@ WidgetHit WidgetContainer::HitTestWidget(POINT pt) const
     if (PtInRect(&collapse, pt)) return WidgetHit::CollapseToggleBtn;
 
     RECT move = GetMoveHandleRect();
+    // The inset is padding for the title, not a second strip of file cells.
+    // Resize already won above. Keep the hidden/locked title policies below.
+    if (pt.y >= move.top && IsLargeFolderMode() && data_->showTitle &&
+        !UsesTopTitleBar() && !HidesBottomBarTitle())
+        move = {frame.left, move.top, frame.right, frame.bottom};
     if (PtInRect(&move, pt))
     {
         if (app_ && data_ && snowdesktop::lua_stack::PositionLocked(app_->widgets_, *data_))
@@ -3612,9 +3617,14 @@ void WidgetContainer::DrawChrome(ID2D1DeviceContext* context, POINT mousePt)
     const bool locked = snowdesktop::lua_stack::PositionLocked(app_->widgets_, *data_);
     const bool showBar = HasPersistentStorageBar(*data_) || (hovered && !locked);
     const bool showGradient = bottomBarTitle && showBar;
-    if (gridTitles && largeFolder && showGradient && data_->showTitle && !data_->title.empty() &&
-        !showingFolderPreview && !UsesTopTitleBar())
-        gridTitles->LimitBottom(GetMoveHandleRect().top);
+    const bool overlayTitle = largeFolder && showGradient && data_->showTitle && !data_->title.empty() &&
+        !showingFolderPreview && !UsesTopTitleBar();
+    RECT contentClip = frame;
+    if (overlayTitle)
+    {
+        contentClip.bottom = std::clamp(GetMoveHandleRect().top, frame.top, frame.bottom);
+        if (gridTitles) gridTitles->LimitBottom(contentClip.bottom);
+    }
 
     // ── 2. Content (clipped to rounded frame via cached geometry) ──
     if (!IsCollapsed())
@@ -3627,12 +3637,16 @@ void WidgetContainer::DrawChrome(ID2D1DeviceContext* context, POINT mousePt)
                 D2D1::RectF((float)frame.left, (float)frame.top, (float)frame.right, (float)frame.bottom),
                 clipGeo), nullptr);
 
+        // Keep last-row hover and selection fills out of the overlaid title.
+        if (overlayTitle) context->PushAxisAlignedClip(
+            snowdesktop::ToD2DRect(contentClip), D2D1_ANTIALIAS_MODE_ALIASED);
         if (showingFolderPreview)
             app_->DrawCollectionPopup(context, false, &*preview->inlineBounds);
         else if (IsSingleCellPresentation()) DrawSingleCellContents(context, body);
         else DrawContent(context, body);
         if (!showingFolderPreview && !IsPreviewRendering())
             app_->DrawFileDropPlaceholders(context, data_, this);
+        if (overlayTitle) context->PopAxisAlignedClip();
 
         if (clipGeo) context->PopLayer();
     }
