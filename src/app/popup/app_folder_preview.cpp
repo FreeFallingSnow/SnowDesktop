@@ -1139,7 +1139,7 @@ void DesktopApp::RestoreFolderPreviewHome(bool present)
     if (session.inlineBounds)
     {
         InvalidateDragStaticScene(false);
-        if (restoreDesktopSelection && hwnd_)
+        if (restoreDesktopSelection && customDesktopVisible_ && hwnd_)
             InvalidateRect(hwnd_, nullptr, FALSE);
         else
             (void)QueueDesktopWidgetComposition(session.hostWidgetId);

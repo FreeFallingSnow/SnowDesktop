@@ -18,6 +18,7 @@
 #include "widget/runtime/widget_engine.h"
 #include "widget/view/widget_surface_renderer.h"
 #include "widgets/lua_stack.h"
+#include "widgets/storage_title_bar_layout.h"
 #include "widgets/widget_group_membership.h"
 #include "ui/input/private_pointer.h"
 
@@ -273,7 +274,8 @@ struct NativeWidgetLayer::Impl
     bool CanObserve(const Item& item, const Window& win) const
     {
         return win.shown && !win.occluded && !item.storageId.empty() &&
-            win.height < item.rect.bottom - item.rect.top && services.foldedHover(item);
+            win.height < item.rect.bottom - item.rect.top && services.usesFoldedFrame(item) &&
+            (item.hoverOnly || services.expandOnHover(item));
     }
 
     void SyncFoldTimer()
@@ -496,7 +498,9 @@ struct NativeWidgetLayer::Impl
         // the same target so resizing the input window cannot cut the old
         // frame in half. Only the visible panel contributes blur samples.
         const LONG reserveBelow = item.rect.bottom - item.rect.top - win.height;
-        const bool onBackdrop = !item.storageId.empty() && (reserveBelow > 0 || services.foldedHover(item));
+        // A drag temporarily opens every folded card. Keep the same composition
+        // target throughout the gesture, including the first full-height frame.
+        const bool onBackdrop = !item.storageId.empty() && (reserveBelow > 0 || services.usesFoldedFrame(item));
         if (blur > 0 || onBackdrop)
         {
             if (!win.scene.IsAvailable())
@@ -838,7 +842,7 @@ struct NativeWidgetLayer::Impl
         if (drag->hit == Hit::Resize)
         {
             const auto& display = displays[target];
-            const auto grid = nw::SizeGrid::For(display.work, display.dpi, it.zoom, it.saved.legacy, display.iconSpacing, display.gridCounts);
+            const auto grid = nw::SizeGrid::For(display.work, display.dpi, it.zoom, display.iconSpacing, display.gridCounts);
             const auto dx = (screen.x - drag->start.x) / grid.x.step;
             const auto dy = (screen.y - drag->start.y) / grid.y.step;
             const auto upper = [](int extent, int minimum, int maximum) {
@@ -1394,13 +1398,13 @@ std::vector<NativeWidgetLayer::Display> NativeWidgetLayer::PageDisplays() const
     return impl_->DisplayMetrics(false);
 }
 
-nw::SizeGrid NativeWidgetLayer::GridFor(HMONITOR monitor, bool legacy) const
+nw::SizeGrid NativeWidgetLayer::GridFor(HMONITOR monitor) const
 {
     const auto displays = impl_->DisplayMetrics();
     if (displays.empty()) return {};
     const auto found = std::ranges::find(displays, monitor, &Display::monitor);
     const auto& d = found != displays.end() ? *found : displays.front();
-    return nw::SizeGrid::For(d.work, d.dpi, impl_->services.zoom(), legacy, d.iconSpacing, d.gridCounts);
+    return nw::SizeGrid::For(d.work, d.dpi, impl_->services.zoom(), d.iconSpacing, d.gridCounts);
 }
 
 std::vector<NativeWidgetLayer::OverflowItem> NativeWidgetLayer::Overflow() const
@@ -1438,7 +1442,6 @@ bool NativeWidgetLayer::MoveOverflowToPrimary(DesktopWidget& widget)
     auto returning = widget;
     returning.nativeStorageHidden = false;
     returning.nativePlacement = {};
-    returning.nativePlacement.legacy = widget.nativePlacement.legacy;
     if (!Add(returning, {work.left, work.top})) return false;
     Refresh();
     return true;
@@ -1479,7 +1482,7 @@ bool NativeWidgetLayer::Add(DesktopWidget& widget, POINT point, bool automatic, 
     {
         const auto& display = displays[target];
         const auto& item = items[index];
-        const auto grid = nw::SizeGrid::For(display.work, display.dpi, item.zoom, item.saved.legacy, display.iconSpacing, display.gridCounts);
+        const auto grid = nw::SizeGrid::For(display.work, display.dpi, item.zoom, display.iconSpacing, display.gridCounts);
         point.x -= grid.Width(item.cols) / 2;
         point.y -= grid.Height(item.rows) / 2;
     }
@@ -1531,7 +1534,7 @@ std::vector<snowdesktop::PageLayoutEntry> DesktopApp::CaptureNativeWidgetPages()
         const auto count = counts.find(display.id);
         if (count == counts.end()) continue;
         const auto grid = nw::SizeGrid::For(display.work, display.dpi,
-            personalizationSettings_.nativeWidgetScale, false, display.iconSpacing, display.gridCounts);
+            personalizationSettings_.nativeWidgetScale, display.iconSpacing, display.gridCounts);
         auto& entry = result.emplace_back();
         entry.id = display.id;
         entry.role = snowdesktop::PageLayoutRole::NativeDesktop;
@@ -1880,12 +1883,16 @@ void DesktopApp::RefreshNativeWidgets()
                 (it.id != it.storageId && !it.storageId.empty() && revealDesktopStackStorage_);
             return ShouldRevealWidgetContents(widgets_[index], index, hover, retained);
         };
-        s.foldedHover = [this](const nw::Item& it) {
+        s.usesFoldedFrame = [this](const nw::Item& it) {
             const auto index = FindWidgetIndexById(it.storageId);
             if (index >= widgets_.size()) return false;
             const auto& widget = widgets_[index];
-            return widget.IsProjectedStorage() && (widget.ViewExpandOnHover() || widget.ViewHoverOnly()) &&
-                CanFoldWidget(widget);
+            return widget.IsProjectedStorage() && widget.ViewCollapsed() &&
+                snowdesktop::storage_title_bar::UsesTop(widget, CurrentPersonalization().scrollableTitleBarOnTop);
+        };
+        s.expandOnHover = [this](const nw::Item& it) {
+            const auto index = FindWidgetIndexById(it.storageId);
+            return index < widgets_.size() && (widgets_[index].ViewExpandOnHover() || widgets_[index].ViewHoverOnly());
         };
         s.desktopAt = [this](POINT screen) {
             namespace pointer = snowdesktop::private_pointer;
@@ -1932,7 +1939,7 @@ void DesktopApp::RefreshNativeWidgets()
             context.workArea = d.work;
             context.monitorAvailable = true;
             context.primaryMonitor = d.primary;
-            const auto grid = nw::SizeGrid::For(d.work, d.dpi, it.zoom, it.saved.legacy, d.iconSpacing, d.gridCounts);
+            const auto grid = nw::SizeGrid::For(d.work, d.dpi, it.zoom, d.iconSpacing, d.gridCounts);
             widgetEngine_->SetWidgetLayoutMetrics(copy.id, it.cols, it.rows, grid.Width(1),
                 grid.Height(1), grid.gap,
                 static_cast<int>(CurrentPersonalization().barHeight), GetItemFontWeight(), it.scale,
@@ -1954,6 +1961,14 @@ void DesktopApp::RefreshNativeWidgets()
                 if (right) return hit == WidgetHit::MoveHandle || hit == WidgetHit::CollectionOpenBtn
                     ? Hit::Move : Hit::Content;
                 if (hit == WidgetHit::ResizeHandle) return Hit::Resize;
+                // The inline title is a command. Let the shared header handler
+                // activate an inactive preview and return to the original view.
+                if (hit == WidgetHit::MoveHandle &&
+                    (GetInlineFolderPreviewData(*view->GetWidgetData()) || inactiveInlineFolderPreviews_.contains(it.storageId)))
+                {
+                    const auto title = view->GetTitleRect();
+                    if (PtInRect(&title, client)) return Hit::Content;
+                }
                 return hit == WidgetHit::MoveHandle ? Hit::Move : Hit::Content;
             }
             const auto index = FindWidgetIndexById(it.contentId);
@@ -2072,7 +2087,6 @@ bool DesktopApp::MoveWidgetToNativeDesktop(const std::wstring& id, POINT screen,
         moving.gridSpan = member && widgets_[owner].barPlacement.Native() ? widgets_[owner].gridSpan : *span;
     }
     moving.nativePlacement = {};
-    moving.nativePlacement.legacy = widgets_[owner].nativePlacement.legacy;
     moving.selected = false;
     // The preview uses the source span. Only a committed model needs to
     // resolve the package's resizing limits.

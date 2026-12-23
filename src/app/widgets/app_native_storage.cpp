@@ -401,7 +401,6 @@ bool DesktopApp::ReturnNativeStorageWidget(POINT point, RECT* preview)
     card.gridSpan = data.gridSpan;
     card.nativeStorageSpan = data.NativeSpan();
     card.nativeStorageLocked = data.nativeStorageLocked;
-    card.nativePlacement.legacy = data.nativePlacement.legacy;
     card.minGridSpan = data.minGridSpan;
     card.maxGridSpan = data.maxGridSpan;
     const bool fromDock = IsDockExclusiveWidgetId(card.id);

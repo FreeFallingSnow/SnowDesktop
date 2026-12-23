@@ -86,6 +86,9 @@ snowdesktop::control::ElementSnapshot DesktopApp::ApplicationControlElements()
         }
     }
     const bool windowsStorage = NativeStorageActive() && nativeWidgets_;
+    const bool inlinePreview = folderPreview_ && folderPreview_->inlineBounds;
+    HWND popupWindow = inlinePreview ? nullptr : floatingPopupHwnd_;
+    RECT inlineFrame{};
     if ((generalSettings_.softwareDesktopEnabled && customDesktopVisible_) || windowsStorage)
     {
         for (const auto& container : containers_)
@@ -113,8 +116,29 @@ snowdesktop::control::ElementSnapshot DesktopApp::ApplicationControlElements()
                 parent.actions.push_back("click");
                 parent.actions.push_back("doubleClick");
             }
+            const bool previewActive = GetInlineFolderPreviewData(*data) != nullptr;
+            const bool previewHosted = previewActive || inactiveInlineFolderPreviews_.contains(data->id);
+            if (previewActive)
+            {
+                popupWindow = window;
+                inlineFrame = frame;
+            }
+            if (previewHosted)
+            {
+                const auto title = widget->GetTitleRect();
+                if (!IsRectEmpty(&title))
+                {
+                    auto& exit = add(root + "/preview-exit", root, surface, "button",
+                        _LW("app.folderPreview.title"), title, frame, window, {"click", "hover"});
+                    exit.widgetId = data->id;
+                    exit.nativeControlKey = "preview-exit";
+                }
+            }
             for (const auto& control : widget->GetControlRegions())
             {
+                if (previewHosted && control.hit != WidgetHit::ResizeHandle &&
+                    control.hit != WidgetHit::CollapseToggleBtn && control.hit != WidgetHit::ListToggleBtn &&
+                    control.hit != WidgetHit::DateHeaderToggleBtn && control.hit != WidgetHit::OpenFolderBtn) continue;
                 std::vector<std::string> actions{"click", "hover"};
                 if (control.hit == WidgetHit::MoveHandle) actions = {"drag", "hover", "contextMenu"};
                 if (control.hit == WidgetHit::ResizeHandle || control.role == "separator") actions = {"drag", "hover"};
@@ -145,7 +169,7 @@ snowdesktop::control::ElementSnapshot DesktopApp::ApplicationControlElements()
                 const auto screenFrame = screen(frame);
                 const bool intersects = IntersectRect(&clipped, &screenFrame, &child.clip) != FALSE;
                 child.clip = clipped;
-                child.visible = child.visible && intersects && IntersectRect(&visible, &child.bounds, &clipped);
+                child.visible = !previewHosted && child.visible && intersects && IntersectRect(&visible, &child.bounds, &clipped);
                 child.selected = item->IsSelected(); child.widgetId = data->id;
             }
         }
@@ -154,8 +178,9 @@ snowdesktop::control::ElementSnapshot DesktopApp::ApplicationControlElements()
     // storage model. Desktop member slots retain their desktop geometry and
     // cannot stand in for these hit targets.
     if (const auto* popup = GetOpenPopupWidget(); popup &&
-        IsCollectionPopupInteractive() && !popupAnimation_.IsAnimating() && IsWindow(floatingPopupHwnd_) && !UsesCollectionPopupFan(*popup))
+        IsCollectionPopupInteractive() && !popupAnimation_.IsAnimating() && IsWindow(popupWindow) && !UsesCollectionPopupFan(*popup))
     {
+        const auto firstPopupElement = result.elements.size();
         const auto root = "popup/" + Key(popup->id);
         ScrollingItemWidget* view = nullptr;
         if (dockFolderPopupOpen_) view = dockFolderPopupContainer_.get();
@@ -170,7 +195,7 @@ snowdesktop::control::ElementSnapshot DesktopApp::ApplicationControlElements()
         const RECT frame = GetCollectionPopupRect(*popup);
         if (view) { const RECT projected = GetCategorizedPopupFrame(frame); view->SetPopupFrame(&projected); }
         auto& parent = add(root, {}, "popup", "pane", popup->title, frame, frame,
-            floatingPopupHwnd_, {"hover", "scroll", "contextMenu", "drop"});
+            popupWindow, {"hover", "scroll", "contextMenu", "drop"});
         parent.widgetId = popup->id; parent.expanded = true;
         const bool group = IsGroupWidgetType(popup->type);
         if (view && UsesCategorizedPopupControls(*popup))
@@ -184,7 +209,7 @@ snowdesktop::control::ElementSnapshot DesktopApp::ApplicationControlElements()
                 RECT clipped{};
                 if (!IntersectRect(&clipped, &controls, &control.bounds)) continue;
                 auto& child = add(root + "/" + Key(control.key), root, "popup", control.role,
-                    control.name, control.bounds, controls, floatingPopupHwnd_,
+                    control.name, control.bounds, controls, popupWindow,
                     control.role == "separator" ? std::vector<std::string>{"drag", "hover"} : std::vector<std::string>{"click", "hover"});
                 child.widgetId = popup->id; child.nativeControlKey = WideToUtf8(control.key);
                 child.checked = control.checked; child.selected = control.selected;
@@ -200,7 +225,7 @@ snowdesktop::control::ElementSnapshot DesktopApp::ApplicationControlElements()
                     const auto key = ItemKey(*item);
                     auto& child = add(root + "/member/" + key + "/" + std::to_string(occurrences[key]++), root,
                         "popup", "item", item->GetTitle(), slot->GetBounds(), view->GetContentViewportRect(),
-                        floatingPopupHwnd_, {"click", "doubleClick", "contextMenu", "hover", "drag", "drop"});
+                        popupWindow, {"click", "doubleClick", "contextMenu", "hover", "drag", "drop"});
                     child.widgetId = popup->id; child.selected = item->IsSelected();
                 }
             }
@@ -232,15 +257,27 @@ snowdesktop::control::ElementSnapshot DesktopApp::ApplicationControlElements()
                 const auto key = Key(identity);
                 auto& child = add(root + "/member/" + key + "/" + std::to_string(occurrences[key]++), root,
                     "popup", "item", title, GetCollectionPopupItemRect(frame, index), viewport,
-                    floatingPopupHwnd_, {"click", "doubleClick", "contextMenu", "hover", "drag", "drop"});
+                    popupWindow, {"click", "doubleClick", "contextMenu", "hover", "drag", "drop"});
                 child.widgetId = popup->id; child.selected = selected;
             }
         }
         if (dockFolderPopupOpen_)
         {
             auto& sort = add(root + "/sort", root, "popup", "button", _LW("app.menu.sort_by"),
-                GetDockFolderPopupSortButtonRect(frame), frame, floatingPopupHwnd_, {"click", "hover"});
+                GetDockFolderPopupSortButtonRect(frame), frame, popupWindow, {"click", "hover"});
             sort.nativeControlKey = "sort"; sort.widgetId = popup->id;
+        }
+        if (inlinePreview)
+        {
+            const auto visibleFrame = screen(inlineFrame);
+            for (size_t i = firstPopupElement; i < result.elements.size(); ++i)
+            {
+                auto& element = result.elements[i];
+                RECT clipped{}, visible{};
+                element.visible = element.visible && IntersectRect(&clipped, &element.clip, &visibleFrame) &&
+                    IntersectRect(&visible, &element.bounds, &clipped);
+                element.clip = clipped;
+            }
         }
         result.coveredSurfaces.push_back("native-storage-popup");
     }

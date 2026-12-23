@@ -203,6 +203,10 @@ clipping use the active popup layout, rather than the source widget's desktop
 slots. Categorized search, view/date toggles, category tabs and group controls
 use the same native hit-test regions as pointer input. Dock folder sort buttons
 are included. Querying restores the native view's previous frame projection.
+For an active inline folder preview, the popup members use the hosting
+card's window and visible frame. Covered host members report hidden. The
+host title exposes a clickable child with `nativeControlKey:"preview-exit"`
+while the preview is open. Query again after exiting or switching cards.
 Wait for `app.getState.popupAnimating:false` before resolving targets. Closing
 the popup retires its nodes. Fan layouts, tray popups and remaining popup detail
 controls are still outside this catalog and remain reported as pending.

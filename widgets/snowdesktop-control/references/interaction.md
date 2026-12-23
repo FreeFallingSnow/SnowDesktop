@@ -39,6 +39,11 @@ stack switches or moves, query again. An absent frame can be hidden, on
 another display or in overflow. Check `placement.nativeDesktop` in the
 `native-widget` settings catalog before attempting to create a replacement.
 
+For an inline folder preview, use visible `popup` members inside the card.
+Click the host's `preview-exit` child to return, then refresh `ui.snapshot`.
+Check that the child exists before using it on earlier builds. Never drag an
+underlying host member while it is covered by a preview.
+
 With `nativeDesktopDismiss:1` and native storage active, send a private
 `input.pointer` move and left down/up at a point on the monitor outside all
 SnowDesktop surfaces to dismiss popups and clear selection. A background

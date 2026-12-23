@@ -270,7 +270,7 @@ void LuaScript::DrawInternal(ID2D1DeviceContext* context, RECT rect,
             ? preloadPage->cellWidth
             : std::max(1, static_cast<int>(frame.right - frame.left) /
                   std::max(1, presentation.gridSpan.columns));
-        const int preloadCellHeight = native ? Cu(presentation.nativePlacement.legacy ? 116.f : 92.f) : preloadPage
+        const int preloadCellHeight = native ? Cu(92.f) : preloadPage
             ? preloadPage->cellHeight
             : std::max(1, static_cast<int>(frame.bottom - frame.top) /
                   std::max(1, presentation.gridSpan.rows));

@@ -43,7 +43,7 @@ public:
         std::function<bool()> dragging;
         std::function<bool(const Item&)> changesOnDrag;
         std::function<LONG(const Item&)> visibleHeight;
-        std::function<bool(const Item&)> foldedHover;
+        std::function<bool(const Item&)> usesFoldedFrame, expandOnHover;
         std::function<bool(POINT)> desktopAt;
         std::function<void(POINT)> expansionPointer;
         std::function<LRESULT(HWND, const std::wstring&, UINT, WPARAM, LPARAM, POINT)> storageInput;
@@ -97,7 +97,7 @@ public:
     std::wstring TargetAt(POINT screen, const std::wstring& except) const;
     void Invalidate(const std::wstring& id, const std::optional<RECT>& dirty);
     std::vector<Display> PageDisplays() const;
-    snowdesktop::native_widgets::SizeGrid GridFor(HMONITOR monitor, bool legacy = false) const;
+    snowdesktop::native_widgets::SizeGrid GridFor(HMONITOR monitor) const;
     struct OverflowItem
     {
         std::wstring id, contentId;

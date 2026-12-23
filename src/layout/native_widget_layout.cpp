@@ -12,12 +12,12 @@ namespace snowdesktop::native_widgets
 namespace
 {
 int Width(const Item& item) { return item.cols * 100 - 8; }
-int Height(const Item& item) { return item.rows * (item.saved.legacy ? 124 : 100) - 8; }
+int Height(const Item& item) { return item.rows * 100 - 8; }
 LONG Px(int value, float scale) { return std::lround(value * scale); }
 
 SizeGrid Sizing(const Display& display, const Item& it)
 {
-    return SizeGrid::For(display.work, display.dpi, it.zoom, it.saved.legacy, display.iconSpacing, display.gridCounts);
+    return SizeGrid::For(display.work, display.dpi, it.zoom, display.iconSpacing, display.gridCounts);
 }
 
 RECT Interior(const Display& display, float scale, LONG width, LONG height)
@@ -146,8 +146,7 @@ static bool ProjectGroups(std::span<Item> items, std::span<const Display> displa
         for (auto j : group)
         {
             RECT candidate = member(items[j]), hit{};
-            if (items[j].saved.legacy != root.legacy ||
-                candidate.right > box.right + 1 || candidate.bottom > box.bottom + 1)
+            if (candidate.right > box.right + 1 || candidate.bottom > box.bottom + 1)
                 fits = false;
             if (fits && std::ranges::any_of(occupied, [&](const RECT& r) { return IntersectRect(&hit, &r, &candidate); }))
                 fits = FreeRect(box, work, occupied, grid.gap);
@@ -347,7 +346,6 @@ bool JoinEdges(std::span<Item> items, size_t index, std::span<const Display> dis
         {
             const auto& it = items[i];
             if (i != index && it.screen == target && it.saved.display == d.id && !it.compacted &&
-                it.saved.legacy == moving.saved.legacy &&
                 std::abs(side(it.rect) - side(area)) <= snap) run.push_back(i);
         }
         if (run.size() < 2) continue;
@@ -429,7 +427,7 @@ void Commit(std::span<Item> items, size_t index, std::span<const Display> displa
         {
             auto& other = items[j];
             if (other.screen != target || other.saved.display != display.id ||
-                other.compacted || other.saved.legacy != items[index].saved.legacy ||
+                other.compacted ||
                 other.scale != scale || !Adjacent(r, other.rect, grid.gap) ||
                 std::ranges::find(members, j) != members.end()) continue;
             members.push_back(j);

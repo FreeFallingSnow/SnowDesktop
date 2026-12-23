@@ -53,7 +53,7 @@ inline void RestorePlacement(const layout_storage::WidgetRecord& saved,
         widget.nativePlacement = {decode(saved.nativeDisplay), decode(saved.nativeGroup),
             std::clamp(saved.nativeAnchorX, -32, 10032), std::clamp(saved.nativeAnchorY, -32, 10032),
             std::clamp(saved.nativeX, 0, 65535), std::clamp(saved.nativeY, 0, 65535),
-            saved.nativeLegacy, std::clamp(saved.nativeFitAxis, 0, 2)};
+            std::clamp(saved.nativeFitAxis, 0, 2)};
     }
     widget.gridCell = widget.barPlacement.ReplacesDesktop()
         ? GridCell{} : GridCell{decode(saved.page), saved.column, saved.row};
@@ -180,8 +180,7 @@ inline void Write(std::ostream& file, const DesktopWidget& w, Escape escape, Enc
              << "\", \"nativeGroup\": \"" << escape(p.group)
              << "\", \"nativeAnchorX\": " << p.anchorX << ", \"nativeAnchorY\": " << p.anchorY
              << ", \"nativeX\": " << p.x << ", \"nativeY\": " << p.y
-             << ", \"nativeFitAxis\": " << p.fitAxis
-             << ", \"nativeLegacy\": " << (p.legacy ? "true" : "false");
+             << ", \"nativeFitAxis\": " << p.fitAxis;
     }
     if (w.barPlacement.OnBar())
         file << ", \"barPosition\": " << static_cast<int>(w.barPlacement.position)

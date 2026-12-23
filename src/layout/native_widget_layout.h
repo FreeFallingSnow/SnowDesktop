@@ -14,7 +14,6 @@ struct Placement
     std::wstring display, group;
     int anchorX = 10000, anchorY = 0;
     int x = 0, y = 0;
-    bool legacy = false;
     int fitAxis = 0; // 1 spans the work area horizontally, 2 vertically.
 };
 
