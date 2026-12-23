@@ -3610,24 +3610,6 @@ void WidgetContainer::DrawChrome(ID2D1DeviceContext* context, POINT mousePt)
     app_->DrawWidgetPanelBackground(context, frame, radius, fillColor, transparentBorder,
         false, strokeW, &backgroundAppearance, ShouldRegisterBackdrop());
 
-    const bool largeFolder = IsLargeFolderMode();
-    // Large folders omit the bottom title only while the inline Show all cell
-    // (or a titleless grid) already owns the name; an ordinary final cell keeps
-    // the bottom title as the collection's only visible name. The bar overlays
-    // the content edge instead of reserving height.
-    const bool bottomBarTitle = !HidesBottomBarTitle();
-    const bool locked = snowdesktop::lua_stack::PositionLocked(app_->widgets_, *data_);
-    const bool showBar = HasPersistentStorageBar(*data_) || (hovered && !locked);
-    const bool showGradient = bottomBarTitle && showBar;
-    const bool overlayTitle = largeFolder && showGradient && data_->showTitle && !data_->title.empty() &&
-        !showingFolderPreview && !UsesTopTitleBar();
-    RECT contentClip = frame;
-    if (overlayTitle)
-    {
-        contentClip.bottom = std::clamp(GetMoveHandleRect().top, frame.top, frame.bottom);
-        if (gridTitles) gridTitles->LimitBottom(contentClip.bottom);
-    }
-
     // ── 2. Content (clipped to rounded frame via cached geometry) ──
     if (!IsCollapsed())
     {
@@ -3639,21 +3621,27 @@ void WidgetContainer::DrawChrome(ID2D1DeviceContext* context, POINT mousePt)
                 D2D1::RectF((float)frame.left, (float)frame.top, (float)frame.right, (float)frame.bottom),
                 clipGeo), nullptr);
 
-        // Keep last-row hover and selection fills out of the overlaid title.
-        if (overlayTitle) context->PushAxisAlignedClip(
-            snowdesktop::ToD2DRect(contentClip), D2D1_ANTIALIAS_MODE_ALIASED);
         if (showingFolderPreview)
             app_->DrawCollectionPopup(context, false, &*preview->inlineBounds);
         else if (IsSingleCellPresentation()) DrawSingleCellContents(context, body);
         else DrawContent(context, body);
         if (!showingFolderPreview && !IsPreviewRendering())
             app_->DrawFileDropPlaceholders(context, data_, this);
-        if (overlayTitle) context->PopAxisAlignedClip();
 
         if (clipGeo) context->PopLayer();
     }
 
+    const bool largeFolder = IsLargeFolderMode();
+    // Large folders omit the bottom title only while the inline Show all cell
+    // (or a titleless grid) already owns the name; an ordinary final cell keeps
+    // the bottom title as the collection's only visible name. The bar overlays
+    // the content edge instead of reserving height.
+    const bool bottomBarTitle = !HidesBottomBarTitle();
+    // Paint the footer over the unchanged cells. HitTestWidget owns input in the bar.
     // ── 3. Gradient bottom bar (reuses cached geometry for clip) ──
+    const bool locked = snowdesktop::lua_stack::PositionLocked(app_->widgets_, *data_);
+    const bool showBar = HasPersistentStorageBar(*data_) || (hovered && !locked);
+    const bool showGradient = bottomBarTitle && showBar;
     if (showGradient)
     {
         const bool topTitle = UsesTopTitleBar();
