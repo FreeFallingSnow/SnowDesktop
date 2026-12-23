@@ -640,25 +640,30 @@ void DesktopApp::RequestShellRefresh()
 void DesktopApp::RequestFolderRefresh(const std::vector<std::wstring>& paths)
 {
     if (exitRequested_) return;
-    const auto storage = ActiveDesktopContentDirectory();
+    const auto storage = snowdesktop::shell_refresh::FolderKey(ActiveDesktopContentDirectory());
+    const auto desktop = snowdesktop::debug_profile::Enabled()
+        ? snowdesktop::shell_refresh::FolderKey(snowdesktop::desktop_source::Directory()) : std::wstring{};
     for (const auto& path : paths)
     {
         const auto key = snowdesktop::shell_refresh::FolderKey(path);
-        if (!storage.empty() && key == snowdesktop::shell_refresh::FolderKey(storage))
+        if (!key.empty() && (key == storage || key == desktop))
         {
-            if (nextDesktopContentCheck_ == UINT64_MAX) nextDesktopContentCheck_ = 0;
+            if (key == storage && nextDesktopContentCheck_ == UINT64_MAX) nextDesktopContentCheck_ = 0;
+            // The desktop read also schedules all mappings, including a mapping
+            // of the desktop or storage root itself.
             RequestShellRefresh();
             continue;
         }
-        if (snowdesktop::debug_profile::Enabled() &&
-            key == snowdesktop::shell_refresh::FolderKey(snowdesktop::desktop_source::Directory()))
-        {
-            RequestShellRefresh();
-            continue;
-        }
-        ++folderReadVersions_[snowdesktop::shell_refresh::FolderKey(path)];
-        QueueFolderRead(path);
+        RequestMappedFolderRead(path);
     }
+}
+
+// Scheduling reads within a desktop snapshot must not invalidate that same
+// snapshot when a mapped folder is one of the desktop's own sources.
+void DesktopApp::RequestMappedFolderRead(const std::wstring& path)
+{
+    ++folderReadVersions_[snowdesktop::shell_refresh::FolderKey(path)];
+    QueueFolderRead(path);
 }
 
 snowdesktop::BackgroundWork& DesktopApp::FolderReadWorkerForPath(
@@ -974,7 +979,7 @@ void DesktopApp::RefreshShellItemsAsync()
     }
     else
         snapshot->metadata = shellMetadataCache_;
-    RequestFolderRefresh(request.folders);
+    for (const auto& path : request.folders) RequestMappedFolderRead(path);
     request.folders.clear();
     const bool queued = shellModelWork_.Submit(L"desktop-read", [request = std::move(request), snapshot] {
         snapshot->desktopComplete = snowdesktop::shell_refresh::Read(request, *snapshot);
@@ -1078,7 +1083,7 @@ void DesktopApp::StartInitialShellRead()
             kBackgroundShellReadyMessage);
     }
     auto request = BuildShellRefreshRequest();
-    RequestFolderRefresh(request.folders);
+    for (const auto& path : request.folders) RequestMappedFolderRead(path);
     request.folders.clear();
     if (!initialShellRead_.Start(std::move(request), completionWindow, kBackgroundShellReadyMessage))
     {

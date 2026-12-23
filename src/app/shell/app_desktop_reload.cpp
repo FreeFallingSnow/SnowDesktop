@@ -199,7 +199,7 @@ void DesktopApp::SyncFolderChangeNotifications()
     for (const auto& [host, preview] : inactiveInlineFolderPreviews_)
         addFolder(preview.model.data);
     const auto added = folderNotifications_.Sync(hwnd_, kFolderChangeMessage,
-        kFolderSubscriptionReadyMessage, paths);
+        kFolderSubscriptionReadyMessage, paths, storage);
     // Close the gap between the preceding enumeration and registration.
     if (!added.empty()) RequestFolderRefresh(added);
 }

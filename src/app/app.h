@@ -774,6 +774,7 @@ private:
         snowdesktop::shell_refresh::Snapshot* snapshot = nullptr);
     void RequestShellRefresh();
     void RequestFolderRefresh(const std::vector<std::wstring>& paths);
+    void RequestMappedFolderRead(const std::wstring& path);
     void SyncFolderChangeNotifications();
     bool BindLibraryContentFolder(DesktopWidget& widget, const std::wstring& path, bool remember,
         bool inactivePreview = false);
