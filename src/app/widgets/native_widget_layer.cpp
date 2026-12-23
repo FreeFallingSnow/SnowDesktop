@@ -1083,7 +1083,12 @@ struct NativeWidgetLayer::Impl
             drag->start = drag->last = screen;
             drag->hit = hit;
             if (hit != Hit::Content) drag->original = items;
+            const bool selectStorage = !right && !middle && hit != Hit::Content &&
+                !it.storageId.empty() && it.storageId == it.contentId;
             const auto generation = services.press(it.contentId, hit == Hit::Content);
+            // Content presses already go through HandleNativeStorageInput.
+            // Native move and resize handles bypass that selection path.
+            if (drag && selectStorage) services.selectStorage(drag->before.storageId);
             if (!drag) return 0;
             drag->outsideGeneration = generation;
             snowdesktop::private_pointer::SetPointerCapture(win.hwnd);
@@ -1997,12 +2002,15 @@ void DesktopApp::RefreshNativeWidgets()
             RefreshNativeWidgets();
             return true;
         };
-        s.menu = [this](const std::wstring& id, POINT screen, POINT local) {
+        s.selectStorage = [this](const std::wstring& id) {
             const auto index = FindWidgetIndexById(id);
-            if (index >= widgets_.size()) return;
-            if (widgets_[index].IsProjectedStorage() && !widgets_[index].selected)
+            if (index < widgets_.size() && widgets_[index].IsProjectedStorage() && !widgets_[index].selected)
                 UpdateWidgetControlSelection(&widgets_[index], [&] { SelectWidgetOnly(index); });
-            ShowWidgetContextMenu(screen, index, std::nullopt, local);
+        };
+        s.menu = [this, selectStorage = s.selectStorage](const std::wstring& id, POINT screen, POINT local) {
+            selectStorage(id);
+            const auto index = FindWidgetIndexById(id);
+            if (index < widgets_.size()) ShowWidgetContextMenu(screen, index, std::nullopt, local);
         };
         nativeWidgets_ = std::make_shared<NativeWidgetLayer>(*widgetEngine_, std::move(s));
     }

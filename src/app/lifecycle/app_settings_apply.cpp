@@ -1484,6 +1484,8 @@ public:
                 {
                     // Storage changes do not toggle the desktop. Keep Explorer
                     // and unrelated Lua windows live, retiring outgoing input.
+                    if (nativeStorageChanged && !app_.generalSettings_.dockEnabled)
+                        app_.ApplyFloatingDockHotkey();
                     if (nativeStorageChanged && !app_.customDesktopVisible_ && !app_.generalSettings_.softwareDesktopEnabled)
                     {
                         if (app_.NativeStorageActive()) app_.desktopIconsHidden_ = false;

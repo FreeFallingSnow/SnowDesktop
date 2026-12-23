@@ -397,6 +397,10 @@ bool DesktopApp::UsesWidgetContentStorage(const DesktopWidget& widget) const
 bool DesktopApp::IsStoredDragSource(const DragSourceList& sources) const
 {
     if (NativeStorageActive() && sources.HasDesktopWidgetIcons()) return true;
+    // Inline previews and popups can retire their runtime container during
+    // a handoff. Keep the source identity captured at drag start.
+    if (sources.hasFolderEntries && sources.hasOriginWidget && sources.originWidgetId == kDockFolderPopupWidgetId)
+        return true;
     const auto widget = FindWidgetIndexById(sources.originWidgetId);
     return dynamic_cast<DockContainer*>(sources.origin) ||
         (sources.origin && (sources.origin == dockFolderPopupContainer_.get() ||

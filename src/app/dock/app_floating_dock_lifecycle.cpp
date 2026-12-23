@@ -2,6 +2,7 @@
 #include "ui/input/touch_input.h"
 #include "dock/dock_fullscreen_policy.h"
 #include "app/app.h"
+#include "app/widgets/native_widget_layer.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "navigation/navigation_settings.h"
 #include "dock/dock_window_preview.h"
@@ -216,6 +217,13 @@ void DesktopApp::UnregisterFloatingDockHotkey()
     floatingDockEdgeSwipeDetector_.Reset();
     floatingDockPointerButtonsDown_ = 0;
     floatingDockExternalPointerDrag_.Reset();
+    SetNativeExternalDragReveal(false);
+}
+
+void DesktopApp::SetNativeExternalDragReveal(bool active)
+{
+    if (std::exchange(nativeExternalDragReveal_, active) != active && nativeWidgets_)
+        nativeWidgets_->RefreshInteraction();
 }
 
 void DesktopApp::ApplyFloatingDockHotkey()
@@ -260,7 +268,7 @@ void DesktopApp::ApplyFloatingDockHotkey()
 
     if (inputPolicy.closeFloatingDocks)
         CloseAllFloatingDocks();
-    if (!inputPolicy.monitorPointer)
+    if (!inputPolicy.monitorPointer && !generalSettings_.nativeStorageWidgetsEnabled)
         return;
 
     // Register on the independent top-level control window. The desktop input
@@ -703,6 +711,7 @@ void DesktopApp::UpdateFloatingDockEdgeSwipe()
         floatingDockEdgeSwipeDetector_.Reset();
         floatingDockPointerButtonsDown_ = 0;
         floatingDockExternalPointerDrag_.Reset();
+        SetNativeExternalDragReveal(false);
         return;
     }
     constexpr UINT leftButtonBit = 1u << 0;
@@ -785,6 +794,8 @@ void DesktopApp::UpdateFloatingDockEdgeSwipe()
     if (!snowdesktop::window_support::WindowSupport().PointerPosition(cursor))
     {
         trace.sample.outcome = L"cursor-unavailable";
+        floatingDockExternalPointerDrag_.Reset();
+        SetNativeExternalDragReveal(false);
         floatingDockEdgeSwipeDetector_.Reset();
         return;
     }
@@ -848,10 +859,13 @@ void DesktopApp::UpdateFloatingDockEdgeSwipe()
             dockStartMenu_->ObservePointer(buttonsDown != 0, physicalPointerPressed, onDock || onStatusBar);
     }
 
+    bool explorerSelecting = false;
     if ((buttonsDown & (leftButtonBit | rightButtonBit)) != 0)
     {
         GUITHREADINFO dragGui{sizeof(dragGui)};
         const bool haveDragGui = GetGUIThreadInfo(0, &dragGui) != FALSE;
+        // Explorer keeps capture on the list view for marquee selection.
+        explorerSelecting = haveDragGui && dragGui.hwndCapture && dragGui.hwndCapture == desktopWindows_.listView;
         DWORD dragSourceProcess = 0;
         GetWindowThreadProcessId(haveDragGui && dragGui.hwndCapture ? dragGui.hwndCapture : snowdesktop::private_pointer::ForegroundWindow(),
             &dragSourceProcess);
@@ -862,6 +876,18 @@ void DesktopApp::UpdateFloatingDockEdgeSwipe()
     }
     else
         floatingDockExternalPointerDrag_.Reset();
+
+    // Explorer owns the space between cards. There is no DragEnter there,
+    // and DragLeave from a card need not mean the gesture has ended.
+    // Latch only once the external pointer reaches a desktop surface.
+    if (!NativeStorageActive() || !floatingDockExternalPointerDrag_.Active())
+        SetNativeExternalDragReveal(false);
+    else if (!nativeExternalDragReveal_ && !explorerSelecting && !snowdesktop::private_pointer::Active())
+    {
+        const HWND hit = snowdesktop::ResolveNativeTooltipHoverWindow(ResolveWindowBelowDragPreviewAt(cursor));
+        if (IsDesktopInteractionSurfaceWindow(hit)) SetNativeExternalDragReveal(true);
+    }
+    if (!generalSettings_.dockEnabled) return;
 
     // Passive drag reveal must run before the legacy button/drag early return
     // below. An ordinary pointer still needs the existing edge-swipe gesture,

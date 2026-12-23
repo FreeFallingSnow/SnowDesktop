@@ -3580,7 +3580,9 @@ void WidgetContainer::DrawChrome(ID2D1DeviceContext* context, POINT mousePt)
         app_->IsCollectionPopupHostedByFloatingWindow() &&
         (app_->GetOpenPopupWidget() == data_ ||
             (app_->dockFolderPopupOpen_ && app_->dockFolderPopupMappingWidgetId_ == data_->id));
-    const bool retainSelectionOutline = data_->ViewHoverOnly() || data_->privacyMode ||
+    const bool hoverExpandable = !IsHosted() && UsesTopTitleBar() &&
+        data_->ViewCollapsed() && data_->ViewExpandOnHover();
+    const bool retainSelectionOutline = data_->ViewHoverOnly() || hoverExpandable || data_->privacyMode ||
         (app_->keyboardNavVisualFocus_ && !app_->keyboardNavInsideWidget_);
     const bool drawFocusOutline = !IsPreviewRendering() &&
         (ownsPopup || (selected && retainSelectionOutline));

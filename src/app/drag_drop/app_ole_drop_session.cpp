@@ -2603,17 +2603,19 @@ HRESULT DesktopApp::HandleOleQueryContinueDrag(
         escapePressed = FALSE;
     POINT desktopPoint{};
     // Explorer's desktop is not one of our IDropTargets. After crossing a
-    // popup or another process, a Shell namespace object can reach button-up
-    // there without another DragEnter. Hand back before Explorer creates a link.
+    // popup or another process, restore the internal drop before button-up
+    // so namespace icons and materialized files keep the same placement path.
     bool pointerOnDesktopSurface = false;
     if (!escapePressed && dragDropController_.IsSelfDragActive())
     {
         const bool returned = dragDropController_.SelfDragReturned();
         const bool restoring = !returned && !customDesktopVisible_ && generalSettings_.UsesContentStorage() &&
-            dragSession_.IsActive() && CanReturnDesktopIcons(dragSession_.SourceList());
+            dragSession_.IsActive();
         if ((returned || restoring) && TryGetNativeDragResumePointFromCursor(desktopPoint))
         {
-            pointerOnDesktopSurface = returned || IsNativeDockDropAt(desktopPoint, dragSession_.SourceList());
+            const auto& sources = dragSession_.SourceList();
+            pointerOnDesktopSurface = returned || (IsNativeDockDropAt(desktopPoint, sources) &&
+                (CanReturnDesktopIcons(sources) || IsDockFileDrag(sources)));
             if (pointerOnDesktopSurface && !returned) dragDropController_.MarkSelfDragReturned();
         }
     }

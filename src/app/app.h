@@ -1036,6 +1036,7 @@ private:
     HWND ResolveDockSemanticForegroundWindow();
     void ToggleFloatingDock();
     void ApplyFloatingDockHotkey();
+    void SetNativeExternalDragReveal(bool active);
     void UnregisterFloatingDockHotkey();
     bool StartFloatingDockEdgeSwipeMouseMonitor();
     void StopFloatingDockEdgeSwipeMouseMonitor();
@@ -1832,7 +1833,8 @@ private:
     bool WidgetPlacementDragActive() const noexcept
     {
         return widgetAction_ == WidgetAction::Move || barWidgetPointer_.dragging ||
-            (!customDesktopVisible_ && barWidgetDesktopPreview_);
+            (!customDesktopVisible_ && barWidgetDesktopPreview_) ||
+            (NativeStorageActive() && nativeExternalDragReveal_);
     }
     bool ShouldRevealWidgetContents(const DesktopWidget& widget, size_t widgetIndex,
         bool pointerInside, bool additionalRetention = false) const;
@@ -4658,6 +4660,7 @@ private:
     UINT floatingDockPointerButtonsDown_ = 0;
     snowdesktop::floating_dock_rules::WindowActionOutsidePress floatingDockOutsidePress_;
     snowdesktop::floating_dock_rules::ExternalPointerDrag floatingDockExternalPointerDrag_;
+    bool nativeExternalDragReveal_ = false;
     DockContainer* floatingDockContainer_ = nullptr;
     HMONITOR floatingDockMonitor_ = nullptr;
     RECT floatingDockHoverHandoffRect_{};

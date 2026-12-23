@@ -61,6 +61,7 @@ public:
         std::function<DropPreview(const Item&, POINT, bool)> dragHint;
         std::function<void()> focusInput;
         std::function<unsigned(const std::wstring&, bool)> press;
+        std::function<void(const std::wstring&)> selectStorage;
         std::function<void(unsigned)> release;
         std::function<bool(const Item&, POINT, bool, const DropPreview&)> drop;
         std::function<void(const std::wstring&, int)> scroll;
