@@ -341,8 +341,8 @@ void snowdesktop::shell_refresh::ReadReferencedFiles(const Request& request, Sna
         if (known.contains(key)) continue;
         if (IsStandardDesktopIconClsid(key))
         {
-            // Explorer can omit hidden objects altogether. Resolve only
-            // well-known system objects still referenced by a card or Dock.
+            // Explorer can omit objects hidden by independent storage.
+            // The request includes only the system objects it owns.
             DesktopItem item;
             item.parsingName = L"::" + key;
             PIDLIST_ABSOLUTE absolute = nullptr;
@@ -443,7 +443,8 @@ bool DesktopApp::LoadDesktopItems(snowdesktop::shell_refresh::Snapshot* snapshot
         for (size_t i = 0; i < dockEntries_.size(); ++i)
         {
             const auto& entry = dockEntries_[i];
-            if (entry.type != DockEntryType::DesktopItem || IsRecycleBinDockEntry(entry)) continue;
+            if (entry.type != DockEntryType::DesktopItem ||
+                snowdesktop::IsStandardDesktopIconClsid(entry.reference)) continue;
             for (const auto& container : containers_)
                 if (auto* dock = dynamic_cast<DockContainer*>(container.get()))
                 {

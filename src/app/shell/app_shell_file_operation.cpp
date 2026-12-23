@@ -1013,14 +1013,11 @@ snowdesktop::shell_refresh::Request DesktopApp::BuildShellRefreshRequest() const
     const fs::path storage = ActiveDesktopContentDirectory();
     if (!storage.empty() && contentDirectory::ValidDirectory(storage.wstring()))
         request.extraDesktopDirectory = storage.wstring();
+    // Only objects hidden on behalf of content storage need to bypass the
+    // normal visibility filter. A regular pin or collection is not an owner.
+    const auto storedIcons = StoredDesktopIconKeys();
+    request.referencedFiles.assign(storedIcons.begin(), storedIcons.end());
     const auto addReference = [&](const std::wstring& key) {
-        // Stored namespace icons may be absent from Explorer's enumeration.
-        // Their original CLSID still identifies the shared desktop model.
-        if (snowdesktop::IsStandardDesktopIconClsid(key))
-        {
-            request.referencedFiles.push_back(key);
-            return;
-        }
         const fs::path path(key);
         if (!path.is_absolute() || !path.has_filename()) return;
         request.referencedFiles.push_back(key);

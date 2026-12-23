@@ -434,6 +434,8 @@ private:
     mutable size_t folderEntryCount_ = 0;
     mutable size_t separatorEntryCount_ = 0;
     mutable size_t folderSeparatorCount_ = 0;
+    mutable std::vector<size_t> hiddenSystemPins_;
+    mutable size_t hiddenMainPinCount_ = 0;
     mutable size_t quickSearchEntryIndex_ = static_cast<size_t>(-1);
     mutable int scrollOffset_ = 0;
     mutable std::array<int, 2> widgetScrollOffsets_{};

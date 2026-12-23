@@ -525,7 +525,7 @@ Container* DockEntryItem::GetContainer() const { return container_; }
 
 void DockEntryItem::Draw(ID2D1DeviceContext* context, RECT rect, int state)
 {
-    if (!context) return;
+    if (!context || IsRectEmpty(&rect)) return;
     const DockEntry* entry = Entry();
     if (entry && app_)
     {
@@ -1274,13 +1274,25 @@ void DockContainer::RefreshEntryGroupCounts() const
         app_ ? app_->DockFolderEntryCount() : 0;
     separatorEntryCount_ = 0;
     folderSeparatorCount_ = 0;
+    hiddenSystemPins_.clear();
+    hiddenMainPinCount_ = 0;
     quickSearchEntryIndex_ = static_cast<size_t>(-1);
     if (entries_)
         for (size_t i = 0; i < entries_->size(); ++i)
         {
-            const auto type = (*entries_)[i].type;
+            const auto& entry = (*entries_)[i];
+            const auto type = entry.type;
             if (type == DockEntryType::Separator) ++(i < mainEntryCount_ ? separatorEntryCount_ : folderSeparatorCount_);
             if (type == DockEntryType::QuickSearch) quickSearchEntryIndex_ = i;
+            // Retain the model index for future Show and drag insertion, but
+            // reserve no space for system icons absent from the Shell model.
+            if (app_ && type == DockEntryType::DesktopItem &&
+                snowdesktop::IsStandardDesktopIconClsid(entry.reference) &&
+                app_->FindItemIndexByKey(entry.reference) >= app_->items_.size())
+            {
+                hiddenSystemPins_.push_back(i);
+                if (i < mainEntryCount_) ++hiddenMainPinCount_;
+            }
         }
     entryGroupCountGeneration_ = generation;
 }
@@ -1288,7 +1300,8 @@ void DockContainer::RefreshEntryGroupCounts() const
 float DockContainer::FixedEntryUnits() const
 {
     RefreshEntryGroupCounts();
-    float units = static_cast<float>(mainEntryCount_) - static_cast<float>(separatorEntryCount_) * (1.0f - SeparatorSlotUnits());
+    float units = static_cast<float>(mainEntryCount_ - hiddenMainPinCount_) -
+        static_cast<float>(separatorEntryCount_) * (1.0f - SeparatorSlotUnits());
     if (app_ && ShowsRunningArea() &&
         (app_->dockSettings_.showWindowTitles || !presentationMotion_->groups.empty()))
         for (size_t index = 0; index < mainEntryCount_; ++index)
@@ -1301,7 +1314,8 @@ float DockContainer::FolderEntryUnits() const
     RefreshEntryGroupCounts();
     const bool hiddenSearch = app_ && !app_->dockSettings_.showQuickSearchButton &&
         quickSearchEntryIndex_ < mainEntryCount_ + folderEntryCount_;
-    float units = static_cast<float>(folderEntryCount_ - static_cast<size_t>(hiddenSearch)) -
+    const auto hiddenFolders = hiddenSystemPins_.size() - hiddenMainPinCount_;
+    float units = static_cast<float>(folderEntryCount_ - hiddenFolders - static_cast<size_t>(hiddenSearch)) -
         static_cast<float>(folderSeparatorCount_) * (1.0f - SeparatorSlotUnits());
     if (app_ && app_->dockSettings_.freeItemOrder && ShowsRunningArea() &&
         (app_->dockSettings_.showWindowTitles || !presentationMotion_->groups.empty()))
@@ -4169,6 +4183,7 @@ std::vector<std::unique_ptr<Slot>> DockContainer::BuildSlots()
                 const auto type = (*entries_)[cell.modelIndex].type;
                 if (type == DockEntryType::Separator) amount = SeparatorSlotUnits();
                 else if (type == DockEntryType::QuickSearch && !app_->dockSettings_.showQuickSearchButton) amount = 0.0f;
+                else if (std::ranges::binary_search(hiddenSystemPins_, cell.modelIndex)) amount = 0.0f;
                 else if (type == DockEntryType::DesktopItem) amount += WindowTitleSlotUnits(EntryTitleGroup(cell.modelIndex));
             }
             while (cell.modelIndex != removal::kNoIndex && inserted < incoming.size() && incoming[inserted].first <= cell.modelIndex)

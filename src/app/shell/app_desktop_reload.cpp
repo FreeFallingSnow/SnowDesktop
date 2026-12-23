@@ -1082,16 +1082,7 @@ void DesktopApp::ReloadItems(bool reloadLayoutFromDisk,
     if (!incremental) InvalidateDockShellMetadata();
     // Enumeration alone is not deletion evidence. PruneDockShellMetadata queues
     // a separate local-file confirmation, fenced by this refresh revision.
-    // The virtual Recycle Bin follows desktop enumeration directly.
-    std::erase_if(dockEntries_, [this, snapshot](const DockEntry& entry) {
-        if (snapshot && snapshot->desktopIncremental) return false;
-        if (entry.type != DockEntryType::DesktopItem)
-            return false;
-        if (IsRecycleBinDockEntry(entry))
-            return FindItemIndexByKey(entry.reference) == static_cast<size_t>(-1);
-
-        return false;
-    });
+    // Hidden Windows system icons keep their pins, including the Recycle Bin.
     PruneDockShellMetadata();
     if (!incremental) NormalizeDockRecycleBinPosition();
     RefreshCollectedKeysCache();
