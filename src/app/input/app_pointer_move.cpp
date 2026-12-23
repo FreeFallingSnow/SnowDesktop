@@ -445,8 +445,11 @@ void DesktopApp::OnMouseMoveAt(
     RecordShellHoverTrace(
         ShellHoverTraceEvent::MouseMoveBegin,
         tracePoint);
+    // The native card already tracks its own client area. Asking for a
+    // leave on the hidden desktop here posts WM_MOUSELEAVE immediately and
+    // clears the hover that this very move is about to establish.
     if (!handlingFloatingDockInput_ &&
-        !handlingFloatingPopupInput_)
+        !handlingFloatingPopupInput_ && !nativeStorageInput_)
     {
         TRACKMOUSEEVENT mouseTrack{};
         mouseTrack.cbSize = sizeof(mouseTrack);

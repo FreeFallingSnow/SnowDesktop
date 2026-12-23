@@ -3,6 +3,7 @@
 #include "app/app.h"
 #include "widget/runtime/widget_engine.h"
 #include "common/utils.h"
+#include "diagnostics/performance_trace.h"
 #include "settings/animation_settings.h"
 #include "widget/view/widget_composition_layer_rules.h"
 #include "widgets/widget_chrome_rules.h"
@@ -318,6 +319,8 @@ void DesktopApp::UpdateWidgetHoverExpansion(POINT point)
         const bool expand = snowdesktop::storage_title_bar::ExpandOnHover(eligible, wasExpanded,
             suppressed, pointerInFrame, widget.selected, selectedFilesRetain, retained);
         if (expand == wasExpanded) continue;
+        snowdesktop::performance::Scope transition("input",
+            expand ? "hover.widget.expand" : "hover.widget.collapse", widget.id);
         markWidgetDamage(frame);
         if (widget.IsProjectedStorage() && nativeWidgets_) nativeWidgets_->Invalidate(widget.id, std::nullopt);
 

@@ -10,6 +10,7 @@
 #include "drag_drop/drop_image_data.h"
 #include <dwmapi.h>
 #include "common/l10n.h"
+#include "desktop/desktop_hover_rules.h"
 #include "desktop/windows_desktop_layout.h"
 #include "desktop/windows_desktop_layout_rules.h"
 #include "dock/dock_task_window_actions.h"
@@ -107,6 +108,7 @@ struct NativeWidgetLayer::Impl
         bool shown = false, dirty = true, full = true, hover = false, registered = false;
         bool occluded = false, contentVisible = false;
         bool storageDragPaint = false, foldedPointer = false;
+        snowdesktop::desktop_hover_rules::RetainedDockLeaveTracking retainedLeave{};
         RECT damage{};
         LONG height = 0, padding = 0;
         ~Window()
@@ -239,12 +241,29 @@ struct NativeWidgetLayer::Impl
         const bool handoff = std::exchange(win.foldedPointer, foldedPointer) != foldedPointer;
         if (std::exchange(win.hover, inside) == inside && !handoff) return;
         win.full = win.dirty = true;
+        win.retainedLeave = {};
         if (inside && !foldedPointer)
         {
             TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, win.hwnd, 0};
             snowdesktop::private_pointer::TrackLeave(&track);
         }
         Wake();
+    }
+
+    // A height change can queue a leave while the pointer remains on the
+    // same native surface. Check the live hit as well as the input bounds:
+    // the pass-through visual window also spans the rolled-up area.
+    static bool PointerOnCard(Window& win, POINT screen, bool rearm = false)
+    {
+        namespace hover = snowdesktop::desktop_hover_rules;
+        const HWND hit = snowdesktop::ResolveNativeTooltipHoverWindow(
+            snowdesktop::private_pointer::WindowAtPoint(screen));
+        return hover::RetainPairedSurfaceMouseLeave(hit == win.hwnd, win.scene.IsBackdropWindow(hit), [&] {
+            if (!rearm || !hover::TryRearmRetainedDockLeave(win.retainedLeave, true, screen.x, screen.y))
+                return;
+            TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, win.hwnd, 0};
+            snowdesktop::private_pointer::TrackLeave(&track);
+        });
     }
 
     // A rolled-up HWND ends at its title. Observe only the missing part of
@@ -287,9 +306,7 @@ struct NativeWidgetLayer::Impl
                 // Growing underneath a stationary cursor does not deliver a
                 // move to this HWND. Keep observing until Input actually takes
                 // over; a jump straight back to Explorer may have no leave.
-                if (!win.foldedPointer || (win.shown && !win.occluded &&
-                    snowdesktop::ResolveNativeTooltipHoverWindow(
-                        snowdesktop::private_pointer::WindowAtPoint(screen)) == win.hwnd)) continue;
+                if (!win.foldedPointer || (win.shown && !win.occluded && PointerOnCard(win, screen))) continue;
             }
             const bool overSlot = inside && !overWindow && CanObserve(item, win) && services.desktopAt(screen);
             if (overSlot == win.foldedPointer) continue;
@@ -320,8 +337,7 @@ struct NativeWidgetLayer::Impl
             POINT screen{};
             if (!snowdesktop::private_pointer::CursorPosition(&screen)) continue;
             if (PtInRect(&item->rect, screen) && screen.y < item->rect.top + win.height &&
-                snowdesktop::ResolveNativeTooltipHoverWindow(
-                    snowdesktop::private_pointer::WindowAtPoint(screen)) == win.hwnd) continue;
+                PointerOnCard(win, screen)) continue;
             SetHover(win, false);
             if (item->contentId == item->storageId)
                 services.storageInput(win.hwnd, item->storageId, WM_MOUSELEAVE, 0, 0, screen);
@@ -937,8 +953,18 @@ struct NativeWidgetLayer::Impl
             if ((!press && msg != WM_SETCURSOR) || services.hit(it, local, right) == Hit::Content)
             {
                 if (msg == WM_MOUSEMOVE || press)
+                {
                     SetHover(win, PtInRect(&it.rect, screen) && local.y < win.height);
-                else if (msg == WM_MOUSELEAVE) SetHover(win, false);
+                    snowdesktop::desktop_hover_rules::ObserveRetainedDockLeavePointer(
+                        win.retainedLeave, screen.x, screen.y);
+                }
+                else if (msg == WM_MOUSELEAVE)
+                {
+                    if (win.hover && !win.occluded && PtInRect(&it.rect, screen) && local.y < win.height &&
+                        !snowdesktop::private_pointer::Capture() && PointerOnCard(win, screen, true))
+                        return 0;
+                    SetHover(win, false);
+                }
                 return services.storageInput(win.hwnd, it.storageId, msg, wp, lp, screen);
             }
         }
