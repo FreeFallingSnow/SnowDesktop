@@ -85,8 +85,11 @@ public:
     void CheckOrder();
     bool HasPresentedWindows() const;
     void BeginShowDesktopProtection(DWORD action);
+    void ProtectShowDesktopOrder(DWORD action);
+    void ReleaseShowDesktopTransitionProtection();
     void EndShowDesktopProtection(DWORD action = 0);
     void ReconcileShowDesktopProtection(DWORD currentAction);
+    void SyncDesktopOrder();
     HWND CoverageRoot() const;
     void SetCoverage(std::span<const RECT> screenRects);
     void CancelInput();

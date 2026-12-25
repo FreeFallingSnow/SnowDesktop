@@ -1455,6 +1455,7 @@ bool DesktopApp::CanDropBarWidgetOnNativeDesktop(POINT screen) const
 {
     const POINT desktop{screen.x - virtualLeft_, screen.y - virtualTop_};
     return !customDesktopVisible_ && !generalSettings_.softwareDesktopEnabled && nativeWidgets_ &&
+        !IsOtherApplicationAtPoint(screen) &&
         !GetDockContainerAtPoint(desktop) && !(statusBar_ && statusBar_->ContainsPoint(screen)) &&
         !IsPointOccludedByOpenPopup(desktop) && MonitorFromPoint(screen, MONITOR_DEFAULTTONULL);
 }

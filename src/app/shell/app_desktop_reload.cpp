@@ -493,6 +493,9 @@ LRESULT DesktopApp::HandleControlMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
          msg == snowdesktop::dock_minimize::RestoreRequestMessage() ||
          msg == snowdesktop::dock_minimize::CancelMessage() ||
          msg == snowdesktop::taskbar_hook::show_desktop::PrepareMessage() ||
+         msg == snowdesktop::taskbar_hook::show_desktop::SyncOrderMessage() ||
+         msg == snowdesktop::taskbar_hook::show_desktop::ProtectOrderMessage() ||
+         msg == snowdesktop::taskbar_hook::show_desktop::ReleaseOrderMessage() ||
          msg == snowdesktop::window_support::BeforeNativeMinimizeMessage()))
         return HandleMessage(hwnd, msg, wp, lp);
     static const UINT winKeyStart = RegisterWindowMessageW(snowdesktop::kWinKeyStartTapMessage);

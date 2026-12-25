@@ -35,6 +35,9 @@ namespace nw = snowdesktop::native_widgets;
 constexpr wchar_t kWindowClass[] = L"SnowDesktop.NativeWidget";
 constexpr UINT kUpdate = WM_APP + 1;
 constexpr UINT_PTR kLayerTimer = 1, kDragTimer = 2, kOrderTimer = 3, kFoldTimer = 4;
+constexpr ULONGLONG kShowDesktopTransitionProtectionMs = 700;
+constexpr ULONGLONG kShowDesktopRaiseSettleMs = 120;
+constexpr ULONGLONG kShowDesktopRaiseWaitMs = 300;
 
 BOOL CALLBACK CollectDisplay(HMONITOR monitor, HDC, LPRECT, LPARAM data)
 {
@@ -149,6 +152,9 @@ struct NativeWidgetLayer::Impl
     bool dragging = false;
     bool showDesktopProtected = false;
     DWORD showDesktopAction = 0;
+    ULONGLONG showDesktopProtectStarted = 0;
+    ULONGLONG showDesktopProtectUntil = 0;
+    ULONGLONG showDesktopDesktopSeen = 0;
     int depth = 0;
     ULONGLONG checkUntil = 0;
     bool checkOrder = false;
@@ -210,8 +216,12 @@ struct NativeWidgetLayer::Impl
             if (msg == kUpdate || (msg == WM_TIMER && (wp == kLayerTimer || wp == kOrderTimer)))
             {
                 if (msg == kUpdate) self.posted = false;
-                if (msg == WM_TIMER && wp == kOrderTimer && GetTickCount64() >= self.checkUntil)
-                    KillTimer(hwnd, kOrderTimer);
+                if (msg == WM_TIMER && wp == kOrderTimer)
+                {
+                    const ULONGLONG limit = std::max(self.checkUntil,
+                        self.showDesktopProtected ? self.showDesktopProtectUntil : 0ULL);
+                    if (GetTickCount64() >= limit) KillTimer(hwnd, kOrderTimer);
+                }
                 if (self.depth) { self.again = true; return 0; }
                 ++self.depth;
                 if (msg == kUpdate) self.Update();
@@ -370,27 +380,123 @@ struct NativeWidgetLayer::Impl
         });
     }
 
+    HWND LowestOwnTopmostPresentationWindow() const
+    {
+        const DWORD process = GetCurrentProcessId();
+        HWND lowest = nullptr;
+        for (HWND window = GetTopWindow(nullptr); window; window = GetWindow(window, GW_HWNDNEXT))
+        {
+            if ((GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOPMOST) == 0) break;
+            if (!IsWindowVisible(window)) continue;
+            DWORD owner = 0;
+            if (!GetWindowThreadProcessId(window, &owner) || owner != process) continue;
+            bool widget = false;
+            for (const auto& [id, win] : windows)
+                if (win.hwnd == window || win.scene.IsBackdropWindow(window))
+                {
+                    widget = true;
+                    break;
+                }
+            if (widget) continue;
+            lowest = window;
+        }
+        return lowest;
+    }
+
     void ApplyShowDesktopOrder()
     {
+        HWND after = LowestOwnTopmostPresentationWindow();
         for (auto& [id, win] : windows)
-            if (win.shown && win.hwnd && IsWindow(win.hwnd))
-                win.scene.SetPopupWindowPairZOrder(win.hwnd, HWND_TOPMOST, true);
+        {
+            if (!win.shown || !win.hwnd || !IsWindow(win.hwnd)) continue;
+            const HWND insertAfter = after && IsWindow(after) &&
+                (GetWindowLongPtrW(after, GWL_EXSTYLE) & WS_EX_TOPMOST)
+                ? after : HWND_TOPMOST;
+            win.scene.SetPopupWindowPairZOrder(win.hwnd, insertAfter, true);
+            if (IsWindow(win.hwnd) &&
+                (GetWindowLongPtrW(win.hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST))
+                after = win.hwnd;
+            else if (insertAfter == HWND_TOPMOST)
+                after = nullptr;
+        }
     }
 
     void BeginShowDesktopProtection(DWORD action)
     {
         showDesktopAction = action;
         showDesktopProtected = true;
+        showDesktopProtectStarted = 0;
+        showDesktopProtectUntil = 0;
+        showDesktopDesktopSeen = 0;
         ApplyShowDesktopOrder();
         CheckOrder();
+    }
+
+    void ProtectShowDesktopOrder(DWORD action)
+    {
+        if (!services.enabled()) return;
+        const ULONGLONG now = GetTickCount64();
+        showDesktopAction = action;
+        showDesktopProtected = true;
+        showDesktopProtectStarted = now;
+        showDesktopProtectUntil = now + kShowDesktopTransitionProtectionMs;
+        showDesktopDesktopSeen = 0;
+        ApplyShowDesktopOrder();
+        CheckOrder();
+        checkUntil = std::max(checkUntil, showDesktopProtectUntil);
+        if (dispatcher) SetTimer(dispatcher, kOrderTimer, 40, nullptr);
+    }
+
+    bool IsDesktopForegroundWindow(HWND foreground) const
+    {
+        if (!foreground || !IsWindow(foreground)) return false;
+        const HWND desktop = services.desktop();
+        if (desktop && IsWindow(desktop) &&
+            (foreground == desktop || foreground == GetAncestor(desktop, GA_ROOT)))
+            return true;
+        wchar_t className[32]{};
+        if (!GetClassNameW(foreground, className, static_cast<int>(std::size(className))))
+            return false;
+        return _wcsicmp(className, L"Progman") == 0 ||
+            _wcsicmp(className, L"WorkerW") == 0;
+    }
+
+    bool ShowDesktopProtectionExpired(ULONGLONG now)
+    {
+        if (!showDesktopProtected || !showDesktopProtectUntil) return false;
+        if (now >= showDesktopProtectUntil) return true;
+        const bool desktopForeground = IsDesktopForegroundWindow(GetForegroundWindow());
+        if (desktopForeground)
+        {
+            if (!showDesktopDesktopSeen) showDesktopDesktopSeen = now;
+            return now - showDesktopDesktopSeen >= kShowDesktopRaiseSettleMs;
+        }
+        if (showDesktopDesktopSeen)
+            return now - showDesktopDesktopSeen >= 30;
+        return now - showDesktopProtectStarted >= kShowDesktopRaiseWaitMs;
+    }
+
+    void ClearShowDesktopProtection()
+    {
+        showDesktopProtected = false;
+        showDesktopAction = 0;
+        showDesktopProtectStarted = 0;
+        showDesktopProtectUntil = 0;
+        showDesktopDesktopSeen = 0;
+    }
+
+    void ReleaseShowDesktopTransitionProtection()
+    {
+        if (!showDesktopProtected || !showDesktopProtectUntil) return;
+        if (GetTickCount64() - showDesktopProtectStarted < 150) return;
+        EndShowDesktopProtection();
     }
 
     void EndShowDesktopProtection(DWORD action = 0)
     {
         if (action && showDesktopAction != action) return;
         if (!showDesktopProtected && !showDesktopAction) return;
-        showDesktopProtected = false;
-        showDesktopAction = 0;
+        ClearShowDesktopProtection();
         RestoreOrder();
         if (!windows.empty()) CheckOrder();
     }
@@ -401,12 +507,31 @@ struct NativeWidgetLayer::Impl
             EndShowDesktopProtection(showDesktopAction);
     }
 
+    void SyncDesktopOrder()
+    {
+        if (!services.enabled()) return;
+        if (showDesktopProtected)
+        {
+            if (!ShowDesktopProtectionExpired(GetTickCount64()))
+            {
+                ApplyShowDesktopOrder();
+                return;
+            }
+            ClearShowDesktopProtection();
+        }
+        RestoreOrder();
+    }
+
     void RestoreOrder()
     {
         if (showDesktopProtected)
         {
-            ApplyShowDesktopOrder();
-            return;
+            if (!ShowDesktopProtectionExpired(GetTickCount64()))
+            {
+                ApplyShowDesktopOrder();
+                return;
+            }
+            ClearShowDesktopProtection();
         }
         namespace layer = snowdesktop::floating_dock_rules;
         const auto desktop = services.desktop();
@@ -697,8 +822,7 @@ struct NativeWidgetLayer::Impl
     {
         if (!services.enabled() && (showDesktopProtected || showDesktopAction))
         {
-            showDesktopProtected = false;
-            showDesktopAction = 0;
+            ClearShowDesktopProtection();
             RestoreOrder();
         }
         const bool layout = refresh && (!drag || !services.enabled());
@@ -788,7 +912,13 @@ struct NativeWidgetLayer::Impl
             if (!win.shown)
             {
                 if (showDesktopProtected)
-                    win.scene.SetPopupWindowPairZOrder(win.hwnd, HWND_TOPMOST, true);
+                {
+                    const HWND anchor = LowestOwnTopmostPresentationWindow();
+                    win.scene.SetPopupWindowPairZOrder(win.hwnd,
+                        anchor && IsWindow(anchor) &&
+                            (GetWindowLongPtrW(anchor, GWL_EXSTYLE) & WS_EX_TOPMOST)
+                            ? anchor : HWND_TOPMOST, true);
+                }
                 else
                 {
                     const auto desktop = services.desktop();
@@ -1043,12 +1173,7 @@ struct NativeWidgetLayer::Impl
             drag.reset();
             KillTimer(win.hwnd, kDragTimer);
             if (snowdesktop::private_pointer::Capture() == win.hwnd) snowdesktop::private_pointer::ReleasePointerCapture();
-            if (state.remainingFrame)
-            {
-                (void)HideContent(win, *state.remainingFrame);
-                engine.SetWidgetDesktopVisible(state.drop.remainingMember, false);
-                ProjectStorageViews();
-            }
+            bool committedTransfer = false;
             if (state.hit != Hit::Content)
             {
                 if (cancel || state.drop.kind == DropPreview::Kind::Restore) Preview(state.original);
@@ -1060,12 +1185,34 @@ struct NativeWidgetLayer::Impl
                 else if (state.hit == Hit::Move && state.started && (state.right || state.drop.Transferring()))
                 {
                     if (!services.drop(state.before, screen, state.right, state.drop)) Preview(state.original);
+                    else committedTransfer = true;
                 }
                 else if (state.joined) services.save(items);
                 else if (!EqualRect(&it.rect, &state.before.rect))
                 {
                     nw::Commit(items, index, displays);
                     services.save(items);
+                }
+                if (state.remainingFrame)
+                {
+                    // An accepted transfer keeps this window's remaining-member
+                    // frame visible until the queued layout refresh replaces it.
+                    if (!committedTransfer)
+                    {
+                        // Repaint the prior member before the preview overlay is
+                        // hidden so cancellation cannot expose a blank frame.
+                        engine.SetWidgetDesktopVisible(state.drop.remainingMember, false);
+                        Position(win, it);
+                        win.full = win.dirty = true;
+                        const bool visible = !PresentedId(it).empty() && (!it.hoverOnly ||
+                            (drag && drag->id == it.id) || services.reveal(it, win.hover));
+                        if (Paint(win, it, visible))
+                        {
+                            win.contentVisible = visible;
+                            engine.SetWidgetDesktopVisible(it.contentId, visible);
+                        }
+                    }
+                    ProjectStorageViews();
                 }
                 // A free move already updated this window, its slots and all
                 // saved anchors. Avoid restacking or repainting other cards.
@@ -1331,11 +1478,17 @@ void NativeWidgetLayer::SyncStorageViews()
 void NativeWidgetLayer::CheckOrder() { impl_->CheckOrder(); }
 bool NativeWidgetLayer::HasPresentedWindows() const { return impl_->HasPresentedWindows(); }
 void NativeWidgetLayer::BeginShowDesktopProtection(DWORD action) { impl_->BeginShowDesktopProtection(action); }
+void NativeWidgetLayer::ProtectShowDesktopOrder(DWORD action) { impl_->ProtectShowDesktopOrder(action); }
+void NativeWidgetLayer::ReleaseShowDesktopTransitionProtection()
+{
+    impl_->ReleaseShowDesktopTransitionProtection();
+}
 void NativeWidgetLayer::EndShowDesktopProtection(DWORD action) { impl_->EndShowDesktopProtection(action); }
 void NativeWidgetLayer::ReconcileShowDesktopProtection(DWORD currentAction)
 {
     impl_->ReconcileShowDesktopProtection(currentAction);
 }
+void NativeWidgetLayer::SyncDesktopOrder() { impl_->SyncDesktopOrder(); }
 
 HWND NativeWidgetLayer::CoverageRoot() const
 {
@@ -1798,6 +1951,7 @@ void DesktopApp::RefreshNativeWidgets()
                 nativeWidgets_->RefreshInteraction();
             }
             UpdateBarWidgetReveal();
+            if (IsOtherApplicationAtPoint(screen)) return restore();
             const POINT desktop{screen.x - virtualLeft_, screen.y - virtualTop_};
             snowdesktop::lua_stack::MemberDrag detach;
             if (it.storageId == it.id)

@@ -1,5 +1,6 @@
 #include "app/app.h"
 #include "app/widgets/native_widget_layer.h"
+#include "common/utils.h"
 #include "core/desktop.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "dock/dock_window_transition.h"
@@ -10,10 +11,84 @@
 #include "app/popup/popup_window_pair_z_order.h"
 #include "widgets/group_tab_drag_preview.h"
 #include "ui/render/placement_preview.h"
+#include <dwmapi.h>
+#include <cwchar>
+#include <iterator>
 
 // Compact top-level DComp surface used only for the custom drag ghost. The
 // desktop, floating Dock and popup surfaces keep rendering drop guidance, but
 // no longer submit a second copy of the dragged item on every pointer move.
+
+namespace
+{
+bool IsDesktopRootWindow(HWND window, HWND desktopRoot)
+{
+    if (!window) return false;
+    if (window == GetDesktopWindow() || (desktopRoot && window == desktopRoot)) return true;
+    wchar_t className[64]{};
+    GetClassNameW(window, className, static_cast<int>(std::size(className)));
+    return _wcsicmp(className, L"Progman") == 0 || _wcsicmp(className, L"WorkerW") == 0 ||
+        _wcsicmp(className, L"#32769") == 0 || _wcsicmp(className, L"SHELLDLL_DefView") == 0 ||
+        _wcsicmp(className, L"SysListView32") == 0;
+}
+
+HWND DesktopRootTopLevel(const DesktopWindows& windows)
+{
+    const HWND host = windows.host && IsWindow(windows.host) ? windows.host : FindDesktopWindows().host;
+    return host && IsWindow(host) ? GetAncestor(host, GA_ROOT) : nullptr;
+}
+
+bool IsOtherProcessApplicationWindow(HWND window)
+{
+    if (!window || !IsWindow(window) || !IsWindowVisible(window) || IsIconic(window) ||
+        GetAncestor(window, GA_ROOT) != window)
+        return false;
+    if (IsDesktopRootWindow(window, nullptr)) return false;
+    DWORD process = 0;
+    if (!GetWindowThreadProcessId(window, &process) || !process || process == GetCurrentProcessId())
+        return false;
+    if ((GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TRANSPARENT) != 0) return false;
+    DWORD cloaked = 0;
+    if (SUCCEEDED(DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked)
+        return false;
+    return true;
+}
+}
+
+bool DesktopApp::NativeLandingPreviewActive() const
+{
+    return !IsRectEmpty(&nativeWidgetDropPreview_) && dragPreviewItemIndices_.empty() &&
+        !fileDropDrag_.dragging && !trayDragPreview_;
+}
+
+HWND DesktopApp::LowestDesktopBandApplicationWindow() const
+{
+    const HWND desktopRoot = DesktopRootTopLevel(desktopWindows_);
+    HWND lowest = nullptr;
+    for (HWND window = GetTopWindow(nullptr); window; window = GetWindow(window, GW_HWNDNEXT))
+    {
+        if (IsDesktopRootWindow(window, desktopRoot)) break;
+        if (!IsOtherProcessApplicationWindow(window)) continue;
+        if ((GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0) continue;
+        RECT bounds{};
+        if (!GetWindowRect(window, &bounds) || IsRectEmpty(&bounds)) continue;
+        lowest = window;
+    }
+    return lowest;
+}
+
+bool DesktopApp::IsOtherApplicationAtPoint(POINT screenPoint) const
+{
+    const HWND desktopRoot = DesktopRootTopLevel(desktopWindows_);
+    for (HWND window = GetTopWindow(nullptr); window; window = GetWindow(window, GW_HWNDNEXT))
+    {
+        if (IsDesktopRootWindow(window, desktopRoot)) break;
+        if (!IsOtherProcessApplicationWindow(window)) continue;
+        RECT bounds{};
+        if (GetWindowRect(window, &bounds) && PtInRect(&bounds, screenPoint)) return true;
+    }
+    return false;
+}
 
 bool DesktopApp::CreateDragPreviewWindow()
 {
@@ -106,6 +181,22 @@ void DesktopApp::ApplyDragPreviewLayerPolicy()
                 return false;
         return true;
     };
+    constexpr UINT flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
+    if (NativeLandingPreviewActive())
+    {
+        if (visiblePreview)
+        {
+            const HWND lowest = LowestDesktopBandApplicationWindow();
+            const bool wrongBand =
+                (GetWindowLongPtrW(visiblePreview, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
+            if (wrongBand || (lowest && !zOrder::IsAbove(lowest, visiblePreview)))
+                SetWindowPos(visiblePreview, lowest ? lowest : HWND_NOTOPMOST,
+                    0, 0, 0, 0, flags);
+        }
+        if (visibleHint && (!zOrder::IsTopmost(visibleHint) || !aboveHosts(visibleHint)))
+            SetWindowPos(visibleHint, HWND_TOPMOST, 0, 0, 0, 0, flags);
+        return;
+    }
     const bool previewOrdered = !visiblePreview ||
         (zOrder::IsTopmost(visiblePreview) && aboveHosts(visiblePreview));
     const bool hintOrdered = !visibleHint ||
@@ -113,7 +204,6 @@ void DesktopApp::ApplyDragPreviewLayerPolicy()
             (!visiblePreview || zOrder::IsAbove(visibleHint, visiblePreview)) &&
             aboveHosts(visibleHint));
     if (previewOrdered && hintOrdered) return;
-    constexpr UINT flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
     // Normalize both bands explicitly, bottom to top. An HWND that is itself
     // crossing the TOPMOST boundary is not a reliable insertion anchor.
     HDWP batch = BeginDeferWindowPos((visibleHint ? 1 : 0) + (visiblePreview ? 1 : 0));
@@ -612,6 +702,11 @@ void DesktopApp::PresentDragPreviewWindow(RECT contentBounds, bool pendingFile)
     };
     const bool previewWasVisible =
         IsWindowVisible(dragPreviewHwnd_) != FALSE;
+    const bool landing = NativeLandingPreviewActive();
+    const auto landingAnchor = [&] {
+        const HWND lowest = landing ? LowestDesktopBandApplicationWindow() : nullptr;
+        return lowest ? lowest : HWND_NOTOPMOST;
+    };
     if (snowdesktop::drag_visual_rules::
             ShouldApplyPreviewWindowPlacement(
                 previewWasVisible,
@@ -622,6 +717,10 @@ void DesktopApp::PresentDragPreviewWindow(RECT contentBounds, bool pendingFile)
         const auto zOrder = snowdesktop::drag_visual_rules::
             ResolvePreviewWindowZOrderPolicy(
                 previewWasVisible, hintHwnd_ && IsWindowVisible(hintHwnd_) ? hintHwnd_ : nullptr);
+        const HWND insertAfter = landing ? landingAnchor() : zOrder.insertAfter;
+        const UINT orderFlags = landing
+            ? SWP_NOACTIVATE | SWP_NOOWNERZORDER
+            : zOrder.flags;
         const bool placementSizeChanged =
             !dragPreviewWindowBoundsValid_ ||
             dragPreviewWindowBounds_.right -
@@ -630,10 +729,10 @@ void DesktopApp::PresentDragPreviewWindow(RECT contentBounds, bool pendingFile)
             dragPreviewWindowBounds_.bottom -
                     dragPreviewWindowBounds_.top !=
                 static_cast<LONG>(height);
-        const UINT placementFlags = zOrder.flags |
+        const UINT placementFlags = orderFlags |
             (placementSizeChanged ? 0 : SWP_NOSIZE);
         if (!SetWindowPos(
-                dragPreviewHwnd_, zOrder.insertAfter,
+                dragPreviewHwnd_, insertAfter,
                 screenOrigin.x, screenOrigin.y,
                 static_cast<int>(width),
                 static_cast<int>(height),
@@ -682,10 +781,18 @@ void DesktopApp::PresentDragPreviewWindow(RECT contentBounds, bool pendingFile)
     }
     if (!previewWasVisible)
     {
-        const auto policy = snowdesktop::drag_visual_rules::ResolvePreviewWindowZOrderPolicy(false,
-            hintHwnd_ && IsWindowVisible(hintHwnd_) ? hintHwnd_ : nullptr);
-        SetWindowPos(dragPreviewHwnd_, policy.insertAfter, 0, 0, 0, 0,
-            policy.flags | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+        if (landing)
+        {
+            SetWindowPos(dragPreviewHwnd_, landingAnchor(), 0, 0, 0, 0,
+                SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+        }
+        else
+        {
+            const auto policy = snowdesktop::drag_visual_rules::ResolvePreviewWindowZOrderPolicy(false,
+                hintHwnd_ && IsWindowVisible(hintHwnd_) ? hintHwnd_ : nullptr);
+            SetWindowPos(dragPreviewHwnd_, policy.insertAfter, 0, 0, 0, 0,
+                policy.flags | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+        }
         ApplyDragPreviewLayerPolicy();
     }
 }

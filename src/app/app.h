@@ -936,6 +936,9 @@ private:
     void SyncTrayDragPreviewWindow();
     bool RenderTrayDragPreviewFrame();
     void ApplyDragPreviewLayerPolicy();
+    bool NativeLandingPreviewActive() const;
+    HWND LowestDesktopBandApplicationWindow() const;
+    bool IsOtherApplicationAtPoint(POINT screenPoint) const;
     bool IsDragPresentationOnlyWindow(HWND window) const;
     HWND ResolveWindowBelowDragPreviewAt(
         POINT screenPoint, HWND draggedInput = nullptr) const;

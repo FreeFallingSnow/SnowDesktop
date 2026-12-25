@@ -1974,10 +1974,11 @@ void __cdecl BeforeRaiseDesktop(void* tray, int flags)
     // Explorer passes 3 to minimize the group and 2 to restore it.
     static thread_local bool preparing = false;
     const DWORD lastError = GetLastError();
+    HWND receiver = nullptr;
     if ((flags == 3 || flags == 2) && !preparing)
     {
         const HWND taskbar = showDesktopTaskbar.load();
-        const HWND receiver = reinterpret_cast<HWND>(GetPropW(taskbar, show::kReceiverProperty));
+        receiver = reinterpret_cast<HWND>(GetPropW(taskbar, show::kReceiverProperty));
         DWORD process = 0;
         if (GetWindowThreadProcessId(receiver, &process) &&
             GetPropW(taskbar, snowdesktop::hook_entry::kOwnerProperty) == ULongToHandle(process) &&
@@ -1995,9 +1996,29 @@ void __cdecl BeforeRaiseDesktop(void* tray, int flags)
                 preparing = false;
             }
         }
+        else receiver = nullptr;
     }
     SetLastError(lastError);
+    // Explorer raises the desktop above ordinary windows inside this call.
+    // Keep native widgets in the topmost band below the Dock presentation
+    // before that happens, and release them before a restore raises the apps.
+    if (receiver && (flags == 3 || flags == 2))
+    {
+        const UINT message = flags == 3 ? show::ProtectOrderMessage() : show::ReleaseOrderMessage();
+        if (message)
+        {
+            DWORD_PTR ignored = 0;
+            SendMessageTimeoutW(receiver, message, 0, 0, SMTO_ABORTIFHUNG, show::kSyncOrderBudgetMs, &ignored);
+        }
+    }
     originalRaiseDesktop(tray, flags);
+    // Refresh the anchored order after Explorer moved the desktop.
+    if (receiver && flags == 3)
+        if (const UINT message = show::SyncOrderMessage())
+        {
+            DWORD_PTR ignored = 0;
+            SendMessageTimeoutW(receiver, message, 0, 0, SMTO_ABORTIFHUNG, show::kSyncOrderBudgetMs, &ignored);
+        }
 }
 
 void AttachShowDesktopObserver(const CWPSTRUCT& message)

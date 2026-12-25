@@ -178,6 +178,28 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         if (floatingPopupHwnd_) InvalidateRect(floatingPopupHwnd_, nullptr, FALSE);
         return 0;
     }
+    if (msg >= 0xC000 && msg == snowdesktop::taskbar_hook::show_desktop::SyncOrderMessage())
+    {
+        if (nativeWidgets_)
+        {
+            nativeWidgets_->ReconcileShowDesktopProtection(
+                snowdesktop::dock_minimize::CurrentShowDesktopAction(hwnd));
+            nativeWidgets_->SyncDesktopOrder();
+        }
+        return 0;
+    }
+    if (msg >= 0xC000 && msg == snowdesktop::taskbar_hook::show_desktop::ProtectOrderMessage())
+    {
+        if (nativeWidgets_ && !IsClassicSystemTaskbar())
+            nativeWidgets_->ProtectShowDesktopOrder(
+                snowdesktop::dock_minimize::CurrentShowDesktopAction(hwnd));
+        return 0;
+    }
+    if (msg >= 0xC000 && msg == snowdesktop::taskbar_hook::show_desktop::ReleaseOrderMessage())
+    {
+        if (nativeWidgets_) nativeWidgets_->EndShowDesktopProtection();
+        return 0;
+    }
     if (msg >= 0xC000 && (msg == snowdesktop::taskbar_hook::show_desktop::PrepareMessage() ||
         msg == snowdesktop::taskbar_hook::show_desktop::PrepareMinimizeAllMessage()))
     {
@@ -289,7 +311,16 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         const bool localPrepared = windowEdgeReveal_->StartShellMinimizeBatch(deadline, action, slideToEdge,
             d2dDevice_.Get(), dcompDevice_.Get(), helper ? groupBegin : LARGE_INTEGER{}, dockBoundary,
             deferDockStack);
-        if (!helper) return localPrepared;
+        const auto protectTransition = [&] {
+            if (!minimizeAll && !classicShowDesktop && action && nativeWidgets_ &&
+                nativeWidgets_->HasPresentedWindows())
+                nativeWidgets_->ProtectShowDesktopOrder(action);
+        };
+        if (!helper)
+        {
+            protectTransition();
+            return localPrepared;
+        }
 
         // Both exchanges share Explorer's original deadline.
         const bool helperPrepared = helper->Wait(minimize::RemainingRequestTime(deadline, GetTickCount()));
@@ -311,6 +342,7 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Dock,
             helperPrepared ? L"Show Desktop: administrator window batch prepared" :
                 L"Show Desktop: administrator window batch fell back", DiagnosticLogLevel::Debug);
+        protectTransition();
         return localPrepared || helperPrepared;
     }
     if (msg >= 0xC000 && msg == snowdesktop::dock_minimize::RequestMessage())

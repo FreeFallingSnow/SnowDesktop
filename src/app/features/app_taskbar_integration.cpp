@@ -177,7 +177,13 @@ bool DesktopApp::IsShellDesktopForegroundWindow(HWND window) const
 
 void DesktopApp::HandleDockForegroundInteractionChanged(HWND window, DWORD eventTime)
 {
-    if (nativeWidgets_) nativeWidgets_->CheckOrder();
+    if (nativeWidgets_)
+    {
+        if (window && IsShellDesktopForegroundWindow(window)) nativeWidgets_->SyncDesktopOrder();
+        else if (window && !IsClassicSystemTaskbar())
+            nativeWidgets_->ReleaseShowDesktopTransitionProtection();
+        nativeWidgets_->CheckOrder();
+    }
     if (!dockActivationIntent_.expired() && window && window == GetForegroundWindow())
         ObserveDockActivationSelection(window, eventTime, false);
     if (window)

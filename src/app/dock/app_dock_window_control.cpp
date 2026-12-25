@@ -1,4 +1,6 @@
 #include "app/app.h"
+#include "app/widgets/native_widget_layer.h"
+#include "dock/dock_minimize_protocol.h"
 #include "dock/dock_window_rules.h"
 #include "dock/dock_window_preview.h"
 #include "ui/input/touch_input.h"
@@ -782,6 +784,22 @@ void CALLBACK DesktopApp::DockForegroundWinEventProc(HWINEVENTHOOK,
         }
     }
 
+    if (event == EVENT_OBJECT_REORDER && window == GetDesktopWindow())
+    {
+        snowdesktop::native_tooltip_visibility::QueueFeedbackOrderCheck();
+        const HWND target = dockForegroundNotificationWindow_.load();
+        auto* app = target ? reinterpret_cast<DesktopApp*>(GetWindowLongPtrW(target, GWLP_USERDATA)) : nullptr;
+        if (app)
+        {
+            if (app->nativeWidgets_ &&
+                (app->IsShellDesktopForegroundWindow(GetForegroundWindow()) ||
+                    snowdesktop::dock_minimize::CurrentShowDesktopAction(app->controlHwnd_)))
+                app->nativeWidgets_->SyncDesktopOrder();
+            app->ScheduleReservedLayerCheck();
+        }
+        return;
+    }
+
     if (event >= EVENT_OBJECT_CREATE &&
         (objectId != OBJID_WINDOW || childId != CHILDID_SELF))
         return;
@@ -792,12 +810,10 @@ void CALLBACK DesktopApp::DockForegroundWinEventProc(HWINEVENTHOOK,
     {
         DWORD process = 0;
         if (window) GetWindowThreadProcessId(window, &process);
-        const bool desktopReordered = event == EVENT_OBJECT_REORDER && window == GetDesktopWindow();
-        if (desktopReordered) snowdesktop::native_tooltip_visibility::QueueFeedbackOrderCheck();
         const bool appWindowChanged = process && process != GetCurrentProcessId() &&
             GetAncestor(window, GA_ROOT) == window &&
             (event == EVENT_OBJECT_SHOW || window == dockForegroundWindow_.load());
-        if (desktopReordered || appWindowChanged)
+        if (appWindowChanged)
         {
             const HWND target = dockForegroundNotificationWindow_.load();
             auto* app = target ? reinterpret_cast<DesktopApp*>(GetWindowLongPtrW(target, GWLP_USERDATA)) : nullptr;
