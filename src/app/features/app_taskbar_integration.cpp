@@ -276,7 +276,7 @@ void DesktopApp::UpdateSystemShowDesktopLayerGuard(bool preparingClassicDesktop)
     const bool statusBarPresentation =
         statusBar_ && statusBar_->HasIndependentPresentation();
     const bool nativeWidgetPresentation =
-        nativeWidgets_ && nativeWidgets_->HasPresentedWindows();
+        IsClassicSystemTaskbar() && nativeWidgets_ && nativeWidgets_->HasPresentedWindows();
     const bool protectedSurface =
         (generalSettings_.dockEnabled && floatingDockHostActive_) ||
         statusBarPresentation || nativeWidgetPresentation;
@@ -313,8 +313,14 @@ void DesktopApp::UpdateSystemShowDesktopLayerGuard(bool preparingClassicDesktop)
     if (nativeWidgets_)
     {
         if (action == GuardAction::Start)
-            nativeWidgets_->BeginShowDesktopProtection(
-                snowdesktop::dock_minimize::CurrentShowDesktopAction(receiver));
+        {
+            // Only the classic taskbar needs the widget topmost handoff.
+            // Windows 11 can keep the desktop foreground while an application
+            // is restored, which would strand widgets above application windows.
+            if (IsClassicSystemTaskbar())
+                nativeWidgets_->BeginShowDesktopProtection(
+                    snowdesktop::dock_minimize::CurrentShowDesktopAction(receiver));
+        }
         else if (action == GuardAction::Stop)
             nativeWidgets_->EndShowDesktopProtection();
     }
