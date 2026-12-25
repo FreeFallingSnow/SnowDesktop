@@ -201,16 +201,23 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         // Defer the native order check until after this synchronous Shell call.
         if (!minimizeAll) ScheduleReservedLayerCheck();
         // On an empty classic desktop Explorer still raises WorkerW, but no
-        // application will send MINIMIZESTART to protect the Dock.
-        if (!minimizeAll && IsClassicSystemTaskbar() && generalSettings_.dockEnabled &&
-            floatingDockHostActive_)
+        // application will send MINIMIZESTART to protect the Dock or native
+        // desktop widgets.
+        const bool classicShowDesktop = !minimizeAll && IsClassicSystemTaskbar();
+        const bool protectDock = classicShowDesktop && generalSettings_.dockEnabled &&
+            floatingDockHostActive_;
+        const bool protectNativeWidgets = classicShowDesktop && nativeWidgets_ &&
+            nativeWidgets_->HasPresentedWindows();
+        if (protectDock || protectNativeWidgets)
         {
             dockSystemMinimizeStartedTick_.store(GetTickCount64());
+            if (protectNativeWidgets && action)
+                nativeWidgets_->BeginShowDesktopProtection(action);
             UpdateSystemShowDesktopLayerGuard(true);
             // Explorer can cover the Dock before its desktop takes focus.
             // Protect only confirmed outgoing requests, before computing the
             // animation boundary. Arm cleanup first in case focus never moves.
-            if (action && !systemShowDesktopLayerGuardActive_ && customDesktopVisible_ &&
+            if (protectDock && action && !systemShowDesktopLayerGuardActive_ && customDesktopVisible_ &&
                 !desktopPassthroughActive_)
             {
                 constexpr auto timeout = snowdesktop::floating_dock_rules::kSystemShowDesktopEvidenceWindowMs;
@@ -234,6 +241,17 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                         ApplyFloatingDockLayerPolicy(*host);
                     }
                 }
+            }
+            // The guard may never start if focus does not reach the desktop.
+            // Release the native topmost protection at the same evidence window.
+            if (protectNativeWidgets && action && !systemShowDesktopLayerGuardActive_)
+            {
+                constexpr auto timeout = snowdesktop::floating_dock_rules::kSystemShowDesktopEvidenceWindowMs;
+                uiAnimationScheduler_.ScheduleOnce(static_cast<UINT>(timeout),
+                    [this, action](snowdesktop::UiScheduleToken) {
+                        if (exitRequested_ || systemShowDesktopLayerGuardActive_) return;
+                        if (nativeWidgets_) nativeWidgets_->EndShowDesktopProtection(action);
+                    });
             }
         }
         const bool slideToEdge = !minimizeAll && generalSettings_.nativeWindowSlideAnimationEnabled;

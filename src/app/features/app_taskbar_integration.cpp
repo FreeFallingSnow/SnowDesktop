@@ -68,7 +68,9 @@ void DesktopApp::StartDockForegroundMonitor()
     dockSystemMinimizeStartedTick_.store(0);
     systemShowDesktopLayerGuardActive_ = false;
     systemShowDesktopLastProtectedForegroundTick_ = 0;
-    // A monitor restart must not leave the bar in a stale protected band.
+    // A monitor restart must not leave the bar or native widgets in a stale
+    // protected band.
+    if (nativeWidgets_) nativeWidgets_->EndShowDesktopProtection();
     if (statusBar_) statusBar_->SetSystemShowDesktopActive(false);
     dockForegroundEventHook_ = SetWinEventHook(EVENT_SYSTEM_FOREGROUND,
         EVENT_SYSTEM_FOREGROUND, nullptr, &DesktopApp::DockForegroundWinEventProc,
@@ -131,8 +133,9 @@ void DesktopApp::StopDockForegroundMonitor()
     dockSystemMinimizeStartedTick_.store(0);
     systemShowDesktopLayerGuardActive_ = false;
     systemShowDesktopLastProtectedForegroundTick_ = 0;
-    // The bar outlives this monitor across Explorer/topology recovery; drop its
-    // protection instead of leaving a stale TOPMOST/visible guard behind.
+    // The bar and native widgets outlive this monitor across Explorer/topology
+    // recovery; drop their protection instead of leaving a stale TOPMOST guard.
+    if (nativeWidgets_) nativeWidgets_->EndShowDesktopProtection();
     if (statusBar_) statusBar_->SetSystemShowDesktopActive(false);
     windowObservationRevision_.store(0);
     dockWindowListChangedTick_.store(0);
@@ -267,14 +270,16 @@ void DesktopApp::UpdateSystemShowDesktopLayerGuard(bool preparingClassicDesktop)
     if (foregroundKind == Foreground::ShellDesktop ||
         foregroundKind == Foreground::DesktopSurface)
         systemShowDesktopLastProtectedForegroundTick_ = now;
-    // One Shell transition protects every presented surface: the Dock layer and
-    // an independent status bar that Explorer would otherwise take with the
-    // other top-level windows.
+    // One Shell transition protects every presented surface: the Dock layer,
+    // native desktop widgets and an independent status bar that Explorer would
+    // otherwise take with the other top-level windows.
     const bool statusBarPresentation =
         statusBar_ && statusBar_->HasIndependentPresentation();
+    const bool nativeWidgetPresentation =
+        nativeWidgets_ && nativeWidgets_->HasPresentedWindows();
     const bool protectedSurface =
         (generalSettings_.dockEnabled && floatingDockHostActive_) ||
-        statusBarPresentation;
+        statusBarPresentation || nativeWidgetPresentation;
     const GuardAction action =
         snowdesktop::floating_dock_rules::
             ResolveSystemShowDesktopLayerGuardAction(
@@ -284,8 +289,14 @@ void DesktopApp::UpdateSystemShowDesktopLayerGuard(bool preparingClassicDesktop)
                 evidenceTick,
                 now,
                 systemShowDesktopLastProtectedForegroundTick_);
+    const HWND receiver = controlHwnd_ && IsWindow(controlHwnd_) ? controlHwnd_ : hwnd_;
     if (action == GuardAction::None)
+    {
+        if (!systemShowDesktopLayerGuardActive_ && nativeWidgets_)
+            nativeWidgets_->ReconcileShowDesktopProtection(
+                snowdesktop::dock_minimize::CurrentShowDesktopAction(receiver));
         return;
+    }
     // Once an application owns the foreground, the transition images can
     // finish independently. They must not prolong the Dock's topmost guard.
     systemShowDesktopLayerGuardActive_ =
@@ -298,6 +309,14 @@ void DesktopApp::UpdateSystemShowDesktopLayerGuard(bool preparingClassicDesktop)
         ULONGLONG consumedEvidence = evidenceTick;
         dockSystemMinimizeStartedTick_.compare_exchange_strong(
             consumedEvidence, 0);
+    }
+    if (nativeWidgets_)
+    {
+        if (action == GuardAction::Start)
+            nativeWidgets_->BeginShowDesktopProtection(
+                snowdesktop::dock_minimize::CurrentShowDesktopAction(receiver));
+        else if (action == GuardAction::Stop)
+            nativeWidgets_->EndShowDesktopProtection();
     }
     wchar_t guardTrace[256]{};
     swprintf_s(guardTrace,

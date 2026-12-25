@@ -83,6 +83,10 @@ public:
     std::optional<Presentation> Inspect(const std::wstring& owner) const;
     void SyncStorageViews();
     void CheckOrder();
+    bool HasPresentedWindows() const;
+    void BeginShowDesktopProtection(DWORD action);
+    void EndShowDesktopProtection(DWORD action = 0);
+    void ReconcileShowDesktopProtection(DWORD currentAction);
     HWND CoverageRoot() const;
     void SetCoverage(std::span<const RECT> screenRects);
     void CancelInput();

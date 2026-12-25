@@ -147,6 +147,8 @@ struct NativeWidgetLayer::Impl
     std::optional<Drag> drag;
     bool refresh = false, posted = false, again = false;
     bool dragging = false;
+    bool showDesktopProtected = false;
+    DWORD showDesktopAction = 0;
     int depth = 0;
     ULONGLONG checkUntil = 0;
     bool checkOrder = false;
@@ -361,11 +363,63 @@ struct NativeWidgetLayer::Impl
         Wake();
     }
 
+    bool HasPresentedWindows() const
+    {
+        return std::ranges::any_of(windows, [](const auto& entry) {
+            return entry.second.shown && entry.second.hwnd && IsWindow(entry.second.hwnd);
+        });
+    }
+
+    void ApplyShowDesktopOrder()
+    {
+        for (auto& [id, win] : windows)
+            if (win.shown && win.hwnd && IsWindow(win.hwnd))
+                win.scene.SetPopupWindowPairZOrder(win.hwnd, HWND_TOPMOST, true);
+    }
+
+    void BeginShowDesktopProtection(DWORD action)
+    {
+        showDesktopAction = action;
+        showDesktopProtected = true;
+        ApplyShowDesktopOrder();
+        CheckOrder();
+    }
+
+    void EndShowDesktopProtection(DWORD action = 0)
+    {
+        if (action && showDesktopAction != action) return;
+        if (!showDesktopProtected && !showDesktopAction) return;
+        showDesktopProtected = false;
+        showDesktopAction = 0;
+        RestoreOrder();
+        if (!windows.empty()) CheckOrder();
+    }
+
+    void ReconcileShowDesktopProtection(DWORD currentAction)
+    {
+        if (showDesktopProtected && showDesktopAction && showDesktopAction != currentAction)
+            EndShowDesktopProtection(showDesktopAction);
+    }
+
     void RestoreOrder()
     {
+        if (showDesktopProtected)
+        {
+            ApplyShowDesktopOrder();
+            return;
+        }
         namespace layer = snowdesktop::floating_dock_rules;
         const auto desktop = services.desktop();
-        if (!desktop || !IsWindow(desktop)) return;
+        if (!desktop || !IsWindow(desktop))
+        {
+            // A released pair must not remain topmost while Explorer's desktop
+            // host is between moves.
+            for (auto& [id, win] : windows)
+                if (win.shown && win.hwnd && IsWindow(win.hwnd) &&
+                    (GetWindowLongPtrW(win.hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST))
+                    win.scene.SetPopupWindowPairZOrder(win.hwnd, HWND_NOTOPMOST, false);
+            return;
+        }
         const auto application = [&](HWND w) {
             return IsWindowVisible(w) && !IsIconic(w) && (services.dock(w) || IsDockTaskWindow(w));
         };
@@ -641,6 +695,12 @@ struct NativeWidgetLayer::Impl
 
     void Update()
     {
+        if (!services.enabled() && (showDesktopProtected || showDesktopAction))
+        {
+            showDesktopProtected = false;
+            showDesktopAction = 0;
+            RestoreOrder();
+        }
         const bool layout = refresh && (!drag || !services.enabled());
         if (layout)
         {
@@ -727,13 +787,18 @@ struct NativeWidgetLayer::Impl
             if (covered) SetOcclusion(win, it, true);
             if (!win.shown)
             {
-                const auto desktop = services.desktop();
-                if (desktop && IsWindow(desktop))
+                if (showDesktopProtected)
+                    win.scene.SetPopupWindowPairZOrder(win.hwnd, HWND_TOPMOST, true);
+                else
                 {
-                    auto after = GetWindow(desktop, GW_HWNDPREV);
-                    win.scene.SetPopupWindowPairZOrder(win.hwnd,
-                        after && !(GetWindowLongPtrW(after, GWL_EXSTYLE) & WS_EX_TOPMOST)
-                            ? after : HWND_NOTOPMOST, false);
+                    const auto desktop = services.desktop();
+                    if (desktop && IsWindow(desktop))
+                    {
+                        auto after = GetWindow(desktop, GW_HWNDPREV);
+                        win.scene.SetPopupWindowPairZOrder(win.hwnd,
+                            after && !(GetWindowLongPtrW(after, GWL_EXSTYLE) & WS_EX_TOPMOST)
+                                ? after : HWND_NOTOPMOST, false);
+                    }
                 }
                 win.scene.SetExcludedFromPeek(true);
                 win.scene.ShowPopupWindowPair(win.hwnd);
@@ -1264,6 +1329,13 @@ void NativeWidgetLayer::SyncStorageViews()
 }
 
 void NativeWidgetLayer::CheckOrder() { impl_->CheckOrder(); }
+bool NativeWidgetLayer::HasPresentedWindows() const { return impl_->HasPresentedWindows(); }
+void NativeWidgetLayer::BeginShowDesktopProtection(DWORD action) { impl_->BeginShowDesktopProtection(action); }
+void NativeWidgetLayer::EndShowDesktopProtection(DWORD action) { impl_->EndShowDesktopProtection(action); }
+void NativeWidgetLayer::ReconcileShowDesktopProtection(DWORD currentAction)
+{
+    impl_->ReconcileShowDesktopProtection(currentAction);
+}
 
 HWND NativeWidgetLayer::CoverageRoot() const
 {
@@ -1606,7 +1678,13 @@ void DesktopApp::RefreshNativeWidgets()
         };
         s.modal = [this] { return !luaWidgetPanelRequest_.widgetId.empty() && luaWidgetPanelRequest_.modal; };
         s.desktop = [this] {
-            const HWND host = IsWindow(desktopWindows_.host) ? desktopWindows_.host : FindDesktopWindows().host;
+            const HWND cached = desktopWindows_.host;
+            if (cached && IsWindow(cached) &&
+                FindWindowExW(cached, nullptr, L"SHELLDLL_DefView", nullptr))
+                return GetAncestor(cached, GA_ROOT);
+            const HWND live = FindDesktopWindows().host;
+            const HWND host = IsWindow(live) ? live :
+                IsWindow(cached) ? cached : nullptr;
             return host ? GetAncestor(host, GA_ROOT) : nullptr;
         };
         s.dock = [this](HWND w) { return IsPersistentDockHostWindow(w) || IsPersistentDockBackdropWindow(w); };
