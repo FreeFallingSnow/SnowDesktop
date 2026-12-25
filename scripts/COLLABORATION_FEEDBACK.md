@@ -70,6 +70,7 @@
 | [CF-045](#cf-045-历史任务累积后阻断新任务登记) | P1 | 历史任务累积后阻断新任务登记，在线状态超出 DSH 读取预算 | 归档压力策略及 DSH、网页看板隔离验证通过，待 DSH Host 加载验证 |
 | [CF-046](#cf-046-验收反馈中的右尖括号触发批处理重定向) | P2 | PowerShell 调用批处理入口时，反馈文本中的右尖括号触发重定向 | 已确认，改述反馈后登记成功 |
 | [CF-047](#cf-047-候选槽切换后无法续读已完成批次) | P2 | 续接 wait 报候选槽变化，status 仍能读取原批次通过结果 | 已核对归档并提交，等待入口待处理 |
+| [CF-049](#cf-049-windowsapps-powershell-7-别名启动失败后回退-ps51-缺少-ulong) | P1 | Store 版 PowerShell 7 别名启动失败后回退到不兼容 `[ulong]` 的 PowerShell 5.1 | 已确认，环境变量固定真实路径可恢复，入口待修复 |
 
 ### 2026-11-21 处理与证据
 
@@ -986,3 +987,9 @@
 - **实测（2026-12-21）**。Task `native-widget-menu`，批次 `29b6c42aceab404bb00ceaf0f066c7f0`，Run `5dbebd64d7dd4bd7af2762c6c0caacc4`，`scripts/build.bat ready-and-wait` 返回 15 项通过，首次激活报 `restored-after-failure`、`New application exited during startup: 0`。宿主日志显示 PID 30276 启动，命令行带 `--wait-for-pid=35356`，控制客户端识别到映像为激活备份中的 `SnowDesktop.exe.failed`，拒绝 IPC。未确认进程交接的触发方。
 - **影响与处理**。首次回执留存任务目录。复用同一 Run 执行 `scripts/build_activate.ps1 -ArtifactRun 5dbebd64d7dd4bd7af2762c6c0caacc4`，正常退出 PID 30276，补切成功，PID 40904、安装哈希和 IPC 已核对，无重复编译。
 - **后续**。激活器在启动进程早退时应核对控制端实际映像和交接状态，避免将仍在运行的映像移到回退目录。
+
+### CF-049 WindowsApps PowerShell 7 别名启动失败后回退 PS5.1 缺少 [ulong]
+
+- **实测（2026-12-25）**。Task `native-widget-win10-show-desktop` 的首次批次 `0b9e0684ad2041b48da50a29b20e6e59` 修订 0、Run `634674a9538640c295242a20e3d7aaad` 在 `ready-and-wait` 预检阶段失败。`build_entry.ps1` 从 `where pwsh.exe` 选中 Store 版别名 `C:\Users\guoyunzhe\AppData\Local\Microsoft\WindowsApps\pwsh.exe`，原生 `CreateProcess` 报“系统无法访问此文件”；随后回退 Windows PowerShell 5.1，在队列阶段报 `找不到类型 [ulong]`。将 `SNOWDESKTOP_ENTRY_POWERSHELL` 固定为同一包的真实路径 `C:\Program Files\WindowsApps\Microsoft.PowerShell_7.7.1.0_x64__8wekyb3d8bbwe\pwsh.exe` 后恢复成功：批次 `2a88ca02c7d74f9eab220ee4a2ee308c` 的标准 Release 构建与激活通过。启动证据：`.build/collaboration/runs/634674a9538640c295242a20e3d7aaad.stdout.log.startup-1.json`；失败回执：`.build/collaboration/runs/634674a9538640c295242a20e3d7aaad.json`。
+- **影响**。标准入口首次构建在开始前失败并消耗一次批次登记和恢复；回执只显示回退后 5.1 的 `[ulong]` 异常，未指出 PowerShell 选择问题，需要手动诊断并固定环境变量。首次尝试没有产生构建或测试结果。
+- **下一步**。`powershell_runtime.bat`/`build_entry.ps1` 在选择 PowerShell 7 后验证真实可执行路径或探测 Store 包路径；若必须回退 5.1，应明确报告不兼容语法或避开仅 PowerShell 7 支持的类型。状态：已确认，待处理。
