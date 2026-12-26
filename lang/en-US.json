@@ -3427,5 +3427,9 @@
   "settings.pages.nativeGridHint": "Columns and rows set widget size. Drag widgets freely. Secondary displays are ordered left to right, then top to bottom. Recover widgets that do not fit from the tray overflow menu.",
   "settings.pages.nativePrimary": "Windows primary display",
   "statusBar.summonOnlyWhenMaximizedApps": "Don’t reserve screen space for maximized apps",
-  "statusBar.summonOnlyWhenMaximizedApps.description": "Selected apps can cover the standalone status bar when maximized. Reveal it from the screen edge. A merged bar follows the Dock."
+  "statusBar.summonOnlyWhenMaximizedApps.description": "Selected apps can cover the standalone status bar when maximized. Reveal it from the screen edge. A merged bar follows the Dock.",
+  "statusBar.reserveScreenSpace": "Keep maximized windows clear of the status bar",
+  "statusBar.reserveScreenSpace.description": "Reserve space for the standalone status bar. When off, windows can cover the bar. Reveal it from the screen edge.",
+  "settings.dock.maximizedAppExceptions": "Don’t reserve screen space for maximized apps",
+  "settings.dock.maximizedAppExceptions.description": "Selected apps can cover the standalone Dock on their display when maximized. Reveal the Dock from the screen edge."
 }

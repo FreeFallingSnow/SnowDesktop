@@ -3427,5 +3427,9 @@
   "settings.pages.nativeGridHint": "As colunas e linhas definem o tamanho dos widgets. Mova-os livremente. As telas secundárias são ordenadas da esquerda para a direita e depois de cima para baixo. Recupere os widgets que não couberem no menu de excesso da bandeja do sistema.",
   "settings.pages.nativePrimary": "Tela principal do Windows",
   "statusBar.summonOnlyWhenMaximizedApps": "Não reservar espaço ao maximizar aplicativos",
-  "statusBar.summonOnlyWhenMaximizedApps.description": "Ao serem maximizados, os aplicativos selecionados podem cobrir a barra de status independente. Use a borda da tela para exibi-la. A barra mesclada segue o Dock."
+  "statusBar.summonOnlyWhenMaximizedApps.description": "Ao serem maximizados, os aplicativos selecionados podem cobrir a barra de status independente. Use a borda da tela para exibi-la. A barra mesclada segue o Dock.",
+  "statusBar.reserveScreenSpace": "Impedir que janelas maximizadas cubram a barra de status",
+  "statusBar.reserveScreenSpace.description": "Reserva espaço para a barra de status independente. Se desativado, as janelas podem cobri-la. Use a borda da tela para exibi-la.",
+  "settings.dock.maximizedAppExceptions": "Não reservar espaço ao maximizar aplicativos",
+  "settings.dock.maximizedAppExceptions.description": "Ao serem maximizados, os aplicativos selecionados podem cobrir o Dock independente na tela em que estão. Use a borda da tela para exibi-lo."
 }

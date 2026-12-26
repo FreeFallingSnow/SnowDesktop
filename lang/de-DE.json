@@ -3427,5 +3427,9 @@
   "settings.pages.nativeGridHint": "Spalten und Zeilen bestimmen die Widgetgröße. Widgets lassen sich frei verschieben. Weitere Bildschirme sind von links nach rechts, dann von oben nach unten sortiert. Widgets ohne Platz finden Sie im Überlaufmenü im Infobereich.",
   "settings.pages.nativePrimary": "Windows-Hauptbildschirm",
   "statusBar.summonOnlyWhenMaximizedApps": "Bei maximierten Apps keinen Platz reservieren",
-  "statusBar.summonOnlyWhenMaximizedApps.description": "Maximierte Apps aus der Liste können die separate Statusleiste verdecken. Rufe sie am Bildschirmrand auf. Eine kombinierte Leiste folgt dem Dock."
+  "statusBar.summonOnlyWhenMaximizedApps.description": "Maximierte Apps aus der Liste können die separate Statusleiste verdecken. Rufe sie am Bildschirmrand auf. Eine kombinierte Leiste folgt dem Dock.",
+  "statusBar.reserveScreenSpace": "Maximierte Fenster halten die Statusleiste frei",
+  "statusBar.reserveScreenSpace.description": "Platz für die eigenständige Statusleiste reservieren. Ist die Option aus, können Fenster die Leiste verdecken. Am Bildschirmrand lässt sie sich einblenden.",
+  "settings.dock.maximizedAppExceptions": "Keinen Platz für maximierte Apps reservieren",
+  "settings.dock.maximizedAppExceptions.description": "Maximierte Fenster ausgewählter Apps können das eigenständige Dock auf ihrem Bildschirm verdecken. Am Bildschirmrand lässt es sich einblenden."
 }

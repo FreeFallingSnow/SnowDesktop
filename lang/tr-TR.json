@@ -3427,5 +3427,9 @@
   "settings.pages.nativeGridHint": "Sütun ve satır sayısı bileşen boyutunu belirler. Bileşenleri serbestçe taşıyabilirsiniz. İkincil ekranlar soldan sağa, ardından yukarıdan aşağıya sıralanır. Sığmayan bileşenleri sistem tepsisindeki taşma menüsünden geri alabilirsiniz.",
   "settings.pages.nativePrimary": "Windows ana ekranı",
   "statusBar.summonOnlyWhenMaximizedApps": "Uygulamalar ekranı kapladığında yer ayırma",
-  "statusBar.summonOnlyWhenMaximizedApps.description": "Seçilen uygulamalar ekranı kapladığında bağımsız durum çubuğunu örtebilir. Çubuğu ekran kenarından çağırabilirsiniz. Birleşik çubuk Dock ayarlarını izler."
+  "statusBar.summonOnlyWhenMaximizedApps.description": "Seçilen uygulamalar ekranı kapladığında bağımsız durum çubuğunu örtebilir. Çubuğu ekran kenarından çağırabilirsiniz. Birleşik çubuk Dock ayarlarını izler.",
+  "statusBar.reserveScreenSpace": "Ekranı kaplayan pencereler durum çubuğunu örtmesin",
+  "statusBar.reserveScreenSpace.description": "Bağımsız durum çubuğu için yer ayırır. Kapalıyken pencereler çubuğu örtebilir. Çubuğu ekran kenarından çağırabilirsiniz.",
+  "settings.dock.maximizedAppExceptions": "Uygulamalar ekranı kapladığında yer ayırma",
+  "settings.dock.maximizedAppExceptions.description": "Seçilen uygulamalar ekranı kapladığında o ekrandaki bağımsız Dock’u örtebilir. Dock’u ekran kenarından çağırabilirsiniz."
 }

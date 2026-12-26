@@ -3427,5 +3427,9 @@
   "settings.pages.nativeGridHint": "Kolumny i wiersze określają rozmiar widżetów. Możesz je swobodnie przesuwać. Dodatkowe ekrany są uporządkowane od lewej do prawej, następnie od góry do dołu. Widżety, które się nie mieszczą, przywrócisz w menu przepełnienia w zasobniku systemowym.",
   "settings.pages.nativePrimary": "Ekran główny systemu Windows",
   "statusBar.summonOnlyWhenMaximizedApps": "Nie rezerwuj miejsca po zmaksymalizowaniu aplikacji",
-  "statusBar.summonOnlyWhenMaximizedApps.description": "Zmaksymalizowane okna wybranych aplikacji mogą zasłaniać osobny pasek stanu. Możesz go wywołać przy krawędzi ekranu. Połączony pasek działa zgodnie z ustawieniami Docka."
+  "statusBar.summonOnlyWhenMaximizedApps.description": "Zmaksymalizowane okna wybranych aplikacji mogą zasłaniać osobny pasek stanu. Możesz go wywołać przy krawędzi ekranu. Połączony pasek działa zgodnie z ustawieniami Docka.",
+  "statusBar.reserveScreenSpace": "Zmaksymalizowane okna nie zasłaniają paska stanu",
+  "statusBar.reserveScreenSpace.description": "Rezerwuje miejsce na osobny pasek stanu. Po wyłączeniu okna mogą go zasłonić. Możesz go wywołać przy krawędzi ekranu.",
+  "settings.dock.maximizedAppExceptions": "Nie rezerwuj miejsca po zmaksymalizowaniu aplikacji",
+  "settings.dock.maximizedAppExceptions.description": "Zmaksymalizowane okna wybranych aplikacji mogą zasłaniać osobny Dock na danym ekranie. Możesz go wywołać przy krawędzi ekranu."
 }
