@@ -13,6 +13,7 @@ std::vector<std::wstring> ParseCategoryExtensionList(const std::wstring& text);
 std::wstring NormalizeCategoryExtensionText(const std::wstring& text);
 std::vector<std::wstring> GetCategoryOrder(const CategorySettings& settings);
 std::wstring GetCategoryLabel(const CategorySettings& settings, const std::wstring& categoryId);
+std::wstring CategoryIdForDirectory(const CategorySettings& settings);
 std::wstring CategoryIdForExtension(const CategorySettings& settings, const std::wstring& extensionUpper);
 std::wstring CategoryIdForItemType(const CategorySettings& settings, const std::wstring& extensionUpper,
     const snowdesktop::category_collection_rules::ShortcutTarget& target);

@@ -74,7 +74,7 @@ static std::wstring FileCategoryIdForItem(const DesktopItem& item, const Categor
     if (!namespaceCategory.empty()) return namespaceCategory;
     const std::wstring ext = DesktopItemExtensionUpper(item);
     if (IsFilesystemFolder(item))
-        return IsCategoryRuleEnabled(settings, L"folders") ? L"folders" : L"others";
+        return CategoryIdForDirectory(settings);
     std::wstring categoryId = CategoryIdForItemType(settings, ext, item.shortcutTarget);
     if (!categoryId.empty())
         return categoryId;

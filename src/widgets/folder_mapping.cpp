@@ -46,7 +46,7 @@ static std::wstring FolderEntryCategoryId(
     const FolderEntry& entry, const CategorySettings& settings)
 {
     if (entry.isDirectory)
-        return IsCategoryRuleEnabled(settings, L"folders") ? L"folders" : L"others";
+        return CategoryIdForDirectory(settings);
     std::wstring categoryId =
         CategoryIdForItemType(settings, ToUpperInvariant(PathFindExtensionW(entry.name.c_str())), entry.shortcutTarget);
     return categoryId.empty() ? (entry.isApplicationShortcut && IsCategoryRuleEnabled(settings, L"programs") ? L"programs" : L"others") : categoryId;
