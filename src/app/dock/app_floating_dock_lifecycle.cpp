@@ -583,7 +583,9 @@ void DesktopApp::UpdateFloatingDockEdgeSwipe()
 {
     if (ExplorerRecoveryActive()) return;
     namespace inputTrace = snowdesktop::dock_input_diagnostics;
-    const auto observedPresses = snowdesktop::window_support::WindowSupport().PointerPresses();
+    // Sample position, presses and held buttons from the same input device.
+    const bool privateInput = snowdesktop::private_pointer::Active();
+    const auto observedPresses = privateInput ? 0u : snowdesktop::window_support::WindowSupport().PointerPresses();
     const bool externalTouchPress = (observedPresses & snowdesktop::window_support::PointerTouchPress) != 0;
     inputTrace::Scope trace(floatingDockVisible_ || floatingDockKeyboardSessionActive_,
         static_cast<bool>(floatingDockEdgeSwipeMouseHook_));
@@ -717,7 +719,7 @@ void DesktopApp::UpdateFloatingDockEdgeSwipe()
     constexpr UINT leftButtonBit = 1u << 0;
     constexpr UINT rightButtonBit = 1u << 1;
     constexpr UINT middleButtonBit = 1u << 2;
-    const auto observedButtons = snowdesktop::window_support::WindowSupport().PointerButtons();
+    const auto observedButtons = privateInput ? std::nullopt : snowdesktop::window_support::WindowSupport().PointerButtons();
     const SHORT leftState = observedButtons
         ? static_cast<SHORT>(((*observedButtons & leftButtonBit) ? 0x8000 : 0) | ((observedPresses & leftButtonBit) ? 1 : 0))
         : snowdesktop::private_pointer::AsyncKeyState(VK_LBUTTON);
@@ -791,7 +793,10 @@ void DesktopApp::UpdateFloatingDockEdgeSwipe()
     }
 
     POINT cursor{};
-    if (!snowdesktop::window_support::WindowSupport().PointerPosition(cursor))
+    const bool cursorKnown = privateInput
+        ? snowdesktop::private_pointer::CursorPosition(&cursor) != FALSE
+        : snowdesktop::window_support::WindowSupport().PointerPosition(cursor);
+    if (!cursorKnown)
     {
         trace.sample.outcome = L"cursor-unavailable";
         floatingDockExternalPointerDrag_.Reset();
