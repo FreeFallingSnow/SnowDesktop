@@ -675,11 +675,18 @@ void DesktopApp::UpdateFloatingDockEdgeSwipe()
     {
         if (!host || !host->active || !host->container ||
             desktopPassthroughActive_ || HasActiveContextMenuSession() ||
-            !host->hwnd || (!IsWindowVisible(host->hwnd) && !host->hiddenForFullscreenLayer) ||
+            !host->hwnd || (!IsWindowVisible(host->hwnd) && !host->hiddenForFullscreenLayer &&
+                !host->deferredDesktopReturn) ||
             host->container->IsMergedWithStatusBar() ||
             layerNow < host->desktopLayerRestoreRetryTick)
             continue;
 
+        // Placement alone cannot bring a deferred, hidden desktop pair back.
+        if (host->deferredDesktopReturn)
+        {
+            UpdatePersistentDockHostVisibility(*host);
+            continue;
+        }
         const bool topmostRetry = host->topmostLayerExpected && host->desktopLayerRestorePending;
         if (topmostRetry ||
             (!systemShowDesktopLayerGuardActive_ &&

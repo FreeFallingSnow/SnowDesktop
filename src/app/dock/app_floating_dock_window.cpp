@@ -587,6 +587,7 @@ void DesktopApp::UpdatePersistentDockHostVisibility(
     if (host.updatingMergedPresentation) return;
     if (ExplorerRecoveryActive())
     {
+        host.deferredDesktopReturn = false;
         host.updatingMergedPresentation = true;
         ResetMergedDockPresentation(host);
         host.backdrop.HidePopupWindowPair(host.hwnd);
@@ -608,6 +609,10 @@ void DesktopApp::UpdatePersistentDockHostVisibility(
     } promotionInput{*this, host.hwnd};
     const bool merged = host.container && host.container->IsMergedWithStatusBar();
     const auto layout = DockLayoutForMonitor(host.monitor);
+    if (host.deferredDesktopReturn && (merged || layout.showOnlyWhenSummoned ||
+        IsPersistentDockHostEffectivelyFloating(host) || host.ShouldKeepReservedFloatingLayer()))
+        host.deferredDesktopReturn = false;
+    bool returningToDesktop = host.deferredDesktopReturn;
     // A reservation can be enabled during a reveal or collapse.
     if (host.occludedFloatingPresentation && (merged || layout.showOnlyWhenSummoned ||
         (dockAppBars_ && dockAppBars_->ReservesSpace(host.monitor))))
@@ -626,6 +631,7 @@ void DesktopApp::UpdatePersistentDockHostVisibility(
         !IsPersistentDockHostEffectivelyFloating(host) &&
         !host.mergedAnimation.IsAnimating() && !IsWindowVisible(host.hwnd))
     {
+        returningToDesktop = true;
         host.occludedFloatingPresentation = false;
         ResetMergedDockPresentation(host);
     }
@@ -760,6 +766,7 @@ void DesktopApp::UpdatePersistentDockHostVisibility(
             return;
         // A synchronous collapse has no timer to return the window pair to
         // its regular desktop presentation. Do so before leaving this pass.
+        returningToDesktop = true;
         host.occludedFloatingPresentation = false;
     }
     if (host.mergedPresentationActive) ResetMergedDockPresentation(host);
@@ -768,6 +775,7 @@ void DesktopApp::UpdatePersistentDockHostVisibility(
         ShouldShowPersistentDockHost(host);
     if (!shouldShow)
     {
+        host.deferredDesktopReturn = false;
         if (host.container && host.container->IsMergedWithStatusBar() &&
             MonitorFromRect(&dockWindowPreviewAnchorScreen_, MONITOR_DEFAULTTONULL) == host.monitor)
             HideDockWindowPreview();
@@ -780,7 +788,25 @@ void DesktopApp::UpdatePersistentDockHostVisibility(
         return;
     }
 
+    // A failed demotion can leave a non-topmost Dock above the covering app.
+    // A nested policy call also has no result until the outer placement ends.
+    const auto deferCoveredReturn = [&] {
+        if (!returningToDesktop || host.hiddenForFullscreenLayer || host.topmostLayerExpected ||
+            (!host.desktopLayerRestorePending && !dockWindowTransitionLayerUpdateActive_))
+            return false;
+        // The user may have summoned the Dock again or removed the cover.
+        if (IsPersistentDockHostEffectivelyFloating(host) || !IsPersistentDockDesktopBandOccluded(host))
+            return false;
+        if (!host.deferredDesktopReturn)
+            WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Dock,
+                L"Dock desktop return deferred: covered, placement unconfirmed", DiagnosticLogLevel::Debug);
+        host.deferredDesktopReturn = true;
+        if (IsWindowVisible(host.hwnd)) host.backdrop.HidePopupWindowPair(host.hwnd);
+        return true;
+    };
     ApplyFloatingDockLayerPolicy(host);
+    if (deferCoveredReturn()) return;
+    host.deferredDesktopReturn = false;
     // Desktop/floating transitions keep the pair visible and only change its
     // Z-order band. Avoid issuing a redundant SHOWWINDOW transaction, which
     // can make DWM re-evaluate the native backdrop source for one frame.
@@ -790,8 +816,12 @@ void DesktopApp::UpdatePersistentDockHostVisibility(
         host.backdrop.ShowPopupWindowPair(host.hwnd);
     else
         ShowWindow(host.hwnd, SW_SHOWNOACTIVATE);
-    if (dockWindowTransition_ && dockWindowTransition_->GetPresentationWindow())
+    // Showing the HWNDs can change their order after the hidden placement.
+    if (returningToDesktop || (dockWindowTransition_ && dockWindowTransition_->GetPresentationWindow()))
+    {
         ApplyFloatingDockLayerPolicy(host);
+        deferCoveredReturn();
+    }
 }
 
 bool DesktopApp::PersistentDockHost::StartCompositionSlide(

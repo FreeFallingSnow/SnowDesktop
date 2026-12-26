@@ -124,6 +124,8 @@ struct DesktopApp::PersistentDockHost
     // An outgoing Shell request can precede the desktop foreground change.
     DWORD preparingShowDesktopAction = 0;
     bool desktopLayerRestorePending = false;
+    // Only a completed, occluded collapse may defer showing the desktop pair.
+    bool deferredDesktopReturn = false;
     ULONGLONG desktopLayerRestoreRetryTick = 0;
     HWND desktopLayerForegroundWindow = nullptr;
     bool hiddenForFullscreenLayer = false;
