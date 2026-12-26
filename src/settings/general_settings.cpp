@@ -34,20 +34,8 @@ void NormalizeGameModeSettings(GameModeSettings& settings)
     if (!settings.hotkeyVirtualKey) settings.hotkeyModifiers = 0;
 
     using namespace snowdesktop::dock_fullscreen;
-    const auto normalize = [](std::vector<std::wstring>& paths) {
-        std::vector<std::wstring> unique;
-        for (auto& path : paths)
-        {
-            if (unique.size() == GameModeSettings::MaxApplications) break;
-            auto executable = NormalizeExecutable(std::move(path));
-            if (!executable.empty() && std::none_of(unique.begin(), unique.end(),
-                    [&](const auto& existing) { return SameExecutable(existing, executable); }))
-                unique.push_back(std::move(executable));
-        }
-        paths = std::move(unique);
-    };
-    normalize(settings.games);
-    normalize(settings.fullscreenExclusions);
+    NormalizeApplications(settings.games, GameModeSettings::MaxApplications);
+    NormalizeApplications(settings.fullscreenExclusions, GameModeSettings::MaxApplications);
     std::erase_if(settings.fullscreenExclusions, [&](const auto& path) {
         return std::any_of(settings.games.begin(), settings.games.end(),
             [&](const auto& game) { return SameExecutable(game, path); });

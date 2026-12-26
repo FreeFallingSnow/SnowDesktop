@@ -2019,6 +2019,7 @@ void DesktopApp::SyncStatusBar()
             {
                 scene.appWindow = found->second.visible;
                 scene.maximizedOrFullscreen = found->second.MaximizedOrFullscreen();
+                scene.maximizedProcess = found->second.maximizedProcess;
             }
             return scene;
         });

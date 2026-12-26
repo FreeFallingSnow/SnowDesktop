@@ -3,6 +3,7 @@
 #include "platform/window_observation.h"
 #include "platform/window_peek_policy.h"
 #include "dock/dock_process_discovery.h"
+#include "dock/dock_fullscreen_policy.h"
 #include "status_bar_activation.h"
 #include "status_bar_appearance.h"
 #include "status_bar_view.h"
@@ -344,6 +345,8 @@ struct StatusBar::Impl
         bool firstAvailableMonitor = false;
         StatusBarAppBar appbar;
         StatusBarMonitorLayout monitorLayout;
+        BarMonitorRole monitorRole = BarMonitorRole::First;
+        bool reserveRequested = true;
         DesktopBackdropCompositor backdrop;
         ComPtr<IDCompositionTarget> target;
         ComPtr<IDCompositionVisual2> visual;
@@ -1007,6 +1010,28 @@ struct StatusBar::Impl
                 // surface is unconditional.
                 if (owner.systemShowDesktopActive) EnsureSystemShowDesktopPresentation();
                 else { if (IsIconic(hwnd)) ShowWindow(hwnd, SW_SHOWNOACTIVATE); Show(); }
+            }
+        }
+        void SyncRevealTimer()
+        {
+            if (!mergedDockHeight && monitorLayout.showOnlyWhenSummoned)
+                SetTimer(hwnd, kRevealTimer, 30, nullptr);
+            else KillTimer(hwnd, kRevealTimer);
+        }
+        void RefreshMaximizedApp()
+        {
+            if (mergedDockHeight || owner.settings.summonOnlyWhenMaximizedApps.empty()) return;
+            const auto layout = owner.EffectiveLayout(owner.settings, monitor, monitorRole, false);
+            if (layout.showOnlyWhenSummoned == monitorLayout.showOnlyWhenSummoned) return;
+            monitorLayout.showOnlyWhenSummoned = layout.showOnlyWhenSummoned;
+            revealState.Reset();
+            SyncRevealTimer();
+            const bool reserve = ReserveIndependentStatusBarSpace(false, reserveRequested, layout.showOnlyWhenSummoned);
+            if (reserveSpace != reserve)
+            {
+                reserveSpace = reserve;
+                QueuePlace();
+                if (owner.dockChanged) owner.dockChanged(true);
             }
         }
         void PollReveal()
@@ -3525,6 +3550,19 @@ struct StatusBar::Impl
         }
         return true;
     }
+    StatusBarMonitorLayout EffectiveLayout(const StatusBarSettings& config, HMONITOR monitor,
+        BarMonitorRole role, bool merged) const
+    {
+        auto layout = config.MonitorLayout(role);
+        const auto& apps = config.summonOnlyWhenMaximizedApps;
+        if (merged || layout.showOnlyWhenSummoned || apps.empty() || !sceneProvider) return layout;
+        const auto process = sceneProvider(monitor).maximizedProcess;
+        if (!process) return layout;
+        const auto path = dock_fullscreen::NormalizeExecutable(dock_process_discovery::ProcessImage::Open(process).ReadPath());
+        layout.showOnlyWhenSummoned = !path.empty() && std::any_of(apps.begin(), apps.end(),
+            [&](const auto& app) { return dock_fullscreen::SameExecutable(app, path); });
+        return layout;
+    }
     void CheckFullscreenWindows(bool updateAppearance = false)
     {
         if (removingWindows) return;
@@ -3547,6 +3585,7 @@ struct StatusBar::Impl
                     found->second->identity == target.identity && found->second->monitor == target.monitor
                     ? found->second.get() : nullptr;
             };
+            if (auto window = current()) window->RefreshMaximizedApp();
             if (auto window = current()) window->CheckFullscreen(sources[i], false);
             // Applying a result may notify Dock/hidden callbacks that remove or
             // replace another monitor. Never retain map iterators or Window*
@@ -4550,7 +4589,7 @@ void StatusBar::Configure(StatusBarSettings settings, const PersonalizationSetti
             const auto found = self.windows.find(monitor.id);
             if (found == self.windows.end() || !found->second) return false;
             const auto& window = *found->second;
-            const auto layout = settings.MonitorLayout(monitor.role);
+            const auto layout = self.EffectiveLayout(settings, monitor.monitor, monitor.role, monitor.mergedDockHeight != 0);
             return window.positioned && window.monitor == monitor.monitor && window.monitorLayout == layout &&
                 window.monitorRoles == MonitorRoleMask(monitor.role, monitorCount) &&
                 window.firstAvailableMonitor == (&monitor == &monitors.front()) &&
@@ -4674,7 +4713,9 @@ void StatusBar::Configure(StatusBarSettings settings, const PersonalizationSetti
         window->monitorRoles = roles;
         window->firstAvailableMonitor = firstAvailable;
         window->tooltip.Configure(window->hwnd, composition, text, self.tooltipAppearance, self.drawTooltipBackground);
-        const auto layout = self.settings.MonitorLayout(monitor.role);
+        window->monitorRole = monitor.role;
+        window->reserveRequested = monitor.reserveSpace;
+        const auto layout = self.EffectiveLayout(self.settings, monitor.monitor, monitor.role, monitor.mergedDockHeight != 0);
         const bool edgeChanged = layout.position != window->monitorLayout.position;
         const bool revealChanged = edgeChanged ||
             layout.showOnlyWhenSummoned != window->monitorLayout.showOnlyWhenSummoned ||
@@ -4706,9 +4747,7 @@ void StatusBar::Configure(StatusBarSettings settings, const PersonalizationSetti
         window->contentLayout.mergedCenterWidthScalePercent = monitor.mergedCenterWidthScalePercent;
         window->reserveSpace = reserveSpace;
         if (revealChanged || mergedModeChanged) window->revealState.Reset();
-        if (!monitor.mergedDockHeight && layout.showOnlyWhenSummoned)
-            SetTimer(window->hwnd, kRevealTimer, 30, nullptr);
-        else KillTimer(window->hwnd, kRevealTimer);
+        window->SyncRevealTimer();
         if (mergedModeChanged)
         {
             if (window->mergedPresentation.compositorSlide)

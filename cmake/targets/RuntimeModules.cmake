@@ -105,7 +105,7 @@ set_target_properties(SnowDesktopRuntimeEnvironment PROPERTIES
 snowdesktop_add_runtime_module(SnowDesktopThemePolicy
     SOURCES src/theme/personalization_presets.cpp src/theme/panel_gradient.cpp
         src/theme/edge_light_settings.cpp src/theme/edge_light_codec.cpp
-        src/theme/surface_theme.cpp src/system/status_bar/status_bar_settings.cpp)
+        src/theme/surface_theme.cpp)
 snowdesktop_add_runtime_module(SnowDesktopSettingsPolicy
     SOURCES src/settings/animation_settings.cpp src/settings/shell_extension_settings.cpp
         src/desktop/desktop_idle_hide_preferences.cpp src/settings/bar_settings_rules.cpp
@@ -141,6 +141,7 @@ snowdesktop_add_runtime_module(SnowDesktopSettingsPersistence
     SOURCES src/settings/settings_controller.cpp src/settings/settings_action_result.cpp
         src/settings/settings_route.cpp src/settings/settings_update_rules.cpp
         src/settings/settings_store_native.cpp src/settings/general_settings.cpp
+        src/system/status_bar/status_bar_settings.cpp
         src/settings/category_settings.cpp src/dock/dock_settings.cpp
         src/dock/dock_fullscreen_storage.cpp src/dock/dock_tray_storage.cpp
         src/dock/dock_gradient_storage.cpp

@@ -597,6 +597,7 @@ inline constexpr auto Fields<StatusBarSettings> = std::to_array<Description>({
     {"showDesktop", "Shows the desktop control for the status bar."},
     {"controlCenterSingleIcon", "Uses one control-center glyph instead of the group of indicators where applicable."},
     {"notifications", "Shows the notification entry and uses the available quiet or pending state for its glyph."},
+    {"summonOnlyWhenMaximizedApps", "Up to 128 unique absolute .exe paths, matched without regard to case. With showOnlyWhenSummoned off, a matching topmost maximized app on a monitor hides its independent bar until summoned and releases its reserved space. The list is retained while the switch is on. Merged bars follow the Dock. An empty list disables this rule."},
     {"showOnlyWhenSummoned", "Keeps an eligible independent status bar hidden without reserving screen space. A touch swipe inward from its screen edge can reveal it. A merged bar follows the Dock."},
     {"edgeRevealGesture", "Chooses swipe with 0 or hover with 1 for an eligible independent status bar reveal."},
     {"foregroundAppName", "Displays the name of the active application when available."},

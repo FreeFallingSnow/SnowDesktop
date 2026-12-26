@@ -25,6 +25,7 @@ struct MonitorState
     bool visible = false;
     bool maximized = false;
     bool fullscreen = false;
+    DWORD maximizedProcess = 0; // First maximized application in this monitor's Z order.
     [[nodiscard]] bool MaximizedOrFullscreen() const noexcept { return maximized || fullscreen; }
     // An empty optional is unknown. A null HWND is a known clear monitor.
     std::optional<HWND> fullscreenSource;

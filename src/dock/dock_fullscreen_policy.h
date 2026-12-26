@@ -1,6 +1,7 @@
 #pragma once
 
 #include "dock_fullscreen_types.h"
+#include <cstddef>
 #include <optional>
 #include <string>
 #include <vector>
@@ -16,6 +17,8 @@ DockFullscreenPolicy LoadPolicy(
 std::wstring NormalizeExecutable(std::wstring path);
 
 bool SameExecutable(const std::wstring& a, const std::wstring& b) noexcept;
+
+void NormalizeApplications(std::vector<std::wstring>& paths, std::size_t limit);
 
 void NormalizeExceptions(std::vector<DockFullscreenException>& entries);
 

@@ -106,10 +106,12 @@ struct TrayPanelSettings
 
 struct StatusBarSettings
 {
+    static constexpr std::size_t MaxApplications = 128;
     bool enabled = false;
     DockPosition position = DockPosition::Top;
     DockMonitorScope monitorScope = DockMonitorScope::First;
     bool showOnlyWhenSummoned = false;
+    std::vector<std::wstring> summonOnlyWhenMaximizedApps;
     int edgeRevealGesture = 1; // 0=swipe, 1=hover; independent bars default to hover.
     float scale = 1.0f;
     StatusBarMonitorOverride lastMonitorOverride, otherMonitorOverride;

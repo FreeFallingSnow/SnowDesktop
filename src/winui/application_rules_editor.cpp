@@ -138,6 +138,7 @@ struct ApplicationRulesEditor::Impl
         switch (kind)
         {
         case Kind::DockFullscreen: return L("settings.dock.fullscreenExceptionManage");
+        case Kind::StatusBarMaximized: return L("statusBar.summonOnlyWhenMaximizedApps");
         case Kind::Games: return L("settings.gameMode.games");
         case Kind::FullscreenExclusions: return L("settings.gameMode.fullscreenExclusions");
         }
@@ -269,7 +270,8 @@ struct ApplicationRulesEditor::Impl
             pickerRow.SetText(L("settings.dock.fullscreenExceptions"), L("settings.dock.fullscreenExceptions.description"));
         else
         {
-            pickerRow.SetText(L("settings.dock.fullscreenFromRunning"));
+            pickerRow.SetText(L("settings.dock.fullscreenFromRunning"), kind == Kind::StatusBarMaximized
+                ? L("statusBar.summonOnlyWhenMaximizedApps.description") : L"");
             pathRow.SetText(L("settings.dock.trayMatchPath"));
             addPath.Content(winrt::box_value(L("settings.dock.trayAdd")));
             pathError.Message(L("settings.gameMode.invalidPath"));
@@ -290,11 +292,12 @@ ApplicationRulesEditor::ApplicationRulesEditor(Kind kind, Localize localize, Que
         std::move(edit), std::move(editDefault))) {}
 ApplicationRulesEditor::~ApplicationRulesEditor() = default;
 
-void ApplicationRulesEditor::AppendTo(const muxc::StackPanel& parent)
+muxc::Expander ApplicationRulesEditor::AppendTo(const muxc::StackPanel& parent)
 {
     const bool withDefault = impl_->kind == Kind::DockFullscreen;
     if (withDefault) parent.Children().Append(impl_->defaultRow.root);
-    parent.Children().Append(presenter_controls::SettingsDisclosureRow(impl_->expander, !withDefault));
+    parent.Children().Append(presenter_controls::SettingsDisclosureRow(impl_->expander, parent.Children().Size() == 0));
+    return impl_->expander;
 }
 
 void ApplicationRulesEditor::Apply(DockFullscreenPolicy policy, const std::vector<DockFullscreenException>& rules)
@@ -319,7 +322,7 @@ void ApplicationRulesEditor::Apply(const std::vector<std::wstring>& paths)
 
 void ApplicationRulesEditor::SetAvailability(bool active, bool editable)
 {
-    if (impl_->active != active) ++impl_->lifetime->revision;
+    if (impl_->active != active || impl_->editable != editable) ++impl_->lifetime->revision;
     impl_->active = active;
     impl_->editable = editable;
     impl_->defaultRow.SetEnabled(editable);

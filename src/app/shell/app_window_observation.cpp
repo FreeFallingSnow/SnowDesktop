@@ -5,6 +5,7 @@
 #include "diagnostics/performance_trace.h"
 #include "dock/dock_appbar.h"
 #include "platform/window_observation.h"
+#include <algorithm>
 #include <dwmapi.h>
 #include <utility>
 
@@ -52,6 +53,13 @@ void DesktopApp::RefreshWindowObservations()
         std::any_of(snapshot.monitors.begin(), snapshot.monitors.end(), [this](const auto& entry) {
             return observedMonitorWindows_.at(entry.first).fullscreenSource != entry.second.fullscreenSource;
         });
+    // Switching between two maximized apps can change the bar's visibility
+    // without changing the monitor's appearance or fullscreen state.
+    const bool statusBarChanged = fullscreenChanged ||
+        (statusBar_ && !generalSettings_.statusBar.summonOnlyWhenMaximizedApps.empty() &&
+            std::any_of(snapshot.monitors.begin(), snapshot.monitors.end(), [this](const auto& entry) {
+                return observedMonitorWindows_.at(entry.first).maximizedProcess != entry.second.maximizedProcess;
+            }));
     if (sceneChanged) ++monitorSceneRevision_;
     if (sceneChanged && desktop && generalSettings_.dockEnabled &&
         dockSettings_.blurReservedSpace && dockAppBars_)
@@ -143,7 +151,7 @@ void DesktopApp::RefreshWindowObservations()
     }
     if (customDesktopVisible_ && snapshot.desktopOccludersKnown)
         RefreshExposedDesktopBackdrop(desktop, std::move(snapshot.desktopOccluders));
-    if (statusBar_ && fullscreenChanged) statusBar_->NotifyWindowObservations();
+    if (statusBar_ && statusBarChanged) statusBar_->NotifyWindowObservations();
     if (statusBar_)
         for (const auto& [monitor, state] : observedMonitorWindows_)
         {

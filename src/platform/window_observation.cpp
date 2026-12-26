@@ -231,6 +231,7 @@ Snapshot Observe(std::span<const RECT> pages, HWND desktopRoot, HWND coverageRoo
             monitor, sample->maximized, sample->frame, monitorGeometry));
         auto& state = scan.result.monitors[monitor];
         state.visible = true;
+        if (sample->maximized && !state.maximizedProcess) state.maximizedProcess = sample->process;
         state.maximized = state.maximized || sample->maximized;
         if (!scan.reachedDesktop)
             for (const auto& [display, bounds] : scan.geometry)

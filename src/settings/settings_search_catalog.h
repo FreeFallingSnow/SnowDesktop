@@ -157,6 +157,8 @@ constexpr StaticSearchDefinition kStaticSearchDefinitions[] = {
     {SettingsPage::StatusBar, "statusBar.scale", "statusBar.scale", "settings.nav.statusBar"},
     {SettingsPage::StatusBar, "statusBar.showOnlyWhenSummoned", "settings.dock.showOnlyWhenSummoned",
         "statusBar.showOnlyWhenSummoned.description"},
+    {SettingsPage::StatusBar, "statusBar.summonOnlyWhenMaximizedApps", "statusBar.summonOnlyWhenMaximizedApps",
+        "statusBar.summonOnlyWhenMaximizedApps.description"},
     {SettingsPage::StatusBar, "statusBar.edgeRevealGesture", "settings.dock.edgeRevealGesture",
         "settings.dock.visibilityAndSummon"},
     {SettingsPage::StatusBar, "statusBar.theme", "statusBar.defaultAppearance", "settings.nav.statusBar"},

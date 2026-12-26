@@ -1,5 +1,6 @@
 #pragma once
 #include <algorithm>
+#include <cstdint>
 #include "theme/personalization.h"
 #include "status_bar_settings.h"
 #include <array>
@@ -77,6 +78,7 @@ struct StatusBarSceneState
     bool appWindow = false;
     bool maximizedOrFullscreen = false;
     BarMonitorRole role = BarMonitorRole::First;
+    std::uint32_t maximizedProcess = 0;
 };
 
 inline const SurfaceTheme& ResolveStatusBarSceneTheme(const StatusBarSettings& settings,
