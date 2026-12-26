@@ -26,6 +26,7 @@ struct DockAppBars::Window
     bool displayChanged = false;
 
     explicit Window(DockAppBars& value) : owner(value) {}
+    bool ReservesSpace() const noexcept { return !yielding; }
     ~Window()
     {
         closing = true;
@@ -54,7 +55,7 @@ struct DockAppBars::Window
         queued = false;
         if (closing || placing) return;
         placing = true;
-        if (yielding)
+        if (!ReservesSpace())
         {
             appbar.Remove();
             placing = false;
@@ -159,7 +160,7 @@ void DockAppBars::Configure(const std::vector<DockAppBarReservation>& reservatio
             (*it)->desired = request;
             (*it)->Queue(true);
         }
-        else if (!(*it)->yielding && (!(*it)->appbar.Registered() || !((*it)->applied == request)))
+        else if ((*it)->ReservesSpace() && (!(*it)->appbar.Registered() || !((*it)->applied == request)))
             (*it)->Queue(); // A later layout may retry a transient Shell rejection.
     }
     RefreshExceptions();
@@ -178,11 +179,21 @@ bool DockAppBars::RefreshExceptions()
     }
     return changed;
 }
-bool DockAppBars::Yielding(HMONITOR monitor) const
+const DockAppBars::Window* DockAppBars::RequestFor(HMONITOR monitor) const
 {
     for (const auto& window : windows_)
-        if (window->desired.monitor == monitor) return window->yielding;
-    return false;
+        if (window->desired.monitor == monitor) return window.get();
+    return nullptr;
+}
+bool DockAppBars::ReservesSpace(HMONITOR monitor) const
+{
+    const auto* request = RequestFor(monitor);
+    return request && request->ReservesSpace();
+}
+bool DockAppBars::IsRegistered(HMONITOR monitor) const
+{
+    const auto* request = RequestFor(monitor);
+    return request && request->appbar.Registered();
 }
 RECT DockAppBars::LayoutWorkArea(HMONITOR monitor, RECT work) const
 {
@@ -210,9 +221,9 @@ std::optional<RECT> DockAppBars::Approved(const DockAppBarReservation& request) 
 
 std::optional<RECT> DockAppBars::ApprovedArea(HMONITOR monitor) const
 {
-    for (const auto& window : windows_)
-        if (window->applied.monitor == monitor && window->appbar.Registered())
-            return window->appbar.Bounds();
+    if (const auto* request = RequestFor(monitor);
+        request && request->ReservesSpace() && request->appbar.Registered())
+        return request->appbar.Bounds();
     return {};
 }
 }

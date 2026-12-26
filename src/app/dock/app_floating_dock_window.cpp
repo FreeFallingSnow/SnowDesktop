@@ -130,7 +130,7 @@ bool DesktopApp::IsPersistentDockHostEffectivelyFloating(
 bool DesktopApp::PersistentDockHost::ShouldKeepReservedFloatingLayer() const
 {
     const auto settings = owner->DockLayoutForMonitor(monitor);
-    return settings.reserveScreenSpace && !(owner->dockAppBars_ && owner->dockAppBars_->Yielding(monitor)) &&
+    return owner->dockAppBars_ && owner->dockAppBars_->ReservesSpace(monitor) &&
         owner->generalSettings_.dockEnabled &&
         !owner->desktopStartupPresentationPending_ && !owner->ExplorerRecoveryActive() &&
         container && !container->IsMergedWithStatusBar() &&
@@ -171,7 +171,7 @@ bool DesktopApp::IsPersistentDockDesktopBandOccluded(
         return false;
     // Reserved Docks never slide for occlusion, even while the Shell is
     // negotiating the strip. Fullscreen layer placement is independent.
-    if (DockLayoutForMonitor(host.monitor).reserveScreenSpace && !(dockAppBars_ && dockAppBars_->Yielding(host.monitor)))
+    if (dockAppBars_ && dockAppBars_->ReservesSpace(host.monitor))
         return false;
     if (RecheckFullscreenSource(host.monitor))
         return true;
@@ -609,8 +609,8 @@ void DesktopApp::UpdatePersistentDockHostVisibility(
     const bool merged = host.container && host.container->IsMergedWithStatusBar();
     const auto layout = DockLayoutForMonitor(host.monitor);
     // A reservation can be enabled during a reveal or collapse.
-    const bool reserved = layout.reserveScreenSpace && !(dockAppBars_ && dockAppBars_->Yielding(host.monitor));
-    if (host.occludedFloatingPresentation && (merged || layout.showOnlyWhenSummoned || reserved))
+    if (host.occludedFloatingPresentation && (merged || layout.showOnlyWhenSummoned ||
+        (dockAppBars_ && dockAppBars_->ReservesSpace(host.monitor))))
     {
         host.occludedFloatingPresentation = false;
         ResetMergedDockPresentation(host);

@@ -1783,7 +1783,7 @@ void DesktopApp::CompleteExitRequest()
             RECT screen = page.bounds;
             OffsetRect(&screen, virtualLeft_, virtualTop_);
             const HMONITOR monitor = MonitorFromRect(&screen, MONITOR_DEFAULTTONULL);
-            return monitor && ((dockAppBars_ && dockAppBars_->ApprovedArea(monitor).has_value()) ||
+            return monitor && ((dockAppBars_ && dockAppBars_->IsRegistered(monitor)) ||
                 (statusBar_ && statusBar_->RegisteredAppBarWindow(monitor)));
         });
         if (releaseAppBar)
