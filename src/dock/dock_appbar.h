@@ -30,6 +30,8 @@ public:
         std::function<bool(HMONITOR)> shouldYield = {});
     ~DockAppBars();
     void Configure(const std::vector<DockAppBarReservation>& reservations);
+    // Requests remain active while a matching application borrows the strip.
+    bool HasReservationRequests() const noexcept { return !windows_.empty(); }
     bool RefreshExceptions();
     bool Yielding(HMONITOR monitor) const;
     RECT LayoutWorkArea(HMONITOR monitor, RECT work) const;

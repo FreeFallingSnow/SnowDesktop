@@ -5,6 +5,7 @@
 #include "app/widgets/native_widget_layer.h"
 #include "app/tray/desktop_icon_visibility_menu.h"
 #include "app/navigation/quick_navigation_state.h"
+#include "dock/dock_appbar.h"
 #include "dock/dock_window_transition.h"
 #include "dock/dock_settings.h"
 #include "common/l10n.h"
@@ -865,11 +866,13 @@ void DesktopApp::OnTimer(WPARAM timerId)
             foregroundTick != systemTaskbarBackdropForegroundTick_;
         const bool windowStateChanged = windowStateTick !=
             observedWindowRevision_;
+        const bool observeDockExceptions = !dockSettings_.maximizedAppExceptions.empty() &&
+            dockAppBars_ && dockAppBars_->HasReservationRequests();
         const bool observeDesktopWindows = customDesktopVisible_ ||
             (nativeWidgets_ && nativeWidgets_->CoverageRoot()) ||
             generalSettings_.statusBar.enabled ||
             (generalSettings_.dockEnabled &&
-                dockSettings_.HasAppearanceScenes());
+                (dockSettings_.HasAppearanceScenes() || observeDockExceptions));
         const bool taskbarObserverActive = IsSystemTaskbarHookRequired(dockSettings_);
         const bool windowStateRefreshDue =
             windowStateChanged &&
