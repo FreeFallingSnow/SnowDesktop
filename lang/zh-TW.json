@@ -3425,5 +3425,7 @@
   "app.interact.desktop_icon_collected": "已收納",
   "settings.pages.nativeSecondary": "副螢幕 {0}",
   "settings.pages.nativeGridHint": "欄數與列數決定元件大小，位置可自由拖曳。副螢幕由左至右、再由上至下排列。放不下的元件可從系統匣的溢位選單找回。",
-  "settings.pages.nativePrimary": "Windows 主螢幕"
+  "settings.pages.nativePrimary": "Windows 主螢幕",
+  "statusBar.summonOnlyWhenMaximizedApps": "應用程式最大化時僅在喚出時顯示",
+  "statusBar.summonOnlyWhenMaximizedApps.description": "所選應用程式最大化時，該螢幕的獨立狀態列會隱藏並釋出空間。融合列跟隨 Dock。"
 }

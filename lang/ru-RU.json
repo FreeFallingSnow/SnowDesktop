@@ -3425,5 +3425,7 @@
   "app.interact.desktop_icon_collected": "В коллекции",
   "settings.pages.nativeSecondary": "Дополнительный экран {0}",
   "settings.pages.nativeGridHint": "Число столбцов и строк задаёт размер виджетов. Их можно свободно перемещать. Дополнительные экраны упорядочены слева направо, затем сверху вниз. Виджеты, которым не хватило места, можно вернуть из меню переполнения в системном трее.",
-  "settings.pages.nativePrimary": "Основной экран Windows"
+  "settings.pages.nativePrimary": "Основной экран Windows",
+  "statusBar.summonOnlyWhenMaximizedApps": "Показывать только по вызову при развёрнутых окнах",
+  "statusBar.summonOnlyWhenMaximizedApps.description": "Когда окно выбранного приложения развёрнуто, отдельная строка состояния скрывается и освобождает место на этом экране. Объединённая панель следует настройкам Dock."
 }

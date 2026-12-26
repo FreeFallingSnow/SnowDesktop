@@ -3425,5 +3425,7 @@
   "app.interact.desktop_icon_collected": "Einsortiert",
   "settings.pages.nativeSecondary": "Zusatzbildschirm {0}",
   "settings.pages.nativeGridHint": "Spalten und Zeilen bestimmen die Widgetgröße. Widgets lassen sich frei verschieben. Weitere Bildschirme sind von links nach rechts, dann von oben nach unten sortiert. Widgets ohne Platz finden Sie im Überlaufmenü im Infobereich.",
-  "settings.pages.nativePrimary": "Windows-Hauptbildschirm"
+  "settings.pages.nativePrimary": "Windows-Hauptbildschirm",
+  "statusBar.summonOnlyWhenMaximizedApps": "Bei maximierten Apps nur auf Abruf anzeigen",
+  "statusBar.summonOnlyWhenMaximizedApps.description": "Wird eine ausgewählte App maximiert, blendet sich die separate Statusleiste auf diesem Bildschirm aus und gibt den Platz frei. Eine kombinierte Leiste folgt dem Dock."
 }

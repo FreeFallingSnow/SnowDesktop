@@ -3425,5 +3425,7 @@
   "app.interact.desktop_icon_collected": "W kolekcji",
   "settings.pages.nativeSecondary": "Ekran dodatkowy {0}",
   "settings.pages.nativeGridHint": "Kolumny i wiersze określają rozmiar widżetów. Możesz je swobodnie przesuwać. Dodatkowe ekrany są uporządkowane od lewej do prawej, następnie od góry do dołu. Widżety, które się nie mieszczą, przywrócisz w menu przepełnienia w zasobniku systemowym.",
-  "settings.pages.nativePrimary": "Ekran główny systemu Windows"
+  "settings.pages.nativePrimary": "Ekran główny systemu Windows",
+  "statusBar.summonOnlyWhenMaximizedApps": "Pokazuj tylko na żądanie po zmaksymalizowaniu aplikacji",
+  "statusBar.summonOnlyWhenMaximizedApps.description": "Po zmaksymalizowaniu wybranej aplikacji osobny pasek stanu ukrywa się i zwalnia miejsce na tym ekranie. Połączony pasek działa zgodnie z ustawieniami Docka."
 }

@@ -3425,5 +3425,7 @@
   "app.interact.desktop_icon_collected": "Saklandı",
   "settings.pages.nativeSecondary": "İkincil ekran {0}",
   "settings.pages.nativeGridHint": "Sütun ve satır sayısı bileşen boyutunu belirler. Bileşenleri serbestçe taşıyabilirsiniz. İkincil ekranlar soldan sağa, ardından yukarıdan aşağıya sıralanır. Sığmayan bileşenleri sistem tepsisindeki taşma menüsünden geri alabilirsiniz.",
-  "settings.pages.nativePrimary": "Windows ana ekranı"
+  "settings.pages.nativePrimary": "Windows ana ekranı",
+  "statusBar.summonOnlyWhenMaximizedApps": "Uygulamalar ekranı kapladığında yalnızca çağrılınca göster",
+  "statusBar.summonOnlyWhenMaximizedApps.description": "Seçilen bir uygulama ekranı kapladığında bağımsız durum çubuğu gizlenir ve o ekranda yer açılır. Birleşik çubuk Dock ayarlarını izler."
 }

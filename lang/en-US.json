@@ -3425,5 +3425,7 @@
   "app.interact.desktop_icon_collected": "Collected",
   "settings.pages.nativeSecondary": "Secondary display {0}",
   "settings.pages.nativeGridHint": "Columns and rows set widget size. Drag widgets freely. Secondary displays are ordered left to right, then top to bottom. Recover widgets that do not fit from the tray overflow menu.",
-  "settings.pages.nativePrimary": "Windows primary display"
+  "settings.pages.nativePrimary": "Windows primary display",
+  "statusBar.summonOnlyWhenMaximizedApps": "Show only when summoned for maximized apps",
+  "statusBar.summonOnlyWhenMaximizedApps.description": "When a selected app is maximized, the standalone status bar hides and frees up space on that screen. A merged bar follows the Dock."
 }

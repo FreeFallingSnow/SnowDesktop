@@ -3425,5 +3425,7 @@
   "app.interact.desktop_icon_collected": "Guardado",
   "settings.pages.nativeSecondary": "Tela secundária {0}",
   "settings.pages.nativeGridHint": "As colunas e linhas definem o tamanho dos widgets. Mova-os livremente. As telas secundárias são ordenadas da esquerda para a direita e depois de cima para baixo. Recupere os widgets que não couberem no menu de excesso da bandeja do sistema.",
-  "settings.pages.nativePrimary": "Tela principal do Windows"
+  "settings.pages.nativePrimary": "Tela principal do Windows",
+  "statusBar.summonOnlyWhenMaximizedApps": "Mostrar apenas ao chamar com aplicativos maximizados",
+  "statusBar.summonOnlyWhenMaximizedApps.description": "Ao maximizar um aplicativo selecionado, a barra de status independente é ocultada e libera espaço nessa tela. A barra mesclada segue o Dock."
 }
