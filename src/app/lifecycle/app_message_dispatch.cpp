@@ -235,10 +235,9 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             dockSystemMinimizeStartedTick_.store(GetTickCount64());
             UpdateSystemShowDesktopLayerGuard(true);
             // Explorer can cover the Dock before its desktop takes focus.
-            // Protect only confirmed outgoing requests, before computing the
-            // animation boundary. Arm cleanup first in case focus never moves.
-            if (protectDock && action && !systemShowDesktopLayerGuardActive_ && customDesktopVisible_ &&
-                !desktopPassthroughActive_)
+            // A persistent Dock can be visible on the native desktop too.
+            // Check each host below before computing the animation boundary.
+            if (protectDock && action && !systemShowDesktopLayerGuardActive_ && !desktopPassthroughActive_)
             {
                 constexpr auto timeout = snowdesktop::floating_dock_rules::kSystemShowDesktopEvidenceWindowMs;
                 const auto cleanup = uiAnimationScheduler_.ScheduleOnce(static_cast<UINT>(timeout),
