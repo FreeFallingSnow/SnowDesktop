@@ -3426,6 +3426,6 @@
   "settings.pages.nativeSecondary": "Pantalla secundaria {0}",
   "settings.pages.nativeGridHint": "Las columnas y filas determinan el tamaño de los widgets. Puedes moverlos libremente. Las pantallas secundarias se ordenan de izquierda a derecha y luego de arriba abajo. Recupera los widgets que no quepan desde el menú de desbordamiento de la bandeja del sistema.",
   "settings.pages.nativePrimary": "Pantalla principal de Windows",
-  "statusBar.summonOnlyWhenMaximizedApps": "Mostrar solo al invocar con aplicaciones maximizadas",
-  "statusBar.summonOnlyWhenMaximizedApps.description": "Al maximizar una aplicación seleccionada, la barra de estado independiente se oculta y libera espacio en esa pantalla. La barra combinada sigue al Dock."
+  "statusBar.summonOnlyWhenMaximizedApps": "No reservar espacio al maximizar aplicaciones",
+  "statusBar.summonOnlyWhenMaximizedApps.description": "Las aplicaciones seleccionadas pueden cubrir la barra de estado independiente al maximizarse. Muéstrala desde el borde de la pantalla. La barra combinada sigue al Dock."
 }

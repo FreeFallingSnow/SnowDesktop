@@ -3426,6 +3426,6 @@
   "settings.pages.nativeSecondary": "Écran secondaire {0}",
   "settings.pages.nativeGridHint": "Les colonnes et les lignes définissent la taille des widgets. Déplacez-les librement. Les écrans secondaires sont classés de gauche à droite, puis de haut en bas. Retrouvez les widgets qui manquent de place dans le menu de débordement de la zone de notification.",
   "settings.pages.nativePrimary": "Écran principal de Windows",
-  "statusBar.summonOnlyWhenMaximizedApps": "Afficher uniquement sur demande pour les applications agrandies",
-  "statusBar.summonOnlyWhenMaximizedApps.description": "Quand une application sélectionnée est agrandie, la barre d’état indépendante se masque et libère de la place sur cet écran. La barre fusionnée suit le Dock."
+  "statusBar.summonOnlyWhenMaximizedApps": "Ne pas réserver d’espace pour les applications agrandies",
+  "statusBar.summonOnlyWhenMaximizedApps.description": "Les applications sélectionnées peuvent recouvrir la barre d’état indépendante une fois agrandies. Faites-la apparaître depuis le bord de l’écran. La barre fusionnée suit le Dock."
 }

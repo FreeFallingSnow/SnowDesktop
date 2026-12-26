@@ -3426,6 +3426,6 @@
   "settings.pages.nativeSecondary": "보조 디스플레이 {0}",
   "settings.pages.nativeGridHint": "열과 행의 수에 따라 위젯 크기가 결정됩니다. 위치는 자유롭게 옮길 수 있습니다. 보조 디스플레이는 왼쪽에서 오른쪽으로, 그다음 위에서 아래로 정렬됩니다. 공간이 부족한 위젯은 시스템 트레이의 오버플로 메뉴에서 복원할 수 있습니다.",
   "settings.pages.nativePrimary": "Windows 주 디스플레이",
-  "statusBar.summonOnlyWhenMaximizedApps": "앱 최대화 시 호출할 때만 표시",
-  "statusBar.summonOnlyWhenMaximizedApps.description": "선택한 앱을 최대화하면 해당 화면의 독립 상태 표시줄이 숨겨지고 공간이 확보됩니다. 통합 표시줄은 Dock 설정을 따릅니다."
+  "statusBar.summonOnlyWhenMaximizedApps": "앱 최대화 시 화면 공간을 따로 확보하지 않음",
+  "statusBar.summonOnlyWhenMaximizedApps.description": "선택한 앱을 최대화하면 독립 상태 표시줄을 덮을 수 있습니다. 화면 가장자리에서 표시줄을 불러올 수 있습니다. 통합 표시줄은 Dock 설정을 따릅니다."
 }

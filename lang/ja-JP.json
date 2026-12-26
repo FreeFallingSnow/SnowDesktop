@@ -3426,6 +3426,6 @@
   "settings.pages.nativeSecondary": "サブ画面 {0}",
   "settings.pages.nativeGridHint": "列数と行数でウィジェットのサイズが決まります。位置は自由に移動できます。サブ画面は左から右、次に上から下の順に並びます。収まらないウィジェットはシステムトレイのオーバーフローメニューから戻せます。",
   "settings.pages.nativePrimary": "Windows のメイン画面",
-  "statusBar.summonOnlyWhenMaximizedApps": "アプリの最大化時は呼び出したときだけ表示",
-  "statusBar.summonOnlyWhenMaximizedApps.description": "選択したアプリを最大化すると、その画面の独立したステータスバーが隠れ、表示領域が広がります。統合バーは Dock の設定に従います。"
+  "statusBar.summonOnlyWhenMaximizedApps": "アプリの最大化時に画面領域を確保しない",
+  "statusBar.summonOnlyWhenMaximizedApps.description": "選択したアプリを最大化すると、独立したステータスバーにウィンドウを重ねられます。画面の端からバーを呼び出せます。統合バーは Dock の設定に従います。"
 }

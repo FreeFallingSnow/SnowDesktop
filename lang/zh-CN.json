@@ -3426,6 +3426,6 @@
   "settings.pages.nativeSecondary": "副屏 {0}",
   "settings.pages.nativeGridHint": "行列数决定组件大小，位置可自由拖动。副屏按从左到右、再从上到下的顺序排列。放不下的组件可在托盘的溢出菜单中找回。",
   "settings.pages.nativePrimary": "Windows 主屏",
-  "statusBar.summonOnlyWhenMaximizedApps": "应用最大化时仅在唤起时显示",
-  "statusBar.summonOnlyWhenMaximizedApps.description": "所选应用最大化时，该屏幕的独立状态栏会隐藏并让出空间。融合栏跟随 Dock。"
+  "statusBar.summonOnlyWhenMaximizedApps": "应用最大化时不预留屏幕空间",
+  "statusBar.summonOnlyWhenMaximizedApps.description": "所选应用最大化时可覆盖该屏幕的独立状态栏。可从屏幕边缘唤起状态栏。融合栏跟随 Dock。"
 }
