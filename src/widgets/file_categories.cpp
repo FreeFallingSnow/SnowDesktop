@@ -67,14 +67,15 @@ static bool IsFilesystemFolder(const DesktopItem& item)
  * @return 分类 ID 字符串，可能为 "folders"、"videos"、"images"、"documents"、
  *         "archives"、"audio"、自定义分类 ID 或 "others"。
  */
-static std::wstring FileCategoryIdForItem(const DesktopItem& item, const CategorySettings& settings)
+static std::wstring FileCategoryIdForItem(const DesktopItem& item, const CategorySettings& settings,
+    std::wstring* directoryCategory = nullptr)
 {
     const auto namespaceCategory = snowdesktop::category_collection_rules::
         DesktopNamespaceCategory(item, IsCategoryRuleEnabled(settings, L"programs"));
     if (!namespaceCategory.empty()) return namespaceCategory;
     const std::wstring ext = DesktopItemExtensionUpper(item);
     if (IsFilesystemFolder(item))
-        return CategoryIdForDirectory(settings);
+        return CategoryIdForDirectory(settings, directoryCategory);
     std::wstring categoryId = CategoryIdForItemType(settings, ext, item.shortcutTarget);
     if (!categoryId.empty())
         return categoryId;
@@ -187,6 +188,7 @@ void FileCategories::EnsureCategorySnapshot() const
     categorySnapshot_.sourceKeys = data_->itemKeys;
 
     std::unordered_set<std::wstring> seen;
+    std::wstring directoryCategory;
     auto& allKeys = categorySnapshot_.keysByCategory[L"all"];
     for (const auto& rawKey : data_->itemKeys)
     {
@@ -197,7 +199,7 @@ void FileCategories::EnsureCategorySnapshot() const
         std::wstring key = ToUpperInvariant(item.layoutKey);
         if (!seen.insert(key).second) continue;
         allKeys.push_back(key);
-        categorySnapshot_.keysByCategory[FileCategoryIdForItem(item, app_->GetCategorySettings())].push_back(key);
+        categorySnapshot_.keysByCategory[FileCategoryIdForItem(item, app_->GetCategorySettings(), &directoryCategory)].push_back(key);
     }
 
     if (data_->dateHeaders)

@@ -549,10 +549,13 @@ std::wstring GetCategoryLabel(const CategorySettings& settings, const std::wstri
     return _LW("widget.categories.unnamed");
 }
 
-std::wstring CategoryIdForDirectory(const CategorySettings& settings)
+std::wstring CategoryIdForDirectory(const CategorySettings& settings, std::wstring* snapshotId)
 {
+    if (snapshotId && !snapshotId->empty()) return *snapshotId;
     auto id = CategoryIdForExtension(settings, L".TYPE:FOLDER");
-    return id.empty() ? L"others" : id;
+    if (id.empty()) id = L"others";
+    if (snapshotId) *snapshotId = id;
+    return id;
 }
 
 std::wstring CategoryIdForExtension(const CategorySettings& settings, const std::wstring& extensionUpper)

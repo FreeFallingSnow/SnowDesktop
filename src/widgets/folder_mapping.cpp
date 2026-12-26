@@ -43,10 +43,11 @@
 static RECT FolderMappingItemRect(FolderMapping* widget, size_t linearIndex);
 
 static std::wstring FolderEntryCategoryId(
-    const FolderEntry& entry, const CategorySettings& settings)
+    const FolderEntry& entry, const CategorySettings& settings,
+    std::wstring* directoryCategory = nullptr)
 {
     if (entry.isDirectory)
-        return CategoryIdForDirectory(settings);
+        return CategoryIdForDirectory(settings, directoryCategory);
     std::wstring categoryId =
         CategoryIdForItemType(settings, ToUpperInvariant(PathFindExtensionW(entry.name.c_str())), entry.shortcutTarget);
     return categoryId.empty() ? (entry.isApplicationShortcut && IsCategoryRuleEnabled(settings, L"programs") ? L"programs" : L"others") : categoryId;
@@ -659,6 +660,7 @@ void FolderMapping::EnsureCategorySnapshot() const
     dateLayoutCache_.clear();
     dateLayoutSource_.clear();
 
+    std::wstring directoryCategory;
     auto& allEntries = entryIndicesByCategory_[L"all"];
     allEntries.reserve(data_->folderEntries.size());
     for (size_t i = 0; i < data_->folderEntries.size(); ++i)
@@ -666,7 +668,7 @@ void FolderMapping::EnsureCategorySnapshot() const
         const auto& entry = data_->folderEntries[i];
         allEntries.push_back(i);
         entryIndicesByCategory_[FolderEntryCategoryId(
-            entry, app_->GetCategorySettings())].push_back(i);
+            entry, app_->GetCategorySettings(), &directoryCategory)].push_back(i);
     }
 
     for (const auto& categoryId : GetCategoryTabOrder())

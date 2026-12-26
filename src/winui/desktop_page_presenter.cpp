@@ -1890,10 +1890,10 @@ struct DesktopPagePresenter::Impl
         const auto help = L("app.settings.category_format_hint",
             L"Separate extensions with spaces, commas or semicolons, for example .jpg .png.") +
             L"\n" + L("app.settings.category_hint",
-                L"Standard extensions also match shortcut file targets; "
-                L".LNK:FOLDER matches folder shortcuts, .LNK:.PDF matches PDF shortcuts, "
-                L".LNK:APP matches application shortcuts, .URL:STEAM matches Steam launch links, "
-                L"and .URL:EPIC matches Epic Games launch links.");
+                L".TYPE:FOLDER matches folders themselves. If several rules match, the first enabled match "
+                L"wins. Standard extensions also match shortcut file targets. .LNK:FOLDER matches folder "
+                L"shortcuts, .LNK:.PDF matches PDF shortcuts, and .LNK:APP matches application shortcuts. "
+                L".URL:STEAM and .URL:EPIC match Steam and Epic Games launch links, respectively.");
         muxc::ToolTipService::SetToolTip(extensions, winrt::box_value(help));
         muxa::AutomationProperties::SetHelpText(extensions, help);
     }
