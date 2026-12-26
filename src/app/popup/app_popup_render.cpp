@@ -456,7 +456,8 @@ void DesktopApp::DrawCollectionPopup(
         ctx->PushAxisAlignedClip(ToD2DRect(frame), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
         view->DrawContent(ctx, frame);
         DrawFileDropPlaceholders(ctx, &widget, view);
-        if (dragSession_.TargetContainer() == view)
+        if (dragSession_.TargetContainer() == view &&
+            !view->DrawDateGroupDropPreview(ctx, dragSession_.TargetSlot(), dragSession_.TargetRegion()))
         {
             auto* slot = dragSession_.TargetSlot();
             const auto region = dragSession_.TargetRegion();
@@ -490,7 +491,8 @@ void DesktopApp::DrawCollectionPopup(
         ctx->PushAxisAlignedClip(ToD2DRect(frame), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
         group->DrawContent(ctx, frame);
         DrawFileDropPlaceholders(ctx, &widget, group);
-        if (dragSession_.TargetContainer() == group)
+        if (dragSession_.TargetContainer() == group &&
+            !group->DrawDateGroupDropPreview(ctx, dragSession_.TargetSlot(), dragSession_.TargetRegion()))
         {
             if (insertion)
             {

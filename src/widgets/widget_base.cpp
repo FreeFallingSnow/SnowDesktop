@@ -16,6 +16,7 @@
  * - CreateWidget：组件工厂函数，根据 DesktopWidgetType 创建对应的具体组件实例。
  */
 #include "core/widget.h"
+#include "drag_drop/desktop_widget_icon_drop_rules.h"
 #include "guide_widget.h"
 #include "layout/collection_popup_layout.h"
 #include "layout/list_detail_rules.h"
@@ -1272,6 +1273,9 @@ std::wstring WidgetContainer::GetDragHint(Slot* slot, HitRegion region,
         }
     };
 
+    if (data_ && data_->dateHeaders &&
+        (region == HitRegion::SortBefore || region == HitRegion::SortAfter))
+        return _LFW("widget.base.release_move_here", actionText());
     if (region == HitRegion::SortBefore || region == HitRegion::SortAfter)
     {
         if (origin == this && action == DropAction::Move)
@@ -1301,6 +1305,28 @@ void WidgetContainer::DrawDropPreview(ID2D1DeviceContext* ctx, Slot* slot, HitRe
     }
     if (!slot || !ctx) return;
     slot->DrawDropIndicator(ctx, region, GetDropInsertionPad(slot, region));
+}
+
+bool WidgetContainer::DrawDateGroupDropPreview(ID2D1DeviceContext* ctx, Slot* slot,
+    HitRegion region, const RECT* popupContent)
+{
+    if (region != HitRegion::SortBefore && region != HitRegion::SortAfter && region != HitRegion::Empty)
+        return false;
+    const auto* content = GetContentViewData();
+    if (!content || !content->dateHeaders) return false;
+    if (slot && slot->GetFeedbackIdentity().role == SlotFeedbackRole::FileGroupSourceTab)
+        return false;
+    if (data_ && data_->type == DesktopWidgetType::FileGroup && app_)
+    {
+        const auto& sources = app_->dragSession_.SourceList();
+        if (sources.UsesFileGroupSourceInsertion() || snowdesktop::desktop_widget_icon_drop::HasGroupMembers(
+            sources, data_->type, DropActionToMods(app_->dragSession_.Action()))) return false;
+    }
+    // Keep the real hit slot for drop routing. Only the date determines the visible row.
+    const RECT bounds = popupContent ? *popupContent : GetContentViewportRect();
+    if (!IsRectEmpty(&bounds))
+        Slot(this, bounds, 0).DrawDropIndicator(ctx, HitRegion::Empty);
+    return true;
 }
 
 float WidgetContainer::GetDropInsertionPad(Slot* slot, HitRegion region)

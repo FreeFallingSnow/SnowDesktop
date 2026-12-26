@@ -679,6 +679,7 @@ void DesktopApp::DrawDynamicOverlays(
 
         RECT clipViewport{};
         RECT popupTargetRect{};
+        RECT popupContent{};
         float popupInsertionPad = 0.0f;
         auto* wc = dynamic_cast<WidgetContainer*>(targetContainer);
         const DesktopWidget* openPopupWidget =
@@ -728,6 +729,7 @@ void DesktopApp::DrawDynamicOverlays(
                 popupTargetRect = popup;
                 const RECT content =
                     GetCollectionPopupContentRect(popup);
+                popupContent = content;
                 const auto metrics = GetOpenCollectionPopupLayoutMetrics();
                 const bool listMode = UsesCollectionPopupList(*openPopupWidget) && GetCollectionPopupColumnCount(popup) == 1;
                 const bool fanMode = UsesCollectionPopupFan(*openPopupWidget);
@@ -833,7 +835,8 @@ void DesktopApp::DrawDynamicOverlays(
                 D2D1::ColorF(0.20f, 0.80f, 0.40f, 0.60f), 2.0f);
             ctx->SetTransform(handoffTransform);
         }
-        else
+        else if (!wc || groupEntryTarget || !wc->DrawDateGroupDropPreview(ctx, targetSlot, targetRegion,
+                     popupTarget ? &popupContent : nullptr))
         {
             // Group labels own their tab displacement/placeholder feedback.
             // The generic popup insertion bar would draw a second blue line

@@ -282,6 +282,8 @@ public:
     std::wstring GetDragHint(Slot* slot, HitRegion region,
         const std::vector<Item*>& sourceItems, Container* origin, int mods) const override;
     void DrawDropPreview(ID2D1DeviceContext* ctx, Slot* slot, HitRegion region) override;
+    bool DrawDateGroupDropPreview(ID2D1DeviceContext* ctx, Slot* slot, HitRegion region,
+        const RECT* popupContent = nullptr);
     virtual float GetDropInsertionPad(Slot* slot, HitRegion region);
     bool NeedsShellReloadAfterDrop() const override { return true; }
 
