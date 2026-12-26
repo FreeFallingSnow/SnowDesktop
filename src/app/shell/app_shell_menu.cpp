@@ -580,11 +580,12 @@ void DesktopApp::ApplyFloatingDockLayerPolicy(
     const bool promoted = floating ||
         hostsCollectionPopup ||
         (host.mergedPresentationActive && host.mergedAnimation.IsClosing());
-    // Hand off to the foreground guard as soon as it starts. A restore or
-    // another Shell action invalidates the outgoing action independently.
+    // The scheduled handoff owns expiry. A delayed UI thread can outlive
+    // the animation deadline, so only a replaced or removed marker should
+    // cancel preparation before the foreground check.
     if (host.preparingShowDesktopAction &&
-        (systemShowDesktopLayerGuardActive_ || host.preparingShowDesktopAction !=
-            snowdesktop::dock_minimize::CurrentShowDesktopAction(controlHwnd_)))
+        (systemShowDesktopLayerGuardActive_ || ULongToHandle(host.preparingShowDesktopAction) !=
+            GetPropW(controlHwnd_, snowdesktop::dock_minimize::kShowDesktopActionProperty)))
         host.preparingShowDesktopAction = 0;
     const bool systemShowDesktopGuard =
         (systemShowDesktopLayerGuardActive_ || host.preparingShowDesktopAction != 0) &&

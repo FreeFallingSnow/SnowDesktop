@@ -15,6 +15,7 @@
 #include "taskbar_dynamic/search_visibility_detector.h"
 #include "dock/dock_settings.h"
 #include "app/dock/dock_taskbar_diagnostics.h"
+#include "app/dock/persistent_dock_host.h"
 #include "platform/taskbar_monitor.h"
 #include "taskbar_hook/taskbar_native.h"
 #include "diagnostics/performance_trace.h"
@@ -286,7 +287,7 @@ void DesktopApp::UpdateSystemShowDesktopLayerGuard(bool preparingClassicDesktop)
     const bool protectedSurface =
         (generalSettings_.dockEnabled && floatingDockHostActive_) ||
         statusBarPresentation || nativeWidgetPresentation;
-    const GuardAction action =
+    GuardAction action =
         snowdesktop::floating_dock_rules::
             ResolveSystemShowDesktopLayerGuardAction(
                 systemShowDesktopLayerGuardActive_,
@@ -296,6 +297,19 @@ void DesktopApp::UpdateSystemShowDesktopLayerGuard(bool preparingClassicDesktop)
                 now,
                 systemShowDesktopLastProtectedForegroundTick_);
     const HWND receiver = controlHwnd_ && IsWindow(controlHwnd_) ? controlHwnd_ : hwnd_;
+    // A confirmed preparation is stronger than the age of the minimize
+    // notification. If the UI thread was busy past the deadline, transfer
+    // only the same pending action and only to the actual Shell foreground.
+    if (action == GuardAction::None && !systemShowDesktopLayerGuardActive_ &&
+        !preparingClassicDesktop && foregroundKind == Foreground::ShellDesktop &&
+        generalSettings_.dockEnabled && floatingDockHostActive_ && evidenceTick)
+    {
+        const HANDLE marker = GetPropW(receiver, snowdesktop::dock_minimize::kShowDesktopActionProperty);
+        if (marker && std::ranges::any_of(persistentDockHosts_, [marker](const auto& host) {
+                return host && host->active && ULongToHandle(host->preparingShowDesktopAction) == marker;
+            }))
+            action = GuardAction::Start;
+    }
     if (action == GuardAction::None)
     {
         if (!systemShowDesktopLayerGuardActive_ && nativeWidgets_)

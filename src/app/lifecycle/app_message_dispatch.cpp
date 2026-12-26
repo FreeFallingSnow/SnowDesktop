@@ -243,6 +243,13 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 const auto cleanup = uiAnimationScheduler_.ScheduleOnce(static_cast<UINT>(timeout),
                     [this, action](snowdesktop::UiScheduleToken) {
                         if (exitRequested_) return;
+                        // WorkerW can already be in front while its WinEvent
+                        // still waits behind the scheduler. Hand off first.
+                        if (!systemShowDesktopLayerGuardActive_ &&
+                            std::ranges::any_of(persistentDockHosts_, [action](const auto& host) {
+                                return host && host->preparingShowDesktopAction == action;
+                            }))
+                            UpdateSystemShowDesktopLayerGuard();
                         for (const auto& host : persistentDockHosts_)
                         {
                             if (!host || host->preparingShowDesktopAction != action) continue;
