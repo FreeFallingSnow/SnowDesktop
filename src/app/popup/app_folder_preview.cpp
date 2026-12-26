@@ -976,6 +976,7 @@ void DesktopApp::ShowFolderPreviewDirectory(const std::wstring& path, bool fromF
         view.detailTypePosition = sourceView->detailTypePosition;
         view.detailSizePosition = sourceView->detailSizePosition;
         view.dateHeaders = sourceView->dateHeaders;
+        view.dateSortAscending = sourceView->dateSortAscending;
     }
     if (host) view.privacyMode = host->privacyMode;
     if (folderPreview_->inlineBounds)

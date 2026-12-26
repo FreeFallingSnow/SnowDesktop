@@ -151,6 +151,11 @@ snowdesktop::control_settings::NativeWidgetSettingsState DesktopApp::CaptureNati
     values.sortColumn = std::string(list_detail_rules::ToString(sort->type == DesktopWidgetType::FolderMapping
         ? list_detail_rules::FromLegacyFolderSortMode(sort->folderSortMode) : sort->contentSortColumn));
     values.sortAscending = sort->type == DesktopWidgetType::FolderMapping ? sort->folderSortAscending : sort->contentSortAscending;
+    if (content->dateHeaders)
+    {
+        values.sortColumn = "modified";
+        values.sortAscending = content->dateSortAscending;
+    }
     values.autoCollect = source->autoCollect;
     values.autoCollectCategoryIds = NativeStrings(source->autoCollectCategoryIds);
     values.activeCategoryId = WideToUtf8(owner.activeCategoryId);
@@ -324,6 +329,8 @@ bool DesktopApp::ApplyNativeWidgetSettings(const snowdesktop::control_settings::
 #define APPLY_CONTENT(name) if (NativeKey(patch, #name)) content.name = value.name
         APPLY_CONTENT(listMode); APPLY_CONTENT(detailShowModified); APPLY_CONTENT(detailShowType); APPLY_CONTENT(detailShowSize);
         APPLY_CONTENT(detailModifiedPosition); APPLY_CONTENT(detailTypePosition); APPLY_CONTENT(detailSizePosition);
+        if (NativeKey(patch, "dateHeaders") && content.dateHeaders != value.dateHeaders)
+            content.dateSortAscending = false;
         APPLY_CONTENT(dateHeaders); APPLY_CONTENT(showFileCategories);
 #undef APPLY_CONTENT
         const bool detailEdit = std::any_of(patch.keys.begin(), patch.keys.end(), [](const auto& key) { return key == "listColumns" || key.starts_with("detail"); });
@@ -351,7 +358,10 @@ bool DesktopApp::ApplyNativeWidgetSettings(const snowdesktop::control_settings::
         if (NativeKey(patch, "sortColumn") || NativeKey(patch, "sortAscending"))
         {
             const int mode = value.sortColumn == "name" ? 0 : value.sortColumn == "type" ? 1 : value.sortColumn == "modified" ? 2 : value.sortColumn == "size" ? 3 : -1;
-            SortWidgetContents(sortIndex, mode, value.sortAscending, false);
+            if (content.dateHeaders)
+                content.dateSortAscending = value.sortAscending;
+            else
+                SortWidgetContents(sortIndex, mode, value.sortAscending, false);
         }
         const bool titlelessScroll = storage_title_bar::IsTitlelessScroll(owner);
         const bool resetScroll = rebuild || std::any_of(patch.keys.begin(), patch.keys.end(), [titlelessScroll](const auto& key) {
@@ -361,7 +371,7 @@ bool DesktopApp::ApplyNativeWidgetSettings(const snowdesktop::control_settings::
                 key == "showFileCategories" || key == "showSearchBox" || key == "activeCategoryId" || key == "contentCategoryId" ||
                 key == "categoryTabOrder" || key == "scrollContainerMode" || key == "largeFolderTitleless";
         });
-        if (resetScroll) owner.scrollOffset = content.scrollOffset = 0;
+        if (resetScroll || (content.dateHeaders && (NativeKey(patch, "sortAscending") || NativeKey(patch, "sortColumn")))) owner.scrollOffset = content.scrollOffset = 0;
         if (NativeKey(patch, "categoryTabOrder") || NativeKey(patch, "activeCategoryId") || NativeKey(patch, "showFileCategories"))
             owner.tabScrollOffset = source.tabScrollOffset = 0;
         // Layout can release items, create overflow pages and remove guide
@@ -410,6 +420,7 @@ bool DesktopApp::ApplyNativeWidgetSettings(const snowdesktop::control_settings::
                 dockFolderPopupWidget_.title = owner.title;
                 dockFolderPopupWidget_.listMode = owner.listMode; dockFolderPopupWidget_.listColumns = owner.listColumns;
                 dockFolderPopupWidget_.showSearchBox = owner.showSearchBox; dockFolderPopupWidget_.showFileCategories = owner.showFileCategories;
+                dockFolderPopupWidget_.dateSortAscending = owner.dateSortAscending;
                 dockFolderPopupWidget_.dateHeaders = owner.dateHeaders; dockFolderPopupWidget_.fanPopup = owner.fanPopup;
                 dockFolderPopupWidget_.categoryTabOrder = owner.categoryTabOrder; dockFolderPopupWidget_.activeCategoryId = owner.activeCategoryId;
                 dockFolderPopupWidget_.detailShowModified = owner.detailShowModified; dockFolderPopupWidget_.detailShowType = owner.detailShowType; dockFolderPopupWidget_.detailShowSize = owner.detailShowSize;

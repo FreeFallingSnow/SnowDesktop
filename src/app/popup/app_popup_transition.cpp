@@ -468,7 +468,7 @@ void DesktopApp::ShowDockFolderPopupSortMenu(
     PrepareMenuIconsForPoint(screenPoint);
 
     HMENU menu = snowdesktop::sort_menu::Create(
-        [](const char* key) { return _LW(key); });
+        [](const char* key) { return _LW(key); }, dockFolderPopupWidget_.dateHeaders, dockFolderPopupWidget_.dateSortAscending);
     if (!menu)
     {
         ClearMenuIcons();
@@ -478,7 +478,7 @@ void DesktopApp::ShowDockFolderPopupSortMenu(
     const int mode = snowdesktop::folder_sort_rules::NormalizeMode(
         dockFolderPopupWidget_.folderSortMode);
     for (const auto& row : snowdesktop::sort_menu::kRows)
-        if (row.mode == mode)
+        if (!dockFolderPopupWidget_.dateHeaders && row.mode == mode)
             CheckMenuItem(menu,
                 dockFolderPopupWidget_.folderSortAscending
                     ? row.ascendingCommand : row.descendingCommand,
@@ -717,6 +717,7 @@ void DesktopApp::RefreshDockFolderPopup(
             dockFolderPopupWidget_.showSearchBox = source.showSearchBox;
             dockFolderPopupWidget_.showFileCategories = source.showFileCategories;
             dockFolderPopupWidget_.dateHeaders = source.dateHeaders;
+            dockFolderPopupWidget_.dateSortAscending = source.dateSortAscending;
             dockFolderPopupWidget_.fanPopup = source.fanPopup;
             dockFolderPopupWidget_.showDetails =
                 source.showDetails;
@@ -970,6 +971,7 @@ CommitDockFolderPopupStateToSource()
             source.showSearchBox = dockFolderPopupWidget_.showSearchBox;
             source.showFileCategories = dockFolderPopupWidget_.showFileCategories;
             source.dateHeaders = dockFolderPopupWidget_.dateHeaders;
+            source.dateSortAscending = dockFolderPopupWidget_.dateSortAscending;
             if (DockPopupSharesFolderState(source))
             {
                 source.categoryTabOrder = dockFolderPopupWidget_.categoryTabOrder;
@@ -1026,6 +1028,7 @@ CommitDockFolderPopupStateToSource()
         entry.showSearchBox = dockFolderPopupWidget_.showSearchBox;
         entry.showFileCategories = dockFolderPopupWidget_.showFileCategories;
         entry.dateHeaders = dockFolderPopupWidget_.dateHeaders;
+        entry.dateSortAscending = dockFolderPopupWidget_.dateSortAscending;
         entry.categoryTabOrder = dockFolderPopupWidget_.categoryTabOrder;
         entry.fanPopup = dockFolderPopupWidget_.fanPopup;
         entry.detailShowModified =
@@ -1062,6 +1065,19 @@ void DesktopApp::SortDockFolderPopupContents(
     if (mode ==
         snowdesktop::folder_sort_rules::kManual)
         return;
+    if (dockFolderPopupWidget_.dateHeaders)
+    {
+        if (mode != snowdesktop::folder_sort_rules::kModified) return;
+        dockFolderPopupWidget_.dateSortAscending = ascending;
+        if (dockFolderPopupContainer_) dockFolderPopupContainer_->InvalidateFilterCache();
+        if (folderPreview_) CommitFolderPreviewDisplaySettings();
+        else CommitDockFolderPopupStateToSource();
+        popupScrollOffset_ = 0;
+        ResetCollectionPopupFanScroll();
+        InvalidateCollectionPopupContent();
+        RefreshDockFolderPopupGeometry();
+        return;
+    }
     if (folderPreview_)
     {
         if (!dockFolderPopupAvailable_) return;

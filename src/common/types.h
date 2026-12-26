@@ -639,6 +639,7 @@ struct DesktopWidget
     bool largeFolderTitleless = false;
     bool userRenamed = false; // Compatibility mirror of !customTitle.empty().
     bool dateHeaders = false;
+    bool dateSortAscending = false; // Session-only, independent of the ungrouped order.
     bool showFileCategories = false;
     bool showSearchBox = false;
     std::vector<std::wstring> itemKeys;
@@ -734,6 +735,7 @@ struct DockEntry
     bool showSearchBox = false;
     bool showFileCategories = false;
     bool dateHeaders = false;
+    bool dateSortAscending = false; // Session-only, independent of the ungrouped order.
     std::vector<std::wstring> categoryTabOrder;
     bool detailShowModified = false;
     bool detailShowType = false;

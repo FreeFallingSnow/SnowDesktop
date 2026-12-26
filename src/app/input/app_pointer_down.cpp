@@ -42,6 +42,7 @@ int DetailsFolderSortMode(snowdesktop::list_detail_rules::Column column)
 bool NextDetailsSortAscending(
     const DesktopWidget* data, snowdesktop::list_detail_rules::Column column)
 {
+    if (data && data->dateHeaders) return !data->dateSortAscending;
     return data && data->contentSortColumn == column
         ? !data->contentSortAscending
         : snowdesktop::list_detail_rules::DefaultAscending(column);
@@ -592,12 +593,14 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
                 else
                 {
                     mouseDown_ = false;
-                    if (folderPreview_ && dockFolderPopupAvailable_ && dockFolderPopupContainer_)
+                    if (dockFolderPopupAvailable_ && dockFolderPopupContainer_)
                     {
                         const auto columns = dockFolderPopupContainer_->GetDetailsColumns(
                             detailsHeader.right - detailsHeader.left);
                         const auto column = snowdesktop::list_detail_rules::HitColumn(
                             columns, pt.x - detailsHeader.left);
+                        if (dockFolderPopupWidget_.dateHeaders &&
+                            column != snowdesktop::list_detail_rules::Column::Modified) return;
                         SortDockFolderPopupContents(DetailsFolderSortMode(column),
                             NextDetailsSortAscending(&dockFolderPopupWidget_, column));
                     }
@@ -784,6 +787,18 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
             else
             {
                 mouseDown_ = false;
+                if (auto* view = GetCategorizedPopupView(); view && widgets_[popupWidgetIndex_].dateHeaders)
+                {
+                    const auto columns = view->GetDetailsColumns(detailsHeader.right - detailsHeader.left);
+                    const auto column = snowdesktop::list_detail_rules::HitColumn(columns, pt.x - detailsHeader.left);
+                    if (column == snowdesktop::list_detail_rules::Column::Modified)
+                    {
+                        popupScrollOffset_ = 0;
+                        SortWidgetContents(popupWidgetIndex_, DetailsFolderSortMode(column),
+                            NextDetailsSortAscending(view->GetDetailsSortData(), column));
+                        InvalidateCollectionPopupContent();
+                    }
+                }
             }
             return;
         }
@@ -1323,6 +1338,8 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
                 column = snowdesktop::list_detail_rules::Column::Type;
             else if (wh == WidgetHit::DetailsSizeHeader)
                 column = snowdesktop::list_detail_rules::Column::Size;
+            if (const auto* data = list->GetDetailsSortData(); data && data->dateHeaders &&
+                column != snowdesktop::list_detail_rules::Column::Modified) return;
             SortWidgetContents(wi, DetailsFolderSortMode(column),
                 NextDetailsSortAscending(list->GetDetailsSortData(), column));
             return;
@@ -1453,6 +1470,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
                 auto* view = wc->GetContentViewData();
                 if (!view) return;
                 view->dateHeaders = !view->dateHeaders;
+                view->dateSortAscending = false;
                 view->scrollOffset = 0;
                 widgets_[wi].scrollOffset = 0;
                 if (auto* mapping = dynamic_cast<FolderMapping*>(wc))

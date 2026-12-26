@@ -33,10 +33,10 @@ constexpr BooleanField kBooleans[]{
     {"detailShowModified", &NativeWidgetConfiguration::detailShowModified, "Shows modification time in the single-column detailed list. Enabling it uses one list column and may normalize saved metadata dividers."},
     {"detailShowType", &NativeWidgetConfiguration::detailShowType, "Shows file type in the single-column detailed list. Enabling it uses one list column and may normalize saved metadata dividers."},
     {"detailShowSize", &NativeWidgetConfiguration::detailShowSize, "Shows file size in the single-column detailed list. Enabling it uses one list column and may normalize saved metadata dividers."},
-    {"dateHeaders", &NativeWidgetConfiguration::dateHeaders, "Groups visible entries under date headings in supported file views. Filtering by search can change how those headings appear."},
+    {"dateHeaders", &NativeWidgetConfiguration::dateHeaders, "Groups entries by modification time, newest first when enabled. Only modified sorting is available until disabled, when the previous order returns. Filtering by search can change how those headings appear."},
     {"showFileCategories", &NativeWidgetConfiguration::showFileCategories, "Shows the file category controls in a supported file view. In a group, the effective content settings apply to its active source."},
     {"fanPopup", &NativeWidgetConfiguration::fanPopup, "Prefers a fan for eligible collections and folder mappings on the top or bottom Dock when there is room. The left and right Dock use the saved grid or list view and retain this preference for horizontal Docks."},
-    {"sortAscending", &NativeWidgetConfiguration::sortAscending, "Sorts the effective content owner in ascending order for the selected sortColumn. Folder mappings use their own folder sort state."},
+    {"sortAscending", &NativeWidgetConfiguration::sortAscending, "Sorts the effective content owner in ascending order for the selected sortColumn. With dateHeaders enabled this changes both groups and entries for this session only. Folder mappings use their own folder sort state."},
     {"autoCollect", &NativeWidgetConfiguration::autoCollect, "Automatically collects eligible desktop items into the effective File Categories source. Category ownership is enforced across competing components, and applying this can change collection membership immediately."}};
 struct PositionField
 {
@@ -58,7 +58,7 @@ const char* GuidanceFor(std::string_view key)
     if (key == "title") return "Sets the displayed title on the component owner. Reset it to restore the generated source or type title.";
     if (key == "demoIconCategory") return "Selects fixture content for an eligible collection in demo mode when demo identity assets are available.";
     if (key == "listColumns") return "Sets the number of parallel list columns in the active content view. A value above one disables metadata columns.";
-    if (key == "sortColumn") return "Sorts the effective content by the selected file attribute. This can reorder collection entries, while folder mappings update their own folder sorting.";
+    if (key == "sortColumn") return "Sorts the effective content by the selected file attribute. Only modified is accepted with dateHeaders enabled. This can reorder collection entries, while folder mappings update their own folder sorting.";
     if (key == "autoCollectCategoryIds") return "Chooses which configured category IDs this File Categories source can collect. Changing the selection can immediately move eligible desktop items and affects category ownership across sources.";
     if (key == "activeCategoryId") return "Selects the visible category or group child. For groups, set it in a separate request, then read the new revision and effective child before editing child settings.";
     if (key == "contentCategoryId") return "Selects a category inside the active file-group source. Use the current contentCategoryIds and read the active child first.";
@@ -225,6 +225,14 @@ NativeWidgetSettingsPatch ParseNativeWidgetSettingsPatch(const NativeWidgetSetti
         }
         else if (key == "autoCollectCategoryIds") patch.values.autoCollectCategoryIds = StringArray(value, state.categoryIds);
         else if (key == "categoryTabOrder") patch.values.categoryTabOrder = StringArray(value, state.categoryTabIds);
+    }
+    if (patch.values.dateHeaders)
+    {
+        if (Contains(patch.keys, "sortColumn") && patch.values.sortColumn != "modified")
+            Invalid("Date groups only support sorting by modification time");
+        patch.values.sortColumn = "modified";
+        if (!state.values.dateHeaders && !Contains(patch.keys, "sortAscending"))
+            patch.values.sortAscending = false;
     }
     if (Contains(patch.keys, "activeCategoryId") && (state.type == "collection-group" || state.type == "file-group") &&
         std::any_of(patch.keys.begin(), patch.keys.end(), [](const auto& key) { return ContentKey(key) || key == "contentCategoryId" || key == "categoryTabOrder"; }))

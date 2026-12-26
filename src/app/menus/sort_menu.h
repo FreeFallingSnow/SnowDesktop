@@ -88,7 +88,7 @@ inline std::vector<modern_menu::Item> BuildItems(const LabelLookup& label)
 }
 
 template<class LabelLookup>
-inline HMENU Create(const LabelLookup& label)
+inline HMENU Create(const LabelLookup& label, bool datesOnly = false, bool ascending = false)
 {
     HMENU menu = CreatePopupMenu();
     if (!menu) return nullptr;
@@ -98,6 +98,17 @@ inline HMENU Create(const LabelLookup& label)
         {
             DestroyMenu(menu);
             return nullptr;
+        }
+    }
+    if (datesOnly)
+    {
+        for (const auto& row : kRows)
+        {
+            if (row.mode == folder_sort_rules::kModified)
+                CheckMenuItem(menu, ascending ? row.ascendingCommand : row.descendingCommand, MF_BYCOMMAND | MF_CHECKED);
+            else
+                for (const UINT command : {row.labelCommand, row.ascendingCommand, row.descendingCommand})
+                    EnableMenuItem(menu, command, MF_BYCOMMAND | MF_GRAYED);
         }
     }
     return menu;

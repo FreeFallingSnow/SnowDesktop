@@ -1186,7 +1186,7 @@ void DesktopApp::ShowWidgetContextMenu(
         widget.type == DesktopWidgetType::FileGroup))
     {
         sortMenu = snowdesktop::sort_menu::Create(
-            [](const char* key) { return _LW(key); });
+            [](const char* key) { return _LW(key); }, contentView.dateHeaders, contentView.dateSortAscending);
         if (sortMenu)
             AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(sortMenu), _LW("app.menu.sort_by"));
     }

@@ -205,29 +205,13 @@ void FileCategories::EnsureCategorySnapshot() const
         for (auto& pair : categorySnapshot_.keysByCategory)
         {
             std::vector<std::wstring>& keys = pair.second;
-            if (data_->contentSortColumn ==
-                snowdesktop::list_detail_rules::Column::None)
-            {
-                std::stable_sort(keys.begin(), keys.end(),
-                    [this](const std::wstring& a,
-                           const std::wstring& b) {
-                        const size_t ia = app_->FindItemIndexByKey(a);
-                        const size_t ib = app_->FindItemIndexByKey(b);
-                        if (ia >= app_->GetDesktopItems().size() ||
-                            ib >= app_->GetDesktopItems().size())
-                            return _wcsicmp(a.c_str(), b.c_str()) < 0;
-                        return _wcsicmp(
-                            app_->GetDesktopItems()[ia].name.c_str(),
-                            app_->GetDesktopItems()[ib].name.c_str()) < 0;
-                    });
-            }
             std::stable_sort(keys.begin(), keys.end(),
                 [this](const std::wstring& a, const std::wstring& b) -> bool
                 {
                     size_t ia = app_->FindItemIndexByKey(a);
                     size_t ib = app_->FindItemIndexByKey(b);
                     if (ia == static_cast<size_t>(-1) || ib == static_cast<size_t>(-1))
-                        return _wcsicmp(a.c_str(), b.c_str()) < 0;
+                        return ia < ib;
                     const DesktopItem& itemA = app_->GetDesktopItems()[ia];
                     const DesktopItem& itemB = app_->GetDesktopItems()[ib];
                     std::wstring groupA = FileCategoryIdForItemByDate(itemA);
@@ -235,15 +219,13 @@ void FileCategories::EnsureCategorySnapshot() const
                     const auto& dateOrder = FileCategoryOrderByDate();
                     auto posA = std::find(dateOrder.begin(), dateOrder.end(), groupA);
                     auto posB = std::find(dateOrder.begin(), dateOrder.end(), groupB);
+                    const bool ascending = data_->dateSortAscending;
                     if (posA != posB)
-                    {
-                        const bool reverseGroups =
-                            data_->contentSortColumn ==
-                                snowdesktop::list_detail_rules::Column::Modified &&
-                            data_->contentSortAscending;
-                        return reverseGroups ? posA > posB : posA < posB;
-                    }
-                    return false;
+                        return ascending ? posA > posB : posA < posB;
+                    if (!itemA.modifiedTime || !itemB.modifiedTime)
+                        return itemA.modifiedTime.has_value() && !itemB.modifiedTime;
+                    const auto comparison = CompareFileTime(&*itemA.modifiedTime, &*itemB.modifiedTime);
+                    return ascending ? comparison < 0 : comparison > 0;
                 });
         }
     }

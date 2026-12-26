@@ -2831,10 +2831,11 @@ void ScrollingItemWidget::DrawDetailsHeader(
     drawDivider(size);
 
     const DesktopWidget* sortData = GetDetailsSortData();
-    const auto sorted = sortData
+    const bool datesOnly = sortData && sortData->dateHeaders;
+    const auto sorted = datesOnly ? snowdesktop::list_detail_rules::Column::Modified : sortData
         ? sortData->contentSortColumn
         : snowdesktop::list_detail_rules::Column::None;
-    const bool ascending = sortData
+    const bool ascending = datesOnly ? sortData->dateSortAscending : sortData
         ? sortData->contentSortAscending
         : true;
     const auto label = [&](const char* key,
@@ -2853,13 +2854,15 @@ void ScrollingItemWidget::DrawDetailsHeader(
         ? D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.72f)
         : D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.72f);
     const int pad = Cu(7.0f);
+    auto secondaryColor = color;
+    if (datesOnly) secondaryColor.a *= 0.55f;
     name.left += pad;
     name.right -= pad;
     app_->DrawD2DTextEllipsis(
         context,
         label("widget.details.name",
             snowdesktop::list_detail_rules::Column::Name),
-        name, format, color,
+        name, format, secondaryColor,
         DWRITE_TEXT_ALIGNMENT_LEADING,
         DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false);
     if (!IsRectEmptyRect(modified))
@@ -2882,7 +2885,7 @@ void ScrollingItemWidget::DrawDetailsHeader(
             context,
             label("widget.details.type",
                 snowdesktop::list_detail_rules::Column::Type),
-            type, format, color,
+            type, format, secondaryColor,
             DWRITE_TEXT_ALIGNMENT_LEADING,
             DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false);
     }
@@ -2894,7 +2897,7 @@ void ScrollingItemWidget::DrawDetailsHeader(
             context,
             label("widget.details.size",
                 snowdesktop::list_detail_rules::Column::Size),
-            size, format, color,
+            size, format, secondaryColor,
             DWRITE_TEXT_ALIGNMENT_TRAILING,
             DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false);
     }

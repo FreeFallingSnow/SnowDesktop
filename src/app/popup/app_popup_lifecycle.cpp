@@ -277,6 +277,7 @@ void DesktopApp::OpenDockFolderPopupAt(
     dockFolderPopupWidget_.showSearchBox = entry.showSearchBox;
     dockFolderPopupWidget_.showFileCategories = entry.showFileCategories;
     dockFolderPopupWidget_.dateHeaders = entry.dateHeaders;
+    dockFolderPopupWidget_.dateSortAscending = entry.dateSortAscending;
     dockFolderPopupWidget_.categoryTabOrder = entry.categoryTabOrder;
     dockFolderPopupWidget_.detailShowModified =
         entry.detailShowModified;
@@ -334,6 +335,7 @@ void DesktopApp::OpenDockFolderPopupAt(
             dockFolderPopupWidget_.showSearchBox = widgets_[widgetIndex].showSearchBox;
             dockFolderPopupWidget_.showFileCategories = widgets_[widgetIndex].showFileCategories;
             dockFolderPopupWidget_.dateHeaders = widgets_[widgetIndex].dateHeaders;
+            dockFolderPopupWidget_.dateSortAscending = widgets_[widgetIndex].dateSortAscending;
             dockFolderPopupWidget_.categoryTabOrder = widgets_[widgetIndex].categoryTabOrder;
             dockFolderPopupWidget_.activeCategoryId = widgets_[widgetIndex].activeCategoryId;
             dockFolderPopupWidget_.fanPopup = widgets_[widgetIndex].fanPopup;

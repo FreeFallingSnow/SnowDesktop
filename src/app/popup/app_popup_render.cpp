@@ -404,10 +404,9 @@ void DesktopApp::DrawCollectionPopup(
 
             std::wstring sortLabel =
                 _LW("app.menu.sort_by");
-            switch (
-                snowdesktop::folder_sort_rules::
-                    NormalizeMode(
-                        widget.folderSortMode))
+            const int sortMode = widget.dateHeaders ? snowdesktop::folder_sort_rules::kModified
+                : snowdesktop::folder_sort_rules::NormalizeMode(widget.folderSortMode);
+            switch (sortMode)
             {
             case snowdesktop::folder_sort_rules::kName:
                 sortLabel =
@@ -427,11 +426,11 @@ void DesktopApp::DrawCollectionPopup(
             default:
                 break;
             }
-            if (widget.folderSortMode !=
+            if (sortMode !=
                 snowdesktop::folder_sort_rules::kManual)
             {
                 sortLabel +=
-                    widget.folderSortAscending
+                    (widget.dateHeaders ? widget.dateSortAscending : widget.folderSortAscending)
                         ? L" ↑" : L" ↓";
             }
             DrawD2DTextEllipsis(
@@ -559,6 +558,8 @@ void DesktopApp::DrawCollectionPopup(
         widget.detailTypePosition;
     popupListStyle.detailSizePosition =
         widget.detailSizePosition;
+    popupListStyle.dateHeaders = widget.dateHeaders;
+    popupListStyle.dateSortAscending = widget.dateSortAscending;
     popupListStyle.contentSortColumn =
         widget.contentSortColumn;
     popupListStyle.contentSortAscending =

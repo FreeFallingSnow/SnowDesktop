@@ -133,7 +133,7 @@ bool DesktopApp::ExecuteDockFolderPopupDisplayCommand(UINT command)
     case kContextWidgetToggleListMode: widget.listMode = !widget.listMode; break;
     case kContextWidgetToggleSearchBox: widget.showSearchBox = !widget.showSearchBox; break;
     case kContextWidgetToggleFileCategories: widget.showFileCategories = !widget.showFileCategories; break;
-    case kContextWidgetToggleDateGroup: widget.dateHeaders = !widget.dateHeaders; break;
+    case kContextWidgetToggleDateGroup: widget.dateHeaders = !widget.dateHeaders; widget.dateSortAscending = false; break;
     case kContextWidgetListColumnsFirst:
     case kContextWidgetListColumnsFirst + 1:
     case kContextWidgetListColumnsFirst + 2:
@@ -208,6 +208,7 @@ void DesktopApp::CommitFolderPreviewDisplaySettings()
     {
         auto* settings = ResolveWidgetContentViewData(owner);
         copyDisplay(*settings);
+        settings->dateSortAscending = widget.dateSortAscending;
         for (auto& container : containers_)
         {
             auto* view = dynamic_cast<ScrollingItemWidget*>(container.get());

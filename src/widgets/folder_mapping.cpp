@@ -759,22 +759,9 @@ const std::vector<size_t>& FolderMapping::GetVisibleEntryIndices() const
     }
     if (data_->dateHeaders && query.empty())
     {
-        if (data_->contentSortColumn ==
-            snowdesktop::list_detail_rules::Column::None)
-        {
-            std::stable_sort(visibleEntryIndices_.begin(),
-                visibleEntryIndices_.end(), [this](size_t lhs, size_t rhs) {
-                    return _wcsicmp(
-                        data_->folderEntries[lhs].DisplayName().c_str(),
-                        data_->folderEntries[rhs].DisplayName().c_str()) < 0;
-                });
-        }
-        const bool reverseGroups =
-            data_->contentSortColumn ==
-                snowdesktop::list_detail_rules::Column::Modified &&
-            data_->contentSortAscending;
+        const bool ascending = data_->dateSortAscending;
         std::stable_sort(visibleEntryIndices_.begin(), visibleEntryIndices_.end(),
-            [this, reverseGroups](size_t lhs, size_t rhs)
+            [this, ascending](size_t lhs, size_t rhs)
             {
                 if (lhs >= data_->folderEntries.size() ||
                     rhs >= data_->folderEntries.size())
@@ -784,10 +771,9 @@ const std::vector<size_t>& FolderMapping::GetVisibleEntryIndices() const
                 size_t leftRank = FolderEntryDateGroupRank(left);
                 size_t rightRank = FolderEntryDateGroupRank(right);
                 if (leftRank != rightRank)
-                    return reverseGroups
-                        ? leftRank > rightRank
-                        : leftRank < rightRank;
-                return false;
+                    return ascending ? leftRank > rightRank : leftRank < rightRank;
+                const auto comparison = CompareFileTime(&left.lastWriteTime, &right.lastWriteTime);
+                return ascending ? comparison < 0 : comparison > 0;
             });
     }
     return visibleEntryIndices_;

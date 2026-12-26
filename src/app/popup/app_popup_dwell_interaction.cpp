@@ -1156,10 +1156,10 @@ ShowDockFolderPopupContextMenu(
             0, nullptr);
 
         sortMenu = snowdesktop::sort_menu::Create(
-            [](const char* key) { return _LW(key); });
+            [](const char* key) { return _LW(key); }, dockFolderPopupWidget_.dateHeaders, dockFolderPopupWidget_.dateSortAscending);
         if (sortMenu)
         {
-            if (folderPreview_)
+            if (folderPreview_ && !dockFolderPopupWidget_.dateHeaders)
                 for (const auto& row : snowdesktop::sort_menu::kRows)
                     if (row.mode == dockFolderPopupWidget_.folderSortMode)
                         CheckMenuItem(sortMenu, dockFolderPopupWidget_.folderSortAscending
