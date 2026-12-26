@@ -335,7 +335,8 @@ void ApplicationRulesEditor::RefreshText() { impl_->RefreshText(); }
 mux::FrameworkElement ApplicationRulesEditor::FocusTarget(bool defaultPolicy)
 {
     if (defaultPolicy) return impl_->defaultCombo;
-    impl_->expander.IsExpanded(true);
+    // Registration also looks up targets. SettingsShell expands their parents
+    // only when navigating to an actual search result.
     return impl_->browse;
 }
 

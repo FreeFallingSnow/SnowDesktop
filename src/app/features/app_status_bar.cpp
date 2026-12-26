@@ -1124,7 +1124,8 @@ void DesktopApp::ShowStatusBarContextMenu(snowdesktop::StatusBarAction action, H
     // These commands can share a menu with file actions and widget auto-collection.
     constexpr UINT positionBase = 44000, mergedPositionBase = 44002, monitorVisibilityBase = 44010, scaleBase = 44020;
     constexpr UINT flagBase = 44100, clockBase = 44200, timePositionBase = 44210, controlBase = 44220, inputPanelBase = 44230,
-        controlDisplayBase = 44240, summonOnlyCommand = 44250, revealGestureBase = 44260, appNamePositionBase = 44270,
+        controlDisplayBase = 44240, summonOnlyCommand = 44250, reserveSpaceCommand = 44251,
+        revealGestureBase = 44260, appNamePositionBase = 44270,
         readoutBase = 44280, readoutFollow = 44285, itemMonitorBase = 44290, controlDisplayFollow = 44243;
     constexpr UINT mergedDetailedCommand = 44300;
     static_assert(positionBase > kContextWidgetAutoCollectCategoryLast);
@@ -1390,10 +1391,15 @@ void DesktopApp::ShowStatusBarContextMenu(snowdesktop::StatusBarAction action, H
         if (const auto visibility = canShowMonitorLayout && independentStatus
             ? submenu(independentStatus, "settings.dock.visibilityAndSummon", L"\uE5F2") : nullptr)
         {
-            const std::wstring label = std::wstring(_LW("settings.dock.showOnlyWhenSummoned")) + L"\t" +
-                _LW(barLayout.showOnlyWhenSummoned ? "app.interact.on" : "app.interact.off");
-            AppendMenuW(visibility, MF_STRING, summonOnlyCommand, label.c_str());
-            SetMenuItemIcon(visibility, summonOnlyCommand, L"\uE5F2", MenuIconFont::FluentRegular);
+            const auto addToggle = [&](UINT command, const char* key, bool on, const wchar_t* glyph, bool disabled = false) {
+                const auto label = std::wstring(_LW(key)) + L"\t" + _LW(on ? "app.interact.on" : "app.interact.off");
+                AppendMenuW(visibility, MF_STRING | (disabled ? MF_GRAYED : 0), command, label.c_str());
+                SetMenuItemIcon(visibility, command, glyph, MenuIconFont::FluentRegular);
+            };
+            addToggle(summonOnlyCommand, "settings.dock.showOnlyWhenSummoned", barLayout.showOnlyWhenSummoned, L"\uE5F2");
+            // panel_top_contract_20 / panel_bottom_contract_20
+            addToggle(reserveSpaceCommand, "statusBar.reserveScreenSpace", barLayout.reserveScreenSpace,
+                barLayout.position == DockPosition::Top ? L"\uE8C6" : L"\uE8AD", barLayout.showOnlyWhenSummoned);
             if (const auto gesture = submenu(visibility, "settings.dock.edgeRevealGesture", kBarEdgeGesture))
             {
                 addChoice(gesture, revealGestureBase, _LW("settings.dock.gestureSwipe"), barLayout.edgeRevealGesture == 0, kBarEdgeGesture);
@@ -1597,6 +1603,7 @@ void DesktopApp::ShowStatusBarContextMenu(snowdesktop::StatusBarAction action, H
             auto settings = settingsController_->Snapshot()->values.general;
             auto& bar = settings.statusBar;
             const auto currentLayout = bar.MonitorLayout(monitorRole);
+            if (command == reserveSpaceCommand && currentLayout.showOnlyWhenSummoned) return;
             if (monitorRole != BarMonitorRole::First)
             {
                 using Override = snowdesktop::StatusBarMonitorOverride;
@@ -1674,6 +1681,12 @@ void DesktopApp::ShowStatusBarContextMenu(snowdesktop::StatusBarAction action, H
                     set(_LW("settings.dock.showOnlyWhenSummoned"), &Override::showOnlyWhenSummoned, &snowdesktop::StatusBarSettings::showOnlyWhenSummoned, !currentLayout.showOnlyWhenSummoned);
                     return;
                 }
+                if (command == reserveSpaceCommand)
+                {
+                    set(_LW("statusBar.reserveScreenSpace"), &Override::reserveScreenSpace,
+                        &snowdesktop::StatusBarSettings::reserveScreenSpace, !currentLayout.reserveScreenSpace);
+                    return;
+                }
                 if (command == revealGestureBase || command == revealGestureBase + 1)
                 {
                     const int gesture = static_cast<int>(command - revealGestureBase);
@@ -1691,6 +1704,7 @@ void DesktopApp::ShowStatusBarContextMenu(snowdesktop::StatusBarAction action, H
                 bar.scale = scales[command - scaleBase];
             }
             else if (command == summonOnlyCommand) bar.showOnlyWhenSummoned = !bar.showOnlyWhenSummoned;
+            else if (command == reserveSpaceCommand) bar.reserveScreenSpace = !bar.reserveScreenSpace;
             else if (command == revealGestureBase || command == revealGestureBase + 1)
                 bar.edgeRevealGesture = static_cast<int>(command - revealGestureBase);
             else if (command == clockBase || command == clockBase + 1) bar.clockSystemPanel = command == clockBase + 1;
