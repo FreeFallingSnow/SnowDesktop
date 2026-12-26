@@ -1017,6 +1017,11 @@ void DesktopApp::DrawCollectionPopup(
             DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false);
     }
 
+    // During initial loading the hosted view has no rows to paint, but the
+    // popup still owns feedback for the receiving folder.
+    if (hostedFolderView && dockFolderPopupLoading_ && dragSession_.TargetContainer() == hostedFolderView)
+        hostedFolderView->DrawDateGroupDropPreview(ctx, dragSession_.TargetSlot(), dragSession_.TargetRegion(), &content);
+
     // Scrollbar — same style as widget content areas
     int visibleHeight = std::max(1, (int)(content.bottom - content.top));
     int contentHeight = visibleHeight +
