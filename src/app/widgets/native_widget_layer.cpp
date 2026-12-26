@@ -397,7 +397,9 @@ struct NativeWidgetLayer::Impl
         // A staged image can still be next to its source when preparation
         // exhausts the Shell deadline. Only look through the ordinary band
         // before the first promotion. Subsequent refreshes visit topmost UI.
-        const bool preparing = showDesktopProtectUntil && showDesktopAction && !lastOrder.passes;
+        // Classic protection lasts until focus changes and has no expiry
+        // tick. It must also wait for a staged image on the first pass.
+        const bool preparing = showDesktopAction && !lastOrder.passes;
         HWND window = GetTopWindow(nullptr);
         for (unsigned visited = 0; window && visited < 4096; ++visited, window = GetWindow(window, GW_HWNDNEXT))
         {

@@ -233,8 +233,6 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         if (protectDock || protectNativeWidgets)
         {
             dockSystemMinimizeStartedTick_.store(GetTickCount64());
-            if (protectNativeWidgets && action)
-                nativeWidgets_->BeginShowDesktopProtection(action);
             UpdateSystemShowDesktopLayerGuard(true);
             // Explorer can cover the Dock before its desktop takes focus.
             // Protect only confirmed outgoing requests, before computing the
@@ -312,16 +310,18 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             d2dDevice_.Get(), dcompDevice_.Get(), helper ? groupBegin : LARGE_INTEGER{}, dockBoundary,
             deferDockStack);
         const auto protectTransition = [&] {
-            if (!minimizeAll && !classicShowDesktop && action && nativeWidgets_ &&
+            if (!minimizeAll && action && nativeWidgets_ &&
                 nativeWidgets_->HasPresentedWindows())
             {
-                // Edge images initially replace ordinary source windows. Without
-                // a staged helper the usual alignment runs on the next scheduler
-                // tick, after the widgets could already cover the first image.
-                // Leave the shared start clock and any late arrivals to that tick.
+                // On both taskbars the first edge image starts at its source.
+                // Align it before raising widgets and before Explorer can cover
+                // the ordinary band. The scheduler still owns the start clock.
                 if (slideToEdge && localPrepared && !deferDockStack)
                     windowEdgeReveal_->AlignOutgoingDockStack(deadline, action);
-                nativeWidgets_->ProtectShowDesktopOrder(action);
+                if (classicShowDesktop)
+                    nativeWidgets_->BeginShowDesktopProtection(action);
+                else
+                    nativeWidgets_->ProtectShowDesktopOrder(action);
             }
         };
         if (!helper)

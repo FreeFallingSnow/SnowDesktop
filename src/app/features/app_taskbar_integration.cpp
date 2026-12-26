@@ -323,7 +323,9 @@ void DesktopApp::UpdateSystemShowDesktopLayerGuard(bool preparingClassicDesktop)
             // Only the classic taskbar needs the widget topmost handoff.
             // Windows 11 can keep the desktop foreground while an application
             // is restored, which would strand widgets above application windows.
-            if (IsClassicSystemTaskbar())
+            // The synchronous preparation owns this handoff until it has
+            // aligned the outgoing images, including any helper windows.
+            if (IsClassicSystemTaskbar() && !preparingClassicDesktop)
                 nativeWidgets_->BeginShowDesktopProtection(
                     snowdesktop::dock_minimize::CurrentShowDesktopAction(receiver));
         }
