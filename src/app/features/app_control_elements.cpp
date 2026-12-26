@@ -313,7 +313,7 @@ snowdesktop::control::ElementSnapshot DesktopApp::ApplicationControlElements()
             else if (!target.metricKey.empty())
             {
                 auto& metric = add(root + "/metric/" + target.metricKey, {}, "status-bar-metric", "button",
-                    target.tip, frame, frame, target.window, {"hover", "click", "drag", "drop"});
+                    target.tip, frame, frame, target.window, {"hover", "click", "contextMenu", "drag", "drop"});
                 metric.nativeControlKey = target.metricKey;
                 metric.value = WideToUtf8(target.value);
             }

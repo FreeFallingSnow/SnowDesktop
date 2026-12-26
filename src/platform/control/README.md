@@ -192,7 +192,9 @@ contains the displayed readings. Hidden or game-masked items are omitted.
 Drag with the middle or left button past a neighbor's midpoint to preview the
 order. Release to save the shared `general.statusBar.metricOrder`. A middle click
 alone does nothing. A left click invokes the configured action. Refresh the
-snapshot after reordering.
+snapshot after reordering. If the metric advertises `contextMenu`, a private
+right click opens its status bar context menu. Refresh `ui.snapshot` for each
+submenu and read the switch state from the menu entry's `value`.
 
 With `inputMethodPanel:1`, a visible layout selector configured for SnowDesktop's
 own panel appears as a `status-bar-input-method` button with

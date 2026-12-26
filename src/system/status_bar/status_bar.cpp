@@ -3200,6 +3200,20 @@ struct StatusBar::Impl
                 if (!self->interaction.Release(self->items, point, true).accepted) return 0;
                 if (self->RouteWidgetPointer(message, wp, point, HitTestStatusBarItems(self->items, point))) return 0;
                 if (self->TrayMouse(message, point)) return 0;
+                if (private_pointer::IsDispatchingVirtualInput())
+                {
+                    // Permit only this metric's nested context request. Use the
+                    // private release point even when the system cursor is elsewhere.
+                    const auto hit = HitTestStatusBarItems(self->items, point);
+                    if (hit && IsStatusBarMetric(self->items[*hit].action))
+                    {
+                        POINT screen = point;
+                        if (!ClientToScreen(window, &screen)) return 0;
+                        const private_pointer::ForwardScope forward(window, WM_CONTEXTMENU);
+                        return SendMessageW(window, WM_CONTEXTMENU, reinterpret_cast<WPARAM>(window),
+                            MAKELPARAM(screen.x, screen.y));
+                    }
+                }
                 break;
             }
             case WM_LBUTTONUP:
