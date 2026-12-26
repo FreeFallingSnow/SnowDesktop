@@ -318,6 +318,11 @@ bool WindowEdgeReveal::StartShellMinimizeBatch(DWORD deadline, DWORD action, boo
     return prepared != 0;
 }
 
+bool WindowEdgeReveal::IsOutgoingPresentation(HWND window, DWORD action) noexcept
+{
+    return action && GetPropW(window, kOutgoingDockActionProperty) == ULongToHandle(action);
+}
+
 bool WindowEdgeReveal::AlignOutgoingDockStack(DWORD deadline, DWORD action, DWORD peerProcess) const
 {
     if (!action || showDesktopAction_ != action || showDesktopRestoring_) return false;
@@ -332,7 +337,7 @@ bool WindowEdgeReveal::AlignOutgoingDockStack(DWORD deadline, DWORD action, DWOR
         // The source lease and action tag identify the prepared overlays.
         if ((owner.process == ownProcess || (allowedPeer && owner.process == allowedPeer)) &&
             dock_source_cloak::IsLiveOwner(owner) &&
-            GetPropW(owner.window, kOutgoingDockActionProperty) == ULongToHandle(action))
+            IsOutgoingPresentation(owner.window, action))
             ordered.push_back(owner);
     }
 

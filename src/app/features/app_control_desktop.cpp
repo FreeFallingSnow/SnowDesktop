@@ -203,6 +203,16 @@ snowdesktop::control::Value DesktopApp::HandleControlDesktopEdits(
         types.array.push_back(String("lua"));
         state.object.emplace("creatableWidgetTypes", std::move(types));
         state.object.emplace("componentCatalog", std::move(catalog));
+        if (!customDesktopVisible_ && nativeWidgets_)
+        {
+            const auto order = nativeWidgets_->InspectOrder();
+            state.object.emplace("nativeWidgetOrder", Object({
+                {"sequence", Number(order.sequence)}, {"passes", Number(order.passes)},
+                {"withAnimation", Number(order.withAnimation)}, {"deferred", Number(order.deferred)},
+                {"failures", Number(order.failures)}, {"protecting", Boolean(order.protecting)},
+                {"shown", Number(order.shown)}, {"topmost", Number(order.topmost)},
+                {"unpaired", Number(order.unpaired)}}));
+        }
         auto& instances = state.object.at("widgets").array;
         for (size_t index = 0; index < widgets_.size(); ++index)
         {

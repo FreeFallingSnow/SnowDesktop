@@ -314,7 +314,15 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         const auto protectTransition = [&] {
             if (!minimizeAll && !classicShowDesktop && action && nativeWidgets_ &&
                 nativeWidgets_->HasPresentedWindows())
+            {
+                // Edge images initially replace ordinary source windows. Without
+                // a staged helper the usual alignment runs on the next scheduler
+                // tick, after the widgets could already cover the first image.
+                // Leave the shared start clock and any late arrivals to that tick.
+                if (slideToEdge && localPrepared && !deferDockStack)
+                    windowEdgeReveal_->AlignOutgoingDockStack(deadline, action);
                 nativeWidgets_->ProtectShowDesktopOrder(action);
+            }
         };
         if (!helper)
         {

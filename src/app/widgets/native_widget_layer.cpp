@@ -2,7 +2,9 @@
 #include "lua_floating_windows.h"
 
 #include "desktop/display_color_mode.h"
+#include "desktop/window_edge_reveal.h"
 #include "app/app.h"
+#include "app/popup/popup_window_pair_z_order.h"
 #include "app/render/desktop_backdrop_compositor.h"
 #include "core/widget.h"
 #include "theme/flat_glass_rim.h"
@@ -32,6 +34,7 @@
 namespace
 {
 namespace nw = snowdesktop::native_widgets;
+namespace order = snowdesktop::popup_window_pair_z_order;
 constexpr wchar_t kWindowClass[] = L"SnowDesktop.NativeWidget";
 constexpr UINT kUpdate = WM_APP + 1;
 constexpr UINT_PTR kLayerTimer = 1, kDragTimer = 2, kOrderTimer = 3, kFoldTimer = 4;
@@ -151,6 +154,7 @@ struct NativeWidgetLayer::Impl
     bool refresh = false, posted = false, again = false;
     bool dragging = false;
     bool showDesktopProtected = false;
+    OrderState lastOrder;
     DWORD showDesktopAction = 0;
     ULONGLONG showDesktopProtectStarted = 0;
     ULONGLONG showDesktopProtectUntil = 0;
@@ -380,14 +384,40 @@ struct NativeWidgetLayer::Impl
         });
     }
 
-    HWND LowestOwnTopmostPresentationWindow() const
+    struct PresentationBoundary
+    {
+        HWND tail = nullptr;
+        bool animation = false, pending = false;
+    };
+
+    PresentationBoundary ShowDesktopBoundary() const
     {
         const DWORD process = GetCurrentProcessId();
-        HWND lowest = nullptr;
-        for (HWND window = GetTopWindow(nullptr); window; window = GetWindow(window, GW_HWNDNEXT))
+        PresentationBoundary result;
+        // A staged image can still be next to its source when preparation
+        // exhausts the Shell deadline. Only look through the ordinary band
+        // before the first promotion. Subsequent refreshes visit topmost UI.
+        const bool preparing = showDesktopProtectUntil && showDesktopAction && !lastOrder.passes;
+        HWND window = GetTopWindow(nullptr);
+        for (unsigned visited = 0; window && visited < 4096; ++visited, window = GetWindow(window, GW_HWNDNEXT))
         {
-            if ((GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOPMOST) == 0) break;
+            const bool topmost = order::IsTopmost(window);
+            if (!topmost && !preparing) break;
             if (!IsWindowVisible(window)) continue;
+            // The administrator provider tags its images with the same
+            // action. Its lowest image can be below every host-process HWND.
+            if (snowdesktop::WindowEdgeReveal::IsOutgoingPresentation(window, showDesktopAction))
+            {
+                if (!topmost)
+                {
+                    result.pending = true;
+                    break;
+                }
+                result.animation = true;
+                result.tail = window;
+                continue;
+            }
+            if (!topmost) continue;
             DWORD owner = 0;
             if (!GetWindowThreadProcessId(window, &owner) || owner != process) continue;
             bool widget = false;
@@ -398,31 +428,43 @@ struct NativeWidgetLayer::Impl
                     break;
                 }
             if (widget) continue;
-            lowest = window;
+            result.tail = window;
         }
-        return lowest;
+        return result;
     }
 
     void ApplyShowDesktopOrder()
     {
-        HWND after = LowestOwnTopmostPresentationWindow();
+        if (!HasPresentedWindows()) return;
+        const auto boundary = ShowDesktopBoundary();
+        if (boundary.pending)
+        {
+            // The scheduled alignment and the existing order checks will
+            // retry. Do not overtake a first frame still in the ordinary band.
+            ++lastOrder.deferred;
+            return;
+        }
+        ++lastOrder.passes;
+        if (boundary.animation) ++lastOrder.withAnimation;
+        HWND after = boundary.tail;
         for (auto& [id, win] : windows)
         {
             if (!win.shown || !win.hwnd || !IsWindow(win.hwnd)) continue;
-            const HWND insertAfter = after && IsWindow(after) &&
-                (GetWindowLongPtrW(after, GWL_EXSTYLE) & WS_EX_TOPMOST)
-                ? after : HWND_TOPMOST;
-            win.scene.SetPopupWindowPairZOrder(win.hwnd, insertAfter, true);
-            if (IsWindow(win.hwnd) &&
-                (GetWindowLongPtrW(win.hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST))
-                after = win.hwnd;
-            else if (insertAfter == HWND_TOPMOST)
-                after = nullptr;
+            if ((after && !order::IsTopmost(after)) ||
+                !win.scene.SetPopupWindowPairZOrder(win.hwnd, after ? after : HWND_TOPMOST, true))
+            {
+                ++lastOrder.failures;
+                return; // Resolve a fresh boundary on the next order check.
+            }
+            const HWND backdrop = win.scene.PopupBackdropWindow();
+            after = backdrop && win.scene.IsAvailable() ? backdrop : win.hwnd;
         }
     }
 
     void BeginShowDesktopProtection(DWORD action)
     {
+        if (!showDesktopProtected || showDesktopAction != action)
+            lastOrder = OrderState{lastOrder.sequence + 1};
         showDesktopAction = action;
         showDesktopProtected = true;
         showDesktopProtectStarted = 0;
@@ -434,7 +476,15 @@ struct NativeWidgetLayer::Impl
 
     void ProtectShowDesktopOrder(DWORD action)
     {
-        if (!services.enabled()) return;
+        if (!services.enabled() || !HasPresentedWindows()) return;
+        // Prepare and the pre-raise hook describe the same transition.
+        // Refresh the boundary without restarting the release clock.
+        if (showDesktopProtected && showDesktopProtectUntil && showDesktopAction == action)
+        {
+            SyncDesktopOrder();
+            return;
+        }
+        lastOrder = OrderState{lastOrder.sequence + 1};
         const ULONGLONG now = GetTickCount64();
         showDesktopAction = action;
         showDesktopProtected = true;
@@ -913,11 +963,10 @@ struct NativeWidgetLayer::Impl
             {
                 if (showDesktopProtected)
                 {
-                    const HWND anchor = LowestOwnTopmostPresentationWindow();
-                    win.scene.SetPopupWindowPairZOrder(win.hwnd,
-                        anchor && IsWindow(anchor) &&
-                            (GetWindowLongPtrW(anchor, GWL_EXSTYLE) & WS_EX_TOPMOST)
-                            ? anchor : HWND_TOPMOST, true);
+                    const auto boundary = ShowDesktopBoundary();
+                    if (!boundary.pending && (!boundary.tail || order::IsTopmost(boundary.tail)))
+                        win.scene.SetPopupWindowPairZOrder(win.hwnd,
+                            boundary.tail ? boundary.tail : HWND_TOPMOST, true);
                 }
                 else
                 {
@@ -1476,6 +1525,23 @@ void NativeWidgetLayer::SyncStorageViews()
 }
 
 void NativeWidgetLayer::CheckOrder() { impl_->CheckOrder(); }
+NativeWidgetLayer::OrderState NativeWidgetLayer::InspectOrder() const
+{
+    auto state = impl_->lastOrder;
+    state.protecting = impl_->showDesktopProtected;
+    for (const auto& [id, win] : impl_->windows)
+    {
+        if (!win.shown || !IsWindow(win.hwnd)) continue;
+        ++state.shown;
+        const bool topmost = order::IsTopmost(win.hwnd);
+        if (topmost) ++state.topmost;
+        const HWND backdrop = win.scene.PopupBackdropWindow();
+        if (backdrop && win.scene.IsAvailable() &&
+            (!order::IsPaired(win.hwnd, backdrop) || order::IsTopmost(backdrop) != topmost))
+            ++state.unpaired;
+    }
+    return state;
+}
 bool NativeWidgetLayer::HasPresentedWindows() const { return impl_->HasPresentedWindows(); }
 void NativeWidgetLayer::BeginShowDesktopProtection(DWORD action) { impl_->BeginShowDesktopProtection(action); }
 void NativeWidgetLayer::ProtectShowDesktopOrder(DWORD action) { impl_->ProtectShowDesktopOrder(action); }

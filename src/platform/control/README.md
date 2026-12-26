@@ -130,6 +130,16 @@ height in physical pixels, excluding the rim. Compare these with `contentVisible
 before entry, during expansion and after leaving. A selection, drag or open
 popup can retain content after the pointer leaves.
 
+With `nativeWidgetOrder:1`, `desktop.inspect.nativeWidgetOrder` is available
+on the Windows desktop while the native layer exists. `shown`, `topmost` and
+`unpaired` count presented widget windows, topmost content windows and
+backdrops separated from their content or in a different band. `protecting`
+is the current Show Desktop guard. `sequence` changes for a new guard.
+The last guard retains its placement `passes`, passes anchored with a tagged
+outgoing image (`withAnimation`), checks postponed for ordinary-band images
+(`deferred`) and rejected placements (`failures`). These UI-thread samples
+exclude compositor frames and do not change the layout revision.
+
 `app.getState.desktopContentMigration` reports the same `running`, `storing`,
 `completed`, `total` and `locationLocked` as Desktop Content settings. During
 preparation `running` is true with `total` zero. While running, `storing` is

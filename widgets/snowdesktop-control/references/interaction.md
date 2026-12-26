@@ -15,6 +15,14 @@ height in physical pixels, excluding the rim. Compare these with `contentVisible
 before entry, during expansion and after leaving. A selection, drag or open
 popup can retain content after the pointer leaves.
 
+With `nativeWidgetOrder:1`, compare `desktop.inspect`'s `nativeWidgetOrder`
+before and after Show Desktop on the Windows desktop. Check that `shown`
+is positive and `sequence` advanced. The latest guard reports placement
+`passes`, passes with outgoing images (`withAnimation`), checks waiting for
+those images (`deferred`) and placement `failures`. After release expect
+`protecting:false`, `topmost:0` and `unpaired:0`. A zero `withAnimation`
+does not verify animation order. Check the actual transition visually too.
+
 These extensions share the application control endpoint. Discover support using `api.describe` before using them.
 
 ## Private input

@@ -81,6 +81,13 @@ public:
         std::wstring contentId;
     };
     std::optional<Presentation> Inspect(const std::wstring& owner) const;
+    struct OrderState
+    {
+        unsigned sequence = 0, passes = 0, withAnimation = 0, deferred = 0, failures = 0;
+        bool protecting = false;
+        unsigned shown = 0, topmost = 0, unpaired = 0;
+    };
+    OrderState InspectOrder() const;
     void SyncStorageViews();
     void CheckOrder();
     bool HasPresentedWindows() const;
