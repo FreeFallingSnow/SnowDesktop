@@ -361,7 +361,7 @@ struct StatusBar::Impl
         StatusBarDrawResources drawResources;
         UINT width = 0, height = 0, dpi = 96;
         int mergedDockHeight = 0;
-        bool reserveSpace = true, positioned = false;
+        bool positioned = false;
         bool reservedLayerRestackPending = false;
         reserved_layer::Repair reservedLayerRepair;
         RECT placedBounds{};
@@ -664,7 +664,7 @@ struct StatusBar::Impl
             const auto next = mergedDockHeight && owner.mergedAppearanceProvider
                 ? owner.mergedAppearanceProvider(monitor)
                 : ResolveStatusBarAppearance(owner.settings, owner.globalAppearance, scene);
-            const bool soften = reserveSpace && !mergedDockHeight && next.glassEnabled && scene.maximizedOrFullscreen;
+            const bool soften = ReservesSpace() && !mergedDockHeight && next.glassEnabled && scene.maximizedOrFullscreen;
             const bool edgeChanged = std::exchange(softenGlassEdge, soften) != soften;
             if (next == appearance)
             {
@@ -849,10 +849,20 @@ struct StatusBar::Impl
         {
             return (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
         }
+        static bool RequestsSpace(const StatusBarMonitor& monitor, const StatusBarMonitorLayout& layout)
+        {
+            const bool merged = monitor.mergedDockHeight != 0;
+            return ReserveIndependentStatusBarSpace(merged,
+                monitor.reserveSpace && (merged || layout.reserveScreenSpace), layout.showOnlyWhenSummoned);
+        }
+        // Follow the effective policy even while Shell registration is pending.
+        bool ReservesSpace() const
+        {
+            return reserveRequested && !maximizedAppOverlap;
+        }
         bool AllowsOverlap() const
         {
-            return !mergedDockHeight && !monitorLayout.showOnlyWhenSummoned &&
-                (!monitorLayout.reserveScreenSpace || maximizedAppOverlap);
+            return !mergedDockHeight && !monitorLayout.showOnlyWhenSummoned && !ReservesSpace();
         }
         bool UsesEdgeReveal() const
         {
@@ -1088,18 +1098,15 @@ struct StatusBar::Impl
         }
         void RefreshMaximizedApp()
         {
-            if (mergedDockHeight || monitorLayout.showOnlyWhenSummoned || !monitorLayout.reserveScreenSpace ||
-                owner.settings.summonOnlyWhenMaximizedApps.empty()) return;
-            const bool overlap = owner.MatchesMaximizedApp(owner.settings, monitor);
+            const bool overlap = owner.MatchesMaximizedApp(monitor, mergedDockHeight != 0, reserveRequested);
             if (overlap == maximizedAppOverlap) return;
+            const bool wasReserved = ReservesSpace();
             maximizedAppOverlap = overlap;
             revealState.Reset();
             touchRevealCursor.reset();
             SyncRevealTimer();
-            const bool reserve = reserveRequested && !overlap;
-            if (reserveSpace != reserve)
+            if (wasReserved != ReservesSpace())
             {
-                reserveSpace = reserve;
                 QueuePlace();
                 if (owner.dockChanged) owner.dockChanged(true);
             }
@@ -1180,7 +1187,7 @@ struct StatusBar::Impl
         }
         bool ShouldRestackReservedLayer() const
         {
-            return reservedLayerRestackPending && reserveSpace && CanAdjustLayer();
+            return reservedLayerRestackPending && ReservesSpace() && CanAdjustLayer();
         }
         bool RepairReservedLayer(window_observation::ReservedLayerPass pass)
         {
@@ -1194,7 +1201,7 @@ struct StatusBar::Impl
 
             // Without an AppBar reservation only yield within the existing
             // topmost band. The merged Dock and bar must move as one strip.
-            if (!reserveSpace || !appbar.Registered())
+            if (!ReservesSpace() || !appbar.Registered())
             {
                 if (!IsPresentationTopmost() || (dock && !popup_window_pair_z_order::IsTopmost(dock)))
                     return true;
@@ -1425,6 +1432,7 @@ struct StatusBar::Impl
             const int thickness = mergedDockHeight > 0 ? mergedDockHeight : static_cast<int>(std::lround(
                 (vertical ? 48.f : 32.f) * monitorLayout.scale * dpi / 96.f));
             bool placed = false;
+            const bool reserveSpace = ReservesSpace();
             const bool restoringRegistration = reserveSpace && !appbar.Registered();
             if (reserveSpace)
             {
@@ -3647,10 +3655,10 @@ struct StatusBar::Impl
         }
         return true;
     }
-    bool MatchesMaximizedApp(const StatusBarSettings& config, HMONITOR monitor) const
+    bool MatchesMaximizedApp(HMONITOR monitor, bool merged, bool requested) const
     {
-        const auto& apps = config.summonOnlyWhenMaximizedApps;
-        if (apps.empty() || !sceneProvider) return false;
+        const auto& apps = settings.summonOnlyWhenMaximizedApps;
+        if (merged || !requested || apps.empty() || !sceneProvider) return false;
         return MatchesMaximizedApplication(sceneProvider(monitor).maximizedProcess, apps);
     }
     void CheckFullscreenWindows(bool updateAppearance = false)
@@ -4686,13 +4694,12 @@ void StatusBar::Configure(StatusBarSettings settings, const PersonalizationSetti
             const auto& window = *found->second;
             const auto layout = settings.MonitorLayout(monitor.role);
             return window.positioned && window.monitor == monitor.monitor && window.monitorLayout == layout &&
-                window.desktopHost == monitor.desktopHost && window.reserveRequested == monitor.reserveSpace &&
+                window.desktopHost == monitor.desktopHost &&
+                window.reserveRequested == Impl::Window::RequestsSpace(monitor, layout) &&
                 window.monitorRoles == MonitorRoleMask(monitor.role, monitorCount) &&
                 window.firstAvailableMonitor == (&monitor == &monitors.front()) &&
                 window.mergedDockHeight == monitor.mergedDockHeight &&
-                window.contentLayout.mergedCenterWidthScalePercent == monitor.mergedCenterWidthScalePercent &&
-                window.reserveSpace == ReserveIndependentStatusBarSpace(monitor.mergedDockHeight != 0,
-                    monitor.reserveSpace && !window.AllowsOverlap(), layout.showOnlyWhenSummoned);
+                window.contentLayout.mergedCenterWidthScalePercent == monitor.mergedCenterWidthScalePercent;
         }))
     {
         auto comparable = self.settings;
@@ -4810,10 +4817,10 @@ void StatusBar::Configure(StatusBarSettings settings, const PersonalizationSetti
         window->firstAvailableMonitor = firstAvailable;
         window->tooltip.Configure(window->hwnd, composition, text, self.tooltipAppearance, self.drawTooltipBackground);
         window->desktopHost = monitor.desktopHost;
-        window->reserveRequested = monitor.reserveSpace;
+        const bool wasReserved = window->ReservesSpace();
         const auto layout = self.settings.MonitorLayout(monitor.role);
-        const bool overlap = !monitor.mergedDockHeight && !layout.showOnlyWhenSummoned && layout.reserveScreenSpace &&
-            self.MatchesMaximizedApp(self.settings, monitor.monitor);
+        const bool requested = Impl::Window::RequestsSpace(monitor, layout);
+        const bool overlap = self.MatchesMaximizedApp(monitor.monitor, monitor.mergedDockHeight != 0, requested);
         const bool edgeChanged = layout.position != window->monitorLayout.position;
         const bool revealChanged = edgeChanged || overlap != window->maximizedAppOverlap ||
             layout.reserveScreenSpace != window->monitorLayout.reserveScreenSpace ||
@@ -4821,10 +4828,10 @@ void StatusBar::Configure(StatusBarSettings settings, const PersonalizationSetti
             layout.edgeRevealGesture != window->monitorLayout.edgeRevealGesture;
         const bool layoutChanged = layout != window->monitorLayout;
         window->monitorLayout = layout;
+        window->reserveRequested = requested;
         window->maximizedAppOverlap = overlap;
-        const bool reserveSpace = ReserveIndependentStatusBarSpace(monitor.mergedDockHeight != 0,
-            monitor.reserveSpace && (monitor.mergedDockHeight || layout.reserveScreenSpace) && !overlap, layout.showOnlyWhenSummoned);
-        const bool mergedChanged = window->mergedDockHeight != monitor.mergedDockHeight || window->reserveSpace != reserveSpace;
+        const bool mergedChanged = window->mergedDockHeight != monitor.mergedDockHeight ||
+            wasReserved != window->ReservesSpace();
         const bool mergedModeChanged = (window->mergedDockHeight > 0) != (monitor.mergedDockHeight > 0);
         const bool centerWidthChanged =
             window->contentLayout.mergedCenterWidthScalePercent != monitor.mergedCenterWidthScalePercent;
@@ -4845,7 +4852,6 @@ void StatusBar::Configure(StatusBarSettings settings, const PersonalizationSetti
         }
         window->mergedDockHeight = monitor.mergedDockHeight;
         window->contentLayout.mergedCenterWidthScalePercent = monitor.mergedCenterWidthScalePercent;
-        window->reserveSpace = reserveSpace;
         if (revealChanged || mergedModeChanged || monitorChanged)
         {
             window->revealState.Reset();
