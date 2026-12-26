@@ -489,7 +489,7 @@
   "app.settings.theme": "Tema",
   "app.settings.category_name": "Nome",
   "app.settings.category_extensions": "Extensões",
-  "app.settings.category_hint": "Extensões comuns também correspondem aos arquivos de destino dos atalhos. .LNK:FOLDER corresponde a atalhos de pastas, .LNK:.PDF a atalhos de PDF e .LNK:APP a atalhos de aplicativos. .URL:STEAM e .URL:EPIC correspondem a links de inicialização do Steam e da Epic Games, respectivamente.",
+  "app.settings.category_hint": ".TYPE:FOLDER corresponde às próprias pastas. Se várias regras corresponderem, será aplicada a primeira regra ativa correspondente. Extensões comuns também correspondem aos arquivos de destino dos atalhos. .LNK:FOLDER corresponde a atalhos de pastas, .LNK:.PDF a atalhos de PDF e .LNK:APP a atalhos de aplicativos. .URL:STEAM e .URL:EPIC correspondem a links de inicialização do Steam e da Epic Games, respectivamente.",
   "app.settings.category_rules": "Regras da categoria",
   "app.settings.tab_height": "Altura da barra superior, das abas e da caixa de pesquisa",
   "app.settings.scrollable_title_bar_position": "Usar a barra de título superior nos widgets de armazenamento",

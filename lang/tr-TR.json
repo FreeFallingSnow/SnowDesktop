@@ -489,7 +489,7 @@
   "app.settings.theme": "Tema",
   "app.settings.category_name": "İsim",
   "app.settings.category_extensions": "Uzantılar",
-  "app.settings.category_hint": "Standart uzantılar aynı zamanda kısayol dosya hedeflerini de eşleştirir. .LNK:FOLDER maç klasör kısayolları, .LNK: PDF kısayolları ve .LNK:APP maç başvuru kısayolları. .URL:STEAM ve .URL:EPIC maç Steam ve Epic Games fırlatma bağlantıları",
+  "app.settings.category_hint": ".TYPE:FOLDER klasörlerin kendisiyle eşleşir. Birden fazla kural eşleşirse eşleşen ilk etkin kural uygulanır. Normal uzantılar kısayolların hedef dosyalarıyla da eşleşir. .LNK:FOLDER klasör kısayollarıyla, .LNK:.PDF PDF kısayollarıyla, .LNK:APP ise uygulama kısayollarıyla eşleşir. .URL:STEAM ve .URL:EPIC sırasıyla Steam ve Epic Games başlatma bağlantılarıyla eşleşir.",
   "app.settings.category_rules": "Kategori Kuralları",
   "app.settings.tab_height": "Üst Bar, Sekme ve Arama Kutusu Yüksekliği",
   "app.settings.scrollable_title_bar_position": "Depolama widget'ları için üst başlık çubuklarını kullan",

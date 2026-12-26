@@ -489,7 +489,7 @@
   "app.settings.theme": "Тема",
   "app.settings.category_name": "Название",
   "app.settings.category_extensions": "расширения",
-  "app.settings.category_hint": "Стандартные расширения также совпадают с целевыми файлами. .LNK:FOLDER совпадает с расширением папки, .LNK:.PDF совпадает с PDF-расширением, а .LNK:APP совпадает с приложениями. .URL:STEAM и .URL:EPIC совпадают с Steam и Epic Games, соответственно.",
+  "app.settings.category_hint": ".TYPE:FOLDER соответствует самим папкам. Если подходят несколько правил, применяется первое подходящее из включённых правил. Стандартные расширения также совпадают с целевыми файлами. .LNK:FOLDER совпадает с расширением папки, .LNK:.PDF совпадает с PDF-расширением, а .LNK:APP совпадает с приложениями. .URL:STEAM и .URL:EPIC совпадают с Steam и Epic Games, соответственно.",
   "app.settings.category_rules": "Правила категории",
   "app.settings.tab_height": "Верхняя планка, Tab и Search Box Height",
   "app.settings.scrollable_title_bar_position": "Используйте верхние заголовки для хранения виджетов",

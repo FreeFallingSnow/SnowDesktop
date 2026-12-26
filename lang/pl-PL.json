@@ -489,7 +489,7 @@
   "app.settings.theme": "Motyw",
   "app.settings.category_name": "Nazwa",
   "app.settings.category_extensions": "Rozszerzenia",
-  "app.settings.category_hint": "Standardowe rozszerzenia odpowiadają również celom skrócenia pliku. .LNK:FOLDER odpowiada skróceniu folderu, .LNK:.PDF odpowiada skróceniom PDF, a .LNK:APP odpowiada skrócenie aplikacji. .URL:STEAM i .URL:EPIC odpowiada linkom startu Steam i Epic Games, odpowiednio.",
+  "app.settings.category_hint": ".TYPE:FOLDER oznacza same foldery. Jeśli pasuje kilka reguł, stosowana jest pierwsza pasująca włączona reguła. Standardowe rozszerzenia odpowiadają również celom skrócenia pliku. .LNK:FOLDER odpowiada skróceniu folderu, .LNK:.PDF odpowiada skróceniom PDF, a .LNK:APP odpowiada skrócenie aplikacji. .URL:STEAM i .URL:EPIC odpowiada linkom startu Steam i Epic Games, odpowiednio.",
   "app.settings.category_rules": "Zasady kategorii",
   "app.settings.tab_height": "Top Bar, Tab i wyszukiwarka wysokość",
   "app.settings.scrollable_title_bar_position": "Korzystaj z górnych pasków tytułów dla widgetów magazynowych",

@@ -489,7 +489,7 @@
   "app.settings.theme": "Thème",
   "app.settings.category_name": "Nom de la catégorie",
   "app.settings.category_extensions": "Extensions",
-  "app.settings.category_hint": "Les extensions standard correspondent aussi aux fichiers cibles des raccourcis. .LNK:FOLDER correspond aux raccourcis de dossiers, .LNK:.PDF aux raccourcis PDF et .LNK:APP aux raccourcis d’applications. .URL:STEAM et .URL:EPIC correspondent respectivement aux liens de lancement Steam et Epic Games.",
+  "app.settings.category_hint": ".TYPE:FOLDER correspond aux dossiers eux-mêmes. Si plusieurs règles correspondent, la première règle active correspondante s’applique. Les extensions standard correspondent aussi aux fichiers cibles des raccourcis. .LNK:FOLDER correspond aux raccourcis de dossiers, .LNK:.PDF aux raccourcis PDF et .LNK:APP aux raccourcis d’applications. .URL:STEAM et .URL:EPIC correspondent respectivement aux liens de lancement Steam et Epic Games.",
   "app.settings.category_rules": "Règles de catégorie",
   "app.settings.tab_height": "Hauteur de la barre supérieure, des onglets et du champ de recherche",
   "app.settings.scrollable_title_bar_position": "Afficher la barre de titre en haut des widgets de rangement",

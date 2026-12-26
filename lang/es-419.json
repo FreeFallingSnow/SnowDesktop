@@ -489,7 +489,7 @@
   "app.settings.theme": "Tema",
   "app.settings.category_name": "Nombre",
   "app.settings.category_extensions": "Extensiones",
-  "app.settings.category_hint": "Las extensiones comunes también coinciden con los archivos de destino de los accesos directos. .LNK:FOLDER coincide con accesos directos a carpetas, .LNK:.PDF con accesos directos a PDF y .LNK:APP con accesos directos a aplicaciones. .URL:STEAM y .URL:EPIC coinciden con enlaces de lanzamiento de Steam y Epic Games, respectivamente.",
+  "app.settings.category_hint": ".TYPE:FOLDER identifica las carpetas en sí. Si coinciden varias reglas, se aplica la primera regla activa que coincida. Las extensiones comunes también coinciden con los archivos de destino de los accesos directos. .LNK:FOLDER coincide con accesos directos a carpetas, .LNK:.PDF con accesos directos a PDF y .LNK:APP con accesos directos a aplicaciones. .URL:STEAM y .URL:EPIC coinciden con enlaces de lanzamiento de Steam y Epic Games, respectivamente.",
   "app.settings.category_rules": "Reglas de categoría",
   "app.settings.tab_height": "Altura de la barra superior, las pestañas y el cuadro de búsqueda",
   "app.settings.scrollable_title_bar_position": "Usar la barra de título superior en los widgets de almacenamiento",

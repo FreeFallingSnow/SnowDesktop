@@ -489,7 +489,7 @@
     "app.settings.theme": "主题",
     "app.settings.category_name": "名称",
     "app.settings.category_extensions": "扩展名",
-    "app.settings.category_hint": "普通后缀也匹配快捷方式的文件目标。.LNK:FOLDER 匹配文件夹快捷方式，.LNK:.PDF 匹配 PDF 快捷方式，.LNK:APP 匹配应用快捷方式，.URL:STEAM 和 .URL:EPIC 分别匹配 Steam 和 Epic 游戏启动链接。",
+    "app.settings.category_hint": ".TYPE:FOLDER 匹配文件夹本身。多条规则匹配时，按顺序采用第一条已启用的匹配规则。普通后缀也匹配快捷方式的文件目标。.LNK:FOLDER 匹配文件夹快捷方式，.LNK:.PDF 匹配 PDF 快捷方式，.LNK:APP 匹配应用快捷方式，.URL:STEAM 和 .URL:EPIC 分别匹配 Steam 和 Epic 游戏启动链接。",
     "app.settings.category_rules": "分类规则",
     "app.settings.tab_height": "顶栏、标签与搜索框高度",
     "app.settings.scrollable_title_bar_position": "收纳组件使用顶部标题栏",
