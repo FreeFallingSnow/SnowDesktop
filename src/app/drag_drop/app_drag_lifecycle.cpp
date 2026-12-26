@@ -1,5 +1,8 @@
 #include "ui/input/private_pointer.h"
 #include "app/app.h"
+#include "app/drag_drop/outbound_drag.h"
+#include "ui/input/touch_input.h"
+#include <filesystem>
 #include "app/widgets/native_widget_layer.h"
 #include "system/status_bar/status_bar.h"
 #include "app/drag_drop/desktop_drop_feedback.h"
@@ -930,6 +933,23 @@ void DesktopApp::BeginDragSession(Container* source, std::vector<Item*> items, D
     const bool starting = !dragSession_.HasContext();
     PrepareDockBackdropForDragTransition();
     dragSession_.Begin(source, std::move(items), std::move(sourceList), mouseDown, current);
+    if (starting && !dragDropController_.IsTransportActive() &&
+        !snowdesktop::private_pointer::Active() && !snowdesktop::touch_input::routingTouch)
+    {
+        auto& outbound = snowdesktop::outbound_drag::gesture;
+        outbound = {};
+        const auto& list = dragSession_.SourceList();
+        if (list.hasDesktopIcons)
+        {
+            outbound.id = GetTickCount64();
+            outbound.recoverable = !list.hasOriginWidget && !list.entries.empty() &&
+                std::ranges::all_of(list.entries, [](const auto& entry) {
+                    return entry.kind == DropSourceKind::DesktopIcon && !entry.fromDock &&
+                        !entry.desktopWidgetIcon && std::filesystem::path(entry.filePath).is_absolute();
+                });
+            outbound.Log(L"begin", static_cast<DWORD>(list.entries.size()));
+        }
+    }
     RevealDesktopIconsForDrag();
     UpdateDesktopStackStorageDrag();
     if (starting)
@@ -959,6 +979,9 @@ void DesktopApp::UpdateDesktopStackStorageDrag()
  */
 void DesktopApp::EndDragSession(bool publishDragResult)
 {
+    auto& outbound = snowdesktop::outbound_drag::gesture;
+    outbound.Log(L"end");
+    outbound = {};
     const bool hadDrag = dragSession_.HasContext();
     ResetPointerInteractionDamage();
     externalFileDropPaths_.clear();

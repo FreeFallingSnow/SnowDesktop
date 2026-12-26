@@ -1,6 +1,7 @@
 #include "ui/input/private_pointer.h"
 #include "ui/input/touch_input.h"
 #include "app/app.h"
+#include "app/drag_drop/outbound_drag.h"
 #include "app/widgets/native_widget_layer.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "app/popup/categorized_popup_scope.h"
@@ -615,14 +616,20 @@ bool DesktopApp::IsExternalDropWindowAt(POINT clientPoint) const
     POINT screenPoint = clientPoint;
     ClientToScreen(hwnd_, &screenPoint);
     HWND hit = snowdesktop::ResolveNativeTooltipHoverWindow(ResolveWindowBelowDragPreviewAt(screenPoint));
-    if (!hit) return false;
+    if (!hit)
+    {
+        snowdesktop::outbound_drag::gesture.Target(nullptr, false);
+        return false;
+    }
     HWND root = GetAncestor(hit, GA_ROOT);
     if (!root) root = hit;
-    return snowdesktop::ole_drag_rules::
+    const bool external = snowdesktop::ole_drag_rules::
         IsExternalDropSurface(
             true,
             IsDesktopInteractionSurfaceWindow(hit),
             IsWindowVisible(root) != FALSE);
+    snowdesktop::outbound_drag::gesture.Target(hit, external);
+    return external;
 }
 
 /**

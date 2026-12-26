@@ -1,6 +1,7 @@
 #include "ui/input/private_pointer.h"
 #include "ui/input/touch_input.h"
 #include "app/app.h"
+#include "app/drag_drop/outbound_drag.h"
 #include "app/widgets/native_widget_layer.h"
 #include "system/status_bar/status_bar.h"
 #include "app/drag_drop/desktop_drop_feedback.h"
@@ -1274,6 +1275,7 @@ void DesktopApp::OnMouseMoveAt(
 
     if (dragSession_.IsActive() && !dragSession_.Items().empty())
     {
+        snowdesktop::outbound_drag::gesture.lastMove = GetTickCount64();
         dragSession_.UpdatePoint(current);
         int currentMods = 0;
         if (snowdesktop::private_pointer::AsyncKeyState(VK_CONTROL) & 0x8000) currentMods |= MK_CONTROL;
@@ -1312,8 +1314,16 @@ void DesktopApp::OnMouseMoveAt(
 
         if (overExternal)
         {
+            if (snowdesktop::outbound_drag::entering) return;
+            snowdesktop::outbound_drag::EntryScope entryScope;
+            auto& outbound = snowdesktop::outbound_drag::gesture;
             DropPayload payload = DropPayload::From(dragSession_.Items());
             ComPtr<IDataObject> dataObj = CreateDataObjectForItems(dragSession_.Items());
+            if (!dataObj && !outbound.dataFailed)
+            {
+                outbound.dataFailed = true;
+                outbound.Log(L"data-unavailable", static_cast<DWORD>(payload.filePaths.size()));
+            }
             if (dataObj)
             {
                 const auto& sources = dragSession_.SourceList();
@@ -1399,6 +1409,10 @@ void DesktopApp::OnMouseMoveAt(
                     dragDropController_.BeginSelfDrag();
                     oleEffect = DROPEFFECT_COPY |
                         DROPEFFECT_MOVE | DROPEFFECT_LINK;
+                    ++outbound.calls;
+                    outbound.feedback = MAXDWORD;
+                    const auto call = outbound;
+                    call.Log(L"ole-enter", oleEffect);
                     hr = oleAdapter
                         ? DoDragDrop(dataObj.Get(),
                             static_cast<IDropSource*>(oleAdapter),
@@ -1407,6 +1421,8 @@ void DesktopApp::OnMouseMoveAt(
                     const bool nativeResumeRequested =
                         dragDropController_.
                             SelfDragNativeResumeRequested();
+                    call.Log(nativeResumeRequested ? L"ole-return-desktop" : L"ole-exit", oleEffect, hr);
+                    if (nativeResumeRequested) outbound.attempted = false;
                     dragDropController_.EndSelfDrag();
                     POINT resumePoint{};
                     const bool overDesktopSurface =

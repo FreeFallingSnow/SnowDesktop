@@ -3,6 +3,7 @@
 #include "dock/dock_tray_rules.h"
 #include "dock/floating_dock_rules.h"
 #include "app/app.h"
+#include "app/drag_drop/outbound_drag.h"
 #include "app/drag_drop/desktop_drop_feedback.h"
 #include "system/status_bar/status_bar.h"
 #include "dock/dock_window_rules.h"
@@ -1999,6 +2000,7 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
 
     if (IsExternalDropWindowAt(upPoint))
     {
+        snowdesktop::outbound_drag::gesture.Log(L"external-release-without-handoff");
         dragSession_.UpdatePoint(upPoint);
         dragSession_.UpdateTarget(
             nullptr, nullptr, HitRegion::None);

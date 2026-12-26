@@ -1,6 +1,7 @@
 #include "ui/input/private_pointer.h"
 #include "ui/input/touch_input.h"
 #include "app/app.h"
+#include "app/drag_drop/outbound_drag.h"
 #include "app/drag_drop/desktop_drop_feedback.h"
 #include "desktop_application_shortcut.h"
 #include "widget/runtime/widget_engine.h"
@@ -2634,6 +2635,12 @@ HRESULT DesktopApp::HandleOleQueryContinueDrag(
  */
 HRESULT DesktopApp::HandleOleGiveFeedback(DWORD effect)
 {
+    auto& outbound = snowdesktop::outbound_drag::gesture;
+    if (dragDropController_.IsSelfDragActive() && outbound.id && outbound.feedback != effect)
+    {
+        outbound.feedback = effect;
+        if (outbound.samples++ < 32) outbound.Log(L"feedback", effect);
+    }
     if (widgetTextDragSource_ && widgetTextDropMovesSelection_ && (effect & DROPEFFECT_COPY))
     {
         snowdesktop::private_pointer::Cursor(LoadCursorW(nullptr, IDC_IBEAM));

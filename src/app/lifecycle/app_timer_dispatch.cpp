@@ -1,6 +1,7 @@
 #include "ui/input/private_pointer.h"
 #include "platform/application_version.h"
 #include "app/app.h"
+#include "app/drag_drop/outbound_drag.h"
 #include "app/widgets/native_widget_layer.h"
 #include "app/tray/desktop_icon_visibility_menu.h"
 #include "app/navigation/quick_navigation_state.h"
@@ -556,6 +557,25 @@ void DesktopApp::OnTimer(WPARAM timerId)
                 RefreshDragHintFromKeyboard();
             UpdateCollectionPopupDwell(recoveredPoint);
             UpdateCollectionGroupTabDwell(recoveredPoint);
+        }
+        else
+        {
+            // Captured moves can stop at the desktop edge. Re-enter the normal
+            // move route once while held, never synthesize a drop on release.
+            auto& outbound = snowdesktop::outbound_drag::gesture;
+            if (!outbound.recoverable || outbound.attempted || outbound.dataFailed ||
+                GetTickCount64() - outbound.lastMove < kNativeDragHoverRecoveryIntervalMs ||
+                snowdesktop::outbound_drag::entering || !mouseDown_ || rightButtonItemDrag_ ||
+                middleButtonWidgetMove_ || dockRunningDrag_ || snowdesktop::private_pointer::Active() ||
+                !IsOwnedPointerCaptureWindow(GetCapture()) || (GetAsyncKeyState(VK_ESCAPE) & 0x8000))
+                return;
+            POINT cursor{};
+            if (!GetCursorPos(&cursor) || !ScreenToClient(hwnd_, &cursor) ||
+                !IsExternalDropWindowAt(cursor) || !(GetAsyncKeyState(PointerGestureVirtualKey()) & 0x8000))
+                return;
+            outbound.attempted = true;
+            outbound.Log(L"recover-move");
+            OnMouseMoveAt(MK_LBUTTON, cursor);
         }
         return;
     }
