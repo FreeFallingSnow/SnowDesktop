@@ -254,6 +254,24 @@ void DesktopApp::ResolveCurrentDragTargetAt(POINT clientPoint, bool committing)
             target.region = HitRegion::Blocked;
         }
     }
+    // Date groups own their order. Keep member feedback consistent with the
+    // release plan without suppressing folder handoffs or real file moves.
+    if (!external && !searching && searchView && dragSession_.Action() == DropAction::Move &&
+        (target.region == HitRegion::SortBefore || target.region == HitRegion::SortAfter ||
+         target.region == HitRegion::Empty))
+    {
+        const auto* content = searchView->GetContentViewData();
+        if (content && content->dateHeaders)
+        {
+            const auto plan = BuildDropPreviewList(sources, target.container, target.slot, target.region,
+                DropActionToMods(dragSession_.Action()), clientPoint);
+            if (plan.targetWidget && plan.targetWidget->dateHeaders && plan.Empty())
+            {
+                target.slot = nullptr;
+                target.region = HitRegion::Blocked;
+            }
+        }
+    }
     if (committing && target.region == HitRegion::Handoff && target.slot)
         if (const auto* tab = dynamic_cast<const snowdesktop::LibraryLocationDropItem*>(target.slot->GetItem());
             tab && !tab->IsCurrent())
