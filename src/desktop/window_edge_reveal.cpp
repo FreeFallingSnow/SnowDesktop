@@ -21,6 +21,9 @@ constexpr UINT kCleanupIntervalMs = 32;
 constexpr DWORD kStackAlignmentBudgetMs = 32;
 constexpr wchar_t kOutgoingDockActionProperty[] = L"SnowDesktop.Dock.ShowDesktopPresentationAction";
 
+bool AlignPreparedStack(std::span<const dock_source_cloak::Owner> ordered, HWND previous,
+    DWORD deadline, DWORD action, const WindowEdgeReveal::DiagnosticCallback& diagnostics);
+
 bool HasVisibleAppWindow()
 {
     bool visible = false;
@@ -227,8 +230,9 @@ bool WindowEdgeReveal::PrepareOutgoingTransition(DockWindowTransition& transitio
 
 void WindowEdgeReveal::BeginOutgoingSlides(DWORD action, LARGE_INTEGER groupBegin)
 {
-    std::vector<HWND> pendingEdgeSlides;
+    std::vector<dock_source_cloak::Owner> pendingEdgeSlides;
     bool needsAlignment = false;
+    bool pendingDock = false;
     const HANDLE actionMarker = ULongToHandle(action);
     for (const auto& entry : entries_)
     {
@@ -236,7 +240,8 @@ void WindowEdgeReveal::BeginOutgoingSlides(DWORD action, LARGE_INTEGER groupBegi
         if (!pendingEdgeSlide && !entry->transition.IsWaitingForShowDesktopDockStack()) continue;
         const HWND presentation = entry->transition.GetPresentationWindow();
         if (GetPropW(presentation, kOutgoingDockActionProperty) != actionMarker) continue;
-        if (pendingEdgeSlide) pendingEdgeSlides.push_back(presentation);
+        if (pendingEdgeSlide) pendingEdgeSlides.push_back(dock_source_cloak::CaptureOwner(presentation));
+        else pendingDock = true;
         needsAlignment |= GetPropW(presentation, DockWindowTransition::DesktopDockStackReadyProperty) != actionMarker;
     }
     if (needsAlignment)
@@ -245,16 +250,27 @@ void WindowEdgeReveal::BeginOutgoingSlides(DWORD action, LARGE_INTEGER groupBegi
         // moves prepared presentation windows, with its own short deadline.
         DWORD deadline = GetTickCount() + kStackAlignmentBudgetMs;
         if (!deadline) --deadline;
-        AlignOutgoingDockStack(deadline, action);
+        if (pendingDock)
+            AlignOutgoingDockStack(deadline, action);
+        else
+        {
+            // Explorer can already have minimized the sources and released
+            // their cloak properties. The local batch prepared its images
+            // front to back. Use those live hosts directly on the scheduler
+            // retry instead of rediscovering them through the source HWNDs.
+            AlignPreparedStack(pendingEdgeSlides, dockBoundaryAction_ == action ? dockBoundary_ : nullptr,
+                deadline, action, diagnostics_);
+        }
     }
 
     if (pendingEdgeSlides.empty()) return;
     LARGE_INTEGER now{}, frequency{};
     if (QueryPerformanceCounter(&now) && QueryPerformanceFrequency(&frequency) && groupBegin.QuadPart <= now.QuadPart)
         groupBegin.QuadPart = now.QuadPart + frequency.QuadPart / 60;
-    for (const HWND presentation : pendingEdgeSlides)
+    for (const auto& owner : pendingEdgeSlides)
     {
         if (showDesktopAction_ != action || showDesktopRestoring_) break;
+        const HWND presentation = owner.window;
         const auto entry = std::ranges::find_if(entries_, [presentation](const auto& item) {
             return item->transition.GetPresentationWindow() == presentation;
         });
@@ -341,13 +357,23 @@ bool WindowEdgeReveal::AlignOutgoingDockStack(DWORD deadline, DWORD action, DWOR
             ordered.push_back(owner);
     }
 
-    HWND previous = dockBoundaryAction_ == action ? dockBoundary_ : nullptr;
+    return AlignPreparedStack(ordered, dockBoundaryAction_ == action ? dockBoundary_ : nullptr,
+        deadline, action, diagnostics_);
+}
+
+namespace
+{
+bool AlignPreparedStack(std::span<const dock_source_cloak::Owner> ordered, HWND previous,
+    DWORD deadline, DWORD action, const WindowEdgeReveal::DiagnosticCallback& diagnostics)
+{
+    const HANDLE ownProcess = ULongToHandle(GetCurrentProcessId());
     std::vector<HWND> ready;
     unsigned peerFrames = 0;
     for (const auto& owner : ordered)
     {
         if (!dock_minimize::RequestIsCurrent(deadline, GetTickCount())) break;
-        if (!dock_source_cloak::IsLiveOwner(owner)) continue;
+        if (!dock_source_cloak::IsLiveOwner(owner) ||
+            !WindowEdgeReveal::IsOutgoingPresentation(owner.window, action)) continue;
         // Promote front to back. A lower image can never overtake one still
         // waiting at its native position, even if a compositor frame intervenes.
         const HWND anchor = ResolveDockWindowTransitionInsertAfter(previous, false);
@@ -361,16 +387,18 @@ bool WindowEdgeReveal::AlignOutgoingDockStack(DWORD deadline, DWORD action, DWOR
     }
     unsigned started = 0;
     for (const HWND window : ready)
-        if (SetPropW(window, DockWindowTransition::DesktopDockStackReadyProperty, ULongToHandle(action)))
+        if (WindowEdgeReveal::IsOutgoingPresentation(window, action) &&
+            SetPropW(window, DockWindowTransition::DesktopDockStackReadyProperty, ULongToHandle(action)))
             ++started;
-    if (diagnostics_)
+    if (diagnostics)
     {
         wchar_t message[140]{};
         swprintf_s(message, L"Show Desktop: outgoing stack action=%lu aligned=%zu attempted=%zu peerFrames=%u",
             action, static_cast<std::size_t>(started), ordered.size(), peerFrames);
-        diagnostics_(message);
+        diagnostics(message);
     }
     return !ordered.empty() && started == ordered.size();
+}
 }
 
 bool WindowEdgeReveal::ObserveWindow(HWND window, DWORD event)
