@@ -703,28 +703,26 @@ bool DesktopApp::OnKeyDown(WPARAM key, bool repeated)
         return true;
     }
 
+    const auto singleSelectedWidget = [this]() -> DesktopWidget* {
+        DesktopWidget* selected = nullptr;
+        for (auto& widget : widgets_)
+        {
+            if (!widget.selected) continue;
+            if (selected) return nullptr;
+            selected = &widget;
+        }
+        return selected;
+    };
+
     if (!previewKeyboardTarget && ctrl && !alt && (key == 'Z' || key == 'Y') && widgetEngine_ &&
         !widgetEngine_->HasFocusedHostInput() &&
         !(snowdesktop::private_pointer::AsyncKeyState(VK_LWIN) & 0x8000) && !(snowdesktop::private_pointer::AsyncKeyState(VK_RWIN) & 0x8000))
     {
-        size_t selectedLua = static_cast<size_t>(-1);
-        bool multipleSelected = false;
-        for (size_t index = 0; index < widgets_.size(); ++index)
-        {
-            if (!widgets_[index].selected) continue;
-            if (selectedLua != static_cast<size_t>(-1) ||
-                !IsLuaDesktopSurface(widgets_[index]))
-            {
-                multipleSelected = true;
-                break;
-            }
-            selectedLua = index;
-        }
-        if (!multipleSelected && selectedLua < widgets_.size())
+        if (auto* selected = singleSelectedWidget(); selected && IsLuaDesktopSurface(*selected))
         {
             if (repeated) return true;
             const bool redo = key == 'Y' || shift;
-            const auto* content = ResolveLuaWidgetContent(&widgets_[selectedLua]);
+            const auto* content = ResolveLuaWidgetContent(selected);
             if (!content) return true;
             const auto& widgetId = content->id;
             widgetEngine_->EnsureWidgetLoaded(
@@ -760,26 +758,18 @@ bool DesktopApp::OnKeyDown(WPARAM key, bool repeated)
             })) return true;
     }
 
+    const bool win = (snowdesktop::private_pointer::AsyncKeyState(VK_LWIN) & 0x8000) != 0 ||
+        (snowdesktop::private_pointer::AsyncKeyState(VK_RWIN) & 0x8000) != 0;
+    const bool insertPaste = key == VK_INSERT && shift && !ctrl && !alt && !win;
+    // A stack showing a storage component may have no Lua view to receive the key.
+    const bool pasteShortcut = (key == 'V' && ctrl && !alt && !win) || insertPaste;
     if (widgetEngine_ && !quickNavigation_->open &&
         luaWidgetPanelRequest_.widgetId.empty() &&
-        !popupKeyboardTarget)
+        !popupKeyboardTarget && !pasteShortcut)
     {
-        size_t selectedLua = static_cast<size_t>(-1);
-        bool multipleSelected = false;
-        for (size_t index = 0; index < widgets_.size(); ++index)
+        if (auto* selected = singleSelectedWidget(); selected && IsLuaDesktopSurface(*selected))
         {
-            if (!widgets_[index].selected) continue;
-            if (selectedLua != static_cast<size_t>(-1) ||
-                !IsLuaDesktopSurface(widgets_[index]))
-            {
-                multipleSelected = true;
-                break;
-            }
-            selectedLua = index;
-        }
-        if (!multipleSelected && selectedLua < widgets_.size())
-        {
-            const auto* content = ResolveLuaWidgetContent(&widgets_[selectedLua]);
+            const auto* content = ResolveLuaWidgetContent(selected);
             if (!content) return true;
             const auto& widgetId = content->id;
             widgetEngine_->EnsureWidgetLoaded(
@@ -798,9 +788,6 @@ bool DesktopApp::OnKeyDown(WPARAM key, bool repeated)
     bool handled = false;
     if (widgetEngine_ && widgetEngine_->HasFocusedHostInput()) return false;
     if (dragSession_.IsActive() && key != VK_ESCAPE) return false;
-    const bool win = (snowdesktop::private_pointer::AsyncKeyState(VK_LWIN) & 0x8000) != 0 ||
-        (snowdesktop::private_pointer::AsyncKeyState(VK_RWIN) & 0x8000) != 0;
-    const bool insertPaste = key == VK_INSERT && shift && !ctrl && !alt && !win;
     key = snowdesktop::desktop_keyboard_rules::NormalizeFileCommandKey(
         static_cast<UINT>(key), ctrl, shift, alt, win);
     if (insertPaste) { ctrl = true; shift = false; }
@@ -993,13 +980,32 @@ bool DesktopApp::OnKeyDown(WPARAM key, bool repeated)
     {
         handled = true;
         restoreFloatingDockLayer = true;
-        // Once a popup/mapping has selected the destination, failure belongs
-        // to that target. Never retry the user's paste on the desktop.
+        // Never retry a targeted paste on the desktop.
         if (folderPopupKeyboardTarget)
         {
             if (!dockFolderPopupAvailable_ || !PasteClipboardToFolderPath(
                     dockFolderPopupWidget_.sourceFolderPath))
                 MessageBeep(MB_ICONWARNING);
+            break;
+        }
+        // An explicit destination takes precedence over a mapping under the pointer.
+        auto* target = popupKeyboardTarget ? GetOpenPopupWidget() : singleSelectedWidget();
+        if (target && target->type == DesktopWidgetType::LuaStack)
+        {
+            const auto* member = ResolveDesktopStackMember(*target);
+            if (member && IsPresentedStackStorage(*member))
+            {
+                const auto index = FindWidgetIndexById(member->id);
+                if (index >= widgets_.size()) break;
+                target = &widgets_[index];
+            }
+        }
+        if (target && SupportsStorageRenderer(target->type))
+        {
+            const auto* content = ResolveWidgetContentViewData(target);
+            const auto destination = content ? CaptureWidgetPasteDestination(*content) : std::nullopt;
+            if (destination) HandleClipboardMenuCommand(kContextPasteCommand, *destination);
+            else MessageBeep(MB_ICONWARNING);
             break;
         }
         const auto mappingIndex = FindFolderMappingShortcutTarget();
