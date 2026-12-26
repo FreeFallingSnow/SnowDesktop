@@ -4381,8 +4381,13 @@ RECT StatusBar::AvailableWorkArea(HMONITOR monitor, RECT area) const
     for (const auto& [id, window] : impl_->windows)
     {
         (void)id;
-        if (window && window->monitor == monitor && window->appbar.Registered())
+        if (!window || window->monitor != monitor) continue;
+        if (window->appbar.Registered())
             return ConstrainStatusBarWorkArea(area, window->appbar.Bounds(), window->appbar.Edge());
+        // A maximized app borrows this strip from the Shell. Keep it in the
+        // desktop layout so icons and Dock sizing stay put under that app.
+        if (window->maximizedAppOverlap && window->positioned && !window->failed)
+            return ConstrainStatusBarWorkArea(area, window->placedBounds, Edge(window->monitorLayout.position));
     }
     return area;
 }

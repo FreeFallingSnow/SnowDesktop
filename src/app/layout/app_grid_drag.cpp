@@ -148,23 +148,20 @@ bool DesktopApp::UpdateLayoutWorkArea(bool preserveActiveDimensions)
         page.workArea = MakeRect(work->left, work->top,
             work->right, work->bottom);
         page.systemWorkArea = page.workArea;
-        if (dockAppBars_)
+        if (dockAppBars_ || statusBar_)
         {
             RECT screen = page.bounds; OffsetRect(&screen, virtualLeft_, virtualTop_);
+            const auto monitor = MonitorFromRect(&screen, MONITOR_DEFAULTTONULL);
             RECT available = page.workArea; OffsetRect(&available, virtualLeft_, virtualTop_);
-            available = dockAppBars_->RestoreWorkArea(MonitorFromRect(&screen, MONITOR_DEFAULTTONULL), screen, available);
-            OffsetRect(&available, -virtualLeft_, -virtualTop_);
+            if (dockAppBars_) available = dockAppBars_->RestoreWorkArea(monitor, screen, available);
+            if (statusBar_) available = statusBar_->AvailableWorkArea(monitor, available);
             page.workArea = available;
+            OffsetRect(&page.workArea, -virtualLeft_, -virtualTop_);
+            if (statusBar_) available = statusBar_->MergedSizingWorkArea(monitor, available);
+            page.visualWorkArea = available;
+            OffsetRect(&page.visualWorkArea, -virtualLeft_, -virtualTop_);
         }
-        page.visualWorkArea = page.workArea;
-        if (statusBar_)
-        {
-            RECT screen = page.bounds; OffsetRect(&screen, virtualLeft_, virtualTop_);
-            RECT sizing = page.visualWorkArea; OffsetRect(&sizing, virtualLeft_, virtualTop_);
-            sizing = statusBar_->MergedSizingWorkArea(MonitorFromRect(&screen, MONITOR_DEFAULTTONULL), sizing);
-            OffsetRect(&sizing, -virtualLeft_, -virtualTop_);
-            page.visualWorkArea = sizing;
-        }
+        else page.visualWorkArea = page.workArea;
     }
 
     namespace native = snowdesktop::windows_desktop_layout;

@@ -592,10 +592,12 @@ std::wstring DesktopApp::CaptureDisplayTopologySignature(std::wstring* monitorLa
     signature += L"/" + std::to_wstring(dockAppBars_ ? dockAppBars_->LayoutRevision() : 0);
     for (const auto& record : records)
     {
-        signature += L":" + std::to_wstring(record.work.left);
-        signature += L"," + std::to_wstring(record.work.top);
-        signature += L"," + std::to_wstring(record.work.right);
-        signature += L"," + std::to_wstring(record.work.bottom);
+        // Match the grid's status-bar edge even while a maximized app uses it.
+        const RECT work = statusBar_ ? statusBar_->AvailableWorkArea(record.handle, record.work) : record.work;
+        signature += L":" + std::to_wstring(work.left);
+        signature += L"," + std::to_wstring(work.top);
+        signature += L"," + std::to_wstring(work.right);
+        signature += L"," + std::to_wstring(work.bottom);
     }
     return signature;
 }
@@ -696,6 +698,12 @@ void DesktopApp::RefreshDisplayTopologyIfChanged()
             windowBoundsOutOfSync);
     if (refreshAction == snowdesktop::display_topology_refresh::Action::None) return;
 
+    // AppBar changes can alter the grid without changing the output surfaces.
+    // Check both samples: a hot-plug can revert before its settling pass.
+    const bool reuseDesktop = !windowBoundsOutOfSync && !gridPages_.empty() &&
+        !monitorLayout.empty() && monitorLayout == settledMonitorLayout_ &&
+        displayTopologySignature_.starts_with(monitorLayout + L"/");
+
     // Keep the last committed mapping while Explorer is being replaced.
     // The handoff and the host watch both schedule a fresh enumeration.
     // Never resize/recreate a surviving child against the departed host.
@@ -759,7 +767,7 @@ void DesktopApp::RefreshDisplayTopologyIfChanged()
 
     // The escape edges belong to the previous monitor geometry. Leave the
     // temporary mode before rebuilding windows for a changed display layout.
-    EndDesktopPassthrough();
+    if (!reuseDesktop) EndDesktopPassthrough();
     if (!hostCurrent()) return retry(L"before-layout");
     bool recreateExpandedOverlay = false;
     if (topologyChanged)
@@ -864,7 +872,7 @@ void DesktopApp::RefreshDisplayTopologyIfChanged()
         LayoutItems();
         SyncStatusBarWhenDesktopReady();
     }
-    else if (hwnd_ && IsWindow(hwnd_))
+    else if (!reuseDesktop && hwnd_ && IsWindow(hwnd_))
     {
         HWND parent = GetParent(hwnd_);
         if (custom)
@@ -896,15 +904,16 @@ void DesktopApp::RefreshDisplayTopologyIfChanged()
 
     if (!hostCurrent() || (custom && !IsWindow(hwnd_))) return retry(L"before-commit");
     if (currentSignature != CaptureDisplayTopologySignature()) return retry(L"display-changed");
-    if (!topologyChanged && DesktopWindowNeedsDisplaySynchronization()) return retry(L"window-bounds");
+    if ((!topologyChanged || reuseDesktop) && DesktopWindowNeedsDisplaySynchronization()) return retry(L"window-bounds");
     lastRetry.clear();
     nextRetryLog = 0;
     if (topologyChanged)
     {
-        uiAnimationScheduler_.RefreshDisplayRate();
+        if (!reuseDesktop) uiAnimationScheduler_.RefreshDisplayRate();
         displayTopologySignature_ = currentSignature;
         const auto message = L"DisplayTopology applied monitors=" + std::to_wstring(GetSystemMetrics(SM_CMONITORS)) +
-            L" recreated=" + std::to_wstring(recreateExpandedOverlay) + L" explorerPid=" + std::to_wstring(shellPid);
+            L" recreated=" + std::to_wstring(recreateExpandedOverlay) + L" explorerPid=" + std::to_wstring(shellPid) +
+            L" reuseDesktop=" + std::to_wstring(reuseDesktop) + L" outputGeneration=" + std::to_wstring(desktopOutputGeneration_);
         WriteDiagnosticLogEntry(message.c_str());
 
         // Monitor APIs can settle before Explorer has finished resizing and
