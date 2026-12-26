@@ -605,7 +605,7 @@ struct StatusBarPagePresenter::Impl
     }
     void SyncMaximizedApps()
     {
-        const bool show = value.reserveScreenSpace && !value.showOnlyWhenSummoned && !availability.allStatusMerged;
+        const bool show = availability.statusExceptions == BarExceptionAccess::Available;
         maximizedAppsSection.Visibility(show ? mux::Visibility::Visible : mux::Visibility::Collapsed);
         maximizedApps->SetAvailability(active && !closed, value.enabled && show);
     }
@@ -945,6 +945,20 @@ mux::FrameworkElement StatusBarPagePresenter::FocusTarget(
         return enablingTarget(&StatusBarSettings::enabled);
     if (focusId == "statusBar.summonOnlyWhenMaximizedApps" || focusId == "statusBar.reserveScreenSpace")
     {
+        if (focusId == "statusBar.summonOnlyWhenMaximizedApps")
+        {
+            if (impl_->availability.statusExceptions == BarExceptionAccess::Available)
+                return impl_->maximizedApps->FocusTarget(false);
+            if (impl_->availability.statusExceptions == BarExceptionAccess::MonitorOverride)
+            {
+                if (prerequisite)
+                {
+                    prerequisite->messageKey = "settings.search.prerequisite.dependency";
+                    prerequisite->controlName = impl_->L("settings.bar.monitorOverrides");
+                }
+                return impl_->monitorOverrides->Content();
+            }
+        }
         if (impl_->value.showOnlyWhenSummoned)
         {
             auto toggle = enablingTarget(&StatusBarSettings::showOnlyWhenSummoned);
@@ -961,10 +975,7 @@ mux::FrameworkElement StatusBarPagePresenter::FocusTarget(
             return impl_->edge;
         }
         if (focusId == "statusBar.summonOnlyWhenMaximizedApps")
-        {
-            if (!impl_->value.reserveScreenSpace) return enablingTarget(&StatusBarSettings::reserveScreenSpace);
-            return impl_->maximizedApps->FocusTarget(false);
-        }
+            return enablingTarget(&StatusBarSettings::reserveScreenSpace);
     }
     if (focusId == "statusBar.inputMethodPanel" && !impl_->value.inputMethod)
         return enablingTarget(&StatusBarSettings::inputMethod);

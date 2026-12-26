@@ -27,6 +27,22 @@ BarSettingsAvailability ResolveBarSettingsAvailability(bool dockEnabled,
     BarSettingsAvailability result;
     monitorCount = std::max(1, monitorCount);
     int docks = 0, bars = 0, merged = 0;
+    const auto includeReservation = [](BarExceptionAccess& access, BarMonitorRole role,
+        const auto& settings, const auto& layout) {
+        if (access == BarExceptionAccess::Available) return;
+        if (layout.reserveScreenSpace && !layout.showOnlyWhenSummoned)
+        {
+            access = BarExceptionAccess::Available;
+            return;
+        }
+        // Prefer the shared switches if changing them can enable any copy.
+        if (access == BarExceptionAccess::SharedSetting) return;
+        const auto& overrides = role == BarMonitorRole::Last
+            ? settings.lastMonitorOverride : settings.otherMonitorOverride;
+        const bool blockedByOverride = role != BarMonitorRole::First &&
+            (overrides.showOnlyWhenSummoned.value_or(false) || !overrides.reserveScreenSpace.value_or(true));
+        access = blockedByOverride ? BarExceptionAccess::MonitorOverride : BarExceptionAccess::SharedSetting;
+    };
     for (int index = 0; index < monitorCount; ++index)
     {
         const auto role = GetBarMonitorRole(static_cast<size_t>(index), static_cast<size_t>(monitorCount));
@@ -35,7 +51,13 @@ BarSettingsAvailability ResolveBarSettingsAvailability(bool dockEnabled,
         docks += hasDock; bars += hasBar;
         const auto dockLayout = dock.MonitorLayout(role);
         const auto barLayout = bar.MonitorLayout(role);
-        merged += hasDock && hasBar && dockLayout.edgeAttached && dockLayout.position == barLayout.position;
+        if (hasDock && hasBar && dockLayout.edgeAttached && dockLayout.position == barLayout.position)
+            ++merged;
+        else
+        {
+            if (hasDock) includeReservation(result.dockExceptions, role, dock, dockLayout);
+            if (hasBar) includeReservation(result.statusExceptions, role, bar, barLayout);
+        }
         if (index == monitorCount - 1) result.dockOnLastMonitor = hasDock;
     }
     result.anyMerged = merged > 0;

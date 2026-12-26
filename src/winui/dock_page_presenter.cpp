@@ -2191,8 +2191,7 @@ struct DockPagePresenter::Impl
         homeSizeRow.SetEnabled(dockEnabled && barAvailability.dockOnLastMonitor && !barAvailability.allDockMerged);
         reserveScreenSpaceRow.SetEnabled(dockEnabled &&
             !showOnlyWhenSummonedToggle.IsOn() && !spaceReservedByStatusBar);
-        const bool showExceptions = reserveScreenSpaceToggle.IsOn() &&
-            !showOnlyWhenSummonedToggle.IsOn() && !spaceReservedByStatusBar;
+        const bool showExceptions = barAvailability.dockExceptions == BarExceptionAccess::Available;
         maximizedAppsSection.Visibility(showExceptions ? mux::Visibility::Visible : mux::Visibility::Collapsed);
         maximizedApps->SetAvailability(active, dockEnabled && showExceptions);
         blurReservedSpaceRow.SetEnabled(dockEnabled &&
@@ -3266,16 +3265,20 @@ struct DockPagePresenter::Impl
         if (id == "dock.reserveScreenSpace" || id == "dock.allowDesktopContentOverlap" ||
             id == "dock.blurReservedSpace" || id == "dock.maximizedAppExceptions")
         {
+            if (id == "dock.maximizedAppExceptions")
+            {
+                if (barAvailability.dockExceptions == BarExceptionAccess::Available)
+                    return dockTarget(maximizedApps->FocusTarget(false));
+                if (barAvailability.dockExceptions == BarExceptionAccess::MonitorOverride)
+                    return dockTarget(prerequisiteTarget(monitorOverrides->Content(), "dependency",
+                        L("settings.bar.monitorOverrides", L"")));
+            }
             if (showOnlyWhenSummonedToggle.IsOn())
                 return dockTarget(prerequisiteTarget(showOnlyWhenSummonedToggle, "disable", showOnlyWhenSummonedRow.label.Text().c_str()));
             if (spaceReservedByStatusBar)
                 return dockTarget(prerequisiteTarget(layoutCombo, "dependency", layoutRow.label.Text().c_str()));
             if (id == "dock.maximizedAppExceptions")
-            {
-                if (!reserveScreenSpaceToggle.IsOn())
-                    return dockTarget(prerequisiteTarget(reserveScreenSpaceToggle, "enable", reserveScreenSpaceRow.label.Text().c_str()));
-                return dockTarget(maximizedApps->FocusTarget(false));
-            }
+                return dockTarget(prerequisiteTarget(reserveScreenSpaceToggle, "enable", reserveScreenSpaceRow.label.Text().c_str()));
             if (id == "dock.blurReservedSpace")
             {
                 if (layoutCombo.SelectedIndex() != 0)

@@ -9,12 +9,18 @@ namespace snowdesktop
 
 struct StatusBarSettings;
 
+// One list per bar. Search should point at the setting that can unlock it
+// when no visible, standalone copy currently reserves space.
+enum class BarExceptionAccess { Unavailable, MonitorOverride, SharedSetting, Available };
+
 struct BarSettingsAvailability
 {
     bool anyMerged = false;
     bool allDockMerged = false;
     bool allStatusMerged = false;
     bool dockOnLastMonitor = false;
+    BarExceptionAccess dockExceptions = BarExceptionAccess::Unavailable;
+    BarExceptionAccess statusExceptions = BarExceptionAccess::Unavailable;
 };
 
 BarSettingsAvailability ResolveBarSettingsAvailability(bool dockEnabled,

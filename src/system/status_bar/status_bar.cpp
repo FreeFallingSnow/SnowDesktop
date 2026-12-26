@@ -1040,7 +1040,16 @@ struct StatusBar::Impl
             else if (overlapRevealed != revealState.Revealed())
             {
                 overlapRevealed = revealState.Revealed();
-                overlapSlide = MaximizedApplicationCovers(monitor, placedBounds);
+                // A side AppBar narrows maximized windows without shortening
+                // this horizontal strip. Only test the span they can cover.
+                RECT span = placedBounds;
+                MONITORINFO info{sizeof(info)};
+                if (GetMonitorInfoW(monitor, &info))
+                {
+                    span.left = std::max(span.left, info.rcWork.left);
+                    span.right = std::min(span.right, info.rcWork.right);
+                }
+                overlapSlide = !IsRectEmpty(&span) && MaximizedApplicationCovers(monitor, span);
             }
             if (owner.presentationEnabled && positioned && !failed &&
                 (slideFullscreenSource || summonOnly || overlapSlide))
