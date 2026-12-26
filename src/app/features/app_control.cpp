@@ -10,6 +10,7 @@
 #include "app_control_runtime.h"
 #include "platform/control/control_elements.h"
 #include "system/panel/system_panel.h"
+#include "system/status_bar/status_bar.h"
 #include "layout/widget_displacement.h"
 #include "platform/control/control_protocol.h"
 #include "data/data_paths.h"
@@ -303,7 +304,17 @@ snowdesktop::control::Value DesktopApp::HandleApplicationControl(
             ? WideToUtf8(dockFolderPopupMappingWidgetId_) : (popup ? WideToUtf8(popup->id) : "");
         const auto snapshot = settingsController_ ? settingsController_->Snapshot() : nullptr;
         const auto migration = snapshot ? snapshot->desktopContentMigration : snowdesktop::DesktopContentMigrationStatus{};
+        auto bars = Array();
+        if (statusBar_)
+            for (const auto& bar : statusBar_->InspectPresentation())
+                bars.array.push_back(Object({
+                    {"monitorId", String(WideToUtf8(bar.monitorId))}, {"merged", Boolean(bar.merged)},
+                    {"registered", Boolean(bar.registered)}, {"visible", Boolean(bar.visible)},
+                    {"topmost", Boolean(bar.topmost)}, {"desktopLayer", Boolean(bar.desktopLayer)},
+                    {"showOnlyWhenSummoned", Boolean(bar.showOnlyWhenSummoned)},
+                    {"maximizedAppOverlap", Boolean(bar.maximizedAppOverlap)}, {"revealed", Boolean(bar.revealed)}}));
         return Object({{"processId", Number(GetCurrentProcessId())},
+            {"statusBars", std::move(bars)},
             {"runtimeMode", String("complete-desktop-host")},
             {"dataDirectory", String(WideToUtf8(GetDataDirectoryPath()))},
             {"desktopDirectory", String(WideToUtf8(snowdesktop::desktop_source::Directory()))},

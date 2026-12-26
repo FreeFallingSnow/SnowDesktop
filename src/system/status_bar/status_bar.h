@@ -53,6 +53,7 @@ struct StatusBarMonitor
     bool reserveSpace = true; // Summon-only merged Dock keeps geometry without a Shell reservation.
     BarMonitorRole role = BarMonitorRole::First;
     int mergedCenterWidthScalePercent = kMergedCenterDefaultWidthScalePercent;
+    HWND desktopHost = nullptr; // Ordinary-layer anchor for a non-reserving standalone bar.
 };
 struct StatusBarDockState
 {
@@ -111,6 +112,13 @@ public:
     // Policy-owned presentation for an independently shown bar: true while it
     // should be presented, independent of a physical hide Explorer requested.
     bool HasIndependentPresentation() const;
+    struct Presentation
+    {
+        std::wstring monitorId;
+        bool merged, registered, visible, topmost, desktopLayer;
+        bool showOnlyWhenSummoned, maximizedAppOverlap, revealed;
+    };
+    std::vector<Presentation> InspectPresentation() const;
     // Release a lost device without unregistering the AppBar or sampling demands.
     void ReleaseGraphicsResources();
     bool IsFullscreen(HMONITOR monitor) const;

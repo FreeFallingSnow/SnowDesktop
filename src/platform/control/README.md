@@ -167,6 +167,16 @@ member's ID identifies the content. Visible `stack-indicator` buttons expose
 the member they select and the current selection. Use the live bounds with
 private input. This capability covers widget items only.
 
+With `statusBarPresentation:1`, `app.getState.statusBars` has one entry per
+configured bar, identified by `monitorId`. `merged` marks Dock-owned strips.
+`registered` reports the Shell AppBar registration. `visible` measures native
+window visibility, including a window covered by another app. `topmost`
+reports the native band. `desktopLayer` verifies placement below ordinary
+applications and above the desktop for a bar yielding its space.
+`showOnlyWhenSummoned` is the per-display preference. `maximizedAppOverlap`
+reports the separate maximized-app rule. `revealed` is a temporary reveal.
+Registration and placement can settle after the rule changes.
+
 With `statusBarShowDesktop:1`, `ui.snapshot` exposes the status bar's Show Desktop
 strip as a `status-bar-show-desktop` button with `nativeControlKey` set to
 `showDesktop` when enabled and available. Hidden and game-masked items are

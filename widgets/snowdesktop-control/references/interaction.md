@@ -69,6 +69,13 @@ in the same response. Expect a mask per work area during actual transfers on
 the Windows desktop and zero at rest. Do not toggle storage solely to inspect
 a mask without permission to move files.
 
+With `statusBarPresentation:1`, match `app.getState.statusBars` by `monitorId`.
+For a standalone bar with `maximizedAppOverlap` active, wait for `registered`
+to become false. A covered bar can stay `visible` on the `desktopLayer`.
+An edge reveal sets `revealed` and `topmost` without reserving space or
+changing `showOnlyWhenSummoned`. Merged bars follow the Dock. On older
+hosts skip these checks.
+
 For an authorized Show Desktop test, check `statusBarShowDesktop:1` and find
 the `status-bar-show-desktop` button in `ui.snapshot`. Skip if either is missing.
 Use `input.pointer` to left-click the center of the current bounds. The status

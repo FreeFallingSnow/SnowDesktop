@@ -2050,7 +2050,8 @@ void DesktopApp::SyncStatusBar()
             }
             monitors.push_back({page.monitorId, monitor, mergedHeight,
                 snowdesktop::ReserveStatusBarSpace(mergedHeight != 0, dockLayout.showOnlyWhenSummoned), role,
-                mergedHeight ? dockLayout.mergedCenterWidthScalePercent : kMergedCenterDefaultWidthScalePercent});
+                mergedHeight ? dockLayout.mergedCenterWidthScalePercent : kMergedCenterDefaultWidthScalePercent,
+                desktopWindows_.host ? GetAncestor(desktopWindows_.host, GA_ROOT) : GetShellWindow()});
         }
     }
     statusBar_->SetPresentationEnabled(!desktopStartupPresentationPending_);
