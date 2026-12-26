@@ -506,16 +506,28 @@ bool DesktopApp::ShowAttachedDesktop(int showCommand)
     const HWND render = hwnd_;
     const auto desktop = FindDesktopWindows();
     const HWND parent = layer::OverlayParent(desktop.host, desktop.defView);
-    const auto ready = [&] {
+    const auto hostReady = [&] {
         return !exitRequested_ && customDesktopVisible_ && !desktopStartupPresentationPending_ &&
             !ExplorerRecoveryActive() && (!explorerDesktopRecreatePending_ || desktopHostRecoveryInProgress_) &&
             hwnd_ == render && desktop.defView &&
             layer::IsHostReady(desktop.host, desktop.defView, snowdesktop::ShellDesktopProcessId()) &&
-            parent == layer::OverlayParent(desktop.host, desktop.defView) &&
-            layer::IsOverlayAttachedToHost(render, parent);
+            parent == layer::OverlayParent(desktop.host, desktop.defView);
     };
-    if (ready())
+    const auto ready = [&] {
+        return hostReady() && layer::IsOverlayAttachedToHost(render, parent);
+    };
+    // A native startup leaves an unparented popup. Later native intervals
+    // keep the hidden child on our control window. Resolve the current view
+    // for both the regular toggle and a temporary reveal during Dock drag.
+    const bool needsAttachment = IsWindow(render) &&
+        (!layer::HasChildStyle(render) || GetAncestor(render, GA_PARENT) == controlHwnd_);
+    if ((!needsAttachment || (hostReady() && AttachWindowToDesktopHost(desktop.host))) && ready())
     {
+        if (needsAttachment)
+        {
+            desktopWindows_ = desktop;
+            desktopHostExplorerProcessId_ = layer::WindowProcessId(desktop.host);
+        }
         ShowWindow(render, showCommand);
         if (ready() && IsWindowVisible(render)) return true;
     }

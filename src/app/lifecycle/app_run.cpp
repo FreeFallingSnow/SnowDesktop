@@ -2054,7 +2054,10 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
     // Attach only once the full initial model and its first frame are ready.
     const bool attached = startup::Call(L"AttachDesktopHost", [&] {
         desktopWindows_ = FindDesktopWindows();
-        if (!desktopWindows_.defView || !AttachWindowToDesktopHost(desktopWindows_.host))
+        // Native widgets and the Dock need the Shell identity for placement,
+        // but even a hidden child would share Explorer's input queue.
+        if (!customDesktopVisible_ || !desktopWindows_.defView ||
+            !AttachWindowToDesktopHost(desktopWindows_.host))
             return false;
         desktopHostExplorerProcessId_ =
             snowdesktop::desktop_layer_recovery::WindowProcessId(desktopWindows_.host);

@@ -886,7 +886,27 @@ void DesktopApp::SetSoftwareDesktopPresentation(bool enabled)
         ClearOperationHint(operationHintKind_);
         desktopBackdropCompositor_.SetVisible(false);
         if (hwnd_ && IsWindow(hwnd_))
-            ShowWindow(hwnd_, SW_HIDE);
+        {
+            const HWND render = hwnd_;
+            ShowWindow(render, SW_HIDE);
+            // The renderer and its glass sibling must both leave Explorer's
+            // input queue. Keep their child windows and composition resources
+            // on our hidden control window until the next software reveal.
+            if (!customDesktopVisible_ && hwnd_ == render && IsWindow(controlHwnd_) &&
+                (GetWindowLongPtrW(render, GWL_STYLE) & WS_CHILD) &&
+                GetAncestor(render, GA_PARENT) != controlHwnd_)
+            {
+                SetParent(render, controlHwnd_);
+                if (!customDesktopVisible_ && hwnd_ == render)
+                {
+                    if (GetAncestor(render, GA_PARENT) == controlHwnd_)
+                        desktopBackdropCompositor_.Reattach(render);
+                    else
+                        WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Input,
+                            L"Native desktop could not detach the hidden renderer", DiagnosticLogLevel::Warning);
+                }
+            }
+        }
         if (inputHwnd_ && IsWindow(inputHwnd_))
             ShowWindow(inputHwnd_, SW_HIDE);
         RestoreExplorerIcons(true);
