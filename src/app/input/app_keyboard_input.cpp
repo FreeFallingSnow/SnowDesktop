@@ -980,42 +980,33 @@ bool DesktopApp::OnKeyDown(WPARAM key, bool repeated)
     {
         handled = true;
         restoreFloatingDockLayer = true;
-        // Never retry a targeted paste on the desktop.
-        if (folderPopupKeyboardTarget)
-        {
-            if (!dockFolderPopupAvailable_ || !PasteClipboardToFolderPath(
-                    dockFolderPopupWidget_.sourceFolderPath))
-                MessageBeep(MB_ICONWARNING);
-            break;
-        }
         // An explicit destination takes precedence over a mapping under the pointer.
-        auto* target = popupKeyboardTarget ? GetOpenPopupWidget() : singleSelectedWidget();
+        const auto* target = folderPopupKeyboardTarget ? &dockFolderPopupWidget_ :
+            popupKeyboardTarget ? GetOpenPopupWidget() : singleSelectedWidget();
         if (target && target->type == DesktopWidgetType::LuaStack)
         {
             const auto* member = ResolveDesktopStackMember(*target);
-            if (member && IsPresentedStackStorage(*member))
+            if (member && IsPresentedStackStorage(*member)) target = member;
+        }
+        // Moving from a file group's search box into its results clears the
+        // group selection but keeps keyboard navigation inside the group.
+        if (!target && keyboardNavInsideWidget_ && keyboardNavWidgetIndex_ < widgets_.size() &&
+            widgets_[keyboardNavWidgetIndex_].type == DesktopWidgetType::FileGroup)
+            target = &widgets_[keyboardNavWidgetIndex_];
+        if (!folderPopupKeyboardTarget && (!target || !SupportsStorageRenderer(target->type)))
+        {
+            const auto mappingIndex = FindFolderMappingShortcutTarget();
+            if (mappingIndex >= widgets_.size())
             {
-                const auto index = FindWidgetIndexById(member->id);
-                if (index >= widgets_.size()) break;
-                target = &widgets_[index];
+                PasteClipboardToDesktop();
+                break;
             }
+            target = &widgets_[mappingIndex];
         }
-        if (target && SupportsStorageRenderer(target->type))
-        {
-            const auto* content = ResolveWidgetContentViewData(target);
-            const auto destination = content ? CaptureWidgetPasteDestination(*content) : std::nullopt;
-            if (destination) HandleClipboardMenuCommand(kContextPasteCommand, *destination);
-            else MessageBeep(MB_ICONWARNING);
-            break;
-        }
-        const auto mappingIndex = FindFolderMappingShortcutTarget();
-        if (mappingIndex < widgets_.size())
-        {
-            if (!PasteClipboardToFolderMapping(mappingIndex))
-                MessageBeep(MB_ICONWARNING);
-            break;
-        }
-        PasteClipboardToDesktop();
+        // Never retry a targeted paste on the desktop.
+        const auto destination = CaptureWidgetPasteDestination(*target, folderPopupKeyboardTarget);
+        if (destination) HandleClipboardMenuCommand(kContextPasteCommand, *destination);
+        else MessageBeep(MB_ICONWARNING);
     }
     break;
     case 'A':

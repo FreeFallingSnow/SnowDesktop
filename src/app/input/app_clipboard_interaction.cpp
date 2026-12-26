@@ -761,8 +761,25 @@ bool DesktopApp::PasteClipboardToDesktop()
 }
 
 std::optional<DesktopApp::ExternalSlotDestination>
-DesktopApp::CaptureWidgetPasteDestination(const DesktopWidget& widget, bool folderPopup) const
+DesktopApp::CaptureWidgetPasteDestination(const DesktopWidget& owner, bool folderPopup) const
 {
+    const auto* source = ResolveWidgetContentViewData(&owner);
+    if (!source) return std::nullopt;
+    // Cross-source search keeps the group's display settings, but a paste
+    // still belongs to the active source, regardless of which result has focus.
+    if (source->type == DesktopWidgetType::FileGroup)
+    {
+        for (const auto& container : containers_)
+        {
+            const auto* group = dynamic_cast<const FileGroup*>(container.get());
+            if (!group || group->GetWidgetData() != source) continue;
+            const auto index = FindWidgetIndexById(group->GetActiveSourceId());
+            if (index >= widgets_.size()) return std::nullopt;
+            source = &widgets_[index];
+            break;
+        }
+    }
+    const auto& widget = *source;
     ExternalSlotDestination destination;
     destination.widgetId = widget.id;
     destination.widgetType = widget.type;
@@ -805,7 +822,9 @@ bool DesktopApp::HandleClipboardMenuCommand(UINT command, const ExternalSlotDest
             : index < widgets_.size() ? &widgets_[index] : nullptr;
         if (widget && widget->type == destination.widgetType &&
             PathsEqualInsensitive(widget->sourceFolderPath, destination.folderPath))
-            accepted = PasteClipboardToFolderPath(destination.folderPath);
+            accepted = destination.dockFolderPopup
+                ? PasteClipboardToFolderPath(destination.folderPath)
+                : PasteClipboardToFolderMapping(index);
     }
     else if (destination.preview.targetKind == DropTargetKind::KeyedWidget)
     {

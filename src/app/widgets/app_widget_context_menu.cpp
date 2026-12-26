@@ -828,8 +828,7 @@ void DesktopApp::ShowWidgetContextMenu(
         }
     }
     const auto& contentView = *ResolveWidgetContentViewData(&widgets_[widgetIndex]);
-    const auto clipboardTarget = CaptureWidgetPasteDestination(
-        contentView.type == DesktopWidgetType::FileGroup ? effectiveSource : contentView);
+    const auto clipboardTarget = CaptureWidgetPasteDestination(widget);
     const auto* luaContent = ResolveLuaWidgetContent(&widget);
     const std::wstring luaWidgetId = luaContent ? luaContent->id : L"";
     snowdesktop::widget::CollectionMenuVisibility collectionMenu;
