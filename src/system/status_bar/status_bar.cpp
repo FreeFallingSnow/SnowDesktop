@@ -4121,6 +4121,7 @@ bool IsPrivatePointerItem(const StatusBarItem& item, const StatusBarSettings& se
 {
     if (item.gameModeMasked || IsRectEmpty(&item.bounds)) return false;
     if (item.widget) return !item.widget->id.empty();
+    if (item.action == StatusBarAction::ShowDesktop) return settings.showDesktop;
     return IsStatusBarMetric(item.action) || item.action == StatusBarAction::InputMethod ||
         (item.action == StatusBarAction::InputMethodPanel && !settings.inputMethodSystemPanel);
 }
@@ -4140,6 +4141,8 @@ std::vector<StatusBar::PrivatePointerTarget> StatusBar::PrivatePointerTargets() 
             MapWindowPoints(window->hwnd, nullptr, reinterpret_cast<POINT*>(&bounds), 2);
             if (item.widget)
                 targets.push_back({window->hwnd, item.widget->id, bounds, IsDockWidgetPosition(item.widget->position), {}, {}});
+            else if (item.action == StatusBarAction::ShowDesktop)
+                targets.push_back({window->hwnd, {}, bounds, false, item.tip, {}, {}, true});
             else if (IsStatusBarMetric(item.action))
                 targets.push_back({window->hwnd, {}, bounds, false, item.tip,
                     StatusBarDisplayText(item, window->height, window->TrayScale(), window->mergedDockHeight > 0), item.key});

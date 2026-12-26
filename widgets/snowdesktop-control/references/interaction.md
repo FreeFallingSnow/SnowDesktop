@@ -69,6 +69,13 @@ in the same response. Expect a mask per work area during actual transfers on
 the Windows desktop and zero at rest. Do not toggle storage solely to inspect
 a mask without permission to move files.
 
+For an authorized Show Desktop test, check `statusBarShowDesktop:1` and find
+the `status-bar-show-desktop` button in `ui.snapshot`. Skip if either is missing.
+Use `input.pointer` to left-click the center of the current bounds. The status
+bar invokes Win+D, which affects real windows on all monitors. Verify the
+transition with `capture.record` and `desktop.inspect`. Check the result and
+refresh the bounds before clicking again to restore windows.
+
 With `statusBarMetrics:1`, find `status-bar-metric` buttons by monitor and `nativeControlKey` (`cpu`, `gpu`, `memory`, `processorPower`, `traffic`, `diskIo`). Press the middle button over a readout, move past a neighbor's midpoint and release. This saves the order across monitors. Refresh `ui.snapshot` and check the bounds and `general.statusBar.metricOrder`. Skip this gesture if the capability is missing.
 
 With `inputMethodPanel:1` and the SnowDesktop input panel configured, left-click the `status-bar-input-method` button. Wait for visible `input-method-panel` rows. Match the name and language (`value`), and refresh after a wheel event or reopening. The `selected` flag reflects the host's displayed selection. A left click on a row requests a real Windows session input method change. Verify the result in the receiving app. The Windows picker, IME menu and settings links are outside this route.

@@ -53,6 +53,7 @@ snowdesktop::control::ElementSnapshot DesktopApp::ApplicationControlElements()
     result.coveredSurfaces = {"desktop-items", "native-widget-frames", "native-widget-members",
         "native-widget-search", "native-widget-buttons-tabs-and-details", "dock-items", "dock-widget", "status-bar-widget", "stack-indicator", "quick-navigation", "lua-accessibility", "modern-menus"};
     result.coveredSurfaces.push_back("status-bar-metric");
+    result.coveredSurfaces.push_back("status-bar-show-desktop");
     result.coveredSurfaces.push_back("status-bar-input-method");
     result.coveredSurfaces.push_back("status-bar-input-mode");
     result.coveredSurfaces.push_back("input-method-panel");
@@ -306,6 +307,9 @@ snowdesktop::control::ElementSnapshot DesktopApp::ApplicationControlElements()
             const auto root = "status-bar/" + Key(monitor.szDevice);
             if (!target.widgetId.empty())
                 barWidget(target.widgetId, target.window, frame, root, target.dock);
+            else if (target.showDesktop)
+                add(root + "/show-desktop", {}, "status-bar-show-desktop", "button",
+                    target.tip, frame, frame, target.window, {"click"}).nativeControlKey = "showDesktop";
             else if (!target.metricKey.empty())
             {
                 auto& metric = add(root + "/metric/" + target.metricKey, {}, "status-bar-metric", "button",

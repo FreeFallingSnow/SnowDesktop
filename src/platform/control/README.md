@@ -167,6 +167,14 @@ member's ID identifies the content. Visible `stack-indicator` buttons expose
 the member they select and the current selection. Use the live bounds with
 private input. This capability covers widget items only.
 
+With `statusBarShowDesktop:1`, `ui.snapshot` exposes the status bar's Show Desktop
+strip as a `status-bar-show-desktop` button with `nativeControlKey` set to
+`showDesktop` when enabled and available. Hidden and game-masked items are
+omitted. A private left click on its live bounds invokes the same Win+D action
+as a physical click. This can minimize or restore real windows across monitors.
+Check the resulting desktop state before another click. Skip this operation
+when the capability or button is absent.
+
 With `statusBarMetrics:1`, native readouts on standalone and merged bars appear
 as `status-bar-metric` buttons. Match `nativeControlKey` to `cpu`, `gpu`, `memory`,
 `processorPower`, `traffic` or `diskIo` on the intended monitor. The `value` field

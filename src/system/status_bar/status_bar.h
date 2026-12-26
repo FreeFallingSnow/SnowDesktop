@@ -154,6 +154,7 @@ public:
         std::wstring tip;
         std::wstring value;
         std::string metricKey{};
+        bool showDesktop = false;
     };
     std::vector<PrivatePointerTarget> PrivatePointerTargets() const;
     bool OwnsPrivatePointerHost(HWND window) const;
