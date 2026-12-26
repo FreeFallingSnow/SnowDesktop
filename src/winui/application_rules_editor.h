@@ -16,7 +16,7 @@ namespace snowdesktop::winui
 class ApplicationRulesEditor final
 {
 public:
-    enum class Kind { DockFullscreen, Games, FullscreenExclusions, StatusBarMaximized };
+    enum class Kind { DockFullscreen, Games, FullscreenExclusions, StatusBarMaximized, DockMaximized };
     using Localize = std::function<std::wstring(std::string_view)>;
     using Query = std::function<std::vector<DockFullscreenApplication>()>;
     // A missing policy removes the named executable. Path lists use Allow as
@@ -33,6 +33,7 @@ public:
     void SetAvailability(bool active, bool editable);
     void RefreshText();
     winrt::Microsoft::UI::Xaml::FrameworkElement FocusTarget(bool defaultPolicy);
+    static void SetPath(std::vector<std::wstring>& apps, const std::wstring& path, bool adding);
     static void SetDockRule(std::vector<DockFullscreenException>& rules,
         const std::wstring& path, std::optional<DockFullscreenPolicy> policy);
 

@@ -4,6 +4,7 @@
 #include "platform/runtime_module_policy.h"
 #include "common/utils.h"
 #include "dock/dock_appbar.h"
+#include "dock/maximized_app_rules.h"
 #include "dock/dock_work_area_reservation.h"
 #include "system/status_bar/status_bar_appbar.h"
 #include "system/status_bar/status_bar_monitor_visibility.h"
@@ -406,6 +407,10 @@ void DesktopApp::ApplyDockWorkAreaReservation()
                     ScheduleDisplayTopologyRefresh();
                     if (hwnd_ && dockSettings_.blurReservedSpace)
                         InvalidateRect(hwnd_, nullptr, FALSE);
+                }, [this](HMONITOR monitor) {
+                    const auto found = observedMonitorWindows_.find(monitor);
+                    return found != observedMonitorWindows_.end() && snowdesktop::MatchesMaximizedApplication(
+                        found->second.maximizedProcess, dockSettings_.maximizedAppExceptions);
                 });
             snowdesktop::DockAppBarReservation request{dockMonitor, screen, edge, bestReserved};
             registrations.push_back(request);

@@ -3526,7 +3526,7 @@ void SettingsShell::RenderPageCards(bool forcePageCards)
                 "dock.showWindowsButton", "dock.startMenuKeepTaskbarHidden", "dock.startMenuKeepTaskbarHiddenOnWinKey", "dock.showQuickSearchButton", "dock.showFrequentItems",
                 "dock.frequentItemCount", "dock.keepWhenDesktopHidden",
                 "dock.runningAreaCurrentMonitorOnly",
-                "dock.allowDesktopContentOverlap", "dock.reserveScreenSpace", "dock.blurReservedSpace",
+                "dock.allowDesktopContentOverlap", "dock.reserveScreenSpace", "dock.maximizedAppExceptions", "dock.blurReservedSpace",
                 "dock.showOnlyWhenSummoned"});
             generalPage_->Activate();
             dockPage_->Activate();

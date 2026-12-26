@@ -593,7 +593,8 @@ std::wstring DesktopApp::CaptureDisplayTopologySignature(std::wstring* monitorLa
     for (const auto& record : records)
     {
         // Match the grid's status-bar edge even while a maximized app uses it.
-        const RECT work = statusBar_ ? statusBar_->AvailableWorkArea(record.handle, record.work) : record.work;
+        RECT work = statusBar_ ? statusBar_->AvailableWorkArea(record.handle, record.work) : record.work;
+        if (dockAppBars_) work = dockAppBars_->LayoutWorkArea(record.handle, work);
         signature += L":" + std::to_wstring(work.left);
         signature += L"," + std::to_wstring(work.top);
         signature += L"," + std::to_wstring(work.right);

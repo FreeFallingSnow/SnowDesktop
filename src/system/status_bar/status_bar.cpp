@@ -3,7 +3,7 @@
 #include "platform/window_observation.h"
 #include "platform/window_peek_policy.h"
 #include "dock/dock_process_discovery.h"
-#include "dock/dock_fullscreen_policy.h"
+#include "dock/maximized_app_rules.h"
 #include "dock/dock_task_window_actions.h"
 #include "dock/floating_dock_layer_rules.h"
 #include "status_bar_activation.h"
@@ -382,6 +382,8 @@ struct StatusBar::Impl
         std::optional<POINT> touchRevealCursor;
         quick_navigation_animation_rules::State independentSlide;
         bool independentSlideAttached = false;
+        bool overlapRevealed = false;
+        bool overlapSlide = false;
         HWND slideFullscreenSource = nullptr;
         DWORD dockFullscreenProcess = 0;
         bool appearanceDirty = true, paintDirty = true, painting = false;
@@ -831,6 +833,7 @@ struct StatusBar::Impl
                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_HIDEWINDOW);
             }
             slideFullscreenSource = nullptr;
+            overlapRevealed = overlapSlide = false;
             independentSlide.ResetHidden();
             RestoreIndependentSlidePose();
             if (notify && owner.hidden) owner.hidden(monitor);
@@ -846,14 +849,19 @@ struct StatusBar::Impl
         {
             return (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
         }
+        bool AllowsOverlap() const
+        {
+            return !mergedDockHeight && !monitorLayout.showOnlyWhenSummoned &&
+                (!monitorLayout.reserveScreenSpace || maximizedAppOverlap);
+        }
         bool UsesEdgeReveal() const
         {
-            return !mergedDockHeight && (monitorLayout.showOnlyWhenSummoned || maximizedAppOverlap);
+            return !mergedDockHeight && (monitorLayout.showOnlyWhenSummoned || AllowsOverlap());
         }
         bool WantsDesktopLayer() const
         {
-            return maximizedAppOverlap && !owner.systemShowDesktopActive &&
-                !fullscreenObserved && !revealState.Revealed();
+            return AllowsOverlap() && !owner.systemShowDesktopActive &&
+                !fullscreenObserved && !revealState.Revealed() && !independentSlide.IsClosing();
         }
         static bool ApplicationWindowForLayer(HWND window)
         {
@@ -1025,10 +1033,19 @@ struct StatusBar::Impl
                 slideFullscreenSource = source;
             else if (slideFullscreenSource != source)
                 slideFullscreenSource = nullptr;
-            if (owner.presentationEnabled && positioned && !failed &&
-                (slideFullscreenSource || summonOnly))
+            // As with a non-reserving Dock, decide only at the edges of a
+            // reveal. An uncovered strip is already visible on the desktop.
+            if (!AllowsOverlap() || fullscreenObserved || owner.systemShowDesktopActive)
+                overlapRevealed = overlapSlide = false;
+            else if (overlapRevealed != revealState.Revealed())
             {
-                UpdateIndependentSlide(!fullscreen);
+                overlapRevealed = revealState.Revealed();
+                overlapSlide = MaximizedApplicationCovers(monitor, placedBounds);
+            }
+            if (owner.presentationEnabled && positioned && !failed &&
+                (slideFullscreenSource || summonOnly || overlapSlide))
+            {
+                UpdateIndependentSlide(overlapSlide ? overlapRevealed : !fullscreen);
                 return;
             }
             if (independentSlide.IsInteractive() || independentSlide.IsAnimating() || independentSlideAttached)
@@ -1062,7 +1079,7 @@ struct StatusBar::Impl
         }
         void RefreshMaximizedApp()
         {
-            if (mergedDockHeight || monitorLayout.showOnlyWhenSummoned ||
+            if (mergedDockHeight || monitorLayout.showOnlyWhenSummoned || !monitorLayout.reserveScreenSpace ||
                 owner.settings.summonOnlyWhenMaximizedApps.empty()) return;
             const bool overlap = owner.MatchesMaximizedApp(owner.settings, monitor);
             if (overlap == maximizedAppOverlap) return;
@@ -1260,6 +1277,16 @@ struct StatusBar::Impl
         {
             if (!independentSlide.IsInteractive())
             {
+                if (overlapSlide && AllowsOverlap() && WantsPresentation())
+                {
+                    // Return the translated pair to the desktop before
+                    // restoring its resting pose so it cannot flash on top.
+                    overlapSlide = false;
+                    independentSlide.ResetHidden();
+                    PlaceOnDesktop();
+                    RestoreIndependentSlidePose();
+                    return;
+                }
                 Hide();
                 return;
             }
@@ -1283,7 +1310,7 @@ struct StatusBar::Impl
         void UpdateIndependentSlide(bool show)
         {
             if (!independentSlide.IsAnimating() && !independentSlide.IsInteractive() &&
-                IsWindowVisible(hwnd) && !IsIconic(hwnd))
+                (!show || !overlapSlide) && IsWindowVisible(hwnd) && !IsIconic(hwnd))
                 independentSlide.ShowImmediately();
             if (independentSlide.IsInteractive() == show)
             {
@@ -1307,7 +1334,7 @@ struct StatusBar::Impl
             // Keep the HWND and AppBar reservation fixed. The complete
             // precomposed strip slides through its own window's bounds.
             PositionDockRevealFrame(frame, monitorLayout.position, placedBounds, placedBounds);
-            if (show && !IsWindowVisible(hwnd))
+            if (show && (!IsWindowVisible(hwnd) || (overlapSlide && !IsPresentationTopmost())))
             {
                 Paint(true);
                 if (paintDirty || !surface || !backgroundSurface || !visual || !owner.composition)
@@ -1336,6 +1363,7 @@ struct StatusBar::Impl
                 backdrop.CommitVisualChanges();
                 if (SUCCEEDED(CommitWithTrace()) && ArmIndependentSlideTimer(progress.durationMilliseconds))
                 {
+                    TraceValue(show ? "slide.open.compositor_ms" : "slide.close.compositor_ms", progress.durationMilliseconds);
                     independentSlide.ResumeAt(GetTickCount64());
                     return;
                 }
@@ -3600,11 +3628,7 @@ struct StatusBar::Impl
     {
         const auto& apps = config.summonOnlyWhenMaximizedApps;
         if (apps.empty() || !sceneProvider) return false;
-        const auto process = sceneProvider(monitor).maximizedProcess;
-        if (!process) return false;
-        const auto path = dock_fullscreen::NormalizeExecutable(dock_process_discovery::ProcessImage::Open(process).ReadPath());
-        return !path.empty() && std::any_of(apps.begin(), apps.end(),
-            [&](const auto& app) { return dock_fullscreen::SameExecutable(app, path); });
+        return MatchesMaximizedApplication(sceneProvider(monitor).maximizedProcess, apps);
     }
     void CheckFullscreenWindows(bool updateAppearance = false)
     {
@@ -4386,7 +4410,7 @@ RECT StatusBar::AvailableWorkArea(HMONITOR monitor, RECT area) const
             return ConstrainStatusBarWorkArea(area, window->appbar.Bounds(), window->appbar.Edge());
         // A maximized app borrows this strip from the Shell. Keep it in the
         // desktop layout so icons and Dock sizing stay put under that app.
-        if (window->maximizedAppOverlap && window->positioned && !window->failed)
+        if (window->AllowsOverlap() && window->positioned && !window->failed)
             return ConstrainStatusBarWorkArea(area, window->placedBounds, Edge(window->monitorLayout.position));
     }
     return area;
@@ -4645,7 +4669,7 @@ void StatusBar::Configure(StatusBarSettings settings, const PersonalizationSetti
                 window.mergedDockHeight == monitor.mergedDockHeight &&
                 window.contentLayout.mergedCenterWidthScalePercent == monitor.mergedCenterWidthScalePercent &&
                 window.reserveSpace == ReserveIndependentStatusBarSpace(monitor.mergedDockHeight != 0,
-                    monitor.reserveSpace && !window.maximizedAppOverlap, layout.showOnlyWhenSummoned);
+                    monitor.reserveSpace && !window.AllowsOverlap(), layout.showOnlyWhenSummoned);
         }))
     {
         auto comparable = self.settings;
@@ -4765,17 +4789,18 @@ void StatusBar::Configure(StatusBarSettings settings, const PersonalizationSetti
         window->desktopHost = monitor.desktopHost;
         window->reserveRequested = monitor.reserveSpace;
         const auto layout = self.settings.MonitorLayout(monitor.role);
-        const bool overlap = !monitor.mergedDockHeight && !layout.showOnlyWhenSummoned &&
+        const bool overlap = !monitor.mergedDockHeight && !layout.showOnlyWhenSummoned && layout.reserveScreenSpace &&
             self.MatchesMaximizedApp(self.settings, monitor.monitor);
         const bool edgeChanged = layout.position != window->monitorLayout.position;
         const bool revealChanged = edgeChanged || overlap != window->maximizedAppOverlap ||
+            layout.reserveScreenSpace != window->monitorLayout.reserveScreenSpace ||
             layout.showOnlyWhenSummoned != window->monitorLayout.showOnlyWhenSummoned ||
             layout.edgeRevealGesture != window->monitorLayout.edgeRevealGesture;
         const bool layoutChanged = layout != window->monitorLayout;
         window->monitorLayout = layout;
         window->maximizedAppOverlap = overlap;
         const bool reserveSpace = ReserveIndependentStatusBarSpace(monitor.mergedDockHeight != 0,
-            monitor.reserveSpace && !overlap, layout.showOnlyWhenSummoned);
+            monitor.reserveSpace && (monitor.mergedDockHeight || layout.reserveScreenSpace) && !overlap, layout.showOnlyWhenSummoned);
         const bool mergedChanged = window->mergedDockHeight != monitor.mergedDockHeight || window->reserveSpace != reserveSpace;
         const bool mergedModeChanged = (window->mergedDockHeight > 0) != (monitor.mergedDockHeight > 0);
         const bool centerWidthChanged =
@@ -4858,7 +4883,7 @@ void StatusBar::SetSystemShowDesktopActive(bool active)
     auto& self = *impl_;
     const bool leavingDesktop = self.systemShowDesktopActive && !active;
     self.systemShowDesktopActive = active;
-    if (leavingDesktop && !self.removingWindows && !self.settings.summonOnlyWhenMaximizedApps.empty())
+    if (leavingDesktop && !self.removingWindows)
         NotifyWindowObservations();
     // Also called after a configure rebuild: idempotent repair keeps a bar that
     // was created or replaced during the Shell transition presented.
@@ -4880,7 +4905,7 @@ std::vector<StatusBar::Presentation> StatusBar::InspectPresentation() const
         if (!window || window->closing) continue;
         result.push_back({id, window->mergedDockHeight != 0, window->appbar.Registered(),
             IsWindowVisible(window->hwnd) != FALSE && !IsIconic(window->hwnd), window->IsPresentationTopmost(),
-            window->maximizedAppOverlap && window->OnDesktopLayer(), window->monitorLayout.showOnlyWhenSummoned,
+            window->AllowsOverlap() && window->OnDesktopLayer(), window->monitorLayout.showOnlyWhenSummoned,
             window->maximizedAppOverlap, window->revealState.Revealed() || window->fullscreenState.Revealed()});
     }
     return result;

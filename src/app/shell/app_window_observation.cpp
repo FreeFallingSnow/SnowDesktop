@@ -55,8 +55,10 @@ void DesktopApp::RefreshWindowObservations()
         });
     // Switching between two maximized apps can change the bar's visibility
     // without changing the monitor's appearance or fullscreen state.
-    const bool statusBarChanged = fullscreenChanged ||
-        (statusBar_ && !generalSettings_.statusBar.summonOnlyWhenMaximizedApps.empty() &&
+    const bool watchBar = statusBar_ && !generalSettings_.statusBar.summonOnlyWhenMaximizedApps.empty();
+    const bool watchDock = dockAppBars_ && !dockSettings_.maximizedAppExceptions.empty();
+    const bool maximizedChanged = sceneChanged ||
+        ((watchBar || watchDock) &&
             std::any_of(snapshot.monitors.begin(), snapshot.monitors.end(), [this](const auto& entry) {
                 return observedMonitorWindows_.at(entry.first).maximizedProcess != entry.second.maximizedProcess;
             }));
@@ -151,7 +153,13 @@ void DesktopApp::RefreshWindowObservations()
     }
     if (customDesktopVisible_ && snapshot.desktopOccludersKnown)
         RefreshExposedDesktopBackdrop(desktop, std::move(snapshot.desktopOccluders));
-    if (statusBar_ && statusBarChanged) statusBar_->NotifyWindowObservations();
+    if (watchDock && maximizedChanged && dockAppBars_ && dockAppBars_->RefreshExceptions())
+    {
+        UpdatePersistentDockHostVisibility();
+        InvalidateDockRects();
+    }
+    if (statusBar_ && (fullscreenChanged || (watchBar && maximizedChanged)))
+        statusBar_->NotifyWindowObservations();
     if (statusBar_)
         for (const auto& [monitor, state] : observedMonitorWindows_)
         {

@@ -97,6 +97,7 @@ struct DockSettings : DockLayoutSettings
     int edgeHoverDelayMs = snowdesktop::dock_settings_rules::kDefaultEdgeHoverDelayMs;
     DockFullscreenPolicy fullscreenPolicy = DockFullscreenPolicy::FullProtection;
     std::vector<DockFullscreenException> fullscreenExceptions;
+    std::vector<std::wstring> maximizedAppExceptions;
     std::vector<DockTrayRule> trayApplications = snowdesktop::dock_tray::Defaults();
     // Running applications remain enabled; task thumbnails are optional.
     // Keep the persisted names for compatibility with existing preferences.

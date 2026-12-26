@@ -138,6 +138,7 @@ struct ApplicationRulesEditor::Impl
         switch (kind)
         {
         case Kind::DockFullscreen: return L("settings.dock.fullscreenExceptionManage");
+        case Kind::DockMaximized: return L("settings.dock.maximizedAppExceptions");
         case Kind::StatusBarMaximized: return L("statusBar.summonOnlyWhenMaximizedApps");
         case Kind::Games: return L("settings.gameMode.games");
         case Kind::FullscreenExclusions: return L("settings.gameMode.fullscreenExclusions");
@@ -271,7 +272,8 @@ struct ApplicationRulesEditor::Impl
         else
         {
             pickerRow.SetText(L("settings.dock.fullscreenFromRunning"), kind == Kind::StatusBarMaximized
-                ? L("statusBar.summonOnlyWhenMaximizedApps.description") : L"");
+                ? L("statusBar.summonOnlyWhenMaximizedApps.description")
+                : kind == Kind::DockMaximized ? L("settings.dock.maximizedAppExceptions.description") : L"");
             pathRow.SetText(L("settings.dock.trayMatchPath"));
             addPath.Content(winrt::box_value(L("settings.dock.trayAdd")));
             pathError.Message(L("settings.gameMode.invalidPath"));
@@ -335,6 +337,14 @@ mux::FrameworkElement ApplicationRulesEditor::FocusTarget(bool defaultPolicy)
     if (defaultPolicy) return impl_->defaultCombo;
     impl_->expander.IsExpanded(true);
     return impl_->browse;
+}
+
+void ApplicationRulesEditor::SetPath(std::vector<std::wstring>& apps, const std::wstring& path, bool adding)
+{
+    const auto matches = [&](const auto& item) { return dock_fullscreen::SameExecutable(item, path); };
+    if (!adding) std::erase_if(apps, matches);
+    else if (apps.size() < StatusBarSettings::MaxApplications && std::none_of(apps.begin(), apps.end(), matches))
+        apps.push_back(path);
 }
 
 void ApplicationRulesEditor::SetDockRule(std::vector<DockFullscreenException>& rules,

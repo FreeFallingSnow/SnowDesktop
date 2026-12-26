@@ -216,6 +216,7 @@ void NormalizeDockSettings(DockSettings& settings)
     settings.edgeHoverDelayMs = snowdesktop::dock_settings_rules::NormalizeEdgeHoverDelayMs(settings.edgeHoverDelayMs);
     settings.fullscreenPolicy = snowdesktop::dock_fullscreen::Normalize(static_cast<int>(settings.fullscreenPolicy));
     snowdesktop::dock_fullscreen::NormalizeExceptions(settings.fullscreenExceptions);
+    snowdesktop::dock_fullscreen::NormalizeApplications(settings.maximizedAppExceptions, 128);
     snowdesktop::dock_tray::NormalizeRules(settings.trayApplications);
     snowdesktop::dock_settings_rules::NormalizeAlwaysEnabledFeatures(
         settings.showRunningApps,
@@ -1952,6 +1953,16 @@ bool LoadDockSettings(const wchar_t* path, DockSettings& settings)
         if (const auto* appearance = entry->Find("appearance"))
             if (!snowdesktop::DecodePanelAppearance(*appearance, rule->appearance, true)) return false;
     }
+    settings.maximizedAppExceptions.clear();
+    if (const auto* apps = gradientDocument.Find("maximizedAppExceptions"))
+    {
+        if (!apps->IsArray() || apps->array.size() > 128) return false;
+        for (const auto& item : apps->array)
+        {
+            if (!item.IsString() || item.string.size() > 32767 * 3) return false;
+            settings.maximizedAppExceptions.push_back(Utf8ToWide(item.string));
+        }
+    }
     settings.fullscreenPolicy = snowdesktop::dock_fullscreen::DecodePolicy(gradientDocument);
     if (!snowdesktop::dock_fullscreen::DecodeExceptions(gradientDocument, settings.fullscreenExceptions)) return false;
     if (!snowdesktop::dock_tray::DecodeRules(gradientDocument, settings.trayApplications)) return false;
@@ -1965,6 +1976,9 @@ bool SaveDockSettings(const wchar_t* path, const DockSettings& settings)
         const int value = static_cast<int>(policy);
         return value >= 0 && value <= 2;
     };
+    if (settings.maximizedAppExceptions.size() > 128) return false;
+    for (const auto& executable : settings.maximizedAppExceptions)
+        if (snowdesktop::dock_fullscreen::NormalizeExecutable(executable).empty()) return false;
     if (!validPolicy(settings.fullscreenPolicy) || settings.fullscreenExceptions.size() > 128) return false;
     for (const auto& entry : settings.fullscreenExceptions)
         if (!validPolicy(entry.policy) || snowdesktop::dock_fullscreen::NormalizeExecutable(entry.executable).empty())
@@ -2022,6 +2036,16 @@ bool SaveDockSettings(const wchar_t* path, const DockSettings& settings)
             << "\",\"policy\":" << static_cast<int>(entry.policy) << '}';
     }
     file << "],\n";
+    if (!settings.maximizedAppExceptions.empty())
+    {
+        file << "  \"maximizedAppExceptions\": [";
+        for (size_t i = 0; i < settings.maximizedAppExceptions.size(); ++i)
+        {
+            if (i) file << ',';
+            file << '"' << JsonEscapeUtf8(settings.maximizedAppExceptions[i]) << '"';
+        }
+        file << "],\n";
+    }
     // Older builds can still honor the gesture portion of the preference.
     file << "  \"floatingEdgeSwipeBlockFullscreen\": "
          << (settings.fullscreenPolicy != DockFullscreenPolicy::Allow ? "true" : "false")

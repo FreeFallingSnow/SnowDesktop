@@ -2,6 +2,8 @@
 #include "app/app.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "dock/dock_window_transition.h"
+#include "dock/dock_appbar.h"
+#include "dock/maximized_app_rules.h"
 #include "common/l10n.h"
 #include "diagnostics/diagnostic_log.h"
 #include "diagnostics/window_order_log.h"
@@ -128,7 +130,8 @@ bool DesktopApp::IsPersistentDockHostEffectivelyFloating(
 bool DesktopApp::PersistentDockHost::ShouldKeepReservedFloatingLayer() const
 {
     const auto settings = owner->DockLayoutForMonitor(monitor);
-    return settings.reserveScreenSpace && owner->generalSettings_.dockEnabled &&
+    return settings.reserveScreenSpace && !(owner->dockAppBars_ && owner->dockAppBars_->Yielding(monitor)) &&
+        owner->generalSettings_.dockEnabled &&
         !owner->desktopStartupPresentationPending_ && !owner->ExplorerRecoveryActive() &&
         container && !container->IsMergedWithStatusBar() &&
         snowdesktop::floating_dock_rules::ShouldShowPersistentDockHost(
@@ -168,7 +171,7 @@ bool DesktopApp::IsPersistentDockDesktopBandOccluded(
         return false;
     // Reserved Docks never slide for occlusion, even while the Shell is
     // negotiating the strip. Fullscreen layer placement is independent.
-    if (DockLayoutForMonitor(host.monitor).reserveScreenSpace)
+    if (DockLayoutForMonitor(host.monitor).reserveScreenSpace && !(dockAppBars_ && dockAppBars_->Yielding(host.monitor)))
         return false;
     if (RecheckFullscreenSource(host.monitor))
         return true;
@@ -183,34 +186,7 @@ bool DesktopApp::IsPersistentDockDesktopBandOccluded(
             reinterpret_cast<POINT*>(&dockScreen), 2);
     else
         OffsetRect(&dockScreen, virtualLeft_, virtualTop_);
-    // The desktop-band pair sits below ordinary applications, so any
-    // maximized application on this monitor that does not avoid the Dock
-    // covers it completely. Recognized at summon/dismissal moments only,
-    // with the cheap zoom test ahead of the per-window task queries.
-    struct OcclusionScan
-    {
-        HMONITOR monitor = nullptr;
-        const RECT* dockScreen = nullptr;
-        bool occluded = false;
-    } scan{host.monitor, &dockScreen};
-    EnumWindows([](HWND window, LPARAM parameter) -> BOOL
-    {
-        auto& scan = *reinterpret_cast<OcclusionScan*>(parameter);
-        if (IsZoomed(window) &&
-            MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST) == scan.monitor)
-        {
-            RECT bounds{};
-            if (GetWindowRect(window, &bounds) && IsDockTaskWindow(window) &&
-                snowdesktop::floating_dock_rules::
-                    MaximizedWindowCoversDock(bounds, *scan.dockScreen))
-            {
-                scan.occluded = true;
-                return FALSE;
-            }
-        }
-        return TRUE;
-    }, reinterpret_cast<LPARAM>(&scan));
-    return scan.occluded;
+    return snowdesktop::MaximizedApplicationCovers(host.monitor, dockScreen);
 }
 
 bool DesktopApp::EnterOccludedFloatingPresentation(
@@ -633,7 +609,8 @@ void DesktopApp::UpdatePersistentDockHostVisibility(
     const bool merged = host.container && host.container->IsMergedWithStatusBar();
     const auto layout = DockLayoutForMonitor(host.monitor);
     // A reservation can be enabled during a reveal or collapse.
-    if (host.occludedFloatingPresentation && (merged || layout.showOnlyWhenSummoned || layout.reserveScreenSpace))
+    const bool reserved = layout.reserveScreenSpace && !(dockAppBars_ && dockAppBars_->Yielding(host.monitor));
+    if (host.occludedFloatingPresentation && (merged || layout.showOnlyWhenSummoned || reserved))
     {
         host.occludedFloatingPresentation = false;
         ResetMergedDockPresentation(host);

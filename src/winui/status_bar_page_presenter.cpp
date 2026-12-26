@@ -1,6 +1,5 @@
 #include "pch.h"
 #include "application_rules_editor.h"
-#include "dock/dock_fullscreen_policy.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -296,6 +295,7 @@ struct StatusBarPagePresenter::Impl
         monitorOverrides->AddChoice<DockPosition>("statusBar.position", &Override::position, &Layout::position,
             {{DockPosition::Top, "app.dock.top"}, {DockPosition::Bottom, "app.dock.bottom"}});
         monitorOverrides->AddPercentage("statusBar.scale", &Override::scale, &Layout::scale, 75, 300, 5, 100);
+        monitorOverrides->AddToggle("statusBar.reserveScreenSpace", &Override::reserveScreenSpace, &Layout::reserveScreenSpace);
         monitorOverrides->AddToggle("settings.dock.showOnlyWhenSummoned", &Override::showOnlyWhenSummoned, &Layout::showOnlyWhenSummoned);
         monitorOverrides->AddChoice<int>("settings.dock.edgeRevealGesture", &Override::edgeRevealGesture, &Layout::edgeRevealGesture,
             {{0, "settings.dock.gestureSwipe"}, {1, "settings.dock.gestureHover"}});
@@ -329,6 +329,8 @@ struct StatusBarPagePresenter::Impl
         auto visibility = Card(style, visibilityTitle, visibilitySection);
         ToggleRow(visibility, "settings.dock.showOnlyWhenSummoned", "statusBar.showOnlyWhenSummoned",
             &StatusBarSettings::showOnlyWhenSummoned);
+        ToggleRow(visibility, "statusBar.reserveScreenSpace", "statusBar.reserveScreenSpace",
+            &StatusBarSettings::reserveScreenSpace);
         maximizedApps = std::make_unique<ApplicationRulesEditor>(
             ApplicationRulesEditor::Kind::StatusBarMaximized, localize,
             [this] {
@@ -341,11 +343,7 @@ struct StatusBarPagePresenter::Impl
             },
             [this](const std::wstring& path, std::optional<DockFullscreenPolicy> policy) {
                 Emit([path, adding = policy.has_value()](StatusBarSettings& settings) {
-                    auto& apps = settings.summonOnlyWhenMaximizedApps;
-                    const auto matches = [&](const auto& item) { return dock_fullscreen::SameExecutable(item, path); };
-                    if (!adding) std::erase_if(apps, matches);
-                    else if (apps.size() < StatusBarSettings::MaxApplications && std::none_of(apps.begin(), apps.end(), matches))
-                        apps.push_back(path);
+                    ApplicationRulesEditor::SetPath(settings.summonOnlyWhenMaximizedApps, path, adding);
                 });
             });
         maximizedAppsSection = maximizedApps->AppendTo(visibility);
@@ -607,8 +605,9 @@ struct StatusBarPagePresenter::Impl
     }
     void SyncMaximizedApps()
     {
-        maximizedAppsSection.Visibility(value.showOnlyWhenSummoned ? mux::Visibility::Collapsed : mux::Visibility::Visible);
-        maximizedApps->SetAvailability(active && !closed, value.enabled && !value.showOnlyWhenSummoned);
+        const bool show = value.reserveScreenSpace && !value.showOnlyWhenSummoned && !availability.allStatusMerged;
+        maximizedAppsSection.Visibility(show ? mux::Visibility::Visible : mux::Visibility::Collapsed);
+        maximizedApps->SetAvailability(active && !closed, value.enabled && show);
     }
     void Sync(bool force = false)
     {
@@ -655,7 +654,9 @@ struct StatusBarPagePresenter::Impl
         timeNotificationPositionRow.SetEnabled(value.enabled && !centeredAppName);
         controlDisplayRow.SetEnabled(value.enabled);
         for (auto& toggle : toggles)
-            toggle->row.SetEnabled(toggle->member == &StatusBarSettings::enabled || value.enabled);
+            toggle->row.SetEnabled(toggle->member == &StatusBarSettings::enabled || (value.enabled &&
+                (toggle->member != &StatusBarSettings::reserveScreenSpace ||
+                    (!value.showOnlyWhenSummoned && !availability.allStatusMerged))));
         independentHost.IsEnabled(value.enabled);
         independentHost.Opacity(value.enabled ? 1.0 : .62);
         SyncAppearanceContext();
@@ -681,7 +682,8 @@ struct StatusBarPagePresenter::Impl
         for (auto& toggle : toggles)
         {
             toggle->row.SetText(L(toggle->key), toggle->member == &StatusBarSettings::showOnlyWhenSummoned
-                ? L("statusBar.showOnlyWhenSummoned.description") : L"");
+                ? L("statusBar.showOnlyWhenSummoned.description") : toggle->member == &StatusBarSettings::reserveScreenSpace
+                ? L("statusBar.reserveScreenSpace.description") : L"");
             if (toggle->showStateText)
             {
                 toggle->control.OnContent(on);
@@ -941,12 +943,28 @@ mux::FrameworkElement StatusBarPagePresenter::FocusTarget(
     // same model prerequisites, rather than IsEnabled on the non-Control row.
     if (focusId != "statusBar.enable" && focusId != "statusBar.monitor" && !impl_->value.enabled)
         return enablingTarget(&StatusBarSettings::enabled);
-    if (focusId == "statusBar.summonOnlyWhenMaximizedApps")
+    if (focusId == "statusBar.summonOnlyWhenMaximizedApps" || focusId == "statusBar.reserveScreenSpace")
     {
-        if (!impl_->value.showOnlyWhenSummoned) return impl_->maximizedApps->FocusTarget(false);
-        auto toggle = enablingTarget(&StatusBarSettings::showOnlyWhenSummoned);
-        if (prerequisite) prerequisite->messageKey = "settings.search.prerequisite.disable";
-        return toggle;
+        if (impl_->value.showOnlyWhenSummoned)
+        {
+            auto toggle = enablingTarget(&StatusBarSettings::showOnlyWhenSummoned);
+            if (prerequisite) prerequisite->messageKey = "settings.search.prerequisite.disable";
+            return toggle;
+        }
+        if (impl_->availability.allStatusMerged)
+        {
+            if (prerequisite)
+            {
+                prerequisite->messageKey = "settings.search.prerequisite.dependency";
+                prerequisite->controlName = impl_->edgeRow.label.Text().c_str();
+            }
+            return impl_->edge;
+        }
+        if (focusId == "statusBar.summonOnlyWhenMaximizedApps")
+        {
+            if (!impl_->value.reserveScreenSpace) return enablingTarget(&StatusBarSettings::reserveScreenSpace);
+            return impl_->maximizedApps->FocusTarget(false);
+        }
     }
     if (focusId == "statusBar.inputMethodPanel" && !impl_->value.inputMethod)
         return enablingTarget(&StatusBarSettings::inputMethod);

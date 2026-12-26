@@ -26,9 +26,13 @@ struct DockAppBarReservation
 class DockAppBars final
 {
 public:
-    explicit DockAppBars(std::function<void(HMONITOR)> changed);
+    explicit DockAppBars(std::function<void(HMONITOR)> changed,
+        std::function<bool(HMONITOR)> shouldYield = {});
     ~DockAppBars();
     void Configure(const std::vector<DockAppBarReservation>& reservations);
+    bool RefreshExceptions();
+    bool Yielding(HMONITOR monitor) const;
+    RECT LayoutWorkArea(HMONITOR monitor, RECT work) const;
     RECT RestoreWorkArea(HMONITOR monitor, const RECT& monitorBounds, RECT work) const;
     std::uint64_t LayoutRevision() const { return layoutRevision_; }
     std::optional<RECT> Approved(const DockAppBarReservation& request) const;
@@ -38,6 +42,7 @@ private:
     void NotifyLayoutChanged(HMONITOR registeredMonitor = nullptr);
     std::uint64_t layoutRevision_ = 0;
     std::function<void(HMONITOR)> changed_;
+    std::function<bool(HMONITOR)> shouldYield_;
     std::vector<std::unique_ptr<Window>> windows_;
 };
 }

@@ -55,6 +55,7 @@ struct StatusBarMonitorOverride
     std::optional<DockPosition> position;
     std::optional<float> scale;
     std::optional<bool> showOnlyWhenSummoned;
+    std::optional<bool> reserveScreenSpace;
     std::optional<int> edgeRevealGesture;
     std::optional<bool> controlCenterSingleIcon;
     std::optional<StatusBarReadoutMode> cpuReadoutMode, memoryReadoutMode, gpuReadoutMode;
@@ -66,6 +67,7 @@ struct StatusBarMonitorOverride
         visit("position", value.position);
         visit("scale", value.scale);
         visit("showOnlyWhenSummoned", value.showOnlyWhenSummoned);
+        visit("reserveScreenSpace", value.reserveScreenSpace);
         visit("edgeRevealGesture", value.edgeRevealGesture);
         visit("controlCenterSingleIcon", value.controlCenterSingleIcon);
         visit("cpuReadoutMode", value.cpuReadoutMode);
@@ -82,6 +84,7 @@ struct StatusBarMonitorLayout
     DockPosition position = DockPosition::Top;
     float scale = 1.f;
     bool showOnlyWhenSummoned = false;
+    bool reserveScreenSpace = true;
     int edgeRevealGesture = 1;
     bool controlCenterSingleIcon = false;
     StatusBarReadoutMode cpuReadoutMode = StatusBarReadoutMode::Adaptive;
@@ -111,6 +114,7 @@ struct StatusBarSettings
     DockPosition position = DockPosition::Top;
     DockMonitorScope monitorScope = DockMonitorScope::First;
     bool showOnlyWhenSummoned = false;
+    bool reserveScreenSpace = true;
     std::vector<std::wstring> summonOnlyWhenMaximizedApps;
     int edgeRevealGesture = 1; // 0=swipe, 1=hover; independent bars default to hover.
     float scale = 1.0f;
@@ -169,13 +173,14 @@ struct StatusBarSettings
 
     StatusBarMonitorLayout MonitorLayout(BarMonitorRole role) const
     {
-        const StatusBarMonitorLayout base{position, scale, showOnlyWhenSummoned, edgeRevealGesture,
+        const StatusBarMonitorLayout base{position, scale, showOnlyWhenSummoned, reserveScreenSpace, edgeRevealGesture,
             controlCenterSingleIcon, cpuReadoutMode, memoryReadoutMode, gpuReadoutMode,
             trafficReadoutMode, processorPowerReadoutMode, diskIoReadoutMode};
         if (role == BarMonitorRole::First) return base;
         const auto& value = role == BarMonitorRole::Last ? lastMonitorOverride : otherMonitorOverride;
         return {value.position.value_or(position), value.scale.value_or(scale),
             value.showOnlyWhenSummoned.value_or(showOnlyWhenSummoned),
+            value.reserveScreenSpace.value_or(reserveScreenSpace),
             value.edgeRevealGesture.value_or(edgeRevealGesture),
             value.controlCenterSingleIcon.value_or(controlCenterSingleIcon),
             value.cpuReadoutMode.value_or(cpuReadoutMode),

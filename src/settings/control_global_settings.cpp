@@ -183,9 +183,9 @@ void Enrich(Value& schema, const std::string& path)
             if (field->firstOnlyLabel) Choices(schema, field->key, {0, 1, 2, 3, 4});
             else Choices(schema, field->key, {0, 1, 2});
         }
-    if (path == "general.statusBar.summonOnlyWhenMaximizedApps")
+    if (path == "general.statusBar.summonOnlyWhenMaximizedApps" || path == "dock.maximizedAppExceptions")
         schema.object["maxItems"] = Number(static_cast<double>(StatusBarSettings::MaxApplications));
-    if (path == "general.statusBar.summonOnlyWhenMaximizedApps[]")
+    if (path == "general.statusBar.summonOnlyWhenMaximizedApps[]" || path == "dock.maximizedAppExceptions[]")
         schema.object["maxLength"] = Number(32767);
     if (path == "general.statusBar.trayPanels")
         schema.object["maxItems"] = Number(kMaxTrayPanelId);
