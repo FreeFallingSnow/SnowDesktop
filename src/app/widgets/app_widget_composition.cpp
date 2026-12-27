@@ -1816,7 +1816,39 @@ void DesktopApp::PruneDesktopWidgetCompositions()
             removedWidgetIds.push_back(widgetId);
     }
     for (const auto& widgetId : removedWidgetIds)
+    {
+        // A dissolving stack may already be presenting its last member. Keep
+        // the node address (the glass and sRGB owner) through the first frame
+        // under the member's own ID. Never adopt the outgoing drag pixels.
+        const auto& item = desktopWidgetCompositionItems_.at(widgetId);
+        const auto member = FindWidgetIndexById(item.renderedContentId);
+        if (item.visible && item.contentVisible && member < widgets_.size() &&
+            widgets_[member].type == DesktopWidgetType::LuaScript &&
+            !widgets_[member].barPlacement.ReplacesDesktop() && !IsGroupedWidget(widgets_[member]) &&
+            SameRect(item.bounds, GetStandaloneWidgetFrameRect(widgets_[member])))
+        {
+            const auto& id = widgets_[member].id;
+            // The member may still have a hidden standalone surface from
+            // before stacking. Retire only that cache in this paint transaction.
+            const auto previous = desktopWidgetCompositionItems_.find(id);
+            if (previous == desktopWidgetCompositionItems_.end() || !previous->second.contentVisible)
+            {
+                if (previous != desktopWidgetCompositionItems_.end())
+                    RemoveDesktopWidgetComposition(id, false);
+                auto node = desktopWidgetCompositionItems_.extract(widgetId);
+                node.key() = id;
+                desktopWidgetCompositionItems_.insert(std::move(node));
+                if (auto text = widgetMarqueeCompositionItems_.extract(widgetId); text)
+                {
+                    text.key() = id;
+                    widgetMarqueeCompositionItems_.insert(std::move(text));
+                }
+                pendingDesktopWidgetCompositions_.insert_or_assign(id, std::nullopt);
+                desktopWidgetCompositionZOrder_.clear();
+            }
+        }
         RemoveDesktopWidgetComposition(widgetId, false);
+    }
 }
 
 bool DesktopApp::SyncDesktopWidgetCompositionZOrder()

@@ -894,8 +894,26 @@ struct NativeWidgetLayer::Impl
                 services.release(0);
             }
             for (const auto& it : items)
-                if (std::ranges::find(next, it.contentId, &Item::contentId) == next.end())
+            {
+                const auto survivor = std::ranges::find(next, it.contentId, &Item::contentId);
+                if (survivor == next.end())
+                {
                     engine.SetWidgetDesktopVisible(it.contentId, false);
+                    continue;
+                }
+                // When the wrapper disappears, keep the preview's HWND and
+                // scene. Both GWLP_USERDATA and the scene key point at Window.
+                const auto& member = it.storageId.empty() ? it.contentId : it.storageId;
+                if (member == it.id || survivor->id != member || windows.contains(member) ||
+                    !EqualRect(&it.rect, &survivor->rect) ||
+                    std::ranges::find(next, it.id, &Item::id) != next.end()) continue;
+                if (auto node = windows.extract(it.id); node)
+                {
+                    node.key() = member;
+                    node.mapped().id = member;
+                    windows.insert(std::move(node));
+                }
+            }
             items = std::move(next);
             services.projectStorage(items);
             std::erase_if(windows, [&](const auto& entry) {
@@ -1046,11 +1064,14 @@ struct NativeWidgetLayer::Impl
                 drop.remainingMember != drag->drop.remainingMember;
             if (presentationChanged)
             {
-                // Retire the old member and its blur before moving the source
-                // back. The retained surface must never travel under a new ID.
+                // A stationary member swap can replace the pixels and blur
+                // together. Only hide before moving the old frame or leaving
+                // the source empty.
                 if (!drag->drop.remainingMember.empty())
                     engine.SetWidgetDesktopVisible(drag->drop.remainingMember, false);
-                (void)HideContent(win, items[index]);
+                if ((drop.Transferring() && drop.remainingMember.empty()) ||
+                    drop.kind == DropPreview::Kind::Place || !EqualRect(&items[index].rect, &drag->before.rect))
+                    (void)HideContent(win, items[index]);
             }
             drag->drop = std::move(drop);
             if (drag->drop.kind != DropPreview::Kind::Place && !drag->candidate.empty())
@@ -1246,9 +1267,13 @@ struct NativeWidgetLayer::Impl
                 }
                 if (state.remainingFrame)
                 {
-                    // An accepted transfer keeps this window's remaining-member
-                    // frame visible until the queued layout refresh replaces it.
-                    if (!committedTransfer)
+                    if (committedTransfer)
+                    {
+                        // Keep the presented identity until Update reconciles
+                        // the committed layout, including a dissolved stack.
+                        it = std::move(*state.remainingFrame);
+                    }
+                    else
                     {
                         // Repaint the prior member before the preview overlay is
                         // hidden so cancellation cannot expose a blank frame.
@@ -1286,7 +1311,7 @@ struct NativeWidgetLayer::Impl
             if (!PtInRect(&it.rect, screen))
             {
                 SetHover(win, false);
-                engine.InvokeMouseEvent(it.contentId, "onMouseMove", -1, -1);
+                engine.InvokeMouseEvent(state.before.contentId, "onMouseMove", -1, -1);
             }
             services.release(state.outsideGeneration);
             if (!refresh && state.started) services.layoutChanged();
