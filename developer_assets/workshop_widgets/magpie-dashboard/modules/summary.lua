@@ -1,6 +1,5 @@
 local controls = module.require("modules/ui.lua")
 local readings = module.require("modules/readouts.lua")
-local heatmap = module.require("modules/heatmap.lua")
 local M = {}
 local text, row, column, rule = controls.text, controls.row, controls.column, controls.rule
 
@@ -356,9 +355,10 @@ local function usageOverview(model, labels, copy, colors, width, height)
                 text("summary.usage.heatmap.metric", copy[model.metric], 11, colors.muted,
                     { width = metricWidth, height = 19, textAlign = "end" }),
             }, 6)
-            local mapHeight = math.max(32, math.floor(innerWidth * heatmap.height / heatmap.width))
+            local mapHeight = math.max(32, math.min(100,
+                math.floor(innerWidth * (model.heatmapHeight or 47) / (model.heatmapWidth or 180))))
             topItems[#topItems + 1] = view.image({ key = "summary.usage.heatmap",
-                source = model.heatmap, width = "fill", height = mapHeight, fit = "fill",
+                source = model.heatmap, width = "fill", height = mapHeight, fit = "contain",
                 alt = copy.usage .. " · " .. copy[model.metric] })
             local total = slot.data
             local trafficTotal = total

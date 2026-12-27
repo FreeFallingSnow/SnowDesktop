@@ -182,7 +182,7 @@ function M.dailyUsage(payload)
             series[#series + 1] = row
         end
     end
-    return { series = series }
+    return { series = series, since = timestamp(payload.since) or (series[1] and series[1].at) }
 end
 
 function M.usage(payload)

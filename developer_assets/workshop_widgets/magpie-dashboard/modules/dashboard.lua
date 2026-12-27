@@ -2,7 +2,6 @@ local controls = module.require("modules/ui.lua")
 local readings = module.require("modules/readouts.lua")
 local bar = module.require("modules/bar.lua")
 local summary = module.require("modules/summary.lua")
-local heatmap = module.require("modules/heatmap.lua")
 local M = {}
 local labels, palette, text = controls.labels, controls.palette, controls.text
 local column, row, card, rule = controls.column, controls.row, controls.card, controls.rule
@@ -409,12 +408,14 @@ local function usagePage(model, copy, colors, width, scale)
     local nodes = { card("usage.summary", colors, summary) }
     if model.heatmap then
         local mapWidth = width - 24
-        local mapHeight = math.max(32, math.floor(mapWidth * heatmap.height / heatmap.width))
+        local mapHeight = math.max(32, math.min(140,
+            math.floor(mapWidth * (model.heatmapHeight or 47) / (model.heatmapWidth or 180))))
         local heading = {
             text("usage.heatmap.title", copy[model.metric], 12, colors.text,
                 { bold = true, height = 18, width = "fill" }),
         }
-        local first = heatmap.visibleStart(time.now())
+        local days = model.slots.days and model.slots.days.data
+        local first = days and days.since
         if first then
             local range = time.format(first, { dateStyle = "short", timeStyle = "none" }) .. " – "
                 .. time.format(time.now(), { dateStyle = "short", timeStyle = "none" })
@@ -424,7 +425,7 @@ local function usagePage(model, copy, colors, width, scale)
         nodes[#nodes + 1] = card("usage.heatmap", colors, {
             row("usage.heatmap.heading", heading, 8),
             view.image({ key = "usage.heatmap.map", source = model.heatmap, width = "fill",
-                height = mapHeight, fit = "fill", alt = copy[model.metric] }),
+                height = mapHeight, fit = "contain", alt = copy[model.metric] }),
         })
     end
     do
