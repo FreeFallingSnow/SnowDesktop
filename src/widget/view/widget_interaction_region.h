@@ -238,6 +238,8 @@ public:
     std::vector<std::string> KeyboardFocusableKeys(std::string_view focused = {}) const;
     std::string ReconcileKeyboardFocus(std::string_view current) const;
     const InteractionRegion* ExpandedSelectForFocus(std::string_view current) const noexcept;
+    std::vector<std::string> ExpandedSelectKeysOutside(
+        std::string_view targetKey) const;
     std::optional<std::string> SelectKeyboardTarget(
         std::string_view current, int direction, bool endpoint = false) const;
     const InteractionRegion* FindAccessKey(

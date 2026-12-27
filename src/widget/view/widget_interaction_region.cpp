@@ -885,6 +885,26 @@ const InteractionRegion* WidgetInteractionRegions::ExpandedSelectForFocus(
         parent->expanded ? parent : nullptr;
 }
 
+std::vector<std::string>
+WidgetInteractionRegions::ExpandedSelectKeysOutside(
+    std::string_view targetKey) const
+{
+    const InteractionRegion* target = targetKey.empty()
+        ? nullptr : Find(targetKey);
+    std::vector<std::string> result;
+    for (const auto& region : active_)
+    {
+        if (!region.enabled || !region.hasExpandedProposal ||
+            !region.expanded || targetKey == region.key)
+            continue;
+        if (target &&
+            target->keyboardNavigationGroup == region.key)
+            continue;
+        result.push_back(region.key);
+    }
+    return result;
+}
+
 std::optional<std::string> WidgetInteractionRegions::SelectKeyboardTarget(
     std::string_view current, int direction, bool endpoint) const
 {

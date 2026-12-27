@@ -243,6 +243,14 @@ void WidgetEngine::InvokeMouseEvent(const std::wstring& widgetId, const char* ca
             {
                 targetKey = interactionRegions.ConsumeClickTarget(
                     static_cast<float>(x), static_cast<float>(y));
+                const auto expanded = interactionRegions.ExpandedSelectKeysOutside(
+                    targetKey);
+                for (const auto& selectKey : expanded)
+                {
+                    DispatchInteractionAction(w, selectKey, "click", x, y, button,
+                        0, 1, false, "pointer", 0, std::nullopt, std::nullopt,
+                        eventSurface);
+                }
             }
             else if (std::strcmp(action, "pointerMove") == 0)
             {
