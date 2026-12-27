@@ -88,23 +88,32 @@ local function orderedDays(days)
 end
 
 local function cacheDays(model, series)
-    local rows = {}
+    local rows = { "1|" .. model.port .. "|" }
     for _, row in ipairs(series or {}) do
-        rows[#rows + 1] = { at = row.at, calls = row.calls, tokens = row.tokens, cost = row.cost }
+        local at = type(row.at) == "number" and row.at or nil
+        if at and at == at and at ~= math.huge and at ~= -math.huge then
+            rows[#rows + 1] = string.format("%.0f,%.0f,%.0f,%.12g",
+                at, tonumber(row.calls) or 0, tonumber(row.tokens) or 0, tonumber(row.cost) or 0)
+        end
     end
-    pcall(storage.set, "usageDaysCache", { version = 1, port = model.port, series = rows })
+    pcall(storage.set, "usageDaysCache", table.concat(rows, ";"))
 end
 
 local function loadDaysCache(model)
     local cache = storage.get("usageDaysCache")
-    if type(cache) ~= "table" or cache.version ~= 1 or cache.port ~= model.port
-        or type(cache.series) ~= "table" then return nil end
+    if type(cache) ~= "string" then return nil end
+    local version, cachePort, rows = cache:match("^(%d+)|(%d+)|(.*)$")
+    if tonumber(version) ~= 1 or tonumber(cachePort) ~= model.port then return nil end
     local windowStart, today = heatmap.windowStart(time.now()), todayDate()
     local days = {}
-    for _, row in ipairs(cache.series) do
-        if type(row) == "table" and type(row.at) == "number" then
-            local date = isoDate(time.parts(row.at))
-            if date >= windowStart and date <= today then putDay(days, row) end
+    for line in rows:gmatch("[^;]+") do
+        local at, calls, tokens, cost = line:match("^(%d+),([^,]+),([^,]+),([^,]+)$")
+        at, calls, tokens, cost = tonumber(at), tonumber(calls), tonumber(tokens), tonumber(cost)
+        if at and calls and tokens and cost then
+            local date = isoDate(time.parts(at))
+            if date >= windowStart and date <= today then
+                putDay(days, { at = at, calls = calls, tokens = tokens, cost = cost })
+            end
         end
     end
     local series = orderedDays(days)
