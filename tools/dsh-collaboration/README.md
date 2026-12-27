@@ -25,7 +25,7 @@
 
 ## 安装
 
-DSH 加载范围统一由 `package.json` 的 `engines.dsh` 声明，从 `0.2.1-rc.5` 到 `0.2.x` 系列末尾，含范围内的预发行版。三个 `@deepseek-ai/dsh-*` peer 声明与宿主共享的模块。常规 RC 或补丁升级沿用该范围，发现实际 API 或协议不兼容时调整代码或范围。加载预检和各宿主版本的运行验收分别记录。[DSH 加载规则](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/boot/app-boot/README.md#profiles)
+插件 0.2.32 起，`package.json` 的 `engines.dsh` 允许从 `0.2.1-rc.5` 开始的后续 DSH `0.x` 版本，含预发行版，排除 `1.0.0` 及其预发行版和更高版本。插件与宿主共享三个 `@deepseek-ai/dsh-*` 模块、Schemastery（`^3.18.5`）和 Zod（`^4.4.3`）。通过[DSH 加载预检](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/boot/app-boot/README.md#profiles)只说明版本范围匹配，工具和面板仍需在目标宿主中验收。
 
 先确认 cordis.patch.yml 的 repositoryRoot 指向目标仓库。0.2.2 在 dashboardPort 保留兼容默认值 `8765` 时，每次读取跟随该仓库 `.build/dashboard/preferred-port.json` 保存的首选端口；没有首选文件时仍使用 `8765`。显式配置其他端口时固定使用该端口。首选文件有大小、格式、端口范围和链接检查，异常时拒绝读取；切换端口后仍核对相同仓库的服务实例回执，不修改系统保留端口或停止其他监听者。当前 bundle 的配置为本机 `D:/Code/Other/SnowDesktop` 与兼容默认值 `8765`。
 
@@ -39,7 +39,7 @@ DSH 加载范围统一由 `package.json` 的 `engines.dsh` 声明，从 `0.2.1-r
 
 本机 DSH 桌面端也可通过自带插件管理页安装或替换本地目录（0.2.9 已按此方式实际替换旧插件并启用）：在左侧导航打开“插件”，通过插件管理器把协作插件安装或替换为代码来源 `D:\Code\Other\SnowDesktop\tools\dsh-collaboration` 的本地目录并立即启用；该方式同样不要求手改宿主、profile 或安装目录。安装后核对插件详情页版本与目标包 `package.json` 的 `version` 一致、“来源信息 → 代码来源”指向该本地目录、“包含的组件”显示“共 1 个 · 1 运行中”，且启用开关处于开启状态。
 
-更新本地目录中的源码后，分别核对管理页和悬浮窗版本：管理页的“当前版本”代表插件包版本，悬浮窗标题栏（旧版页脚）显示实际加载版本。0.2.9 首次替换并启用时，管理页已显示 0.2.9，悬浮窗仍为 0.2.2，重新运行 DSH 后才更新；因此实际加载以悬浮窗版本、面板 `data-version` 或等价运行回执为准。
+更新本地目录时同步修改 `package.json` 的 `version` 和 `client.js` 的 `VERSION`。重新加载后，在插件管理页查看“当前版本”，在会话的协作页悬停活动列表顶部的连接状态查看面板版本（或检查 `data-version`），再核对 `snow_collaboration` 回执中的 `pluginVersion`。三处应一致。
 
 需要重启时，先等待当前任务结束，再通过“应用 → 退出”确认退出并重新打开；仅关闭窗口可能收进托盘。该退出路径已在本机 0.2.1-rc.2 实测。原生桥接回归与实际加载、界面和事件验收分别记录。
 
