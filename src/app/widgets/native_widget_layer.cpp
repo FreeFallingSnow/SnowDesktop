@@ -644,7 +644,7 @@ struct NativeWidgetLayer::Impl
 
     // Keep the no-activate input window and its capture. Hide both retained
     // visuals in a single composition commit when entering a drop target.
-    bool HideContent(Window& win, const Item& item)
+    bool HideContent(Window& win)
     {
         if (!win.shown || !win.contentVisible || !win.device) return false;
         if (win.scene.IsAvailable() && !win.scene.SetVisualOpacity(0.f)) return false;
@@ -652,7 +652,6 @@ struct NativeWidgetLayer::Impl
         if (!win.scene.CommitSrgbContent()) return false;
         win.contentVisible = false;
         win.full = true;
-        engine.SetWidgetDesktopVisible(item.contentId, false);
         return true;
     }
 
@@ -677,7 +676,7 @@ struct NativeWidgetLayer::Impl
             Position(win, item);
             win.full = true;
         }
-        if (!visible && win.shown && win.device == device && (!win.contentVisible || HideContent(win, item)))
+        if (!visible && win.shown && win.device == device && (!win.contentVisible || HideContent(win)))
         {
             win.damage = {};
             win.dirty = false;
@@ -974,10 +973,11 @@ struct NativeWidgetLayer::Impl
                 continue;
             }
             win.contentVisible = visible;
-            if (layout || !win.shown || visibilityChanged || PresentedId(it) != it.contentId)
-                engine.SetWidgetDesktopVisible(it.contentId, visible && PresentedId(it) == it.contentId);
-            if (visible && PresentedId(it) != it.contentId)
-                engine.SetWidgetDesktopVisible(PresentedId(it), true);
+            // Move already hid the source on entry. A repaint belongs only
+            // to the presented member, even if the source window stayed open.
+            const auto& presented = PresentedId(it);
+            if (!presented.empty() && (layout || !win.shown || visibilityChanged || presented != it.contentId))
+                engine.SetWidgetDesktopVisible(presented, visible);
             // Initial presentation and a changed layout need a valid surface
             // even behind a maximized app (including a newly selected member).
             if (covered) SetOcclusion(win, it, true);
@@ -1071,13 +1071,15 @@ struct NativeWidgetLayer::Impl
                 // the source empty.
                 if (!drag->drop.remainingMember.empty())
                     engine.SetWidgetDesktopVisible(drag->drop.remainingMember, false);
+                const bool hideSource = !drag->drop.Transferring() && drop.Transferring() && win.contentVisible;
                 if ((drop.Transferring() && drop.remainingMember.empty()) ||
                     drop.kind == DropPreview::Kind::Place || !EqualRect(&items[index].rect, &drag->before.rect))
-                    (void)HideContent(win, items[index]);
-                else if (win.contentVisible)
-                    // The window stays visible in both directions, so Update
-                    // won't see a visibility edge when the pointer returns.
-                    engine.SetWidgetDesktopVisible(items[index].contentId, !drop.Transferring());
+                    (void)HideContent(win);
+                if (hideSource)
+                    engine.SetWidgetDesktopVisible(items[index].contentId, false);
+                else if (!drop.Transferring() && win.contentVisible)
+                    // Returning in place has no window visibility change.
+                    engine.SetWidgetDesktopVisible(items[index].contentId, true);
             }
             drag->drop = std::move(drop);
             if (drag->drop.kind != DropPreview::Kind::Place && !drag->candidate.empty())

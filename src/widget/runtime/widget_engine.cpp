@@ -1618,7 +1618,10 @@ void WidgetEngine::SetWidgetDesktopVisible(
     if (!visible)
         widget.desktopOccluded = widget.desktopOcclusionResumePending = false;
     if (!visible && d2dState_)
+    {
+        snowdesktop::performance::Scope scope("widget.image.cache", "forget_desktop_owner", widgetId);
         d2dState_->packageImageCache.ForgetOwner(WideToUtf8(widgetId) + "|desktop");
+    }
     if (!visible)
         ClearNativeMarqueeComposition(widget);
     ApplyWidgetHostVisibility(
