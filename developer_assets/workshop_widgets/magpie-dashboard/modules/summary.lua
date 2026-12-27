@@ -27,13 +27,12 @@ local function windowEntry(window, colors, width)
 end
 
 local function accountEntries(account, model, labels, colors, width, now)
-    local entries, hidden, finite, deltas, inlinePace = {}, 0, 0, 0, nil
+    local entries, hidden = {}, 0
     for index, window in ipairs(account.windows) do
         if window.unlimited or window.left ~= nil then
             if #entries < 3 then
                 local entry = windowEntry(window, colors, width)
                 if window.left ~= nil and window.chartable then
-                    finite = finite + 1
                     local _, used, expected, delta = readings.quota(account, model, now, window, index)
                     if delta then
                         entry.delta = delta
@@ -41,7 +40,6 @@ local function accountEntries(account, model, labels, colors, width, now)
                         entry.deltaTone = delta < 0 and colors.warning
                             or (delta > 0 and colors.positive or colors.text)
                         entry.deltaHint = readings.paceHint(window, used, expected, delta)
-                        deltas, inlinePace = deltas + 1, entry
                     end
                 end
                 entries[#entries + 1] = entry
@@ -57,13 +55,13 @@ local function accountEntries(account, model, labels, colors, width, now)
             hint = account.balance, tone = colors.text, balance = true,
         }
     end
-    return entries, hidden, deltas == 1 and finite == 1 and inlinePace or nil
+    return entries, hidden
 end
 
-local function quotaCell(key, entry, compact, width, solo, colors)
+local function quotaCell(key, entry, compact, width, solo, colors, alignStart)
     local amount = entry.value
     local size = compact and (width < 57 and 14 or 16) or 18
-    local align = solo and "start" or "end"
+    local align = (solo or alignStart) and "start" or "end"
     if solo and width >= 66 then size = width >= 95 and 28 or 22 end
     if entry.pace then size = math.min(size, width >= 95 and 21 or 15) end
     if entry.balance and utf8.len(amount) > math.floor(width / (size * 0.58)) then
@@ -71,9 +69,21 @@ local function quotaCell(key, entry, compact, width, solo, colors)
         size = math.max(10, math.min(size, math.floor((width - 1) / (utf8.len(amount) * 0.64))))
     end
     local hint = entry.hint or entry.label .. " · " .. amount
+    local caption
+    if entry.deltaText then
+        local deltaWidth = math.ceil((utf8.len(entry.deltaText) or #entry.deltaText) * (compact and 6.6 or 7.6)) + 2
+        caption = row(key .. ".captionRow", {
+            text(key .. ".caption", entry.label, compact and 10 or (solo and 11 or 10), colors.muted,
+                { width = "fill", height = solo and 18 or 15, textAlign = align }),
+            text(key .. ".delta", entry.deltaText, compact and 9 or 11, entry.deltaTone,
+                { width = deltaWidth, height = 14, textAlign = "end", bold = true, flexShrink = 0 }),
+        }, 3)
+    else
+        caption = text(key .. ".caption", entry.label, solo and 11 or 10, colors.muted,
+            { height = solo and 18 or 15, textAlign = align })
+    end
     local children = {
-        text(key .. ".caption", entry.label, solo and 11 or 10, colors.muted,
-            { height = solo and 18 or 15, textAlign = align }),
+        caption,
         text(key .. ".value", amount, size, entry.tone,
             { height = size + (solo and 8 or 6), textAlign = align, bold = true }),
     }
@@ -82,10 +92,6 @@ local function quotaCell(key, entry, compact, width, solo, colors)
             value = entry.progress, trackOpacity = 1, style = { background = colors.track, foreground = entry.tone },
             accessibility = { label = hint } })
     end
-    if entry.deltaText and not entry.inlineDelta then
-        children[#children + 1] = text(key .. ".delta", entry.deltaText, compact and 10 or 11, entry.deltaTone,
-            { height = 14, textAlign = align, bold = true })
-    end
     return view.column({ key = key, width = width, children = children, gap = solo and 3 or 0 })
 end
 
@@ -93,12 +99,13 @@ local function quotaRow(account, model, index, labels, colors, layout, now)
     local key = "summary.account." .. index
     local inset, solo = layout.width < 220 and 8 or 12, layout.solo
     local width = layout.width - inset * 2
-    local entries, hidden, inlinePace = accountEntries(account, model, labels, colors, width, now)
+    local entries, hidden = accountEntries(account, model, labels, colors, width, now)
     local compact = width < 285
     local stacked = compact or solo or layout.tall
     local nameWidth = stacked and width or math.max(126, math.min(174, width * 0.32))
     local metricsWidth = stacked and width or width - nameWidth - 9
-    local columns = compact and 3 or math.max(1, math.min(4, math.floor((metricsWidth + 8) / 76)))
+    local columns = compact and (metricsWidth >= 220 and 3 or 2)
+        or math.max(1, math.min(4, math.floor((metricsWidth + 8) / 76)))
     local heading = layout.name
     -- A child tooltip would register a separate region above the card's click target.
     local hints = { heading }
@@ -121,29 +128,24 @@ local function quotaRow(account, model, index, labels, colors, layout, now)
         accessibility = { role = "button", label = heading } }
 
     local inlineReading = false
-    if (compact or layout.tall or #entries > columns) and not solo then
-        local inline = inlinePace
-        local balanceOnly = compact and not layout.room and not inline and #entries == 1 and entries[1].balance
-        if inline or balanceOnly then
-            local reading = inline and inline.deltaText or (entries[1].compact or entries[1].value)
-            local tone = inline and inline.deltaTone or entries[1].tone
-            local widthForValue = inline and 63 or 79
-            if stacked then
-                name = row(key .. ".title", {
-                    name,
-                    text(key .. ".titleReading", reading, (not inline and entries[1].balance) and 16 or 12, tone,
-                        { width = widthForValue, height = 22, bold = true, textAlign = "end" }),
-                }, 4)
-            else
-                name = view.column({ key = key .. ".title", width = nameWidth, gap = 0, children = {
-                    name,
-                    text(key .. ".titleReading", reading, 12, tone, { height = 17, bold = true }),
-                } })
-            end
-            inlineReading = true
-            if inline then inline.inlineDelta = true
-            else table.remove(entries, 1) end
+    if (compact or layout.tall or #entries > columns) and not solo
+        and compact and not layout.room and #entries == 1 and entries[1].balance then
+        local entry = entries[1]
+        local reading = entry.compact or entry.value
+        if stacked then
+            name = row(key .. ".title", {
+                name,
+                text(key .. ".titleReading", reading, entry.balance and 16 or 12, entry.tone,
+                    { width = 79, height = 22, bold = true, textAlign = "end" }),
+            }, 4)
+        else
+            name = view.column({ key = key .. ".title", width = nameWidth, gap = 0, children = {
+                name,
+                text(key .. ".titleReading", reading, 12, entry.tone, { height = 17, bold = true }),
+            } })
         end
+        inlineReading = true
+        table.remove(entries, 1)
     end
     local lines = {}
     if #entries == 0 and not inlineReading then
@@ -153,13 +155,19 @@ local function quotaRow(account, model, index, labels, colors, layout, now)
         for first = 1, #entries, columns do
             local last = math.min(#entries, first + columns - 1)
             local count = last - first + 1
-            local cellWidth = math.min(count == 1 and 152 or 116, (metricsWidth - (count - 1) * 8) / count)
+            local cellWidth
+            if #entries > columns then
+                cellWidth = math.min(116, (metricsWidth - (columns - 1) * 8) / columns)
+            else
+                cellWidth = math.min(count == 1 and 152 or 116, (metricsWidth - (count - 1) * 8) / count)
+            end
             local cells = {}
-            if not solo and not layout.room then
+            if not stacked then
                 cells[#cells + 1] = view.box({ key = key .. ".space." .. first, width = "fill", height = 1 })
             end
             for i = first, last do
-                cells[#cells + 1] = quotaCell(key .. ".metric." .. i, entries[i], compact, cellWidth, solo or layout.room ~= nil, colors)
+                cells[#cells + 1] = quotaCell(key .. ".metric." .. i, entries[i], compact, cellWidth,
+                    solo or layout.room ~= nil, colors, stacked)
             end
             lines[#lines + 1] = row(key .. ".metrics." .. first, cells, 8)
         end
@@ -227,12 +235,26 @@ local function statusLine(key, message, colors, warning)
         { height = 23, textWrap = "wrap", maxLines = 2 })
 end
 
-local function metric(key, label, reading, colors, font, hero)
+local function metric(key, label, reading, colors, font, hero, width)
+    local amount = reading.short
+    if width then
+        local glyphs = utf8.len(amount) or #amount
+        local estimated = glyphs * font * 0.66
+        if estimated > width then
+            font = math.max(12, math.floor(font * width / estimated))
+        end
+    end
+    local captionSize = width and width < 80 and 10 or 11
+    local captionOptions = { height = width and width < 80 and 30 or 17, tooltip = reading.label }
+    if width and width < 80 then
+        captionOptions.textWrap = "wrap"
+        captionOptions.maxLines = 2
+    end
     return column(key, {
-        text(key .. ".amount", reading.short, font, hero and colors.accent or colors.text,
-            { height = font + 9, bold = true, tooltip = reading.tooltip }),
-        text(key .. ".caption", label, 11, colors.muted, { height = 16, tooltip = reading.label }),
-    }, 1)
+        text(key .. ".amount", amount, font, hero and colors.accent or colors.text,
+            { height = font + 10, bold = true, tooltip = reading.tooltip }),
+        text(key .. ".caption", label, captionSize, colors.muted, captionOptions),
+    }, 2)
 end
 
 local function metricRows(key, metrics, width)
@@ -249,30 +271,96 @@ local function metricRows(key, metrics, width)
     return rows
 end
 
-local function summaryCard(key, colors, children, height)
+local function summaryCard(key, colors, children, height, justify, gap)
     if not height then return controls.card(key, colors, children) end
-    return view.column({ key = key, width = "fill", height = height, padding = 16, gap = 12,
-        justifyContent = "center", style = { background = colors.card, cornerRadius = 13,
+    return view.column({ key = key, width = "fill", height = height, padding = 16, gap = gap or 12,
+        justifyContent = justify or "center", style = { background = colors.card, cornerRadius = 13,
             opacity = colors.cardOpacity }, children = children })
 end
 
-local function usageOverview(model, labels, copy, colors, width, emphasis)
+local function usageOverview(model, labels, copy, colors, width, height)
     local slot = model.slots.summary
     if not slot.data then return { controls.statusCard(copy, colors, slot, copy.noUsage) } end
-    local children = { text("summary.usage.today", copy.today, 13, colors.muted,
-        { height = 19, bold = true }) }
     local names = { tokens = copy.tokens, calls = copy.calls, cost = copy.cost, cache = copy.cache }
-    local metrics = {}
+    local available = {}
     for _, id in ipairs(readings.groups.usage) do
         local reading = readings.get(id, model, labels[id])
-        if reading.value ~= "—" then
-            local key = "summary.usage." .. id
-            if emphasis and #children == 1 then
-                children[#children + 1] = metric(key, names[id], reading, colors, 36, true)
-            else
-                metrics[#metrics + 1] = metric(key, names[id], reading, colors,
-                    width < 215 and 18 or 23, #children == 1 and #metrics == 0)
+        if reading.value ~= "—" then available[id] = reading end
+    end
+    if height then
+        local innerWidth = width - 32
+        local heroFont = math.max(34, math.min(68,
+            math.floor(math.min(width * 0.21, height * 0.17))))
+        local metricFont = math.max(18, math.min(32,
+            math.floor(math.min(height * 0.10, width * 0.13))))
+        local topItems = { text("summary.usage.today", copy.today, 13, colors.muted,
+            { height = 19, bold = true }) }
+        local tokenReading = available.tokens
+        if tokenReading then
+            local hero = {
+                text("summary.usage.tokens.caption", names.tokens, 12, colors.muted,
+                    { height = 18, bold = true }),
+                text("summary.usage.tokens.amount", tokenReading.short, heroFont, colors.accent,
+                    { height = heroFont + 12, bold = true, tooltip = tokenReading.tooltip }),
+            }
+            local total = slot.data
+            local trafficTotal = total
+                and (total.input or 0) + (total.output or 0) + (total.cache or 0) or 0
+            if trafficTotal > 0 and width >= 220 then
+                local traffic = l10n.tr("lua_widget.magpie_dashboard.traffic",
+                    readings.compact(total.input or 0), readings.compact(total.output or 0),
+                    readings.compact(total.cache or 0))
+                hero[#hero + 1] = text("summary.usage.breakdown", traffic, 11, colors.muted,
+                    { height = 18, tooltip = traffic })
             end
+            topItems[#topItems + 1] = column("summary.usage.hero", hero, 2)
+        end
+        local metrics = {}
+        for _, id in ipairs({ "calls", "cost", "cache" }) do
+            if available[id] then metrics[#metrics + 1] = { id = id, reading = available[id] } end
+        end
+        local bottomItems = {}
+        if #metrics > 0 then
+            bottomItems[#bottomItems + 1] = rule("summary.usage.rule", colors)
+            local columns = innerWidth >= 330 and 3 or 2
+            local cellWidth = (innerWidth - (columns - 1) * 14) / columns
+            for first = 1, #metrics, columns do
+                local cells = {}
+                for i = first, math.min(first + columns - 1, #metrics) do
+                    local item = metrics[i]
+                    cells[#cells + 1] = metric("summary.usage." .. item.id, names[item.id], item.reading,
+                        colors, metricFont, false, cellWidth)
+                end
+                while #cells < columns do
+                    cells[#cells + 1] = view.box({ key = "summary.usage.metrics.space." .. first .. "." .. #cells,
+                        width = "fill", height = 1 })
+                end
+                bottomItems[#bottomItems + 1] = row("summary.usage.metrics.row." .. first, cells, 14)
+            end
+        end
+        if #topItems == 1 and #bottomItems == 0 then
+            bottomItems[#bottomItems + 1] = statusLine("summary.usage.state", copy.noUsage, colors)
+        end
+        if slot.error then
+            bottomItems[#bottomItems + 1] = statusLine("summary.usage.stale",
+                copy.stale .. " · " .. copy[slot.error], colors, true)
+        end
+        local children = { column("summary.usage.top", topItems, 6) }
+        if #bottomItems > 0 then children[#children + 1] = column("summary.usage.bottom", bottomItems, 8) end
+        return { summaryCard("summary.usage", colors, children, height + (slot.error and 34 or 0),
+            "spaceEvenly", 10) }
+    end
+    local children = { text("summary.usage.today", copy.today, 13, colors.muted,
+        { height = 19, bold = true }) }
+    local metrics = {}
+    local compactColumns = width >= 325 and 3 or 2
+    local compactCellWidth = (width - 24 - (compactColumns - 1) * 12) / compactColumns
+    for _, id in ipairs(readings.groups.usage) do
+        local reading = available[id]
+        if reading then
+            local key = "summary.usage." .. id
+            metrics[#metrics + 1] = metric(key, names[id], reading, colors,
+                width < 215 and 18 or 23, #children == 1 and #metrics == 0, compactCellWidth)
         end
     end
     if #metrics > 0 then
@@ -283,10 +371,10 @@ local function usageOverview(model, labels, copy, colors, width, emphasis)
     if slot.error then
         children[#children + 1] = statusLine("summary.usage.stale", copy.stale .. " · " .. copy[slot.error], colors, true)
     end
-    return { summaryCard("summary.usage", colors, children, emphasis) }
+    return { summaryCard("summary.usage", colors, children) }
 end
 
-local function routingOverview(model, labels, copy, colors, width, emphasis)
+local function routingOverview(model, labels, copy, colors, width, height)
     local primary, totals, error, waiting = nil, {}, nil, false
     for _, id in ipairs(readings.groups.routing) do
         local reading = readings.get(id, model, labels[id])
@@ -295,12 +383,103 @@ local function routingOverview(model, labels, copy, colors, width, emphasis)
         error = error or reading.error
         waiting = waiting or not reading.data
     end
-    local children = {}
+    local routes = model.slots.route.data or {}
     local recent = primary and primary.note
+    if height then
+        local innerWidth = width - 32
+        local topItems = {}
+        local bottomItems = {}
+        if recent then
+            topItems[#topItems + 1] = row("summary.routing.heading", {
+                text("summary.routing.latest", primary.label, 12, colors.muted, { height = 18 }),
+                text("summary.routing.status", recent, 12, colors[primary.tone] or colors.muted,
+                    { height = 18, textAlign = "end", tooltip = recent }),
+            }, 4)
+            local route = routes[1]
+            local title = route and (route.model or route.provider or route.agent) or primary.value
+            local routeFont = math.max(28, math.min(44,
+                math.floor(math.min(width * 0.15, height * 0.135))))
+            local hero = { text("summary.routing.model", title, routeFont, colors.text,
+                { bold = true, height = routeFont + 10, tooltip = primary.tooltip }) }
+            local details = {}
+            if route then
+                if route.agent and route.agent ~= title then details[#details + 1] = route.agent end
+                if route.provider and route.provider ~= title then details[#details + 1] = route.provider end
+                if route.fallback then details[#details + 1] = copy.fallback end
+            end
+            if #details > 0 then
+                local detail = table.concat(details, " · ")
+                hero[#hero + 1] = text("summary.routing.detail", detail, 12, colors.muted,
+                    { height = 19, tooltip = detail })
+            end
+            topItems[#topItems + 1] = column("summary.routing.hero", hero, 2)
+        elseif primary and primary.data then
+            topItems[#topItems + 1] = row("summary.routing.heading", {
+                text("summary.routing.latest", primary.label, 12, colors.muted, { height = 18 }),
+            }, 4)
+            local emptyFont = math.max(22, math.min(30, math.floor(height * 0.08)))
+            topItems[#topItems + 1] = text("summary.routing.emptyText", copy.noRoutes, emptyFont,
+                colors.text, { bold = true, height = emptyFont + 12, textWrap = "wrap", maxLines = 2 })
+        end
+        if #totals > 0 then
+            bottomItems[#bottomItems + 1] = rule("summary.routing.rule", colors)
+            local totalFont = math.max(24, math.min(42,
+                math.floor(math.min(width * 0.15, height * 0.125))))
+            local cellWidth = (innerWidth - 16) / 2
+            local cells = {}
+            for i, total in ipairs(totals) do
+                cells[i] = metric("summary.routing." .. total.id, total.value.label, total.value, colors,
+                    totalFont, false, cellWidth)
+            end
+            bottomItems[#bottomItems + 1] = row("summary.routing.totals", cells, 16)
+        end
+        if recent and #routes > 1 then
+            local limit = math.max(2, math.min(4, math.floor((height - 250) / 34)))
+            local rows = {}
+            for index = 2, math.min(#routes, limit + 1) do
+                local route = routes[index]
+                local status, tone = readings.routeStatus(route)
+                local title = route.model or route.provider or route.agent or "—"
+                local parts = {}
+                if route.agent and route.agent ~= title then parts[#parts + 1] = route.agent end
+                if route.provider and route.provider ~= title then parts[#parts + 1] = route.provider end
+                if route.fallback then parts[#parts + 1] = copy.fallback end
+                local at = route.at and time.parts(route.at)
+                local trail = status .. (at and (" · " .. string.format("%02d:%02d", at.hour, at.min)) or "")
+                if innerWidth < 200 then trail = status end
+                local hint = title .. "\n" .. trail .. (#parts > 0 and ("\n" .. table.concat(parts, " · ")) or "")
+                local key = "summary.routing.recent." .. index
+                rows[#rows + 1] = row(key, {
+                    text(key .. ".model", title, 12, colors.text,
+                        { height = 21, bold = true, tooltip = hint }),
+                    text(key .. ".state", trail, 11, colors[tone] or colors.muted,
+                        { width = innerWidth >= 220 and 118 or 64, height = 21,
+                            textAlign = "end", tooltip = hint }),
+                }, 6)
+            end
+            if #rows > 0 then
+                bottomItems[#bottomItems + 1] = rule("summary.routing.history.rule", colors)
+                bottomItems[#bottomItems + 1] = column("summary.routing.history", rows, 4)
+            end
+        end
+        if error then
+            local message = #topItems + #bottomItems > 0 and (copy.stale .. " · " .. copy[error]) or copy[error]
+            bottomItems[#bottomItems + 1] = statusLine("summary.routing.error", message, colors, true)
+        elseif waiting and #topItems + #bottomItems == 0 then
+            bottomItems[#bottomItems + 1] = statusLine("summary.routing.waiting", copy.loading, colors)
+        end
+        local children = {}
+        if #topItems > 0 then children[#children + 1] = column("summary.routing.top", topItems, 6) end
+        if #bottomItems > 0 then children[#children + 1] = column("summary.routing.bottom", bottomItems, 8) end
+        return { summaryCard("summary.routing", colors, children, height + (error and 34 or 0),
+            "spaceEvenly", 8) }
+    end
+    local children = {}
     if recent then
+        local recentStatus = width < 200 and primary.short or recent
         children[#children + 1] = row("summary.routing.heading", {
             text("summary.routing.latest", primary.label, 11, colors.muted, { height = 17 }),
-            text("summary.routing.status", recent, 11, colors[primary.tone] or colors.muted,
+            text("summary.routing.status", recentStatus, 11, colors[primary.tone] or colors.muted,
                 { height = 17, textAlign = "end", tooltip = recent }),
         }, 4)
         children[#children + 1] = text("summary.routing.model", primary.value, width < 240 and 18 or 23,
@@ -312,9 +491,10 @@ local function routingOverview(model, labels, copy, colors, width, emphasis)
     if #totals > 0 then
         if recent then children[#children + 1] = rule("summary.routing.rule", colors) end
         local cells = {}
+        local compactCellWidth = (width - 24 - 14) / 2
         for i, total in ipairs(totals) do
             cells[i] = metric("summary.routing." .. total.id, total.value.label, total.value, colors,
-                not recent and emphasis and 36 or (width < 240 and 22 or 25), not recent and i == 1)
+                width < 240 and 22 or 25, not recent and i == 1, compactCellWidth)
         end
         children[#children + 1] = row("summary.routing.totals", cells, 14)
         if primary and primary.data and not recent and not (#totals == 1 and totals[1].value.value == "0") then
@@ -327,7 +507,7 @@ local function routingOverview(model, labels, copy, colors, width, emphasis)
     elseif waiting and #children == 0 then
         children[#children + 1] = statusLine("summary.routing.waiting", copy.loading, colors)
     end
-    return { summaryCard("summary.routing", colors, children, emphasis) }
+    return { summaryCard("summary.routing", colors, children) }
 end
 
 function M.build(context, model)
@@ -359,11 +539,14 @@ function M.build(context, model)
     end
     tools[#tools + 1] = controls.button("details", copy.details, "details", nil, false, colors, "auto", headerHeight)
     local content, navigation
-    local emphasis = tall and math.min(230, math.floor((height - 55) * 0.58)) or nil
+    local overviewHeight = tall and bodyHeight or nil
     if model.overviewMode == "quota" then
         content, navigation = quotaRows(model, labels, copy, colors, width, bodyHeight, cardGap, tall)
-    elseif model.overviewMode == "usage" then content = usageOverview(model, labels, copy, colors, width, emphasis)
-    else content = routingOverview(model, labels, copy, colors, width, emphasis) end
+    elseif model.overviewMode == "usage" then
+        content = usageOverview(model, labels, copy, colors, width, overviewHeight)
+    else
+        content = routingOverview(model, labels, copy, colors, width, overviewHeight)
+    end
     local headerItems = { row("summary.header", tools, 6) }
     if navigation then headerItems[#headerItems + 1] = navigation end
     local themedHeader = view.column({ key = "summary.chrome", width = "fill",
