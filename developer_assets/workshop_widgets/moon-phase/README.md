@@ -10,6 +10,10 @@ Version 1.1.0 keeps the component UUID and migrates the previous Moon Only prese
 
 从旧版升级时，如果纯月相已开启且缺少开启前的记录，首次关闭会回到默认跟随。 On upgrade, an active Moon Only instance with no saved appearance returns to the default Follow Global mode the first time it is turned off.
 
+1.1.5 在「添加组件」中提供「月相」与「纯月相」两个创建预设；纯月相预设直接开启同一开关，仍可在创建后切换。
+
+Version 1.1.5 offers Moon Phase and Moon Only as creation presets in Add Widgets. The Moon Only preset enables the same per-instance toggle and can still be changed after creation.
+
 ## 数据和素材 / Data and artwork
 
 - 使用 [Astronomy Engine 2.1.19](https://github.com/cosinekitty/astronomy) 离线生成 2000–2100 年间每 12 小时的月相角。组件按当前月相角选择月面图和八种月相名称之一。月面按地心、北向朝上示意绘制，日期使用 Windows 系统时区。星历超出范围时，月相名称处显示范围提示。

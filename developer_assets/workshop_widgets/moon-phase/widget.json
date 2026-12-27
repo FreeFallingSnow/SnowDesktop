@@ -5,12 +5,12 @@
   "apiVersion": 2,
   "dataVersion": 3,
   "entry": "main.lua",
-  "minHostVersion": "1.0.18.0",
+  "minHostVersion": "1.0.21.0",
   "author": "SnowDesktop",
   "license": "GPL-3.0-only",
   "name": "Moon Phase",
   "nameKey": "lua_widget.moon_phase.name",
-  "version": "1.1.4",
+  "version": "1.1.5",
   "description": "See the current Moon, its phase, and today's date.",
   "descriptionKey": "lua_widget.moon_phase.description",
   "locales": {
@@ -267,7 +267,8 @@
     "storage.transaction",
     "time.basic",
     "interaction.contextMenu.keepOpen",
-    "resource.image.lazy"
+    "resource.image.lazy",
+    "widget.creationPresets"
   ],
   "optionalFeatures": [],
   "resources": {
@@ -401,5 +402,23 @@
     }
   },
   "permissions": [],
-  "preview": "workshop-preview.png"
+  "preview": "workshop-preview.png",
+  "creationPresets": [
+    {
+      "id": "default",
+      "title": "Moon Phase",
+      "titleKey": "lua_widget.moon_phase.name",
+      "values": {
+        "pureMoon": "0"
+      }
+    },
+    {
+      "id": "pure-moon",
+      "title": "Moon Only",
+      "titleKey": "lua_widget.moon_phase.moon_only",
+      "values": {
+        "pureMoon": "1"
+      }
+    }
+  ]
 }
