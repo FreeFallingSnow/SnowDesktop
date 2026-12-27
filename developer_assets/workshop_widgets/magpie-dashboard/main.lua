@@ -20,6 +20,7 @@ local pageSlots = { quota = { "quota", "history" }, usage = { "usage" }, routing
 
 local periods = { today = true, ["7d"] = true, ["30d"] = true, all = true }
 local historyDays = { 45, 7, 2 }
+local curveSlots = 16
 
 local function port()
     return math.max(1, math.min(65535, math.floor(tonumber(storage.get("gatewayPort")) or 3425)))
@@ -153,45 +154,75 @@ end
 local function updateNextCurve(model)
     local queue, history = model.curveQueue, model.slots.history.data
     if not detailNeedsCurves(model) or not queue or not history then return end
-    local index = model.curveIndex or 1
-    local account = queue[index]
+    local accountIndex, windowIndex = model.curveAccountIndex or 1, model.curveWindowIndex or 1
+    local account = queue[accountIndex]
+    while account and windowIndex > #account.windows do
+        accountIndex, windowIndex = accountIndex + 1, 1
+        account = queue[accountIndex]
+    end
+    model.curveAccountIndex, model.curveWindowIndex = accountIndex, windowIndex
     if not account then return end
+    local window = account.windows[windowIndex]
     local windows = history[account.historyId or account.id]
-    local window, records
-    if windows then
-        for _, candidate in ipairs(account.windows) do
-            local points = windows[candidate.historyLabel]
-            if candidate.chartable and candidate.left ~= nil and points and #points > 0 then
-                window, records = candidate, points
-                break
-            end
-        end
+    local records = windows and windows[window.historyLabel]
+    local curve
+    if window.chartable and not window.unlimited and window.left ~= nil and records then
+        curve = quotaCurve.prepare(window, records, time.now(), api.quotaPoint)
     end
-    local curve = records and quotaCurve.prepare(window, records, time.now(), api.quotaPoint)
+    local curves = model.curves[account.id]
+    if type(curves) ~= "table" then
+        curves = {}
+        model.curves[account.id] = curves
+    end
     if curve then
-        local image = model.curveImages[index]
-        local bytes = quotaCurve.rgba(curve)
-        if model.curveOwners[index] and model.curveOwners[index] ~= account.id then
-            model.curves[model.curveOwners[index]] = nil
-        end
-        model.curveOwners[index] = account.id
-        if image then
-            if not pcall(resource.updateImage, image, bytes) then image = nil end
-        else
-            local created, handle = pcall(resource.createImage, quotaCurve.width, quotaCurve.height, bytes)
-            if created then
-                image = handle
-                model.curveImages[index] = image
+        local existing = curves[windowIndex]
+        local slot = existing and existing.slot
+        if not slot then
+            local used = {}
+            for _, entries in pairs(model.curves) do
+                if type(entries) == "table" then
+                    for _, entry in pairs(entries) do
+                        if entry.slot then used[entry.slot] = true end
+                    end
+                end
+            end
+            for candidate = 1, curveSlots do
+                if not used[candidate] then slot = candidate break end
             end
         end
-        curve.image, curve.window = image, window
-        if not image then curve = nil end
+        local image
+        if slot then
+            local bytes = quotaCurve.rgba(curve)
+            image = model.curveImages[slot]
+            if image then
+                if not pcall(resource.updateImage, image, bytes) then
+                    image = nil
+                    model.curveImages[slot] = nil
+                end
+            end
+            if not image then
+                local created, handle = pcall(resource.createImage, quotaCurve.width, quotaCurve.height, bytes)
+                if created then
+                    image = handle
+                    model.curveImages[slot] = image
+                end
+            end
+        end
+        if image then
+            curve.image, curve.window, curve.slot = image, window, slot
+        else
+            curve = nil
+        end
     end
-    model.curves[account.id] = curve
-    model.curveIndex = index + 1
+    curves[windowIndex] = curve
+    windowIndex = windowIndex + 1
+    if windowIndex > #account.windows then
+        accountIndex, windowIndex = accountIndex + 1, 1
+    end
+    model.curveAccountIndex, model.curveWindowIndex = accountIndex, windowIndex
     if not model.preview then
         widget.invalidate()
-        if index < #queue then schedule.after("quota.curve", 120, { whenHidden = "pause" }) end
+        if queue[accountIndex] then schedule.after("quota.curve", 120, { whenHidden = "pause" }) end
     end
 end
 
@@ -211,9 +242,27 @@ local function requestCurves(model)
     else
         model.curveQueue = readings.accountPage(model)
     end
-    model.curveIndex = 1
+    local wanted = {}
+    for _, account in ipairs(model.curveQueue) do
+        wanted[account.id] = true
+        local curves = model.curves[account.id]
+        if type(curves) == "table" then
+            for index, curve in pairs(curves) do
+                local window = account.windows[index]
+                if not window or window.historyLabel ~= curve.window.historyLabel
+                    or window.family ~= curve.window.family or not window.chartable
+                    or window.unlimited or window.left == nil then
+                    curves[index] = nil
+                end
+            end
+        end
+    end
+    for id in pairs(model.curves) do
+        if not wanted[id] then model.curves[id] = nil end
+    end
+    model.curveAccountIndex, model.curveWindowIndex = 1, 1
     if model.preview then
-        for _ in ipairs(model.curveQueue) do updateNextCurve(model) end
+        while model.curveQueue[model.curveAccountIndex] do updateNextCurve(model) end
     else
         schedule.after("quota.curve", 100, { whenHidden = "pause" })
     end
@@ -227,7 +276,7 @@ local function setup(context)
         previewDetails = previewDetails == true or previewDetails == "true",
         port = port(), cardTone = cardTone(), period = "today", provider = "", metric = "tokens",
         group = "providers", quotaGroup = 1, slots = newSlots(), providerChoices = {}, needs = {},
-        curves = {}, curveImages = {}, curveOwners = {}, barIndex = 1,
+        curves = {}, curveImages = {}, barIndex = 1, curveAccountIndex = 1, curveWindowIndex = 1,
     }
     display.read(model)
     if model.preview then
@@ -238,8 +287,10 @@ local function setup(context)
             model.popupKind, model.accountKey = "account", readings.orderKey(account.id)
             model.previewDetails = true
         end
-        model.detailOpen = true
-        requestCurves(model)
+        if model.previewDetails or storage.get("previewPage") then
+            model.detailOpen = true
+            requestCurves(model)
+        end
     end
     model.barOptionsOpen = model.preview and storage.get("previewBarOptions") == "true"
     bar.rebuild(model)

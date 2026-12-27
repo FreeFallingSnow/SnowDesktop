@@ -151,6 +151,19 @@ local function quotaComparison(key, used, even, delta, colors)
     }, 6)
 end
 
+local function quotaComparisonCompact(key, used, even, delta, colors)
+    local tone = delta < 0 and colors.warning or (delta > 0 and colors.positive or colors.text)
+    return row(key, {
+        text(key .. ".actual", l10n.tr("lua_widget.magpie_dashboard.pace_actual_remaining") .. " "
+            .. number(100 - used, 1) .. "%", 11, colors.text, { height = 18 }),
+        text(key .. ".even", l10n.tr("lua_widget.magpie_dashboard.pace_even_remaining") .. " "
+            .. number(100 - even, 1) .. "%", 11, colors.muted, { height = 18 }),
+        text(key .. ".gap", l10n.tr("lua_widget.magpie_dashboard.pace_delta") .. " "
+            .. readings.signedPoints(delta) .. "%", 11, tone,
+            { width = 120, textAlign = "end", bold = true, height = 18 }),
+    }, 6)
+end
+
 local function quotaTrend(key, curve, colors, width, tipLimit)
     local label = l10n.tr("lua_widget.magpie_dashboard.remaining_trend", readings.windowTitle(curve.window))
     local hints = {}
@@ -187,9 +200,9 @@ local function quotaBalance(key, balance, copy, colors, right, estimate)
     return column(key, children, 3)
 end
 
-local function quotaCard(model, account, copy, colors, width, tipLimit, index, focus)
+local function quotaCard(model, account, copy, colors, width, tipLimit, index, focus, dense)
     local key = "quota." .. index
-    local curve, balance = model.curves[account.id], account.balanceTrend
+    local balance = account.balanceTrend
     local heading = { text(key .. ".provider", account.name, 17, colors.text, { bold = true, height = 24 }) }
     if account.plan then
         heading[#heading + 1] = text(key .. ".plan", account.plan, 11, colors.muted,
@@ -201,13 +214,16 @@ local function quotaCard(model, account, copy, colors, width, tipLimit, index, f
         children[#children + 1] = text(key .. ".plan", account.plan, 11, colors.muted, { height = 15 })
     end
 
-    local estimate
-    if curve and curve.lasts then
-        estimate = l10n.tr("lua_widget.magpie_dashboard.lasts_until_reset")
-    elseif curve and curve.emptyAt and curve.emptyAt > time.now() then
-        estimate = l10n.tr("lua_widget.magpie_dashboard.estimate", date(curve.emptyAt))
+    local function curveEstimate(curve)
+        if not curve then return nil end
+        if curve.lasts then return l10n.tr("lua_widget.magpie_dashboard.lasts_until_reset") end
+        if curve.emptyAt and curve.emptyAt > time.now() then
+            return l10n.tr("lua_widget.magpie_dashboard.estimate", date(curve.emptyAt))
+        end
     end
     local balanceBesideQuota = #account.windows == 1 and account.balance ~= nil
+    local singleCurve = balanceBesideQuota and readings.curve(account, model, 1) or nil
+    local estimate = curveEstimate(singleCurve)
     local columns = width < 260 and 2 or 3
     for first = 1, #account.windows, columns do
         local windows = {}
@@ -226,24 +242,49 @@ local function quotaCard(model, account, copy, colors, width, tipLimit, index, f
     end
 
     local now = time.now()
-    local window, used, even, delta
-    if curve then window, used, even, delta = readings.quota(account, model, now, curve.window)
-    else window, used, even, delta = readings.pace(account, model, now) end
-    if delta then
-        children[#children + 1] = rule(key .. ".rule", colors)
-        if #account.windows > 1 then
-            local caption = readings.windowTitle(window)
-            children[#children + 1] = text(key .. ".comparison.period", caption, 11, colors.muted,
-                { height = 16, tooltip = caption })
+    local sections = 0
+    local denseNodes = {}
+    local multiple = #account.windows > 1
+    for windowIndex, window in ipairs(account.windows) do
+        local curve = readings.curve(account, model, windowIndex)
+        local _, used, even, delta = readings.quota(account, model, now, window, windowIndex)
+        if delta or curve then
+            local sectionKey = key .. ".window." .. windowIndex
+            local part = {}
+            if multiple then
+                local caption = readings.windowTitle(window)
+                part[#part + 1] = text(sectionKey .. ".period", caption, 11, colors.muted,
+                    { height = 16, tooltip = caption })
+            end
+            if delta then
+                part[#part + 1] = dense
+                    and quotaComparisonCompact(sectionKey .. ".comparison", used, even, delta, colors)
+                    or quotaComparison(sectionKey .. ".comparison", used, even, delta, colors)
+            end
+            if curve then
+                part[#part + 1] = quotaTrend(sectionKey .. ".trend", curve, colors, width - 24, tipLimit)
+                local textEstimate = not balanceBesideQuota and curveEstimate(curve) or nil
+                if textEstimate then
+                    part[#part + 1] = text(sectionKey .. ".estimate", textEstimate, 11, colors.muted,
+                        { tooltip = textEstimate })
+                end
+            end
+            if #part > 0 then
+                if dense then
+                    for _, node in ipairs(part) do denseNodes[#denseNodes + 1] = node end
+                else
+                    children[#children + 1] = rule(sectionKey .. ".rule", colors)
+                    children[#children + 1] = column(sectionKey .. ".section", part, 6)
+                end
+                sections = sections + 1
+            end
         end
-        children[#children + 1] = quotaComparison(key .. ".comparison", used, even, delta, colors)
     end
-    if curve then
-        children[#children + 1] = quotaTrend(key .. ".trend", curve, colors, width - 24, tipLimit)
-        if estimate and not balanceBesideQuota then
-            children[#children + 1] = text(key .. ".estimate", estimate, 11, colors.muted, { tooltip = estimate })
-        end
-    elseif focus and not balance then
+    if dense and #denseNodes > 0 then
+        children[#children + 1] = rule(key .. ".sections.rule", colors)
+        for _, node in ipairs(denseNodes) do children[#children + 1] = node end
+    end
+    if sections == 0 and focus and not balance then
         local history = model.slots.history
         local message = history.error and copy[history.error] or (history.data
             and l10n.tr("lua_widget.magpie_dashboard.no_curve") or copy.loading)
@@ -276,9 +317,19 @@ local function quotaPage(model, copy, colors, width, focus, account)
         return { statusCard(copy, colors, slot, copy.noQuota) }
     end
     local accounts = focus and { account } or readings.accountPage(model)
+    local windows = 0
+    for _, entry in ipairs(accounts) do
+        for _, window in ipairs(entry.windows) do
+            if window.chartable and not window.unlimited and window.left ~= nil then
+                windows = windows + 1
+            end
+        end
+    end
+    local dense = not focus and windows > 6
+    local tipLimit = dense and (windows <= 12 and 6 or 5) or 14
     local cards = {}
     for index, entry in ipairs(accounts) do
-        cards[index] = quotaCard(model, entry, copy, colors, width, 14, index, focus)
+        cards[index] = quotaCard(model, entry, copy, colors, width, tipLimit, index, focus, dense)
     end
     return cards
 end

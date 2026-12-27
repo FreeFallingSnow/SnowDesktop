@@ -27,25 +27,26 @@ local function windowEntry(window, colors, width)
 end
 
 local function accountEntries(account, model, labels, colors, width, now)
-    local entries, hidden = {}, 0
-    for _, window in ipairs(account.windows) do
+    local entries, hidden, finite, deltas, inlinePace = {}, 0, 0, 0, nil
+    for index, window in ipairs(account.windows) do
         if window.unlimited or window.left ~= nil then
-            if #entries < 3 then entries[#entries + 1] = windowEntry(window, colors, width)
+            if #entries < 3 then
+                local entry = windowEntry(window, colors, width)
+                if window.left ~= nil and window.chartable then
+                    finite = finite + 1
+                    local _, used, expected, delta = readings.quota(account, model, now, window, index)
+                    if delta then
+                        entry.delta = delta
+                        entry.deltaText = readings.signedPoints(delta) .. "%"
+                        entry.deltaTone = delta < 0 and colors.warning
+                            or (delta > 0 and colors.positive or colors.text)
+                        entry.deltaHint = readings.paceHint(window, used, expected, delta)
+                        deltas, inlinePace = deltas + 1, entry
+                    end
+                end
+                entries[#entries + 1] = entry
             else hidden = hidden + 1 end
         end
-    end
-    local window, used, expected, delta = readings.pace(account, model, now)
-    if delta then
-        local period = readings.windowTitle(window)
-        local signed = readings.signedPoints(delta)
-        local hint = period .. " · " .. l10n.tr("lua_widget.magpie_dashboard.pace_summary",
-            readings.number(100 - used, 1) .. "%", readings.number(100 - expected, 1) .. "%")
-            .. "\n" .. labels.pace .. " · " .. readings.pointsLabel(signed)
-        entries[#entries + 1] = {
-            label = #account.windows > 1 and (readings.windowLabel(window.label) .. " · " .. labels.pace) or labels.pace,
-            value = signed .. "%", hint = hint, pace = true,
-            tone = delta < 0 and colors.warning or (delta > 0 and colors.positive or colors.text),
-        }
     end
     if account.balance then
         local amount, unit, compact = readings.balanceValue(account.balance)
@@ -56,7 +57,7 @@ local function accountEntries(account, model, labels, colors, width, now)
             hint = account.balance, tone = colors.text, balance = true,
         }
     end
-    return entries, hidden
+    return entries, hidden, deltas == 1 and finite == 1 and inlinePace or nil
 end
 
 local function quotaCell(key, entry, compact, width, solo, colors)
@@ -81,6 +82,10 @@ local function quotaCell(key, entry, compact, width, solo, colors)
             value = entry.progress, trackOpacity = 1, style = { background = colors.track, foreground = entry.tone },
             accessibility = { label = hint } })
     end
+    if entry.deltaText and not entry.inlineDelta then
+        children[#children + 1] = text(key .. ".delta", entry.deltaText, compact and 10 or 11, entry.deltaTone,
+            { height = 14, textAlign = align, bold = true })
+    end
     return view.column({ key = key, width = width, children = children, gap = solo and 3 or 0 })
 end
 
@@ -88,7 +93,7 @@ local function quotaRow(account, model, index, labels, colors, layout, now)
     local key = "summary.account." .. index
     local inset, solo = layout.width < 220 and 8 or 12, layout.solo
     local width = layout.width - inset * 2
-    local entries, hidden = accountEntries(account, model, labels, colors, width, now)
+    local entries, hidden, inlinePace = accountEntries(account, model, labels, colors, width, now)
     local compact = width < 285
     local stacked = compact or solo or layout.tall
     local nameWidth = stacked and width or math.max(126, math.min(174, width * 0.32))
@@ -97,7 +102,10 @@ local function quotaRow(account, model, index, labels, colors, layout, now)
     local heading = layout.name
     -- A child tooltip would register a separate region above the card's click target.
     local hints = { heading }
-    for _, entry in ipairs(entries) do hints[#hints + 1] = entry.hint end
+    for _, entry in ipairs(entries) do
+        hints[#hints + 1] = entry.hint
+        if entry.deltaHint then hints[#hints + 1] = entry.deltaHint end
+    end
     local tooltip = table.concat(hints, "\n")
     if #tooltip > 4096 then tooltip = tooltip:sub(1, utf8.offset(tooltip, 0, 4094) - 1) .. "…" end
     local name = text(key .. ".name", heading .. (width < 195 and "" or " ›"),
@@ -114,26 +122,27 @@ local function quotaRow(account, model, index, labels, colors, layout, now)
 
     local inlineReading = false
     if (compact or layout.tall or #entries > columns) and not solo then
-        for position, entry in ipairs(entries) do
-            if entry.pace or (compact and not layout.room and #entries == 1 and entry.balance) then
-                local widthForValue = entry.pace and 63 or 79
-                if stacked then
-                    name = row(key .. ".title", {
-                        name,
-                        text(key .. ".titleReading", entry.compact or entry.value, entry.balance and 16 or 12, entry.tone,
-                            { width = widthForValue, height = 22, bold = true, textAlign = "end" }),
-                    }, 4)
-                else
-                    name = view.column({ key = key .. ".title", width = nameWidth, gap = 0, children = {
-                        name,
-                        text(key .. ".titleReading", entry.value, 12, entry.tone,
-                            { height = 17, bold = true }),
-                    } })
-                end
-                inlineReading = true
-                table.remove(entries, position)
-                break
+        local inline = inlinePace
+        local balanceOnly = compact and not layout.room and not inline and #entries == 1 and entries[1].balance
+        if inline or balanceOnly then
+            local reading = inline and inline.deltaText or (entries[1].compact or entries[1].value)
+            local tone = inline and inline.deltaTone or entries[1].tone
+            local widthForValue = inline and 63 or 79
+            if stacked then
+                name = row(key .. ".title", {
+                    name,
+                    text(key .. ".titleReading", reading, (not inline and entries[1].balance) and 16 or 12, tone,
+                        { width = widthForValue, height = 22, bold = true, textAlign = "end" }),
+                }, 4)
+            else
+                name = view.column({ key = key .. ".title", width = nameWidth, gap = 0, children = {
+                    name,
+                    text(key .. ".titleReading", reading, 12, tone, { height = 17, bold = true }),
+                } })
             end
+            inlineReading = true
+            if inline then inline.inlineDelta = true
+            else table.remove(entries, 1) end
         end
     end
     local lines = {}

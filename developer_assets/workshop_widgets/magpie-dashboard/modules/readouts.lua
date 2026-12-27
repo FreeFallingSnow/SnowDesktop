@@ -125,10 +125,27 @@ function M.window(account)
     end
 end
 
-function M.quota(account, model, now, window)
+function M.curve(account, model, index)
+    local curves = model.curves[account.id]
+    return type(curves) == "table" and curves[index] or nil
+end
+
+function M.paceHint(window, used, expected, delta)
+    local signed = M.signedPoints(delta)
+    return M.windowTitle(window) .. " · " .. l10n.tr("lua_widget.magpie_dashboard.pace_summary",
+        M.number(100 - used, 1) .. "%", M.number(100 - expected, 1) .. "%")
+        .. "\n" .. l10n.tr("lua_widget.magpie_dashboard.pace_delta") .. " · " .. M.pointsLabel(signed)
+end
+
+function M.quota(account, model, now, window, index)
     window = window or M.window(account)
     if not window or window.left == nil or not window.chartable then return nil end
-    local prepared = model.curves[account.id]
+    if not index then
+        for position, item in ipairs(account.windows) do
+            if item == window then index = position break end
+        end
+    end
+    local prepared = index and M.curve(account, model, index)
     local history = model.slots.history.data
     local windows = history and history[account.historyId or account.id]
     local records = windows and windows[window.historyLabel]
@@ -144,8 +161,8 @@ function M.quota(account, model, now, window)
 end
 
 function M.pace(account, model, now)
-    for _, window in ipairs(account.windows) do
-        local _, used, even, delta = M.quota(account, model, now, window)
+    for index, window in ipairs(account.windows) do
+        local _, used, even, delta = M.quota(account, model, now, window, index)
         if delta then return window, used, even, delta end
     end
 end

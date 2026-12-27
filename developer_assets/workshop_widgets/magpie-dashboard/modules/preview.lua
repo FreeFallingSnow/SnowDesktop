@@ -8,7 +8,7 @@ local function demoQuota(slots, api, now)
             balance = "12,480.50 credits", resets = { count = 2, ["until"] = now + 432000000 },
             windows = { { name = "7 days", used = 63, resetsAt = now + 5 * 86400000 } } },
         { provider = "example-plan", name = "OpenCode Go", windows = {
-            { name = "5 hours", used = 0 },
+            { name = "5 hours", used = 0, startsAt = now - 9000000, resetsAt = now + 9000000 },
             { name = "7 days", used = 7, resetsAt = now + 488678400 },
             { name = "Month", used = 14, startsAt = now - 12 * 86400000, resetsAt = now + 18 * 86400000 },
         } },
