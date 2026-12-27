@@ -1072,6 +1072,10 @@ struct NativeWidgetLayer::Impl
                 if ((drop.Transferring() && drop.remainingMember.empty()) ||
                     drop.kind == DropPreview::Kind::Place || !EqualRect(&items[index].rect, &drag->before.rect))
                     (void)HideContent(win, items[index]);
+                else if (win.contentVisible)
+                    // The window stays visible in both directions, so Update
+                    // won't see a visibility edge when the pointer returns.
+                    engine.SetWidgetDesktopVisible(items[index].contentId, !drop.Transferring());
             }
             drag->drop = std::move(drop);
             if (drag->drop.kind != DropPreview::Kind::Place && !drag->candidate.empty())
