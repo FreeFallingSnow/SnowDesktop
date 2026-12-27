@@ -254,6 +254,11 @@ local function detailNeedsCurves(model)
     return model.detailOpen and (model.popupKind == "account" or model.page == "quota")
 end
 
+local function refreshSoon(model)
+    if model.preview or model.visible == false or #model.needs == 0 then return end
+    schedule.after("refresh.now", 1, { whenHidden = "pause" })
+end
+
 local function refresh(model, force)
     if model.preview or model.visible == false then return end
     local allowed = widget.hasPermission("network.internet")
@@ -276,6 +281,7 @@ local function refresh(model, force)
                 dirty = true
             end
         elseif pending < 2 and not slot.task and not slot.parse then
+            local continuing = id == "days" and slot.phase ~= nil
             local desiredDepth
             if id == "history" then
                 desiredDepth = detailNeedsCurves(model) and historyDays[slot.historyDepth or 1] or 1
@@ -292,9 +298,9 @@ local function refresh(model, force)
                 end
             end
             local intervalMs = spec.interval * 1000
-            local stale = force or keyMismatch or depthInsufficient or rebuild
+            local stale = force or keyMismatch or depthInsufficient or rebuild or continuing
                 or not slot.data or not slot.updatedAt or now - slot.updatedAt >= intervalMs
-            local ready = force or keyMismatch or depthInsufficient or rebuild
+            local ready = force or keyMismatch or depthInsufficient or rebuild or continuing
                 or not slot.attempt or now - slot.attempt >=
                     (slot.error and math.min(intervalMs, 10000) or intervalMs)
             if stale and ready and not duplicate then
@@ -376,7 +382,7 @@ local function arm(model)
     local interval = present.route and 4000 or 10000
     if #needs > 0 then schedule.every("refresh", interval, { whenHidden = "pause" })
     else schedule.cancel("refresh") end
-    refresh(model, false)
+    refreshSoon(model)
 end
 
 local function updateNextCurve(model)
@@ -505,7 +511,7 @@ local function setup(context)
         port = port(), cardTone = cardTone(), period = "today", provider = "", metric = "tokens",
         group = "providers", quotaGroup = 1, slots = newSlots(), providerChoices = {}, needs = {},
         curves = {}, curveImages = {}, barIndex = 1, curveAccountIndex = 1, curveWindowIndex = 1,
-        ledgerCache = {},
+        ledgerCache = {}, visible = context.visible == true,
     }
     display.read(model)
     if not model.preview then
@@ -611,7 +617,7 @@ local function changeUsage(model)
             slot.data, slot.updatedAt, slot.error, slot.key = nil, nil, nil, nil
         end
         slot.attempt = nil
-        refresh(model, false)
+        refreshSoon(model)
     end
     widget.invalidate()
 end
@@ -741,9 +747,7 @@ local function publish(model, id, data, error)
                 slot.phase, slot.staging, slot.next, slot.chunkEnd = nil, nil, nil, nil
             else
                 slot.next = calendar.addDays(slot.chunkEnd, 1)
-                if not requestDays(model, slot) then
-                    slot.phase, slot.staging, slot.next, slot.chunkEnd = nil, nil, nil, nil
-                end
+                schedule.after("refresh.now", 1, { whenHidden = "pause" })
             end
         end
         widget.invalidate()
@@ -806,7 +810,7 @@ local function complete(model, event)
             if id == "quota" and not slot.useKept and (httpStatus == 404 or httpStatus == 405) then
                 slot.useKept = true
                 slot.attempt, slot.updatedAt = nil, nil
-                refresh(model, false)
+                refreshSoon(model)
                 return
             end
             if id == "history" and event.error == "responseTooLarge"
@@ -814,7 +818,7 @@ local function complete(model, event)
                 and (slot.historyDepth or 1) < #historyDays then
                 slot.historyDepth = (slot.historyDepth or 1) + 1
                 slot.attempt, slot.depth = nil, nil
-                refresh(model, false)
+                refreshSoon(model)
                 return
             end
             if event.ok and event.value then
@@ -849,9 +853,9 @@ local function event(context, model, value)
         end
     elseif value.kind == "task.complete" then
         complete(model, value)
-        refresh(model, false)
+        refreshSoon(model)
     elseif value.kind == "schedule" then
-        if value.id == "refresh" then
+        if value.id == "refresh" or value.id == "refresh.now" then
             refresh(model, false)
         elseif value.id == "quota.curve" then
             updateNextCurve(model)
@@ -880,11 +884,12 @@ local function event(context, model, value)
     elseif value.kind == "visibility" then
         model.visible = value.visible
         if value.visible then
-            refresh(model, false)
+            schedule.cancel("refresh.now")
+            refreshSoon(model)
             widget.invalidate()
         end
     elseif value.kind == "environment" then
-        refresh(model, false)
+        refreshSoon(model)
         widget.invalidate()
     end
 end
