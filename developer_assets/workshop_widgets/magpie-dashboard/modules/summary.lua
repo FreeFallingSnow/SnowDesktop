@@ -1,5 +1,6 @@
 local controls = module.require("modules/ui.lua")
 local readings = module.require("modules/readouts.lua")
+local heatmapView = module.require("modules/heatmap_view.lua")
 local M = {}
 local text, row, column, rule = controls.text, controls.row, controls.column, controls.rule
 
@@ -341,25 +342,15 @@ local function usageOverview(model, labels, copy, colors, width, height)
     end
     if height then
         local innerWidth = width - 32
-        local hasHeatmap = model.heatmap ~= nil and innerWidth >= 150
+        local hasHeatmap = model.heatmapGrid ~= nil and innerWidth >= 150
         local heroFont = math.max(34, math.min(68,
             math.floor(math.min(width * 0.21, height * 0.17))))
         local metricFont = math.max(18, math.min(32,
             math.floor(math.min(height * 0.10, width * 0.13))))
         local topItems = {}
         if hasHeatmap then
-            local metricWidth = math.min(96, math.floor(innerWidth * 0.42))
-            topItems[#topItems + 1] = row("summary.usage.heading", {
-                text("summary.usage.today", copy.today, 13, colors.muted,
-                    { height = 19, bold = true }),
-                text("summary.usage.heatmap.metric", copy[model.metric], 11, colors.muted,
-                    { width = metricWidth, height = 19, textAlign = "end" }),
-            }, 6)
-            local mapHeight = math.max(32, math.min(100,
-                math.floor(innerWidth * (model.heatmapHeight or 47) / (model.heatmapWidth or 180))))
-            topItems[#topItems + 1] = view.image({ key = "summary.usage.heatmap",
-                source = model.heatmap, width = "fill", height = mapHeight, fit = "contain",
-                alt = copy.usage .. " · " .. copy[model.metric] })
+            topItems[#topItems + 1] = heatmapView.build(model, copy, colors,
+                innerWidth, "summary.usage.heatmap")
             local total = slot.data
             local trafficTotal = total
                 and (total.input or 0) + (total.output or 0) + (total.cache or 0) or 0

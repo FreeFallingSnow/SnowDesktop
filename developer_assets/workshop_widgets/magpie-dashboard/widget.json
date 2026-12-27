@@ -10,7 +10,7 @@
   "license": "MIT",
   "name": "Magpie Dashboard",
   "nameKey": "lua_widget.magpie_dashboard.name",
-  "version": "1.5.21",
+  "version": "1.5.22",
   "description": "View Magpie quotas, usage, and routing on your desktop.",
   "descriptionKey": "lua_widget.magpie_dashboard.description",
   "defaultSize": {
@@ -187,7 +187,12 @@
       "lua_widget.magpie_dashboard.settings_bars": "Dock and status bar",
       "lua_widget.magpie_dashboard.settings_advanced": "Advanced",
       "lua_widget.magpie_dashboard.pace_actual_remaining": "Actual remaining",
-      "lua_widget.magpie_dashboard.pace_even_remaining": "Even-pace remaining"
+      "lua_widget.magpie_dashboard.pace_even_remaining": "Even-pace remaining",
+      "lua_widget.magpie_dashboard.heatmap_title": "Usage heatmap",
+      "lua_widget.magpie_dashboard.heatmap_less": "Less",
+      "lua_widget.magpie_dashboard.heatmap_more": "More",
+      "lua_widget.magpie_dashboard.heatmap_months": "Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec",
+      "lua_widget.magpie_dashboard.heatmap_weekdays": "Mon|Tue|Wed|Thu|Fri|Sat|Sun"
     },
     "zh-CN": {
       "lua_widget.magpie_dashboard.bar_accounts": "栏位账户",
@@ -275,7 +280,12 @@
       "lua_widget.magpie_dashboard.settings_bars": "Dock 和状态区",
       "lua_widget.magpie_dashboard.settings_advanced": "高级设置",
       "lua_widget.magpie_dashboard.pace_actual_remaining": "实际剩余",
-      "lua_widget.magpie_dashboard.pace_even_remaining": "匀速应剩"
+      "lua_widget.magpie_dashboard.pace_even_remaining": "匀速应剩",
+      "lua_widget.magpie_dashboard.heatmap_title": "用量热力图",
+      "lua_widget.magpie_dashboard.heatmap_less": "少",
+      "lua_widget.magpie_dashboard.heatmap_more": "多",
+      "lua_widget.magpie_dashboard.heatmap_months": "1月|2月|3月|4月|5月|6月|7月|8月|9月|10月|11月|12月",
+      "lua_widget.magpie_dashboard.heatmap_weekdays": "周一|周二|周三|周四|周五|周六|周日"
     },
     "zh-TW": {
       "lua_widget.magpie_dashboard.bar_accounts": "欄位帳戶",
@@ -363,7 +373,12 @@
       "lua_widget.magpie_dashboard.settings_bars": "Dock 和狀態列",
       "lua_widget.magpie_dashboard.settings_advanced": "進階設定",
       "lua_widget.magpie_dashboard.pace_actual_remaining": "實際剩餘",
-      "lua_widget.magpie_dashboard.pace_even_remaining": "均速應剩"
+      "lua_widget.magpie_dashboard.pace_even_remaining": "均速應剩",
+      "lua_widget.magpie_dashboard.heatmap_title": "用量熱力圖",
+      "lua_widget.magpie_dashboard.heatmap_less": "少",
+      "lua_widget.magpie_dashboard.heatmap_more": "多",
+      "lua_widget.magpie_dashboard.heatmap_months": "1月|2月|3月|4月|5月|6月|7月|8月|9月|10月|11月|12月",
+      "lua_widget.magpie_dashboard.heatmap_weekdays": "週一|週二|週三|週四|週五|週六|週日"
     },
     "de-DE": {
       "lua_widget.magpie_dashboard.bar_accounts": "Leistenkonten",
@@ -451,7 +466,12 @@
       "lua_widget.magpie_dashboard.settings_bars": "Dock und Statusleiste",
       "lua_widget.magpie_dashboard.settings_advanced": "Erweitert",
       "lua_widget.magpie_dashboard.pace_actual_remaining": "Tatsächlicher Rest",
-      "lua_widget.magpie_dashboard.pace_even_remaining": "Rest bei Solltempo"
+      "lua_widget.magpie_dashboard.pace_even_remaining": "Rest bei Solltempo",
+      "lua_widget.magpie_dashboard.heatmap_title": "Nutzungs-Heatmap",
+      "lua_widget.magpie_dashboard.heatmap_less": "Weniger",
+      "lua_widget.magpie_dashboard.heatmap_more": "Mehr",
+      "lua_widget.magpie_dashboard.heatmap_months": "Jan|Feb|Mär|Apr|Mai|Jun|Jul|Aug|Sep|Okt|Nov|Dez",
+      "lua_widget.magpie_dashboard.heatmap_weekdays": "Mo|Di|Mi|Do|Fr|Sa|So"
     },
     "es-419": {
       "lua_widget.magpie_dashboard.bar_accounts": "Cuentas de la barra",
@@ -539,7 +559,12 @@
       "lua_widget.magpie_dashboard.settings_bars": "Dock y barra de estado",
       "lua_widget.magpie_dashboard.settings_advanced": "Avanzado",
       "lua_widget.magpie_dashboard.pace_actual_remaining": "Restante real",
-      "lua_widget.magpie_dashboard.pace_even_remaining": "Restante a ritmo uniforme"
+      "lua_widget.magpie_dashboard.pace_even_remaining": "Restante a ritmo uniforme",
+      "lua_widget.magpie_dashboard.heatmap_title": "Mapa de calor de uso",
+      "lua_widget.magpie_dashboard.heatmap_less": "Menos",
+      "lua_widget.magpie_dashboard.heatmap_more": "Más",
+      "lua_widget.magpie_dashboard.heatmap_months": "ene|feb|mar|abr|may|jun|jul|ago|sep|oct|nov|dic",
+      "lua_widget.magpie_dashboard.heatmap_weekdays": "lun|mar|mié|jue|vie|sáb|dom"
     },
     "es-ES": {
       "lua_widget.magpie_dashboard.bar_accounts": "Cuentas de la barra",
@@ -627,7 +652,12 @@
       "lua_widget.magpie_dashboard.settings_bars": "Dock y barra de estado",
       "lua_widget.magpie_dashboard.settings_advanced": "Avanzado",
       "lua_widget.magpie_dashboard.pace_actual_remaining": "Restante real",
-      "lua_widget.magpie_dashboard.pace_even_remaining": "Restante a ritmo uniforme"
+      "lua_widget.magpie_dashboard.pace_even_remaining": "Restante a ritmo uniforme",
+      "lua_widget.magpie_dashboard.heatmap_title": "Mapa de calor de uso",
+      "lua_widget.magpie_dashboard.heatmap_less": "Menos",
+      "lua_widget.magpie_dashboard.heatmap_more": "Más",
+      "lua_widget.magpie_dashboard.heatmap_months": "ene|feb|mar|abr|may|jun|jul|ago|sep|oct|nov|dic",
+      "lua_widget.magpie_dashboard.heatmap_weekdays": "lun|mar|mié|jue|vie|sáb|dom"
     },
     "fr-FR": {
       "lua_widget.magpie_dashboard.bar_accounts": "Comptes de la barre",
@@ -715,7 +745,12 @@
       "lua_widget.magpie_dashboard.settings_bars": "Dock et barre d’état",
       "lua_widget.magpie_dashboard.settings_advanced": "Avancé",
       "lua_widget.magpie_dashboard.pace_actual_remaining": "Reste réel",
-      "lua_widget.magpie_dashboard.pace_even_remaining": "Reste au rythme régulier"
+      "lua_widget.magpie_dashboard.pace_even_remaining": "Reste au rythme régulier",
+      "lua_widget.magpie_dashboard.heatmap_title": "Carte thermique d’utilisation",
+      "lua_widget.magpie_dashboard.heatmap_less": "Moins",
+      "lua_widget.magpie_dashboard.heatmap_more": "Plus",
+      "lua_widget.magpie_dashboard.heatmap_months": "janv.|févr.|mars|avr.|mai|juin|juil.|août|sept.|oct.|nov.|déc.",
+      "lua_widget.magpie_dashboard.heatmap_weekdays": "lun|mar|mer|jeu|ven|sam|dim"
     },
     "ja-JP": {
       "lua_widget.magpie_dashboard.bar_accounts": "バーのアカウント",
@@ -803,7 +838,12 @@
       "lua_widget.magpie_dashboard.settings_bars": "Dock とステータスバー",
       "lua_widget.magpie_dashboard.settings_advanced": "詳細設定",
       "lua_widget.magpie_dashboard.pace_actual_remaining": "実際の残量",
-      "lua_widget.magpie_dashboard.pace_even_remaining": "均等消費時の残量"
+      "lua_widget.magpie_dashboard.pace_even_remaining": "均等消費時の残量",
+      "lua_widget.magpie_dashboard.heatmap_title": "使用量ヒートマップ",
+      "lua_widget.magpie_dashboard.heatmap_less": "少",
+      "lua_widget.magpie_dashboard.heatmap_more": "多",
+      "lua_widget.magpie_dashboard.heatmap_months": "1月|2月|3月|4月|5月|6月|7月|8月|9月|10月|11月|12月",
+      "lua_widget.magpie_dashboard.heatmap_weekdays": "月|火|水|木|金|土|日"
     },
     "ko-KR": {
       "lua_widget.magpie_dashboard.bar_accounts": "표시줄 계정",
@@ -891,7 +931,12 @@
       "lua_widget.magpie_dashboard.settings_bars": "Dock 및 상태 표시줄",
       "lua_widget.magpie_dashboard.settings_advanced": "고급 설정",
       "lua_widget.magpie_dashboard.pace_actual_remaining": "실제 잔여량",
-      "lua_widget.magpie_dashboard.pace_even_remaining": "균등 소비 시 잔여량"
+      "lua_widget.magpie_dashboard.pace_even_remaining": "균등 소비 시 잔여량",
+      "lua_widget.magpie_dashboard.heatmap_title": "사용량 히트맵",
+      "lua_widget.magpie_dashboard.heatmap_less": "적음",
+      "lua_widget.magpie_dashboard.heatmap_more": "많음",
+      "lua_widget.magpie_dashboard.heatmap_months": "1월|2월|3월|4월|5월|6월|7월|8월|9월|10월|11월|12월",
+      "lua_widget.magpie_dashboard.heatmap_weekdays": "월|화|수|목|금|토|일"
     },
     "pt-BR": {
       "lua_widget.magpie_dashboard.bar_accounts": "Contas da barra",
@@ -979,7 +1024,12 @@
       "lua_widget.magpie_dashboard.settings_bars": "Dock e barra de status",
       "lua_widget.magpie_dashboard.settings_advanced": "Avançado",
       "lua_widget.magpie_dashboard.pace_actual_remaining": "Restante real",
-      "lua_widget.magpie_dashboard.pace_even_remaining": "Restante em ritmo uniforme"
+      "lua_widget.magpie_dashboard.pace_even_remaining": "Restante em ritmo uniforme",
+      "lua_widget.magpie_dashboard.heatmap_title": "Mapa de calor de uso",
+      "lua_widget.magpie_dashboard.heatmap_less": "Menos",
+      "lua_widget.magpie_dashboard.heatmap_more": "Mais",
+      "lua_widget.magpie_dashboard.heatmap_months": "jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez",
+      "lua_widget.magpie_dashboard.heatmap_weekdays": "seg|ter|qua|qui|sex|sáb|dom"
     },
     "ru-RU": {
       "lua_widget.magpie_dashboard.bar_accounts": "Бар счетов",
@@ -1067,7 +1117,12 @@
       "lua_widget.magpie_dashboard.settings_bars": "Dock и статус бар",
       "lua_widget.magpie_dashboard.settings_advanced": "передовой",
       "lua_widget.magpie_dashboard.pace_actual_remaining": "Актуальные остатки",
-      "lua_widget.magpie_dashboard.pace_even_remaining": "До сих пор остается мир"
+      "lua_widget.magpie_dashboard.pace_even_remaining": "До сих пор остается мир",
+      "lua_widget.magpie_dashboard.heatmap_title": "Тепловая карта использования",
+      "lua_widget.magpie_dashboard.heatmap_less": "Меньше",
+      "lua_widget.magpie_dashboard.heatmap_more": "Больше",
+      "lua_widget.magpie_dashboard.heatmap_months": "янв|фев|мар|апр|май|июн|июл|авг|сен|окт|ноя|дек",
+      "lua_widget.magpie_dashboard.heatmap_weekdays": "Пн|Вт|Ср|Чт|Пт|Сб|Вс"
     },
     "pl-PL": {
       "lua_widget.magpie_dashboard.bar_accounts": "Rachunki barowe",
@@ -1155,7 +1210,12 @@
       "lua_widget.magpie_dashboard.settings_bars": "Dock i pasek stanu",
       "lua_widget.magpie_dashboard.settings_advanced": "zaawansowany",
       "lua_widget.magpie_dashboard.pace_actual_remaining": "aktualne pozostawanie",
-      "lua_widget.magpie_dashboard.pace_even_remaining": "Pokój nadal pozostaje"
+      "lua_widget.magpie_dashboard.pace_even_remaining": "Pokój nadal pozostaje",
+      "lua_widget.magpie_dashboard.heatmap_title": "Mapa ciepła użycia",
+      "lua_widget.magpie_dashboard.heatmap_less": "Mniej",
+      "lua_widget.magpie_dashboard.heatmap_more": "Więcej",
+      "lua_widget.magpie_dashboard.heatmap_months": "sty|lut|mar|kwi|maj|cze|lip|sie|wrz|paź|lis|gru",
+      "lua_widget.magpie_dashboard.heatmap_weekdays": "Pon|Wt|Śr|Czw|Pt|Sob|Ndz"
     },
     "tr-TR": {
       "lua_widget.magpie_dashboard.bar_accounts": "Bar hesapları",
@@ -1243,7 +1303,12 @@
       "lua_widget.magpie_dashboard.settings_bars": "Dock ve durum çubuğu",
       "lua_widget.magpie_dashboard.settings_advanced": "Gelişmiş",
       "lua_widget.magpie_dashboard.pace_actual_remaining": "Gerçek kalan",
-      "lua_widget.magpie_dashboard.pace_even_remaining": "Çift pasif kalan"
+      "lua_widget.magpie_dashboard.pace_even_remaining": "Çift pasif kalan",
+      "lua_widget.magpie_dashboard.heatmap_title": "Kullanım ısı haritası",
+      "lua_widget.magpie_dashboard.heatmap_less": "Az",
+      "lua_widget.magpie_dashboard.heatmap_more": "Çok",
+      "lua_widget.magpie_dashboard.heatmap_months": "Oca|Şub|Mar|Nis|May|Haz|Tem|Ağu|Eyl|Eki|Kas|Ara",
+      "lua_widget.magpie_dashboard.heatmap_weekdays": "Pzt|Sal|Çar|Per|Cum|Cmt|Paz"
     }
   },
   "preview": "workshop-preview.png",

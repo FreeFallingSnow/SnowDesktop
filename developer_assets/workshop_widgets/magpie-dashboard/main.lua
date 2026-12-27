@@ -22,7 +22,7 @@ local pageSlots = { quota = { "quota", "history" }, usage = { "usage", "days" },
 
 local periods = { today = true, ["7d"] = true, ["30d"] = true, all = true }
 local historyDays = { 45, 7, 2 }
-local curveSlots = 15
+local curveSlots = 16
 
 local function port()
     return math.max(1, math.min(65535, math.floor(tonumber(storage.get("gatewayPort")) or 3425)))
@@ -301,27 +301,7 @@ local function setup(context)
     end
     local function updateHeatmap()
         local days = model.slots.days and model.slots.days.data
-        local grid = heatmap.build(days and days.series or {}, model.metric, time.now(),
-            days and days.since)
-        local bytes = heatmap.rgba(grid)
-        local image = model.heatmapImage
-        if image and (model.heatmapWidth ~= grid.width or model.heatmapHeight ~= grid.height) then
-            image, model.heatmapImage = nil, nil
-        end
-        if image and not pcall(resource.updateImage, image, bytes) then
-            image = nil
-            model.heatmapImage = nil
-        end
-        if not image then
-            local created, handle = pcall(resource.createImage, grid.width, grid.height, bytes)
-            if created then
-                image = handle
-                model.heatmapImage = image
-            end
-        end
-        model.heatmapWidth, model.heatmapHeight, model.heatmapWeeks =
-            grid.width, grid.height, grid.weeks
-        model.heatmap = image
+        model.heatmapGrid = heatmap.build(days and days.series or {}, model.metric, time.now())
     end
     model.updateHeatmap = updateHeatmap
     updateHeatmap()

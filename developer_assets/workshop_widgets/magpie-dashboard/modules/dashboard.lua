@@ -2,6 +2,7 @@ local controls = module.require("modules/ui.lua")
 local readings = module.require("modules/readouts.lua")
 local bar = module.require("modules/bar.lua")
 local summary = module.require("modules/summary.lua")
+local heatmapView = module.require("modules/heatmap_view.lua")
 local M = {}
 local labels, palette, text = controls.labels, controls.palette, controls.text
 local column, row, card, rule = controls.column, controls.row, controls.card, controls.rule
@@ -406,27 +407,9 @@ local function usagePage(model, copy, colors, width, scale)
         summary[#summary + 1] = row("usage.metrics.two", { stats[3], stats[4] }, 8)
     end
     local nodes = { card("usage.summary", colors, summary) }
-    if model.heatmap then
-        local mapWidth = width - 24
-        local mapHeight = math.max(32, math.min(140,
-            math.floor(mapWidth * (model.heatmapHeight or 47) / (model.heatmapWidth or 180))))
-        local heading = {
-            text("usage.heatmap.title", copy[model.metric], 12, colors.text,
-                { bold = true, height = 18, width = "fill" }),
-        }
-        local days = model.slots.days and model.slots.days.data
-        local first = days and days.since
-        if first then
-            local range = time.format(first, { dateStyle = "short", timeStyle = "none" }) .. " – "
-                .. time.format(time.now(), { dateStyle = "short", timeStyle = "none" })
-            heading[#heading + 1] = text("usage.heatmap.range", range, 11, colors.muted,
-                { width = 132, height = 18, textAlign = "end" })
-        end
-        nodes[#nodes + 1] = card("usage.heatmap", colors, {
-            row("usage.heatmap.heading", heading, 8),
-            view.image({ key = "usage.heatmap.map", source = model.heatmap, width = "fill",
-                height = mapHeight, fit = "contain", alt = copy[model.metric] }),
-        })
+    if model.heatmapGrid then
+        local map = heatmapView.build(model, copy, colors, width - 24, "usage.heatmap.view")
+        if map then nodes[#nodes + 1] = card("usage.heatmap", colors, { map }) end
     end
     do
         local chart = { buttons("metric", { "tokens", "cost", "calls" }, model.metric, copy, colors) }
@@ -446,7 +429,16 @@ local function usagePage(model, copy, colors, width, scale)
             local plot = view.barChart({ key = "usage.chart.bars", values = values, width = "fill",
                 height = 96, min = 0, max = 1,
                 style = { foreground = colors.accent }, accessibility = { label = copy[model.metric] } })
-            chart[#chart + 1] = chartWithTips("usage.chart", 96, plot, hints)
+            local tipHints = hints
+            if #tipHints > 24 then
+                local sampled = {}
+                local step = (#tipHints - 1) / 23
+                for index = 0, 23 do
+                    sampled[#sampled + 1] = tipHints[1 + math.floor(index * step + 0.5)]
+                end
+                tipHints = sampled
+            end
+            chart[#chart + 1] = chartWithTips("usage.chart", 96, plot, tipHints)
             local first, last = usage.series[1].label, usage.series[#values].label
             if first and last then
                 chart[#chart + 1] = row("usage.chart.range", {

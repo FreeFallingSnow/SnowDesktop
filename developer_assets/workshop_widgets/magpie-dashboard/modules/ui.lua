@@ -33,6 +33,9 @@ local function labels()
         done = l10n.tr("lua_widget.magpie_dashboard.done"),
         failed = l10n.tr("lua_widget.magpie_dashboard.failed"),
         fallback = l10n.tr("lua_widget.magpie_dashboard.fallback"),
+        heatmap_title = l10n.tr("lua_widget.magpie_dashboard.heatmap_title"),
+        heatmap_less = l10n.tr("lua_widget.magpie_dashboard.heatmap_less"),
+        heatmap_more = l10n.tr("lua_widget.magpie_dashboard.heatmap_more"),
     }
 end
 
@@ -41,11 +44,13 @@ local function palette(context, tone)
     if tone == "light" then
         return { card = 0xF7FAFE, line = 0xBECBDD, tab = 0xE2ECFD, accent = 0x174BC4,
             positive = 0x166446, warning = 0xA63E27, track = 0xC7D5E9, cardOpacity = opacity,
-            text = 0x172436, muted = 0x40536A }
+            text = 0x172436, muted = 0x40536A,
+            heat = { 0xEEF1FF, 0xD3D8FF, 0xADB6FF, 0x7F89FF, 0x4F56E5 } }
     end
     return { card = 0x343E4F, line = 0x56677B, tab = 0x294364, accent = 0xA6C6FF,
         positive = 0x8DE0BC, warning = 0xFFAD9F, track = 0x48617D, cardOpacity = opacity,
-        text = 0xF2F7FF, muted = 0xB5C7DF }
+        text = 0xF2F7FF, muted = 0xB5C7DF,
+        heat = { 0x343B50, 0x4B5686, 0x6472C4, 0x8897F2, 0xB9C4FF } }
 end
 
 local function text(key, value, size, color, options)
