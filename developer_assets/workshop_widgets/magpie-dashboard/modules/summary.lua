@@ -638,7 +638,10 @@ function M.build(context, model)
     local themedHeader = view.column({ key = "summary.chrome", width = "fill",
         padding = { horizontal = headerInset, top = headerInset }, children = headerItems, gap = 5 })
     local key = model.overviewMode .. "." .. (model.overviewMode == "quota" and (model.overviewAccountPage or 1) or 1)
-    local contentHeight = model.overviewMode == "quota" and (bodyHeight + bottomInset) or nil
+    -- Cards stop growing near their comfortable desktop proportions; taller
+    -- widgets keep the remaining space below instead of stretching the cards.
+    local contentHeight = model.overviewMode == "quota"
+        and math.min(bodyHeight + bottomInset, 340) or nil
     local body = view.scroll({ key = "summary.scroll." .. key, width = "fill", height = "fill", edgeFade = 12,
         children = { view.column({ key = "summary.content." .. key, width = "fill",
             minHeight = contentHeight, padding = { horizontal = 11, bottom = bottomInset },
