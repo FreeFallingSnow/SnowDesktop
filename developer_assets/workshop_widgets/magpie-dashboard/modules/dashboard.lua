@@ -1,6 +1,8 @@
 local controls = module.require("modules/ui.lua")
 local readings = module.require("modules/readouts.lua")
 local bar = module.require("modules/bar.lua")
+local summary = module.require("modules/summary.lua")
+local heatmap = module.require("modules/heatmap.lua")
 local M = {}
 local labels, palette, text = controls.labels, controls.palette, controls.text
 local column, row, card, rule = controls.column, controls.row, controls.card, controls.rule
@@ -405,6 +407,26 @@ local function usagePage(model, copy, colors, width, scale)
         summary[#summary + 1] = row("usage.metrics.two", { stats[3], stats[4] }, 8)
     end
     local nodes = { card("usage.summary", colors, summary) }
+    if model.heatmap then
+        local mapWidth = width - 24
+        local mapHeight = math.max(32, math.floor(mapWidth * heatmap.height / heatmap.width))
+        local heading = {
+            text("usage.heatmap.title", copy[model.metric], 12, colors.text,
+                { bold = true, height = 18, width = "fill" }),
+        }
+        local first = heatmap.visibleStart(time.now())
+        if first then
+            local range = time.format(first, { dateStyle = "short", timeStyle = "none" }) .. " – "
+                .. time.format(time.now(), { dateStyle = "short", timeStyle = "none" })
+            heading[#heading + 1] = text("usage.heatmap.range", range, 11, colors.muted,
+                { width = 132, height = 18, textAlign = "end" })
+        end
+        nodes[#nodes + 1] = card("usage.heatmap", colors, {
+            row("usage.heatmap.heading", heading, 8),
+            view.image({ key = "usage.heatmap.map", source = model.heatmap, width = "fill",
+                height = mapHeight, fit = "fill", alt = copy[model.metric] }),
+        })
+    end
     do
         local chart = { buttons("metric", { "tokens", "cost", "calls" }, model.metric, copy, colors) }
         local values, hints, peak = {}, {}, 0
@@ -525,6 +547,11 @@ local function surfaceView(context, model, focus, account, fromBar)
     local chrome = palette(context, context.theme.mode)
     local colors = model.cardTone == "follow" and chrome or palette(context, model.cardTone)
     local width = context.layoutSize.width - 24
+    local rootKey = "dashboard"
+    if model.detailsOrderOpen and not focus then
+        return view.column({ key = rootKey, width = "fill", height = "fill", gap = 7,
+            alignItems = "stretch", children = summary.orderSections(context, model) })
+    end
     local caption = focus and account and account.name or copy.details
     local header = {
         text("name", caption, width < 230 and 16 or 18, nil, { bold = true, height = 27 }),
@@ -532,6 +559,10 @@ local function surfaceView(context, model, focus, account, fromBar)
     if fromBar then
         header[#header + 1] = controls.button("bar.options",
             l10n.tr("lua_widget.magpie_dashboard.bar_accounts"), "bar.options", nil, false, chrome, "auto", 28)
+    end
+    if not focus then
+        header[#header + 1] = iconButton("details.order", 0xF0DC,
+            l10n.tr("lua_widget.magpie_dashboard.order_short"), chrome)
     end
     header[#header + 1] = iconButton("refresh", 0xF021, copy.refresh, chrome)
     header[#header + 1] = iconButton("details.close", 0xF00D, copy.close, chrome)
@@ -580,7 +611,7 @@ local function surfaceView(context, model, focus, account, fromBar)
         nodes[#nodes + 1] = view.column({ key = "footer-area", width = "fill", padding = { horizontal = 10 },
             children = { text("footer", status, 10, "textSecondary", { height = 19 }) } })
     end
-    return view.column({ key = "dashboard", width = "fill", height = "fill", gap = 7,
+    return view.column({ key = rootKey, width = "fill", height = "fill", gap = 7,
         alignItems = "stretch", children = nodes })
 end
 

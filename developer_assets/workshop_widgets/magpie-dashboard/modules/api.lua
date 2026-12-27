@@ -170,6 +170,21 @@ function M.usageTotals(payload)
     if number(payload.calls) ~= nil then return totals(payload) end
 end
 
+function M.dailyUsage(payload)
+    if type(payload.series) ~= "table" or payload.series == json.null then return nil end
+    local series = {}
+    for _, raw in ipairs(payload.series) do
+        local item = object(raw)
+        local at = timestamp(item.time or item.at)
+        if at then
+            local row = totals(item)
+            row.at = at
+            series[#series + 1] = row
+        end
+    end
+    return { series = series }
+end
+
 function M.usage(payload)
     local result = M.usageTotals(payload)
     if not result then return nil end

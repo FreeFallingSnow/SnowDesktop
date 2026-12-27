@@ -1,5 +1,6 @@
 local controls = module.require("modules/ui.lua")
 local readings = module.require("modules/readouts.lua")
+local heatmap = module.require("modules/heatmap.lua")
 local M = {}
 local text, row, column, rule = controls.text, controls.row, controls.column, controls.rule
 
@@ -188,7 +189,6 @@ local function quotaRow(account, model, index, labels, colors, layout, now)
         spec.padding = { horizontal = inset, top = solo and 8 or (compact and 4 or 6),
             bottom = solo and 8 or (compact and 5 or 8) }
         spec.gap, spec.children = 4, children
-        spec.flexGrow, spec.justifyContent = math.max(1, #entries), "center"
         return view.column(spec)
     end
     local nameFont = solo and 18 or (width < 195 and 14 or 16)
@@ -228,7 +228,6 @@ local function quotaRow(account, model, index, labels, colors, layout, now)
         spec.children, spec.gap = lines, (solo or layout.room) and 3 or 2
         spec.padding = { horizontal = inset, top = solo and 8 or (compact and 3 or 4),
             bottom = solo and 8 or (compact and 5 or 8) }
-        spec.flexGrow, spec.justifyContent = math.max(1, #entries), "center"
         return view.column(spec)
     end
     spec.children, spec.gap, spec.alignItems = { name, column(key .. ".readings", lines, 3) }, 9, "center"
@@ -343,14 +342,40 @@ local function usageOverview(model, labels, copy, colors, width, height)
     end
     if height then
         local innerWidth = width - 32
+        local hasHeatmap = model.heatmap ~= nil and innerWidth >= 150
         local heroFont = math.max(34, math.min(68,
             math.floor(math.min(width * 0.21, height * 0.17))))
         local metricFont = math.max(18, math.min(32,
             math.floor(math.min(height * 0.10, width * 0.13))))
-        local topItems = { text("summary.usage.today", copy.today, 13, colors.muted,
-            { height = 19, bold = true }) }
+        local topItems = {}
+        if hasHeatmap then
+            local metricWidth = math.min(96, math.floor(innerWidth * 0.42))
+            topItems[#topItems + 1] = row("summary.usage.heading", {
+                text("summary.usage.today", copy.today, 13, colors.muted,
+                    { height = 19, bold = true }),
+                text("summary.usage.heatmap.metric", copy[model.metric], 11, colors.muted,
+                    { width = metricWidth, height = 19, textAlign = "end" }),
+            }, 6)
+            local mapHeight = math.max(32, math.floor(innerWidth * heatmap.height / heatmap.width))
+            topItems[#topItems + 1] = view.image({ key = "summary.usage.heatmap",
+                source = model.heatmap, width = "fill", height = mapHeight, fit = "fill",
+                alt = copy.usage .. " · " .. copy[model.metric] })
+            local total = slot.data
+            local trafficTotal = total
+                and (total.input or 0) + (total.output or 0) + (total.cache or 0) or 0
+            if trafficTotal > 0 and width >= 220 then
+                local traffic = l10n.tr("lua_widget.magpie_dashboard.traffic",
+                    readings.compact(total.input or 0), readings.compact(total.output or 0),
+                    readings.compact(total.cache or 0))
+                topItems[#topItems + 1] = text("summary.usage.breakdown", traffic, 11, colors.muted,
+                    { height = 18, tooltip = traffic })
+            end
+        else
+            topItems[#topItems + 1] = text("summary.usage.today", copy.today, 13, colors.muted,
+                { height = 19, bold = true })
+        end
         local tokenReading = available.tokens
-        if tokenReading then
+        if tokenReading and not hasHeatmap then
             local hero = {
                 text("summary.usage.tokens.caption", names.tokens, 12, colors.muted,
                     { height = 18, bold = true }),
@@ -370,7 +395,9 @@ local function usageOverview(model, labels, copy, colors, width, height)
             topItems[#topItems + 1] = column("summary.usage.hero", hero, 2)
         end
         local metrics = {}
-        for _, id in ipairs({ "calls", "cost", "cache" }) do
+        local metricIds = hasHeatmap and { "tokens", "calls", "cost", "cache" }
+            or { "calls", "cost", "cache" }
+        for _, id in ipairs(metricIds) do
             if available[id] then metrics[#metrics + 1] = { id = id, reading = available[id] } end
         end
         local bottomItems = {}
@@ -395,7 +422,7 @@ local function usageOverview(model, labels, copy, colors, width, height)
                 end
             end
         end
-        if #topItems == 1 and #bottomItems == 0 then
+        if #topItems <= 1 and #bottomItems == 0 then
             bottomItems[#bottomItems + 1] = statusLine("summary.usage.state", copy.noUsage, colors)
         end
         if slot.error then
@@ -404,7 +431,8 @@ local function usageOverview(model, labels, copy, colors, width, height)
         end
         local children = { column("summary.usage.top", topItems, 6) }
         if #bottomItems > 0 then children[#children + 1] = column("summary.usage.bottom", bottomItems, 8) end
-        return { summaryCard("summary.usage", colors, children, height + (slot.error and 34 or 0),
+        local cardHeight = math.min(height + (slot.error and 34 or 0), 300)
+        return { summaryCard("summary.usage", colors, children, cardHeight,
             "spaceEvenly", 10) }
     end
     local children = { text("summary.usage.today", copy.today, 13, colors.muted,
@@ -443,149 +471,88 @@ local function usageOverview(model, labels, copy, colors, width, height)
 end
 
 local function routingOverview(model, labels, copy, colors, width, height)
-    local primary, totals, error, waiting = nil, {}, nil, false
+    local totals, error, waiting = {}, nil, false
     for _, id in ipairs(readings.groups.routing) do
         local reading = readings.get(id, model, labels[id])
-        if id == "route" then primary = reading end
-        if id ~= "route" and reading.data then totals[#totals + 1] = { id = id, value = reading } end
         error = error or reading.error
-        waiting = waiting or not reading.data
+        if id ~= "route" then
+            if reading.data then totals[#totals + 1] = { id = id, value = reading } end
+            waiting = waiting or not reading.data
+        end
     end
     local routes = model.slots.route.data or {}
-    local recent = primary and primary.note
-    if height then
-        local innerWidth = width - 32
-        local topItems = {}
-        local bottomItems = {}
-        if recent then
-            local recentStatus = width < 220 and primary.short or recent
-            topItems[#topItems + 1] = row("summary.routing.heading", {
-                text("summary.routing.latest", primary.label, 12, colors.muted, { height = 18 }),
-                text("summary.routing.status", recentStatus, 12, colors[primary.tone] or colors.muted,
-                    { height = 18, textAlign = "end", tooltip = recent }),
-            }, 4)
-            local route = routes[1]
-            local title = route and (route.model or route.provider or route.agent) or primary.value
-            local routeFont = math.max(28, math.min(44,
-                math.floor(math.min(width * 0.15, height * 0.135))))
-            local hero = { text("summary.routing.model", title, routeFont, colors.text,
-                { bold = true, height = routeFont + 10, tooltip = primary.tooltip }) }
-            local details = {}
-            if route then
-                if route.agent and route.agent ~= title then details[#details + 1] = route.agent end
-                if route.provider and route.provider ~= title then details[#details + 1] = route.provider end
-                if route.fallback then details[#details + 1] = copy.fallback end
-            end
-            if #details > 0 then
-                local detail = table.concat(details, " · ")
-                if width < 220 then
-                    local preferred
-                    if route.provider and route.provider ~= title then preferred = route.provider
-                    elseif route.agent and route.agent ~= title then preferred = route.agent end
-                    if preferred then
-                        detail = preferred
-                        if route.fallback then detail = detail .. " · " .. copy.fallback end
-                    end
-                end
-                hero[#hero + 1] = text("summary.routing.detail", detail, 12, colors.muted,
-                    { height = 19, tooltip = table.concat(details, " · ") })
-            end
-            topItems[#topItems + 1] = column("summary.routing.hero", hero, 2)
-        elseif primary and primary.data then
-            topItems[#topItems + 1] = row("summary.routing.heading", {
-                text("summary.routing.latest", primary.label, 12, colors.muted, { height = 18 }),
-            }, 4)
-            local emptyFont = math.max(22, math.min(30, math.floor(height * 0.08)))
-            topItems[#topItems + 1] = text("summary.routing.emptyText", copy.noRoutes, emptyFont,
-                colors.text, { bold = true, height = emptyFont + 12, textWrap = "wrap", maxLines = 2 })
-        end
-        if #totals > 0 then
-            bottomItems[#bottomItems + 1] = rule("summary.routing.rule", colors)
-            local totalFont = math.max(24, math.min(42,
-                math.floor(math.min(width * 0.15, height * 0.125))))
-            local cellWidth = (innerWidth - 16) / 2
-            local cells = {}
-            for i, total in ipairs(totals) do
-                cells[i] = metric("summary.routing." .. total.id, total.value.label, total.value, colors,
-                    totalFont, false, cellWidth)
-            end
-            bottomItems[#bottomItems + 1] = row("summary.routing.totals", cells, 16)
-        end
-        if recent and #routes > 1 then
-            local limit = math.max(2, math.min(4, math.floor((height - 250) / 34)))
-            local rows = {}
-            for index = 2, math.min(#routes, limit + 1) do
-                local route = routes[index]
-                local status, tone = readings.routeStatus(route)
-                local title = route.model or route.provider or route.agent or "—"
-                local parts = {}
-                if route.agent and route.agent ~= title then parts[#parts + 1] = route.agent end
-                if route.provider and route.provider ~= title then parts[#parts + 1] = route.provider end
-                if route.fallback then parts[#parts + 1] = copy.fallback end
-                local at = route.at and time.parts(route.at)
-                local trail = status .. (at and (" · " .. string.format("%02d:%02d", at.hour, at.min)) or "")
-                if innerWidth < 200 then trail = status end
-                local hint = title .. "\n" .. trail .. (#parts > 0 and ("\n" .. table.concat(parts, " · ")) or "")
-                local key = "summary.routing.recent." .. index
-                rows[#rows + 1] = row(key, {
-                    text(key .. ".model", title, 12, colors.text,
-                        { height = 21, bold = true, tooltip = hint }),
-                    text(key .. ".state", trail, 11, colors[tone] or colors.muted,
-                        { width = innerWidth >= 220 and 118 or 64, height = 21,
-                            textAlign = "end", tooltip = hint }),
-                }, 6)
-            end
-            if #rows > 0 then
-                bottomItems[#bottomItems + 1] = rule("summary.routing.history.rule", colors)
-                bottomItems[#bottomItems + 1] = column("summary.routing.history", rows, 4)
-            end
-        end
-        if error then
-            local message = #topItems + #bottomItems > 0 and (copy.stale .. " · " .. copy[error]) or copy[error]
-            bottomItems[#bottomItems + 1] = statusLine("summary.routing.error", message, colors, true)
-        elseif waiting and #topItems + #bottomItems == 0 then
-            bottomItems[#bottomItems + 1] = statusLine("summary.routing.waiting", copy.loading, colors)
-        end
-        local children = {}
-        if #topItems > 0 then children[#children + 1] = column("summary.routing.top", topItems, 6) end
-        if #bottomItems > 0 then children[#children + 1] = column("summary.routing.bottom", bottomItems, 8) end
-        return { summaryCard("summary.routing", colors, children, height + (error and 34 or 0),
-            "spaceEvenly", 8) }
-    end
-    local children = {}
-    if recent then
-        local recentStatus = width < 200 and primary.short or recent
-        children[#children + 1] = row("summary.routing.heading", {
-            text("summary.routing.latest", primary.label, 11, colors.muted, { height = 17 }),
-            text("summary.routing.status", recentStatus, 11, colors[primary.tone] or colors.muted,
-                { height = 17, textAlign = "end", tooltip = recent }),
-        }, 4)
-        children[#children + 1] = text("summary.routing.model", primary.value, width < 240 and 18 or 23,
-            colors.text, { bold = true, height = 33, tooltip = primary.tooltip })
-    elseif primary and primary.data and #totals == 0 then
-        children[#children + 1] = text("summary.routing.emptyText", copy.noRoutes,
-            width < 240 and 17 or 22, colors.text, { bold = true, height = 37, textWrap = "wrap" })
-    end
+    local sideBySide = not height and width >= 360
+    local cardWidth = sideBySide and (width - 8) / 2 or width
+    local innerWidth = cardWidth - 32
+    local summaryChildren = {
+        text("summary.routing.summary.today", copy.today, 12, colors.muted, { height = 18, bold = true }),
+    }
     if #totals > 0 then
-        if recent then children[#children + 1] = rule("summary.routing.rule", colors) end
+        local totalFont = height and math.max(26, math.min(40,
+            math.floor(math.min(cardWidth * 0.15, height * 0.125)))) or (cardWidth < 240 and 24 or 28)
+        local cellWidth = (innerWidth - 16) / 2
         local cells = {}
-        local compactCellWidth = (width - 24 - 14) / 2
         for i, total in ipairs(totals) do
             cells[i] = metric("summary.routing." .. total.id, total.value.label, total.value, colors,
-                width < 240 and 22 or 25, not recent and i == 1, compactCellWidth)
+                totalFont, false, cellWidth)
         end
-        children[#children + 1] = row("summary.routing.totals", cells, 14)
-        if primary and primary.data and not recent and not (#totals == 1 and totals[1].value.value == "0") then
-            children[#children + 1] = statusLine("summary.routing.noTrace", copy.noRoutes, colors)
+        summaryChildren[#summaryChildren + 1] = row("summary.routing.totals", cells, 16)
+    elseif error then
+        summaryChildren[#summaryChildren + 1] = statusLine("summary.routing.summary.error",
+            copy[error] or error, colors, true)
+    elseif waiting then
+        summaryChildren[#summaryChildren + 1] = statusLine("summary.routing.summary.waiting", copy.loading, colors)
+    end
+    if error and #totals > 0 then
+        summaryChildren[#summaryChildren + 1] = statusLine("summary.routing.summary.stale",
+            copy.stale .. " · " .. (copy[error] or error), colors, true)
+    end
+    local summary = view.column({ key = "summary.routing.summary", width = cardWidth, padding = 16, gap = 8,
+        style = { background = colors.card, cornerRadius = 13, opacity = colors.cardOpacity },
+        children = summaryChildren })
+
+    local listChildren = {}
+    if #routes > 0 then
+        local trailWidth = cardWidth >= 430 and 128 or (cardWidth >= 300 and 118
+            or (cardWidth >= 220 and 96 or 84))
+        local showTime = cardWidth >= 200 or (height and cardWidth >= 220)
+        local rows = {}
+        for index, route in ipairs(routes) do
+            local status, tone = readings.routeStatus(route)
+            local title = route.model or route.provider or route.agent or "—"
+            local parts = {}
+            if route.agent and route.agent ~= title then parts[#parts + 1] = route.agent end
+            if route.provider and route.provider ~= title then parts[#parts + 1] = route.provider end
+            if route.fallback then parts[#parts + 1] = copy.fallback end
+            local at = route.at and time.parts(route.at)
+            local trail = status
+            if showTime and at then trail = trail .. " · " .. string.format("%02d:%02d", at.hour, at.min) end
+            local hint = title .. "\n" .. trail .. (#parts > 0 and ("\n" .. table.concat(parts, " · ")) or "")
+            local key = "summary.routing.item." .. index
+            rows[#rows + 1] = row(key, {
+                text(key .. ".model", title, 12, colors.text,
+                    { height = 21, bold = true, tooltip = hint }),
+                text(key .. ".state", trail, 11, colors[tone] or colors.muted,
+                    { width = trailWidth, height = 21, textAlign = "end", tooltip = hint }),
+            }, 6)
         end
+        listChildren[#listChildren + 1] = column("summary.routing.items", rows, 4)
+    else
+        local message, warning
+        if error then message, warning = copy[error] or error, true
+        elseif not waiting then message = copy.noRoutes end
+        if message then listChildren[#listChildren + 1] = statusLine("summary.routing.list.state", message, colors, warning) end
     end
-    if error then
-        local message = #children > 0 and (copy.stale .. " · " .. copy[error]) or copy[error]
-        children[#children + 1] = statusLine("summary.routing.error", message, colors, true)
-    elseif waiting and #children == 0 then
-        children[#children + 1] = statusLine("summary.routing.waiting", copy.loading, colors)
+    if #listChildren == 0 then
+        listChildren[1] = statusLine("summary.routing.list.waiting", copy.loading, colors)
     end
-    return { summaryCard("summary.routing", colors, children) }
+    local list = view.column({ key = "summary.routing.list", width = cardWidth, padding = 12, gap = 6,
+        style = { background = colors.card, cornerRadius = 13, opacity = colors.cardOpacity },
+        children = listChildren })
+    if sideBySide then
+        return { row("summary.routing.cards", { summary, list }, 8) }
+    end
+    return { summary, list }
 end
 
 function M.build(context, model)
@@ -638,19 +605,15 @@ function M.build(context, model)
     local themedHeader = view.column({ key = "summary.chrome", width = "fill",
         padding = { horizontal = headerInset, top = headerInset }, children = headerItems, gap = 5 })
     local key = model.overviewMode .. "." .. (model.overviewMode == "quota" and (model.overviewAccountPage or 1) or 1)
-    -- Cards stop growing near their comfortable desktop proportions; taller
-    -- widgets keep the remaining space below instead of stretching the cards.
-    local contentHeight = model.overviewMode == "quota"
-        and math.min(bodyHeight + bottomInset, 340) or nil
     local body = view.scroll({ key = "summary.scroll." .. key, width = "fill", height = "fill", edgeFade = 12,
         children = { view.column({ key = "summary.content." .. key, width = "fill",
-            minHeight = contentHeight, padding = { horizontal = 11, bottom = bottomInset },
+            padding = { horizontal = 11, bottom = bottomInset },
             children = content, gap = cardGap }) } })
     return view.column({ key = "summary", width = "fill", height = "fill", gap = sectionGap,
         children = { themedHeader, body } })
 end
 
-function M.order(context, model)
+function M.orderSections(context, model)
     local colors = controls.palette(context, context.theme.mode)
     local accounts, nodes, names = readings.accounts(model), {}, readings.accountNames(model)
     local function move(key, accountKey, direction, glyph, enabled, hint)
@@ -673,16 +636,21 @@ function M.order(context, model)
         }, 4)
     end
     local close = l10n.tr("lua_widget.magpie_dashboard.close")
-    local header = row("order.header", {
-        text("order.title", l10n.tr("lua_widget.magpie_dashboard.account_order"), 16, colors.text,
-            { bold = true, height = 27 }),
-        controls.iconButton("details.close", 0xF00D, close, colors),
-    })
+    local headerItems = {}
+    if model.detailsOrderOpen then
+        headerItems[#headerItems + 1] = controls.iconButton("order.back", 0xF060,
+            l10n.tr("lua_widget.magpie_dashboard.bar_back"), colors)
+    end
+    headerItems[#headerItems + 1] = text("order.title",
+        l10n.tr("lua_widget.magpie_dashboard.account_order"), 16, colors.text,
+        { bold = true, height = 27 })
+    headerItems[#headerItems + 1] = controls.iconButton("details.close", 0xF00D, close, colors)
+    local header = row("order.header", headerItems)
     local actions = row("order.footer", {
         controls.button("order.reset", l10n.tr("lua_widget.magpie_dashboard.order_reset"),
             "order.reset", nil, false, colors),
     }, 6)
-    return view.column({ key = "order", width = "fill", height = "fill", gap = 6, children = {
+    return {
         view.column({ key = "order.top", width = "fill", padding = { horizontal = 10, top = 8 },
             children = { header } }),
         view.scroll({ key = "order.scroll", width = "fill", height = "fill", edgeFade = 12, children = {
@@ -691,7 +659,12 @@ function M.order(context, model)
         } }),
         view.column({ key = "order.bottom", width = "fill", padding = { horizontal = 10, bottom = 9 },
             children = { actions } }),
-    } })
+    }
+end
+
+function M.order(context, model)
+    return view.column({ key = "order", width = "fill", height = "fill", gap = 6,
+        children = M.orderSections(context, model) })
 end
 
 return M

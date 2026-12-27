@@ -2,6 +2,7 @@ local api = module.require("modules/api.lua")
 local detail = module.require("modules/dashboard.lua")
 local demo = module.require("modules/preview.lua")
 local quotaCurve = module.require("modules/quota_curve.lua")
+local heatmap = module.require("modules/heatmap.lua")
 local bar = module.require("modules/bar.lua")
 local summary = module.require("modules/summary.lua")
 local readings = module.require("modules/readouts.lua")
@@ -15,12 +16,13 @@ local requests = {
     route = { path = "/v1/magpie/trace", read = api.route, interval = 4 },
     today = { path = "/v1/magpie/usage?period=today", read = api.usageTotals, interval = 60 },
     summary = { path = "/v1/magpie/usage/requests?limit=1&period=today", read = api.usageTotals, interval = 60 },
+    days = { path = "/v1/magpie/usage?period=all", read = api.dailyUsage, interval = 300 },
 }
-local pageSlots = { quota = { "quota", "history" }, usage = { "usage" }, routing = { "route", "today" } }
+local pageSlots = { quota = { "quota", "history" }, usage = { "usage", "days" }, routing = { "route", "today" } }
 
 local periods = { today = true, ["7d"] = true, ["30d"] = true, all = true }
 local historyDays = { 45, 7, 2 }
-local curveSlots = 16
+local curveSlots = 15
 
 local function port()
     return math.max(1, math.min(65535, math.floor(tonumber(storage.get("gatewayPort")) or 3425)))
@@ -33,7 +35,7 @@ local function cardTone()
 end
 
 local function newSlots()
-    return { quota = {}, history = {}, usage = {}, route = {}, today = {}, summary = {} }
+    return { quota = {}, history = {}, usage = {}, route = {}, today = {}, summary = {}, days = {} }
 end
 
 local function stop(model, id)
@@ -136,6 +138,7 @@ local function arm(model)
     else
         for _, id in ipairs(readings.groups[model.overviewMode]) do add(readings.sources[id]) end
     end
+    if model.overviewMode == "usage" then add("days") end
     add("quota")
     model.needs = needs
     for id, slot in pairs(model.slots) do
@@ -291,7 +294,31 @@ local function setup(context)
             model.detailOpen = true
             requestCurves(model)
         end
+        if storage.get("previewOrder") == "true" then
+            model.detailsOrderOpen = true
+            model.detailOpen = true
+        end
     end
+    local function updateHeatmap()
+        local days = model.slots.days and model.slots.days.data
+        local grid = heatmap.build(days and days.series or {}, model.metric, time.now())
+        local bytes = heatmap.rgba(grid)
+        local image = model.heatmapImage
+        if image and not pcall(resource.updateImage, image, bytes) then
+            image = nil
+            model.heatmapImage = nil
+        end
+        if not image then
+            local created, handle = pcall(resource.createImage, heatmap.width, heatmap.height, bytes)
+            if created then
+                image = handle
+                model.heatmapImage = image
+            end
+        end
+        model.heatmap = image
+    end
+    model.updateHeatmap = updateHeatmap
+    updateHeatmap()
     model.barOptionsOpen = model.preview and storage.get("previewBarOptions") == "true"
     bar.rebuild(model)
     arm(model)
@@ -390,7 +417,14 @@ local function action(context, model, event)
     elseif id == "summary.account" then
         openPopover(model, "account", event.targetKey, value)
     elseif id == "summary.order" then
+        model.detailsOrderOpen = false
         openPopover(model, "order", "summary.order")
+    elseif id == "details.order" then
+        model.detailsOrderOpen = true
+        widget.invalidate()
+    elseif id == "order.back" then
+        model.detailsOrderOpen = false
+        widget.invalidate()
     elseif id == "order.up" or id == "order.down" then
         setAccountOrder(model, value, id == "order.up" and -1 or 1)
     elseif id == "order.reset" then
@@ -440,6 +474,7 @@ local function action(context, model, event)
         end
     elseif id == "metric" and (value == "tokens" or value == "cost" or value == "calls") then
         model.metric = value
+        if model.updateHeatmap then model.updateHeatmap() end
         widget.invalidate()
     elseif id == "group" and (value == "providers" or value == "models") then
         model.group = value
@@ -457,6 +492,7 @@ local function publish(model, id, data, error)
         end
         if id == "usage" and model.provider == "" then model.providerChoices = data.providers end
         if id == "quota" or id == "history" then requestCurves(model) end
+        if id == "days" and model.updateHeatmap then model.updateHeatmap() end
     else
         slot.error = error
     end
@@ -519,6 +555,7 @@ local function event(context, model, value)
             schedule.after("panel.sync", 100, { whenHidden = "pause" })
         elseif value.action == "closed" then
             model.detailOpen, model.popupKind, model.accountKey, model.activePopoverKey = false, nil, nil, nil
+            model.detailsOrderOpen = false
             model.providerOpen, model.barOptionsOpen = false, false
             schedule.after("panel.sync", 100, { whenHidden = "pause" })
         end
