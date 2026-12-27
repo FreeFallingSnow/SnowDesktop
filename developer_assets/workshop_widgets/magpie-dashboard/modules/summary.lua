@@ -188,6 +188,7 @@ local function quotaRow(account, model, index, labels, colors, layout, now)
         spec.padding = { horizontal = inset, top = solo and 8 or (compact and 4 or 6),
             bottom = solo and 8 or (compact and 5 or 8) }
         spec.gap, spec.children = 4, children
+        spec.flexGrow, spec.justifyContent = math.max(1, #entries), "center"
         return view.column(spec)
     end
     local nameFont = solo and 18 or (width < 195 and 14 or 16)
@@ -227,9 +228,7 @@ local function quotaRow(account, model, index, labels, colors, layout, now)
         spec.children, spec.gap = lines, (solo or layout.room) and 3 or 2
         spec.padding = { horizontal = inset, top = solo and 8 or (compact and 3 or 4),
             bottom = solo and 8 or (compact and 5 or 8) }
-        if layout.room and #entries <= columns then
-            spec.height, spec.justifyContent = layout.room, "center"
-        end
+        spec.flexGrow, spec.justifyContent = math.max(1, #entries), "center"
         return view.column(spec)
     end
     spec.children, spec.gap, spec.alignItems = { name, column(key .. ".readings", lines, 3) }, 9, "center"
@@ -639,9 +638,11 @@ function M.build(context, model)
     local themedHeader = view.column({ key = "summary.chrome", width = "fill",
         padding = { horizontal = headerInset, top = headerInset }, children = headerItems, gap = 5 })
     local key = model.overviewMode .. "." .. (model.overviewMode == "quota" and (model.overviewAccountPage or 1) or 1)
+    local contentHeight = model.overviewMode == "quota" and (bodyHeight + bottomInset) or nil
     local body = view.scroll({ key = "summary.scroll." .. key, width = "fill", height = "fill", edgeFade = 12,
         children = { view.column({ key = "summary.content." .. key, width = "fill",
-            padding = { horizontal = 11, bottom = bottomInset }, children = content, gap = cardGap }) } })
+            minHeight = contentHeight, padding = { horizontal = 11, bottom = bottomInset },
+            children = content, gap = cardGap }) } })
     return view.column({ key = "summary", width = "fill", height = "fill", gap = sectionGap,
         children = { themedHeader, body } })
 end
