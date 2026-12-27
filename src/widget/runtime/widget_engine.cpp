@@ -1564,8 +1564,20 @@ void WidgetEngine::ApplyWidgetHostVisibility(
     if (!visible)
         visible = std::any_of(widget.floating.begin(), widget.floating.end(),
             [](const auto& entry) { return !entry.second.window.closing; });
-    if (!widget.valid || widget.hostVisible == visible)
+    if (!widget.valid) return;
+    const auto timerNow = widget.preview && (!previewOnly_ || !widgetTimerRequestCallback_)
+        ? snowdesktop::widget_runtime::NamedTimerSchedule::TimePoint{
+            std::chrono::milliseconds(snowdesktop::widget_runtime::
+                PreviewMonotonicMilliseconds) }
+        : snowdesktop::widget_runtime::NamedTimerSchedule::Clock::now();
+    const bool timersVisible = visible &&
+        (!widget.desktopOccluded || widget.HasVisibleAuxiliarySurface());
+    const bool timersChanged = widget.namedTimers.SetVisible(timersVisible, timerNow);
+    if (widget.hostVisible == visible)
+    {
+        if (timersChanged) RescheduleNamedTimer(widget);
         return;
+    }
 
     widget.hostVisible = visible;
     if (sharedWork_ && !widget.sharedWorkScope.empty())
@@ -1578,13 +1590,7 @@ void WidgetEngine::ApplyWidgetHostVisibility(
         d2dState_->backgroundCache.Erase(widget.widgetId);
         d2dState_->textLayoutCache.Erase(widget.widgetId);
     }
-    const auto timerNow = widget.preview && (!previewOnly_ || !widgetTimerRequestCallback_)
-        ? snowdesktop::widget_runtime::NamedTimerSchedule::TimePoint{
-            std::chrono::milliseconds(snowdesktop::widget_runtime::
-                PreviewMonotonicMilliseconds) }
-        : snowdesktop::widget_runtime::NamedTimerSchedule::Clock::now();
-    if (widget.namedTimers.SetVisible(visible, timerNow))
-        RescheduleNamedTimer(widget);
+    if (timersChanged) RescheduleNamedTimer(widget);
 
     if (visible)
         (void)widget.animationFrames.SetVisible(true);
@@ -1728,6 +1734,11 @@ void WidgetEngine::SetWidgetDesktopOccluded(const std::wstring& widgetId, bool o
     if (widget.desktopOccluded == occluded) return;
     widget.desktopOccluded = occluded;
     widget.desktopOcclusionResumePending = !occluded && widget.desktopVisible;
+    if (widget.namedTimers.SetVisible(
+            widget.hostVisible &&
+                (!occluded || widget.HasVisibleAuxiliarySurface()),
+            snowdesktop::widget_runtime::NamedTimerSchedule::Clock::now()))
+        RescheduleNamedTimer(widget);
     if (!occluded) return;
     PauseNativeMarqueeClock(widget.desktopMarquee);
     widget.viewTransitions.Clear();
