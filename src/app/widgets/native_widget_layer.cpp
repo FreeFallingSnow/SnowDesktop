@@ -901,16 +901,18 @@ struct NativeWidgetLayer::Impl
                     engine.SetWidgetDesktopVisible(it.contentId, false);
                     continue;
                 }
-                // When the wrapper disappears, keep the preview's HWND and
-                // scene. Both GWLP_USERDATA and the scene key point at Window.
+                // Creating a stack keeps the target on screen, just as
+                // dissolving one keeps its last member. Only the owner ID
+                // changes. GWLP_USERDATA and the scene key both point at Window.
                 const auto& member = it.storageId.empty() ? it.contentId : it.storageId;
-                if (member == it.id || survivor->id != member || windows.contains(member) ||
+                if (it.id == survivor->id || it.storageId != survivor->storageId ||
+                    (it.id != member && survivor->id != member) || windows.contains(survivor->id) ||
                     !EqualRect(&it.rect, &survivor->rect) ||
                     std::ranges::find(next, it.id, &Item::id) != next.end()) continue;
                 if (auto node = windows.extract(it.id); node)
                 {
-                    node.key() = member;
-                    node.mapped().id = member;
+                    node.key() = survivor->id;
+                    node.mapped().id = survivor->id;
                     windows.insert(std::move(node));
                 }
             }
