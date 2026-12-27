@@ -906,6 +906,16 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
         }
         const bool down = event.message == WM_LBUTTONDOWN || event.message == WM_RBUTTONDOWN ||
             event.message == WM_MBUTTONDOWN || event.message == WM_XBUTTONDOWN;
+        if (down && widgetEngine_)
+        {
+            const HWND pressedWindow =
+                snowdesktop::private_pointer::WindowAtPoint(event.point);
+            DWORD pressedProcess = 0;
+            if (pressedWindow)
+                GetWindowThreadProcessId(pressedWindow, &pressedProcess);
+            if (pressedProcess != GetCurrentProcessId())
+                widgetEngine_->DismissExpandedSelects();
+        }
         if (down && dockWindowPreview_ && dockWindowPreview_->TouchOpened() &&
             !dockWindowPreview_->ContainsInteractionPoint(event.point) &&
             !PtInRect(&dockWindowPreviewAnchorScreen_, event.point))

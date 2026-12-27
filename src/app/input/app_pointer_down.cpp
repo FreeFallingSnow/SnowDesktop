@@ -68,6 +68,27 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
     if (rightButtonItemDrag_ ||
         (HasActiveContextMenuSession() && dragSession_.HasContext())) return;
     luaDesktopContentPressed_ = false;
+    if (widgetEngine_)
+    {
+        std::wstring keepWidgetId;
+        if (!luaWidgetPanelRequest_.widgetId.empty() &&
+            LuaWidgetPanelContains(GetLuaWidgetPanelRect(), pt))
+            keepWidgetId = luaWidgetPanelRequest_.widgetId;
+        else
+        {
+            for (size_t n = widgets_.size(); n > 0; --n)
+            {
+                const size_t wi = n - 1;
+                if (!IsLuaDesktopSurface(widgets_[wi]) ||
+                    HitTestStandaloneWidget(wi, pt) != WidgetHit::Content)
+                    continue;
+                if (const auto* content = ResolveLuaWidgetContent(&widgets_[wi]))
+                    keepWidgetId = content->id;
+                break;
+            }
+        }
+        widgetEngine_->DismissExpandedSelects(keepWidgetId);
+    }
     if (!handlingFloatingPopupInput_ && RouteDockBarWidgetPointer(handlingPersistentDockHost_ ? handlingPersistentDockHost_->hwnd : hwnd_,
         message, wp, {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)})) return;
     CancelPopupHover(true);

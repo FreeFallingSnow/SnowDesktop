@@ -648,6 +648,13 @@ public:
     void InvokeClick(const std::wstring& widgetId, int x, int y);
 
     /**
+     * @brief 收起已展开的 view.select，可跳过即将处理本次点击的组件与表面
+     */
+    bool DismissExpandedSelects(const std::wstring& keepWidgetId = std::wstring(),
+        std::string_view keepSurface = {}, std::string_view keepTargetKey = {},
+        int x = 0, int y = 0, int button = 1);
+
+    /**
      * @brief 触发小部件的鼠标事件回调
      * @param widgetId 小部件实例 ID
      * @param callbackName 回调函数名称

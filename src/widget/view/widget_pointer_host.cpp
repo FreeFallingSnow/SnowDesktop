@@ -43,6 +43,61 @@ void WidgetEngine::InvokeClick(const std::wstring& widgetId, int x, int y)
     InvokeMouseEvent(widgetId, "onClick", x, y, 1, 0);
 }
 
+bool WidgetEngine::DismissExpandedSelects(const std::wstring& keepWidgetId,
+    std::string_view keepSurface, std::string_view keepTargetKey,
+    int x, int y, int button)
+{
+    struct PendingSelect
+    {
+        std::size_t widgetIndex;
+        std::string key;
+        std::string surface;
+    };
+    std::vector<PendingSelect> pending;
+    const std::string keepSurfaceName = NormalizeWidgetSurface(keepSurface);
+    const auto collect = [&](std::size_t index, LuaWidget& widget,
+        snowdesktop::widget_runtime::WidgetInteractionRegions& regions,
+        std::string_view surface) {
+        const bool sameWidget = !keepWidgetId.empty() &&
+            widget.widgetId == keepWidgetId;
+        if (sameWidget && keepSurface.empty()) return;
+        const bool sameSurface = sameWidget &&
+            NormalizeWidgetSurface(surface) == keepSurfaceName;
+        const auto keys = regions.ExpandedSelectKeysOutside(
+            sameSurface ? keepTargetKey : std::string_view{});
+        for (const auto& key : keys)
+            pending.push_back({ index, key, std::string(surface) });
+    };
+    for (std::size_t index = 0; index < widgets_.size(); ++index)
+    {
+        auto& widget = widgets_[index];
+        if (!widget.valid || !widget.state) continue;
+        collect(index, widget, widget.interactionRegions, "desktop");
+        if (widget.panelActive)
+            collect(index, widget, widget.panelInteractionRegions,
+                widget.panelSurface.empty() ? "panel" : widget.panelSurface);
+        for (auto& entry : widget.floating)
+        {
+            auto& panel = entry.second;
+            if (panel.panelActive && panel.window.visible && !panel.window.closing)
+                collect(index, widget, panel.panelInteractionRegions, entry.first);
+        }
+    }
+    bool changed = false;
+    for (const auto& select : pending)
+    {
+        if (select.widgetIndex >= widgets_.size()) continue;
+        auto& widget = widgets_[select.widgetIndex];
+        if (!widget.valid || !widget.state) continue;
+        DispatchInteractionAction(widget, select.key, "click", x, y, button,
+            0, 1, false, "pointer", 0, std::nullopt, std::nullopt,
+            select.surface);
+        RuntimeInvalidateHost(widget.widgetId, std::nullopt, select.surface);
+        changed = true;
+    }
+    return changed;
+}
+
 bool WidgetEngine::HasFileDropTarget(const std::wstring& widgetId, int x, int y) const
 {
     const int index = FindWidget(widgetId);
@@ -243,14 +298,8 @@ void WidgetEngine::InvokeMouseEvent(const std::wstring& widgetId, const char* ca
             {
                 targetKey = interactionRegions.ConsumeClickTarget(
                     static_cast<float>(x), static_cast<float>(y));
-                const auto expanded = interactionRegions.ExpandedSelectKeysOutside(
-                    targetKey);
-                for (const auto& selectKey : expanded)
-                {
-                    DispatchInteractionAction(w, selectKey, "click", x, y, button,
-                        0, 1, false, "pointer", 0, std::nullopt, std::nullopt,
-                        eventSurface);
-                }
+                DismissExpandedSelects(w.widgetId, eventSurface, targetKey,
+                    x, y, button);
             }
             else if (std::strcmp(action, "pointerMove") == 0)
             {
