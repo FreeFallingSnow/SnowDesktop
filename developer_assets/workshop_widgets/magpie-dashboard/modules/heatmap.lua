@@ -54,6 +54,13 @@ function M.build(days, metric, now)
         ats = ats, positiveValues = positive }
 end
 
+function M.windowStart(now)
+    local parts = time.parts(now)
+    local info = calendar.dateInfo(isoDate(parts))
+    local weekday = (info.weekday + 5) % 7
+    return isoDate(time.parts(time.add(now, { days = -((M.weeks - 1) * 7 + weekday) })))
+end
+
 function M.levels(grid)
     local positives = grid.positiveValues or {}
     local count = #positives

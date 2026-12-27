@@ -16,7 +16,7 @@ local requests = {
     route = { path = "/v1/magpie/trace", read = api.route, interval = 4 },
     today = { path = "/v1/magpie/usage?period=today", read = api.usageTotals, interval = 60 },
     summary = { path = "/v1/magpie/usage/requests?limit=1&period=today", read = api.usageTotals, interval = 60 },
-    days = { path = "/v1/magpie/usage?period=all", read = api.dailyUsage, interval = 300 },
+    days = { read = api.dailyUsage, interval = 300 },
 }
 local pageSlots = { quota = { "quota", "history" }, usage = { "usage", "days" }, routing = { "route", "today" } }
 
@@ -56,6 +56,109 @@ local function status(error, httpStatus)
     return "offline"
 end
 
+local function isoDate(parts)
+    return string.format("%04d-%02d-%02d", parts.year, parts.month, parts.day)
+end
+
+local function todayDate()
+    return isoDate(time.parts(time.now()))
+end
+
+local function putDay(days, row)
+    if type(row) ~= "table" or type(row.at) ~= "number" then return end
+    local at = row.at
+    if at ~= at or at == math.huge or at == -math.huge then return end
+    days[isoDate(time.parts(at))] = {
+        at = at, calls = tonumber(row.calls) or 0, tokens = tonumber(row.tokens) or 0,
+        cost = tonumber(row.cost) or 0,
+    }
+end
+
+local function mergeDays(days, rows)
+    for _, row in ipairs(rows or {}) do putDay(days, row) end
+end
+
+local function orderedDays(days)
+    local dates = {}
+    for date in pairs(days) do dates[#dates + 1] = date end
+    table.sort(dates)
+    local series = {}
+    for _, date in ipairs(dates) do series[#series + 1] = days[date] end
+    return series
+end
+
+local function cacheDays(model, series)
+    local rows = {}
+    for _, row in ipairs(series or {}) do
+        rows[#rows + 1] = { at = row.at, calls = row.calls, tokens = row.tokens, cost = row.cost }
+    end
+    pcall(storage.set, "usageDaysCache", { version = 1, port = model.port, series = rows })
+end
+
+local function loadDaysCache(model)
+    local cache = storage.get("usageDaysCache")
+    if type(cache) ~= "table" or cache.version ~= 1 or cache.port ~= model.port
+        or type(cache.series) ~= "table" then return nil end
+    local windowStart, today = heatmap.windowStart(time.now()), todayDate()
+    local days = {}
+    for _, row in ipairs(cache.series) do
+        if type(row) == "table" and type(row.at) == "number" then
+            local date = isoDate(time.parts(row.at))
+            if date >= windowStart and date <= today then putDay(days, row) end
+        end
+    end
+    local series = orderedDays(days)
+    if #series == 0 or isoDate(time.parts(series[1].at)) ~= windowStart then return nil end
+    return { series = series }
+end
+
+local function beginDays(model, slot)
+    local today = todayDate()
+    local windowStart = heatmap.windowStart(time.now())
+    local cached = slot.data and slot.data.series or {}
+    local lastAt
+    for _, row in ipairs(cached) do
+        if type(row.at) == "number" and (not lastAt or row.at > lastAt) then lastAt = row.at end
+    end
+    local firstDate = windowStart
+    if not slot.rebuildDays and lastAt then
+        local lastDate = isoDate(time.parts(lastAt))
+        if lastDate >= windowStart and lastDate <= today then
+            firstDate = lastDate
+            if firstDate >= today then firstDate = calendar.addDays(today, -1) end
+            if firstDate < windowStart then firstDate = windowStart end
+            slot.phase = "tail"
+        else
+            slot.phase = "chunk"
+        end
+    else
+        slot.phase = "chunk"
+    end
+    slot.rebuildDays, slot.staging, slot.next = nil, {}, firstDate
+end
+
+local function requestDays(model, slot)
+    local last = calendar.addDays(slot.next, 29)
+    local today = todayDate()
+    if last > today then last = today end
+    local first = slot.next
+    if first == last then first = calendar.addDays(last, -1) end
+    slot.chunkEnd = last
+    local path = "/v1/magpie/usage/requests?period=" .. first .. ".." .. last .. "&limit=1"
+    local taskId, error = task.start("network.request", {
+        url = "http://127.0.0.1:" .. model.port .. path,
+        method = "GET", timeoutMs = 20000, maxBytes = api.responseLimit,
+    })
+    slot.attempt = time.monotonic()
+    if taskId then
+        slot.task = taskId
+    else
+        slot.task, slot.phase, slot.staging = nil, nil, nil
+        slot.error = status(error)
+    end
+    return taskId
+end
+
 local function armBar(model)
     if model.preview then return end
     local seconds = #model.barItems > 1 and model.barSeconds or nil
@@ -90,26 +193,33 @@ local function refresh(model, force)
                 dirty = true
             end
         elseif pending < 2 and not slot.task and not slot.parse
-            and (force or not slot.attempt
+            and (force or (id == "days" and slot.rebuildDays) or not slot.attempt
                 or now - slot.attempt >= spec.interval * 1000) then
-            local path = spec.path
-            if id == "usage" then
-                path = path .. "&period=" .. model.period
-                if model.provider ~= "" then path = path .. "&provider=" .. api.encoded(model.provider) end
-            elseif id == "quota" and slot.useKept then
-                path = "/v1/magpie/quotas?kept=1"
-            elseif id == "history" then
-                path = path .. "?days=" .. historyDays[slot.historyDepth or 1]
+            if id == "days" then
+                if not slot.phase then beginDays(model, slot) end
+                local taskId = requestDays(model, slot)
+                if taskId then pending = pending + 1 end
+                dirty = dirty or not slot.data or not taskId
+            else
+                local path = spec.path
+                if id == "usage" then
+                    path = path .. "&period=" .. model.period
+                    if model.provider ~= "" then path = path .. "&provider=" .. api.encoded(model.provider) end
+                elseif id == "quota" and slot.useKept then
+                    path = "/v1/magpie/quotas?kept=1"
+                elseif id == "history" then
+                    path = path .. "?days=" .. historyDays[slot.historyDepth or 1]
+                end
+                local timeout = (id == "usage" or id == "summary") and 20000 or 5000
+                local taskId, error = task.start("network.request", {
+                    url = "http://127.0.0.1:" .. model.port .. path,
+                    method = "GET", timeoutMs = timeout, maxBytes = api.responseLimit,
+                })
+                slot.task, slot.attempt = taskId, now
+                if taskId then pending = pending + 1 end
+                if not taskId then slot.error = status(error) end
+                dirty = dirty or not slot.data or not taskId
             end
-            local timeout = (id == "usage" or id == "summary") and 20000 or 5000
-            local taskId, error = task.start("network.request", {
-                url = "http://127.0.0.1:" .. model.port .. path,
-                method = "GET", timeoutMs = timeout, maxBytes = api.responseLimit,
-            })
-            slot.task, slot.attempt = taskId, now
-            if taskId then pending = pending + 1 end
-            if not taskId then slot.error = status(error) end
-            dirty = dirty or not slot.data or not taskId
         end
     end
     if dirty then widget.invalidate() end
@@ -282,6 +392,10 @@ local function setup(context)
         curves = {}, curveImages = {}, barIndex = 1, curveAccountIndex = 1, curveWindowIndex = 1,
     }
     display.read(model)
+    if not model.preview then
+        local cached = loadDaysCache(model)
+        if cached then model.slots.days.data = cached end
+    end
     if model.preview then
         demo.populate(model, storage.get("previewState"), api)
         local accountPreview = tonumber(storage.get("previewAccount"))
@@ -441,6 +555,7 @@ local function action(context, model, event)
         if context.surface == "popover" then widget.closePopover()
         else widget.closePanel() end
     elseif id == "refresh" then
+        model.slots.days.rebuildDays = true
         refresh(model, true)
     elseif id == "period" and periods[value] and model.period ~= value then
         model.period = value
@@ -470,6 +585,38 @@ end
 
 local function publish(model, id, data, error)
     local slot = model.slots[id]
+    if id == "days" then
+        if not data then
+            slot.phase, slot.staging, slot.next, slot.chunkEnd = nil, nil, nil, nil
+            slot.error = error
+        else
+            local today = todayDate()
+            mergeDays(slot.staging, data.series)
+            if slot.chunkEnd == today then
+                local merged = {}
+                if slot.phase == "tail" then
+                    local windowStart = heatmap.windowStart(time.now())
+                    for _, row in ipairs(slot.data and slot.data.series or {}) do
+                        local date = isoDate(time.parts(row.at))
+                        if date >= windowStart and date <= today then putDay(merged, row) end
+                    end
+                end
+                for _, row in pairs(slot.staging) do putDay(merged, row) end
+                local series = orderedDays(merged)
+                slot.data, slot.error = { series = series }, nil
+                cacheDays(model, series)
+                if model.updateHeatmap then model.updateHeatmap() end
+                slot.phase, slot.staging, slot.next, slot.chunkEnd = nil, nil, nil, nil
+            else
+                slot.next = calendar.addDays(slot.chunkEnd, 1)
+                if not requestDays(model, slot) then
+                    slot.phase, slot.staging, slot.next, slot.chunkEnd = nil, nil, nil, nil
+                end
+            end
+        end
+        widget.invalidate()
+        return
+    end
     if data then
         slot.data, slot.error = data, nil
         if id == "quota" then
