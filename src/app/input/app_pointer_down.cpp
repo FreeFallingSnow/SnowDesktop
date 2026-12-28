@@ -110,9 +110,9 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
     if (rightButtonItemDrag_ ||
         (HasActiveContextMenuSession() && dragSession_.HasContext())) return;
     luaDesktopContentPressed_ = false;
-    DismissExpandedSelectsForPointer(pt);
     if (!handlingFloatingPopupInput_ && RouteDockBarWidgetPointer(handlingPersistentDockHost_ ? handlingPersistentDockHost_->hwnd : hwnd_,
         message, wp, {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)})) return;
+    DismissExpandedSelectsForPointer(pt);
     CancelPopupHover(true);
     BeginRenameClick(wp, POINT{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)});
     dockPressedClosedCollectionPopup_ = false;
