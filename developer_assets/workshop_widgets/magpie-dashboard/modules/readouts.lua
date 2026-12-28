@@ -80,6 +80,13 @@ function M.orderKey(id)
     return string.format("%016x", hash)
 end
 
+function M.selectedAccount(model, key)
+    if not key then return nil end
+    for _, account in ipairs(model.slots.quota.data or {}) do
+        if M.orderKey(account.id) == key then return account end
+    end
+end
+
 function M.accounts(model)
     local accounts = model.slots.quota.data or {}
     if #model.accountOrder == 0 then return accounts end
@@ -98,6 +105,16 @@ function M.accounts(model)
     return ordered
 end
 
+-- Keep room for headings, balances and tooltips within the 512-node view.
+-- Large lists retain every account, with full charts for the selected one.
+function M.compactQuotas(accounts)
+    local sections = 0
+    for _, account in ipairs(accounts) do
+        sections = sections + math.max(1, #account.windows + (account.balanceTrend and 1 or 0))
+    end
+    return sections > 12
+end
+
 function M.accountNames(model)
     local accounts, ranks, counts, names = model.slots.quota.data or {}, {}, {}, {}
     for _, account in ipairs(accounts) do counts[account.name] = (counts[account.name] or 0) + 1 end
@@ -111,8 +128,7 @@ end
 
 function M.accountPage(model, requested, size)
     local accounts = M.accounts(model)
-    size = size or 5
-    local group = math.max(1, math.min(requested or model.quotaGroup, math.ceil(#accounts / size)))
+    local group = math.max(1, math.min(requested, math.ceil(#accounts / size)))
     local first, last = (group - 1) * size + 1, math.min(group * size, #accounts)
     local page = {}
     for index = first, last do page[#page + 1] = accounts[index] end

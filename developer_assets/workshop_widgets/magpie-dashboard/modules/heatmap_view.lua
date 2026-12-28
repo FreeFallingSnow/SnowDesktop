@@ -30,11 +30,6 @@ end
 function M.build(model, copy, colors, width, key)
     local grid = model.heatmapGrid
     if not grid or not colors.heat then return nil end
-    local levels = heatmap.levels(grid)
-    local weekdays = splitList(l10n.tr("lua_widget.magpie_dashboard.heatmap_weekdays"),
-        fallbackWeekdays)
-    local months = splitList(l10n.tr("lua_widget.magpie_dashboard.heatmap_months"),
-        fallbackMonths)
     local weeks, gap = grid.weeks, 2
     local weekdayWidth = width < 220 and 17 or (width < 320 and 20 or 24)
     local gridWidth = width - weekdayWidth - 4
@@ -71,6 +66,23 @@ function M.build(model, copy, colors, width, key)
         header = controls.row(key .. ".header", { title, legend }, 6)
     end
 
+    local days = model.slots.days
+    if not days.data or #days.data.series == 0 then
+        local message = not days.phase and copy[days.error] or nil
+        if not message then
+            message = days.data and copy.noUsage or l10n.tr("lua_widget.magpie_dashboard.heatmap_loading")
+        end
+        local status = controls.text(key .. ".status", message, 12, colors.muted,
+            { height = gridHeight + 18, textAlign = "center", verticalAlign = "center",
+                textWrap = "wrap", maxLines = 3, tooltip = message })
+        return controls.column(key, { header, status }, 4)
+    end
+
+    local levels = heatmap.levels(grid)
+    local weekdays = splitList(l10n.tr("lua_widget.magpie_dashboard.heatmap_weekdays"),
+        fallbackWeekdays)
+    local months = splitList(l10n.tr("lua_widget.magpie_dashboard.heatmap_months"),
+        fallbackMonths)
     local marks, previousMonth = {}, nil
     for col = 1, weeks do
         local at = time.add(grid.startAt, { days = (col - 1) * 7 + 3 })

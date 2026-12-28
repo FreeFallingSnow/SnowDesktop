@@ -23,10 +23,14 @@ local function metric(item, field)
     return compact(item[field])
 end
 
+local function quotaPercent(item)
+    return item.unlimited and l10n.tr("lua_widget.magpie_dashboard.unlimited")
+        or (item.left and number(item.left, 1) .. "%" or "—")
+end
+
 local function quotaWindow(key, item, colors, amountSize, showReset)
     local label = readings.windowTitle(item)
-    local percent = item.unlimited and l10n.tr("lua_widget.magpie_dashboard.unlimited")
-        or (item.left and number(item.left, 1) .. "%" or "—")
+    local percent = quotaPercent(item)
     local color = not item.left and colors.muted
         or (item.left < 20 and colors.warning or colors.accent)
     local hint = l10n.tr("lua_widget.magpie_dashboard.remaining_trend", label) .. " · " .. percent
@@ -313,12 +317,36 @@ local function quotaCard(model, account, copy, colors, width, tipLimit, index, f
     return card(key, colors, children)
 end
 
+local function compactQuotaCard(account, colors, index)
+    local key = "quota." .. index
+    local amounts = {}
+    for _, window in ipairs(account.windows) do
+        amounts[#amounts + 1] = readings.windowTitle(window) .. " · " .. quotaPercent(window)
+    end
+    if account.balance then amounts[#amounts + 1] = account.balance end
+    local children = { text(key .. ".provider", account.name .. " ›", 16, colors.text, { bold = true }) }
+    if #amounts > 0 then
+        children[#children + 1] = text(key .. ".amounts", table.concat(amounts, "    "), 13, colors.accent,
+            { height = 20, bold = true })
+    end
+    return view.column({ key = key, width = "fill", padding = 12, gap = 4, children = children,
+        style = { background = colors.card, cornerRadius = 12, opacity = colors.cardOpacity },
+        hoverStyle = { background = colors.tab, cornerRadius = 12 },
+        events = { click = { id = "quota.expand", value = readings.orderKey(account.id) } },
+        accessibility = { role = "button", label = account.name } })
+end
+
 local function quotaPage(model, copy, colors, width, focus, account)
     local slot = model.slots.quota
     if not slot.data or (focus and not account) or #slot.data == 0 then
         return { statusCard(copy, colors, slot, copy.noQuota) }
     end
-    local accounts = focus and { account } or readings.accountPage(model)
+    local accounts = focus and { account } or readings.accounts(model)
+    local cards = {}
+    if not focus and readings.compactQuotas(accounts) then
+        for index, entry in ipairs(accounts) do cards[index] = compactQuotaCard(entry, colors, index) end
+        return cards
+    end
     local windows = 0
     for _, entry in ipairs(accounts) do
         for _, window in ipairs(entry.windows) do
@@ -329,7 +357,6 @@ local function quotaPage(model, copy, colors, width, focus, account)
     end
     local dense = not focus and windows > 6
     local tipLimit = dense and (windows <= 12 and 6 or 5) or 14
-    local cards = {}
     for index, entry in ipairs(accounts) do
         cards[index] = quotaCard(model, entry, copy, colors, width, tipLimit, index, focus, dense)
     end
@@ -558,11 +585,18 @@ local function surfaceView(context, model, focus, account, fromBar)
         return view.column({ key = rootKey, width = "fill", height = "fill", gap = 7,
             alignItems = "stretch", children = summary.orderSections(context, model) })
     end
+    if model.expandedQuota and not focus then
+        focus = true
+        account = readings.selectedAccount(model, model.expandedQuota)
+    end
     local caption = focus and account and account.name or copy.details
     local header = {
         text("name", caption, width < 230 and 16 or 18, nil, { bold = true, height = 27 }),
     }
-    if fromBar then
+    if model.expandedQuota then
+        table.insert(header, 1, iconButton("quota.back", 0xF060,
+            l10n.tr("lua_widget.magpie_dashboard.bar_back"), chrome))
+    elseif fromBar then
         header[#header + 1] = controls.button("bar.options",
             l10n.tr("lua_widget.magpie_dashboard.bar_accounts"), "bar.options", nil, false, chrome, "auto", 28)
     end
@@ -580,22 +614,6 @@ local function surfaceView(context, model, focus, account, fromBar)
     local content
     if focus or model.page == "quota" then
         content = quotaPage(model, copy, colors, width, focus, account)
-        if not focus then
-            local _, first, last, count = readings.accountPage(model)
-            if count > 5 then
-                local nav = { text("quota.range", first .. "–" .. last .. " / " .. count, 11,
-                    chrome.muted, { height = 25, textAlign = "center" }) }
-                if first > 1 then
-                    table.insert(nav, 1, iconButton("quota.prev", 0xF053,
-                        l10n.tr("lua_widget.magpie_dashboard.quota_previous"), chrome))
-                end
-                if last < count then
-                    nav[#nav + 1] = iconButton("quota.next", 0xF054,
-                        l10n.tr("lua_widget.magpie_dashboard.quota_next"), chrome)
-                end
-                chromeNodes[#chromeNodes + 1] = row("quota.pagination", nav, 5)
-            end
-        end
     elseif model.page == "usage" then
         chromeNodes[#chromeNodes + 1] = usageTools(model, copy, chrome, width)
         content = usagePage(model, copy, colors, width, context.dpi.scaleX)

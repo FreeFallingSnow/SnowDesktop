@@ -661,21 +661,15 @@ local function updateNextCurve(model)
     end
 end
 
-local function selectedAccount(model, key)
-    if not key then return nil end
-    for _, account in ipairs(model.slots.quota.data or {}) do
-        if readings.orderKey(account.id) == key then return account end
-    end
-end
-
 local function requestCurves(model)
     if not detailNeedsCurves(model) or not model.slots.history.data or not model.slots.quota.data then return end
     model.curveQueue = {}
-    if model.popupKind == "account" then
-        local account = selectedAccount(model, model.accountKey)
+    if model.popupKind == "account" or model.expandedQuota then
+        local account = readings.selectedAccount(model, model.expandedQuota or model.accountKey)
         if account then model.curveQueue[1] = account end
     else
-        model.curveQueue = readings.accountPage(model)
+        local accounts = readings.accounts(model)
+        if not readings.compactQuotas(accounts) then model.curveQueue = accounts end
     end
     local wanted = {}
     for _, account in ipairs(model.curveQueue) do
@@ -710,7 +704,7 @@ local function setup(context)
         preview = context.preview, page = pageSlots[initialPage] and initialPage or "quota",
         previewDetails = previewDetails == true or previewDetails == "true",
         port = port(), cardTone = cardTone(), period = "today", provider = "", metric = "tokens",
-        group = "providers", quotaGroup = 1, slots = newSlots(), providerChoices = {}, needs = {},
+        group = "providers", slots = newSlots(), providerChoices = {}, needs = {},
         curves = {}, curveImages = {}, barIndex = 1, curveAccountIndex = 1, curveWindowIndex = 1,
         ledgerCache = {}, failures = {}, providerCatalog = {}, visible = context.visible == true,
     }
@@ -835,11 +829,8 @@ local function action(context, model, event)
     local id, value = event.id, event.value
     if id == "page" then
         switchPage(model, value)
-    elseif id == "quota.prev" or id == "quota.next" then
-        local _, first, last, total = readings.accountPage(model)
-        local current = math.floor((first - 1) / 5) + 1
-        if id == "quota.prev" and first > 1 then model.quotaGroup = current - 1
-        elseif id == "quota.next" and last < total then model.quotaGroup = current + 1 end
+    elseif id == "quota.expand" or id == "quota.back" then
+        model.expandedQuota = id == "quota.expand" and value or nil
         requestCurves(model)
         widget.invalidate()
     elseif id == "summary.prev" or id == "summary.next" then
@@ -1093,6 +1084,7 @@ local function event(context, model, value)
             schedule.after("panel.sync", 100, { whenHidden = "pause" })
         elseif value.action == "closed" then
             model.detailOpen, model.popupKind, model.accountKey, model.activePopoverKey = false, nil, nil, nil
+            model.expandedQuota = nil
             model.detailsOrderOpen = false
             model.providerOpen, model.barOptionsOpen = false, false
             schedule.after("panel.sync", 100, { whenHidden = "pause" })
@@ -1155,7 +1147,7 @@ local function popup(context, model)
     if kind == "order" then return summary.order(context, model) end
     if kind == "account" then
         local key = opening and opening.accountKey or model.accountKey
-        return detail.account(context, model, selectedAccount(model, key))
+        return detail.account(context, model, readings.selectedAccount(model, key))
     end
     return detail.details(context, model)
 end
