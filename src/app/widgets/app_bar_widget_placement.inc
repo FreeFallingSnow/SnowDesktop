@@ -1307,7 +1307,8 @@ bool DesktopApp::RouteBarWidgetPointer(HWND source, UINT message, WPARAM keys, P
         {
             const bool dockWidget = snowdesktop::IsDockWidgetPosition(widgets_[index].barPlacement.position);
             widgetEngine_->DismissExpandedSelectsAt(active->id, dockWidget ? "dock" : "statusBar",
-                screen.x - bounds.left, screen.y - bounds.top, 1);
+                screen.x - bounds.left, screen.y - bounds.top, 1,
+                MonitorFromPoint(screen, MONITOR_DEFAULTTONEAREST));
         }
         else widgetEngine_->DismissExpandedSelects();
     }

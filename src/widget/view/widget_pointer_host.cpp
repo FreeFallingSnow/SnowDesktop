@@ -46,7 +46,8 @@ void WidgetEngine::InvokeClick(const std::wstring& widgetId, int x, int y)
 bool WidgetEngine::DismissExpandedSelects(const std::wstring& keepWidgetId,
     std::string_view keepSurface, std::string_view keepTargetKey,
     int x, int y, int button,
-    std::optional<std::chrono::steady_clock::time_point> openedBefore)
+    std::optional<std::chrono::steady_clock::time_point> openedBefore,
+    HMONITOR keepMonitor)
 {
     struct PendingSelect
     {
@@ -66,7 +67,8 @@ bool WidgetEngine::DismissExpandedSelects(const std::wstring& keepWidgetId,
             widget.widgetId == keepWidgetId;
         if (sameWidget && keepSurface.empty()) return;
         const bool sameSurface = sameWidget &&
-            NormalizeWidgetSurface(surface) == keepSurfaceName;
+            NormalizeWidgetSurface(surface) == keepSurfaceName &&
+            (!keepMonitor || monitor == keepMonitor);
         const auto keys = regions.ExpandedSelectKeysOutside(
             sameSurface ? keepTargetKey : std::string_view{}, openedBefore);
         for (const auto& key : keys)
@@ -147,7 +149,7 @@ bool WidgetEngine::DismissExpandedSelects(const std::wstring& keepWidgetId,
 }
 
 bool WidgetEngine::DismissExpandedSelectsAt(const std::wstring& widgetId,
-    std::string_view surface, int x, int y, int button,
+    std::string_view surface, int x, int y, int button, HMONITOR monitor,
     std::optional<std::chrono::steady_clock::time_point> openedBefore)
 {
     const std::string normalized = NormalizeWidgetSurface(surface);
@@ -162,11 +164,26 @@ bool WidgetEngine::DismissExpandedSelectsAt(const std::wstring& widgetId,
             {
                 auto& frames = normalized == "dock"
                     ? widget.dockFrames : widget.statusBarFrames;
-                for (auto& [monitor, frame] : frames)
+                if (monitor)
                 {
-                    targetKey = frame.regions.TargetAt(
-                        static_cast<float>(x), static_cast<float>(y));
-                    if (!targetKey.empty()) break;
+                    const auto frame = frames.find(monitor);
+                    if (frame != frames.end())
+                        targetKey = frame->second.regions.TargetAt(
+                            static_cast<float>(x), static_cast<float>(y));
+                }
+                else
+                {
+                    std::string candidate;
+                    bool conflict = false;
+                    for (auto& entry : frames)
+                    {
+                        const auto key = entry.second.regions.TargetAt(
+                            static_cast<float>(x), static_cast<float>(y));
+                        if (key.empty()) continue;
+                        if (candidate.empty()) candidate = key;
+                        else if (candidate != key) { conflict = true; break; }
+                    }
+                    if (!conflict) targetKey = std::move(candidate);
                 }
             }
             else
@@ -175,7 +192,7 @@ bool WidgetEngine::DismissExpandedSelectsAt(const std::wstring& widgetId,
         }
     }
     return DismissExpandedSelects(widgetId, normalized, targetKey,
-        x, y, button, openedBefore);
+        x, y, button, openedBefore, monitor);
 }
 
 bool WidgetEngine::HasFileDropTarget(const std::wstring& widgetId, int x, int y) const
@@ -378,8 +395,12 @@ void WidgetEngine::InvokeMouseEvent(const std::wstring& widgetId, const char* ca
             {
                 targetKey = interactionRegions.ConsumeClickTarget(
                     static_cast<float>(x), static_cast<float>(y));
+                const auto* barSurface = d2dState_ &&
+                    CurrentWidgetSurface(d2dState_) == eventSurface
+                    ? d2dState_->barSurface : nullptr;
                 DismissExpandedSelects(w.widgetId, eventSurface, targetKey,
-                    x, y, button);
+                    x, y, button, std::nullopt,
+                    barSurface && barSurface->regions ? barSurface->monitor : nullptr);
             }
             else if (std::strcmp(action, "pointerMove") == 0)
             {
