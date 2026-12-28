@@ -1579,6 +1579,7 @@ bool DesktopApp::RouteDockBarWidgetPointer(HWND source, UINT message, WPARAM key
     const auto* dock = GetDockContainerAtPoint(desktop);
     if (message == WM_LBUTTONDOWN && dock && dock->GameModeMaskContains(desktop))
     {
+        if (widgetEngine_) widgetEngine_->DismissExpandedSelects();
         ExitGameMode();
         return true;
     }
