@@ -1295,6 +1295,7 @@ void WidgetEngine::CloseWidgetPanelSurface(
     widget.panelViewKeyboardFocusKey.clear();
     widget.panelViewFocusCueVisible = false;
     widget.panelInteractionRegions.CancelPointerPress();
+    widget.panelInteractionRegions.ForgetExpandedSelects();
     const auto transition = widget.panelInteractionRegions.ClearHover();
     if (transition.Changed())
         DispatchInteractionTransition(

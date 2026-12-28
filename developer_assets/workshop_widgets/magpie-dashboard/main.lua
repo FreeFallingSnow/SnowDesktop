@@ -94,7 +94,9 @@ local function orderedDays(days)
 end
 
 local function validDate(value)
-    return type(value) == "string" and value:match("^%d%d%d%d%-%d%d%-%d%d$") ~= nil
+    if type(value) ~= "string" or not value:match("^%d%d%d%d%-%d%d%-%d%d$") then return false end
+    local ok, info = pcall(calendar.dateInfo, value)
+    return ok and type(info) == "table"
 end
 
 local function cacheDays(model, series, coverageStart, coverageEnd)
@@ -1108,7 +1110,7 @@ local function event(context, model, value)
             for id in pairs(model.slots) do stop(model, id) end
             model.slots, model.port = newSlots(), gatewayPort
             model.ledgerCache, model.failures, model.providerCatalog = {}, {}, {}
-            model.provider, model.providerChoices, model.curves, model.curveImages = "", {}, {}, {}
+            model.provider, model.providerChoices, model.curves = "", {}, {}
             model.curveQueue = nil
             model.curveAccountIndex, model.curveWindowIndex = 1, 1
             model.providerOpen = false

@@ -96,6 +96,7 @@ void DesktopApp::ShowBarWidgetDropHint(POINT point)
 
 void DesktopApp::OnMiddleButtonDown(WPARAM wp, LPARAM lp)
 {
+    if (widgetEngine_) widgetEngine_->DismissExpandedSelects();
     ClearDesktopSurfaceKeyboardFocus();
     typeToSelectSession_.Reset();
     if (rightButtonItemDrag_ ||

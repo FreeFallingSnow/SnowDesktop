@@ -1743,6 +1743,7 @@ void DesktopApp::ShowStatusBarContextMenu(snowdesktop::StatusBarAction action, H
 
 void DesktopApp::HandleStatusBarPointerPressed()
 {
+    if (widgetEngine_) widgetEngine_->DismissExpandedSelects();
     // Snapshot before ClearSelection: selected titles and keyboard-retained
     // widget frames can shrink or disappear when their model flags are cleared.
     std::unordered_set<const bool*> clearedFlags;

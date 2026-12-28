@@ -1096,6 +1096,11 @@ void WidgetInteractionRegions::Reset() noexcept
     ++generation_;
 }
 
+void WidgetInteractionRegions::ForgetExpandedSelects() noexcept
+{
+    expandedSince_.clear();
+}
+
 const InteractionRegion* WidgetInteractionRegions::HitTest(
     float x, float y) const noexcept
 {

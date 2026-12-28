@@ -258,6 +258,7 @@ public:
     bool FrameOpen() const noexcept;
     std::string CursorAt(float x, float y) const;
     bool Empty() const noexcept;
+    void ForgetExpandedSelects() noexcept;
     void Reset() noexcept;
 
 private:

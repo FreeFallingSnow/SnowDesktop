@@ -153,6 +153,7 @@ bool DesktopApp::ShowHostInputContextMenu(
 void DesktopApp::OnRightButtonDown(
     PersistentDockHost* dockHost, POINT point)
 {
+    if (widgetEngine_) widgetEngine_->DismissExpandedSelects();
     selectionController_.BeginInteraction();
     pendingPlainSelectionScope_.clear();
     ClearDesktopSurfaceKeyboardFocus();
