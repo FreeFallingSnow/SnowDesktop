@@ -3185,17 +3185,26 @@ struct StatusBar::Impl
                 const POINT point{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
                 if (self->widgetPress)
                 {
+                    if (message != WM_MBUTTONUP && self->owner.pointerPressed)
+                        self->owner.pointerPressed(false);
                     if (message == WM_MBUTTONUP && self->widgetPress == MK_MBUTTON)
                         self->FinishWidgetPress(message, wp, point, HitTestStatusBarItems(self->items, point));
                     return 0;
                 }
                 if (self->orderPress)
                 {
+                    if (message != WM_MBUTTONUP && self->owner.pointerPressed)
+                        self->owner.pointerPressed(false);
                     if (message == WM_MBUTTONUP && self->orderPress->button == MK_MBUTTON)
                         self->FinishOrderPress(point);
                     return 0;
                 }
-                if (!self->InputAvailable() || !self->pressedTray.empty()) return 0;
+                if (!self->InputAvailable() || !self->pressedTray.empty())
+                {
+                    if (message != WM_MBUTTONUP && self->owner.pointerPressed)
+                        self->owner.pointerPressed(false);
+                    return 0;
+                }
                 if (message != WM_MBUTTONUP)
                 {
                     const auto hit = HitTestStatusBarItems(self->items, point);
