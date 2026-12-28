@@ -3431,5 +3431,6 @@
   "statusBar.reserveScreenSpace": "Empêcher les fenêtres agrandies de recouvrir la barre d’état",
   "statusBar.reserveScreenSpace.description": "Réserve de l’espace pour la barre d’état indépendante. Si cette option est désactivée, les fenêtres peuvent la recouvrir. Affichez-la depuis le bord de l’écran.",
   "settings.dock.maximizedAppExceptions": "Ne pas réserver d’espace pour les applications agrandies",
-  "settings.dock.maximizedAppExceptions.description": "Les applications sélectionnées peuvent recouvrir le Dock indépendant de leur écran une fois agrandies. Affichez-le depuis le bord de l’écran."
+  "settings.dock.maximizedAppExceptions.description": "Les applications sélectionnées peuvent recouvrir le Dock indépendant de leur écran une fois agrandies. Affichez-le depuis le bord de l’écran.",
+  "settings.general.thermal.someAvailable": "Certaines mesures de température sont disponibles."
 }

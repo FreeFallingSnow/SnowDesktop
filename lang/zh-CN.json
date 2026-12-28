@@ -3431,5 +3431,6 @@
   "statusBar.reserveScreenSpace": "最大化窗口避开状态栏",
   "statusBar.reserveScreenSpace.description": "为独立状态栏预留屏幕空间。关闭后，窗口可覆盖状态栏，仍可从屏幕边缘唤起。",
   "settings.dock.maximizedAppExceptions": "应用最大化时不预留屏幕空间",
-  "settings.dock.maximizedAppExceptions.description": "所选应用最大化时可覆盖该屏幕的独立 Dock。可从屏幕边缘唤起 Dock。"
+  "settings.dock.maximizedAppExceptions.description": "所选应用最大化时可覆盖该屏幕的独立 Dock。可从屏幕边缘唤起 Dock。",
+  "settings.general.thermal.someAvailable": "已取得部分温度读数。"
 }

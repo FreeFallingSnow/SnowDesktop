@@ -3431,5 +3431,6 @@
   "statusBar.reserveScreenSpace": "Ekranı kaplayan pencereler durum çubuğunu örtmesin",
   "statusBar.reserveScreenSpace.description": "Bağımsız durum çubuğu için yer ayırır. Kapalıyken pencereler çubuğu örtebilir. Çubuğu ekran kenarından çağırabilirsiniz.",
   "settings.dock.maximizedAppExceptions": "Uygulamalar ekranı kapladığında yer ayırma",
-  "settings.dock.maximizedAppExceptions.description": "Seçilen uygulamalar ekranı kapladığında o ekrandaki bağımsız Dock’u örtebilir. Dock’u ekran kenarından çağırabilirsiniz."
+  "settings.dock.maximizedAppExceptions.description": "Seçilen uygulamalar ekranı kapladığında o ekrandaki bağımsız Dock’u örtebilir. Dock’u ekran kenarından çağırabilirsiniz.",
+  "settings.general.thermal.someAvailable": "Bazı sıcaklık değerleri okunabildi."
 }

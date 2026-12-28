@@ -3431,5 +3431,6 @@
   "statusBar.reserveScreenSpace": "Evitar que las ventanas maximizadas cubran la barra de estado",
   "statusBar.reserveScreenSpace.description": "Reserva espacio para la barra de estado independiente. Si desactivas la opción, las ventanas pueden cubrirla. Muéstrala desde el borde de la pantalla.",
   "settings.dock.maximizedAppExceptions": "No reservar espacio al maximizar aplicaciones",
-  "settings.dock.maximizedAppExceptions.description": "Las aplicaciones seleccionadas pueden cubrir el Dock independiente de su pantalla al maximizarse. Muéstralo desde el borde de la pantalla."
+  "settings.dock.maximizedAppExceptions.description": "Las aplicaciones seleccionadas pueden cubrir el Dock independiente de su pantalla al maximizarse. Muéstralo desde el borde de la pantalla.",
+  "settings.general.thermal.someAvailable": "Hay algunas lecturas de temperatura disponibles."
 }

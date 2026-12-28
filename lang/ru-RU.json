@@ -3431,5 +3431,6 @@
   "statusBar.reserveScreenSpace": "Не перекрывать строку состояния развёрнутыми окнами",
   "statusBar.reserveScreenSpace.description": "Резервирует место для отдельной строки состояния. Если отключить, окна смогут её перекрывать. Вызовите строку у края экрана.",
   "settings.dock.maximizedAppExceptions": "Не резервировать место при разворачивании окон",
-  "settings.dock.maximizedAppExceptions.description": "Развёрнутые окна выбранных приложений могут перекрывать отдельную панель Dock на своём экране. Вызовите её у края экрана."
+  "settings.dock.maximizedAppExceptions.description": "Развёрнутые окна выбранных приложений могут перекрывать отдельную панель Dock на своём экране. Вызовите её у края экрана.",
+  "settings.general.thermal.someAvailable": "Доступны показания некоторых датчиков температуры."
 }

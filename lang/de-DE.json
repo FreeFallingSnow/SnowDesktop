@@ -3431,5 +3431,6 @@
   "statusBar.reserveScreenSpace": "Maximierte Fenster halten die Statusleiste frei",
   "statusBar.reserveScreenSpace.description": "Platz für die eigenständige Statusleiste reservieren. Ist die Option aus, können Fenster die Leiste verdecken. Am Bildschirmrand lässt sie sich einblenden.",
   "settings.dock.maximizedAppExceptions": "Keinen Platz für maximierte Apps reservieren",
-  "settings.dock.maximizedAppExceptions.description": "Maximierte Fenster ausgewählter Apps können das eigenständige Dock auf ihrem Bildschirm verdecken. Am Bildschirmrand lässt es sich einblenden."
+  "settings.dock.maximizedAppExceptions.description": "Maximierte Fenster ausgewählter Apps können das eigenständige Dock auf ihrem Bildschirm verdecken. Am Bildschirmrand lässt es sich einblenden.",
+  "settings.general.thermal.someAvailable": "Einige Temperaturmesswerte sind verfügbar."
 }

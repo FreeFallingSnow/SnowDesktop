@@ -3431,5 +3431,6 @@
   "statusBar.reserveScreenSpace": "Zmaksymalizowane okna nie zasłaniają paska stanu",
   "statusBar.reserveScreenSpace.description": "Rezerwuje miejsce na osobny pasek stanu. Po wyłączeniu okna mogą go zasłonić. Możesz go wywołać przy krawędzi ekranu.",
   "settings.dock.maximizedAppExceptions": "Nie rezerwuj miejsca po zmaksymalizowaniu aplikacji",
-  "settings.dock.maximizedAppExceptions.description": "Zmaksymalizowane okna wybranych aplikacji mogą zasłaniać osobny Dock na danym ekranie. Możesz go wywołać przy krawędzi ekranu."
+  "settings.dock.maximizedAppExceptions.description": "Zmaksymalizowane okna wybranych aplikacji mogą zasłaniać osobny Dock na danym ekranie. Możesz go wywołać przy krawędzi ekranu.",
+  "settings.general.thermal.someAvailable": "Dostępne są niektóre odczyty temperatury."
 }
