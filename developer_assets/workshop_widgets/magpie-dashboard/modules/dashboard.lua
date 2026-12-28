@@ -371,7 +371,6 @@ end
 local function usageTools(model, copy, colors, width)
     local period = buttons("period", { "today", "7d", "30d", "all" }, model.period, copy, colors)
     local choices = model.providerChoices or {}
-    if #choices == 0 and model.provider == "" then return period end
     local options = { { key = "all", value = "@all", label = copy.allProviders } }
     local visible, included, selected = {}, {}, nil
     for index, provider in ipairs(choices) do
@@ -392,7 +391,7 @@ local function usageTools(model, copy, colors, width)
     end
     local selector = view.select({ key = "usage-provider", width = width < 345 and "fill" or 138, height = 28,
         selectedValue = model.provider == "" and "@all" or model.provider, options = options,
-        expanded = model.providerOpen == true, fontSize = 11,
+        enabled = #options > 1, expanded = #options > 1 and model.providerOpen == true, fontSize = 11,
         events = { click = { id = "provider.open" }, change = { id = "provider" } },
         style = { foreground = "textPrimary", background = colors.card, cornerRadius = 8 },
         accessibility = { label = copy.providers } })
@@ -400,7 +399,10 @@ local function usageTools(model, copy, colors, width)
     return row("usage-tools", { period, selector }, 4)
 end
 
+local statPadding, statGap, statLabelHeight = 8, 1, 16
+
 local function stat(key, label, amount, detail, color, colors, size, cellWidth, scale)
+    local amountHeight = size + statPadding
     if cellWidth then
         local measured = draw.measureText(amount, size * scale, 0, true).width / scale
         if measured <= 0 then measured = (utf8.len(amount) or #amount) * size * 0.68 end
@@ -408,15 +410,26 @@ local function stat(key, label, amount, detail, color, colors, size, cellWidth, 
     end
     return column(key, {
         text(key .. ".amount", amount, size, color or colors.text,
-            { height = size + 8, bold = true, tooltip = detail }),
-        text(key .. ".label", label, 11, colors.muted, { height = 16 }),
-    }, 1)
+            { height = amountHeight, bold = true, tooltip = detail }),
+        text(key .. ".label", label, 11, colors.muted, { height = statLabelHeight }),
+    }, statGap)
 end
 
-local function usagePage(model, copy, colors, width, scale)
-    local slot = model.slots.usage
+local function usageSummary(slot, copy, colors, width, scale)
     local usage = slot.data
-    if not usage or usage.calls == 0 then return { statusCard(copy, colors, slot, copy.noUsage) } end
+    local small, fourAcross = width < 265, width >= 395
+    local tokenSize, costSize = small and 23 or 29, small and 17 or 21
+    local rowGap = 8
+    if not usage or usage.calls == 0 then
+        -- Reserve the same one or two metric rows while the period changes.
+        local extra = statPadding + statGap + statLabelHeight
+        local height = tokenSize + extra + (fourAcross and 0 or rowGap + costSize + extra)
+        local message = copy[slot.error] or (usage and copy.noUsage or copy.loading)
+        return card("usage.summary", colors, {
+            text("usage.status", message, 13, colors.muted, { height = height,
+                textAlign = "center", verticalAlign = "center", textWrap = "wrap", maxLines = 3 }),
+        })
+    end
     local traffic = l10n.tr("lua_widget.magpie_dashboard.traffic", number(usage.input),
         number(usage.output), number(usage.cache))
     local errors = l10n.tr("lua_widget.magpie_dashboard.errors", number(usage.errors), number(usage.retried))
@@ -428,16 +441,15 @@ local function usagePage(model, copy, colors, width, scale)
         cost = "$" .. compact(usage.cost) .. (usage.unpriced > 0 and "+" or "")
     end
     local tokenValue = compact(usage.tokens)
-    local small, fourAcross = width < 265, width >= 395
     local cellWidth = fourAcross and (width - 50) / 4 or (width - 28) / 2
     local stats = {
         stat("usage.tokens", copy.tokens, tokenValue, number(usage.tokens) .. "\n" .. traffic,
-            colors.accent, colors, small and 23 or 29, cellWidth, scale),
+            colors.accent, colors, tokenSize, cellWidth, scale),
         stat("usage.calls", copy.calls, compact(usage.calls), number(usage.calls) .. "\n" .. errors,
             nil, colors, small and 18 or 21, cellWidth, scale),
         stat("usage.cost", copy.cost, cost, exactCost .. "\n" .. unpriced,
-            nil, colors, small and 17 or 21, cellWidth, scale),
-        stat("usage.cache", copy.cache, cache, nil, nil, colors, small and 17 or 21, cellWidth, scale),
+            nil, colors, costSize, cellWidth, scale),
+        stat("usage.cache", copy.cache, cache, nil, nil, colors, costSize, cellWidth, scale),
     }
     local summary = {}
     if fourAcross then
@@ -446,11 +458,17 @@ local function usagePage(model, copy, colors, width, scale)
         summary[#summary + 1] = row("usage.metrics.one", { stats[1], stats[2] }, 8)
         summary[#summary + 1] = row("usage.metrics.two", { stats[3], stats[4] }, 8)
     end
-    local nodes = { card("usage.summary", colors, summary) }
-    if model.heatmapGrid then
-        local map = heatmapView.build(model, copy, colors, width - 24, "usage.heatmap.view")
-        if map then nodes[#nodes + 1] = card("usage.heatmap", colors, { map }) end
-    end
+    return card("usage.summary", colors, summary)
+end
+
+local function usagePage(model, copy, colors, width, scale)
+    local slot = model.slots.usage
+    local nodes = { usageSummary(slot, copy, colors, width, scale) }
+    local map = heatmapView.build(model, copy, colors, width - 24, "usage.heatmap.view")
+    if map then nodes[#nodes + 1] = card("usage.heatmap", colors, { map }) end
+
+    local usage = slot.data
+    if not usage or usage.calls == 0 then return nodes end
     do
         local chart = { buttons("metric", { "tokens", "cost", "calls" }, model.metric, copy, colors) }
         local values, hints, peak = {}, {}, 0

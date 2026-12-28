@@ -333,7 +333,11 @@ end
 
 local function usageOverview(model, labels, copy, colors, width, height)
     local slot = model.slots.summary
-    if not slot.data then return { controls.statusCard(copy, colors, slot, copy.noUsage) } end
+    local innerWidth = width - 32
+    local hasHeatmap = height and model.heatmapGrid ~= nil and innerWidth >= 150
+    if not slot.data and not (hasHeatmap and model.slots.days.data) then
+        return { controls.statusCard(copy, colors, slot, copy.noUsage) }
+    end
     local names = { tokens = copy.tokens, calls = copy.calls, cost = copy.cost, cache = copy.cache }
     local available = {}
     for _, id in ipairs(readings.groups.usage) do
@@ -341,8 +345,6 @@ local function usageOverview(model, labels, copy, colors, width, height)
         if reading.value ~= "—" then available[id] = reading end
     end
     if height then
-        local innerWidth = width - 32
-        local hasHeatmap = model.heatmapGrid ~= nil and innerWidth >= 150
         local heroFont = math.max(34, math.min(68,
             math.floor(math.min(width * 0.21, height * 0.17))))
         local metricFont = math.max(18, math.min(32,
@@ -413,10 +415,13 @@ local function usageOverview(model, labels, copy, colors, width, height)
                 end
             end
         end
-        if #topItems <= 1 and #bottomItems == 0 then
+        if not slot.data then
+            bottomItems[#bottomItems + 1] = statusLine("summary.usage.state",
+                copy[slot.error] or copy.loading, colors, slot.error ~= nil)
+        elseif #topItems <= 1 and #bottomItems == 0 then
             bottomItems[#bottomItems + 1] = statusLine("summary.usage.state", copy.noUsage, colors)
         end
-        if slot.error then
+        if slot.error and slot.data then
             bottomItems[#bottomItems + 1] = statusLine("summary.usage.stale",
                 copy.stale .. " · " .. copy[slot.error], colors, true)
         end
