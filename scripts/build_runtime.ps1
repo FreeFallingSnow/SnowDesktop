@@ -1,4 +1,4 @@
-param([ValidateSet('dashboard','watch','resource','notes')][string]$RuntimeCommand='dashboard',
+param([ValidateSet('dashboard','watch','resource','notes','feedback')][string]$RuntimeCommand='dashboard',
     [Parameter(ValueFromRemainingArguments=$true)][string[]]$RuntimeArguments=@())
 # Optional Python enhancements never decide whether required tests disappear.
 function Test-BuildNativeExecutable([string]$Path) {
@@ -113,8 +113,8 @@ if($MyInvocation.InvocationName -ne '.') {
         [Console]::Error.WriteLine('Python enhancement unavailable: '+$python.reason+' Use local PowerShell begin/claim/ready-and-wait/status; no dependency was installed.')
         exit 2
     }
-    if($RuntimeCommand -eq 'notes'){
-        & $python.path -X utf8 -B (Join-Path $PSScriptRoot 'build_notes.py') @RuntimeArguments
+    if($RuntimeCommand -in 'notes','feedback'){
+        & $python.path -X utf8 -B (Join-Path $PSScriptRoot ("build_"+$RuntimeCommand+".py")) @RuntimeArguments
         exit $LASTEXITCODE
     }
     $scriptName=if($RuntimeCommand -eq 'watch'){'build_wait_tasks.py'}else{'build_shared_resources.py'}

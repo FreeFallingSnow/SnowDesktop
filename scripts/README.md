@@ -361,7 +361,7 @@ CLI 的兼容目录；每份 Skill 自带 `bin\snowwidget.exe`，并提供 `capa
 
 ## 构建环境诊断与启动恢复
 
-协作流程由通用协调器维护，CLI、看板和 DSH 等适配器共享任务、执行权、批次与证据。适配器只补充所在环境的面板、写入拦截、通知和调用能力。效率与 token 成本问题统一记入[协作系统反馈](COLLABORATION_FEEDBACK.md)，反馈义务见 [AGENTS.md](../AGENTS.md#任务与协作)。
+协作流程由通用协调器维护，CLI、看板和 DSH 等适配器共享任务、执行权、批次与证据。适配器只补充所在环境的面板、写入拦截、通知和调用能力。效率与 token 成本问题统一记入[协作反馈](#协作反馈)，反馈义务见 [AGENTS.md](../AGENTS.md#任务与协作)。
 
 ```bat
 scripts\build.bat diagnose
@@ -628,6 +628,26 @@ scripts\build.bat issue task-b -Batch <batchId> -IssueId <issueId> -IssueState d
 
 看板由协作入口自动启动，地址和手动停启详见 [本地看板](../tools/build-dashboard/README.md)。
 
+
+### 协作反馈
+
+网页看板的「协作反馈」按问题展示当前结论、下一步、修订和证据。写入使用同一任务的 `feedback` 命令。登记和查询不需要加入构建批次。下例用占位的任务和编号说明调用方式，写入前按实际情况替换。
+
+```bat
+scripts\build.bat feedback list --query 状态锁
+scripts\build.bat feedback list --status open --priority P1
+scripts\build.bat feedback show CF-013
+scripts\build.bat feedback add --task TASK_ID --source observed --area 文件与提交 --priority P2 --title "新问题的具体表现" --summary "触发条件和实际结果" --impact "增加的操作" --next "下一步要核对什么"
+scripts\build.bat feedback update CF-123 --rev 1 --task TASK_ID --source code --status verify --summary "已修正的行为和边界" --next "在原场景复测"
+scripts\build.bat feedback update CF-123 --rev 2 --task TASK_ID --source observed --status resolved --summary "原场景已通过" --proof "实际操作、观察结果和证据位置"
+scripts\build.bat feedback repeat CF-123 --rev 3 --task TASK_ID --source observed --summary "再次出现时的现象" --next "核对本次和原场景的差异"
+```
+
+- 先搜再写。`list` 的 `counts` 是总数，`matched` 是本次命中数，可组合 `--query`、`--status`、`--area`、`--priority`。`show` 可读原记录、修订和引用。新增自动分配编号。更新和复发传当前 `rev`，发生冲突时重读同一条，保留其他任务的新证据。
+- `--source report|code|observed` 分别表示反馈、源码核对、实际观察。按已有证据附 `--batch`、`--run`、`--commit`、`--proof` 和 `--impact`。保留原始错误应先移除凭据、个人路径和无关隐私。自由文本含重定向、引号等特殊字符时用 `--stdin`，通过标准输入提供单个 UTF-8 JSON 对象，键与长参数同名、值为单行文本，不与命令行字段重复。编号、操作和修订仍走命令行。
+- `open` 待处理，含仅靠重试或手工绕过的情况。`verify` 待验证，须写清还需核实的场景。两者保留下一步。`resolved` 已解决，仅在有直接源码或实测依据时使用，必须附 `--proof`，不传 `--next`。同一问题再次发生使用 `repeat`，自动回到待处理并保留原结论。迁入前的段落数量不计作复发次数。
+- P0 阻断交付或成果使用，P1 严重妨碍任务推进，P2 增加操作和理解成本。类别可选环境与权限、编译与复用、任务与等待、文件与提交、验收与诊断、打包与激活、看板与适配器、其他。
+- 原始 49 项和共同验证保存在随仓库分发的 `scripts/collaboration_feedback.json`。历史归档保留原编号和原文行号，当前状态依据后续证据重评。新记录和修订保存在本机 `.build/collaboration/feedback/ledger.json`，独立短租约内检查修订并原子替换，上限 8 MiB。状态文件和历史归档都不手改。清理或迁移工作区前备份本机记录，任务归档不会带走这些修订。
 
 ### 版本更新记录
 

@@ -1,6 +1,6 @@
 # SnowDesktop DSH 协作插件
 
-此目录是通用协作系统的 DSH 适配器，以独立 Cordis bundle 提供面板和能力补强。任务生命周期、认领、执行权、恢复和证据语义由[通用协调器](../../scripts/README.md)维护。效率问题统一写入[协作系统反馈](../../scripts/COLLABORATION_FEEDBACK.md)。
+此目录是通用协作系统的 DSH 适配器，以独立 Cordis bundle 提供面板和能力补强。任务生命周期、认领、执行权、恢复和证据语义由[通用协调器](../../scripts/README.md)维护。效率问题统一通过[协作反馈命令](../../scripts/README.md#协作反馈)登记。
 
 插件在配置的 SnowDesktop 仓库内登记调查任务；DSH 的 `tools/execute` 在标准 `write` / `edit` 执行前校验当前批次、编辑轮次和路径归属，再交由宿主执行观察版本、沙箱和文件修改检查。`snow_collaboration` 工具提供 open/status/progress/begin/claim/plan/ready/close/messages/wait-messages/acknowledge。任务登记、事件及编辑授权仍保存在现有协调器中。
 

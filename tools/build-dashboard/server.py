@@ -23,6 +23,7 @@ HISTORICAL_CANDIDATE_SLOT = re.compile(r"[a-f0-9]{16}-[a-z0-9][a-z0-9-]{0,31}")
 SECRET = re.compile(r'''(?i)\b(password|passwd|token|secret|api[_-]?key|authorization|nonce)(["']?\s*[:=]\s*)(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s,;]+)''')
 ASSETS = {"/app-icon.png": "app-icon.png", "/": "index.html", "/app.js": "app.js", "/style.css": "style.css"}
 ASSETS.update({"/notes": "notes.html", "/notes.js": "notes.js", "/notes.css": "notes.css"})
+ASSETS.update({"/feedback.js": "feedback.js", "/feedback.css": "feedback.css"})
 MIME = {".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png"}
 # Full-test results include coverage and retry evidence that can exceed 256 KiB.
 # Keep a finite read bound without rejecting ordinary coordinator records.
@@ -1087,18 +1088,40 @@ class Store:
             self.cache_time = time.monotonic()
             return self.cache
 
-@functools.lru_cache(maxsize=1)
-def notes_model():
+@functools.lru_cache(maxsize=2)
+def dashboard_model(name):
     # The shared renderer is pure. Never load code from a fixture or metadata directory.
-    path = Path(__file__).resolve().parents[2] / "scripts" / "build_notes_view.py"
-    spec = importlib.util.spec_from_file_location("dashboard_notes", path)
+    path = Path(__file__).resolve().parents[2] / "scripts" / ("build_" + name + "_view.py")
+    spec = importlib.util.spec_from_file_location("dashboard_" + name, path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
 
 
+def masked_record(value):
+    if isinstance(value, dict):
+        return {k: masked_record(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [masked_record(v) for v in value]
+    return redact_log(value) if isinstance(value, str) else value
+
+
+def feedback_data(store, route):
+    model = dashboard_model("feedback")
+    folder = plain_path(store.root / "feedback")
+    ledger = read_json(folder, "ledger.json")
+    if ledger is None:
+        ledger = {"schemaVersion": 1, "events": []}
+    if route == "/api/feedback/revision":
+        return {"revision": model.revision(ledger)}
+    archive = read_json(plain_path(store.root.parent.parent / "scripts"), "collaboration_feedback.json")
+    if not archive:
+        raise ValueError("Missing feedback archive")
+    return masked_record(model.project(archive, ledger))
+
+
 def notes_data(store, route):
-    model = notes_model()
+    model = dashboard_model("notes")
     folder = plain_path(store.root / "release-notes")
     if route == "/api/notes":
         versions = [p.stem for p in folder.glob("*.json") if model.VERSION.fullmatch(p.stem)]
@@ -1118,14 +1141,7 @@ def notes_data(store, route):
     if book["schemaVersion"] != 1 or book["version"] != version:
         raise ValueError("Incompatible release record")
 
-    def masked(value):
-        if isinstance(value, dict):
-            return {k: masked(v) for k, v in value.items()}
-        if isinstance(value, list):
-            return [masked(v) for v in value]
-        return redact_log(value) if isinstance(value, str) else value
-
-    return masked(model.project(book, channel, segment))
+    return masked_record(model.project(book, channel, segment))
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -1168,6 +1184,8 @@ class Handler(BaseHTTPRequestHandler):
                 data = self.server.store.snapshot()
             elif path == "/api/history":
                 data = self.server.store.snapshot()["history"]
+            elif path in ("/api/feedback", "/api/feedback/revision"):
+                data = feedback_data(self.server.store, path)
             elif path == "/api/notes" or re.fullmatch(
                     r"/api/notes/[0-9.]{7,19}/[a-z]+(?:/(?:test|candidate|public|review)-[0-9]{1,20})?", path):
                 data = notes_data(self.server.store, path)

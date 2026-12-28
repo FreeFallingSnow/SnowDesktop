@@ -1,13 +1,16 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SnowDesktop · 任务协作</title><link rel="icon" href="/app-icon.png" type="image/png"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/notes.css"></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SnowDesktop · 任务协作</title><link rel="icon" href="/app-icon.png" type="image/png"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/notes.css"><link rel="stylesheet" href="/feedback.css"></head>
 <body><div class="shell">
 <aside id="fixture" hidden>模拟数据，此页面不代表真实构建结果</aside>
 <main class="workspace">
  <aside class="work-sidebar" aria-label="任务协作列表">
   <div class="sidebar-heading"><h1><img class="app-icon" src="/app-icon.png" alt="SnowDesktop">活动</h1><div class="connection"><span id="signal" class="dot"></span><span id="connection">连接中</span></div></div>
   <div class="work-filters"><label><span class="sr-only">搜索活动</span><input id="workSearch" type="search" placeholder="搜索活动、参与者" maxlength="200"></label><label><span class="sr-only">协作状态</span><select id="workFilter"><option value="all">全部状态</option><option value="active">进行中</option><option value="attention">需处理</option><option value="recorded">历史登记</option><option value="done">已结束</option></select></label></div>
-  <button type="button" id="openNotes" aria-controls="notesPane" aria-pressed="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 8h8M8 12h8M8 16h4"/></svg>更新日志<span aria-hidden="true">›</span></button>
+  <nav class="workspace-tools" aria-label="协作记录">
+   <button type="button" id="openNotes" aria-controls="notesPane" aria-pressed="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 8h8M8 12h8M8 16h4"/></svg>更新日志</button>
+   <button type="button" id="openFeedback" aria-controls="feedbackPane" aria-pressed="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-9l-6 4v-4a2 2 0 0 1-1-2V6a2 2 0 0 1 2-2Z"/><path d="M8 9h8M8 13h5"/></svg>协作反馈</button>
+  </nav>
   <p class="list-order">最近活动在前 <span id="workCount"></span></p>
   <div id="workList" class="work-list" aria-label="按时间排序的协作事项"></div>
   <p id="workEmpty" class="empty" hidden>没有匹配的协作事项。</p>
@@ -99,5 +102,33 @@
    </div>
   </div>
  </article>
+ <article id="feedbackPane" aria-labelledby="feedbackTitle" hidden>
+  <div class="fb-main">
+   <button id="closeFeedback" type="button">← 返回活动</button>
+   <div class="fb-heading">
+    <h1 id="feedbackTitle" tabindex="-1">协作反馈</h1>
+    <span id="fbHealth" role="status">正在读取</span><button type="button" id="fbRefresh">刷新</button>
+   </div>
+   <p id="fbError" role="alert" hidden></p>
+   <div id="fbContent" hidden>
+    <div id="fbStats" role="group" aria-label="按处理状态筛选"></div>
+    <div class="fb-filters">
+     <input type="search" id="fbSearch" aria-label="搜索反馈" placeholder="搜索编号、问题、任务或原始证据" maxlength="200">
+     <select id="fbArea" aria-label="问题类别"><option value="">全部类别</option></select>
+     <select id="fbPriority" aria-label="优先级"><option value="">全部优先级</option><option value="P0">P0 · 阻断交付</option><option value="P1">P1 · 妨碍推进</option><option value="P2">P2 · 增加操作</option></select>
+     <select id="fbSort" aria-label="排序"><option value="priority">优先处理</option><option value="latest">最近有记录</option><option value="id">编号顺序</option></select>
+    </div>
+    <div class="fb-info">
+     <span id="fbCount" role="status"></span><button type="button" id="fbReset" hidden>清除筛选</button>
+     <details id="fbGuide"><summary>如何登记</summary>
+      <p>先搜索已有问题。用协作命令登记新问题、补充证据或更新结论。再次出现时沿用原编号，保留之前的解决依据。</p>
+      <code>scripts\build.bat feedback --help</code>
+      <p>待处理包括仍需手工恢复的问题。待验证表示还需复测。历史日期取自证据中明确记录的日期，原文段数不等于发生次数。</p>
+     </details>
+    </div>
+    <div id="fbList"></div>
+   </div>
+  </div>
+ </article>
 </main>
-</div><script src="/app.js"></script><script type="module" src="/notes.js"></script></body></html>
+</div><script src="/app.js"></script><script type="module" src="/notes.js"></script><script type="module" src="/feedback.js"></script></body></html>

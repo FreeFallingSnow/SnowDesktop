@@ -1,7 +1,7 @@
-#openNotes{display:flex;align-items:center;gap:9px;margin:12px 6px 4px;padding:9px 11px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:#364458;text-align:left;font-size:13px;font-weight:500}
-#openNotes span{margin-left:auto;font:20px/1 sans-serif}
-#openNotes svg{color:var(--blue)}
-#openNotes:hover,#openNotes[aria-pressed=true]{background:#e7eefb;color:#244e90;border-color:#d4e1f6}
+.workspace-tools{display:grid;grid-template-columns:1fr 1fr;margin:12px 8px 4px;gap:8px}
+.workspace-tools button{display:flex;align-items:center;justify-content:center;gap:7px;padding:9px 4px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:#364458;font-size:13px;font-weight:500}
+.workspace-tools svg{color:var(--blue)}
+.workspace-tools button:hover,.workspace-tools button[aria-pressed=true]{background:#e7eefb;color:#244e90;border-color:#d4e1f6}
 #notesPane{--sub:#5e6d80;--ink:#222f43;--accent:#265eaf;background:#fff;color:var(--ink);font-size:14px;line-height:1.6;min-width:0;max-height:100dvh;overflow:auto;overflow-wrap:anywhere;container:notes / inline-size;scrollbar-gutter:stable}
 body:has(#fixture:not([hidden])) #notesPane{max-height:calc(100dvh - 40px)}
 .notes-main{max-width:1370px;margin:0 auto;padding:27px clamp(18px,3cqw,48px) 42px}
@@ -15,7 +15,7 @@ body:has(#fixture:not([hidden])) #notesPane{max-height:calc(100dvh - 40px)}
 #notesPane button.primary{background:var(--accent);color:white;border-color:var(--accent)}
 #notesPane button.primary:hover:not(:disabled){background:#124780;color:white}
 #notesPane button:disabled{opacity:.55;cursor:default}
-#notesPane :focus-visible,#openNotes:focus-visible{outline:2px solid #75a5f3;outline-offset:2px}
+#notesPane :focus-visible,.workspace-tools button:focus-visible{outline:2px solid #75a5f3;outline-offset:2px}
 #notesPane #closeNotes{padding:0;min-height:24px;border:0;color:var(--accent);margin-bottom:9px}
 #notesPane :where(.notes-heading,.tools,nav,.line){display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 #health{margin-left:auto;font-size:12px;color:var(--sub)}
