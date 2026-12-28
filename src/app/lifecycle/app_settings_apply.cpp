@@ -2469,7 +2469,10 @@ void DesktopApp::ToggleDesktopPassthrough()
     // CloseAllFloatingDocks also hides every independent content/backdrop
     // pair through the shared visibility rule, including idle desktop Docks.
     if (widgetEngine_)
+    {
+        widgetEngine_->DismissExpandedSelects();
         widgetEngine_->SetAllWidgetDesktopVisible(false);
+    }
     ResetPageNotify();
     ClearOperationHint(operationHintKind_);
     desktopBackdropCompositor_.SetVisible(false);

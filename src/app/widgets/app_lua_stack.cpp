@@ -945,6 +945,10 @@ bool DesktopApp::HandleLuaStackIndicatorPointer(POINT point, bool pressed)
         if (!pressed) luaStackIndicator_.pressedMember.clear();
         return false;
     }
+    // This popup consumes the press before the desktop's ordinary input route.
+    if (pressed && widgetEngine_ && widgetEngine_->DismissExpandedSelects() &&
+        (!IsLuaStackIndicatorVisible() || !PtInRect(&luaStackIndicator_.bounds, point)))
+        return true;
     const size_t index = FindWidgetIndexById(luaStackIndicator_.stackId);
     const bool horizontal = luaStackIndicator_.dockAnchor &&
         snowdesktop::DockStackIndicatorRunsHorizontally(luaStackIndicator_.dockAnchor->edge);

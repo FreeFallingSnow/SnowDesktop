@@ -43,6 +43,8 @@ struct ShellFileOperationStep
     std::wstring destinationName{};
     // Indexed by source. A delayed move must never recycle a replacement file.
     std::shared_ptr<const std::vector<file_history::Identity>> dragIdentities{};
+    // Desktop membership IDs captured before the layout checkpoint, in source order.
+    std::vector<std::string> migrationIdentities{};
 };
 
 ShellFileOperationStep CaptureDragSourceRemoval(std::vector<std::wstring> paths);
@@ -79,6 +81,7 @@ struct ShellFileOperationOutput
 struct ShellFileOperationResult
 {
     std::vector<ShellFileOperationOutput> outputs;
+    bool migrationSourceChanged = false;
 };
 
 struct ShellFileOperationRequest

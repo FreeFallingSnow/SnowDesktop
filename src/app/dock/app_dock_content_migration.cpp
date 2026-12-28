@@ -74,7 +74,11 @@ struct ContentTransfer
         step.destination = moves.front().directory.wstring();
         step.flags = FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT | FOF_RENAMEONCOLLISION;
         if (moves.size() == 1) step.destinationName = moves.front().destinationName;
-        for (const auto& move : moves) step.sources.push_back(move.source.wstring());
+        for (const auto& move : moves)
+        {
+            step.sources.push_back(move.source.wstring());
+            step.migrationIdentities.push_back(move.identity);
+        }
         return request;
     }
 
@@ -646,6 +650,7 @@ void DesktopApp::ContinueDockContentMigration()
             bool needsRetry = false;
             bool usageChanged = false;
             bool moved = false;
+            bool sourceChanged = false;
             std::vector<NativeDesktopDrop> drops;
             std::vector<DesktopItem> additions;
             ULONGLONG lastProgress = 0;
@@ -739,6 +744,7 @@ void DesktopApp::ContinueDockContentMigration()
 
                 const bool moved = committed != 0;
                 batch->moved |= moved;
+                batch->sourceChanged |= transfer->result->migrationSourceChanged;
                 batch->needsRetry |= committed != transfer->moves.size();
                 batch->finished += static_cast<int>(transfer->moves.size());
                 if (batch->finished == batch->total)
@@ -767,7 +773,8 @@ void DesktopApp::ContinueDockContentMigration()
                     publishIdle(returning);
                     if (batch->needsRetry) scheduleRetry();
                     else nextDesktopContentCheck_ = 0; // Ownership may have changed while the Shell was moving files.
-                    if (batch->moved) RequestShellRefresh();
+                    // Recover the original file or clear stale ownership before retrying.
+                    if (batch->moved || batch->sourceChanged) RequestShellRefresh();
                 }
                 else
                 {
@@ -858,30 +865,32 @@ void DesktopApp::ContinueDockContentMigration()
             const bool newRoot = enabled && !PathsEqualInsensitive(desktopContentManagedDirectory_, storageDirectory.wstring());
             auto previousRoot = desktopContentManagedDirectory_;
             if (newRoot) desktopContentManagedDirectory_ = storageDirectory.wstring();
-            std::vector<std::pair<std::wstring, std::string>> previousIdentities;
+            std::vector<std::wstring> addedIdentities;
             for (auto& move : plan.moves)
             {
                 // A recycled copy has a different identity from its survivor. Never
                 // restore the discarded object's identity onto the retained path.
                 if (move.duplicate) continue;
                 const auto key = ToUpperInvariant(move.key);
-                auto& identity = move.identity;
-                const auto previous = desktopContentFileIdentities_.find(key);
-                if (!identity.empty() && (previous == desktopContentFileIdentities_.end() || previous->second != identity))
+                // A retry may precede the complete Shell refresh that reconciles
+                // a replacement. Do not adopt that replacement as the old owner.
+                if (const auto previous = desktopContentFileIdentities_.find(key);
+                    previous != desktopContentFileIdentities_.end())
+                    move.identity = previous->second;
+                else if (!move.identity.empty())
                 {
-                    previousIdentities.emplace_back(key,
-                        previous == desktopContentFileIdentities_.end() ? std::string{} : previous->second);
-                    desktopContentFileIdentities_.insert_or_assign(key, std::move(identity));
+                    addedIdentities.push_back(key);
+                    desktopContentFileIdentities_.emplace(key, move.identity);
                 }
             }
             // Persist ownership before moving, even when the file ID is unchanged.
-            if (!newRoot && previousIdentities.empty() && (plan.moves.empty() || !layoutSavePending_))
+            if (!newRoot && addedIdentities.empty() && (plan.moves.empty() || !layoutSavePending_))
             {
                 submit(std::move(plan.moves), plan.retry);
                 return;
             }
             checkpoint([this, current, submit, scheduleRetry, rescan, plan = std::move(plan),
-                previousRoot = std::move(previousRoot), previousIdentities = std::move(previousIdentities)]
+                previousRoot = std::move(previousRoot), addedIdentities = std::move(addedIdentities)]
                 (Outcome outcome) mutable {
                 dockContentMigrationInFlight_ = false;
                 if (outcome == Outcome::Superseded)
@@ -894,11 +903,7 @@ void DesktopApp::ContinueDockContentMigration()
                     // Leave the source in place until we can save the ordinary layout
                     // identity that will let us find it after an interruption.
                     desktopContentManagedDirectory_ = std::move(previousRoot);
-                    for (auto& [key, previous] : previousIdentities)
-                    {
-                        if (previous.empty()) desktopContentFileIdentities_.erase(key);
-                        else desktopContentFileIdentities_.insert_or_assign(key, std::move(previous));
-                    }
+                    for (const auto& key : addedIdentities) desktopContentFileIdentities_.erase(key);
                     nextDesktopContentCheck_ = UINT64_MAX;
                     scheduleRetry();
                     return;

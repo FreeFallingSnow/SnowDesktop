@@ -64,7 +64,7 @@ void DesktopApp::DismissExpandedSelectsForPointer(POINT pt)
                 const POINT screen{pt.x + virtualLeft_, pt.y + virtualTop_};
                 widgetEngine_->DismissExpandedSelectsAt(active->id,
                     dockWidget ? "dock" : "statusBar",
-                    pt.x - hit->bounds.left, pt.y - hit->bounds.top, 1,
+                    pt.x - hit->contentBounds.left, pt.y - hit->contentBounds.top, 1,
                     MonitorFromPoint(screen, MONITOR_DEFAULTTONEAREST));
                 return;
             }
