@@ -116,9 +116,30 @@ bool WidgetEngine::DismissExpandedSelects(const std::wstring& keepWidgetId,
         const auto* region = regions->Find(select.key);
         if (!region || !region->enabled || !region->hasExpandedProposal ||
             !region->expanded) continue;
-        DispatchInteractionAction(widget, select.key, "click", x, y, button,
-            0, 1, false, "pointer", 0, std::nullopt, std::nullopt,
-            select.surface);
+        if (select.monitor)
+        {
+            auto& frames = select.surface == "dock"
+                ? widget.dockFrames : widget.statusBarFrames;
+            const auto frame = frames.find(select.monitor);
+            if (frame == frames.end()) continue;
+            auto& barFrame = frame->second;
+            WidgetBarSurfaceContext barContext{};
+            barContext.monitor = select.monitor;
+            barContext.dpi = barFrame.dpi;
+            barContext.vertical = barFrame.vertical;
+            barContext.regions = &barFrame.regions;
+            barContext.contentTheme = barFrame.contentTheme;
+            WidgetSurfaceScope surfaceScope(d2dState_,
+                select.surface == "dock" ? "dock" : "statusBar",
+                false, {}, &barContext);
+            DispatchInteractionAction(widget, select.key, "click", x, y, button,
+                0, 1, false, "pointer", 0, std::nullopt, std::nullopt,
+                select.surface);
+        }
+        else
+            DispatchInteractionAction(widget, select.key, "click", x, y, button,
+                0, 1, false, "pointer", 0, std::nullopt, std::nullopt,
+                select.surface);
         RuntimeInvalidateHost(widget.widgetId, std::nullopt, select.surface);
         changed = true;
     }
