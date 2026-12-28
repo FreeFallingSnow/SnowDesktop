@@ -126,7 +126,11 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
     // Outside presses dismiss the shared menu before dispatch, but its drop
     // context stays alive until the menu loop returns. Do not replace it.
     if (rightButtonItemDrag_ ||
-        (HasActiveContextMenuSession() && dragSession_.HasContext())) return;
+        (HasActiveContextMenuSession() && dragSession_.HasContext()))
+    {
+        DismissExpandedSelectsForPointer(pt);
+        return;
+    }
     luaDesktopContentPressed_ = false;
     if (!handlingFloatingPopupInput_ && RouteDockBarWidgetPointer(handlingPersistentDockHost_ ? handlingPersistentDockHost_->hwnd : hwnd_,
         message, wp, {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)})) return;
