@@ -54,6 +54,7 @@ snowdesktop::control::ElementSnapshot DesktopApp::ApplicationControlElements()
         "native-widget-search", "native-widget-buttons-tabs-and-details", "dock-items", "dock-widget", "status-bar-widget", "stack-indicator", "quick-navigation", "lua-accessibility", "modern-menus"};
     result.coveredSurfaces.push_back("status-bar-metric");
     result.coveredSurfaces.push_back("status-bar-show-desktop");
+    result.coveredSurfaces.push_back("status-bar-control-center");
     result.coveredSurfaces.push_back("status-bar-input-method");
     result.coveredSurfaces.push_back("status-bar-input-mode");
     result.coveredSurfaces.push_back("input-method-panel");
@@ -307,7 +308,10 @@ snowdesktop::control::ElementSnapshot DesktopApp::ApplicationControlElements()
             const auto root = "status-bar/" + Key(monitor.szDevice);
             if (!target.widgetId.empty())
                 barWidget(target.widgetId, target.window, frame, root, target.dock);
-            else if (target.showDesktop)
+            else if (target.action == snowdesktop::StatusBarAction::ControlCenter)
+                add(root + "/control-center", {}, "status-bar-control-center", "button",
+                    _LW("statusBar.controlCenter"), frame, frame, target.window, {"click"}).nativeControlKey = "controlCenter";
+            else if (target.action == snowdesktop::StatusBarAction::ShowDesktop)
                 add(root + "/show-desktop", {}, "status-bar-show-desktop", "button",
                     target.tip, frame, frame, target.window, {"click"}).nativeControlKey = "showDesktop";
             else if (!target.metricKey.empty())
@@ -317,7 +321,7 @@ snowdesktop::control::ElementSnapshot DesktopApp::ApplicationControlElements()
                 metric.nativeControlKey = target.metricKey;
                 metric.value = WideToUtf8(target.value);
             }
-            else if (!target.value.empty())
+            else if (target.action == snowdesktop::StatusBarAction::InputMethod)
             {
                 auto& mode = add(root + "/input-mode", {}, "status-bar-input-mode", "button",
                     target.tip, frame, frame, target.window, {"click"});

@@ -76,6 +76,16 @@ An edge reveal sets `revealed` and `topmost` without reserving space or
 changing `showOnlyWhenSummoned`. Merged bars follow the Dock. On older
 hosts skip these checks.
 
+With `statusBarControlCenter:1`, find the intended monitor's
+`status-bar-control-center` button in `ui.snapshot` and left-click its current
+bounds without modifiers. Skip the action if the button is absent. This
+operates SnowDesktop's own panel only. With `statusBarPanelState:1`, check
+`panelOpen` in that monitor's `app.getState.statusBars` entry for built-in
+panels, including resource panels. Click once on empty desktop space outside
+the panel and bar. Allow the panel to finish closing before checking the bar.
+For a standalone summon-only bar, expect `panelOpen`, `revealed` and `visible`
+to clear when no other interaction holds it open.
+
 For an authorized Show Desktop test, check `statusBarShowDesktop:1` and find
 the `status-bar-show-desktop` button in `ui.snapshot`. Skip if either is missing.
 Use `input.pointer` to left-click the center of the current bounds. The status

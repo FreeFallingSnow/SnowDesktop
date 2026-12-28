@@ -177,6 +177,18 @@ applications and above the desktop for a bar yielding its space.
 reports the separate maximized-app rule. `revealed` is a temporary reveal.
 Registration and placement can settle after the rule changes.
 
+With `statusBarPanelState:1`, each entry in `app.getState.statusBars` includes
+`panelOpen`. It reports whether a built-in panel holds that monitor's bar,
+including its closing animation and any queued replacement. A click outside
+can clear `revealed` before `panelOpen` clears. Read `visible` separately after
+the bar finishes moving. Windows flyouts and widget panels are excluded.
+
+With `statusBarControlCenter:1`, `ui.snapshot` lists a visible, unmasked
+`status-bar-control-center` button with `nativeControlKey` set to `controlCenter`
+when the configured action opens the built-in Control Center. A private left
+click toggles that panel. Windows Quick Settings, wheel volume changes and
+device controls inside the panel are outside this route.
+
 With `statusBarShowDesktop:1`, `ui.snapshot` exposes the status bar's Show Desktop
 strip as a `status-bar-show-desktop` button with `nativeControlKey` set to
 `showDesktop` when enabled and available. Hidden and game-masked items are

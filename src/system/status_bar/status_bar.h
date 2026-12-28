@@ -117,6 +117,7 @@ public:
         std::wstring monitorId;
         bool merged, registered, visible, topmost, desktopLayer;
         bool showOnlyWhenSummoned, maximizedAppOverlap, revealed;
+        HMONITOR monitor;
     };
     std::vector<Presentation> InspectPresentation() const;
     // Release a lost device without unregistering the AppBar or sampling demands.
@@ -162,7 +163,7 @@ public:
         std::wstring tip;
         std::wstring value;
         std::string metricKey{};
-        bool showDesktop = false;
+        StatusBarAction action = StatusBarAction::None;
     };
     std::vector<PrivatePointerTarget> PrivatePointerTargets() const;
     bool OwnsPrivatePointerHost(HWND window) const;

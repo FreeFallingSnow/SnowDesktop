@@ -1124,10 +1124,14 @@ struct StatusBar::Impl
                 if (pointer.x == touchRevealCursor->x && pointer.y == touchRevealCursor->y) return;
                 touchRevealCursor.reset();
             }
-            const bool interacting = (owner.interactionSessionProvider && owner.interactionSessionProvider(monitor)) ||
-                private_pointer::Capture() == hwnd || GetFocus() == hwnd;
-            if (revealState.Update(pointer, info.rcMonitor, placedBounds, monitorLayout.position,
-                GetTickCount(), dpi, monitorLayout.edgeRevealGesture, interacting))
+            const bool session = owner.interactionSessionProvider && owner.interactionSessionProvider(monitor);
+            const bool interacting = session || private_pointer::Capture() == hwnd || GetFocus() == hwnd;
+            const bool changed = revealState.Update(pointer, info.rcMonitor, placedBounds, monitorLayout.position,
+                GetTickCount(), dpi, monitorLayout.edgeRevealGesture, interacting);
+            // An outside press can clear the reveal while an owned surface is
+            // still closing. Its eventual release has no second reveal change.
+            if (changed || (!fullscreen && HideIndependentStatusBar(false,
+                monitorLayout.showOnlyWhenSummoned, revealState.Revealed(), session)))
                 CheckFullscreen();
         }
         bool OwnsPointer(POINT clientPoint) const
@@ -3439,6 +3443,7 @@ struct StatusBar::Impl
                 for (const auto& item : self->items)
                     if (item.key == "controlCenter" && item.glyph.empty() && PtInRect(&item.bounds, point))
                     {
+                        if (private_pointer::IsDispatchingVirtualInput()) return 0;
                         const float x = (point.x - item.bounds.left) / (self->dpi / 96.f * (self->mergedDockHeight ? 1.f : self->monitorLayout.scale));
                         if (StatusBarControlPart(x, !item.controlGlyphs[2].empty()) != 1) continue;
                         const bool canceledMenu = self->CancelTrayMenu();
@@ -4294,6 +4299,9 @@ bool IsPrivatePointerItem(const StatusBarItem& item, const StatusBarSettings& se
     if (item.gameModeMasked || IsRectEmpty(&item.bounds)) return false;
     if (item.widget) return !item.widget->id.empty();
     if (item.action == StatusBarAction::ShowDesktop) return settings.showDesktop;
+    if (item.action == StatusBarAction::ControlCenter)
+        return ResolveStatusBarClick(item.action, false, settings, StatusBarSupportsSystemQuickSettings()) ==
+            StatusBarAction::ControlCenter;
     return IsStatusBarMetric(item.action) || item.action == StatusBarAction::InputMethod ||
         (item.action == StatusBarAction::InputMethodPanel && !settings.inputMethodSystemPanel);
 }
@@ -4313,14 +4321,13 @@ std::vector<StatusBar::PrivatePointerTarget> StatusBar::PrivatePointerTargets() 
             MapWindowPoints(window->hwnd, nullptr, reinterpret_cast<POINT*>(&bounds), 2);
             if (item.widget)
                 targets.push_back({window->hwnd, item.widget->id, bounds, IsDockWidgetPosition(item.widget->position), {}, {}});
-            else if (item.action == StatusBarAction::ShowDesktop)
-                targets.push_back({window->hwnd, {}, bounds, false, item.tip, {}, {}, true});
             else if (IsStatusBarMetric(item.action))
                 targets.push_back({window->hwnd, {}, bounds, false, item.tip,
-                    StatusBarDisplayText(item, window->height, window->TrayScale(), window->mergedDockHeight > 0), item.key});
+                    StatusBarDisplayText(item, window->height, window->TrayScale(), window->mergedDockHeight > 0),
+                    item.key, item.action});
             else
                 targets.push_back({window->hwnd, {}, bounds, false, item.tip,
-                    item.action == StatusBarAction::InputMethod ? item.text : std::wstring{}});
+                    item.action == StatusBarAction::InputMethod ? item.text : std::wstring{}, {}, item.action});
         }
     }
     return targets;
@@ -4970,7 +4977,8 @@ std::vector<StatusBar::Presentation> StatusBar::InspectPresentation() const
         result.push_back({id, window->mergedDockHeight != 0, window->appbar.Registered(),
             IsWindowVisible(window->hwnd) != FALSE && !IsIconic(window->hwnd), window->IsPresentationTopmost(),
             window->AllowsOverlap() && window->OnDesktopLayer(), window->monitorLayout.showOnlyWhenSummoned,
-            window->maximizedAppOverlap, window->revealState.Revealed() || window->fullscreenState.Revealed()});
+            window->maximizedAppOverlap, window->revealState.Revealed() || window->fullscreenState.Revealed(),
+            window->monitor});
     }
     return result;
 }

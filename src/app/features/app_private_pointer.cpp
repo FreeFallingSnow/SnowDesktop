@@ -88,8 +88,9 @@ HWND DesktopApp::PrivatePointerWindowAt(POINT point) const
         if (control.depth > hitDepth && Contains(control.window, point)) { hit = control.window; hitDepth = control.depth; }
     }
     if (modal) return hit ? hit : modal;
-    // A disabled row, footer or animating card must not click through to the desktop.
-    if (systemPanel_ && systemPanel_->IsInputMethodOpen() && systemPanel_->ContainsPoint(point))
+    // Only supported rows receive input. Other panel content blocks clicks
+    // from reaching a desktop item beneath the panel.
+    if (systemPanel_ && systemPanel_->ContainsPoint(point))
         return systemPanel_->InputMethodRowAt(point);
     for (const HWND window : {renameInputWindow_, quickNavigation_->hwnd, floatingPopupHwnd_})
         if (Contains(window, point)) return window;

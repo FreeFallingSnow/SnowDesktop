@@ -312,7 +312,8 @@ snowdesktop::control::Value DesktopApp::HandleApplicationControl(
                     {"registered", Boolean(bar.registered)}, {"visible", Boolean(bar.visible)},
                     {"topmost", Boolean(bar.topmost)}, {"desktopLayer", Boolean(bar.desktopLayer)},
                     {"showOnlyWhenSummoned", Boolean(bar.showOnlyWhenSummoned)},
-                    {"maximizedAppOverlap", Boolean(bar.maximizedAppOverlap)}, {"revealed", Boolean(bar.revealed)}}));
+                    {"maximizedAppOverlap", Boolean(bar.maximizedAppOverlap)}, {"revealed", Boolean(bar.revealed)},
+                    {"panelOpen", Boolean(systemPanel_ && systemPanel_->IsOpenForMonitor(bar.monitor))}}));
         return Object({{"processId", Number(GetCurrentProcessId())},
             {"statusBars", std::move(bars)},
             {"runtimeMode", String("complete-desktop-host")},

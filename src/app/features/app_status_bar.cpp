@@ -1878,7 +1878,8 @@ void DesktopApp::SyncStatusBar()
                 const auto control = privateClick ? snowdesktop::private_pointer::KeyState(VK_CONTROL) : GetKeyState(VK_CONTROL);
                 action = snowdesktop::ResolveStatusBarClick(action, (control & 0x8000) != 0,
                     generalSettings_.statusBar, snowdesktop::StatusBarSupportsSystemQuickSettings());
-                if (privateClick && action == snowdesktop::StatusBarAction::SystemInputMethodPanel) return;
+                if (privateClick && (action == snowdesktop::StatusBarAction::SystemInputMethodPanel ||
+                    action == snowdesktop::StatusBarAction::SystemControlCenter)) return;
                 ActivateStatusBar(action, owner, anchor);
             },
             [this](HMONITOR monitor) { CancelStatusBarActivation(monitor); },
