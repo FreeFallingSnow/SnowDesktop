@@ -3163,8 +3163,12 @@ struct StatusBar::Impl
                         (void)self->RouteWidgetPointer(message, wp, point, widgetHit);
                 }
                 else if (widgetHit && self->items[*widgetHit].widget)
-                {
-                        if (self->widgetPress) return 0;
+                    {
+                        if (self->widgetPress)
+                        {
+                            (void)self->RouteWidgetPointer(WM_RBUTTONDOWN, 0, point, widgetHit);
+                            return 0;
+                        }
                         self->widgetPress = MK_LBUTTON;
                         self->widgetPressPoint = point;
                         if (self->RouteWidgetPointer(message, wp, point, widgetHit))
