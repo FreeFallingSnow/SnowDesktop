@@ -3117,7 +3117,11 @@ struct StatusBar::Impl
             case WM_RBUTTONDOWN:
             {
                 if (!touch_input::routingTouch) self->trayTaps.Reset();
-                if (self->orderPress) return 0;
+                if (self->orderPress)
+                {
+                    if (self->owner.pointerPressed) self->owner.pointerPressed(false);
+                    return 0;
+                }
                 if (std::exchange(self->middleTrayPress, {}) && GetCapture() == window) ReleaseCapture();
                 self->lastMiddleTray.reset();
                 const POINT point{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
@@ -3130,6 +3134,7 @@ struct StatusBar::Impl
                     });
                     if (mask != masks.end())
                     {
+                        if (self->owner.pointerPressed) self->owner.pointerPressed(false);
                         const auto onActivated = self->owner.activate;
                         if (onActivated) onActivated(StatusBarAction::ExitGameMode, window, *mask);
                         return 0;
