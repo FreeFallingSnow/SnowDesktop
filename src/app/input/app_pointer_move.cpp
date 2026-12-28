@@ -97,6 +97,9 @@ void DesktopApp::ShowBarWidgetDropHint(POINT point)
 void DesktopApp::OnMiddleButtonDown(WPARAM wp, LPARAM lp)
 {
     const POINT pt{ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
+    auto* dock = GetDockContainerAtPoint(pt);
+    if (!dock || !dock->WidgetAtPoint(pt))
+        DismissExpandedSelectsForPointer(pt);
     ClearDesktopSurfaceKeyboardFocus();
     typeToSelectSession_.Reset();
     if (rightButtonItemDrag_ ||
@@ -107,15 +110,11 @@ void DesktopApp::OnMiddleButtonDown(WPARAM wp, LPARAM lp)
         CommitRename(false);
     if (!luaWidgetPanelRequest_.widgetId.empty() &&
         luaWidgetPanelRequest_.modal)
-    {
-        DismissExpandedSelectsForPointer(pt);
         return;
-    }
     if (mouseDown_ || middleButtonWidgetMove_ || dragSession_.IsActive() ||
         widgetAction_ != WidgetAction::None || largeIconGesture_)
         return;
 
-    auto* dock = GetDockContainerAtPoint(pt);
     if (quickNavigation_->open && !dock) return;
     if (RouteDockBarWidgetPointer(hwnd_, WM_MBUTTONDOWN, wp, pt)) return;
     DismissExpandedSelectsForPointer(pt);
