@@ -154,7 +154,14 @@ void DesktopApp::OnRightButtonDown(
     PersistentDockHost* dockHost, POINT point)
 {
     if (point.x != LONG_MIN && point.y != LONG_MIN)
-        DismissExpandedSelectsForPointer(point);
+    {
+        bool barHit = false;
+        if (dockHost || !IsPointOccludedByOpenPopup(point))
+            barHit = !handlingFloatingPopupInput_ &&
+                RouteDockBarWidgetPointer(dockHost ? dockHost->hwnd : hwnd_,
+                    WM_RBUTTONDOWN, 0, point);
+        if (!barHit) DismissExpandedSelectsForPointer(point);
+    }
     else if (widgetEngine_)
         widgetEngine_->DismissExpandedSelects();
     selectionController_.BeginInteraction();

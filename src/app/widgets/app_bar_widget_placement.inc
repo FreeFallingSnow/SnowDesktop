@@ -1312,6 +1312,7 @@ bool DesktopApp::RouteBarWidgetPointer(HWND source, UINT message, WPARAM keys, P
         }
         else widgetEngine_->DismissExpandedSelects();
     }
+    if (message == WM_RBUTTONDOWN && !hit.empty()) return true;
     if (barWidgetPointer_.window == source &&
         (leftPress || message == WM_MBUTTONDOWN || message == WM_RBUTTONUP)) return true;
     if (message == WM_RBUTTONUP && !hit.empty())
