@@ -39,7 +39,20 @@ function Test-BuildInputPath([string]$Relative) {
     return $true
 }
 
-function Get-BuildInputIdentity([string]$Root) {
+function Get-BatchCommunityTree([string]$Root,$Plan) {
+    $prefix='developer_assets/workshop_widgets'
+    foreach($member in $Plan.tasks){
+        if(Test-OwnershipScopeMatch $prefix $member.requirement.inputs){return ''}
+    }
+    $changes=Invoke-InputGit $Root "--no-optional-locks status --porcelain -z -- $prefix"
+    if($changes.code -ne 0){throw 'Cannot inspect community widget inputs.'}
+    if(-not $changes.output){return ''}
+    $tree=Invoke-InputGit $Root "rev-parse --verify HEAD:$prefix"
+    if($tree.code -ne 0 -or $tree.output.Trim() -notmatch '^[0-9a-f]{40}$'){throw 'Cannot pin the committed community widget tree.'}
+    return $tree.output.Trim()
+}
+
+function Get-BuildInputIdentity([string]$Root,[string]$CommunityTree='') {
     # A slot has no Git index. Never discover its mutable ancestor checkout.
     if((Get-Command Test-CandidateSourceRoot -ErrorAction SilentlyContinue) -and (Test-CandidateSourceRoot $Root)){
         . (Join-Path $PSScriptRoot 'build_candidate.ps1')
@@ -52,6 +65,7 @@ function Get-BuildInputIdentity([string]$Root) {
     $head = if ($headQuery.code -eq 0) { $headQuery.output.Trim() } else { $null }
     $paths = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
     foreach ($path in $listing.output.Split([char]0)) {
+        if($CommunityTree -and $path -like 'developer_assets/workshop_widgets/*'){continue}
         if ($path -and (Test-BuildInputPath $path)) { [void]$paths.Add($path.Replace('\', '/')) }
     }
     # Local presets are intentionally ignored by Git but affect configuration.
@@ -60,6 +74,7 @@ function Get-BuildInputIdentity([string]$Root) {
     [Array]::Sort($ordered, [StringComparer]::Ordinal)
     $content = New-Object Text.StringBuilder
     [void]$content.Append("sha256-repository-inputs-v3`n")
+    if($CommunityTree){[void]$content.Append("community-tree=$CommunityTree`n")}
     $sha = [Security.Cryptography.SHA256]::Create()
     $encoding = New-Object Text.UTF8Encoding($false)
     try {

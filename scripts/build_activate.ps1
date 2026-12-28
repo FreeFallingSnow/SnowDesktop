@@ -34,6 +34,57 @@ function Start-ActivatedApplication([string]$Executable,[string]$Arguments) {
         return Start-Process @options
     }finally{foreach($name in $saved.Keys){[Environment]::SetEnvironmentVariable($name,$saved[$name],'Process')}}
 }
+function Find-ActivationOwner([string]$Executable) {
+    foreach($name in 'SnowDesktopControlWindow','SnowDesktopExtremeGameControl'){
+        $handle=[IntPtr]::Zero
+        $title=if($name -eq 'SnowDesktopControlWindow'){'SnowDesktopControl'}else{$null}
+        while($true){
+            $handle=[SnowDesktop.Build.ActivationControl]::FindWindowEx([IntPtr]::Zero,$handle,$name,$title)
+            if($handle -eq [IntPtr]::Zero){break}
+            [uint32]$ownerId=0
+            [void][SnowDesktop.Build.ActivationControl]::GetWindowThreadProcessId($handle,[ref]$ownerId)
+            $owner=Get-Process -Id $ownerId -ErrorAction SilentlyContinue
+            if($owner -and $owner.Path -eq $Executable -and -not $owner.HasExited){
+                return [pscustomobject]@{process=$owner;window=$handle;className=$name}
+            }
+        }
+    }
+}
+function Test-ActivationImageBusy([string]$Executable) {
+    foreach($instance in @(Get-Process SnowDesktop -ErrorAction SilentlyContinue)){
+        if(-not $instance.HasExited -and (-not $instance.Path -or $instance.Path -eq $Executable)){return $true}
+    }
+    return $false
+}
+function Wait-ActivationHandoff([string]$Executable,$Started,[string]$Digest) {
+    if(-not $Started.WaitForExit(3000)){return $Started.Id}
+    $clock=[Diagnostics.Stopwatch]::StartNew()
+    do{
+        $owner=Find-ActivationOwner $Executable
+        if($owner -and $owner.process.Id -ne $Started.Id -and (Get-FileDigest $Executable) -eq $Digest -and -not $owner.process.HasExited){
+            return $owner.process.Id
+        }
+        Start-Sleep -Milliseconds 200
+    }while($clock.Elapsed.TotalSeconds -lt 5)
+    throw ('Startup process exited ('+$Started.ExitCode+'). No handoff to the installed control window was confirmed.')
+}
+function Get-ActivationWidgetDrift([string]$Root,[string]$TargetRoot,$Current,$Changes) {
+    $widgets=@($Changes|Where-Object {$_.path.Replace('\','/') -like 'widgets/*'})
+    if(-not $widgets.Count -or -not $Current){return}
+    $previous=Read-CandidateArtifact $Root $Current.runId $Current.artifactDigest -ManifestOnly
+    $hashes=@{}
+    foreach($item in $previous.manifest.files){$hashes[$item.path]=$item.sha256}
+    foreach($file in $widgets){
+        $target=Resolve-CandidatePath $TargetRoot $file.path
+        if(-not [IO.File]::Exists($target)){continue}
+        $installed=Get-FileDigest $target
+        if($hashes[$file.path] -eq $installed){continue}
+        $source=Resolve-CandidatePath $Root $file.path
+        [pscustomobject]@{path=$file.path;installed=$installed;previous=$hashes[$file.path];incoming=$file.sha256;
+            lastWriteUtc=[IO.File]::GetLastWriteTimeUtc($target).ToString('o')
+            matchesCheckout=([IO.File]::Exists($source) -and (Get-FileDigest $source) -eq $installed)}
+    }
+}
 function Invoke-BuiltRuntimeActivation([string]$Root,$Artifact,[scriptblock]$CheckCancellation={},[string]$RollbackFrom='') {
     if(-not $Artifact.manifest.productRuntime -or $Artifact.manifest.configuration -ne 'Release'){
         return [pscustomobject]@{status='not-product-release';runId=$Artifact.manifest.runId}
@@ -113,24 +164,17 @@ function Invoke-BuiltRuntimeActivation([string]$Root,$Artifact,[scriptblock]$Che
         Initialize-BuildActivationControl
         $process=$null;$controlClock=[Diagnostics.Stopwatch]::StartNew()
         do{
-            foreach($className in 'SnowDesktopControlWindow','SnowDesktopExtremeGameControl'){
-                $window=[IntPtr]::Zero
-                $windowTitle=if($className -eq 'SnowDesktopControlWindow'){'SnowDesktopControl'}else{$null}
-                while($true){
-                    $window=[SnowDesktop.Build.ActivationControl]::FindWindowEx([IntPtr]::Zero,$window,$className,$windowTitle)
-                    if($window -eq [IntPtr]::Zero){break}
-                    [uint32]$ownerId=0
-                    [void][SnowDesktop.Build.ActivationControl]::GetWindowThreadProcessId($window,[ref]$ownerId)
-                    $observed=Get-Process -Id $ownerId -ErrorAction SilentlyContinue
-                    if($observed -and $observed.Path -eq $executable){$process=$observed;break}
-                }
-                if($process){break}
+            $control=Find-ActivationOwner $executable
+            if($control){
+                $process=$control.process;$window=$control.window;$className=$control.className;$ownerId=$process.Id
             }
-            $waitingForControl=-not $process -and @(Get-Process SnowDesktop -ErrorAction SilentlyContinue|Where-Object Path -eq $executable).Count
+            $waitingForControl=-not $process -and (Test-ActivationImageBusy $executable)
             if(-not $waitingForControl -or $controlClock.Elapsed.TotalSeconds -ge 4){break}
             & $CheckCancellation
             Start-Sleep -Milliseconds 200
         }while($true)
+        $retry='scripts/build_activate.ps1 -ArtifactRun '+$result.runId
+        if($RollbackFrom){$retry+=' -RollbackFrom '+$RollbackFrom}
         $arguments=''
         if($process){
             $result.oldPid=$ownerId
@@ -145,10 +189,7 @@ function Invoke-BuiltRuntimeActivation([string]$Root,$Artifact,[scriptblock]$Che
                 $arguments=([regex]::Replace($arguments,'(^|\s)--(?:(?:wait-for-pid|watch-process-handle)=\d+|restore-extreme-game-mode)(?=\s|$)',' ')).Trim()
             }
         }elseif($waitingForControl){
-            $retry='scripts/build_activate.ps1 -ArtifactRun '+$result.runId
-            if($RollbackFrom){$retry+=' -RollbackFrom '+$RollbackFrom}
-            Set-Field $result 'retry' $retry
-            throw "The target application is running without its control window; runtime was retained. Retry this same saved Run using $retry."
+            throw 'The target application is running without its control window or its identity is unavailable. Runtime retained.'
         }
         $changes=@($Artifact.manifest.files|Where-Object{
             $target=Resolve-CandidatePath $targetRoot $_.path
@@ -164,13 +205,24 @@ function Invoke-BuiltRuntimeActivation([string]$Root,$Artifact,[scriptblock]$Che
             }
             return $result
         }
+        if(-not $RollbackFrom){
+            $drift=@(Get-ActivationWidgetDrift $Root $targetRoot $current $changes)
+            if($drift.Count){
+                Set-Field $result 'widgetDrift' $drift
+                [Console]::Error.WriteLine('Activation would replace locally modified widgets: '+(($drift|ForEach-Object path) -join ', '))
+                if(@($drift|Where-Object matchesCheckout).Count){throw 'Installed widget changes match the checkout but differ from the candidate. Local runtime retained. Review a newer candidate before activation.'}
+            }
+        }
         $backup=Resolve-CandidatePath $Root ('.build/activation-backups/'+$result.runId+'-'+[Guid]::NewGuid().ToString('N'))
         [void][IO.Directory]::CreateDirectory($backup);$result.backup=$backup
         & $CheckCancellation
         if($process){
-            if(-not [SnowDesktop.Build.ActivationControl]::PostMessage($window,0x10,[IntPtr]::Zero,[IntPtr]::Zero)){throw 'Graceful application exit request failed.'}
+            $confirmed=Find-ActivationOwner $executable
+            if(-not $confirmed -or $confirmed.window -ne $window -or $confirmed.process.Id -ne $ownerId -or $process.HasExited){throw 'Control owner changed before graceful exit. Runtime retained.'}
+            if(-not [SnowDesktop.Build.ActivationControl]::PostMessage($window,0x10,[IntPtr]::Zero,[IntPtr]::Zero)){throw 'Graceful application exit request failed. Runtime retained.'}
             if(-not $process.WaitForExit(15000)){throw 'Application did not exit gracefully; runtime was retained.'}
         }
+        if(Test-ActivationImageBusy $executable){throw 'Another process took over the installed application during exit. Runtime retained.'}
         $replaced=[Collections.Generic.List[object]]::new()
         try{
             foreach($file in $changes){
@@ -192,13 +244,17 @@ function Invoke-BuiltRuntimeActivation([string]$Root,$Artifact,[scriptblock]$Che
             $null=Read-SnowDesktopDeploymentManifest -BuildOutput $targetRoot
             if($process){
                 $started=Start-ActivatedApplication $executable $arguments
-                if($started.WaitForExit(3000)){throw ('New application exited during startup: '+$started.ExitCode)}
-                $result.newPid=$started.Id
+                Set-Field $result 'startupPid' $started.Id
+                $expected=@($Artifact.manifest.files|Where-Object path -eq 'SnowDesktop.exe')[0].sha256
+                $result.newPid=Wait-ActivationHandoff $executable $started $expected
             }
             $result.sha256=Get-FileDigest $executable
             $result.replacedFiles=$changes.Count;$result.status=if($process){'activated'}else{'installed'}
         }catch{
             $installError=$_
+            if(Test-ActivationImageBusy $executable){
+                throw "Restoration withheld because a live image may still be in use. Backup retained. $($installError.Exception.Message)"
+            }
             for($index=$replaced.Count-1;$index -ge 0;$index--){
                 $item=$replaced[$index]
                 if([IO.File]::Exists($item.target)){[IO.File]::Move($item.target,$item.backup+'.failed')}
@@ -212,7 +268,15 @@ function Invoke-BuiltRuntimeActivation([string]$Root,$Artifact,[scriptblock]$Che
             throw $installError
         }
         return $result
-    }catch{$result.error=$_.Exception.Message;if($result.status -eq 'pending'){$result.status='failed'};return $result}
+    }catch{
+        $result.error=$_.Exception.Message
+        if($result.status -eq 'pending'){$result.status='failed'}
+        if((Get-Variable retry -Scope Local -ErrorAction SilentlyContinue) -and -not (Get-Field $result 'widgetDrift')){
+            Set-Field $result 'retry' $retry
+            $result.error+=" After checking process identity, reuse the saved files with $retry"
+        }
+        return $result
+    }
     finally{
         $result.completedUtc=[DateTime]::UtcNow.ToString('o')
         if($lease){

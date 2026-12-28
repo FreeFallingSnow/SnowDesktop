@@ -1,5 +1,6 @@
 """Save an exact set of owned language keys under the coordinator's Git lease."""
 import argparse
+import contextlib
 import hashlib
 import json
 import os
@@ -8,6 +9,7 @@ import secrets
 import subprocess
 import sys
 import tempfile
+import time
 
 sys.dont_write_bytecode = True
 from build_shared_resources import (
@@ -231,10 +233,26 @@ def publish_ref(root, pending, intent):
            intent['ref'], receipt['commit'], receipt['parent'])
 
 
+@contextlib.contextmanager
+def commit_lease(path, timeout=5):
+    """Retry acquisition only. Never replay the transaction or a failed write."""
+    deadline = time.monotonic() + timeout
+    with contextlib.ExitStack() as stack:
+        while True:
+            try:
+                stack.enter_context(lease(path))
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(.05)
+        yield
+
+
 def assert_registration(root, folder, args, request_ids):
     if not HEX.fullmatch(args.batch) or args.revision < 0:
         raise ValueError('A registered batch and edit revision are required')
-    with lease(folder / 'state.lock'):
+    with commit_lease(folder / 'state.lock'):
         state = strict_json((folder / 'state.json').read_text(encoding='utf-8-sig'))
         if state['schemaVersion'] != 1 or Path(state['repositoryRoot']).resolve() != root:
             raise ValueError('Repository identity differs from the collaboration state')
@@ -272,7 +290,7 @@ def commit(args):
         raise ValueError('Provide 1..128 applied resource request IDs')
     # The process that actually modifies Git owns the lease. Caller termination
     # cannot let a second writer into an unfinished index/ref transaction.
-    with lease(folder / 'git.lock'):
+    with commit_lease(folder / 'git.lock'):
         return commit_locked(root, folder, args, request_ids)
 
 

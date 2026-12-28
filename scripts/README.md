@@ -379,6 +379,8 @@ scripts\build.bat status MY_TASK -Compact
 
 ### 预览与本地化诊断
 
+`preview.bat` 在启动前输出实际程序路径、版本、修改时间和 SHA-256。`-DryRun` 仅显示实参和可用的文件身份。默认程序较旧时先对照对应 Run，再用 `-Executable` 选定已有文件。
+
 ```bat
 scripts\preview.bat -Help
 scripts\preview.bat native -Component control-panel -Out .codex-probes\control-panel -Appearance dark
@@ -501,6 +503,10 @@ scripts\build.bat acceptance-commit ID -TaskRevision T -AcceptanceId A -MessageF
 区间使用同一系统启动周期内的 QPC 单调计数；UTC 只用于显示，跨重启或无法取得时钟身份时明确未记录耗时。
 参见 [Windows 高精度计时说明](https://learn.microsoft.com/en-us/windows/win32/sysinfo/acquiring-high-resolution-time-stamps)。
 事后收到验收反馈可用 `acceptance-record` 登记。可省略 `-SourceTask` 使用当前任务，也可指定通过 `task-new` 连续关系追溯的已完成前序任务。回执保存候选原需求和引用，持续时间标记 `unknown-start`。无文件差异的通过或失败记录用 `acceptance-commit` 保存，消息首行使用 `verify`，自动附验收 ID，重试返回原提交。
+
+有回收凭证且原运行文件已删除时，补录核对归档清单。共同批次失败但输入稳定、产品与该成员检查均通过时，也可按原成员补录。两者只保留 `reported` 与 `reportedOutcome`，不生成通过证明，不改变整批结论，不可用于 `acceptance-commit`。缺少回收凭证、存留文件已改动或候选绑定失效时仍拒绝。
+
+含重定向符、引号的原话用 `-TextFile <UTF-8 JSON 文件>` 传入，文件放在任务临时目录。对象可含 `Reference`、`Notes`、`AcceptanceCriterion`。任务阶段或关闭可用同一参数传 `Progress`、`Blocker`。每个字段只提供一次。
 只读看板与悬浮窗分别展示逐条测试证据和人工验收。
 观测文件每 Run 的读取预算为 4 MiB / 100 文件，超限保留原始记录并报告不可用；界面任务区间只显示最近80项，标注省略数。
 观测能力本身不构成提速证明，性能比较仍需相同输入、工具链、缓存和外部负载下的独立基线。
@@ -541,6 +547,16 @@ ETL 包含同一录制窗口内的系统活动；应用内的组件、绘制和�
 显示器合成时钟由 Perfetto 报告单列，作为显示节奏参考。实体屏的透明度和流畅观感仍按实际产品入口验收。
 
 ## 协作协议 v2：登记、计划与阻塞等待
+
+`begin` 在独立执行持有输出锁时等待。短时 Git 占用期间先释放状态锁，恢复后再检查登记、修订及归属。超时可用 `-WaitSeconds` 控制。替换认领后仍有本任务的修改留在范围外时会提醒。语言提交只在获取 Git 锁和状态锁时分别等待至多 5 秒，拿锁后重新核对登记和回执。
+
+需执行的计划会在冻结前核对实际提交进程的工具链与执行额度锁。拒写时先用 `diagnose` 核对调用环境，再从匹配的可写终端按原批次和修订续等。权重提示参考本机已配置的 CTest 清单，最终按候选清单准入。成员需求不匹配时按提示更新对应计划。
+
+普通宿主批次遇到未提交的独立社区组件改动时，固定 `developer_assets/workshop_widgets` 的已提交 Git 树，身份记在 `communityTree`。显式把组件路径列入计划输入、独立组件检查和本地预览仍读取工作版本。原始工作区文件不会被替换。
+
+候选切换或观察环境改变后，`wait` 保留原结论和路径，当前输入无法确认时另报 `observationError`，原通过批次的观察退出码为 5。`recover` 默认精简，`-FullResult` 读取原对象。已关闭的空文档登记只允许按原修订显式撤回，须已通过检查、没有认领、语言键、续修义务或独立结果。
+
+冻结时小范围认领保存逐文件摘要。提交只比较请求范围，已交接或变化的路径仍会拒绝。老检查点及超过 512 项的范围继续整体核对。未重开编辑的续修成员可沿用原检查点保存未变文件，原归属顺序仍有效。
 
 宿主参与范围先按[根规则](../AGENTS.md#任务与协作)选择。以下 `begin/claim/plan/ready/commit` 流程用于 `host` 任务；`independent` 任务只维护 Task，见[宿主参与与独立任务](#宿主参与与独立任务)。
 
@@ -588,7 +604,7 @@ rem begin 成功返回后才能修复文件；使用新 editRevision 重报 plan
 第4版批次的所有要求均明确豁免宿主构建和测试时，在检查、需求修订及输入核对通过后直接归档 `skipped/not-required`。
 这种空计划只使用协调状态事务和原有 Git 协作检查，无需取得构建租约、复制候选或启动执行器。
 
-宿主模块已有定向观察且正式用例无对应场景时，可用 `plan -Scope module -Suites none -TemporaryVerification "验证入口、输入和观察条件"` 声明标准 Release 加独立临时验证，并在 `-Reason` 记录豁免依据。该文字随冻结计划保存，临时验证完成前保持待验，执行器不把它作为命令执行。产品与正式测试都需要时，新候选以测试预设配置产品，以同 Run、计划哈希、缓存及 CTest 清单核对后复用该次配置。
+宿主模块可用 `-TemporaryVerification "验证入口、输入和观察条件"` 同时记录独立临时观察与既有测试。用 `-Suites selected -Tests 名称` 保留定向集合，确实豁免时用 `-Suites none` 并在 `-Reason` 记录依据。观察文字随计划保存，执行器不会把它当作命令，也不会因测试通过就判定观察已完成。产品与正式测试都需要时，新候选以测试预设配置产品，以同 Run、计划哈希、缓存及 CTest 清单核对后复用该次配置。
 
 第4版批次中，`docs`、`component` 或 `tool` 的 `none` 计划可以显式加 `-Independent`。
 此选项用于已经核对可独立完成的宿主参与任务。`-Inputs` 必须覆盖自己的认领路径和这次检查需要读取的文件。
@@ -638,14 +654,15 @@ scripts\build.bat feedback list --query 状态锁
 scripts\build.bat feedback list --status open --priority P1
 scripts\build.bat feedback show CF-013
 scripts\build.bat feedback add --task TASK_ID --source observed --area 文件与提交 --priority P2 --title "新问题的具体表现" --summary "触发条件和实际结果" --impact "增加的操作" --next "下一步要核对什么"
-scripts\build.bat feedback update CF-123 --rev 1 --task TASK_ID --source code --status verify --summary "已修正的行为和边界" --next "在原场景复测"
-scripts\build.bat feedback update CF-123 --rev 2 --task TASK_ID --source observed --status resolved --summary "原场景已通过" --proof "实际操作、观察结果和证据位置"
+scripts\build.bat feedback close CF-123 --rev 1 --task TASK_ID --source code --summary "修复内容和边界" --proof "代码位置和检查结果" --check "下次遇到同类任务时由 Agent 核对的行为"
+scripts\build.bat feedback reopen CF-123 --rev 2 --task TASK_ID --source code --summary "发现遗漏的入口" --next "补齐这个入口"
 scripts\build.bat feedback repeat CF-123 --rev 3 --task TASK_ID --source observed --summary "再次出现时的现象" --next "核对本次和原场景的差异"
 ```
 
 - 先搜再写。`list` 的 `counts` 是总数，`matched` 是本次命中数，可组合 `--query`、`--status`、`--area`、`--priority`。`show` 可读原记录、修订和引用。新增自动分配编号。更新和复发传当前 `rev`，发生冲突时重读同一条，保留其他任务的新证据。
 - `--source report|code|observed` 分别表示反馈、源码核对、实际观察。按已有证据附 `--batch`、`--run`、`--commit`、`--proof` 和 `--impact`。保留原始错误应先移除凭据、个人路径和无关隐私。自由文本含重定向、引号等特殊字符时用 `--stdin`，通过标准输入提供单个 UTF-8 JSON 对象，键与长参数同名、值为单行文本，不与命令行字段重复。编号、操作和修订仍走命令行。
-- `open` 待处理，含仅靠重试或手工绕过的情况。`verify` 待验证，须写清还需核实的场景。两者保留下一步。`resolved` 已解决，仅在有直接源码或实测依据时使用，必须附 `--proof`，不传 `--next`。同一问题再次发生使用 `repeat`，自动回到待处理并保留原结论。迁入前的段落数量不计作复发次数。
+- 反馈只有 `open` 待处理和 `closed` 已关闭。明确还有修复工作或仍需手工绕过时保留 `--next`。处理完成用 `close`，附源码或实测依据 `--proof`。仅需后续现场复查的也关闭，用 `--check` 写明触发场景及判断方法，不把未复测写成通过。旧记录中的待验证归入已关闭，复查说明保留。
+- Agent 在下一次相关操作时检索同类已关闭记录，按复查条件核对实际结果。通过时用 `update` 补证。发现遗漏用 `reopen`，再次发生用 `repeat`。两者都保留原编号及历次依据，只有 `repeat` 增加复发数。复查由 Agent 负责，无需用户验收，不为复查单独发起构建或切换正在使用的版本。
 - P0 阻断交付或成果使用，P1 严重妨碍任务推进，P2 增加操作和理解成本。类别可选环境与权限、编译与复用、任务与等待、文件与提交、验收与诊断、打包与激活、看板与适配器、其他。
 - 原始 49 项和共同验证保存在随仓库分发的 `scripts/collaboration_feedback.json`。历史归档保留原编号和原文行号，当前状态依据后续证据重评。新记录和修订保存在本机 `.build/collaboration/feedback/ledger.json`，独立短租约内检查修订并原子替换，上限 8 MiB。状态文件和历史归档都不手改。清理或迁移工作区前备份本机记录，任务归档不会带走这些修订。
 

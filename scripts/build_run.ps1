@@ -131,7 +131,7 @@ function Get-CompactRunView($View){
     $logPath=if($product -and $product.exitCode -ne 0){$product.logPath}else{Get-Field $record 'logPath'}
     return [pscustomobject]@{detail='compact';id=$View.id;task=$View.task;batch=(Get-Field $View.request 'batch');
         status=$View.status;persistedStatus=$View.persistedStatus;terminal=$View.terminal;ownerState=$View.ownerState;
-        exitCode=$record.exitCode;error=$record.error;waitingFor=(Get-Field $record 'waitingFor');
+        exitCode=$record.exitCode;error=$record.error;waitingFor=(Get-Field $record 'waitingFor');previousProductFailure=(Get-Field $record 'previousProductFailure');
         productBuild=$(if($product){[pscustomobject]@{exitCode=$product.exitCode;logPath=$product.logPath}});
         activation=$(if($activation){[pscustomobject]@{status=$activation.status;error=(Get-Field $activation 'error')}});
         requestPath=(Run-Path $View.id '.request.json');resultPath=(Run-Path $View.id '.json');logPath=$logPath;
@@ -345,6 +345,7 @@ try {
                 . (Join-Path $PSScriptRoot 'build_candidate_execution.ps1')
                 $request|Add-Member NoteProperty candidateBatch $true
                 $request|Add-Member NoteProperty batchInputDigest $current.inputStart.digest
+                $request|Add-Member NoteProperty communityTree (Get-Field $current.inputStart 'communityTree' '')
                 $request|Add-Member NoteProperty runnerRuntime (New-CandidateRunner $root $id)
             }
             $current|Add-Member NoteProperty runId $id
@@ -623,6 +624,15 @@ try {
             . (Join-Path $PSScriptRoot 'build_inputs.ps1')
             $executionRoot=if($candidateExecution){$candidateExecution.slot.source}else{$root}
             $record.inputStart=Get-BuildInputIdentity $executionRoot
+            if($candidateBatch -and $candidateExecution){
+                try{
+                    $previousFailure=Get-PreviousProductFailure $root $request $candidateExecution.prepared $record.inputStart
+                    if($previousFailure){
+                        Set-Field $record 'previousProductFailure' $previousFailure
+                        [Console]::Error.WriteLine($previousFailure.advice+' '+$previousFailure.logPath)
+                    }
+                }catch{[Console]::Error.WriteLine('Previous product advice unavailable: '+$_.Exception.Message)}
+            }
             $record.status='running';Write-RunRecord $record
             $stage=Start-RunStage $record 'pipeline'
             $previousRun=[Environment]::GetEnvironmentVariable('SNOWDESKTOP_RUN_ID','Process')
@@ -679,6 +689,10 @@ try {
         $invalidated=($record.PSObject.Properties['resourceAdmission'] -and $record.resourceAdmission.bindingValid -eq $false) -or ($candidateVerification -and $_.Exception.Message -match '^Verification candidate')
         $captureCancelled=($request.action -in 'snapshot','candidate' -or $candidateBatch) -and (Run-CancellationRequested $request)
         $record.exitCode=if($captureCancelled){4}elseif($invalidated){5}else{2};$record.error=$_.Exception.ToString()
+        $priorProduct=Get-Field $record 'productBuild'
+        if($priorProduct -and $null -ne $priorProduct.exitCode -and $priorProduct.exitCode -ne 0){
+            $record.error="Product build failed (exit $($priorProduct.exitCode)). See $($priorProduct.logPath). Subsequent error: "+$record.error
+        }
         if($queue -and -not $queue.completedUtc){Complete-RunStage $record $queue $record.exitCode}
         if($stage -and -not $stage.completedUtc){Complete-RunStage $record $stage $record.exitCode}
         $record.status=if($captureCancelled){'cancelled'}elseif($invalidated){'invalidated'}else{'failed'}

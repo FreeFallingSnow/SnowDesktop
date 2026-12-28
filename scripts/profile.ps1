@@ -40,10 +40,39 @@ function Invoke-Control([hashtable]$Request, [switch]$ReadCapabilities) {
     if ($reply.errorCode -and -not $previousFailure) { throw ($reply.errorCode + ': ' + (ConvertTo-Json $reply -Depth 6 -Compress)) }
     return $reply
 }
+function Read-ManagedCapture([string]$Id,[UInt64]$ExpectedGeneration,[int]$ExpectedPid,[string]$Failure) {
+    if($ExpectedPid -le 0 -or -not $ExpectedGeneration -or $Id -cnotmatch '^[a-zA-Z0-9_-]{1,100}$'){
+        throw "$Failure. Cannot identify a saved capture without the original TargetProcessId, Session and Generation."
+    }
+    $root=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'SnowDesktop/diagnostics/performance'
+    $folder=Join-Path $root $Id
+    $manifest=Join-Path $folder 'session.json'
+    $trace=Join-Path $folder 'trace.pftrace'
+    if(-not [IO.File]::Exists($manifest)){throw "$Failure. No finalized capture manifest for $Id at $manifest. The session may still be running."}
+    foreach($path in $root,$folder,$manifest,$trace){
+        if(-not (Test-Path -LiteralPath $path) -or ([IO.File]::GetAttributes($path) -band [IO.FileAttributes]::ReparsePoint)){throw "$Failure. Missing or linked capture path: $path"}
+    }
+    $data=ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($manifest))
+    if($data.schemaVersion -ne 2 -or $data.format -ne 'perfetto' -or $data.managedStorage -ne $true -or
+        $data.sessionId -cne $Id -or $data.generation -ne $ExpectedGeneration -or $data.processId -ne $ExpectedPid -or
+        $data.state -ne 'completed' -or $data.completion -ne $true -or $data.errorCode -or
+        $data.executableSha256 -notmatch '^[0-9a-f]{64}$' -or $data.traceSha256 -notmatch '^[0-9a-f]{64}$' -or
+        (Get-FileHash -LiteralPath $trace -Algorithm SHA256).Hash -ne $data.traceSha256){
+        throw "$Failure. Saved capture identity, completion or trace integrity check failed at $manifest."
+    }
+    return [pscustomobject]@{state='completed';source='managed-cache';sessionId=$Id;generation=$ExpectedGeneration;processId=$ExpectedPid
+        executableSha256=$data.executableSha256;traceSha256=$data.traceSha256;connectionError=$Failure
+        paths=[pscustomobject]@{trace=$trace;manifest=$manifest}}
+}
 function Wait-Capture([string]$Id, [UInt64]$ExpectedGeneration) {
     $deadline = [DateTime]::UtcNow.AddSeconds($Seconds + 75)
     do {
-        $snapshot = Invoke-Control @{command='status';requestId=(New-RequestId);sessionId=$Id}
+        try {$snapshot = Invoke-Control @{command='status';requestId=(New-RequestId);sessionId=$Id}}
+        catch {
+            $cause=$_.Exception.GetBaseException()
+            if($cause -isnot [TimeoutException] -and $cause -isnot [IO.IOException]){throw}
+            return Read-ManagedCapture $Id $ExpectedGeneration $script:hostPid $cause.Message
+        }
         if ($ExpectedGeneration -and $snapshot.generation -ne $ExpectedGeneration) { throw 'captureGenerationChanged' }
         if ($snapshot.state -in @('completed','failed')) { return $snapshot }
         Start-Sleep -Milliseconds 250
@@ -159,7 +188,12 @@ public static class SnowDesktopPerformanceClientV3 {
 }
 '@
     }
-    $script:hostPid = [SnowDesktopPerformanceClientV3]::Connect($TargetProcessId)
+    $cached=$null
+    try {$script:hostPid = [SnowDesktopPerformanceClientV3]::Connect($TargetProcessId)}
+    catch {
+        if($Command -ne 'wait' -or -not $TargetProcessId){throw}
+        $cached=Read-ManagedCapture $Session $Generation $TargetProcessId $_.Exception.Message
+    }
     if ($Command -eq 'status') { Invoke-Control @{command='status';requestId=(New-RequestId);sessionId=[string]$Session} | ConvertTo-Json -Depth 8 -Compress; exit 0 }
     if ($Command -in @('start','capture')) {
         if ($Modules.Count -or $InputSampleEvery -ne 1) {
@@ -186,7 +220,7 @@ public static class SnowDesktopPerformanceClientV3 {
         Invoke-Control @{command='stop';requestId=(New-RequestId);sessionId=$Session;generation=$Generation} | ConvertTo-Json -Depth 8 -Compress
         exit 0
     }
-    $snapshot = Wait-Capture $Session $Generation
+    $snapshot = if($cached){$cached}else{Wait-Capture $Session $Generation}
     if ($OutputDirectory) {
         $destination = [IO.Path]::GetFullPath($OutputDirectory)
         [IO.Directory]::CreateDirectory($destination) | Out-Null

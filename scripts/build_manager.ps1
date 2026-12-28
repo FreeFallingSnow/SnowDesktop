@@ -43,12 +43,30 @@ param(
     [ValidateLength(0,4000)][string]$Notes='',
     [string]$WorkerRoot='',
     [string]$ResourceRequests='',
+    [string]$TextFile='',
     [switch]$Independent
 )
 
 # Foreground execution needs neither Python nor a hidden worker launch. It uses
 # the same finish/check/freeze/lease path and returns the original batch code.
-if($Command -in 'ready-and-wait','finish','wait','event-wait' -and -not $PSBoundParameters.ContainsKey('WaitSeconds')){$WaitSeconds=0}
+if($Command -in 'begin','ready-and-wait','finish','wait','event-wait' -and -not $PSBoundParameters.ContainsKey('WaitSeconds')){$WaitSeconds=0}
+if($TextFile){
+    $limits=switch($Command){
+        {$_ -in 'task-stage','task-close'} {@{Progress=2000;Blocker=2000}}
+        {$_ -in 'acceptance-complete','acceptance-record'} {@{Reference=2000;Notes=4000;AcceptanceCriterion=1000}}
+        default {throw 'TextFile supports task-stage/task-close and acceptance-complete/acceptance-record.'}
+    }
+    $file=Get-Item -LiteralPath $TextFile -ErrorAction Stop
+    if($file -isnot [IO.FileInfo] -or $file.Length -gt 65536){throw 'TextFile requires a UTF-8 JSON file up to 64 KiB.'}
+    $payload=ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($file.FullName,[Text.UTF8Encoding]::new($false,$true))) -ErrorAction Stop
+    if($payload -isnot [pscustomobject]){throw 'TextFile requires a JSON object.'}
+    foreach($field in $payload.PSObject.Properties){
+        if(-not $limits.ContainsKey($field.Name) -or $PSBoundParameters.ContainsKey($field.Name) -or
+            $field.Value -isnot [string] -or $field.Value.Length -gt $limits[$field.Name]){throw 'Unsupported, duplicate or invalid TextFile field.'}
+        Set-Variable -Scope Local -Name $field.Name -Value $field.Value
+        $PSBoundParameters[$field.Name]=$field.Value
+    }
+}
 if($AcceptanceRetentionHours -and $Command -ne 'plan'){throw 'AcceptanceRetentionHours is a plan option.'}
 if($Independent -and $Command -ne 'plan'){throw 'Independent is a plan option.'}
 if($TemporaryVerification -and $Command -ne 'plan'){throw 'TemporaryVerification is a plan option.'}
@@ -343,12 +361,13 @@ function Complete-CheckRecord($Selection) {
     } finally { $lease.Dispose() }
     return [pscustomobject]@{ check=$report; exitCode=$code }
 }
-function Emit-Result($Result,[string]$NewerBatch='') {
+function Emit-Result($Result,[string]$NewerBatch='',[string]$Mismatch='') {
     $code=$Result.exitCode
-    if($NewerBatch){
+    if($NewerBatch -or $Mismatch){
         $Result=$Result.PSObject.Copy()
         if($code -eq 0){$code=5}
-        Set-Field $Result 'newerBatchId' $NewerBatch
+        if($NewerBatch){Set-Field $Result 'newerBatchId' $NewerBatch}
+        if($Mismatch){Set-Field $Result 'observationError' $Mismatch}
         Set-Field $Result 'verificationForCurrentEdits' $false
         Set-Field $Result 'observationExitCode' $code
     }
@@ -360,8 +379,9 @@ function Emit-Result($Result,[string]$NewerBatch='') {
             Set-Field $summary 'participant' $member.id
             Set-Field $summary 'editRevision' (Get-EditRevision $member)
         }else{$summary=Get-CompactBatchResult $Result (Result-Path $Result.batchId)}
-        if($NewerBatch){
-            Set-Field $summary 'newerBatchId' $NewerBatch
+        if($NewerBatch -or $Mismatch){
+            if($NewerBatch){Set-Field $summary 'newerBatchId' $NewerBatch}
+            if($Mismatch){Set-Field $summary 'observationError' $Mismatch}
             Set-Field $summary 'verificationForCurrentEdits' $false
             Set-Field $summary 'observationExitCode' $code
         }
@@ -526,7 +546,7 @@ try {
         $buildLease = $null
         $selected = $null
         $checkSelected = $null
-        $commitSelected = $null; $gitLease = $null; $waitingForGit = $false
+        $commitSelected = $null; $gitLease = $null; $leaseWait = ''
         $cohortSealed=$false
         $independentWait=$null
         try {
@@ -586,7 +606,10 @@ try {
                             foreach($pendingBatch in $pendingBatches){
                                 $member=@($pendingBatch.participants|Where-Object id -eq $Participant)[0]
                                 $memberCheck=Get-Field $member 'check'
-                                if($member.state -ne 'finished' -or ($memberCheck -and $memberCheck.status -ne 'passed')){throw 'Deferred closure requires your own finished edit and passed check; no editing authority was removed.'}
+                                if($member.state -ne 'finished' -or -not $memberCheck -or $memberCheck.status -ne 'passed'){
+                                    $action=if($member.state -eq 'editing'){'ready-and-wait'}elseif((Get-Field $memberCheck 'status') -eq 'running'){'status'}else{'check'}
+                                    throw "Deferred closure requires a finished edit and passed check (current: $($member.state), $(Get-Field $memberCheck 'status' 'missing')). After reviewing the plan and inputs: scripts/build.bat $action $Participant -Batch $($pendingBatch.id) -Revision $(Get-EditRevision $member)"
+                                }
                                 if(-not (Get-Field $pendingBatch 'runId')){
                                     if($pendingBatch.phase -eq 'building'){throw 'Wait until the common Run reservation is published before deferring this task result.'}
                                     $activePeers=@($pendingBatch.participants|Where-Object {
@@ -681,7 +704,7 @@ try {
                     $response|ConvertTo-Json -Depth 20;exit 0
                 }
             }
-            if($Command -in 'finish','wait' -and $current -and $current.id -eq $Batch -and ($hasFinishedCurrentBatch -or $Command -eq 'wait')) {
+            if($Command -eq 'begin' -or ($Command -in 'finish','wait' -and $current -and $current.id -eq $Batch -and ($hasFinishedCurrentBatch -or $Command -eq 'wait'))) {
                 $ledger=Get-Field $state 'taskLedger'
                 if($ledger){
                     $urgent=@(Get-TaskEvents $ledger $Participant 0 -UrgentUnacknowledged)
@@ -720,7 +743,10 @@ try {
             }
             if(-not $current -and $Command -in 'begin','repair') {
                 $outputProbe=Try-Lease 'build.lock'
-                if(-not $outputProbe){throw 'A standalone shared-output entry owns build.lock. No editor registered; read status and retry after execution finishes.'}
+                if(-not $outputProbe){
+                    if($Command -eq 'begin'){$leaseWait='Waiting for standalone execution to release build.lock. No editing permission yet.';continue}
+                    throw 'A standalone shared-output entry owns build.lock. No editor registered; read status and retry after execution finishes.'
+                }
                 $outputProbe.Dispose()
             }
             if($Command -in 'finish','wait','ready','check' -and $Revision -ge 0){
@@ -738,6 +764,9 @@ try {
             if($Command -in 'begin','ready','finish','plan','claim','recover','repair','repair-abandon') {
                 $gitProbe=Try-Lease 'git.lock'
                 if(-not $gitProbe){
+                    if($Command -in 'begin','claim','plan','ready','repair'){
+                        $leaseWait='Waiting for the cooperating Git transaction. Registration will be checked again.';continue
+                    }
                     if($Command -eq 'finish' -and $current -and $current.id -eq $Batch){
                         $members=@($current.participants|Where-Object {$_.id -eq $Participant -and $_.state -ne 'withdrawn'})
                         if($members.Count -ne 1){throw 'Participant is not active.'}
@@ -746,7 +775,7 @@ try {
                         if($urgent.Count){[pscustomobject]@{attention='urgent-event';events=$urgent;batchId=$Batch;editRevision=$Revision;registrationRetained=$true;next='Read event, acknowledge explicitly, then re-evaluate current revision.'}|ConvertTo-Json -Depth 20;exit 6}
                         # Continue only after finally releases the state transaction.
                         # The same observer, revision and deadline remain active.
-                        $waitingForGit=$true;continue
+                        $leaseWait='Waiting for the cooperating Git transaction. Registration and edit revision retained.';continue
                     }
                     throw 'A Git transaction is running; retry after its receipt is durable.'
                 }
@@ -768,18 +797,18 @@ try {
                     Emit-Result $result $current.id
                 }
                 if (-not $hasFinishedCurrentBatch -and $result.outcome -eq 'passed') {
-                    if (-not $result.PSObject.Properties['inputEnd'] -or $null -eq $result.inputEnd) {
-                        throw 'This historical result has no input identity. Read it with status; begin a new batch to verify edits.'
-                    }
-                    Assert-ResultBinaries $result
-                    # Captured v4 results were just checked against their
-                    # actual frozen source. Original checkout edits are a new
-                    # input set, never a replacement for that snapshot.
-                    if((Get-Field $result 'protocolVersion' 1) -lt 4 -or -not (Get-Field $result 'candidateBinding')){
-                        $nowInputs = Get-BuildInputIdentity $repositoryRoot
-                        if ($nowInputs.digest -ne $result.inputEnd.digest) {
-                            throw 'Repository inputs differ from this historical result. Use status for history; begin a new batch for current edits.'
+                    try {
+                        if (-not (Get-Field $result 'inputEnd')) {throw 'Historical result has no input identity.'}
+                        Assert-ResultBinaries $result
+                        if((Get-Field $result 'protocolVersion' 1) -lt 4 -or -not (Get-Field $result 'candidateBinding')){
+                            $nowInputs = Get-BuildInputIdentity $repositoryRoot
+                            if ($nowInputs.digest -ne $result.inputEnd.digest) {
+                                throw 'Repository inputs differ from this historical result. Begin a new batch for current edits.'
+                            }
                         }
+                    }catch {
+                        if($Command -ne 'wait'){throw}
+                        Emit-Result $result -Mismatch $_.Exception.Message
                     }
                 }
                 Emit-Result $result
@@ -818,8 +847,10 @@ try {
                 Add-RepairSource $current $result $Batch $Participant $Reason
                 $entry=@($current.participants|Where-Object id -eq $Participant)[0]
                 if(-not (Get-Field $entry 'repairRequested' $false)){
-                    Reopen-Entry $entry;Set-Field $entry 'repairRequested' $true
-                    $plan=Get-Field $entry 'testPlan';$plan.editRevision=Get-EditRevision $entry;$plan.inputIdentity=$null
+                    if($entry.state -ne 'editing'){Reopen-Entry $entry}
+                    Set-Field $entry 'repairRequested' $true
+                    $plan=Get-Field $entry 'testPlan'
+                    if($plan){$plan.editRevision=Get-EditRevision $entry;$plan.inputIdentity=$null}
                 }
                 # State first: repairSources reconciles every parent mapping
                 # after a crash, including non-primary merged parents.
@@ -829,7 +860,7 @@ try {
                 Write-AtomicJson $chain $chainPath
                 foreach($peer in @($current.participants|Where-Object {$_.state -eq 'finished' -and -not (Get-Field $_ 'independentResult')})){[void](Start-ReadyWorker $current $peer)}
                 Write-AtomicJson $state $statePath
-                [pscustomobject]@{participant=$Participant;batchId=$current.id;editRevision=(Get-EditRevision $entry);state=$entry.state;repairOf=$Batch;logicalBatchId=$source.logicalBatchId;attempt=$source.attempt;repairSources=@(Get-RepairSources $current);instruction='Claim files before writing. Unfrozen repair sources share the batch; prior checks/results are not reused. Duplicate repair does not reopen a finished editor.'}|ConvertTo-Json -Depth 12
+                [pscustomobject]@{participant=$Participant;batchId=$current.id;editRevision=(Get-EditRevision $entry);state=$entry.state;repairOf=$Batch;logicalBatchId=$source.logicalBatchId;attempt=$source.attempt;repairSources=@(Get-RepairSources $current);planRequired=(-not (Get-Field $entry 'testPlan'));instruction='Claim before writing. If planRequired, declare a plan for this participant, batch and edit revision before ready. Inherited requirements are retained.'}|ConvertTo-Json -Depth 12
                 exit 0
             }
             elseif ($Command -eq 'begin') {
@@ -923,16 +954,20 @@ try {
                 $frozen=-not ($state.current -and $state.current.id -eq $Batch -and $state.current.phase -eq 'editing' -and $entry.state -eq 'editing')
                 if($frozen -and $entry.state -ne 'finished'){throw 'Frozen checkpoint requires a finished edit registration.'}
                 if($frozen -and -not $ResourceRequests){
-                    Assert-CommitIdentity $entry
+                    $inherited=Get-Field $entry 'inheritedCheckpoint'
+                    if($inherited -and -not (Get-Field $entry 'commitIdentity')){$entry=$inherited}
+                    $requested=@($Files.Split(',')|Where-Object {$_}|ForEach-Object {Normalize-OwnedPath $_})
+                    if(-not $requested.Count){throw 'Commit requires explicit files.'}
+                    Assert-CommitIdentity $entry $requested
                     foreach($claim in @(Get-Field (Get-Field $state 'taskLedger') 'sourceOwnership' @()|Where-Object {$_.sequence -gt (Get-Field $entry 'ownershipSequence' 0)})){
-                        foreach($path in @(Get-Field $entry 'ownedFiles' @())){
+                        foreach($path in $requested){
                             if($path -ieq $claim.path -or $path.StartsWith($claim.path+'/',[StringComparison]::OrdinalIgnoreCase) -or $claim.path.StartsWith($path+'/',[StringComparison]::OrdinalIgnoreCase)){throw 'Checkpoint scope was handed off after ready; commit through the current owner.'}
                         }
                     }
                     foreach($other in @(Get-Field $state.current 'participants' @())){
                         if($other.id -eq $Participant -and $state.current.id -eq $Batch){continue}
                         if($other.state -eq 'withdrawn'){continue}
-                        foreach($mine in @(Get-Field $entry 'ownedFiles' @())){foreach($theirs in @(Get-Field $other 'ownedFiles' @())){
+                        foreach($mine in $requested){foreach($theirs in @(Get-Field $other 'ownedFiles' @())){
                             if($mine -ieq $theirs -or $mine.StartsWith($theirs+'/',[StringComparison]::OrdinalIgnoreCase) -or $theirs.StartsWith($mine+'/',[StringComparison]::OrdinalIgnoreCase)){throw 'A current editor owns this checkpoint scope; use its reviewed handoff.'}
                         }}
                     }
@@ -952,10 +987,11 @@ try {
                 if ($Command -eq 'claim') {
                     if($entry.state -ne 'editing'){throw 'Claim requires begin/reopen before changing files.'}
                     if($Command -eq 'claim'){
-                        $claimLease=Try-Lease 'git.lock';if(-not $claimLease){throw 'Git checkpoint is active; retry claim. No ownership was changed.'}
+                        $claimLease=Try-Lease 'git.lock';if(-not $claimLease){$leaseWait='Waiting for Git checkpoint before claim.';continue}
                         try {
                             Set-Ownership $current $entry $Files $AdoptExistingChanges ([bool]$Add)
                             Register-SourceOwnership $state $entry $Batch
+                            Show-ReleasedChanges $state $entry
                             Write-AtomicJson $state $statePath
                         } finally {$claimLease.Dispose()}
                         $receipt=$entry.PSObject.Copy()
@@ -966,6 +1002,7 @@ try {
                 } else {
 
                 if ($Command -eq 'plan') {
+                    Show-ReleasedChanges $state $entry
                     if ($entry.state -ne 'editing') { throw 'Plan changes require atomic begin/reopen before editing.' }
                     if($TemporaryVerification -and $current.protocolVersion -ne 4){throw 'Temporary verification declarations require a v4 editing batch.'}
                     Set-Field $entry 'testPlan' (New-TaskPlan $entry $Scope $Suites $Tests $Inputs $Reason $TemporaryVerification)
@@ -999,6 +1036,7 @@ try {
                         Initialize-ResourceRuntime
                         $availableMiB=[long][Math]::Floor([SnowDesktop.Build.Job]::AvailableMemoryBytes()/1048576.0)
                         Set-Field $entry.testPlan 'resourceAdvice' ([pscustomobject]@{source=$(if($ResourceCpuSlots){'explicit'}else{'default-tools'});
+                            testSlots=(Get-TestSlotAdvice $repositoryRoot $entry.testPlan $requestBudget.cpuSlots);
                             cpuSlots=$requestBudget.cpuSlots;memoryMiB=$requestBudget.memoryMiB;compileJobs=(Get-CompileResourceJobs $requestBudget);
                             availableMemoryMiB=$availableMiB;headroomMiB=$requestBudget.headroomMiB;
                             admission=$(if($availableMiB -lt $requestBudget.headroomMiB+$requestBudget.reservedMemoryMiB){'waiting-memory'}else{'memory-probe-fits'});
@@ -1061,7 +1099,11 @@ try {
             }
             elseif ($Command -eq 'recover') {
                 if ($null -eq $current -or $current.id -ne $Batch) {
-                    if ($null -ne $result) { ConvertTo-Json -InputObject $result -Depth 20; exit 0 }
+                    if ($null -ne $result) {
+                        if($Compact -or ($CliSummary -and -not $FullResult)){Get-CompactBatchResult $result (Result-Path $Batch) | ConvertTo-Json -Depth 8}
+                        else{ConvertTo-Json -InputObject $result -Depth 20}
+                        exit 0
+                    }
                     throw 'Unknown current batch; recovery cannot touch another batch.'
                 }
                 if ($null -ne $result) {
@@ -1086,8 +1128,19 @@ try {
                 }
                 else {
                     $entries = @($current.participants | Where-Object id -eq $Participant)
-                    if (-not $Participant -or $entries.Count -ne 1 -or $entries[0].state -eq 'finished') {
-                        throw 'Editing recovery requires an editing/withdrawn participant; completed registrations are retained.'
+                    if (-not $Participant -or $entries.Count -ne 1){throw 'Editing recovery requires a registered participant.'}
+                    if($entries[0].state -eq 'finished'){
+                        $finished=$entries[0]
+                        Assert-EditRevision $finished $Revision
+                        $closedTask=Find-VisibleTask (Get-TaskLedger $state) $Participant
+                        $waiver=Get-Field $finished 'testPlan'
+                        if($Revision -lt 0 -or -not $closedTask.closedUtc -or $closedTask.phase -ne 'completed' -or
+                            (Get-Field $waiver 'scope') -ne 'docs' -or @($waiver.suites).Count -ne 1 -or $waiver.suites[0] -ne 'none' -or
+                            @($waiver.tests).Count -or @(Get-Field $finished 'ownedFiles' @()).Count -or (Get-Field $finished 'independentResult') -or
+                            (Get-Field $finished 'carriedFrom') -or (Get-Field $finished 'inheritedCheckpoint') -or @(Get-Field $finished 'repairRequirements' @()).Count -or
+                            (Get-Field (Get-Field $finished 'check') 'status') -ne 'passed' -or @(Get-ResourceCommitCheckpoint $Participant).Count){
+                            throw 'Only an explicitly closed, checked docs waiver without claims or repair obligations can be withdrawn by revision.'
+                        }
                     }
                     $entries[0].state = 'withdrawn'
                     $entries[0].withdrawalReason = $Reason
@@ -1096,6 +1149,10 @@ try {
                         Publish-Result $state $result
                     }
                     else { Write-AtomicJson $state $statePath }
+                }
+                if($result -and ($Compact -or ($CliSummary -and -not $FullResult))){
+                    $result=Get-CompactBatchResult $result (Result-Path $Batch)
+                    Set-Field $result 'next' "Review the saved result before repair. Inspect with scripts/build.bat status -Batch $Batch"
                 }
                 ConvertTo-Json -InputObject ([pscustomobject]@{ recoveredBatch = $Batch; participant = $Participant; reason = $Reason; result = $result }) -Depth 20
                 exit 0
@@ -1167,14 +1224,13 @@ try {
                         # input identity, closing the new-begin/start-build race.
                         try {
                             $frozenPlan=New-FrozenPlan $current
+                            Assert-PlannedRequirements $frozenPlan (Get-TaskLedger $state)
                             if($frozenPlan.buildRequired -or $frozenPlan.mode -ne 'skipped'){
                                 Assert-BatchSubmitterSelectors $frozenPlan
+                                try {[void](Get-WeightedResourcePolicy $repositoryRoot -Persist)}
+                                catch {throw "Execution budget unavailable before freeze: $($_.Exception.Message) No Run submitted. Keep this plan. Run scripts/build.bat diagnose, then from a matching writable context retry scripts/build.bat ready-and-wait $Participant -Batch $Batch -Revision $observedRevision"}
                                 $wholeCheck=Invoke-LightCheck $null -WholeCheckout
                                 if(-not $wholeCheck.passed){throw ('Checkout check before freezing failed: '+($wholeCheck.issues -join "`n"))}
-                            }
-                            foreach($request in $frozenPlan.tasks){
-                                $required=Get-Field $request.requirement 'requirementsRevision'
-                                if($null -ne $required -and $required -ne (Find-VisibleTask (Get-TaskLedger $state) $request.participant).requirementsRevision){throw 'Requirements changed after planning; reopen and update the declared plan before execution.'}
                             }
                         } catch {
                             Set-Field $current 'planStatus' 'blocked'; Set-Field $current 'planError' $_.Exception.Message
@@ -1199,9 +1255,14 @@ try {
                             Set-Field $current 'planStatus' 'waiting-output-owner';Write-AtomicJson $state $statePath
                             $buildLease.Dispose();$buildLease=$null
                         } else {
+                        $communityTree=if(-not $emptyPlan -and (Get-Field $current 'protocolVersion' 1) -ge 4){Get-BatchCommunityTree $repositoryRoot $frozenPlan}
+                        $startInputs = Get-BuildInputIdentity $repositoryRoot $communityTree
+                        if($communityTree){
+                            Set-Field $startInputs 'communityTree' $communityTree
+                            [Console]::Error.WriteLine("Community widgets are being edited. Using committed tree $communityTree for this host batch.")
+                        }
                         Write-AtomicJson $frozenPlan (Join-Path $stateRoot ($current.id + '.plan.json'))
                         Set-Field $current 'testingPlan' $frozenPlan
-                        $startInputs = Get-BuildInputIdentity $repositoryRoot
                         try{Write-BatchBuildAdvice $frozenPlan $startInputs}
                         catch{[Console]::Error.WriteLine('Build advice unavailable: '+$_.Exception.Message)}
                         $current | Add-Member -NotePropertyName inputStart -NotePropertyValue $startInputs -Force
@@ -1221,7 +1282,7 @@ try {
         finally {
             $metadata.Dispose()
             if ($null -eq $selected -and $null -ne $buildLease) { $buildLease.Dispose() }
-            if($waitingForGit){Wait-Again 'Waiting for the cooperating Git transaction; registration and edit revision are retained.'}
+            if($leaseWait){Wait-Again $leaseWait}
         }
         if ($commitSelected) {
             try {

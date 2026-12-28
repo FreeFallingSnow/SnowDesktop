@@ -12,7 +12,7 @@ body:has(#fixture:not([hidden])) #feedbackPane{max-height:calc(100dvh - 40px)}
 #feedbackTitle{font-size:22px;font-weight:550;outline:none}
 #fbHealth{margin-left:auto;color:var(--sub);font-size:12px}
 #feedbackPane #fbError{padding:12px;background:#fff4dc;color:#825409;margin:12px 0;border-radius:7px}
-#fbStats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:22px}
+#fbStats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:22px}
 #feedbackPane #fbStats button{display:flex;align-items:center;justify-content:space-between;padding:12px 17px;gap:5px;background:#fafbfd;border:1px solid var(--rule);border-radius:9px;font-size:14px;color:var(--sub)}
 #fbStats button span{display:flex;align-items:center;gap:9px}
 #fbStats button span::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--dot,#497ecf)}
@@ -21,8 +21,7 @@ body:has(#fixture:not([hidden])) #feedbackPane{max-height:calc(100dvh - 40px)}
 #feedbackPane #fbStats button[aria-pressed=true]{border-color:#a6c3ed;background:#f0f6ff;color:var(--accent)}
 #fbStats button[aria-pressed=true] strong{color:var(--accent)}
 #feedbackPane .open{--dot:#de9532;--tint:#fff3df;--fg:#8b540a}
-#feedbackPane .verify{--dot:#8570ce;--tint:#f2edff;--fg:#664baf}
-#feedbackPane .resolved{--dot:#36a379;--tint:#e7f7f1;--fg:#206c54}
+#feedbackPane .closed{--dot:#36a379;--tint:#e7f7f1;--fg:#206c54}
 .fb-filters{display:grid;grid-template-columns:minmax(160px,1fr) repeat(3,auto);gap:9px}
 .fb-info{position:relative;min-height:48px;font-size:12px;color:var(--sub);flex-wrap:wrap}
 #feedbackPane #fbGuide{margin-left:auto;max-width:100%}
@@ -78,8 +77,8 @@ body:has(#fixture:not([hidden])) #feedbackPane{max-height:calc(100dvh - 40px)}
  #feedbackTitle{font-size:19px}
  .fb-heading{margin-bottom:15px;gap:8px}
  #fbHealth{font-size:11px}
- #fbStats{grid-template-columns:1fr 1fr}
- #feedbackPane #fbStats button{padding:7px 11px}
+ #feedbackPane #fbStats button{padding:7px 4px;flex-direction:column}
+ #fbStats button span{gap:4px}
  #fbList .fb-row>summary{padding:14px 24px 14px 3px}
  #fbList .fb-row>summary::after{right:5px}
  .fb-meta{gap:5px 8px}

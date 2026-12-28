@@ -2,9 +2,9 @@
 
 const $ = id => document.getElementById(id);
 const pane = $("feedbackPane");
-const actions = {add: "新增", update: "更新", repeat: "再次出现"};
+const actions = {add: "新增", update: "更新", close: "关闭", reopen: "重新打开", repeat: "再次出现"};
 const sources = {report: "反馈", code: "源码核对", observed: "实际观察"};
-const stateHints = {all: "查看所有反馈", open: "仍有问题要处理", verify: "需要复测或进一步确认", resolved: "有解决依据"};
+const stateHints = {all: "查看所有反馈", open: "仍有问题要处理", closed: "由 Agent 复查，复发时重新打开"};
 let view, selected = "all", sequence = 0, index = new Map(), linked = "";
 const expanded = new Set(), histories = new Set();
 
@@ -55,8 +55,9 @@ function evidence(parent, item, query) {
 
 function content(item, query) {
   const body = el("div", null, "fb-body");
-  field(body, item.status === "resolved" ? "解决依据" : "当前进展", item.summary);
-  field(body, item.status === "verify" ? "需要核实" : "下一步", item.next);
+  field(body, item.status === "closed" ? "关闭说明" : "当前进展", item.summary);
+  field(body, "下一步", item.next);
+  field(body, "Agent 后续复查", item.check);
   for (const e of item.events.slice().reverse()) {
     const event = el("div", null, "fb-event");
     event.append(el("h3", [new Date(e.utc).toLocaleString("zh-CN", {hour12:false}),
@@ -65,6 +66,7 @@ function content(item, query) {
     if (e.impact) event.append(el("p", "影响 · " + e.impact));
     if (e.proof) event.append(el("p", "依据 · " + e.proof));
     if (e.next) event.append(el("p", "后续 · " + e.next));
+    if (e.check && e.rev !== item.rev) event.append(el("p", "Agent 复查 · " + e.check));
     event.append(el("small", ["任务 " + e.task, e.batch && "批次 " + e.batch,
       e.run && "Run " + e.run, e.commit && "提交 " + e.commit].filter(Boolean).join(" · ")));
     body.append(event);
@@ -167,7 +169,7 @@ function prepare() {
     b.onclick = () => { selected = key; clearLink(); render(); };
     $("fbStats").append(b);
   }
-  index = new Map(view.records.map(r => [r.id, [r.id, r.title, r.area, r.summary, r.next,
+  index = new Map(view.records.map(r => [r.id, [r.id, r.title, r.area, r.summary, r.next, r.check,
     r.originalTitle, r.originalSummary, r.originalStatus, ...r.history.map(h=>h.text),
     ...view.shared.filter(h=>h.issues.includes(r.id)).map(h=>h.text),
     ...r.events.flatMap(e=>Object.values(e))].join("\n").toLowerCase()]));

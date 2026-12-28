@@ -42,7 +42,11 @@ function Test-CandidateSourcePath([string]$Relative) {
 }
 function Get-CandidateStore([string]$Root,[switch]$Create) {
     $query=Invoke-InputGit $Root 'rev-parse --path-format=absolute --git-common-dir'
-    if($query.code -ne 0 -or -not [IO.Path]::IsPathRooted($query.output.Trim())){throw 'Candidate Git resource scope is unavailable.'}
+    if($query.code -ne 0 -or -not [IO.Path]::IsPathRooted($query.output.Trim())){
+        $diagnostic=([string]$query.error).Trim()
+        if(-not $diagnostic){$diagnostic='No absolute common directory returned.'}
+        throw "Candidate Git resource scope is unavailable. git rev-parse --git-common-dir in $Root exited $($query.code). $diagnostic"
+    }
     $common=[IO.Path]::GetFullPath($query.output.Trim())
     $store=Resolve-CandidatePath $common 'snowdesktop-candidates'
     # Stable paths keep CMake/FileTracker caches warm across snapshots. Do not
@@ -120,7 +124,7 @@ function Read-CandidateJson([string]$Path,[ref]$Sha256,[switch]$RequireObject) {
         }finally{$reader.Dispose()}
     }finally{$stream.Dispose()}
 }
-function Get-CandidatePaths([string]$Root,[string]$ExtraInputs='') {
+function Get-CandidatePaths([string]$Root,[string]$ExtraInputs='',[string]$CommunityTree='') {
     $listing=Invoke-InputGit $Root 'ls-files -z --cached --others --exclude-standard'
     if($listing.code -ne 0){throw 'Cannot enumerate candidate files.'}
     $paths=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
@@ -133,6 +137,7 @@ function Get-CandidatePaths([string]$Root,[string]$ExtraInputs='') {
     $localPreset=if([IO.File]::Exists((Join-Path $Root 'CMakeUserPresets.json'))){@('CMakeUserPresets.json')}else{@()}
     foreach($item in @($listing.output.Split([char]0))+@($ExtraInputs.Split(','))+@($localPreset)){
         if(-not $item){continue};$item=$item.Replace('\','/')
+        if($CommunityTree -and $item -like 'developer_assets/workshop_widgets/*'){continue}
         if(-not (Test-CandidateSourcePath $item)){
             if($ExtraInputs.Split(',') -contains $item){throw 'Generated candidate inputs must be outside build/output/state directories.'}
             continue
@@ -224,13 +229,59 @@ function Get-CandidateCompilerContextDigest($Context,[switch]$LegacyPowerShellPa
     return Get-VerificationTextDigest ([pscustomobject]@{presets=$Context.binding.presets;
         environment=$environment;tools=$tools;compilerTools=(Get-Field $Context.binding 'compilerTools')}|ConvertTo-Json -Depth 10 -Compress)
 }
-function New-CandidateSnapshot([string]$Root,[string]$TaskId,[long]$RequirementsRevision,[string]$Configuration,[string]$ExtraInputs,[string]$ExpectedDigest,[scriptblock]$CheckCancellation) {
+function Add-CommittedWidgets([string]$Root,[string]$Tree,$Opened,[scriptblock]$CheckCancellation) {
+    if($Tree -cnotmatch '^[0-9a-f]{40}$'){throw 'Invalid community tree identity.'}
+    $list=Invoke-InputGit $Root "ls-tree -rz $Tree"
+    if($list.code -ne 0){throw 'Committed community tree unavailable.'}
+    $start=[Diagnostics.ProcessStartInfo]::new((Get-Command git.exe).Source,'cat-file --batch')
+    $start.WorkingDirectory=$Root;$start.UseShellExecute=$false;$start.CreateNoWindow=$true
+    $start.RedirectStandardInput=$true;$start.RedirectStandardOutput=$true
+    $git=[Diagnostics.Process]::Start($start)
+    try{
+        $output=$git.StandardOutput.BaseStream
+        $bytes=0L
+        $seen=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        foreach($row in $list.output.Split([char]0)){
+            if(-not $row){continue}
+            & $CheckCancellation
+            if($row -cnotmatch '^100(644|755) blob ([0-9a-f]{40})\t(.+)$'){throw 'Community inputs must be ordinary Git files.'}
+            $oid=$Matches[2];$path=Get-CandidateRelativePath ('developer_assets/workshop_widgets/'+$Matches[3])
+            if(-not $seen.Add($path) -or $Opened.Count -ge 16384){throw 'Invalid community file set.'}
+            $git.StandardInput.Write($oid+"`n");$git.StandardInput.Flush()
+            $header=''
+            while(($ch=$output.ReadByte()) -ne 10){
+                if($ch -lt 0 -or $header.Length -gt 100){throw 'Incomplete Git blob header.'}
+                $header+=[char]$ch
+            }
+            if($header -cnotmatch "^$oid blob ([0-9]+)$"){throw 'Community blob identity mismatch.'}
+            $size=[long]$Matches[1];$bytes+=$size
+            if($bytes -gt 256MB){throw 'Committed community inputs exceed the in-memory capture limit.'}
+            $buffer=[byte[]]::new($size);$offset=0
+            while($offset -lt $size){
+                $length=$output.Read($buffer,$offset,$size-$offset)
+                if(-not $length){throw 'Truncated community blob.'}
+                $offset+=$length
+            }
+            if($output.ReadByte() -ne 10){throw 'Invalid Git blob delimiter.'}
+            $Opened.Add([pscustomobject]@{path=$path;stream=[IO.MemoryStream]::new($buffer,$false);ticks=[DateTime]::UtcNow.Ticks.ToString()})
+        }
+        $git.StandardInput.Close();$git.WaitForExit()
+        if($git.ExitCode -ne 0 -or -not $seen.Count){throw 'Committed community inputs unavailable.'}
+    }finally{
+        if(-not $git.HasExited){$git.StandardInput.Close();$git.StandardOutput.Close()}
+        $git.Dispose()
+    }
+    return $bytes
+}
+function New-CandidateSnapshot([string]$Root,[string]$TaskId,[long]$RequirementsRevision,[string]$Configuration,[string]$ExtraInputs,[string]$ExpectedDigest,[scriptblock]$CheckCancellation,[string]$CommunityTree='') {
     Assert-EntryExecutionOwner $Root
     $clock=[Diagnostics.Stopwatch]::StartNew();$store=Get-CandidateStore $Root -Create
     $lease=[IO.File]::Open((Join-Path $store.root 'store.lock'),'OpenOrCreate','ReadWrite','None')
     $opened=[Collections.Generic.List[object]]::new();$temporary=@()
     try {
-        $paths=@(Get-CandidatePaths $Root $ExtraInputs);$files=@();$total=0L;$reused=0
+        $paths=@(Get-CandidatePaths $Root $ExtraInputs $CommunityTree);$files=@();$total=0L;$reused=0
+        if($CommunityTree){$total=Add-CommittedWidgets $Root $CommunityTree $opened $CheckCancellation}
+        if($paths.Count+$opened.Count -gt 16384){throw 'Candidate file budget exceeded.'}
         $buffer=New-Object byte[] 1048576
         foreach($path in $paths){
             & $CheckCancellation
@@ -246,8 +297,8 @@ function New-CandidateSnapshot([string]$Root,[string]$TaskId,[long]$Requirements
         }
         # All present files remain locked through publication. Recheck the
         # name set and endpoint identity; no TTL or heartbeat is a write fence.
-        if((@((Get-CandidatePaths $Root $ExtraInputs)) -join "`n") -cne ($paths -join "`n")){throw 'Candidate file set changed during capture.'}
-        if((Get-BuildInputIdentity $Root).digest -ne $ExpectedDigest){throw 'Candidate inputs changed before capture acquired its file handles.'}
+        if((@((Get-CandidatePaths $Root $ExtraInputs $CommunityTree)) -join "`n") -cne ($paths -join "`n")){throw 'Candidate file set changed during capture.'}
+        if((Get-BuildInputIdentity $Root $CommunityTree).digest -ne $ExpectedDigest){throw 'Candidate inputs changed before capture acquired its file handles.'}
         foreach($entry in $opened){
             & $CheckCancellation
             if(-not $entry.stream){$files+=@([pscustomobject]@{path=$entry.path;state='deleted';sha256=$null;bytes=0L;lastWriteTicks=$null});continue}
@@ -268,13 +319,13 @@ function New-CandidateSnapshot([string]$Root,[string]$TaskId,[long]$Requirements
             }
             $files+=@([pscustomobject]@{path=$entry.path;state='present';sha256=$digest;bytes=$entry.stream.Length;lastWriteTicks=$entry.ticks})
         }
-        if((@((Get-CandidatePaths $Root $ExtraInputs)) -join "`n") -cne ($paths -join "`n") -or (Get-BuildInputIdentity $Root).digest -ne $ExpectedDigest){throw 'Candidate inputs changed before publication.'}
+        if((@((Get-CandidatePaths $Root $ExtraInputs $CommunityTree)) -join "`n") -cne ($paths -join "`n") -or (Get-BuildInputIdentity $Root $CommunityTree).digest -ne $ExpectedDigest){throw 'Candidate inputs changed before publication.'}
         & $CheckCancellation
         $context=Get-CandidateContext $files $Configuration $Root;$id=[Guid]::NewGuid().ToString('N')
         $head=Invoke-InputGit $Root 'rev-parse --verify HEAD'
         $manifest=[pscustomobject]@{schemaVersion=1;id=$id;sourceRoot=$Root;commonGitDirectory=$store.commonGitDirectory;task=$TaskId;requirementsRevision=$RequirementsRevision;
             capturedUtc=[DateTime]::UtcNow.ToString('o');head=$(if($head.code -eq 0){$head.output.Trim()}else{$null});buildInputDigest=$ExpectedDigest;
-            sourceDigest=(Get-CandidateSourceDigest $files $context.digest);context=$context;extraInputs=$ExtraInputs;files=$files;captureComplete=$true;
+            sourceDigest=(Get-CandidateSourceDigest $files $context.digest);context=$context;extraInputs=$ExtraInputs;communityTree=$CommunityTree;files=$files;captureComplete=$true;
             executionReady=$false;boundary='Registered writers are fenced by the output lease; open file handles deny writes/replacement during capture. No arbitrary-filesystem-editor or external SDK closure claim.'}
         $manifestPath=Resolve-CandidatePath $store.root ('manifests/'+$id+'.json')
         # Publish checksum first, manifest last. Readers enumerate only complete
@@ -395,7 +446,7 @@ function Set-CandidateSlotSource($Snapshot,$Lease) {
         foreach($file in $oldSnapshot.manifest.files){$previous[$file.path]=$file}
     }
     $next=@{};foreach($file in $manifest.files){$next[$file.path]=$file}
-    $copied=0;$kept=0;$removed=0
+    $copied=0;$kept=0;$removed=0;$changedHeaders=@()
     # Validate every old managed input before any mutation. Never clean the
     # output tree or overwrite an unrecorded/manual change in a stable slot.
     foreach($file in $previous.Values){
@@ -411,6 +462,7 @@ function Set-CandidateSlotSource($Snapshot,$Lease) {
         if($file.state -eq 'present' -and (-not $next.ContainsKey($file.path) -or $next[$file.path].state -eq 'deleted')){
             $path=Resolve-CandidatePath $Lease.source $file.path
             [IO.File]::Delete($path);$removed++
+            if($file.path -match '\.(h|hpp|inl)$'){$changedHeaders+=$file.path}
         }
     }
     foreach($file in $manifest.files){
@@ -426,6 +478,7 @@ function Set-CandidateSlotSource($Snapshot,$Lease) {
         # objects. Mark changed bytes as materialized now so timestamp-based
         # generators rebuild them; unchanged managed inputs keep their times.
         [IO.File]::SetLastWriteTimeUtc($path,[DateTime]::UtcNow);$copied++
+        if($file.path -match '\.(h|hpp|inl)$'){$changedHeaders+=$file.path}
     }
     Write-CandidateConfigurationReset $resetPath $reset
     $record=[pscustomobject]@{schemaVersion=1;slot=$Lease.key;snapshot=$manifest.id;manifestDigest=$Snapshot.digest;contextDigest=$manifest.context.digest;compilerContextDigest=$compilerContext;
@@ -433,6 +486,9 @@ function Set-CandidateSlotSource($Snapshot,$Lease) {
     Write-CandidateJson $record $Lease.state
     return [pscustomobject]@{snapshot=$manifest.id;slot=$Lease.key;source=$Lease.source;output=$Lease.output;sourceDigest=$manifest.sourceDigest;
         copied=$copied;kept=$kept;removed=$removed;executionReady=$false;externalDependenciesClosed=$false;
+        previousSnapshot=(Get-Field $old 'snapshot');configurationResetWritten=($null -ne $reset);
+        compilerContextChanged=($old -and (Get-CandidateCompilerContextDigest $oldSnapshot.manifest.context) -ne $compilerContext);
+        changedHeaders=@($changedHeaders|Select-Object -First 32);changedHeaderCount=$changedHeaders.Count;
         observation='Prepared cache only. The CLI releases its slot lease on return; an executor must retain a lease and revalidate the source before use.'}
 }
 

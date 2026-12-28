@@ -45,8 +45,14 @@ if($Kind -eq 'localization'){$argv=@($root)}else{
             [string][int][bool]$Transparent,[string][int][bool]$ContentOnly,(Join-Path $Out 'result.json'),$ThemePackage,$ThemeId,$IconPreset,[string][int][bool]$IconOnly,$TitleBar)
     }
 }
-if($DryRun){[pscustomobject]@{executable=$Executable;arguments=$argv;argumentCount=$argv.Count;startsProcess=$false}|ConvertTo-Json -Depth 4;exit 0}
+$identity=if([IO.File]::Exists($Executable)){
+    $binary=Get-Item -LiteralPath $Executable
+    [pscustomobject]@{path=$Executable;version=$binary.VersionInfo.FileVersion;lastWriteUtc=$binary.LastWriteTimeUtc.ToString('o')
+        sha256=(Get-FileHash -LiteralPath $Executable -Algorithm SHA256).Hash}
+}
+if($DryRun){[pscustomobject]@{executable=$Executable;identity=$identity;arguments=$argv;argumentCount=$argv.Count;startsProcess=$false}|ConvertTo-Json -Depth 4;exit 0}
 if(-not [IO.File]::Exists($Executable)){throw 'Executable not found. Select an existing matching build with -Executable; this wrapper does not build it.'}
+[Console]::Error.WriteLine('Preview executable: '+($identity|ConvertTo-Json -Compress))
 $info=New-Object Diagnostics.ProcessStartInfo
 $info.FileName=$Executable;$info.WorkingDirectory=$root;$info.UseShellExecute=$false;$info.CreateNoWindow=$true
 if($info.PSObject.Properties['ArgumentList']){foreach($argument in $argv){$info.ArgumentList.Add($argument)}}else{

@@ -39,7 +39,9 @@ function Get-AdaptiveCompileDecision($Budget,[string]$Workload,[long]$AvailableM
     $desired=[long][Math]::Min($remainingCapacity,1024+[long]$Budget.cpuSlots*$perCompiler)
     $memory=[int]([Math]::Floor([Math]::Min($desired,$live)/256)*256)
     $jobs=[int][Math]::Min($Budget.cpuSlots,[Math]::Max(1,[Math]::Floor(($memory-1024)/[double]$perCompiler)))
+    $limit=if($live -lt $desired){'available-memory'}elseif($remainingCapacity -lt 1024+[long]$Budget.cpuSlots*$perCompiler){'project-capacity'}else{'cpu-slots'}
     return [pscustomobject]@{workload=$Workload;perCompilerMiB=$perCompiler;overheadMiB=1024;transitionMiB=256;
+        limitingResource=$limit;usablePhysicalMiB=$live;remainingCapacityMiB=$remainingCapacity;
         availableMemoryMiB=$AvailableMiB;otherReservedMiB=$OtherReservedMiB;
         desiredMemoryMiB=$memory;compileJobs=$jobs;cpuSlots=$Budget.cpuSlots;headroomMiB=$Budget.headroomMiB}
 }
@@ -61,7 +63,7 @@ function Enter-AdaptiveCompileBudget([string]$Root,$Budget,$Context,[string[]]$A
         if($extraSlots -gt 0){
             if($Budget.compatibilityMode -eq 'shared' -and [SnowDesktop.Build.ResourceWaiter]::HasPending($directory)){$reason='earlier-admission-request'}
             else {
-                $attempt=[SnowDesktop.Build.ResourceBroker]::TrySupplementMemory($directory,[int]($Budget.memoryCapacityMiB/256),$baseSlots,$extraSlots,$available,([ulong]$Budget.headroomMiB*1MB))
+                $attempt=[SnowDesktop.Build.ResourceBroker]::TrySupplementMemory($directory,[int]($Budget.memoryCapacityMiB/256),$baseSlots,$extraSlots,$available,([uint64]$Budget.headroomMiB*1MB))
                 $extra=$attempt.Lease;$reason=if($extra){'supplemented'}else{$attempt.BusyKind}
             }
         }

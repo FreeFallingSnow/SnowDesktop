@@ -3,7 +3,7 @@ import json
 import re
 
 ID = re.compile(r"CF-[0-9]{3,9}")
-STATES = {"open": "待处理", "verify": "待验证", "resolved": "已解决"}
+STATES = {"open": "待处理", "closed": "已关闭"}
 PRIORITIES = ("P0", "P1", "P2")
 AREAS = ("环境与权限", "编译与复用", "任务与等待", "文件与提交", "验收与诊断", "打包与激活", "看板与适配器", "其他")
 FIELDS = ("title", "area", "priority", "status", "summary", "next")
@@ -15,14 +15,21 @@ def require(ok, message):
         raise ValueError(message)
 
 
+def normalize(item):
+    # Keep original receipts intact. Follow-up belongs to the next relevant agent.
+    if item["status"] in ("verify", "resolved"):
+        return dict(item, status="closed", check=item["next"], next="")
+    return item
+
+
 def validate(item):
     require(ID.fullmatch(item["id"]) and item["status"] in STATES and item["area"] in AREAS
             and item["priority"] in PRIORITIES, "Invalid feedback fields")
     for key in FIELDS:
         value = item[key]
         require(isinstance(value, str) and (key == "next" or value.strip()), "Missing " + key)
-    require(bool(item["next"].strip()) == (item["status"] != "resolved"),
-            "Open issues need a next step; resolved issues need an empty next step")
+    require(bool(item["next"].strip()) == (item["status"] == "open"),
+            "Open issues need a next step; closed issues need an empty next step")
 
 
 def revision(ledger):
@@ -36,17 +43,20 @@ def project(archive, ledger):
     require(archive["schemaVersion"] == 1, "Incompatible feedback archive")
     rows = {}
     for entry in archive["records"]:
+        entry = normalize(entry)
         validate(entry)
         key = entry["id"]
         require(key not in rows, "Duplicate feedback ID")
         rows[key] = dict(entry, rev=1, events=[], repeats=0, baseline={k: entry[k] for k in FIELDS})
     for event in ledger["events"]:
+        event = normalize(event)
         key = event["id"]
         initial = event["action"] == "add"
         require(initial == (key not in rows), "Invalid feedback history")
         row = rows.setdefault(key, dict(id=key, rev=0, events=[], history=[], repeats=0))
         require(event["rev"] == row["rev"] + 1, "Invalid feedback revision")
         row.update({k: event[k] for k in FIELDS})
+        row["check"] = event.get("check", "")
         validate(row)
         row["events"].append(event)
         row.update(rev=event["rev"], updated=event["utc"], lastEvidenceDate=event["utc"][:10])
@@ -73,5 +83,5 @@ def listing(view, status=None, priority=None, area=None, query=None):
             continue
         if query and row["id"] not in shared and query.casefold() not in json.dumps(row, ensure_ascii=False).casefold():
             continue
-        items.append({k: row[k] for k in ("id", "rev", "priority", "status", "area", "title", "next", "repeats")})
+        items.append({k: row.get(k, "") for k in ("id", "rev", "priority", "status", "area", "title", "next", "check", "repeats")})
     return dict(counts=view["counts"], matched=len(items), records=items)

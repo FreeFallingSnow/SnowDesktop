@@ -16,7 +16,7 @@ ARCHIVE = ROOT / "scripts" / "collaboration_feedback.json"
 FOLDER = ROOT / ".build" / "collaboration" / "feedback"
 LIMIT = 8 * 1024 * 1024
 TEXT = {"title": 140, "area": 40, "priority": 2, "status": 10, "summary": 600, "next": 400,
-        "proof": 1200, "impact": 500, "source": 16, "task": 80, "batch": 32, "run": 32, "commit": 40}
+        "proof": 1200, "impact": 500, "check": 400, "source": 16, "task": 80, "batch": 32, "run": 32, "commit": 40}
 
 
 def safe(path):
@@ -83,15 +83,26 @@ def record(view, args, fields):
         key = args.id
         prior = detail(view, key)
         require(args.rev == prior["rev"], "Stale revision for {}. Read revision {} first.".format(key, prior["rev"]))
+    if "status" in fields:
+        require(args.action == "update" and fields["status"] in ("open", "resolved", "closed"),
+                "Use close or reopen for a status change")
+        if fields["status"] == "resolved":
+            fields["status"] = "closed"
+        require(prior["status"] != "closed" or fields["status"] != "open", "Use reopen or repeat for a closed issue")
     event = {k: prior[k] for k in FIELDS if k in prior}
     event.update(fields)
-    if args.action == "repeat":
-        require("status" not in fields, "A recurrence always reopens the issue")
+    if args.action == "close":
+        require(prior["status"] == "open", "Already closed. Use update to supplement evidence")
+        event["status"] = "closed"
+    if args.action in ("repeat", "reopen"):
+        require(args.action == "repeat" or prior["status"] == "closed", "Already open. Use update or repeat")
         event["status"] = "open"
-    if event["status"] == "resolved":
+    if event["status"] == "closed":
         require(fields.get("proof") and fields["source"] != "report" and "next" not in fields,
                 "Closing requires a code check or observation, --proof and no next step")
         event["next"] = ""
+    else:
+        require("check" not in fields, "Use --next for open issues")
     require("next" in event, "Supply the next step with --next")
     return dict(event, id=key, rev=prior["rev"] + 1, action=args.action, utc=utc())
 
@@ -100,12 +111,12 @@ def parser():
     p = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     commands = p.add_subparsers(dest="action", required=True)
     ls = commands.add_parser("list")
-    ls.add_argument("--status", choices=STATES)
+    ls.add_argument("--status", choices=STATES, type=lambda s: "closed" if s == "resolved" else s)
     ls.add_argument("--priority", choices=PRIORITIES)
     ls.add_argument("--area", choices=AREAS)
     ls.add_argument("--query")
     commands.add_parser("show").add_argument("id", type=str.upper)
-    for action in ("add", "update", "repeat"):
+    for action in ("add", "update", "close", "reopen", "repeat"):
         cmd = commands.add_parser(action, allow_abbrev=False)
         if action != "add":
             cmd.add_argument("id", type=str.upper)
@@ -119,7 +130,7 @@ def parser():
 def main():
     argv = sys.argv[1:]
     args = parser().parse_args(argv[1:] if argv and argv[0] == "feedback" else argv)
-    edit = args.action in ("add", "update", "repeat")
+    edit = args.action not in ("list", "show")
     fields = incoming(args) if edit else None
     archive = read(ARCHIVE)
     with writing() if edit else contextlib.nullcontext():

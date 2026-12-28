@@ -152,7 +152,9 @@ function Get-CompactBatchResult($Result,[string]$ResultPath) {
     $logPath=Get-Field $Result 'logPath'
     if($productFailed){
         $logPath=Get-Field $product 'logPath' $logPath
-        if(-not $errorText){$errorText="Product build failed (exit $($product.exitCode)). See the product build log."}
+        if($errorText -notmatch '^Product build failed'){
+            $errorText="Product build failed (exit $($product.exitCode)). See the product build log."+$(if($errorText){" Additional diagnostic: $errorText"})
+        }
     }
     $failures=@($completed|Where-Object {$_.status -in 'failed','invalidated','interrupted','cancelled'}|ForEach-Object name)
     $selectedCount=@(Get-Field $coverage 'selected' @()).Count
@@ -187,6 +189,7 @@ function Reopen-Entry($Entry) {
     Set-Field $Entry 'editRevision' ((Get-EditRevision $Entry) + 1)
     $Entry.state = 'editing'; $Entry.finishedUtc = $null
     $Entry.PSObject.Properties.Remove('independentResult')
+    $Entry.PSObject.Properties.Remove('inheritedCheckpoint')
     Set-Field $Entry 'reopenedUtc' ([DateTime]::UtcNow.ToString('o'))
     $check = Get-Field $Entry 'check'
     if ($check) { $check.status = 'invalidated'; Set-Field $check 'reason' 'Registration reopened; evidence belongs to an older edit revision.' }
@@ -270,6 +273,13 @@ function Add-RepairSource($Current,$Result,[string]$Parent,[string]$Requester,[s
             }
         }else{
             $entry=[pscustomobject]@{id=$old.id;state='finished';editRevision=((Get-EditRevision $old)+1);registeredUtc=$now;finishedUtc=$now;withdrawalReason=$null;carriedFrom=$Parent;repairRequested=$false}
+            # A carried member may save its original unchanged bytes. This
+            # gives no new ownership, edit permission or validation evidence.
+            $checkpoint=Get-Field $old 'inheritedCheckpoint'
+            if((Get-Field $old 'commitIdentity') -and (Get-Field $old 'ownershipSequence')){
+                $checkpoint=[pscustomobject]@{ownedFiles=$old.ownedFiles;ownershipSequence=$old.ownershipSequence;commitIdentity=$old.commitIdentity}
+            }
+            if($checkpoint){Set-Field $entry 'inheritedCheckpoint' $checkpoint}
             $plan.source='repair-carried';$plan.editRevision=Get-EditRevision $entry;$plan.inputIdentity=$null
             $plan.requiredFull=$plan.suites -contains 'full'
             Set-Field $plan 'originalRequirement' (Get-Field $previous 'originalRequirement' $previous)
@@ -304,9 +314,20 @@ function Get-BatchSubmitterSelectors {
     }
     return [pscustomobject]$selectors
 }
+function Assert-PlannedRequirements($Plan,$Ledger) {
+    $stale=@(foreach($request in $Plan.tasks){
+        $required=Get-Field $request.requirement 'requirementsRevision'
+        if($null -eq $required){continue}
+        $actual=(Find-VisibleTask $Ledger $request.participant).requirementsRevision
+        if($required -ne $actual){
+            "$($request.participant) edit $($request.editRevision), planned $required, current $actual. Reopen with scripts/build.bat begin $($request.participant) and update plan with the returned revision"
+        }
+    })
+    if($stale.Count){throw ("Stale requirements in batch $($Plan.batchId): "+($stale -join ' | '))}
+}
 function Assert-BatchSubmitterSelectors($Plan) {
     $actual=Get-BatchSubmitterSelectors
-    foreach($member in @($Plan.tasks|Where-Object {$_.requirement.source -eq 'task-declared'})){
+    foreach($member in $Plan.tasks){
         $expected=Get-Field $member.requirement 'submitterSelectors'
         if(-not $expected){continue}
         $changed=@($actual.PSObject.Properties|Where-Object {(Get-Field $expected $_.Name) -ne $_.Value}|ForEach-Object Name)
@@ -336,6 +357,27 @@ function Write-BatchBuildAdvice($Plan,$InputStart) {
         [Console]::Error.WriteLine('Build advice: active Run '+$id+' already built matching checkout inputs. Verify its toolchain, saved product and requested test binaries before considering no-build verification; the declared plan is unchanged.')
     }
 }
+function Get-TestSlotAdvice([string]$Root,$Plan,[int]$Slots) {
+    # This generated inventory is advisory. Only the executed candidate's
+    # CTest inventory can authorize a test under a resource reservation.
+    $path=Join-Path $Root '.build/CTestTestfile.cmake'
+    $weights=@{}
+    if([IO.File]::Exists($path)){
+        foreach($line in [IO.File]::ReadLines($path)){
+            if($line -notmatch '^\s*set_tests_properties\(\[=\[([A-Za-z0-9_-]+)\]=\]\s+PROPERTIES\s+'){continue}
+            $name=$Matches[1]
+            if($name -notin $Plan.tests){continue}
+            $weight=if($line -match '\sPROCESSORS\s+"([0-9]+)"'){[int]$Matches[1]}else{1}
+            $weights[$name]=[Math]::Max([int]$weights[$name],$weight)
+        }
+    }
+    $minimum=if($weights.Count){[int](($weights.Values|Measure-Object -Maximum).Maximum)}
+    $unknown=@($Plan.tests|Where-Object {-not $weights.ContainsKey($_)})
+    $incomplete=$unknown.Count -gt 0 -or $Plan.suites -contains 'full' -or $Plan.suites -contains 'fast' -or $Plan.suites -contains 'core'
+    $state=if($minimum -gt $Slots){'below-declared-weight'}elseif($incomplete -or -not $minimum){'unknown'}else{'fits-recorded-weights'}
+    if($minimum -gt $Slots){[Console]::Error.WriteLine("Configured tests declare at least $minimum CPU slots. Requested $Slots. Review the plan before ready.")}
+    return [pscustomobject]@{status=$state;configuredMinimum=$minimum;unknownTests=$unknown;incomplete=$incomplete;source=$path}
+}
 function New-TaskPlan($Entry, [string]$Scope, [string]$Suites, [string]$Tests, [string]$Inputs, [string]$Reason,[string]$TemporaryVerification='') {
     $suiteList = @($Suites.Split(',') | Where-Object { $_ } | Sort-Object -Unique)
     if ($suiteList.Count -eq 0 -or @($suiteList | Where-Object { $_ -notin 'full','core','fast','tools','selected','none' }).Count) { throw 'Suites must be full/core/fast/tools/selected/none.' }
@@ -347,8 +389,8 @@ function New-TaskPlan($Entry, [string]$Scope, [string]$Suites, [string]$Tests, [
         if ($path -eq '.' -or [IO.Path]::IsPathRooted($path) -or $path -match '(^|[\\/])\.\.([\\/]|$)|[:*?"<>|]' -or $path -match '^(\.git|\.build|\.codex-probes)([\\/]|$)') { throw 'Inputs must be literal repository-relative paths, outside generated/state directories.' }
     }
     $temporaryOnly=$Scope -eq 'module' -and -not [string]::IsNullOrWhiteSpace($TemporaryVerification)
-    if($TemporaryVerification -and (-not $temporaryOnly -or $suiteList.Count -ne 1 -or $suiteList[0] -ne 'none')){
-        throw 'TemporaryVerification describes the separate observation for a module plan with -Suites none.'
+    if($TemporaryVerification -and -not $temporaryOnly){
+        throw 'TemporaryVerification describes a separate observation for a module plan. Select existing tests normally or use -Suites none.'
     }
     if ($suiteList -contains 'none' -and ($suiteList.Count -ne 1 -or $names.Count -gt 0 -or ($Scope -notin 'docs','component','tool' -and -not $temporaryOnly))) {
         throw 'No CTest suite is allowed for docs/component/tool, or for module with explicit -TemporaryVerification, and cannot be mixed with test names.'
@@ -391,9 +433,9 @@ function Assert-IndependentPlan($Plan,$Entry) {
     Set-Field $Plan 'inputs' $paths
 }
 function Default-TaskPlan($Entry) {
-    throw "Missing test plan for $($Entry.id); declare inputs, impact and selected tests with plan before ready/finish. No build or full suite was started."
+    throw "Missing test plan for $($Entry.id) at edit revision $(Get-EditRevision $Entry). Declare inputs, impact and selected tests with plan before ready/finish. Inherited obligations remain in place."
 }
-function Get-TaskIdentity($Plan) {
+function Get-TaskIdentity($Plan,[switch]$WithFileDigests) {
     $paths = @(Get-Field $Plan 'inputs' @())
     if ($paths.Count -eq 0) { return Get-BuildInputIdentity $repositoryRoot }
     $listing = Invoke-InputGit $repositoryRoot 'ls-files -z --cached --others --exclude-standard'
@@ -407,6 +449,7 @@ function Get-TaskIdentity($Plan) {
         }
     }
     $sha = [Security.Cryptography.SHA256]::Create(); $text = New-Object Text.StringBuilder
+    $files=[Collections.Generic.List[object]]::new()
     try {
         foreach ($path in @($selected | Sort-Object)) {
             $absolute = [IO.Path]::GetFullPath((Join-Path $repositoryRoot $path))
@@ -416,11 +459,14 @@ function Get-TaskIdentity($Plan) {
                 $stream=[IO.File]::Open($absolute,'Open','Read',([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
                 try { $digest=[BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-','').ToLowerInvariant() } finally { $stream.Dispose() }
             } elseif ([IO.Directory]::Exists($absolute)) { $digest='directory' }
+            if($WithFileDigests){$files.Add([pscustomobject]@{path=$path;digest=$digest})}
             [void]$text.Append($path).Append([char]0).Append($digest).Append("`n")
         }
         $digest=[BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($text.ToString()))).Replace('-','').ToLowerInvariant()
     } finally { $sha.Dispose() }
-    return [pscustomobject]@{ algorithm='sha256-declared-paths-v1'; digest=$digest; fileCount=$selected.Count }
+    $identity=[pscustomobject]@{ algorithm='sha256-declared-paths-v1'; digest=$digest; fileCount=$selected.Count }
+    if($WithFileDigests){Set-Field $identity 'files' $files.ToArray()}
+    return $identity
 }
 function Invoke-LightCheck($Plan,[switch]$WholeCheckout) {
     # No build, shared artifacts, host startup or arbitrary user command.

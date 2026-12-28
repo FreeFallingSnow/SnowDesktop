@@ -12,16 +12,36 @@ function Read-CandidateBatchBinding([string]$Root,$Request) {
     if((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne [IO.File]::ReadAllText($path+'.sha256').Trim()){throw 'Candidate batch source binding changed.'}
     return $binding
 }
+function Get-PreviousProductFailure([string]$Root,$Request,$Prepared,$Identity) {
+    $previous=Get-Field $Prepared 'previousSnapshot'
+    if(-not $previous -or -not $Identity.digest){return}
+    $dir=Join-Path $Root '.build/collaboration/runs'
+    # Look back only at the previous materialization in this compiler slot.
+    # Equality of a single source file is insufficient to infer dependency reuse.
+    foreach($path in @(Get-ChildItem -LiteralPath $dir -Filter '*.candidate-binding.json' -File|Sort-Object LastWriteTimeUtc -Descending|Select-Object -First 12)){
+        $binding=Read-EntryJson $path.FullName
+        if($binding.snapshot -ne $previous -or $binding.runId -notmatch '^[a-f0-9]{32}$' -or
+            $binding.batchId -eq $Request.batch -or $binding.sourceDigest -ne $Identity.digest){continue}
+        $prior=Read-EntryJson (Join-Path $dir ($binding.runId+'.json'))
+        $product=Get-Field $prior 'productBuild'
+        if($product -and $null -ne $product.exitCode -and $product.exitCode -ne 0 -and
+            $prior.id -eq $binding.runId -and $prior.inputStart.digest -eq $Identity.digest){
+            return [pscustomobject]@{runId=$prior.id;batchId=$binding.batchId;logPath=$product.logPath;sourceDigest=$Identity.digest;
+                advice='Previous product build failed with identical captured sources and context. Review its log and coordinate repair. No checks were waived.'}
+        }
+    }
+}
 function New-CandidateBatchCapture([string]$Root,$Request,$Record,[scriptblock]$CheckCancellation) {
     # Enter-BatchRun has already fenced cooperating editors and installed the
     # Run-owned original-checkout credential. No heavy capacity is held here.
-    $before=Get-BuildInputIdentity $Root
+    $tree=Get-Field $Request 'communityTree' ''
+    $before=Get-BuildInputIdentity $Root $tree
     if($before.digest -ne $Request.batchInputDigest){throw 'Frozen batch inputs changed before source capture.'}
-    $snapshot=New-CandidateSnapshot $Root $Request.task $Request.requirementsRevision 'Release' '' $before.digest $CheckCancellation
+    $snapshot=New-CandidateSnapshot $Root $Request.task $Request.requirementsRevision 'Release' '' $before.digest $CheckCancellation -CommunityTree $tree
     Assert-CandidateToolset (Read-CandidateManifest $Root $snapshot.id) $Request.runnerRuntime
     $binding=[pscustomobject]@{schemaVersion=1;repositoryRoot=$Root;batchId=$Request.batch;runId=$Request.id;nonce=$Request.nonce;
         planHash=$Request.planHash;snapshot=$snapshot.id;manifestDigest=$snapshot.manifestDigest;sourceDigest=$snapshot.sourceDigest;
-        originalInputDigest=$before.digest;createdUtc=[DateTime]::UtcNow.ToString('o')}
+        originalInputDigest=$before.digest;communityTree=$tree;createdUtc=[DateTime]::UtcNow.ToString('o')}
     $path=Join-Path $Root ('.build/collaboration/runs/'+$Request.id+'.candidate-binding.json')
     Write-CandidateJson $binding $path -Immutable
     [IO.File]::WriteAllText($path+'.sha256',(Get-FileDigest $path),[Text.UTF8Encoding]::new($false))

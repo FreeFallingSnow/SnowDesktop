@@ -670,6 +670,10 @@ if ($Mode -eq "plan") {
         $request=$task.requirement
         $single=[pscustomobject]@{tests=$request.tests;suites=$request.suites;mode=$(if($request.suites -contains 'none'){'skipped'}elseif($request.requiredFull -or $request.suites -contains 'full'){'full'}else{'selected'});tasks=@()}
         $coverage.tasks += [pscustomobject]@{participant=$task.participant;requested=@(Resolve-PlanTests $single $inventory.Tests);status=$(if($single.mode -eq 'skipped'){'not-required'}else{'not-run'});reason=$request.reason;failed=@();requiresOutputIsolation=($single.mode -eq 'full')}
+        if(Get-Field $request 'temporaryVerification'){
+            Set-Field $coverage.tasks[-1] 'temporaryVerification' $request.temporaryVerification
+            Set-Field $coverage.tasks[-1] 'temporaryVerificationStatus' 'pending'
+        }
     }
     $coveragePath=Join-Path $planRoot ($PlanBatch+'.coverage.json')
     $coverage | ConvertTo-Json -Depth 15 | Set-Content -LiteralPath $coveragePath -Encoding UTF8

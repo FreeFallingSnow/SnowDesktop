@@ -123,7 +123,9 @@
      <details id="fbGuide"><summary>如何登记</summary>
       <p>先搜索已有问题。用协作命令登记新问题、补充证据或更新结论。再次出现时沿用原编号，保留之前的解决依据。</p>
       <code>scripts\build.bat feedback --help</code>
-      <p>待处理包括仍需手工恢复的问题。待验证表示还需复测。历史日期取自证据中明确记录的日期，原文段数不等于发生次数。</p>
+      <p>仍有工作要做的反馈留在待处理。关闭后由 Agent 在相关任务中复查，发现遗漏或复发时重新打开。原文段数不等于发生次数。</p>
+      <code>scripts\build.bat feedback close 编号 --help</code>
+      <code>scripts\build.bat feedback reopen 编号 --help</code>
      </details>
     </div>
     <div id="fbList"></div>

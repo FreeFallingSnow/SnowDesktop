@@ -29,7 +29,10 @@ function Get-AcceptanceArtifacts([string]$Root,[string]$Files) {
 }
 function Start-TaskAcceptance([string]$Root,$State,$Task,$Result,[long]$EditRevision,[string]$Criterion,[string]$Files,$SourceTask=$Task,[switch]$Historical) {
     if([string]::IsNullOrWhiteSpace($Criterion)){throw 'Acceptance requires an observable criterion.'}
-    if($Result.outcome -ne 'passed' -or $Result.inputCheck -ne 'stable'){throw 'Acceptance requires a passing stable candidate, independently of its eventual manual outcome.'}
+    $memberOnly=$Historical -and $Result.outcome -eq 'failed' -and (Get-Field $Result 'protocolVersion' 1) -ge 4 -and
+        (Get-Field (Get-Field $Result 'productBuild') 'exitCode' -1) -eq 0 -and
+        @(Get-Field (Get-Field $Result 'coverage') 'tasks' @()|Where-Object {$_.participant -eq $SourceTask.id -and $_.status -eq 'passed'}).Count -eq 1
+    if(($Result.outcome -ne 'passed' -and -not $memberOnly) -or $Result.inputCheck -ne 'stable'){throw 'Acceptance requires stable inputs and a passed batch. A historical member observation needs a successful product and passed member coverage.'}
     $member=@($Result.participants|Where-Object { $_.id -eq $SourceTask.id -and $_.state -eq 'finished' -and -not (Get-Field $_ 'independentResult') })
     if($member.Count -ne 1){throw 'Acceptance task does not belong to this common candidate.'}
     Assert-EditRevision $member[0] $EditRevision
@@ -41,14 +44,17 @@ function Start-TaskAcceptance([string]$Root,$State,$Task,$Result,[long]$EditRevi
         $runId=Get-Field $Result 'runId'
         $request=Read-EntryJson (Join-Path $Root ('.build/collaboration/runs/'+$runId+'.request.json'))
         $run=Read-EntryJson (Join-Path $Root ('.build/collaboration/runs/'+$runId+'.json'))
-        $artifact=Get-RunAcceptanceArtifact $Root $request $run $runId
+        $artifact=Get-RunAcceptanceArtifact $Root $request $run $runId -Historical:$Historical -MemberOnly:$memberOnly
         if($request.batch -ne $Result.batchId -or $artifact.manifest.sourceDigest -ne $Result.inputEnd.digest -or
             $Result.artifact.manifestDigest -ne $artifact.digest){throw 'Saved runtime does not belong to the accepted batch.'}
         $runtimeFiles=(@($Files.Split(',')|ForEach-Object {
             $relative=$_.Replace('\','/')
             if($relative.StartsWith('.build/Release/',[StringComparison]::OrdinalIgnoreCase)){$relative.Substring(15)}else{$relative}
         }) -join ',')
-        return New-SavedRuntimeAcceptance $Root $State $Task $artifact $runId $Criterion $runtimeFiles $Result.batchId $EditRevision $SourceTask -Historical:$Historical
+        $record=New-SavedRuntimeAcceptance $Root $State $Task $artifact $runId $Criterion $runtimeFiles $Result.batchId $EditRevision $SourceTask -Historical:$Historical
+        Set-Field $record 'batchOutcome' $Result.outcome
+        if($memberOnly){Set-Field $record 'observationOnly' $true}
+        return $record
     }
     $current=Get-BuildInputIdentity $Root
     if($current.digest -ne $Result.inputEnd.digest){throw 'Candidate inputs differ from current inputs.'}
@@ -78,10 +84,12 @@ function Start-TaskAcceptance([string]$Root,$State,$Task,$Result,[long]$EditRevi
     Set-Field $ledger 'acceptances' (@($records)+@($entry))
     return $entry
 }
-function Get-RunAcceptanceArtifact([string]$Root,$Request,$Run,[string]$Id) {
+function Get-RunAcceptanceArtifact([string]$Root,$Request,$Run,[string]$Id,[switch]$Historical,[switch]$MemberOnly) {
+    $eligible=if($Historical -and $MemberOnly){$Request.action -eq 'batch' -and $Run.status -eq 'failed' -and $Run.exitCode -ne 0}
+        else{$Run.status -eq 'passed' -and $Run.exitCode -eq 0}
     if(-not $Request -or -not $Run -or $Request.id -ne $Id -or $Run.id -ne $Id -or
         $Request.repositoryRoot -ne $Root -or $Run.repositoryRoot -ne $Root -or $Request.nonce -ne $Run.nonce -or
-        $Request.action -notin 'candidate','batch' -or $Run.status -ne 'passed' -or $Run.exitCode -ne 0 -or -not $Run.completedUtc -or
+        $Request.action -notin 'candidate','batch' -or -not $eligible -or -not $Run.completedUtc -or
         -not $Run.inputStart -or -not $Run.inputEnd -or $Run.inputStart.digest -ne $Run.inputEnd.digest){throw 'Acceptance requires its passed stable candidate Run.'}
     $summary=Get-Field $Run 'artifact';$context=Get-Field $Run 'candidateExecution'
     if($Request.action -eq 'batch'){
@@ -91,7 +99,16 @@ function Get-RunAcceptanceArtifact([string]$Root,$Request,$Run,[string]$Id) {
     }else{$snapshot=$Request.snapshot;$manifestDigest=$Request.snapshotManifestDigest}
     if(-not $summary -or -not $context -or $context.runId -ne $Id -or $context.nonce -ne $Request.nonce -or
         $summary.id -ne $Id -or $context.snapshot -ne $snapshot -or $summary.candidate -ne $snapshot){throw 'Candidate Run has no saved runtime binding.'}
-    $artifact=Read-CandidateArtifact $Root $Id $summary.manifestDigest -VerifyFiles
+    $retired=$false
+    if($Historical){
+        $directory=Get-CandidateArtifactDirectory $Root $Id
+        $receipt=Read-EntryJson (Resolve-CandidatePath $directory 'retention.json')
+        $retired=(Get-Field $receipt 'runId') -eq $Id -and (Get-Field $receipt 'runtimeRemoved') -eq $true -and
+            -not [IO.Directory]::Exists((Resolve-CandidatePath $directory 'runtime'))
+    }
+    $artifact=Read-CandidateArtifact $Root $Id $summary.manifestDigest -VerifyFiles:(-not $retired) -ManifestOnly:$retired
+    Set-Field $artifact 'retired' $retired
+    if($MemberOnly -and -not $artifact.manifest.productRuntime){throw 'Member observations require the saved product manifest.'}
     if($artifact.manifest.candidate -ne $snapshot -or $artifact.manifest.sourceManifestDigest -ne $manifestDigest -or
         $artifact.manifest.sourceDigest -ne $Run.inputEnd.digest -or $artifact.manifest.contextDigest -eq '' -or
         $artifact.manifest.configuration -ne $Request.configuration -or $summary.runtime -ne $artifact.runtime -or
@@ -107,7 +124,7 @@ function Start-RunAcceptance([string]$Root,$State,$Task,[string]$Id,$Request,$Ru
         $Request.requirementsRevision -ne $SourceTask.requirementsRevision){throw 'Candidate requirements are missing or stale; do not infer manual acceptance.'}
     . (Join-Path $PSScriptRoot 'build_candidate.ps1')
     . (Join-Path $PSScriptRoot 'build_candidate_artifacts.ps1')
-    $artifact=Get-RunAcceptanceArtifact $Root $Request $Run $Id
+    $artifact=Get-RunAcceptanceArtifact $Root $Request $Run $Id -Historical:$Historical
     return New-SavedRuntimeAcceptance $Root $State $Task $artifact $Id $Criterion $Files $null $null $SourceTask -Historical:$Historical
 }
 function Get-CandidateInputAcceptance([string]$Root,$Artifact,[string]$Relative) {
@@ -151,7 +168,11 @@ function New-SavedRuntimeAcceptance([string]$Root,$State,$Task,$Artifact,[string
         elapsedSeconds=$null;durationStatus='running';reporter=$null;reference=$null;notes=$null}
     Set-Field $entry 'candidateTask' $SourceTask.id
     Set-Field $entry 'candidateRequirementsRevision' $SourceTask.requirementsRevision
-    if(-not $Historical){Set-Field $entry 'runtimeRetainUntilUtc' (Get-SavedRuntimeAcceptanceDeadline $entry).ToString('o')}
+    if($Historical){
+        $retired=Get-Field $Artifact 'retired' $false
+        Set-Field $entry 'runtimeEvidence' $(if($retired){'retired-manifest'}else{'verified-files'})
+        Set-Field $entry 'observationOnly' $retired
+    }else{Set-Field $entry 'runtimeRetainUntilUtc' (Get-SavedRuntimeAcceptanceDeadline $entry).ToString('o')}
     Set-Field $ledger 'acceptances' (@($records)+@($entry));return $entry
 }
 function Complete-TaskAcceptance([string]$Root,$State,$Task,[string]$Id,[string]$Outcome,[string]$Reporter,[string]$Reference,[string]$Notes) {
@@ -160,6 +181,11 @@ function Complete-TaskAcceptance([string]$Root,$State,$Task,[string]$Id,[string]
     if($found.Count -ne 1 -or $found[0].task -ne $Task.id){throw 'Acceptance record does not belong to this task.'}
     $entry=$found[0]
     if($entry.status -ne 'running'){throw 'Acceptance is already closed; its outcome is immutable.'}
+    if(Get-Field $entry 'observationOnly' $false){
+        if($entry.clock -or $Outcome -notin 'passed','failed'){throw 'Historical observations require the reported pass or failure.'}
+        Set-Field $entry 'reportedOutcome' $Outcome
+        $Outcome='reported'
+    }
     if($Outcome -eq 'passed'){
         if($entry.requirementsRevision -ne $Task.requirementsRevision){throw 'Requirements changed during acceptance; open a new acceptance for the new candidate.'}
         if($entry.PSObject.Properties['artifactManifestDigest']){

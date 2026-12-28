@@ -89,6 +89,12 @@ function Set-Ownership($Current,$Entry,[string]$Files,[bool]$Adopt,[bool]$Add=$f
         } finally {Pop-Location}
     }
     foreach($handoff in $handoffs){Request-HandoffCheck $Current $handoff.other $Entry.id $handoff.file}
+    $former=@(Get-Field $Entry 'releasedScopes' @())+@(Get-Field $Entry 'ownedFiles' @())
+    $released=@($former|Where-Object {
+        $prior=$_
+        -not @($paths|Where-Object {$prior -eq $_ -or $prior.StartsWith($_+'/',[StringComparison]::OrdinalIgnoreCase)}).Count
+    }|Sort-Object -Unique)
+    Set-Field $Entry 'releasedScopes' $released
     Set-Field $Entry 'ownedFiles' $paths
     Set-Field $Entry 'ownershipUtc' ([DateTime]::UtcNow.ToString('o'))
     Set-Field $Entry 'unclaimedPeers' @($Current.participants | Where-Object {$_.id -ne $Entry.id -and $_.state -eq 'editing' -and @(Get-Field $_ 'ownedFiles' @()).Count -eq 0} | ForEach-Object {$_.id})
@@ -148,6 +154,16 @@ function Get-SourceChangeAudit($State,[string[]]$Paths=@()) {
     if($Paths.Count){$changes=@($changes|Where-Object {Test-OwnershipScopeMatch $_.path $Paths})}
     return [pscustomobject]@{checkedUtc=[DateTime]::UtcNow.ToString('o');changes=$changes;limitation='Ownership follows recorded claims and language key receipts; pre-upgrade and unregistered edits remain unassigned.'}
 }
+function Show-ReleasedChanges($State,$Entry) {
+    $released=@(Get-Field $Entry 'releasedScopes' @())
+    if(-not $released.Count){return}
+    $lost=@((Get-SourceChangeAudit $State $released).changes|Where-Object {
+        $_.task -eq $Entry.id -and $_.kind -notlike 'resource-*' -and -not (Test-OwnershipScopeMatch $_.path $Entry.ownedFiles)
+    }|ForEach-Object path)
+    if($lost.Count){
+        [Console]::Error.WriteLine('Modified paths outside the current claim: '+($lost -join ', ')+'. Review the handoff or claim -Add -AdoptExistingChanges before ready.')
+    }
+}
 function Get-OwnedCommitIdentity($Entry) {
     $scopes=@(Get-Field $Entry 'ownedFiles' @())
     $listing=Invoke-InputGit $repositoryRoot 'ls-files -z --cached --others --exclude-standard'
@@ -156,15 +172,34 @@ function Get-OwnedCommitIdentity($Entry) {
         $file=$_;$file -and @($scopes|Where-Object {$file -ieq $_ -or $file.StartsWith($_+'/',[StringComparison]::OrdinalIgnoreCase)}).Count
     })
     $paths=@($paths|Sort-Object -Unique)
-    $identity=Get-TaskIdentity ([pscustomobject]@{inputs=$paths})
+    $identity=Get-TaskIdentity ([pscustomobject]@{inputs=$paths}) -WithFileDigests:($paths.Count -le 512)
     # Keep explicit missing/deleted inputs even after Git updates the index.
     # New files under the owned scopes still enter the fresh identity check.
     Set-Field $identity 'paths' $paths
     return $identity
 }
-function Assert-CommitIdentity($Entry) {
+function Assert-CommitIdentity($Entry,[string[]]$Paths=@()) {
     $expected=Get-Field $Entry 'commitIdentity'
     if(-not $expected){throw 'This frozen registration predates Git checkpoints; begin/claim reviewed changes in a new editing window.'}
+    $files=@(Get-Field $expected 'files' @())
+    if($files.Count -and $Paths.Count){
+        $selected=@($files|Where-Object {
+            $name=$_.path
+            @($Paths|Where-Object {$name -ieq $_ -or $name.StartsWith($_+'/',[StringComparison]::OrdinalIgnoreCase)}).Count
+        })
+        foreach($path in $Paths){
+            if(-not @($selected|Where-Object {$_.path -ieq $path -or $_.path.StartsWith($path+'/',[StringComparison]::OrdinalIgnoreCase)}).Count){
+                throw "No frozen Git checkpoint for requested path: $path"
+            }
+        }
+        $actual=Get-TaskIdentity ([pscustomobject]@{inputs=@($selected|ForEach-Object path)+$Paths}) -WithFileDigests
+        $known=@{}
+        foreach($file in $selected){$known[$file.path]=$file.digest}
+        foreach($file in $actual.files){
+            if($known[$file.path] -ne $file.digest){throw "Requested source changed after ready: $($file.path). Reopen and claim the new revision."}
+        }
+        return
+    }
     $actual=Get-TaskIdentity ([pscustomobject]@{inputs=@(Get-Field $Entry 'ownedFiles' @())+@(Get-Field $expected 'paths' @())})
     if($actual.digest -ne $expected.digest){throw 'Claimed source changed after ready; frozen Git checkpoint refused. Begin/claim the new revision.'}
 }
@@ -188,7 +223,7 @@ function Invoke-OwnedCommit($Selection,[string]$PathText,[string]$MessageFile) {
     }
     Assert-NoResourceCommitConflict $paths
     foreach($path in $paths){if(@($Selection.ownedFiles | Where-Object {$path.Equals($_,[StringComparison]::OrdinalIgnoreCase) -or $path.StartsWith($_+'/',[StringComparison]::OrdinalIgnoreCase)}).Count -eq 0){throw "Unclaimed commit path: $path"}}
-    if(Get-Field $Selection 'frozen' $false){Assert-CommitIdentity $Selection}
+    if(Get-Field $Selection 'frozen' $false){Assert-CommitIdentity $Selection $paths}
     $before=(& git.exe rev-parse HEAD) -join ''
     if($LASTEXITCODE -ne 0){throw 'Cannot determine commit parent.'}
     $indexBefore=@(& git.exe ls-files --stage)
@@ -198,7 +233,7 @@ function Invoke-OwnedCommit($Selection,[string]$PathText,[string]$MessageFile) {
     # covers the entire semantic transaction, including these inspections.
     foreach($path in $paths){if(Test-Path -LiteralPath (Join-Path $repositoryRoot $path)){if((Invoke-OwnedGitChange (@('--literal-pathspecs','add','--intent-to-add','--',$path))) -ne 0){throw "Cannot prepare claimed path: $path"}}}
     if((Invoke-OwnedGitChange (@('--literal-pathspecs','diff','--check','--')+$paths)) -ne 0){throw 'Claimed patch has whitespace errors.'}
-    if(Get-Field $Selection 'frozen' $false){Assert-CommitIdentity $Selection}
+    if(Get-Field $Selection 'frozen' $false){Assert-CommitIdentity $Selection $paths}
     if((Invoke-OwnedGitChange (@('--literal-pathspecs','commit','--only','-F',$MessageFile,'--')+$paths)) -ne 0){throw 'Commit failed; no index reset or rollback was attempted.'}
     $after=(& git.exe rev-parse HEAD) -join ''
     $committed=@(& git.exe diff-tree --no-commit-id --name-only -r $after)

@@ -36,7 +36,7 @@ if /i "%~1"=="repair-abandon" goto collaboration
 if /i "%~1"=="begin" goto collaboration
 if /i "%~1"=="finish" goto observation
 if /i "%~1"=="status" goto observation
-if /i "%~1"=="recover" goto collaboration
+if /i "%~1"=="recover" goto observation
 if /i "%~1"=="ready" goto collaboration
 if /i "%~1"=="wait" goto observation
 if /i "%~1"=="check" goto collaboration

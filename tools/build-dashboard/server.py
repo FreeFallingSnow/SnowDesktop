@@ -378,7 +378,8 @@ def acceptance_view(ledger, batch_id=None):
             raise ValueError("Invalid acceptance identity")
         if batch_id and entry.get("batchId") != batch_id:
             continue
-        result.append({**{key: entry.get(key) for key in ("id", "task", "batchId", "runId", "status", "requirementsRevision", "editRevision", "startedUtc", "completedUtc", "durationStatus", "reporter", "sourceDigest")},
+        result.append({**{key: entry.get(key) for key in ("id", "task", "batchId", "runId", "status", "requirementsRevision", "editRevision", "startedUtc", "completedUtc", "durationStatus", "reporter", "sourceDigest",
+                                                        "reportedOutcome", "runtimeEvidence", "batchOutcome")},
                        **{key: redact(entry.get(key, "")) for key in ("criterion", "reference", "notes")},
                        "elapsedSeconds": record_seconds(entry.get("elapsedSeconds")),
                        "artifactCount": len(entry.get("artifacts") or []),

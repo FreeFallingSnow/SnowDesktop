@@ -8,10 +8,10 @@ param([Alias('Action')][ValidateSet('release','debug','ide','tests','verify')][s
 
 function Get-BuildPowerShell {
     $env:PSExecutionPolicyPreference='Bypass'
-    # Pin a real executable, not a command alias. Selection never starts a probe
-    # shell and grants no build authority; the live lease is still required.
+    # Prefer the running engine over an unverified Store execution alias.
     $selected=[Environment]::GetEnvironmentVariable('SNOWDESKTOP_ENTRY_POWERSHELL','Process')
-    if($selected -and [IO.Path]::IsPathRooted($selected) -and [IO.File]::Exists($selected)){return $selected}
+    $aliasPath=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Microsoft/WindowsApps/pwsh.exe'
+    if($selected -and $selected -ne $aliasPath -and [IO.Path]::IsPathRooted($selected) -and [IO.File]::Exists($selected)){return $selected}
     $candidates=@((Join-Path $PSHOME 'pwsh.exe'))
     foreach($variable in @('ProgramFiles','ProgramW6432')) {
         $folder=[Environment]::GetEnvironmentVariable($variable,'Process')
@@ -23,7 +23,7 @@ function Get-BuildPowerShell {
             return $env:SNOWDESKTOP_ENTRY_POWERSHELL
         }
     }
-    $command=Get-Command pwsh.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    $command=Get-Command pwsh.exe -All -CommandType Application -ErrorAction SilentlyContinue | Where-Object Source -ne $aliasPath | Select-Object -First 1
     $selected=if($command){$command.Source}else{Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell/v1.0/powershell.exe'}
     if([IO.File]::Exists($selected)){$env:SNOWDESKTOP_ENTRY_POWERSHELL=$selected;return $selected}
     throw 'Neither PowerShell 7 nor Windows PowerShell 5.1 is available.'
@@ -537,7 +537,7 @@ function Enter-ProjectResources($Binding) {
         if(-not $snapshot -or $snapshot.hash -ne $Binding.policyHash){throw 'Resource policy changed before admission.'}
         Assert-WeightedResourcePolicy $snapshot.policy
         $attempt=[SnowDesktop.Build.ResourceBroker]::TryReserve([IO.Path]::GetDirectoryName($Binding.lockPath),$Binding.cpuCapacity,[int]($Binding.memoryCapacityMiB/256),
-            $Binding.cpuSlots,[int]($Binding.reservedMemoryMiB/256),[SnowDesktop.Build.Job]::AvailableMemoryBytes(),([ulong]$Binding.headroomMiB*1048576))
+            $Binding.cpuSlots,[int]($Binding.reservedMemoryMiB/256),[SnowDesktop.Build.Job]::AvailableMemoryBytes(),([uint64]$Binding.headroomMiB*1048576))
         if(-not $attempt.Lease){
             $busyError=New-Object InvalidOperationException ('Shared project resources busy: '+$attempt.BusyKind+'; requested '+$Binding.cpuSlots+' CPU slots / '+$Binding.memoryMiB+' MiB')
             $busyError.Data['resourceObservation']=$attempt;throw $busyError
