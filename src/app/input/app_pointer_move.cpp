@@ -98,8 +98,7 @@ void DesktopApp::OnMiddleButtonDown(WPARAM wp, LPARAM lp)
 {
     const POINT pt{ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
     auto* dock = GetDockContainerAtPoint(pt);
-    if (!dock || !dock->WidgetAtPoint(pt))
-        DismissExpandedSelectsForPointer(pt);
+    DismissExpandedSelectsForPointer(pt);
     ClearDesktopSurfaceKeyboardFocus();
     typeToSelectSession_.Reset();
     if (rightButtonItemDrag_ ||
@@ -117,7 +116,6 @@ void DesktopApp::OnMiddleButtonDown(WPARAM wp, LPARAM lp)
 
     if (quickNavigation_->open && !dock) return;
     if (RouteDockBarWidgetPointer(hwnd_, WM_MBUTTONDOWN, wp, pt)) return;
-    DismissExpandedSelectsForPointer(pt);
     if (dock)
     {
         BeginDockMiddleClick(*dock, pt, wp);

@@ -52,6 +52,24 @@ bool NextDetailsSortAscending(
 void DesktopApp::DismissExpandedSelectsForPointer(POINT pt)
 {
     if (!widgetEngine_) return;
+    if (auto* dock = GetDockContainerAtPoint(pt))
+    {
+        if (const auto hit = dock->WidgetAtPoint(pt))
+        {
+            const auto index = FindWidgetIndexById(std::wstring(hit->id));
+            const auto* active = index < widgets_.size() ? ResolveLuaWidgetContent(&widgets_[index]) : nullptr;
+            if (active)
+            {
+                const bool dockWidget = snowdesktop::IsDockWidgetPosition(widgets_[index].barPlacement.position);
+                const POINT screen{pt.x + virtualLeft_, pt.y + virtualTop_};
+                widgetEngine_->DismissExpandedSelectsAt(active->id,
+                    dockWidget ? "dock" : "statusBar",
+                    pt.x - hit->bounds.left, pt.y - hit->bounds.top, 1,
+                    MonitorFromPoint(screen, MONITOR_DEFAULTTONEAREST));
+                return;
+            }
+        }
+    }
     std::wstring keepWidgetId;
     std::string keepSurface;
     int keepX = 0, keepY = 0;
