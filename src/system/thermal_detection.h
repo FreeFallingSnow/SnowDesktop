@@ -60,6 +60,9 @@ class ThermalDetection
         if (!settled) return ThermalReading::Checking;
         if (hasCpu && !cpuOk && MissingPawnIo()) return ThermalReading::DriverMissing;
         if ((hasCpu && !cpuOk) || (hasGpu && !gpuOk)) return ThermalReading::Incomplete;
+        // The other sampler may be warming up or have no supported sensor.
+        // A valid reading alone does not establish whether elevation would help.
+        if (cpuOk || gpuOk) return ThermalReading::SomeAvailable;
         return ThermalReading::Unknown;
     }
 

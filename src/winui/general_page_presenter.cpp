@@ -1676,6 +1676,7 @@ struct GeneralPagePresenter::Impl
             : thermalReading == ThermalReading::Incomplete ? (authorized || hostElevated
                 ? "settings.general.thermal.partial" : "settings.general.thermal.recommendEnable")
             : authorized || hostElevated ? "settings.general.windowSupport.helper"
+            : thermalReading == ThermalReading::SomeAvailable ? "settings.general.thermal.someAvailable"
             : thermalReading == ThermalReading::Checking ? "settings.general.thermal.checking"
             : thermalReading == ThermalReading::Available ? "settings.general.thermal.notRequired"
             : actions.thermalReadings ? "settings.general.thermal.unknown" : "settings.general.windowSupport.disabled";

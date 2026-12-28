@@ -5,7 +5,7 @@
 
 namespace snowdesktop
 {
-enum class ThermalReading : std::uint32_t { Unknown, Checking, Available, Incomplete, DriverMissing };
+enum class ThermalReading : std::uint32_t { Unknown, Checking, Available, Incomplete, DriverMissing, SomeAvailable };
 // Exit codes of SnowDesktop.Thermal.exe status.
 enum class ThermalAuthorization : DWORD { Disabled = 0, Failed = 1, Enabled = 10, Repair = 11, Update = 12 };
 

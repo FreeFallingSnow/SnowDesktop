@@ -243,7 +243,7 @@ const char* SettingsSearchResult::TypeKey() const noexcept
         "statusBar.notifications", "statusBar.batteryPercentage", "statusBar.audioControls",
         "statusBar.brightnessControls", "statusBar.wifiControls", "statusBar.bluetoothControls",
         "statusBar.mediaControls", "statusBar.powerControls", "statusBar.clockShowSeconds",
-        "statusBar.showDesktop", "dock.reserveScreenSpace", "dock.blurReservedSpace",
+        "statusBar.showDesktop", "statusBar.reserveScreenSpace", "dock.reserveScreenSpace", "dock.blurReservedSpace",
         "dock.showWindowsButton", "dock.startMenuKeepTaskbarHidden", "dock.showQuickSearchButton",
         "dock.showFrequentItems", "dock.summonOnAppMinimize", "taskbar.glass",
         "gameMode.automatic", "gameMode.anyFullscreen", "gameMode.maskDockWidgets",
