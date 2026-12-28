@@ -100,7 +100,7 @@ local function validDate(value)
 end
 
 local function cacheDays(model, series, coverageStart, coverageEnd)
-    local rows = { "2|" .. model.port .. "|" .. coverageStart .. "|" .. coverageEnd .. "|" }
+    local rows = {}
     for _, row in ipairs(series or {}) do
         local at = type(row.at) == "number" and row.at or nil
         if at and at == at and at ~= math.huge and at ~= -math.huge then
@@ -108,7 +108,9 @@ local function cacheDays(model, series, coverageStart, coverageEnd)
                 at, tonumber(row.calls) or 0, tonumber(row.tokens) or 0, tonumber(row.cost) or 0)
         end
     end
-    local ok = pcall(storage.set, "usageDaysCache", table.concat(rows, ";"))
+    local cache = "2|" .. model.port .. "|" .. coverageStart .. "|" .. coverageEnd .. "|" ..
+        table.concat(rows, ";")
+    local ok = pcall(storage.set, "usageDaysCache", cache)
     if not ok then pcall(storage.remove, "usageDaysCache") end
 end
 
@@ -979,9 +981,9 @@ local function publish(model, id, data, error)
             local key = requestKey or ledgerSlotKey(model, id)
             local catalogKey
             if id == "summary" then
-                catalogKey = ledgerKey(model.port, "today", "")
+                catalogKey = key
             elseif model.provider == "" then
-                catalogKey = ledgerKey(model.port, model.period, "")
+                catalogKey = key
             end
             if catalogKey then
                 model.providerCatalog[catalogKey] = data.providers or {}
@@ -1003,6 +1005,14 @@ local function publish(model, id, data, error)
                 cacheTotals(model, "summaryUsageCache", data)
             end
         else
+            if id == "today" and requestKey and requestKey ~=
+                ledgerKey(model.port, "gateway-today", "") then
+                clearFailure(model, requestKey)
+                slot.pendingKey, slot.pendingDepth = nil, nil
+                schedule.after("refresh.now", 1, { whenHidden = "pause" })
+                widget.invalidate()
+                return
+            end
             slot.data, slot.error, slot.updatedAt = data, nil, updatedAt
             if id == "today" then
                 slot.key = ledgerKey(model.port, "gateway-today", "")

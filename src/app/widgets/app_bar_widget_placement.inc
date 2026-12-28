@@ -1307,7 +1307,7 @@ bool DesktopApp::RouteBarWidgetPointer(HWND source, UINT message, WPARAM keys, P
     }
     if (leftPress || message == WM_MBUTTONDOWN)
     {
-        if (leftPress && widgetEngine_) widgetEngine_->DismissExpandedSelects();
+        if (leftPress && widgetEngine_ && !hit.empty()) widgetEngine_->DismissExpandedSelects();
         const auto previousClick = std::exchange(lastBarWidgetClick_, {});
         if (hit.empty()) return false;
         if (!barWidgetPointer_.id.empty()) return true;

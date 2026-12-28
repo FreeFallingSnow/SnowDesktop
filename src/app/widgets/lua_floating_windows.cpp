@@ -957,6 +957,10 @@ struct LuaFloatingWindows::Impl
                     IDC_IBEAM : cursor == "crosshair" ? IDC_CROSS : IDC_ARROW));
                 return TRUE;
             }
+            case WM_RBUTTONDOWN:
+            case WM_MBUTTONDOWN:
+                owner.engine.DismissExpandedSelects();
+                break;
             case WM_LBUTTONDOWN:
                 pressDpi = display.dpi;
                 initialSize = actual.size;
