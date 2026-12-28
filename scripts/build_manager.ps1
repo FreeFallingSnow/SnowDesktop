@@ -428,8 +428,18 @@ try {
             $acceptanceGitLease=Try-Lease 'git.lock'
             if(-not $acceptanceGitLease){throw 'A cooperating Git transaction is running. Retry; shared index was not changed.'}
         }finally{$metadata.Dispose()}
-        try{Invoke-AcceptanceCommit $record $MessageFile|ConvertTo-Json -Depth 8}
+        try{
+            $receipt=Invoke-AcceptanceCommit $record $MessageFile
+            Set-Field $receipt 'participant' $Participant
+            Set-Field $receipt 'taskName' $task.displayName
+            Set-Field $receipt 'batchId' (Get-Field $record 'batchId')
+            Set-Field $receipt 'editRevision' (Get-Field $record 'editRevision')
+            $receiptId=[Guid]::NewGuid().ToString('N')
+            Write-AtomicJson $receipt (Join-Path $stateRoot ($receiptId+'.commit.json'))
+        }
         finally{$acceptanceGitLease.Dispose()}
+        Update-BuildNotes '--receipt' $receiptId
+        $receipt|ConvertTo-Json -Depth 8
         exit 0
     }
     if($Command -in 'acceptance-start','acceptance-complete','acceptance-record'){
@@ -486,6 +496,7 @@ try {
             if($metadata){$metadata.Dispose()}
             if($runtimeLease){$runtimeLease.Dispose()}
         }
+        if($record.status -in 'passed','failed'){Update-BuildNotes '--acceptance' $record.id}
         exit 0
     }
     if($Command -in 'task-list','event-read') {
@@ -1218,10 +1229,17 @@ try {
                 try {
                     $receipt=if($ResourceRequests){Invoke-ResourceCommit $commitSelected $ResourceRequests $MessageFile}else{Invoke-OwnedCommit $commitSelected $Files $MessageFile}
                 } finally {Pop-Location}
+                Set-Field $receipt 'participant' $commitSelected.participant
+                Set-Field $receipt 'batchId' $commitSelected.batchId
+                Set-Field $receipt 'editRevision' $commitSelected.editRevision
+                $ownerTask=Get-Field (Get-Field $state 'taskLedger') 'tasks' @()|Where-Object id -eq $commitSelected.participant|Select-Object -First 1
+                Set-Field $receipt 'taskName' (Get-Field $ownerTask 'displayName' '')
+                $receiptId=[Guid]::NewGuid().ToString('N')
                 $metadata=Lock-State
-                try {Write-AtomicJson $receipt (Join-Path $stateRoot ([Guid]::NewGuid().ToString('N')+'.commit.json'))} finally {$metadata.Dispose()}
-                $receipt | ConvertTo-Json -Depth 10;exit 0
+                try {Write-AtomicJson $receipt (Join-Path $stateRoot ($receiptId+'.commit.json'))} finally {$metadata.Dispose()}
             } finally {if($gitLease){$gitLease.Dispose()}}
+            Update-BuildNotes '--receipt' $receiptId
+            $receipt | ConvertTo-Json -Depth 10;exit 0
         }
         if ($null -ne $checkSelected) {
             $checkResult=Complete-CheckRecord $checkSelected

@@ -1,4 +1,4 @@
-param([ValidateSet('dashboard','watch','resource')][string]$RuntimeCommand='dashboard',
+param([ValidateSet('dashboard','watch','resource','notes')][string]$RuntimeCommand='dashboard',
     [Parameter(ValueFromRemainingArguments=$true)][string[]]$RuntimeArguments=@())
 # Optional Python enhancements never decide whether required tests disappear.
 function Test-BuildNativeExecutable([string]$Path) {
@@ -92,6 +92,18 @@ function Ensure-BuildDashboard([string]$Root=(Split-Path $PSScriptRoot -Parent),
     finally {if($process){$process.Dispose()}}
 }
 
+function Update-BuildNotes([string]$Source,[string]$Id) {
+    # Optional bookkeeping runs after the Git/state leases have been released.
+    try {
+        $python=Get-BuildPython
+        if(-not $python.available){throw $python.reason}
+        & $python.path -X utf8 -B (Join-Path $PSScriptRoot 'build_notes.py') sync $Source $Id --quiet
+        if($LASTEXITCODE -ne 0){throw 'Index update failed.'}
+    } catch {
+        [Console]::Error.WriteLine("Saved. Retry notes indexing only: scripts\build.bat notes sync $Source $Id ($($_.Exception.Message))")
+    }
+}
+
 if($MyInvocation.InvocationName -ne '.') {
     if($RuntimeCommand -eq 'dashboard'){Ensure-BuildDashboard;exit 0}
     if($RuntimeCommand -eq 'watch'){Ensure-BuildDashboard}
@@ -100,6 +112,10 @@ if($MyInvocation.InvocationName -ne '.') {
         if($RuntimeCommand -eq 'dashboard'){exit 0}
         [Console]::Error.WriteLine('Python enhancement unavailable: '+$python.reason+' Use local PowerShell begin/claim/ready-and-wait/status; no dependency was installed.')
         exit 2
+    }
+    if($RuntimeCommand -eq 'notes'){
+        & $python.path -X utf8 -B (Join-Path $PSScriptRoot 'build_notes.py') @RuntimeArguments
+        exit $LASTEXITCODE
     }
     $scriptName=if($RuntimeCommand -eq 'watch'){'build_wait_tasks.py'}else{'build_shared_resources.py'}
     & $python.path (Join-Path $PSScriptRoot $scriptName) @RuntimeArguments

@@ -1,0 +1,86 @@
+"""Pure projections shared by the notes CLI and read-only dashboard. No Git or file access."""
+import re
+
+VERSION = re.compile(r"[1-9]\d{0,4}\.\d{1,5}\.\d{1,5}\.0", re.ASCII)
+KINDS = {"feature": ("新功能", "New features"), "improvement": ("优化", "Improvements"),
+         "fix": ("Bug 修复", "Bug fixes")}
+CHANNELS = ("development", "steam", "github")
+STATES = ("include", "hold", "ignore", "withdraw", "merged")
+EVIDENCE = ("pending", "checked", "user", "failed")
+
+
+def drafts(rows):
+    """Only explicitly written public text may cross the export boundary."""
+    public = [row for row in rows if row["visible"]]
+
+    def render(en=False, steam=False):
+        sections = []
+        for kind, labels in KINDS.items():
+            lines = []
+            for item in public:
+                if item["kind"] != kind:
+                    continue
+                title = item["enTitle" if en else "title"]
+                detail = item["enDetail" if en else "detail"]
+                lead = "[*][b]{}[/b]".format(title) if steam else "- **{}**".format(title)
+                lines.append(lead + (" " + detail if detail else ""))
+            if lines:
+                header = "[h2]{}[/h2]\n[list]" if steam else "### {}\n"
+                sections.append(header.format(labels[int(en)]) + "\n" + "\n".join(lines)
+                                + ("\n[/list]" if steam else ""))
+        return "\n\n".join(sections)
+
+    zh = render()
+    bilingual = public and all(r["enTitle"] and (not r["detail"] or r["enDetail"]) for r in public)
+    return {"zh": zh, "steam": render(steam=True),
+            "github": "## 中文\n\n" + zh + "\n\n---\n\n## English\n\n" + render(True) if bilingual else ""}
+
+
+def project(book, channel):
+    """Replay only revisions backed by the selected source range, in recorded order."""
+    scope = book["ranges"][channel]
+    sequence = scope["commits"]
+    active = set(sequence)
+    # An earlier revision can precede this channel's baseline. Never borrow a
+    # later decision from outside the target's ancestry.
+    prior = set(scope.get("prior", []))
+    covered = {}
+    rows = []
+    facts = {}
+    for fact in book["checks"].values():
+        key = (fact["task"], fact["batch"], fact["edit"])
+        facts.setdefault(key, []).append(fact)
+    sources = {}
+    for sha in sequence:
+        source = book["sources"][sha]
+        key = (source.get("task"), source.get("batch"), source.get("edit"))
+        checks = facts.get(key, []) if all(key[:2]) and key[2] is not None else []
+        sources[sha] = dict(source, sha=sha, checks=checks)
+
+    for name, events in book["entries"].items():
+        history = [e for e in events if e["at"] in active and set(e["commits"]) <= (active | prior)]
+        if not history:
+            continue
+        row = history[-1].copy()
+        refs = [sha for sha in row["commits"] if sha in active]
+        for sha in refs:
+            covered.setdefault(sha, []).append(name)
+        # Acceptance covers a specific task/candidate. Never infer that all
+        # behaviours in the commit passed. A recorded failure needs review.
+        failures = {f["id"] for sha in refs for f in sources[sha]["checks"] if f["status"] == "failed"}
+        conflict = bool(failures.difference(row["reviewedFailures"]))
+        eligible = channel == "development" or channel in row["channels"]
+        visible = (eligible and row["state"] == "include" and not conflict and row["evidence"] != "failed")
+        rows.append(dict(row, id=name, history=history, refs=refs, conflict=conflict,
+                         eligible=eligible, visible=visible,
+                         tasks=sorted({sources[s].get("task") for s in refs if sources[s].get("task")}
+                                      | set(row["tasks"]))))
+    order = list(KINDS) + ["internal"]
+    rows.sort(key=lambda r: (order.index(r["kind"]), r["rank"], r["id"]))
+    commits = [dict(sources[sha], entries=covered.get(sha, [])) for sha in sequence]
+    return dict(version=book["version"], revision=book["revision"], channel=channel,
+                base=scope["base"], mappedBase=scope.get("mappedBase", scope["base"]),
+                target=scope["target"], label=scope.get("label", ""),
+                updated=book["updated"], rows=rows, commits=commits,
+                pending=sum(not c["entries"] for c in commits), drafts=drafts(rows),
+                publications=book["publications"], channels=list(book["ranges"]))

@@ -1,0 +1,241 @@
+"use strict";
+const $ = id => document.getElementById(id);
+const kinds = {feature: "新功能", improvement: "优化", fix: "Bug 修复", internal: "内部调整"};
+const states = {include: "纳入", hold: "暂缓", ignore: "忽略", withdraw: "已撤回", merged: "已合并"};
+const evidence = {pending: "未单列验证", checked: "已核对", user: "用户实测", failed: "验证失败"};
+const channels = {development: "开发中", steam: "Steam", github: "GitHub"};
+const labels = {add: "新增", edit: "修订", absorb: "合入", merge: "合并"};
+let data, tab = "entries", gen = 0, sourceIndex = new Map();
+
+function el(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text != null) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+function options(id, items, selected) {
+  $(id).replaceChildren(...items.map(([value, title]) => new Option(title, value)));
+  if (items.some(([key]) => key === selected)) $(id).value = selected;
+}
+function when(utc) {
+  return new Date(utc).toLocaleString("zh-CN", {hour12:false});
+}
+function go(next, filter = "all") {
+  tab = next;
+  const choices = tab === "sources" ? {all:"全部提交", pending:"待整理", done:"已关联"}
+    : {all:"全部条目", visible:"纳入预览", feature:kinds.feature, improvement:kinds.improvement,
+       fix:kinds.fix, review:"待核对", hold:"暂缓", ignore:"已忽略", withdraw:"已撤回", merged:"已合并"};
+  options("filter", Object.entries(choices), filter);
+  $("search").value = "";
+  for (const btn of $("tabs").children) btn.setAttribute("aria-pressed", String(btn.dataset.tab === tab));
+  $("preview").hidden = tab !== "preview";
+  $("filters").hidden = $("records").hidden = tab === "preview";
+  renderRecords();
+}
+function review(row) {
+  return row.eligible && (row.state === "hold" || (row.state === "include" &&
+    (row.conflict || row.evidence === "failed" || (row.kind === "fix" && row.evidence === "pending"))));
+}
+function card(key, title, badges, footer, open) {
+  const node = el("details"), summary = el("summary"), body = el("div", null, "body");
+  node.dataset.key = key;
+  const line = el("div", null, "line");
+  for (const [text, cls] of badges) line.append(el("span", text, "pill " + cls));
+  summary.append(line, el("h3", title), el("div", footer, "line"));
+  node.append(summary, body);
+  node.open = open.has(key);
+  return {node, body};
+}
+function addSource(parent, source) {
+  const p = el("p");
+  p.append(el("code", source.sha.slice(0, 12)), " · " + source.subject);
+  parent.append(p);
+  if (source.task) parent.append(el("small", "任务 " + (source.taskName ? source.taskName + " · " : "") + source.task +
+    (source.batch ? " · 批次 " + source.batch + " · 修订 " + source.edit : "")));
+  for (const check of source.checks) {
+    parent.append(el("p", "同一候选的验收 · " + (check.status === "passed" ? "通过" : "失败") +
+      " · " + check.id + " · " + when(check.utc)));
+  }
+}
+function entryCard(r, open) {
+  const badges = [[kinds[r.kind], r.kind], [states[r.state], ""], [evidence[r.evidence], review(r) ? "warn" : ""]];
+  if (!r.eligible) badges.push(["其他渠道", ""]);
+  if (r.into) badges.push(["合入 " + r.into, ""]);
+  if (r.conflict) badges.push(["存在未复核的失败记录", "warn"]);
+  const {node, body} = card(r.id, r.title || r.reason, badges,
+    r.refs.length + " 笔提交 · " + r.tasks.length + " 个任务 · 第 " + r.rev + " 次记录", open);
+  if (r.detail) body.append(el("p", r.detail));
+  body.append(el("p", "条目 " + r.id + " · " + r.channels.map(k => channels[k]).join(" / ")));
+  if (r.tasks.length) body.append(el("p", "关联任务 " + r.tasks.join("、")));
+  if (r.proof) body.append(el("p", "验证依据 · " + r.proof));
+  body.append(el("h4", "变更过程"));
+  for (const event of r.history.slice().reverse()) {
+    body.append(el("p", when(event.utc) + " · " + labels[event.action] + " · " +
+        states[event.state] + (event.into ? " → " + event.into : "") + " · " +
+        [event.title, event.detail, event.reason].filter(Boolean).join(" ")));
+  }
+  body.append(el("h4", "来源提交"));
+  for (const sha of r.refs) addSource(body, sourceIndex.get(sha));
+  return node;
+}
+function commitCard(c, open) {
+  const done = c.entries.length > 0;
+  const {node, body} = card(c.sha, c.subject, [[done ? "已关联" : "待整理", done ? "" : "warn"]],
+    c.sha.slice(0, 12) + " · " + (c.task || "未登记任务"), open);
+  addSource(body, c);
+  if (done) {
+    body.append(el("h4", "对应条目"));
+    for (const name of c.entries) {
+      const row = data.rows.find(r => r.id === name);
+      body.append(el("p", states[row.state] + " · " + name + " · " + (row.title || row.reason)));
+    }
+  }
+  return node;
+}
+function renderRecords() {
+  if (!data) return;
+  if (tab === "preview") return preview();
+  const key = $("filter").value, query = $("search").value.trim().toLowerCase();
+  const entries = tab === "entries", list = entries ? data.rows : data.commits;
+  const matches = list.filter(item => {
+    if (key !== "all") {
+      if (entries && !(item.state === key || item.kind === key || (key === "visible" && item.visible)
+        || (key === "review" && review(item)))) return false;
+      if (!entries && ((key === "done") !== Boolean(item.entries.length))) return false;
+    }
+    return !query || JSON.stringify(item).toLowerCase().includes(query) ||
+      (entries && item.refs.some(s => (sourceIndex.get(s).taskName || "").toLowerCase().includes(query)));
+  });
+  const open = new Set([...$("records").querySelectorAll("details[open]")].map(n => n.dataset.key));
+  const render = entries ? entryCard : commitCard;
+  $("records").replaceChildren(...matches.map(r => render(r, open)));
+  if (matches.length) return;
+  const empty = el("div", null, "empty");
+  if (query || key !== "all") {
+    empty.append(el("h3", "没有匹配的记录"));
+  } else if (entries) {
+    empty.append(el("h3", "还没有整理好的更新条目"),
+      el("p", data.pending ? "有 " + data.pending + " 笔提交等待整理，先核对它们对用户的影响。" : "这个范围内还没有开发提交。"));
+    if (data.pending) {
+      const jump = el("button", "查看待整理提交");
+      jump.onclick = () => go("sources", "pending");
+      empty.append(jump);
+    }
+  } else empty.append(el("h3", "所选范围内没有提交"));
+  $("records").append(empty);
+}
+
+function preview() {
+  const format = $("format").value, text = data.drafts[format];
+  $("copy").disabled = $("download").disabled = !text;
+  $("warning").textContent = "仅供审阅 · " + (data.pending ? data.pending + " 笔提交待整理 · " : "") +
+    (data.channel === "development" ? "当前显示开发范围，发布前请核对渠道。" : "请核对用户实际收到的内容。");
+  const box = $("draft");
+  box.replaceChildren();
+  if (!text) {
+    box.append(el("p", data.drafts.zh ? "英文标题或详情尚未补齐，暂不导出双语稿。" : "当前范围内还没有纳入公告的条目。"));
+  } else if (format === "zh") {
+    let last = "";
+    for (const row of data.rows.filter(r => r.visible)) {
+      if (last !== row.kind) box.append(el("h2", kinds[row.kind]));
+      last = row.kind;
+      const p = el("p");
+      p.append(el("strong", row.title), " " + row.detail);
+      box.append(p);
+    }
+  } else box.append(el("pre", text));
+}
+
+function render() {
+  $("scope").textContent = (data.label || "本地开发范围") + " · 最近变更 " + when(data.updated);
+  $("metrics").replaceChildren();
+  for (const [name, count, page, key] of [
+    ["纳入预览", data.rows.filter(r => r.visible).length, "entries", "visible"],
+    ["待核对条目", data.rows.filter(review).length, "entries", "review"],
+    ["待整理提交", data.pending, "sources", "pending"],
+    ["全部提交", data.commits.length, "sources", "all"]]) {
+    const btn = el("button", name, key === "visible" ? "accent" : "");
+    btn.append(el("strong", count));
+    btn.onclick = () => go(page, key);
+    $("metrics").append(btn);
+  }
+  $("facts").replaceChildren();
+  for (const [k,v] of [["渠道",channels[data.channel]], ["基线",data.base], ["目标",data.target],
+      ["更新条目",data.rows.length], ["记录修订",data.revision]]) {
+    const dd = el("dd", typeof v === "string" && v.length === 40 ? v.slice(0,12) : v);
+    dd.title = String(v);
+    $("facts").append(el("dt", k), dd);
+  }
+  $("shipped").replaceChildren();
+  if (data.mappedBase !== data.base) {
+    $("facts").append(el("dt", "同树基线"), el("dd", data.mappedBase.slice(0,12)));
+  }
+  if (!data.publications.length) $("shipped").textContent = "尚未登记发布。";
+  for (const p of data.publications.slice().reverse()) {
+    const item = el("p", channels[p.channel] + " · " + p.label + " · " + Object.keys(p.entries).length + " 条");
+    item.title = p.proof + " · " + p.target;
+    $("shipped").append(item);
+  }
+  renderRecords();
+}
+
+async function get(path) {
+  const response = await fetch("/api/notes" + path, {cache:"no-store"});
+  if (!response.ok) throw new Error("无法读取更新记录，请检查协作服务或版本范围。");
+  return response.json();
+}
+async function refresh(manual = false) {
+  const request = ++gen;
+  try {
+    const info = await get("");
+    if (request !== gen) return;
+    $("fixture").hidden = !info.fixture;
+    const version = $("version").value || info.current || info.versions[0];
+    if (manual || !$("version").options.length || $("version").options.length !== info.versions.length) {
+      options("version", info.versions.map(v => [v, v]), version);
+    }
+    if (!info.versions.length) throw new Error("当前还没有记录。请在主仓库执行 scripts\\build.bat notes sync。");
+    const selected = $("version").value;
+    const channel = data && data.version === selected ? $("channel").value : "development";
+    const result = await get("/" + selected + "/" + channel);
+    if (request !== gen) return;
+    const changed = !data || result.revision !== data.revision || result.version !== data.version || result.channel !== data.channel;
+    $("error").hidden = true;
+    $("health").textContent = "已同步 · " + new Date().toLocaleTimeString("zh-CN", {hour12:false});
+    $("content").hidden = false;
+    if (!changed && !manual) return;
+    data = result;
+    sourceIndex = new Map(data.commits.map(c => [c.sha, c]));
+    options("channel", data.channels.map(c => [c, channels[c]]), data.channel);
+    render();
+  } catch (err) {
+    if (request !== gen) return;
+    $("health").textContent = "未同步";
+    $("content").hidden = true;
+    $("error").hidden = false;
+    $("error").textContent = err.message;
+  }
+}
+
+$("refresh").onclick = () => refresh(true);
+$("version").onchange = $("channel").onchange = () => refresh(true);
+$("search").oninput = $("filter").onchange = renderRecords;
+$("format").onchange = preview;
+for (const btn of $("tabs").children) btn.onclick = () => go(btn.dataset.tab);
+$("copy").onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(data.drafts[$("format").value]);
+    $("warning").textContent = "草稿已复制。";
+  } catch { $("warning").textContent = "无法使用剪贴板，请下载草稿。"; }
+};
+$("download").onclick = () => {
+  const format = $("format").value;
+  const a = el("a");
+  a.href = URL.createObjectURL(new Blob([data.drafts[format] + "\n"], {type:"text/plain;charset=utf-8"}));
+  a.download = "SnowDesktop-" + data.version + "-" + data.channel + "-" + format + (format === "steam" ? ".txt" : ".md");
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+};
+go("entries");
+refresh();
+setInterval(() => { if (!document.hidden) refresh(); }, 10000);

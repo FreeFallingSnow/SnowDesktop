@@ -1,0 +1,59 @@
+:root{--ink:#202b39;--sub:#576778;--line:#e0e5eb;--blue:#165ca6;--bg:#f5f7fa;--tint:#eaf2fc}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);background:var(--bg);font:14px/1.65 "Segoe UI","Microsoft YaHei",sans-serif;overflow-wrap:anywhere}
+.wrap{margin:0 auto;width:min(1180px,92%)}
+header{background:white;border-bottom:1px solid var(--line)}
+.bar,.bar a,.heading,.tools,nav,.line{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.bar{min-height:62px;padding:8px 0}
+a{color:var(--blue);text-decoration:none}a:hover{text-decoration:underline}
+.slash{color:#aab5c2}
+#health{margin-left:auto;font-size:12px;color:var(--sub)}
+button,input,select{font:inherit;color:inherit;background:white;border:1px solid #ccd5e0;border-radius:7px;padding:6px 12px;min-height:36px}
+button,summary,select{cursor:pointer}
+button:hover:not(:disabled){border-color:var(--blue);color:var(--blue)}
+button.primary{background:var(--blue);color:white;border-color:var(--blue)}
+button.primary:hover:not(:disabled){background:#124780;color:white}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:3px solid #75b6fe;outline-offset:2px}
+h1,h2,h3,p,dl,dd{margin:0}
+h1{font-size:26px;letter-spacing:.02em}h2{font-size:15px}h3{font-size:15px}
+p,dt,small{color:var(--sub)}
+.heading{justify-content:space-between;margin:30px 0 22px}
+label{display:flex;align-items:center;gap:8px;color:var(--sub);font-size:13px}select{color:var(--ink)}
+.metrics{display:grid;grid-template-columns:repeat(4,1fr);margin-bottom:20px;gap:14px}
+.metrics button{text-align:left;border-color:var(--line);padding:14px 20px;display:flex;align-items:center;justify-content:space-between;gap:8px;color:var(--sub);border-radius:10px}
+.metrics strong{font-size:24px;color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}
+.metrics .accent strong{color:var(--blue)}
+.deck{display:grid;grid-template-columns:minmax(0,1fr) 285px;gap:20px;align-items:start;margin-bottom:40px}
+.panel{border:1px solid var(--line);background:white;border-radius:12px;min-width:0}
+nav{border-bottom:1px solid var(--line);padding:0 22px;gap:24px}
+nav button{border:0;padding:15px 0 12px;color:var(--sub);border-radius:0;border-bottom:3px solid transparent}
+nav button[aria-pressed=true]{border-color:var(--blue);font-weight:600;color:var(--blue)}
+#filters,#preview{padding:20px 22px}
+input{min-width:120px;flex:1}
+details{border-top:1px solid var(--line)}
+summary{list-style:none;position:relative;padding:16px 46px 16px 22px}
+summary:hover,details[open] summary{background:#f8fafd}
+summary::after{content:"›";position:absolute;right:23px;top:16px;font-size:20px;color:var(--sub)}
+details[open] summary::after{transform:rotate(90deg)}
+.line{gap:8px;color:var(--sub);font-size:12px}
+.line+h3,h3+.line{margin-top:7px}
+.pill{display:inline-block;background:#edf0f4;color:#455568;padding:2px 8px;font-size:12px;border-radius:5px}
+.feature{color:#145a9d;background:var(--tint)}.improvement{color:#226745;background:#e6f6ef}.fix{color:#8146ab;background:#f4edfa}
+.warn,.alert{color:#825409;background:#fff4dc}
+.alert{border-radius:8px;padding:12px 15px;margin:16px 0}
+.body{padding:4px 22px 18px;background:#f8fafd}
+.body p{padding:4px 0}
+.body h4{margin:13px 0 4px}
+.summary,.guide{padding:20px}
+dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:9px 18px;margin:14px 0 20px;font-size:13px}
+dd{font-variant-numeric:tabular-nums}
+#shipped,.guide p,#warning{font-size:13px;color:var(--sub);margin:8px 0 12px}
+.guide{padding-top:22px}.guide code{font-size:12px}
+.empty{text-align:center;padding:50px 22px 72px}.empty p{margin:8px 0 16px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.8 Consolas,monospace}
+#draft h2{margin:20px 0 12px;font-size:17px}
+#draft p{color:var(--ink);margin:10px 0;line-height:1.9}
+[hidden]{display:none!important}
+@media(max-width:850px){.deck{grid-template-columns:minmax(0,1fr)}.metrics{grid-template-columns:1fr 1fr;gap:9px}.metrics button{padding:8px 14px}.heading{margin:18px 0}.bar{gap:8px}}
+@media(max-width:540px){.bar #health{order:5;width:100%}.bar button{margin-left:auto}.tools{gap:8px}select{max-width:100%}nav{gap:16px;padding:0 14px}#preview,#filters{padding:14px}summary{padding-left:14px}.metrics strong{font-size:21px}h1{font-size:22px}.wrap{width:94%}.heading .tools{align-items:stretch;flex-direction:column}.heading{align-items:flex-start;flex-direction:column}.heading select{flex:1}.heading label:last-child{gap:10px}}

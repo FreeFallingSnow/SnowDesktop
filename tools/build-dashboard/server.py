@@ -3,7 +3,9 @@ import argparse
 import collections
 import ctypes
 import datetime as dt
+import functools
 import hashlib
+import importlib.util
 import json
 import math
 import os
@@ -20,6 +22,7 @@ HEX = re.compile(r"^[a-f0-9]{32}$")
 HISTORICAL_CANDIDATE_SLOT = re.compile(r"[a-f0-9]{16}-[a-z0-9][a-z0-9-]{0,31}")
 SECRET = re.compile(r'''(?i)\b(password|passwd|token|secret|api[_-]?key|authorization|nonce)(["']?\s*[:=]\s*)(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s,;]+)''')
 ASSETS = {"/app-icon.png": "app-icon.png", "/": "index.html", "/app.js": "app.js", "/style.css": "style.css"}
+ASSETS.update({"/notes": "notes.html", "/notes.js": "notes.js", "/notes.css": "notes.css"})
 MIME = {".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png"}
 # Full-test results include coverage and retry evidence that can exceed 256 KiB.
 # Keep a finite read bound without rejecting ordinary coordinator records.
@@ -1084,6 +1087,44 @@ class Store:
             self.cache_time = time.monotonic()
             return self.cache
 
+@functools.lru_cache(maxsize=1)
+def notes_model():
+    # The shared renderer is pure. Never load code from a fixture or metadata directory.
+    path = Path(__file__).resolve().parents[2] / "scripts" / "build_notes_view.py"
+    spec = importlib.util.spec_from_file_location("dashboard_notes", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def notes_data(store, route):
+    model = notes_model()
+    folder = plain_path(store.root / "release-notes")
+    if route == "/api/notes":
+        versions = [p.stem for p in folder.glob("*.json") if model.VERSION.fullmatch(p.stem)]
+        versions.sort(key=lambda v: tuple(map(int, v.split("."))), reverse=True)
+        current = (read_json(store.root.parent.parent, "version.json") or {}).get("version", "")
+        return {"versions": versions, "current": current if model.VERSION.fullmatch(current) else "",
+                "fixture": store.fixture}
+    version, channel = route.split("/")[3:]
+    if not model.VERSION.fullmatch(version) or channel not in model.CHANNELS:
+        return None
+    book = read_json(folder, version + ".json")
+    if not book or channel not in book["ranges"]:
+        return None
+    if book["schemaVersion"] != 1 or book["version"] != version:
+        raise ValueError("Incompatible release record")
+
+    def masked(value):
+        if isinstance(value, dict):
+            return {k: masked(v) for k, v in value.items()}
+        if isinstance(value, list):
+            return [masked(v) for v in value]
+        return redact_log(value) if isinstance(value, str) else value
+
+    return masked(model.project(book, channel))
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *_):
         pass
@@ -1124,6 +1165,10 @@ class Handler(BaseHTTPRequestHandler):
                 data = self.server.store.snapshot()
             elif path == "/api/history":
                 data = self.server.store.snapshot()["history"]
+            elif path == "/api/notes" or re.fullmatch(r"/api/notes/[0-9.]{7,19}/[a-z]+", path):
+                data = notes_data(self.server.store, path)
+                if data is None:
+                    return self.send(404, b'{"error":"Unknown notes range"}')
             elif re.fullmatch(r'/api/runs/[a-f0-9]{32}/logs/(product|tests|execution|stdout|stderr)', path):
                 _, _, _, rid, _, key = path.split('/')
                 with self.server.store.lock:

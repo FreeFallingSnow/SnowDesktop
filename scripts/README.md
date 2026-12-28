@@ -629,6 +629,42 @@ scripts\build.bat issue task-b -Batch <batchId> -IssueId <issueId> -IssueState d
 看板由协作入口自动启动，地址和手动停启详见 [本地看板](../tools/build-dashboard/README.md)。
 
 
+### 版本更新记录
+
+主仓库的 `commit`（含语言资源提交）及 `acceptance-commit` 保存任务、批次和修订关联。成功释放事务后由 `notes` 索引提交。完成或事后登记的人工验收按任务、批次和编辑修订提供参考，同一候选的验收不自动证明所有条目通过。写入失败时照提示重试索引，不重复提交。使用看板相同的 Python 3.8+ 和标准库。
+
+以下示例中的任务、提交、条目名和修订号按现场替换。文案、验收与基线规则见[更新日志](../.agents/rules/delivery.md#面向用户的更新日志)。
+
+```bat
+scripts\build.bat notes sync
+scripts\build.bat notes list --pending
+scripts\build.bat notes list --task task-A
+scripts\build.bat notes edit lock-widget --rev 0 --kind feature --commits abc1234,def5678 --title "右键选择「锁定组件」就能固定它的位置。" --detail "锁定后仍可点击组件里的按钮。" --rank 10
+scripts\build.bat notes edit lock-widget --rev 1 --commits 123abcd --evidence checked --proof "候选交互记录中的锁定和点击场景" --reason "补充验证，保留原文"
+scripts\build.bat notes edit docs-internal --rev 0 --state ignore --task task-B --reason "只改内部文档"
+scripts\build.bat notes merge lock-tip --rev 1 --into lock-widget --into-rev 2 --reason "提示属于同一操作"
+scripts\build.bat notes edit lock-widget --rev 3 --state withdraw --commits 4321abc --reason "本次版本撤回该行为"
+```
+
+- `sync` 索引开发历史，默认从首次登记时最近一次修改 `version.json` 的提交之父开始。手工提交后补跑，发现历史分叉先核对再用 `sync --base REF` 重定开发基线。自动索引失败按提示携带 `--receipt ID` 或 `--acceptance ID` 重试。缺失的旧关联不得根据提交标题猜测。
+- `edit` 条目名用简短小写英文、数字、点、下划线或短横线。新建用 `--rev 0`，修改传该条目当前 `rev` 和 `--reason`。旧修订冲突须重读。来源使用至少七位的唯一提交前缀，后续修订累加来源。只传 `--task` 会关联该任务在本版本中的所有协作提交，多个结果应明确传 `--commits`。两者同传可为手工提交补充任务归属。改变或撤回行为须带上对应的新提交，以便还原早期构建。
+- `--kind feature|improvement|fix` 对应新功能、优化和 Bug 修复。`--rank` 为 0–999，同类中数值小的优先，默认 50。`--state include|hold|ignore|withdraw` 控制去留。合并将来源转给保留条目，保留双方历史，重核最终描述。`--channels steam,github` 默认两个渠道，可限定一个。
+- `--evidence pending|checked|user|failed` 独立于去留。后三者须有 `--proof` 简述实际依据，禁止写敏感内容。新增来源或合并后重新判断。存在未复核失败时预览排除该项，核实影响后可补证。公开标题和详情只填单行正文，首句由工具加粗。中文改写后用 `--en-title` 和 `--en-detail` 补齐英文。
+
+```bat
+scripts\build.bat notes range steam --base PREVIOUS_PUBLIC_SHA --target BUILD_SOURCE_SHA --label "Build 12345678"
+scripts\build.bat notes range github --base PREVIOUS_RELEASE_TAG --target DEVELOPMENT_SHA --label "v1.0.22.0"
+scripts\build.bat notes list --channel steam --full
+scripts\build.bat notes export --channel steam --format steam
+scripts\build.bat notes export --channel github --format github
+```
+
+渠道范围由维护者核实后指定，引用解析为确定的 SHA，目标选开发历史中的源码提交。旧版本分支已压缩时，仅当完整 Git 树一致才将其映射到当前开发基线，保留原标识。无法证明时手工核对，不猜测实际生效版本。重新指定范围替换该渠道预览。 `list --full` 按 Git 拓扑给出提交、来源、条目修订、依据与草稿。只读查询可加 `--version A.B.C.0`。默认导出中文审阅稿，Steam 为中文 BBCode 正文，GitHub 为中英 Markdown，译文不完整时拒绝双语导出。
+
+导出只写标准输出，不上传。发布按原流程另行授权。回查实际生效后可用 `notes shipped steam --rev N --proof "实际回查依据"` 或同格式的 `github` 登记渠道、端点、条目修订及依据，`N` 取审阅时的全版 `revision`。该记录不能代替 Steam 生效提交或实际 Release。
+
+每版数据在 `.build/collaboration/release-notes/<版本>.json`，含版本历史和来源，独立于任务归档。写入使用专用短租约和原子替换，单版上限 8 MiB。不要手改。数据只在本机，换机、清理或迁移工作区前备份此目录。Git 历史可重建提交清单，不能找回丢失的人工取舍。
+
 ### 独立子仓库提交
 
 当前 `commit` 和 `task-list.sourceChanges` 的 Git 根固定为主仓库；后者不枚举被忽略的独立子仓库，`pending: []` 不能证明这些仓库已提交。每个实际 Git 根均须单独核对分支、远程、差异、未跟踪文件与暂存区。
