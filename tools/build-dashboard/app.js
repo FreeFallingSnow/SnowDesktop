@@ -412,6 +412,8 @@ const workspaceKey="SnowDesktop.collaboration-workspace.v1",tabs=["activity","pa
 const workView={key:null,batch:null,tab:"activity",query:"",filter:"all",detail:false};
 try{const raw=localStorage.getItem(workspaceKey);if(raw&&raw.length<4096){const saved=JSON.parse(raw);for(const key of ["key","batch","tab","query","filter"])if(typeof saved[key]==="string"&&saved[key].length<220)workView[key]=saved[key];if(typeof saved.detail==="boolean")workView.detail=saved.detail;}}catch(_){}
 function readWorkspaceHash(){
+ workView.notes=location.hash==="#notes";
+ if(workView.notes)return;
  const hash=location.hash.slice(1);if(/^[a-f0-9]{32}$/.test(hash)){workView.batch=hash;workView.key="batch:"+hash;workView.detail=true;return;}
  if(!hash)return;const params=new URLSearchParams(hash);
  if(/^(batch|task|run):[\w.-]{1,100}$/.test(params.get("work")||""))workView.key=params.get("work");
@@ -452,6 +454,7 @@ function presenceState(task,batch=null){
 function newest(items){return [...items].sort((a,b)=>activityTime(b)-activityTime(a)||String(a.id).localeCompare(String(b.id)));}
 function saveWorkspace(){
  try{localStorage.setItem(workspaceKey,JSON.stringify(workView));}catch(_){}
+ if(workView.notes){history.replaceState(null,"","#notes");return;}
  const params=new URLSearchParams();if(workView.key)params.set("work",workView.key);if(workView.batch)params.set("batch",workView.batch);params.set("tab",workView.tab);params.set("view",workView.detail?"detail":"list");
  history.replaceState(null,"",location.pathname+location.search+"#"+params);
 }
@@ -517,15 +520,26 @@ function renderWorkList(){
  for(const item of items){
   const date=item.timestamp?new Date(item.timestamp).toLocaleDateString():"时间未记录";
   if(date!==previousDate){rows.push(element("div",date,"work-date"));previousDate=date;}
-  const button=element("button",null,"work-item"+(item.key===workView.key?" is-selected":""));button.type="button";button.dataset.workKey=item.key;button.dataset.focusKey=item.key;button.setAttribute("aria-current",String(item.key===workView.key));
+  const current=!workView.notes&&item.key===workView.key;
+  const button=element("button",null,"work-item"+(current?" is-selected":""));button.type="button";button.dataset.workKey=item.key;button.dataset.focusKey=item.key;button.setAttribute("aria-current",String(current));
   const title=element("span",item.title,"work-item-title"),line=element("span",null,"work-item-meta");line.append(element("span",item.displayState,"work-state "+(item.kind==="attention"?"bad":item.kind==="done"?"good":item.kind==="recorded"?"uncertain":"")),element("time",item.timestamp?new Date(item.timestamp).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}):"—"));
   button.append(title,line);button.addEventListener("click",()=>openWork(item.key));rows.push(button);
  }
  $("workList").replaceChildren(...rows);
  $("workList").scrollTop=top;text("workCount",items.length===workItems.length?items.length+" 项":items.length+" / "+workItems.length);$("workEmpty").hidden=items.length>0;
 }
+function showNotes(open){
+ workView.notes=open;
+ $("openNotes").setAttribute("aria-pressed",String(open));
+ $("notesPane").hidden=!open;
+ $("notesPane").classList.toggle("mobile-open",open);
+ $("workDetail").hidden=open;
+ $("workDetail").classList.toggle("mobile-open",!open&&workView.detail);
+ $("notesPane").dispatchEvent(new Event("visibilitychange"));
+}
 function openWork(key){
  navigationRevision++;
+ if(workView.notes)showNotes(false);
  workView.key=key;workView.batch=null;workView.detail=true;selected=null;$("workDetail").classList.add("mobile-open");saveWorkspace();poll();
 }
 function scopeFor(group,snapshot){
@@ -578,6 +592,11 @@ async function poll(){
  if(inflight){refreshRequested=true;return;}inflight=true;const revision=navigationRevision;
  try{
   const data=await request("/api/status");if(revision!==navigationRevision){refreshRequested=true;return;}workspaceSnapshot=data;if(data.current)batchCache.set(data.current.id,data.current);
+  if(workView.notes){
+   $("fixture").hidden=!data.fixture;
+   workItems=makeWorkItems(data);const restore=retainFocus();renderWorkList();restore();
+   text("connection","已连接");$("signal").classList.add("online");return;
+  }
   const archive=data.taskArchive;
   const archiveWarning=archive?.status==="failed"?"任务归档失败 · "+archive.error:
    archive?.status==="deferred"?"在线账本已达 6 MiB，正在等待可归档的旧任务。":"";
@@ -603,7 +622,14 @@ text("pause",paused?"恢复跟随":"暂停跟随");
 $("log").addEventListener("scroll",()=>{if(paused&&logView&&!$("pane-builds").hidden)remember("logs",logView,$("log").scrollTop,50);});
 $("pause").addEventListener("click",()=>{paused=!paused;view.paused=paused;saveView();text("pause",paused?"恢复跟随":"暂停跟随");if(paused&&logView)remember("logs",logView,$("log").scrollTop,50);if(!paused)$("log").scrollTop=$("log").scrollHeight;});
 $("current").addEventListener("click",()=>selectBatch(null));
-window.addEventListener("hashchange",()=>{navigationRevision++;readWorkspaceHash();poll();});
+window.addEventListener("hashchange",()=>{navigationRevision++;readWorkspaceHash();showNotes(workView.notes);poll();});
+$("openNotes").addEventListener("click",()=>{
+ navigationRevision++;showNotes(true);saveWorkspace();renderWorkList();$("notesTitle").focus({preventScroll:true});
+});
+$("closeNotes").addEventListener("click",()=>{
+ navigationRevision++;workView.detail=false;showNotes(false);saveWorkspace();renderWorkList();$("openNotes").focus();poll();
+});
+showNotes(workView.notes);
 $("waitPanel").open=view.waits.open;
 $("waitPanel").addEventListener("toggle",()=>{view.waits.open=$("waitPanel").open;saveView();text("waitCount",$("waits").children.length+" 条 · "+(view.waits.open?"点击收起":"点击展开"));if(view.waits.open)$("waits").scrollTop=view.waits.top;});
 $("waits").addEventListener("scroll",()=>{if(view.waits.open){view.waits.top=$("waits").scrollTop;saveView();}});

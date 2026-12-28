@@ -36,14 +36,59 @@ def drafts(rows):
             "github": "## 中文\n\n" + zh + "\n\n---\n\n## English\n\n" + render(True) if bilingual else ""}
 
 
-def project(book, channel):
+STEAM_KINDS = {"test": "测试增量", "candidate": "当时的正式版到测试版", "public": "正式更新", "review": "CSV 对照"}
+
+
+def reachable(parents, start):
+    seen, todo = set(), [start]
+    while todo:
+        sha = todo.pop()
+        if sha in parents and sha not in seen:
+            seen.add(sha)
+            todo.extend(parents[sha])
+    return seen
+
+
+def steam_scope(book, segment):
+    info = book["steam"]
+    scope = info["windows"][segment]
+    end = reachable(info["parents"], scope["target"])
+    before = reachable(info["parents"], scope["base"])
+    tail = info["tail"]
+    offset = scope.get("tailStart", len(tail))
+    active = end - before
+    commits = tail[offset:] + [s for s in book["ranges"]["development"]["commits"] if s in active]
+    label = STEAM_KINDS[scope["kind"]] + " · " + scope["baseBuild"] + " → " + scope["build"]
+    return dict(scope, label=label, commits=commits, prior=tail[:offset] + sorted(before))
+
+
+def steam_summary(book):
+    info = book.get("steam", {})
+    options = [dict(value=k, label=STEAM_KINDS[v["kind"]] + " · " + v["baseBuild"] + " → " + v["build"])
+               for k, v in reversed(list(info.get("windows", {}).items()))]
+    builds = {b["build"]: b for b in info.get("builds", [])}
+    history = []
+    for p in info.get("promotions", []):
+        b = builds.get(p["build"])
+        match = b and b.get("source") and b["manifest"] == p["manifest"]
+        if not match or b["version"] != book["version"]:
+            continue
+        history.append(dict(build=p["build"], source=b["source"], time=p["time"],
+                            recorded=bool(p.get("publication"))))
+    return dict(options=options, history=history, warnings=info.get("warnings", []),
+                latest=info.get("latest"), lastTest=info.get("lastTest"), review=info.get("review"))
+
+
+def project(book, channel, segment=None):
     """Replay only revisions backed by the selected source range, in recorded order."""
-    scope = book["ranges"][channel]
+    scope = steam_scope(book, segment) if segment else book["ranges"][channel]
     sequence = scope["commits"]
     active = set(sequence)
     # An earlier revision can precede this channel's baseline. Never borrow a
     # later decision from outside the target's ancestry.
     prior = set(scope.get("prior", []))
+    prior.add(scope["base"])
+    prior.add(scope.get("mappedBase", scope["base"]))
     covered = {}
     rows = []
     facts = {}
@@ -70,15 +115,28 @@ def project(book, channel):
         failures = {f["id"] for sha in refs for f in sources[sha]["checks"] if f["status"] == "failed"}
         conflict = bool(failures.difference(row["reviewedFailures"]))
         eligible = channel == "development" or channel in row["channels"]
-        visible = (eligible and row["state"] == "include" and not conflict and row["evidence"] != "failed")
+        omission = ""
+        if channel != "development" and eligible and row["state"] == "include":
+            if row.get("changeAt", row["at"]) not in active:
+                omission = "只补了验收，行为已在基线中"
+            elif row["kind"] == "fix":
+                if row.get("introduced") in active:
+                    omission = "本段内引入又修复"
+                elif row.get("introduced") not in prior and scope["base"] not in row.get("affectedBases", []):
+                    omission = "待核对基线是否受影响"
+                elif row["evidence"] == "pending":
+                    omission = "待核对修复效果"
+        visible = (eligible and row["state"] == "include" and not conflict and not omission
+                   and row["evidence"] != "failed")
         rows.append(dict(row, id=name, history=history, refs=refs, conflict=conflict,
-                         eligible=eligible, visible=visible,
+                         eligible=eligible, visible=visible, omission=omission,
                          tasks=sorted({sources[s].get("task") for s in refs if sources[s].get("task")}
                                       | set(row["tasks"]))))
     order = list(KINDS) + ["internal"]
     rows.sort(key=lambda r: (order.index(r["kind"]), r["rank"], r["id"]))
     commits = [dict(sources[sha], entries=covered.get(sha, [])) for sha in sequence]
     return dict(version=book["version"], revision=book["revision"], channel=channel,
+                segment=segment, steam=steam_summary(book),
                 base=scope["base"], mappedBase=scope.get("mappedBase", scope["base"]),
                 target=scope["target"], label=scope.get("label", ""),
                 updated=book["updated"], rows=rows, commits=commits,

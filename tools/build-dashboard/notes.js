@@ -3,7 +3,18 @@ const $ = id => document.getElementById(id);
 const kinds = {feature: "新功能", improvement: "优化", fix: "Bug 修复", internal: "内部调整"};
 const states = {include: "纳入", hold: "暂缓", ignore: "忽略", withdraw: "已撤回", merged: "已合并"};
 const evidence = {pending: "未单列验证", checked: "已核对", user: "用户实测", failed: "验证失败"};
-const channels = {development: "开发中", steam: "Steam", github: "GitHub"};
+const channels = {development: "全版开发记录", steam: "Steam 手选范围", github: "GitHub 正式版",
+  test: "测试版到测试版", candidate: "正式版到测试版", public: "正式版到正式版", review: "本次 CSV"};
+const pane = $("notesPane");
+const modes = ["public", "test", "candidate", "review"];
+function segments(mode) {
+  return (data?.steam?.options || []).filter(o => o.value.startsWith(mode + "-"));
+}
+function selectRange(mode, value) {
+  const items = segments(mode);
+  $("rangeLabel").hidden = !items.length;
+  options("segment", items.map(o => [o.value, o.label.split(" · ").pop()]), value);
+}
 const labels = {add: "新增", edit: "修订", absorb: "合入", merge: "合并"};
 let data, tab = "entries", gen = 0, sourceIndex = new Map();
 
@@ -34,7 +45,8 @@ function go(next, filter = "all") {
 }
 function review(row) {
   return row.eligible && (row.state === "hold" || (row.state === "include" &&
-    (row.conflict || row.evidence === "failed" || (row.kind === "fix" && row.evidence === "pending"))));
+    (row.conflict || row.evidence === "failed" || row.omission?.startsWith("待核对") ||
+      (!row.omission && row.kind === "fix" && row.evidence === "pending"))));
 }
 function card(key, title, badges, footer, open) {
   const node = el("details"), summary = el("summary"), body = el("div", null, "body");
@@ -58,16 +70,19 @@ function addSource(parent, source) {
   }
 }
 function entryCard(r, open) {
-  const badges = [[kinds[r.kind], r.kind], [states[r.state], ""], [evidence[r.evidence], review(r) ? "warn" : ""]];
+  const badges = [[kinds[r.kind], r.kind], [r.omission ? "本稿略过" : states[r.state], ""],
+    [evidence[r.evidence], review(r) ? "warn" : ""]];
   if (!r.eligible) badges.push(["其他渠道", ""]);
   if (r.into) badges.push(["合入 " + r.into, ""]);
   if (r.conflict) badges.push(["存在未复核的失败记录", "warn"]);
+  if (r.omission) badges.push([r.omission, review(r) ? "warn" : ""]);
   const {node, body} = card(r.id, r.title || r.reason, badges,
     r.refs.length + " 笔提交 · " + r.tasks.length + " 个任务 · 第 " + r.rev + " 次记录", open);
   if (r.detail) body.append(el("p", r.detail));
-  body.append(el("p", "条目 " + r.id + " · " + r.channels.map(k => channels[k]).join(" / ")));
+  body.append(el("p", "条目 " + r.id + " · " + r.channels.map(k => k === "steam" ? "Steam" : "GitHub").join(" / ")));
   if (r.tasks.length) body.append(el("p", "关联任务 " + r.tasks.join("、")));
   if (r.proof) body.append(el("p", "验证依据 · " + r.proof));
+  if (r.introduced) body.append(el("p", "问题引入于 " + r.introduced.slice(0, 12)));
   body.append(el("h4", "变更过程"));
   for (const event of r.history.slice().reverse()) {
     body.append(el("p", when(event.utc) + " · " + labels[event.action] + " · " +
@@ -147,7 +162,35 @@ function preview() {
 }
 
 function render() {
-  $("scope").textContent = (data.label || "本地开发范围") + " · 最近变更 " + when(data.updated);
+  $("scope").textContent = (data.label || "开发中") + " · " + data.base.slice(0, 10) + "（不含）→ " +
+    data.target.slice(0, 10) + "（含）";
+  $("scope").title = data.base + " → " + data.target + " · 最近变更 " + when(data.updated);
+  const status = $("steamStatus"), steam = data.steam || {};
+  const unrecorded = (steam.history || []).filter(r => !r.recorded).length;
+  $("notesInfoLabel").textContent = "Steam 发布与比较范围" +
+    (unrecorded ? " · " + unrecorded + " 次待补登记" : "") + (steam.warnings?.length ? " · 待核对" : "");
+  status.replaceChildren();
+  for (const [label, build] of [["正式版", steam.latest], ["测试版", steam.lastTest]]) {
+    if (!build) continue;
+    const row = el("div", null, "build-line");
+    row.append(label, el("strong", build.build));
+    row.title = when(build.time * 1000) + " · " + (build.source || "源码待核对");
+    status.append(row);
+  }
+  if (!status.children.length) status.append(el("p", "还没有可核对的构建。"));
+  for (const p of (steam.history || []).slice().reverse()) {
+    const item = el("button", p.build + " · " + (p.recorded ? "已登记" : "待补登记"), "public-build");
+    item.title = when(p.time * 1000) + " · " + p.source;
+    item.disabled = !segments("public").some(s => s.value === "public-" + p.build);
+    item.onclick = () => {
+      $("channel").value = "public";
+      selectRange("public", "public-" + p.build);
+      refresh(true);
+      $("scope").scrollIntoView({block:"nearest"});
+    };
+    status.append(item);
+  }
+  for (const message of steam.warnings || []) status.append(el("p", message, "alert"));
   $("metrics").replaceChildren();
   for (const [name, count, page, key] of [
     ["纳入预览", data.rows.filter(r => r.visible).length, "entries", "visible"],
@@ -160,7 +203,8 @@ function render() {
     $("metrics").append(btn);
   }
   $("facts").replaceChildren();
-  for (const [k,v] of [["渠道",channels[data.channel]], ["基线",data.base], ["目标",data.target],
+  const mode = data.segment?.split("-")[0] || data.channel;
+  for (const [k,v] of [["渠道",channels[mode]], ["基线",data.base], ["目标",data.target],
       ["更新条目",data.rows.length], ["记录修订",data.revision]]) {
     const dd = el("dd", typeof v === "string" && v.length === 40 ? v.slice(0,12) : v);
     dd.title = String(v);
@@ -168,9 +212,9 @@ function render() {
   }
   $("shipped").replaceChildren();
   if (data.mappedBase !== data.base) {
-    $("facts").append(el("dt", "同树基线"), el("dd", data.mappedBase.slice(0,12)));
+    $("facts").append(el("dt", "跨版本衔接"), el("dd", data.mappedBase.slice(0,12)));
   }
-  if (!data.publications.length) $("shipped").textContent = "尚未登记发布。";
+  if (!data.publications.length) $("shipped").textContent = "还没有归档的公告稿。";
   for (const p of data.publications.slice().reverse()) {
     const item = el("p", channels[p.channel] + " · " + p.label + " · " + Object.keys(p.entries).length + " 条");
     item.title = p.proof + " · " + p.target;
@@ -181,6 +225,11 @@ function render() {
 
 async function get(path) {
   const response = await fetch("/api/notes" + path, {cache:"no-store"});
+  if (response.status === 404 && path.includes("/steam/")) {
+    $("channel").value = "development";
+    selectRange("development");
+    throw new Error("这段发布范围已变更，请刷新后重新选择。");
+  }
   if (!response.ok) throw new Error("无法读取更新记录，请检查协作服务或版本范围。");
   return response.json();
 }
@@ -189,24 +238,27 @@ async function refresh(manual = false) {
   try {
     const info = await get("");
     if (request !== gen) return;
-    $("fixture").hidden = !info.fixture;
     const version = $("version").value || info.current || info.versions[0];
     if (manual || !$("version").options.length || $("version").options.length !== info.versions.length) {
       options("version", info.versions.map(v => [v, v]), version);
     }
     if (!info.versions.length) throw new Error("当前还没有记录。请在主仓库执行 scripts\\build.bat notes sync。");
     const selected = $("version").value;
-    const channel = data && data.version === selected ? $("channel").value : "development";
-    const result = await get("/" + selected + "/" + channel);
+    const mode = data && data.version === selected ? $("channel").value : "development";
+    const segment = modes.includes(mode) ? $("segment").value : "";
+    const result = await get("/" + selected + "/" + (segment ? "steam/" + segment : mode));
     if (request !== gen) return;
-    const changed = !data || result.revision !== data.revision || result.version !== data.version || result.channel !== data.channel;
+    const changed = !data || result.revision !== data.revision || result.version !== data.version ||
+      result.channel !== data.channel || result.segment !== data.segment;
     $("error").hidden = true;
     $("health").textContent = "已同步 · " + new Date().toLocaleTimeString("zh-CN", {hour12:false});
     $("content").hidden = false;
     if (!changed && !manual) return;
     data = result;
     sourceIndex = new Map(data.commits.map(c => [c.sha, c]));
-    options("channel", data.channels.map(c => [c, channels[c]]), data.channel);
+    const available = [...data.channels, ...modes.filter(k => segments(k).length)];
+    options("channel", available.map(c => [c, channels[c]]), mode);
+    selectRange(mode, segment);
     render();
   } catch (err) {
     if (request !== gen) return;
@@ -218,7 +270,8 @@ async function refresh(manual = false) {
 }
 
 $("refresh").onclick = () => refresh(true);
-$("version").onchange = $("channel").onchange = () => refresh(true);
+$("version").onchange = $("segment").onchange = () => refresh(true);
+$("channel").onchange = () => { selectRange($("channel").value); refresh(true); };
 $("search").oninput = $("filter").onchange = renderRecords;
 $("format").onchange = preview;
 for (const btn of $("tabs").children) btn.onclick = () => go(btn.dataset.tab);
@@ -232,10 +285,23 @@ $("download").onclick = () => {
   const format = $("format").value;
   const a = el("a");
   a.href = URL.createObjectURL(new Blob([data.drafts[format] + "\n"], {type:"text/plain;charset=utf-8"}));
-  a.download = "SnowDesktop-" + data.version + "-" + data.channel + "-" + format + (format === "steam" ? ".txt" : ".md");
+  a.download = "SnowDesktop-" + data.version + "-" + (data.segment || data.channel) + "-" + format + (format === "steam" ? ".txt" : ".md");
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 };
 go("entries");
-refresh();
-setInterval(() => { if (!document.hidden) refresh(); }, 10000);
+function visibleRefresh() {
+  if (pane.hidden || document.hidden) { gen++; return; }
+  refresh();
+}
+let compact;
+new ResizeObserver(([entry]) => {
+  if (!entry.contentRect.width) return;
+  const next = entry.contentRect.width <= 840;
+  if (next !== compact) $("notesInfo").open = !next;
+  compact = next;
+}).observe(pane);
+pane.addEventListener("visibilitychange", visibleRefresh);
+document.addEventListener("visibilitychange", visibleRefresh);
+visibleRefresh();
+setInterval(() => { if (!document.hidden && !pane.hidden) refresh(); }, 10000);

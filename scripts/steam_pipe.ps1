@@ -414,4 +414,12 @@ else {
     else {
         Write-Host "Uploaded to public release branch '$publicBranch'."
     }
+    # The upload is complete. An indexing error must never prompt a second upload.
+    try {
+        $logName = [System.IO.Path]::GetFileName($logPath)
+        & (Join-Path $scriptDirectory 'build.bat') notes sync --upload $logName
+        if ($LASTEXITCODE -ne 0) { throw 'Could not index the upload receipt.' }
+    } catch {
+        Write-Warning "Upload already completed. Check the publication record and retry only notes sync --upload $logName. $_"
+    }
 }

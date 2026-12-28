@@ -650,6 +650,7 @@ scripts\build.bat notes edit lock-widget --rev 3 --state withdraw --commits 4321
 - `edit` 条目名用简短小写英文、数字、点、下划线或短横线。新建用 `--rev 0`，修改传该条目当前 `rev` 和 `--reason`。旧修订冲突须重读。来源使用至少七位的唯一提交前缀，后续修订累加来源。只传 `--task` 会关联该任务在本版本中的所有协作提交，多个结果应明确传 `--commits`。两者同传可为手工提交补充任务归属。改变或撤回行为须带上对应的新提交，以便还原早期构建。
 - `--kind feature|improvement|fix` 对应新功能、优化和 Bug 修复。`--rank` 为 0–999，同类中数值小的优先，默认 50。`--state include|hold|ignore|withdraw` 控制去留。合并将来源转给保留条目，保留双方历史，重核最终描述。`--channels steam,github` 默认两个渠道，可限定一个。
 - `--evidence pending|checked|user|failed` 独立于去留。后三者须有 `--proof` 简述实际依据，禁止写敏感内容。新增来源或合并后重新判断。存在未复核失败时预览排除该项，核实影响后可补证。公开标题和详情只填单行正文，首句由工具加粗。中文改写后用 `--en-title` 和 `--en-detail` 补齐英文。
+- 修复用 `--commits 修复提交 --introduced 引入提交` 分别记录。已核实具体基线受影响但无法确认引入点时，用 `--affected-base 基线源码 --reason "核实依据"`，可在后续修订中补充其他基线。起点不含该问题、同段引入又修复或证据待核对时，渠道稿件略过该修复并显示原因。开发记录仍保留。后续只补验收的提交加 `--evidence-only`，避免把上段已有的能力当作本段新增。
 
 ```bat
 scripts\build.bat notes range steam --base PREVIOUS_PUBLIC_SHA --target BUILD_SOURCE_SHA --label "Build 12345678"
@@ -664,6 +665,23 @@ scripts\build.bat notes export --channel github --format github
 导出只写标准输出，不上传。发布按原流程另行授权。回查实际生效后可用 `notes shipped steam --rev N --proof "实际回查依据"` 或同格式的 `github` 登记渠道、端点、条目修订及依据，`N` 取审阅时的全版 `revision`。该记录不能代替 Steam 生效提交或实际 Release。
 
 每版数据在 `.build/collaboration/release-notes/<版本>.json`，含版本历史和来源，独立于任务归档。写入使用专用短租约和原子替换，单版上限 8 MiB。不要手改。数据只在本机，换机、清理或迁移工作区前备份此目录。Git 历史可重建提交清单，不能找回丢失的人工取舍。
+
+#### Steam 分段与 CSV 前回查
+
+按[公告规则](../.agents/rules/delivery.md#按提交整理-steam-更新日志)执行。以下命令由负责整理的 Agent 使用，`BUILD_ID` 等替换成实际值。
+
+```bat
+scripts\build.bat notes sync --public --build BUILD_ID
+scripts\build.bat notes list --channel steam --segment test-BUILD_ID --full
+scripts\build.bat notes list --channel steam --segment public-BUILD_ID --full
+scripts\build.bat notes export --channel steam --segment review-BUILD_ID --format steam
+```
+
+- `sync --public` 通过 SteamCMD 匿名刷新 App 信息，原始回查留在本版 `steampipe/receipts/public-<Build>/`。可指定 `--steamcmd 路径`，客户端处理遵循[恢复规则](../.agents/rules/delivery.md#steamcmd-客户端恢复)。普通看板刷新和日常提交只读本地记录，不登录 Steam。暂不确定目标时先省略 `--build` 查看最新记录，再核实发行目标。
+- 核对 `steam.latest`、`lastTest`、`history` 和 `warnings`。历史中的 `recorded` 表示查到独立 public 生效提交。带 `--build` 时按返回的 `steam.review` 取稿。拟发布目标用 `review-编号` 对当前正式版，目标已转正用 `public-编号` 对上次正式版。回查失败或未返回有效区间时，先对照 Steamworks 历史补齐证据。离线期间多次转正、回退、同一 Build 重复生效不能只靠当前快照恢复。
+- `test-编号` 比较两次相邻测试源码，`candidate-编号` 比较测试发布时的正式版与本次测试。起点不含，终点包含。跨版本时核对压缩前后完整 Git 树，保留上版 Steam 目标之后尚未进入 Steam 的提交。记录中的源码以打包时内容为准。每次整理需再核对最终差异、实际载荷和事实依据。
+- SteamPipe 成功上传后自动索引本次回执，按 SetLive、Build、Depot 清单、打包快照和 Git 文件内容匹配发行源码。预览不登记。失败只重试 `notes sync --upload 上传日志文件名` 或补齐发行记录再同步，勿重复上传。实际生效仍按[发布登记](../.agents/rules/delivery.md#每次-steam-生效的-git-记录)保存，完成后运行 `notes sync`。已核对的正式公告可用 `notes shipped steam --segment public-编号 --rev N --proof "依据"` 另行归档。
+- 旧版用 `notes sync --version A.B.C.0` 从本地同名版本分支、发布记录与历史回查重建，无需切换检出。整理、查询或归档旧版也加 `--version`。不会根据提交标题编造玩家文案。
 
 ### 独立子仓库提交
 

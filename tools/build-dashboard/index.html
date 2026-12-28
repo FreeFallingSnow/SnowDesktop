@@ -1,13 +1,14 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SnowDesktop · 任务协作</title><link rel="icon" href="/app-icon.png" type="image/png"><link rel="stylesheet" href="/style.css"></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SnowDesktop · 任务协作</title><link rel="icon" href="/app-icon.png" type="image/png"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/notes.css"></head>
 <body><div class="shell">
 <aside id="fixture" hidden>模拟数据，此页面不代表真实构建结果</aside>
 <main class="workspace">
  <aside class="work-sidebar" aria-label="任务协作列表">
   <div class="sidebar-heading"><h1><img class="app-icon" src="/app-icon.png" alt="SnowDesktop">活动</h1><div class="connection"><span id="signal" class="dot"></span><span id="connection">连接中</span></div></div>
   <div class="work-filters"><label><span class="sr-only">搜索活动</span><input id="workSearch" type="search" placeholder="搜索活动、参与者" maxlength="200"></label><label><span class="sr-only">协作状态</span><select id="workFilter"><option value="all">全部状态</option><option value="active">进行中</option><option value="attention">需处理</option><option value="recorded">历史登记</option><option value="done">已结束</option></select></label></div>
-  <p class="list-order">最近活动在前 <span id="workCount"></span> · <a href="/notes">更新日志 ↗</a></p>
+  <button type="button" id="openNotes" aria-controls="notesPane" aria-pressed="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 8h8M8 12h8M8 16h4"/></svg>更新日志<span aria-hidden="true">›</span></button>
+  <p class="list-order">最近活动在前 <span id="workCount"></span></p>
   <div id="workList" class="work-list" aria-label="按时间排序的协作事项"></div>
   <p id="workEmpty" class="empty" hidden>没有匹配的协作事项。</p>
  </aside>
@@ -49,5 +50,54 @@
   </section>
   <section id="pane-delivery" role="tabpanel" aria-labelledby="tab-delivery" class="work-pane" hidden><div id="deliveryRecords"></div></section>
  </article>
+ <article id="notesPane" aria-labelledby="notesTitle" hidden>
+  <div class="notes-main">
+   <button id="closeNotes" type="button">← 返回活动</button>
+   <div class="notes-heading">
+    <h1 id="notesTitle" tabindex="-1">更新日志</h1>
+    <span id="health" role="status">正在读取</span><button type="button" id="refresh">刷新</button>
+   </div>
+   <div class="notes-controls">
+    <label>版本<select id="version"></select></label>
+    <label>比较范围<select id="channel"></select></label>
+    <label id="rangeLabel" hidden>Steam Build<select id="segment"></select></label>
+   </div>
+   <p id="error" class="alert" role="alert" hidden></p>
+   <div id="content" hidden>
+    <p id="scope"></p>
+    <div id="metrics" class="metrics"></div>
+    <div class="deck">
+     <section class="note-list">
+      <nav id="tabs" aria-label="更新视图">
+       <button data-tab="entries">更新条目</button><button data-tab="sources">提交核对</button>
+       <button data-tab="preview">公告预览</button>
+      </nav>
+      <div id="filters" class="tools">
+       <input type="search" id="search" maxlength="120" aria-label="查找" placeholder="搜索内容、任务或提交号">
+       <select id="filter" aria-label="筛选"></select>
+      </div>
+      <div id="records"></div>
+      <div id="preview" hidden>
+       <div class="tools">
+        <select id="format" aria-label="导出格式"><option value="zh">中文审阅稿</option><option value="steam">Steam 中文正文</option><option value="github">GitHub 中英双语</option></select>
+        <button type="button" id="copy">复制</button><button class="primary" type="button" id="download">下载草稿</button>
+       </div>
+       <p id="warning"></p><div id="draft"></div>
+      </div>
+     </section>
+     <details class="notes-info" id="notesInfo" open>
+      <summary id="notesInfoLabel">Steam 发布与比较范围</summary>
+      <section><h2>Steam 发布</h2><div id="steamStatus"></div></section>
+      <section><h2>比较范围</h2><dl id="facts"></dl><div id="shipped"></div></section>
+      <section class="guide"><h2>整理公告</h2>
+       <p>生成 CSV 前，先回查正式版，再核对目标 Build。测试期间引入又修好的问题会从正式稿里略去。</p>
+       <code>scripts\build.bat notes sync --public</code>
+       <p>看板只读。开发时在任务中记录用户能感受到的变化，验证可以后补。</p>
+      </section>
+     </details>
+    </div>
+   </div>
+  </div>
+ </article>
 </main>
-</div><script src="/app.js"></script></body></html>
+</div><script src="/app.js"></script><script type="module" src="/notes.js"></script></body></html>

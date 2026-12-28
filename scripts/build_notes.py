@@ -10,7 +10,9 @@ import time
 
 sys.dont_write_bytecode = True
 from build_wait_tasks import atomic, lease, utc, HEX, TASK
-from build_notes_view import CHANNELS, EVIDENCE, KINDS, STATES, VERSION, project
+from build_notes_view import CHANNELS, EVIDENCE, KINDS, STATES, VERSION, project, steam_summary
+from build_notes_steam import index_steam
+from build_notes_receipts import refresh_public, upload_receipt
 
 ROOT = Path(__file__).resolve().parents[1]
 STORE = ROOT / ".build" / "collaboration"
@@ -71,6 +73,17 @@ def resolve(value):
     return sha
 
 
+def index_sources(book, base, target):
+    log = git("log", "--topo-order", "--reverse", "--format=%H%x09%s", base + ".." + target)
+    commits = []
+    for line in log.split("\n") if log else []:
+        sha, _, subject = line.partition("\t")
+        check(SHA.fullmatch(sha), "Invalid log entry")
+        commits.append(sha)
+        book["sources"].setdefault(sha, {"subject": "[已隐藏]" if SECRET.search(subject) else subject[:500]})
+    return commits
+
+
 def capture(book, channel, base, target, label=""):
     """Pin both endpoints, including merges, and retain sources after branch or task retirement."""
     original = base
@@ -82,13 +95,7 @@ def capture(book, channel, base, target, label=""):
             base = first
     check(git("merge-base", base, target) == base,
           "Base is not an ancestor. Check the channel baseline and map squashed commits to the development branch.")
-    log = git("log", "--topo-order", "--reverse", "--format=%H%x09%s", base + ".." + target)
-    commits = []
-    for line in log.split("\n") if log else []:
-        sha, _, subject = line.partition("\t")
-        check(SHA.fullmatch(sha), "Invalid log entry")
-        commits.append(sha)
-        book["sources"].setdefault(sha, {"subject": "[已隐藏]" if SECRET.search(subject) else subject[:500]})
+    commits = index_sources(book, base, target)
     prior = []
     if channel != "development":
         active = book["ranges"]["development"]
@@ -99,8 +106,9 @@ def capture(book, channel, base, target, label=""):
                                     commits=commits, prior=prior)
 
 
-def sync(book, args):
-    head = resolve("HEAD")
+def sync(book, args, observation=None):
+    head = resolve("release/v" + args.version if args.version else "HEAD")
+    check(json.loads(git("show", head + ":version.json"))["version"] == book["version"], "Wrong version branch")
     old = book["ranges"].get("development")
     if old and not args.base and head != old["target"] and git("merge-base", old["target"], head) == old["target"]:
         # Only the new tail needs reading on the normal commit path.
@@ -118,6 +126,10 @@ def sync(book, args):
         capture(book, "development", base, head)
     else:
         check(old["target"] == head, "HEAD diverged. Review history before using sync --base")
+    if not args.quiet or not old or (args.receipt and any(
+            book["sources"][s]["subject"].startswith("chore(steam): 记录 ")
+            for s in book["ranges"]["development"]["commits"][len(old["commits"]):])):
+        index_steam(book, ROOT, git, read, safe, index_sources, observation, args.build)
     if args.receipt:
         check(HEX.fullmatch(args.receipt), "Invalid receipt")
         receipt = read(STORE / (args.receipt + ".commit.json"))
@@ -167,7 +179,7 @@ def append(book, name, row, action):
 def edit(book, args):
     row = revision(book, args.id, args.rev)
     check(row.get("state") != "merged", "Edit the surviving entry instead")
-    seq = book["ranges"]["development"]["commits"]
+    seq = book.get("steam", {}).get("tail", []) + book["ranges"]["development"]["commits"]
     refs = set(row.get("commits", []))
     added = set()
     if args.commits:
@@ -185,9 +197,26 @@ def edit(book, args):
     check(refs and refs <= set(seq), "Explicit current sources required; check --commits or --task")
     row["tasks"] = sorted(set(row.get("tasks", [])) | ({args.task} if args.task else set()))
     row["commits"] = [s for s in seq if s in refs]
+    previous = row.get("changeAt", row.get("at"))
     row["at"] = row["commits"][-1]
+    check(not args.evidence_only or previous, "An evidence-only revision needs an existing change")
+    new_source = not args.rev or added.difference(book["entries"][args.id][-1]["commits"])
+    row["changeAt"] = row["at"] if new_source and not args.evidence_only else previous
     row["state"] = args.state or row.get("state", "include")
     row["kind"] = args.kind or row.get("kind", "internal" if row["state"] == "ignore" else "")
+    if args.introduced or args.affected_base:
+        check(row["kind"] == "fix", "Only fixes take regression evidence")
+    if args.introduced:
+        origin = resolve(args.introduced)
+        check(origin != row["changeAt"] and (git("merge-base", origin, row["changeAt"]) == origin or
+              (origin in book.get("steam", {}).get("tail", []) and
+               row["changeAt"] in book["ranges"]["development"]["commits"])),
+              "The introduction must precede the fix")
+        row.update(introduced=origin, affectedBases=[])
+    if args.affected_base:
+        check(args.reason, "Describe why the baseline was affected")
+        base = resolve(args.affected_base)
+        row["affectedBases"] = sorted(set(row.get("affectedBases", [])) | {base})
     row["rank"] = args.rank if args.rank is not None else row.get("rank", 50)
     check(0 <= row["rank"] <= 999, "Rank must be 0..999")
     if args.channels:
@@ -225,14 +254,14 @@ def merge(book, args):
     dest = revision(book, args.into, args.into_rev)
     check(src and dest and src["state"] != "merged" and dest["state"] in ("hold", "include"),
           "Check source and destination states")
-    seq = book["ranges"]["development"]["commits"]
+    seq = book.get("steam", {}).get("tail", []) + book["ranges"]["development"]["commits"]
     refs = set(src["commits"] + dest["commits"])
     check(refs <= set(seq), "Merge requires current sources")
     combined = [s for s in seq if s in refs]
     reason = clean(args.reason)
     check(reason, "A merge requires a reason")
     src.update(state="merged", into=args.into, reason=reason, at=combined[-1])
-    dest.update(commits=combined, tasks=sorted(set(src["tasks"] + dest["tasks"])), at=combined[-1],
+    dest.update(commits=combined, tasks=sorted(set(src["tasks"] + dest["tasks"])), at=combined[-1], changeAt=combined[-1],
                 reason=reason, evidence="pending", proof="", reviewedFailures=[])
     append(book, args.id, src, "merge")
     append(book, args.into, dest, "absorb")
@@ -245,12 +274,20 @@ def parser():
     update.add_argument("--acceptance")
     update.add_argument("--quiet", action="store_true")
     update.add_argument("--base")
+    update.add_argument("--version", help="Index a local release branch without switching the checkout")
+    update.add_argument("--public", action="store_true", help="Read Steam public anonymously before drafting CSV")
+    update.add_argument("--build", help="Steam Build ID for CSV review")
+    update.add_argument("--upload", help="Successful SteamPipe upload log filename")
+    update.add_argument("--steamcmd")
     change = commands.add_parser("edit", help="Add or revise one user-visible change")
     change.add_argument("id")
     change.add_argument("--rev", type=int, required=True)
     change.add_argument("--kind", choices=KINDS)
     change.add_argument("--commits")
     change.add_argument("--task")
+    change.add_argument("--introduced", help="Source that introduced the regression")
+    change.add_argument("--affected-base", help="Exact source independently confirmed to have the issue")
+    change.add_argument("--evidence-only", action="store_true")
     change.add_argument("--title")
     change.add_argument("--detail")
     change.add_argument("--en-title", dest="enTitle")
@@ -276,6 +313,7 @@ def parser():
     shipped.add_argument("channel", choices=CHANNELS[1:])
     shipped.add_argument("--proof", required=True)
     shipped.add_argument("--rev", type=int, required=True)
+    shipped.add_argument("--segment")
     listing = commands.add_parser("list")
     listing.add_argument("--task")
     listing.add_argument("--pending", action="store_true")
@@ -284,6 +322,9 @@ def parser():
     export.add_argument("--format", choices=["zh", "steam", "github"], default="zh")
     for cmd in (listing, export):
         cmd.add_argument("--channel", choices=CHANNELS, default="development")
+        cmd.add_argument("--version")
+        cmd.add_argument("--segment")
+    for cmd in (change, combine, scope, shipped):
         cmd.add_argument("--version")
     return p
 
@@ -309,8 +350,9 @@ def output(view, args):
                   base=view["base"], target=view["target"], commits=len(commits),
                   pending=[{"sha": c["sha"][:12], "task": c.get("task"), "subject": c["subject"]} for c in pending])
     if not args.pending:
-        result["entries"] = [{k: r[k] for k in ("id", "rev", "kind", "title", "state", "visible",
+        result["entries"] = [{k: r[k] for k in ("id", "rev", "kind", "title", "state", "visible", "omission",
                                                 "evidence", "conflict", "tasks")} for r in rows]
+        result["steam"] = view["steam"]
     print(json.dumps(result, ensure_ascii=False))
 
 
@@ -322,6 +364,22 @@ def main():
     folder = STORE / "release-notes"
     path = folder / (version + ".json")
     action = args.action
+    observation = None
+    segment = getattr(args, "segment", None)
+    if segment:
+        check(args.channel == "steam", "Use --channel steam or shipped steam with --segment")
+    if action == "sync":
+        check(not args.build or args.public, "CSV review requires --public")
+        check(not args.upload or not args.version, "Upload indexing uses the current checkout")
+        if args.public or args.upload:
+            pipe = ROOT / "artifacts" / ("v" + version) / "steampipe"
+            identity = read(ROOT / "packaging" / "steam-identity.json")
+            app, depot = str(identity["appId"]), str(identity["windowsDepotId"])
+            if args.upload:
+                branch = read(ROOT / "packaging" / "steam-pipe.json")["privateDevelopmentBranch"]
+                upload_receipt(pipe, args.upload, app, depot, branch, git, safe, read)
+            if args.public:
+                observation = refresh_public(pipe / "receipts", app, depot, safe, args.steamcmd)
     with transaction(folder):
         if safe(path).exists():
             book = read(path)
@@ -330,13 +388,15 @@ def main():
             check(action == "sync", "No version record. Run scripts/build.bat notes sync first")
             book = dict(schemaVersion=1, version=version, revision=0, sources={}, ranges={},
                         entries={}, checks={}, publications=[], updated="")
+        if segment:
+            check(segment in book.get("steam", {}).get("windows", {}), "Unknown Steam segment; sync and check Build IDs")
         if action in ("list", "export"):
-            check(args.channel in book["ranges"], "Set the reviewed channel range first")
-            output(project(book, args.channel), args)
+            check(segment or args.channel in book["ranges"], "Set the reviewed channel range first")
+            output(project(book, args.channel, segment), args)
             return
         before = json.dumps(book, ensure_ascii=False)
         if action == "sync":
-            sync(book, args)
+            sync(book, args, observation)
         elif action == "edit":
             edit(book, args)
         elif action == "merge":
@@ -347,12 +407,13 @@ def main():
             capture(book, args.channel, resolve(args.base), resolve(args.target), label)
         elif action == "shipped":
             check(args.rev == book["revision"], "Changed since review; check the current projection")
-            check(args.channel in book["ranges"], "Set a reviewed range first")
-            view = project(book, args.channel)
+            check(segment or args.channel in book["ranges"], "Set a reviewed range first")
+            check(not segment or segment.startswith("public-"), "Only public Steam intervals can be recorded")
+            view = project(book, args.channel, segment)
             proof = clean(args.proof)
             check(proof and not view["pending"], "Publication needs evidence and complete commit coverage")
             check(not any(r["eligible"] and r["state"] == "include" and
-                          (not r["visible"] or (r["kind"] == "fix" and r["evidence"] == "pending"))
+                          (r["conflict"] or r["evidence"] == "failed" or r["omission"].startswith("待核对"))
                           for r in view["rows"]), "Unresolved failure or missing fix evidence. Review before recording.")
             check(not any(p["channel"] == args.channel and p["label"] == view["label"]
                           for p in book["publications"]), "Already recorded")
@@ -366,9 +427,10 @@ def main():
                   "Version ledger exceeds limit; existing file retained")
             atomic(path, book, compact=True)
         if not getattr(args, "quiet", False):
-            view = project(book, getattr(args, "channel", "development"))
+            view = project(book, getattr(args, "channel", "development"), segment)
             print(json.dumps(dict(version=version, revision=book["revision"], channel=view["channel"],
                                   commits=len(view["commits"]), pending=view["pending"],
+                                  steam=steam_summary(book) if action == "sync" else None,
                                   entries=len(view["rows"]), entryRevision=len(book["entries"].get(
                                       getattr(args, "id", None), [])))))
 

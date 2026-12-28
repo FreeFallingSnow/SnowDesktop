@@ -1106,11 +1106,14 @@ def notes_data(store, route):
         current = (read_json(store.root.parent.parent, "version.json") or {}).get("version", "")
         return {"versions": versions, "current": current if model.VERSION.fullmatch(current) else "",
                 "fixture": store.fixture}
-    version, channel = route.split("/")[3:]
+    version, channel, *segments = route.split("/")[3:]
+    segment = segments[0] if segments else None
     if not model.VERSION.fullmatch(version) or channel not in model.CHANNELS:
         return None
     book = read_json(folder, version + ".json")
-    if not book or channel not in book["ranges"]:
+    if not book or (segment and (channel != "steam" or segment not in book.get("steam", {}).get("windows", {}))):
+        return None
+    if not segment and channel not in book["ranges"]:
         return None
     if book["schemaVersion"] != 1 or book["version"] != version:
         raise ValueError("Incompatible release record")
@@ -1122,7 +1125,7 @@ def notes_data(store, route):
             return [masked(v) for v in value]
         return redact_log(value) if isinstance(value, str) else value
 
-    return masked(model.project(book, channel))
+    return masked(model.project(book, channel, segment))
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -1165,7 +1168,8 @@ class Handler(BaseHTTPRequestHandler):
                 data = self.server.store.snapshot()
             elif path == "/api/history":
                 data = self.server.store.snapshot()["history"]
-            elif path == "/api/notes" or re.fullmatch(r"/api/notes/[0-9.]{7,19}/[a-z]+", path):
+            elif path == "/api/notes" or re.fullmatch(
+                    r"/api/notes/[0-9.]{7,19}/[a-z]+(?:/(?:test|candidate|public|review)-[0-9]{1,20})?", path):
                 data = notes_data(self.server.store, path)
                 if data is None:
                     return self.send(404, b'{"error":"Unknown notes range"}')
