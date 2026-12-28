@@ -1298,7 +1298,8 @@ bool DesktopApp::RouteBarWidgetPointer(HWND source, UINT message, WPARAM keys, P
     if (message == WM_KEYDOWN && keys == VK_RETURN && !hit.empty() && widgetEngine_)
         return invoke(std::wstring(hit), BarActivation::Keyboard);
     const bool leftPress = message == WM_LBUTTONDOWN || message == WM_LBUTTONDBLCLK;
-    if ((leftPress || message == WM_MBUTTONDOWN) && widgetEngine_ && !hit.empty())
+    const bool dismissPress = leftPress || message == WM_MBUTTONDOWN || message == WM_RBUTTONDOWN;
+    if (dismissPress && widgetEngine_ && !hit.empty())
     {
         const auto index = FindWidgetIndexById(std::wstring(hit));
         const auto* active = index < widgets_.size() ? ResolveLuaWidgetContent(&widgets_[index]) : nullptr;

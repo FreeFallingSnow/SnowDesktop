@@ -3151,20 +3151,25 @@ struct StatusBar::Impl
                 }
                 self->ClearHoverOutsideTarget(point);
                 const UINT trayMessage = message == WM_LBUTTONDBLCLK && !doubleClick ? WM_LBUTTONDOWN : message;
-                if (message != WM_RBUTTONDOWN)
-                    if (const auto hit = HitTestStatusBarItems(self->items, point); hit && self->items[*hit].widget)
-                    {
+                const auto widgetHit = HitTestStatusBarItems(self->items, point);
+                if (message == WM_RBUTTONDOWN)
+                {
+                    if (widgetHit && self->items[*widgetHit].widget)
+                        (void)self->RouteWidgetPointer(message, wp, point, widgetHit);
+                }
+                else if (widgetHit && self->items[*widgetHit].widget)
+                {
                         if (self->widgetPress) return 0;
                         self->widgetPress = MK_LBUTTON;
                         self->widgetPressPoint = point;
-                        if (self->RouteWidgetPointer(message, wp, point, hit))
+                        if (self->RouteWidgetPointer(message, wp, point, widgetHit))
                         {
                             if (private_pointer::Capture() != window) self->CancelWidgetPress(WM_CANCELMODE);
                             else if (self->widgetPress) SetTimer(window, kOrderDragTimer, 16, nullptr);
                             return 0;
                         }
-                        self->widgetPress = 0;
-                    }
+                    self->widgetPress = 0;
+                }
                 if (self->TrayMouse(trayMessage, point)) return 0;
                 if (message != WM_RBUTTONDOWN)
                     if (const auto hit = HitTestStatusBarItems(self->items, point))
