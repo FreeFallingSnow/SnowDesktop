@@ -463,9 +463,10 @@ end
 
 local function usagePage(model, copy, colors, width, scale)
     local slot = model.slots.usage
-    local nodes = { usageSummary(slot, copy, colors, width, scale) }
+    local nodes = {}
     local map = heatmapView.build(model, copy, colors, width - 24, "usage.heatmap.view")
     if map then nodes[#nodes + 1] = card("usage.heatmap", colors, { map }) end
+    nodes[#nodes + 1] = usageSummary(slot, copy, colors, width, scale)
 
     local usage = slot.data
     if not usage or usage.calls == 0 then return nodes end

@@ -231,8 +231,9 @@ end
 function M.readResponse(body, reader)
     local ok, advance = pcall(json.parser, body)
     if not ok then return nil end
+    local steps = (reader == M.usage or reader == M.dailyUsage) and 1800 or 900
     return function()
-        local parsed, done, decoded = pcall(advance, 900)
+        local parsed, done, decoded = pcall(advance, steps)
         if not parsed then return true, nil end
         if not done then return false end
         if type(decoded) ~= "table" or decoded == json.null then return true, nil end

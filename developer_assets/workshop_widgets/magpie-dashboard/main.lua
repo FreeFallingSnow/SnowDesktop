@@ -1,4 +1,5 @@
 local api = module.require("modules/api.lua")
+local usageCache = module.require("modules/usage_cache.lua")
 local detail = module.require("modules/dashboard.lua")
 local demo = module.require("modules/preview.lua")
 local quotaCurve = module.require("modules/quota_curve.lua")
@@ -19,7 +20,7 @@ local requests = {
     days = { read = api.dailyUsage, interval = 300 },
 }
 local pageSlots = { quota = { "quota", "history" }, usage = { "usage", "days" }, routing = { "route", "today" } }
-local requestPriority = { quota = 1, route = 1, summary = 2, today = 2, usage = 3, history = 3, days = 4 }
+local requestPriority = { usage = 0, quota = 1, route = 1, summary = 2, today = 2, history = 3, days = 4 }
 local totalFields = { "input", "output", "cache", "tokens", "hit", "calls", "errors", "retried", "cost", "unpriced" }
 
 local periods = { today = true, ["7d"] = true, ["30d"] = true, all = true }
@@ -37,7 +38,21 @@ local function cardTone()
 end
 
 local function newSlots()
-    return { quota = {}, history = {}, usage = {}, route = {}, today = {}, summary = {}, days = {} }
+    return { quota = {}, history = {}, usage = {}, previousUsage = {}, route = {}, today = {}, summary = {}, days = {} }
+end
+
+local function cancelParse(id)
+    schedule.cancel("parse." .. id)
+    animation.cancelFrame("parse." .. id)
+end
+
+local function continueParse(id)
+    local name = "parse." .. id
+    -- Keep the timer as a fallback if frames are suppressed or lost on hide.
+    schedule.after(name, 100, { whenHidden = "pause" })
+    if id == "usage" or id == "previousUsage" or id == "summary" or id == "days" then
+        animation.requestFrame(name)
+    end
 end
 
 local function stop(model, id)
@@ -47,10 +62,10 @@ local function stop(model, id)
         slot.task = nil
     end
     if slot.parse then
-        schedule.cancel("parse." .. id)
+        cancelParse(id)
         slot.parse = nil
     end
-    slot.pendingKey, slot.pendingDepth = nil, nil
+    slot.pendingKey, slot.pendingDepth, slot.pendingPeriod = nil, nil, nil
     if id == "days" then
         slot.phase, slot.staging, slot.next, slot.chunkEnd = nil, nil, nil, nil
     end
@@ -189,6 +204,9 @@ local function recordFailure(model, key, error)
         if oldestKey then model.failures[oldestKey] = nil end
     end
     model.failures[key] = { at = time.monotonic(), error = error }
+    -- The overview and the unfiltered Today tab may share one request.
+    if key == ledgerSlotKey(model, "usage") then model.slots.usage.error = error end
+    if key == ledgerSlotKey(model, "summary") then model.slots.summary.error = error end
 end
 
 local function clearFailure(model, key)
@@ -208,6 +226,25 @@ local function storeLedger(model, key, entry)
         if oldestKey then model.ledgerCache[oldestKey] = nil end
     end
     model.ledgerCache[key] = entry
+end
+
+local function restoreUsage(model)
+    local key = ledgerSlotKey(model, "usage")
+    local entry = model.ledgerCache[key]
+    if not entry and model.provider == "" then
+        local ok, saved = pcall(usageCache.load, model.period, key)
+        if ok and saved then
+            entry = saved
+            storeLedger(model, key, entry)
+        end
+    end
+    local slot = model.slots.usage
+    slot.data, slot.updatedAt = entry and entry.data, entry and entry.updatedAt
+    local failure = model.failures[key]
+    slot.key, slot.error, slot.attempt = key, failure and failure.error, nil
+    local catalogKey = ledgerKey(model.port, model.period, "")
+    if entry and entry.providers then model.providerCatalog[catalogKey] = entry.providers end
+    model.providerChoices = model.providerCatalog[catalogKey] or {}
 end
 
 local function snapshotTotals(data)
@@ -454,6 +491,7 @@ end
 local function refresh(model, force)
     if model.preview or model.visible == false then return end
     local allowed = widget.hasPermission("network.internet")
+    if not allowed then stop(model, "previousUsage") end
     local now = time.monotonic()
     local dirty = false
     local pending = 0
@@ -494,9 +532,7 @@ local function refresh(model, force)
             local duplicate = false
             if targetKey then
                 local other = model.slots[id == "summary" and "usage" or "summary"]
-                if other and other.pendingKey == targetKey and (other.task or other.parse) then
-                    duplicate = true
-                end
+                duplicate = other.pendingKey == targetKey or model.slots.previousUsage.pendingKey == targetKey
             end
             local intervalMs = spec.interval * 1000
             local failure = model.failures[requestKey]
@@ -532,6 +568,8 @@ local function refresh(model, force)
                     slot.task, slot.attempt = taskId, now
                     if taskId then
                         slot.pendingKey, slot.pendingDepth = requestKey, desiredDepth
+                        if id == "summary" then slot.pendingPeriod = "today"
+                        elseif id == "usage" and model.provider == "" then slot.pendingPeriod = model.period end
                         pending = pending + 1
                     else
                         slot.error = status(error)
@@ -573,6 +611,7 @@ local function arm(model)
         return left == right and order[a] < order[b] or left < right
     end)
     model.needs = needs
+    present.previousUsage = present.usage
     for id, slot in pairs(model.slots) do
         if not present[id] and (slot.task or slot.parse) then
             stop(model, id)
@@ -717,8 +756,13 @@ local function setup(context)
         end
         cached = loadQuotaCache(model)
         if cached then model.slots.quota.data = cached end
-        cached = loadTotalsCache(model, "summaryUsageCache")
-        if cached then model.slots.summary.data = cached end
+        restoreUsage(model)
+        local usage, summarySlot = model.slots.usage, model.slots.summary
+        if usage.data then
+            summarySlot.data, summarySlot.key, summarySlot.updatedAt = usage.data, usage.key, usage.updatedAt
+        else
+            summarySlot.data = loadTotalsCache(model, "summaryUsageCache")
+        end
         cached = loadTotalsCache(model, "todayUsageCache")
         if cached then model.slots.today.data = cached end
     end
@@ -804,23 +848,20 @@ local function changeUsage(model)
         demo.populate(model, "ready", api)
         bar.rebuild(model)
     else
-        stop(model, "usage")
-        local slot = model.slots.usage
-        local key = ledgerKey(model.port, model.period, model.provider)
-        local entry = model.ledgerCache[key]
-        if entry then
-            slot.data, slot.updatedAt, slot.error, slot.key =
-                entry.data, entry.updatedAt, nil, key
-        else
-            slot.data, slot.updatedAt, slot.error, slot.key = nil, nil, nil, nil
+        -- Keep at most one previous range in flight. A quick switch back
+        -- resumes the same request or decoder, including provider filters.
+        local slots, key = model.slots, ledgerSlotKey(model, "usage")
+        local current, previous = slots.usage, slots.previousUsage
+        if current.pendingKey or previous.pendingKey == key then
+            if previous.pendingKey ~= key then stop(model, "previousUsage") end
+            if current.parse then cancelParse("usage") end
+            if previous.parse then cancelParse("previousUsage") end
+            slots.usage, slots.previousUsage = previous, current
+            if current.parse then continueParse("previousUsage") end
+            if previous.parse then continueParse("usage") end
         end
-        local catalogKey = ledgerKey(model.port, model.period, "")
-        if entry and model.provider == "" and entry.providers then
-            model.providerCatalog[catalogKey] = entry.providers
-        end
-        model.providerChoices = model.providerCatalog[catalogKey] or {}
-        slot.attempt = nil
-        refreshSoon(model)
+        restoreUsage(model)
+        refresh(model, false)
     end
     widget.invalidate()
 end
@@ -968,16 +1009,14 @@ local function publish(model, id, data, error)
     local requestKey = slot.pendingKey
     if data then
         local updatedAt = time.monotonic()
-        if id == "usage" or id == "summary" then
+        if id == "usage" or id == "summary" or id == "previousUsage" then
             local key = requestKey or ledgerSlotKey(model, id)
-            local catalogKey
-            if id == "summary" then
-                catalogKey = key
-            elseif model.provider == "" then
-                catalogKey = key
-            end
+            local catalogKey = slot.pendingPeriod and key
             if catalogKey then
                 model.providerCatalog[catalogKey] = data.providers or {}
+                if key == ledgerKey(model.port, slot.pendingPeriod, "") then
+                    pcall(usageCache.save, slot.pendingPeriod, key, snapshotTotals(data), data)
+                end
             end
             storeLedger(model, key, {
                 data = data, updatedAt = updatedAt,
@@ -1023,7 +1062,7 @@ local function publish(model, id, data, error)
         slot.error = error
         recordFailure(model, requestKey, error)
     end
-    slot.pendingKey, slot.pendingDepth = nil, nil
+    slot.pendingKey, slot.pendingDepth, slot.pendingPeriod = nil, nil, nil
     widget.invalidate()
 end
 
@@ -1035,7 +1074,7 @@ local function parseResponse(model, id)
         slot.parse = nil
         publish(model, id, data, "unavailable")
     else
-        schedule.after("parse." .. id, 100, { whenHidden = "pause" })
+        continueParse(id)
     end
 end
 
@@ -1059,7 +1098,8 @@ local function complete(model, event)
                 return
             end
             if event.ok and event.value then
-                slot.parse = api.readResponse(event.value.body, requests[id].read)
+                local spec = requests[id == "previousUsage" and "usage" or id]
+                slot.parse = api.readResponse(event.value.body, spec.read)
                 if slot.parse then parseResponse(model, id)
                 else publish(model, id, nil, "unavailable") end
             else
@@ -1092,7 +1132,7 @@ local function event(context, model, value)
     elseif value.kind == "task.complete" then
         complete(model, value)
         refreshSoon(model)
-    elseif value.kind == "schedule" then
+    elseif value.kind == "frame" or value.kind == "schedule" then
         if value.id == "refresh" or value.id == "refresh.now" then
             refresh(model, false)
         elseif value.id == "quota.curve" then
@@ -1104,7 +1144,10 @@ local function event(context, model, value)
             if bar.advance(model) then widget.invalidate() end
         else
             local id = value.id:match("^parse%.(.+)$")
-            if id then parseResponse(model, id) end
+            if id and model.slots[id] and model.slots[id].parse then
+                cancelParse(id)
+                parseResponse(model, id)
+            end
         end
     elseif value.kind == "settings.changed" then
         local gatewayPort = port()
