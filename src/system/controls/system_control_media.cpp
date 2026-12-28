@@ -30,7 +30,10 @@ public:
             const auto manager = widget_runtime::AcquireMediaSessionManager(cancel);
             const auto session = Resolve(manager, Argument(request, "sessionId"));
             if (!session) return Error(ERROR_NOT_FOUND, "notAvailable");
-            const auto controls = session.GetPlaybackInfo().Controls();
+            const auto playback = session.GetPlaybackInfo();
+            if (!playback) return Error(ERROR_NOT_FOUND, "notAvailable");
+            const auto controls = playback.Controls();
+            if (!controls) return Error(ERROR_NOT_FOUND, "notAvailable");
             winrt::Windows::Foundation::IAsyncOperation<bool> operation{nullptr};
             if (request.name == "media.play" && controls.IsPlayEnabled()) operation = session.TryPlayAsync();
             else if (request.name == "media.pause" && controls.IsPauseEnabled()) operation = session.TryPauseAsync();
@@ -43,6 +46,7 @@ public:
                 const double position = Numeric(request, "positionMs");
                 if (position > static_cast<double>((std::numeric_limits<std::int64_t>::max)() / 10000)) return Error(ERROR_INVALID_PARAMETER, "seekOutOfRange");
                 const auto timeline = session.GetTimelineProperties();
+                if (!timeline) return Error(ERROR_NOT_FOUND, "notAvailable");
                 const auto delta = static_cast<std::int64_t>(position) * 10000;
                 if (timeline.StartTime().count() > (std::numeric_limits<std::int64_t>::max)() - delta) return Error(ERROR_INVALID_PARAMETER, "seekOutOfRange");
                 const auto target = timeline.StartTime().count() + delta;

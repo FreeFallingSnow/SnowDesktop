@@ -160,7 +160,10 @@ WidgetMediaTaskRunResult WidgetMediaTaskExecutor::RunSystemAction(
         if (!manager) return { false, "mediaSessionManagerUnavailable" };
         const auto session = ResolveMediaSession(manager, request.sessionId);
         if (!session) return { false, "notAvailable" };
-        const auto controls = session.GetPlaybackInfo().Controls();
+        const auto playback = session.GetPlaybackInfo();
+        if (!playback) return { false, "notAvailable" };
+        const auto controls = playback.Controls();
+        if (!controls) return { false, "notAvailable" };
         if (cancellation.Stop()) return {false, cancellation.Failure().error};
 
         bool accepted = false;
@@ -205,6 +208,7 @@ WidgetMediaTaskRunResult WidgetMediaTaskExecutor::RunSystemAction(
             if (!controls.IsPlaybackPositionEnabled())
                 return { false, "actionUnsupported" };
             const auto timeline = session.GetTimelineProperties();
+            if (!timeline) return { false, "notAvailable" };
             const std::int64_t start = timeline.StartTime().count();
             const std::int64_t delta =
                 std::chrono::duration_cast<

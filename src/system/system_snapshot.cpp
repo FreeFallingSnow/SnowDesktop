@@ -470,18 +470,26 @@ bool SystemSnapshotService::SampleMedia()
     MediaSnapshot next;
     try
     {
-        static GlobalSystemMediaTransportControlsSessionManager manager =
-            GlobalSystemMediaTransportControlsSessionManager::RequestAsync().get();
-        auto session = manager.GetCurrentSession();
-        if (session)
+        static const auto manager = [] {
+            const auto request = GlobalSystemMediaTransportControlsSessionManager::RequestAsync();
+            if (!request) throw winrt::hresult_error(E_POINTER);
+            auto result = request.get();
+            // Failed static initialization is retried on the next sample.
+            if (!result) throw winrt::hresult_error(E_POINTER);
+            return result;
+        }();
+        const auto session = manager.GetCurrentSession();
+        const auto playback = session ? session.GetPlaybackInfo() : nullptr;
+        if (playback)
         {
             next.available = true;
             next.sourceApp = session.SourceAppUserModelId().c_str();
-            auto playback = session.GetPlaybackInfo();
-            auto controls = playback.Controls();
-            next.canPlayPause = controls.IsPlayPauseToggleEnabled();
-            next.canNext = controls.IsNextEnabled();
-            next.canPrevious = controls.IsPreviousEnabled();
+            if (const auto controls = playback.Controls())
+            {
+                next.canPlayPause = controls.IsPlayPauseToggleEnabled();
+                next.canNext = controls.IsNextEnabled();
+                next.canPrevious = controls.IsPreviousEnabled();
+            }
             switch (playback.PlaybackStatus())
             {
             case GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing:
@@ -493,18 +501,31 @@ bool SystemSnapshotService::SampleMedia()
             default:
                 next.playbackStatus = "closed"; break;
             }
-            auto properties = session.TryGetMediaPropertiesAsync().get();
-            next.title = properties.Title().c_str();
-            next.artist = properties.Artist().c_str();
-            next.album = properties.AlbumTitle().c_str();
+            if (const auto request = session.TryGetMediaPropertiesAsync())
+            {
+                if (const auto properties = request.get())
+                {
+                    next.title = properties.Title().c_str();
+                    next.artist = properties.Artist().c_str();
+                    next.album = properties.AlbumTitle().c_str();
+                }
+            }
 
+            winrt::Windows::Foundation::IAsyncOperation<bool> operation{nullptr};
             switch (pendingMediaAction_.exchange(MediaAction::None))
             {
-            case MediaAction::PlayPause: session.TryTogglePlayPauseAsync().get(); break;
-            case MediaAction::Next: session.TrySkipNextAsync().get(); break;
-            case MediaAction::Previous: session.TrySkipPreviousAsync().get(); break;
+            case MediaAction::PlayPause:
+                if (next.canPlayPause) operation = session.TryTogglePlayPauseAsync();
+                break;
+            case MediaAction::Next:
+                if (next.canNext) operation = session.TrySkipNextAsync();
+                break;
+            case MediaAction::Previous:
+                if (next.canPrevious) operation = session.TrySkipPreviousAsync();
+                break;
             default: break;
             }
+            if (operation) operation.get();
         }
         else
         {
