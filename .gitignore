@@ -47,6 +47,7 @@ steam_api64.dll
 steam_appid.txt
 CMakeUserPresets.json
 SnowDesktop_SteamAssets/
+/SnowDesktop_Discussions/
 /SnowDesktop_Marketing/
 /SnowDesktop_Website/
 /SnowDesktop-Marketing/
