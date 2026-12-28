@@ -1369,7 +1369,11 @@ struct NativeWidgetLayer::Impl
         {
             const bool middle = msg == WM_MBUTTONDOWN || msg == WM_MBUTTONDBLCLK;
             const bool right = msg == WM_RBUTTONDOWN || msg == WM_RBUTTONDBLCLK;
-            if (drag) return 0;
+            if (drag)
+            {
+                engine.DismissExpandedSelects();
+                return 0;
+            }
             if (it.locked && middle)
             {
                 engine.DismissExpandedSelects();
