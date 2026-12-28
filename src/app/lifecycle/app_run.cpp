@@ -43,6 +43,7 @@
 #include "app/navigation/quick_navigation_state.h"
 #include "ui/menu/modern_menu.h"
 #include "ui/menu/menu_fluent_glyphs.h"
+#include <chrono>
 #include "system/controls/system_control_prompt.h"
 #include "shell/native_start_menu.h"
 #include "app/dock/dock_taskbar_diagnostics.h"
@@ -913,8 +914,17 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
             DWORD pressedProcess = 0;
             if (pressedWindow)
                 GetWindowThreadProcessId(pressedWindow, &pressedProcess);
-            if (pressedProcess != GetCurrentProcessId())
-                widgetEngine_->DismissExpandedSelects();
+            if (pressedProcess != 0 && pressedProcess != GetCurrentProcessId())
+            {
+                std::optional<std::chrono::steady_clock::time_point> openedBefore;
+                if (event.time != 0)
+                {
+                    const DWORD age = static_cast<DWORD>(GetTickCount() - event.time);
+                    openedBefore = std::chrono::steady_clock::now() -
+                        std::chrono::milliseconds(age);
+                }
+                widgetEngine_->DismissExpandedSelects({}, {}, {}, 0, 0, 1, openedBefore);
+            }
         }
         if (down && dockWindowPreview_ && dockWindowPreview_->TouchOpened() &&
             !dockWindowPreview_->ContainsInteractionPoint(event.point) &&

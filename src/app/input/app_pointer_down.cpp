@@ -71,9 +71,18 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
     if (widgetEngine_)
     {
         std::wstring keepWidgetId;
+        std::string keepSurface;
+        int keepX = 0, keepY = 0;
         if (!luaWidgetPanelRequest_.widgetId.empty() &&
             LuaWidgetPanelContains(GetLuaWidgetPanelRect(), pt))
+        {
             keepWidgetId = luaWidgetPanelRequest_.widgetId;
+            keepSurface = luaWidgetPanelRequest_.surface.empty()
+                ? "panel" : luaWidgetPanelRequest_.surface;
+            const RECT content = GetLuaWidgetPanelContentRect();
+            keepX = pt.x - content.left;
+            keepY = pt.y - content.top;
+        }
         else
         {
             for (size_t n = widgets_.size(); n > 0; --n)
@@ -83,11 +92,21 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
                     HitTestStandaloneWidget(wi, pt) != WidgetHit::Content)
                     continue;
                 if (const auto* content = ResolveLuaWidgetContent(&widgets_[wi]))
+                {
                     keepWidgetId = content->id;
+                    keepSurface = "desktop";
+                    const RECT frame = GetStandaloneWidgetFrameRect(widgets_[wi]);
+                    keepX = pt.x - frame.left;
+                    keepY = pt.y - frame.top;
+                }
                 break;
             }
         }
-        widgetEngine_->DismissExpandedSelects(keepWidgetId);
+        if (!keepWidgetId.empty())
+            widgetEngine_->DismissExpandedSelectsAt(
+                keepWidgetId, keepSurface, keepX, keepY, 1);
+        else
+            widgetEngine_->DismissExpandedSelects();
     }
     if (!handlingFloatingPopupInput_ && RouteDockBarWidgetPointer(handlingPersistentDockHost_ ? handlingPersistentDockHost_->hwnd : hwnd_,
         message, wp, {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)})) return;

@@ -93,8 +93,12 @@ local function orderedDays(days)
     return series
 end
 
-local function cacheDays(model, series)
-    local rows = { "1|" .. model.port .. "|" }
+local function validDate(value)
+    return type(value) == "string" and value:match("^%d%d%d%d%-%d%d%-%d%d$") ~= nil
+end
+
+local function cacheDays(model, series, coverageStart, coverageEnd)
+    local rows = { "2|" .. model.port .. "|" .. coverageStart .. "|" .. coverageEnd .. "|" }
     for _, row in ipairs(series or {}) do
         local at = type(row.at) == "number" and row.at or nil
         if at and at == at and at ~= math.huge and at ~= -math.huge then
@@ -102,38 +106,89 @@ local function cacheDays(model, series)
                 at, tonumber(row.calls) or 0, tonumber(row.tokens) or 0, tonumber(row.cost) or 0)
         end
     end
-    pcall(storage.set, "usageDaysCache", table.concat(rows, ";"))
+    local ok = pcall(storage.set, "usageDaysCache", table.concat(rows, ";"))
+    if not ok then pcall(storage.remove, "usageDaysCache") end
 end
 
 local function loadDaysCache(model)
     local cache = storage.get("usageDaysCache")
     if type(cache) ~= "string" then return nil end
-    local version, cachePort, rows = cache:match("^(%d+)|(%d+)|(.*)$")
-    if tonumber(version) ~= 1 or tonumber(cachePort) ~= model.port then return nil end
+    local version, cachePort, rest = cache:match("^(%d+)|(%d+)|(.*)$")
+    if not version or tonumber(cachePort) ~= model.port then return nil end
     local windowStart, today = heatmap.windowStart(time.now()), todayDate()
+    local coverageStart, coverageEnd, rows
+    if version == "1" then
+        rows = rest
+    elseif version == "2" then
+        local startDate, endDate
+        startDate, endDate, rows = rest:match("^([^|]*)|([^|]*)|(.*)$")
+        if not validDate(startDate) or not validDate(endDate)
+            or startDate > windowStart or endDate < windowStart or endDate > today then
+            return nil
+        end
+        coverageStart, coverageEnd = startDate, endDate
+    else
+        return nil
+    end
+    if rows ~= "" and (rows:sub(1, 1) == ";" or rows:sub(-1) == ";"
+        or rows:find(";;", 1, true)) then return nil end
     local days = {}
     for line in rows:gmatch("[^;]+") do
         local at, calls, tokens, cost = line:match("^(%d+),([^,]+),([^,]+),([^,]+)$")
         at, calls, tokens, cost = tonumber(at), tonumber(calls), tonumber(tokens), tonumber(cost)
-        if at and calls and tokens and cost then
-            local date = isoDate(time.parts(at))
-            if date >= windowStart and date <= today then
-                putDay(days, { at = at, calls = calls, tokens = tokens, cost = cost })
-            end
+        if not at or not calls or not tokens or not cost
+            or at ~= at or calls ~= calls or tokens ~= tokens or cost ~= cost then
+            return nil
+        end
+        local date = isoDate(time.parts(at))
+        if date >= windowStart and date <= today then
+            putDay(days, { at = at, calls = calls, tokens = tokens, cost = cost })
         end
     end
     local series = orderedDays(days)
-    if #series == 0 or isoDate(time.parts(series[1].at)) ~= windowStart then return nil end
-    return { series = series }
+    if version == "1" then
+        if #series == 0 or isoDate(time.parts(series[1].at)) ~= windowStart then return nil end
+        return { series = series }
+    end
+    return { series = series }, coverageStart, coverageEnd
 end
 
-local function ledgerKey(period, provider)
-    return "ledger|" .. period .. "|" .. (provider and provider ~= "" and provider or "*")
+local function ledgerKey(cachePort, period, provider)
+    return "ledger|" .. cachePort .. "|" .. period .. "|" .. todayDate() .. "|" ..
+        (provider and provider ~= "" and provider or "*")
 end
 
 local function ledgerSlotKey(model, id)
-    if id == "summary" then return ledgerKey("today", "") end
-    if id == "usage" then return ledgerKey(model.period, model.provider) end
+    if id == "summary" then return ledgerKey(model.port, "today", "") end
+    if id == "usage" then return ledgerKey(model.port, model.period, model.provider) end
+end
+
+local function historyKey(model, depth)
+    return "history|" .. model.port .. "|" .. depth
+end
+
+local function daysKey(model)
+    return "days|" .. model.port .. "|" .. heatmap.windowStart(time.now()) .. "|" .. todayDate()
+end
+
+local function recordFailure(model, key, error)
+    if not key then return end
+    local count = 0
+    for _ in pairs(model.failures) do count = count + 1 end
+    if count >= 32 and not model.failures[key] then
+        local oldestKey, oldestAt
+        for candidate, failure in pairs(model.failures) do
+            if not oldestAt or failure.at < oldestAt then
+                oldestKey, oldestAt = candidate, failure.at
+            end
+        end
+        if oldestKey then model.failures[oldestKey] = nil end
+    end
+    model.failures[key] = { at = time.monotonic(), error = error }
+end
+
+local function clearFailure(model, key)
+    if key then model.failures[key] = nil end
 end
 
 local function storeLedger(model, key, entry)
@@ -166,57 +221,188 @@ end
 local function cacheTotals(model, key, data)
     local snapshot = snapshotTotals(data)
     if next(snapshot) then
-        pcall(storage.set, key, { version = 1, port = model.port, data = snapshot })
+        local ok = pcall(storage.set, key, {
+            version = 2, port = model.port, day = todayDate(), data = snapshot,
+        })
+        if not ok then pcall(storage.remove, key) end
     end
 end
 
 local function loadTotalsCache(model, key)
     local cache = storage.get(key)
-    if type(cache) ~= "table" or cache.version ~= 1 or cache.port ~= model.port
+    if type(cache) ~= "table" or cache.version ~= 2 or cache.port ~= model.port
+        or cache.day ~= todayDate()
         or type(cache.data) ~= "table" then return nil end
     local snapshot = snapshotTotals(cache.data)
     return next(snapshot) and snapshot or nil
 end
 
-local function cacheQuota(model, data)
-    if type(data) == "table" and #data > 0 then
-        pcall(storage.set, "quotaCardsCache", { version = 1, port = model.port, data = data })
+local function encodeText(value)
+    if type(value) ~= "string" or value == "" then return "" end
+    return (value:gsub(".", function(char)
+        return string.format("%02x", string.byte(char))
+    end))
+end
+
+local function decodeText(value)
+    if value == "" then return true, nil end
+    if #value % 2 ~= 0 then return false end
+    local chars = {}
+    for pair in value:gmatch("..") do
+        local byte = tonumber(pair, 16)
+        if not byte then return false end
+        chars[#chars + 1] = string.char(byte)
     end
+    return true, table.concat(chars)
+end
+
+local function encodeNumber(value)
+    if type(value) ~= "number" or value ~= value
+        or value == math.huge or value == -math.huge then return "" end
+    return string.format("%.17g", value)
+end
+
+local function decodeNumber(value)
+    if value == "" then return true, nil end
+    local parsed = tonumber(value)
+    if not parsed or parsed ~= parsed or parsed == math.huge or parsed == -math.huge then
+        return false
+    end
+    return true, parsed
+end
+
+local function decodeBoolean(value)
+    if value == "1" then return true, true end
+    if value == "0" then return true, false end
+    return false
+end
+
+local function encodeQuotaCards(model, data)
+    local cards = {}
+    for _, account in ipairs(data) do
+        local windows = {}
+        for _, window in ipairs(account.windows or {}) do
+            windows[#windows + 1] = table.concat({
+                encodeText(window.label), encodeNumber(window.left), encodeNumber(window.reset),
+                encodeNumber(window.start), encodeText(window.family), encodeText(window.pool),
+                window.unlimited == true and "1" or "0", encodeText(window.historyLabel),
+                window.chartable == true and "1" or "0",
+            }, "~")
+        end
+        cards[#cards + 1] = table.concat({
+            encodeText(account.id), encodeText(account.historyId), encodeText(account.name),
+            encodeText(account.plan), encodeText(account.balance),
+            encodeNumber(account.resetCount), encodeNumber(account.resetExpiry),
+            table.concat(windows, "!"),
+        }, "|")
+    end
+    return "2|" .. model.port .. "|" .. table.concat(cards, ";")
+end
+
+local function decodeQuotaWindow(value)
+    local labelHex, leftValue, resetValue, startValue, familyHex, poolHex, unlimitedValue,
+        historyHex, chartableValue = value:match(
+            "^([^~]*)~([^~]*)~([^~]*)~([^~]*)~([^~]*)~([^~]*)~([^~]*)~([^~]*)~([^~]*)$")
+    if not chartableValue then return nil end
+    local labelOk, label = decodeText(labelHex)
+    local leftOk, left = decodeNumber(leftValue)
+    local resetOk, reset = decodeNumber(resetValue)
+    local startOk, start = decodeNumber(startValue)
+    local familyOk, family = decodeText(familyHex)
+    local poolOk, pool = decodeText(poolHex)
+    local unlimitedOk, unlimited = decodeBoolean(unlimitedValue)
+    local historyOk, historyLabel = decodeText(historyHex)
+    local chartableOk, chartable = decodeBoolean(chartableValue)
+    if not (labelOk and leftOk and resetOk and startOk and familyOk and poolOk
+        and unlimitedOk and historyOk and chartableOk and label and historyLabel) then
+        return nil
+    end
+    return {
+        label = label, left = left, reset = reset, start = start, family = family, pool = pool,
+        unlimited = unlimited, historyLabel = historyLabel, chartable = chartable,
+    }
+end
+
+local function decodeQuotaCards(model, cache)
+    local version, cachePort, rows = cache:match("^(%d+)|(%d+)|(.*)$")
+    if version ~= "2" or tonumber(cachePort) ~= model.port then return nil end
+    if rows ~= "" and (rows:sub(1, 1) == ";" or rows:sub(-1) == ";"
+        or rows:find(";;", 1, true)) then return nil end
+    local cards = {}
+    if rows == "" then return cards end
+    for cardValue in rows:gmatch("[^;]+") do
+        local idHex, historyHex, nameHex, planHex, balanceHex, resetCountValue, resetExpiryValue,
+            windowRows = cardValue:match(
+                "^([^|]*)|([^|]*)|([^|]*)|([^|]*)|([^|]*)|([^|]*)|([^|]*)|([^|]*)$")
+        if not windowRows then return nil end
+        local idOk, id = decodeText(idHex)
+        local historyOk, historyId = decodeText(historyHex)
+        local nameOk, name = decodeText(nameHex)
+        local planOk, plan = decodeText(planHex)
+        local balanceOk, balance = decodeText(balanceHex)
+        local countOk, resetCount = decodeNumber(resetCountValue)
+        local expiryOk, resetExpiry = decodeNumber(resetExpiryValue)
+        if not (idOk and historyOk and nameOk and planOk and balanceOk
+            and countOk and expiryOk and id and name) then return nil end
+        local windows = {}
+        if windowRows ~= "" then
+            for windowValue in windowRows:gmatch("[^!]+") do
+                local window = decodeQuotaWindow(windowValue)
+                if not window then return nil end
+                windows[#windows + 1] = window
+            end
+        end
+        cards[#cards + 1] = {
+            id = id, historyId = historyId or id, name = name, plan = plan, balance = balance,
+            resetCount = resetCount, resetExpiry = resetExpiry, windows = windows,
+        }
+    end
+    return cards
+end
+
+local function cacheQuota(model, data)
+    if type(data) ~= "table" then return end
+    local encodedOk, encoded = pcall(encodeQuotaCards, model, data)
+    if not encodedOk then
+        pcall(storage.remove, "quotaCardsCache")
+        return
+    end
+    local written = pcall(storage.set, "quotaCardsCache", encoded)
+    if not written then pcall(storage.remove, "quotaCardsCache") end
 end
 
 local function loadQuotaCache(model)
     local cache = storage.get("quotaCardsCache")
-    if type(cache) ~= "table" or cache.version ~= 1 or cache.port ~= model.port
-        or type(cache.data) ~= "table" or #cache.data == 0 then return nil end
-    return cache.data
+    if type(cache) ~= "string" then return nil end
+    local decodedOk, cards = pcall(decodeQuotaCards, model, cache)
+    if not decodedOk then return nil end
+    return cards
 end
 
 local function beginDays(model, slot)
     local today = todayDate()
     local windowStart = heatmap.windowStart(time.now())
-    local cached = slot.data and slot.data.series or {}
-    local lastAt
-    for _, row in ipairs(cached) do
-        if type(row.at) == "number" and (not lastAt or row.at > lastAt) then lastAt = row.at end
-    end
-    local firstDate = windowStart
-    if not slot.rebuildDays and lastAt then
-        local lastDate = isoDate(time.parts(lastAt))
-        if lastDate >= windowStart and lastDate <= today then
-            firstDate = lastDate
-            if firstDate >= today then firstDate = calendar.addDays(today, -1) end
-            if firstDate < windowStart then firstDate = windowStart end
-            slot.phase = "tail"
-        else
-            slot.phase = "chunk"
-        end
-    else
+    local full = slot.rebuildRequested or not slot.coverageStart or not slot.coverageEnd
+        or slot.coverageStart > windowStart or slot.coverageEnd < windowStart
+        or slot.coverageEnd > today
+    if full then
+        slot.rebuildRequested = true
         slot.phase = "chunk"
+        slot.staging = {}
+        slot.next = windowStart
+        slot.coverageStart, slot.coverageEnd = windowStart, nil
+    else
+        local firstDate = slot.coverageEnd
+        if firstDate >= today then firstDate = calendar.addDays(today, -1) end
+        if firstDate < windowStart then firstDate = windowStart end
+        slot.phase = "tail"
+        slot.staging = {}
+        slot.next = firstDate
     end
-    slot.rebuildDays, slot.staging, slot.next = nil, {}, firstDate
+    slot.chunkEnd = nil
 end
 
-local function requestDays(model, slot)
+local function requestDays(model, slot, requestKey)
     local last = calendar.addDays(slot.next, 59)
     local today = todayDate()
     if last > today then last = today end
@@ -230,10 +416,12 @@ local function requestDays(model, slot)
     })
     slot.attempt = time.monotonic()
     if taskId then
-        slot.task = taskId
+        slot.task, slot.pendingKey = taskId, requestKey
     else
-        slot.task, slot.phase, slot.staging = nil, nil, nil
+        slot.task, slot.phase, slot.staging, slot.next, slot.chunkEnd = nil, nil, nil, nil, nil
         slot.error = status(error)
+        slot.updatedAt = nil
+        recordFailure(model, requestKey, slot.error)
     end
     return taskId
 end
@@ -286,10 +474,19 @@ local function refresh(model, force)
             if id == "history" then
                 desiredDepth = detailNeedsCurves(model) and historyDays[slot.historyDepth or 1] or 1
             end
-            local targetKey = (id == "usage" or id == "summary") and ledgerSlotKey(model, id) or nil
+            local targetKey
+            if id == "usage" or id == "summary" then
+                targetKey = ledgerSlotKey(model, id)
+            elseif id == "today" then
+                targetKey = ledgerKey(model.port, "gateway-today", "")
+            end
             local keyMismatch = targetKey ~= nil and slot.key ~= targetKey
             local depthInsufficient = id == "history" and (not slot.depth or slot.depth < desiredDepth)
-            local rebuild = id == "days" and slot.rebuildDays
+            local rebuild = id == "days" and slot.rebuildRequested
+            local requestKey
+            if id == "history" then requestKey = historyKey(model, desiredDepth)
+            elseif id == "days" then requestKey = daysKey(model)
+            else requestKey = targetKey or id end
             local duplicate = false
             if targetKey then
                 local other = model.slots[id == "summary" and "usage" or "summary"]
@@ -298,32 +495,31 @@ local function refresh(model, force)
                 end
             end
             local intervalMs = spec.interval * 1000
+            local failure = model.failures[requestKey]
             local stale = force or keyMismatch or depthInsufficient or rebuild or continuing
                 or not slot.data or not slot.updatedAt or now - slot.updatedAt >= intervalMs
-            local ready = force or keyMismatch or depthInsufficient or rebuild or continuing
-                or not slot.attempt or now - slot.attempt >=
-                    (slot.error and math.min(intervalMs, 10000) or intervalMs)
+            local ready = force or not failure
+                or now - failure.at >= math.min(intervalMs, 10000)
             if stale and ready and not duplicate then
                 if id == "days" then
                     if not slot.phase then beginDays(model, slot) end
-                    local taskId = requestDays(model, slot)
+                    local taskId = requestDays(model, slot, requestKey)
                     if taskId then pending = pending + 1 end
                     dirty = dirty or not slot.data or not taskId
                 else
-                    local path, timeout, pendingKey = spec.path, 5000, id
+                    local path, timeout = spec.path, 5000
                     if id == "quota" then
                         if slot.useKept then path = "/v1/magpie/quotas?kept=1" end
                     elseif id == "history" then
                         path = "/v1/magpie/quotas/history?days=" .. desiredDepth
-                        pendingKey = "history:" .. desiredDepth
                     elseif id == "usage" then
                         path = "/v1/magpie/usage/requests?limit=1&period=" .. model.period
                         if model.provider ~= "" then
                             path = path .. "&provider=" .. api.encoded(model.provider)
                         end
-                        timeout, pendingKey = 20000, targetKey
+                        timeout = 20000
                     elseif id == "summary" then
-                        timeout, pendingKey = 20000, targetKey
+                        timeout = 20000
                     end
                     local taskId, error = task.start("network.request", {
                         url = "http://127.0.0.1:" .. model.port .. path,
@@ -331,10 +527,11 @@ local function refresh(model, force)
                     })
                     slot.task, slot.attempt = taskId, now
                     if taskId then
-                        slot.pendingKey, slot.pendingDepth = pendingKey, desiredDepth
+                        slot.pendingKey, slot.pendingDepth = requestKey, desiredDepth
                         pending = pending + 1
                     else
                         slot.error = status(error)
+                        recordFailure(model, requestKey, slot.error)
                     end
                     dirty = dirty or not slot.data or not taskId
                 end
@@ -511,12 +708,15 @@ local function setup(context)
         port = port(), cardTone = cardTone(), period = "today", provider = "", metric = "tokens",
         group = "providers", quotaGroup = 1, slots = newSlots(), providerChoices = {}, needs = {},
         curves = {}, curveImages = {}, barIndex = 1, curveAccountIndex = 1, curveWindowIndex = 1,
-        ledgerCache = {}, visible = context.visible == true,
+        ledgerCache = {}, failures = {}, providerCatalog = {}, visible = context.visible == true,
     }
     display.read(model)
     if not model.preview then
-        local cached = loadDaysCache(model)
-        if cached then model.slots.days.data = cached end
+        local cacheOk, cached, coverageStart, coverageEnd = pcall(loadDaysCache, model)
+        if cacheOk and cached then
+            model.slots.days.data = cached
+            model.slots.days.coverageStart, model.slots.days.coverageEnd = coverageStart, coverageEnd
+        end
         cached = loadQuotaCache(model)
         if cached then model.slots.quota.data = cached end
         cached = loadTotalsCache(model, "summaryUsageCache")
@@ -608,7 +808,7 @@ local function changeUsage(model)
     else
         stop(model, "usage")
         local slot = model.slots.usage
-        local key = ledgerKey(model.period, model.provider)
+        local key = ledgerKey(model.port, model.period, model.provider)
         local entry = model.ledgerCache[key]
         if entry then
             slot.data, slot.updatedAt, slot.error, slot.key =
@@ -616,6 +816,11 @@ local function changeUsage(model)
         else
             slot.data, slot.updatedAt, slot.error, slot.key = nil, nil, nil, nil
         end
+        local catalogKey = ledgerKey(model.port, model.period, "")
+        if entry and model.provider == "" and entry.providers then
+            model.providerCatalog[catalogKey] = entry.providers
+        end
+        model.providerChoices = model.providerCatalog[catalogKey] or {}
         slot.attempt = nil
         refreshSoon(model)
     end
@@ -692,7 +897,11 @@ local function action(context, model, event)
         if context.surface == "popover" then widget.closePopover()
         else widget.closePanel() end
     elseif id == "refresh" then
-        model.slots.days.rebuildDays = true
+        local slot = model.slots.days
+        stop(model, "days")
+        slot.phase, slot.staging, slot.next, slot.chunkEnd = nil, nil, nil, nil
+        slot.rebuildRequested = true
+        clearFailure(model, daysKey(model))
         refresh(model, true)
     elseif id == "period" and periods[value] and model.period ~= value then
         model.period = value
@@ -726,13 +935,15 @@ local function publish(model, id, data, error)
         if not data then
             slot.phase, slot.staging, slot.next, slot.chunkEnd = nil, nil, nil, nil
             slot.error = error
+            slot.updatedAt = nil
+            recordFailure(model, slot.pendingKey, error)
         else
             local today = todayDate()
+            local windowStart = heatmap.windowStart(time.now())
             mergeDays(slot.staging, data.series)
             if slot.chunkEnd == today then
                 local merged = {}
                 if slot.phase == "tail" then
-                    local windowStart = heatmap.windowStart(time.now())
                     for _, row in ipairs(slot.data and slot.data.series or {}) do
                         local date = isoDate(time.parts(row.at))
                         if date >= windowStart and date <= today then putDay(merged, row) end
@@ -742,7 +953,12 @@ local function publish(model, id, data, error)
                 local series = orderedDays(merged)
                 slot.data, slot.error = { series = series }, nil
                 slot.updatedAt = time.monotonic()
-                cacheDays(model, series)
+                local coverageStart = slot.coverageStart or windowStart
+                if coverageStart < windowStart then coverageStart = windowStart end
+                slot.coverageStart, slot.coverageEnd = coverageStart, today
+                slot.rebuildRequested = nil
+                clearFailure(model, slot.pendingKey)
+                cacheDays(model, series, coverageStart, today)
                 if model.updateHeatmap then model.updateHeatmap() end
                 slot.phase, slot.staging, slot.next, slot.chunkEnd = nil, nil, nil, nil
             else
@@ -750,14 +966,28 @@ local function publish(model, id, data, error)
                 schedule.after("refresh.now", 1, { whenHidden = "pause" })
             end
         end
+        slot.pendingKey = nil
         widget.invalidate()
         return
     end
+    local requestKey = slot.pendingKey
     if data then
         local updatedAt = time.monotonic()
         if id == "usage" or id == "summary" then
-            local key = slot.pendingKey or ledgerSlotKey(model, id)
-            storeLedger(model, key, { data = data, updatedAt = updatedAt })
+            local key = requestKey or ledgerSlotKey(model, id)
+            local catalogKey
+            if id == "summary" then
+                catalogKey = ledgerKey(model.port, "today", "")
+            elseif model.provider == "" then
+                catalogKey = ledgerKey(model.port, model.period, "")
+            end
+            if catalogKey then
+                model.providerCatalog[catalogKey] = data.providers or {}
+            end
+            storeLedger(model, key, {
+                data = data, updatedAt = updatedAt,
+                providers = catalogKey and data.providers or nil,
+            })
             for _, targetId in ipairs({ "summary", "usage" }) do
                 local target = model.slots[targetId]
                 if target and ledgerSlotKey(model, targetId) == key then
@@ -765,14 +995,16 @@ local function publish(model, id, data, error)
                     target.key = key
                 end
             end
-            if data.providers and #data.providers > 0 and (id == "summary" or model.provider == "") then
-                model.providerChoices = data.providers
-            end
-            if key == ledgerKey("today", "") then
+            model.providerChoices = model.providerCatalog[
+                ledgerKey(model.port, model.period, "")] or {}
+            if key == ledgerKey(model.port, "today", "") then
                 cacheTotals(model, "summaryUsageCache", data)
             end
         else
             slot.data, slot.error, slot.updatedAt = data, nil, updatedAt
+            if id == "today" then
+                slot.key = ledgerKey(model.port, "gateway-today", "")
+            end
         end
         if id == "history" then slot.depth = slot.pendingDepth end
         if id == "quota" then
@@ -783,8 +1015,10 @@ local function publish(model, id, data, error)
             cacheTotals(model, "todayUsageCache", data)
         end
         if id == "quota" or id == "history" then requestCurves(model) end
+        clearFailure(model, requestKey)
     else
         slot.error = error
+        recordFailure(model, requestKey, error)
     end
     slot.pendingKey, slot.pendingDepth = nil, nil
     widget.invalidate()
@@ -873,7 +1107,14 @@ local function event(context, model, value)
         if model.port ~= gatewayPort then
             for id in pairs(model.slots) do stop(model, id) end
             model.slots, model.port = newSlots(), gatewayPort
-            model.provider, model.providerChoices, model.curves = "", {}, {}
+            model.ledgerCache, model.failures, model.providerCatalog = {}, {}, {}
+            model.provider, model.providerChoices, model.curves, model.curveImages = "", {}, {}, {}
+            model.curveQueue = nil
+            model.curveAccountIndex, model.curveWindowIndex = 1, 1
+            model.providerOpen = false
+            schedule.cancel("quota.curve")
+            schedule.cancel("refresh.now")
+            if model.updateHeatmap then model.updateHeatmap() end
         end
         display.read(model)
         model.cardTone = cardTone()

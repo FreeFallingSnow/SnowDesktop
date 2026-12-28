@@ -652,7 +652,11 @@ public:
      */
     bool DismissExpandedSelects(const std::wstring& keepWidgetId = std::wstring(),
         std::string_view keepSurface = {}, std::string_view keepTargetKey = {},
-        int x = 0, int y = 0, int button = 1);
+        int x = 0, int y = 0, int button = 1,
+        std::optional<std::chrono::steady_clock::time_point> openedBefore = std::nullopt);
+    bool DismissExpandedSelectsAt(const std::wstring& widgetId,
+        std::string_view surface, int x, int y, int button = 1,
+        std::optional<std::chrono::steady_clock::time_point> openedBefore = std::nullopt);
 
     /**
      * @brief 触发小部件的鼠标事件回调

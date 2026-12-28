@@ -8,6 +8,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace snowdesktop::widget_runtime
@@ -190,6 +191,7 @@ struct InteractionPointerResult
 class WidgetInteractionRegions
 {
 public:
+    using Clock = std::chrono::steady_clock;
     static constexpr std::size_t kMaximumRegions = 256;
     static constexpr std::size_t kMaximumHitFragments = 64;
 
@@ -239,7 +241,8 @@ public:
     std::string ReconcileKeyboardFocus(std::string_view current) const;
     const InteractionRegion* ExpandedSelectForFocus(std::string_view current) const noexcept;
     std::vector<std::string> ExpandedSelectKeysOutside(
-        std::string_view targetKey) const;
+        std::string_view targetKey,
+        std::optional<Clock::time_point> openedBefore = std::nullopt) const;
     std::optional<std::string> SelectKeyboardTarget(
         std::string_view current, int direction, bool endpoint = false) const;
     const InteractionRegion* FindAccessKey(
@@ -272,6 +275,7 @@ private:
     std::string pressedKey_;
     std::string pressedDragImage_;
     std::string clickCandidateKey_;
+    std::unordered_map<std::string, Clock::time_point> expandedSince_;
     std::optional<InteractionRegion> retiredHoverRegion_;
     int pressedButton_ = -1;
     std::chrono::steady_clock::time_point pointerPressStarted_{};

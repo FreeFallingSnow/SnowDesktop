@@ -176,11 +176,10 @@ function M.dailyUsage(payload)
     for _, raw in ipairs(payload.series) do
         local item = object(raw)
         local at = timestamp(item.time or item.at)
-        if at then
-            local row = totals(item)
-            row.at = at
-            series[#series + 1] = row
-        end
+        if not at then return nil end
+        local row = totals(item)
+        row.at = at
+        series[#series + 1] = row
     end
     return { series = series }
 end

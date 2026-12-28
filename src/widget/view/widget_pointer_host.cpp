@@ -45,17 +45,20 @@ void WidgetEngine::InvokeClick(const std::wstring& widgetId, int x, int y)
 
 bool WidgetEngine::DismissExpandedSelects(const std::wstring& keepWidgetId,
     std::string_view keepSurface, std::string_view keepTargetKey,
-    int x, int y, int button)
+    int x, int y, int button,
+    std::optional<std::chrono::steady_clock::time_point> openedBefore)
 {
     struct PendingSelect
     {
-        std::size_t widgetIndex;
+        std::wstring widgetId;
+        std::uint64_t runtimeToken = 0;
+        std::uint64_t generation = 0;
         std::string key;
         std::string surface;
     };
     std::vector<PendingSelect> pending;
     const std::string keepSurfaceName = NormalizeWidgetSurface(keepSurface);
-    const auto collect = [&](std::size_t index, LuaWidget& widget,
+    const auto collect = [&](LuaWidget& widget,
         snowdesktop::widget_runtime::WidgetInteractionRegions& regions,
         std::string_view surface) {
         const bool sameWidget = !keepWidgetId.empty() &&
@@ -64,31 +67,40 @@ bool WidgetEngine::DismissExpandedSelects(const std::wstring& keepWidgetId,
         const bool sameSurface = sameWidget &&
             NormalizeWidgetSurface(surface) == keepSurfaceName;
         const auto keys = regions.ExpandedSelectKeysOutside(
-            sameSurface ? keepTargetKey : std::string_view{});
+            sameSurface ? keepTargetKey : std::string_view{}, openedBefore);
         for (const auto& key : keys)
-            pending.push_back({ index, key, std::string(surface) });
+            pending.push_back({ widget.widgetId, widget.runtimeToken,
+                regions.Generation(), key, std::string(surface) });
     };
-    for (std::size_t index = 0; index < widgets_.size(); ++index)
+    for (auto& widget : widgets_)
     {
-        auto& widget = widgets_[index];
         if (!widget.valid || !widget.state) continue;
-        collect(index, widget, widget.interactionRegions, "desktop");
+        collect(widget, widget.interactionRegions, "desktop");
         if (widget.panelActive)
-            collect(index, widget, widget.panelInteractionRegions,
+            collect(widget, widget.panelInteractionRegions,
                 widget.panelSurface.empty() ? "panel" : widget.panelSurface);
         for (auto& entry : widget.floating)
         {
             auto& panel = entry.second;
             if (panel.panelActive && panel.window.visible && !panel.window.closing)
-                collect(index, widget, panel.panelInteractionRegions, entry.first);
+                collect(widget, panel.panelInteractionRegions, entry.first);
         }
     }
     bool changed = false;
+    snowdesktop::widget_runtime::WidgetTrustedGestureScope dismissGesture(
+        trustedGestureState_, false);
     for (const auto& select : pending)
     {
-        if (select.widgetIndex >= widgets_.size()) continue;
-        auto& widget = widgets_[select.widgetIndex];
-        if (!widget.valid || !widget.state) continue;
+        const int index = FindWidget(select.widgetId);
+        if (index < 0) continue;
+        auto& widget = widgets_[index];
+        if (!widget.valid || !widget.state ||
+            widget.runtimeToken != select.runtimeToken) continue;
+        const auto& regions = InteractionRegionsForSurface(widget, select.surface);
+        if (regions.Generation() != select.generation) continue;
+        const auto* region = regions.Find(select.key);
+        if (!region || !region->enabled || !region->hasExpandedProposal ||
+            !region->expanded) continue;
         DispatchInteractionAction(widget, select.key, "click", x, y, button,
             0, 1, false, "pointer", 0, std::nullopt, std::nullopt,
             select.surface);
@@ -96,6 +108,26 @@ bool WidgetEngine::DismissExpandedSelects(const std::wstring& keepWidgetId,
         changed = true;
     }
     return changed;
+}
+
+bool WidgetEngine::DismissExpandedSelectsAt(const std::wstring& widgetId,
+    std::string_view surface, int x, int y, int button,
+    std::optional<std::chrono::steady_clock::time_point> openedBefore)
+{
+    const std::string normalized = NormalizeWidgetSurface(surface);
+    std::string targetKey;
+    const int index = widgetId.empty() ? -1 : FindWidget(widgetId);
+    if (index >= 0)
+    {
+        auto& widget = widgets_[index];
+        if (widget.valid && widget.state)
+        {
+            targetKey = InteractionRegionsForSurface(widget, normalized).TargetAt(
+                static_cast<float>(x), static_cast<float>(y));
+        }
+    }
+    return DismissExpandedSelects(widgetId, normalized, targetKey,
+        x, y, button, openedBefore);
 }
 
 bool WidgetEngine::HasFileDropTarget(const std::wstring& widgetId, int x, int y) const

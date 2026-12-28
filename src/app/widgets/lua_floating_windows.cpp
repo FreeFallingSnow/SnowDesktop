@@ -602,6 +602,7 @@ struct LuaFloatingWindows::Impl
             const POINT point{screen.x - bounds.left, screen.y - bounds.top};
             const auto& o = actual.options;
             const POINT local{point.x - content.left, point.y - content.top};
+            owner.engine.DismissExpandedSelectsAt(id, surface, local.x, local.y, 1);
             pressedClose = o.header && PtInRect(&close, point);
             sizing = !locked && o.resizable && PtInRect(&resize, point);
             const bool header = o.header && point.y < display.Px(kHeader);

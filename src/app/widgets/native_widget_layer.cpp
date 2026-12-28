@@ -1376,6 +1376,11 @@ struct NativeWidgetLayer::Impl
                 return 0;
             }
             const auto hit = middle || right ? Hit::Move : services.hit(it, local, false);
+            if (!right && !middle && hit == Hit::Content)
+                engine.DismissExpandedSelectsAt(
+                    it.contentId, "desktop", local.x, local.y, 1);
+            else
+                engine.DismissExpandedSelects();
             drag.emplace();
             drag->right = right;
             drag->id = it.id;

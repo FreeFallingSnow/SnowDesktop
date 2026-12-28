@@ -343,10 +343,23 @@ end
 
 local function usageTools(model, copy, colors, width)
     local period = buttons("period", { "today", "7d", "30d", "all" }, model.period, copy, colors)
-    if #model.providerChoices == 0 then return period end
+    local choices = model.providerChoices or {}
+    if #choices == 0 and model.provider == "" then return period end
     local options = { { key = "all", value = "@all", label = copy.allProviders } }
-    for index, provider in ipairs(model.providerChoices) do
-        if index > 63 then break end
+    local visible, included, selected = {}, {}, nil
+    for index, provider in ipairs(choices) do
+        if provider.id == model.provider then selected = provider end
+        if index <= 63 then
+            visible[#visible + 1] = provider
+            included[provider.id] = true
+        end
+    end
+    if model.provider ~= "" and not included[model.provider] then
+        local descriptor = selected or { id = model.provider, name = model.provider }
+        if #visible >= 63 then visible[#visible] = descriptor
+        else visible[#visible + 1] = descriptor end
+    end
+    for index, provider in ipairs(visible) do
         options[#options + 1] = { key = "vendor." .. index, value = provider.id,
             label = providerName(provider, copy) }
     end
