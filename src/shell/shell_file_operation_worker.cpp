@@ -508,6 +508,18 @@ bool TryGetDropEffectData(IDataObject* dataObject, DWORD& effect)
 
 } // namespace
 
+ShellFileOperationStep CaptureDragSourceRemoval(std::vector<std::wstring> paths)
+{
+    if (paths.empty()) return {};
+    ShellFileOperationStep step{FO_DELETE, std::move(paths), {},
+        static_cast<FILEOP_FLAGS>(FOF_ALLOWUNDO | FOF_NOCONFIRMATION)};
+    auto identities = std::make_shared<std::vector<file_history::Identity>>();
+    identities->reserve(step.sources.size());
+    for (const auto& path : step.sources) identities->push_back(file_history::Identify(path));
+    step.dragIdentities = std::move(identities);
+    return step;
+}
+
 ShellFileOperationRequest CreateRecycleBinDeleteRequest(
     std::vector<std::wstring> sources)
 {
@@ -941,12 +953,13 @@ bool ShellFileOperationWorker::Execute(
         attempted = true;
 
         const bool recycle = (step.flags & FOF_ALLOWUNDO) != 0;
-        if (step.function == FO_DELETE && ((recycled && recycle) || step.sources.size() > 1))
+        if (step.function == FO_DELETE && (step.dragIdentities || (recycled && recycle) || step.sources.size() > 1))
         {
             file_history::Group discarded;
             std::vector<file_history::DeleteFailure> errors;
             const HRESULT status = file_history::DeleteItems(step.sources, step.flags,
-                recycle ? (recycled ? recycled : &discarded) : nullptr, errors, request.recycleStarted);
+                recycle ? (recycled ? recycled : &discarded) : nullptr, errors, request.recycleStarted,
+                false, nullptr, step.dragIdentities.get());
             if (FAILED(status))
             {
                 allSucceeded = false;

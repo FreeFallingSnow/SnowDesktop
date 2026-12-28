@@ -398,7 +398,7 @@ struct WidgetGpuSampler::Impl
         RefreshTopology();
         if (resetBaseline || resumed)
         { CloseQuery(); nextCounterAttempt = {}; nextTemperatureSample = {}; }
-        if (readTemperature && start >= nextTemperatureSample)
+        if (readTemperature && (thermalReader.RefreshAuthorization() || start >= nextTemperatureSample))
         {
             for (auto& adapter : topology)
                 adapter.temperatureCelsius = QueryTemperature(adapter.luid);

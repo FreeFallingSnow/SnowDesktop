@@ -206,6 +206,11 @@ Copy-Item -LiteralPath (Join-Path $buildOutput "widgets") `
     -Destination (Join-Path $distribution "widgets") -Recurse -Force
 Copy-Item -LiteralPath (Join-Path $buildOutput "thermal") `
     -Destination (Join-Path $distribution "thermal") -Recurse -Force
+$thermalHelper = Join-Path $distribution "thermal\SnowDesktop.Thermal.exe"
+if (-not (Test-Path -LiteralPath $thermalHelper -PathType Leaf)) {
+    throw "Required temperature helper was not found: $thermalHelper"
+}
+$signableFiles.Add($thermalHelper)
 Copy-Item -LiteralPath (Join-Path $buildOutput "lang") `
     -Destination (Join-Path $distribution "lang") -Recurse -Force
 $null = Copy-SnowDesktopDeploymentPayload `

@@ -185,10 +185,11 @@ struct DeleteFailure
 
 inline HRESULT DeleteItems(const std::vector<std::wstring>& paths, DWORD flags, Group* recorded,
     std::vector<DeleteFailure>& failures, const std::function<void(const std::wstring&)>& recycleStarted,
-    bool strict = false, const Identity* expected = nullptr)
+    bool strict = false, const Identity* expected = nullptr,
+    const std::vector<Identity>* dragIdentities = nullptr)
 {
     using namespace Microsoft::WRL;
-    if (paths.empty()) return E_INVALIDARG;
+    if (paths.empty() || (dragIdentities && dragIdentities->size() != paths.size())) return E_INVALIDARG;
     const bool batch = paths.size() > 1 && !strict;
     DWORD options = (flags & ~static_cast<DWORD>(FOF_ALLOWUNDO)) | FOF_WANTNUKEWARNING;
     if (recorded) options |= FOFX_RECYCLEONDELETE;
@@ -197,11 +198,15 @@ inline HRESULT DeleteItems(const std::vector<std::wstring>& paths, DWORD flags, 
     else if (flags & FOF_NOERRORUI) options |= FOFX_EARLYFAILURE;
 
     std::vector<ComPtr<Progress>> pending;
-    for (const auto& path : paths)
+    for (size_t i = 0; i < paths.size(); ++i)
     {
+        const auto& path = paths[i];
         auto sink = Make<Progress>();
         if (!sink) return E_OUTOFMEMORY;
         sink->entry = {Entry::Kind::Delete, path, {}, Identify(path), {}};
+        // Missing, unreadable or replaced while the target was copying. The
+        // remaining sources still belong to this move. PreDeleteItem checks again.
+        if (dragIdentities && !(sink->entry.identity == (*dragIdentities)[i])) continue;
         if (expected && !(sink->entry.identity == *expected)) return HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
         if (strict && !sink->entry.identity.valid) return HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
         sink->strictRecycle = strict;

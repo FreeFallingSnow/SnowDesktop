@@ -2,6 +2,7 @@
 #include <windows.h>
 #include <objbase.h>
 #include <algorithm>
+#include <atomic>
 #include <cstddef>
 #include <optional>
 #include <string>
@@ -30,6 +31,8 @@ class ThermalReader
     HANDLE mapping_ = nullptr, process_ = nullptr;
     Page* page_ = nullptr;
     ULONGLONG retry_ = 0;
+    inline static std::atomic<unsigned> authorizationRevision_{0};
+    unsigned revision_ = authorizationRevision_.load();
 
     template<class Initialize>
     bool Ensure(bool cpu, Initialize initialize)
@@ -84,6 +87,19 @@ public:
     ThermalReader(const ThermalReader&) = delete;
     ThermalReader& operator=(const ThermalReader&) = delete;
     ~ThermalReader() { Reset(); }
+    // Settings only signals the change. Each sampler owns its mapping and
+    // process handles and retires them on its own thread before using caches.
+    static void AuthorizationChanged() { ++authorizationRevision_; }
+    bool RefreshAuthorization()
+    {
+        const auto revision = authorizationRevision_.load();
+        if (revision == revision_) return false;
+        revision_ = revision;
+        if (page_) InterlockedExchange(&page_->heartbeat, static_cast<LONG>(GetTickCount64() - 12000));
+        Reset();
+        retry_ = 0;
+        return true;
+    }
     void Reset()
     {
         if (page_) UnmapViewOfFile(page_);

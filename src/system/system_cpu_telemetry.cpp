@@ -87,7 +87,7 @@ struct SystemCpuTelemetrySampler::Impl
     SystemCpuTelemetry Sample()
     {
         const auto now = Clock::now();
-        if (now < nextSample) return metrics;
+        if (!fallback.RefreshAuthorization() && now < nextSample) return metrics;
         nextSample = now + std::chrono::seconds(2);
         metrics = {};
         if (!query && now >= nextQueryAttempt)

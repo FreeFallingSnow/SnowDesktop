@@ -1,6 +1,7 @@
 #pragma once
 
 #include "thermal_authorization.h"
+#include "thermal_reader.h"
 #include "system/status_bar/status_bar_presentation.h"
 #include "widget/data/widget_system_data_provider.h"
 #include <atomic>
@@ -40,13 +41,14 @@ class ThermalDetection
             missing(uninstall, KEY_WOW64_64KEY) && missing(uninstall, KEY_WOW64_32KEY);
     }
 
-    static ThermalReading Read(const Provider& provider, const StatusBarSettings& preference, bool settled)
+    static ThermalReading Read(const Provider& provider, const StatusBarSettings& preference, bool settled,
+        std::int64_t after)
     {
         using namespace std::chrono;
         const auto cpu = provider.CpuTelemetry();
         const auto gpu = provider.Gpu(true);
         const auto now = duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count();
-        const auto fresh = [now](auto stamp) { return stamp <= now && now - stamp <= 4000; };
+        const auto fresh = [now, after](auto stamp) { return stamp > after && stamp <= now && now - stamp <= 4000; };
         const auto* selected = gpu && fresh(gpu->timestampMs)
             ? StatusBarPreferredGpu(gpu->adapters, preference) : nullptr;
         const bool hasCpu = cpu && fresh(cpu->timestampMs);
@@ -62,12 +64,20 @@ class ThermalDetection
     }
 
 public:
-    std::uint32_t Query(const std::shared_ptr<Provider>& provider, const std::string& gpuId, bool start)
+    std::uint32_t Query(const std::shared_ptr<Provider>& provider, const std::string& gpuId,
+        bool start, bool authorizationChanged)
     {
+        if (authorizationChanged)
+        {
+            // A settings visit may still be probing the previous authorization.
+            worker_ = std::jthread{};
+            result_ = ThermalReading::Unknown;
+            ThermalReader::AuthorizationChanged();
+        }
         if (start && provider && result_.load() != ThermalReading::Checking)
         {
             result_ = ThermalReading::Checking;
-            worker_ = std::jthread([this, provider, gpuId](std::stop_token stop) {
+            worker_ = std::jthread([this, provider, gpuId, authorizationChanged](std::stop_token stop) {
                 using namespace std::chrono_literals;
                 constexpr auto consumer = "settings.thermal";
                 ThermalReading sample = ThermalReading::Unknown;
@@ -76,17 +86,19 @@ public:
                     StatusBarSettings preference;
                     preference.gpu = true;
                     preference.gpuAdapterId = gpuId;
+                    const auto after = authorizationChanged ? std::chrono::duration_cast<std::chrono::milliseconds>(
+                        std::chrono::system_clock::now().time_since_epoch()).count() : 0;
                     provider->StartTopic(consumer, "system.cpu.telemetry", 1000ms);
                     provider->StartTopic(consumer, "system.gpu", 1000ms);
                     // Allow a second CPU (2 s) and GPU (3 s) read after the
                     // fallback worker has started. Missing data is not zero.
-                    const auto deadline = std::chrono::steady_clock::now() + 4500ms;
+                    const auto deadline = std::chrono::steady_clock::now() + (authorizationChanged ? 6500ms : 4500ms);
                     std::condition_variable_any wake;
                     std::mutex mutex;
                     std::unique_lock lock(mutex);
                     while (!stop.stop_requested())
                     {
-                        sample = Read(*provider, preference, std::chrono::steady_clock::now() >= deadline);
+                        sample = Read(*provider, preference, std::chrono::steady_clock::now() >= deadline, after);
                         if (sample != ThermalReading::Checking) break;
                         wake.wait_for(lock, stop, 500ms, [] { return false; });
                     }

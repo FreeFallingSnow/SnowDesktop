@@ -1688,21 +1688,21 @@ struct GeneralPagePresenter::Impl
         thermalDriver.Content(winrt::box_value(L("settings.general.thermal.driver")));
     }
 
-    void CheckTemperatures(bool start)
+    void CheckTemperatures(bool start, bool authorizationChanged = false)
     {
         if (start)
         {
             thermalTimer.Stop();
             thermalDeadline = GetTickCount64() + 8000;
         }
-        if (closed || !thermalCard.expander.IsLoaded() || !actions.thermalReadings)
+        if (closed || (!authorizationChanged && !thermalCard.expander.IsLoaded()) || !actions.thermalReadings)
         {
             thermalTimer.Stop();
             return;
         }
         try
         {
-            thermalReading = static_cast<ThermalReading>(actions.thermalReadings(start));
+            thermalReading = static_cast<ThermalReading>(actions.thermalReadings(start, authorizationChanged));
         }
         catch (...) { thermalReading = ThermalReading::Unknown; }
         if (thermalReading == ThermalReading::Checking && GetTickCount64() >= thermalDeadline)
@@ -1732,7 +1732,7 @@ struct GeneralPagePresenter::Impl
                 thermalBusy = false;
                 thermalFailed = failed || status == ThermalAuthorization::Failed;
                 thermalStatus = status;
-                if (operation != 0 && !thermalFailed) CheckTemperatures(true);
+                if (operation != 0 && !thermalFailed) CheckTemperatures(true, true);
                 RefreshThermal();
             });
         }

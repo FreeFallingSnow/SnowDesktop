@@ -1152,8 +1152,9 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
         }
         return conflict;
     };
-    settingsHostOptions.thermalReadings = [this, detection = std::make_shared<snowdesktop::ThermalDetection>()](bool start) {
-        return detection->Query(systemDataProvider_, generalSettings_.statusBar.gpuAdapterId, start);
+    settingsHostOptions.thermalReadings = [this, detection = std::make_shared<snowdesktop::ThermalDetection>()](
+        bool start, bool authorizationChanged) {
+        return detection->Query(systemDataProvider_, generalSettings_.statusBar.gpuAdapterId, start, authorizationChanged);
     };
     settingsHostOptions.windowSupportStatus = [] {
         return snowdesktop::window_support::WindowSupport().Status();

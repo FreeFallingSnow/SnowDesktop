@@ -1359,6 +1359,8 @@ void DesktopApp::OnMouseMoveAt(
                             desktopFiles.push_back(item->parsingName);
                     }
                 }
+                auto removal = snowdesktop::CaptureDragSourceRemoval(
+                    storedDockDrag ? dockFiles.FilePaths() : std::move(desktopFiles));
                 const HWND nativeCaptureHwnd = snowdesktop::private_pointer::Capture();
 
                 HideDragHintWindow();
@@ -1538,14 +1540,15 @@ void DesktopApp::OnMouseMoveAt(
                 const bool confirmedExternalDrop = hr == DRAGDROP_S_DROP && !dragDropController_.SelfDragReturned();
                 const bool move = confirmedExternalDrop && oleEffect == DROPEFFECT_MOVE;
                 const auto settle = [this, storedDockDrag, dockFiles = std::move(dockFiles),
-                    desktopFiles = std::move(desktopFiles)](bool removeSources) {
+                    removal = std::move(removal)](bool removeSources) {
                     // The user can change selection while Explorer is working.
                     // Never use the live selection to finish an earlier move.
                     if (!storedDockDrag)
                     {
-                        if (removeSources && !desktopFiles.empty())
+                        if (removeSources && !removal.sources.empty())
                         {
-                            QueueFileDeletion(desktopFiles, false, FOF_NOCONFIRMATION);
+                            QueueShellFileOperation(std::vector<snowdesktop::ShellFileOperationStep>{removal},
+                                [this](bool) { RequestShellRefresh(); });
                             RequestLayoutSave();
                         }
                         return;
@@ -1562,10 +1565,7 @@ void DesktopApp::OnMouseMoveAt(
                             }, controlHwnd_ ? controlHwnd_ : hwnd_, kBackgroundShellReadyMessage);
                     };
                     if (!removeSources) return reconcile(true);
-                    std::vector<snowdesktop::ShellFileOperationStep> steps;
-                    steps.push_back({FO_DELETE, dockFiles.FilePaths(), {},
-                        static_cast<FILEOP_FLAGS>(FOF_ALLOWUNDO | FOF_NOCONFIRMATION)});
-                    QueueShellFileOperation(std::move(steps), reconcile);
+                    QueueShellFileOperation(std::vector<snowdesktop::ShellFileOperationStep>{removal}, reconcile);
                 };
                 // StopShellFileOperationWorker cancels this token before draining
                 // the completion window. An optimized move returns NONE even if

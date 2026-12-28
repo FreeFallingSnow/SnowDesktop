@@ -166,6 +166,11 @@ function Copy-Payload {
     Copy-Directory `
         -Source (Join-Path $buildOutput "thermal") `
         -Destination (Join-Path $Destination "thermal")
+    $thermalHelper = Join-Path $Destination "thermal\SnowDesktop.Thermal.exe"
+    if (-not (Test-Path -LiteralPath $thermalHelper -PathType Leaf)) {
+        throw "Required temperature helper was not found: $thermalHelper"
+    }
+    $signableFiles.Add($thermalHelper)
     Copy-Directory `
         -Source (Join-Path $buildOutput "lang") `
         -Destination (Join-Path $Destination "lang")

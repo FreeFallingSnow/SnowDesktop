@@ -196,7 +196,7 @@ struct LuaFloatingWindows::Impl
         std::string wheelKey;
         DragWheel dragWheel;
         std::uint64_t geometryRevision = 0;
-        bool geometryDirty = true;
+        bool geometryDirty = true, layoutPending = false;
         std::string preference;
         ID2D1Device* renderedDevice = nullptr;
 
@@ -1131,6 +1131,9 @@ struct LuaFloatingWindows::Impl
                 layers.erase(window.generation);
                 continue;
             }
+            // A display broadcast can arrive while this layer is hidden or
+            // captured. Keep it until this particular layer can be positioned.
+            layer.layoutPending |= layout && !first;
             const bool suppressed = allHidden || services.pageHidden(request.id);
             if (first && window.options.startDrag && (suppressed || modal))
             {
@@ -1157,13 +1160,14 @@ struct LuaFloatingWindows::Impl
                 if (!leader || leader->window.closing || !source->second->desktopDrag || source->second->closing)
                     layer.FinishFollow(Cursor());
             }
-            if (!first && !layer.down && (window.revision != layer.actual.revision || layer.reset || layout))
+            if (!first && !layer.down && (window.revision != layer.actual.revision || layer.reset || layer.layoutPending))
             {
+                const bool updateDisplay = std::exchange(layer.layoutPending, false);
                 const auto& old = layer.actual.options;
                 const auto& next = window.options;
                 const bool sizeChanged = next.width != old.width || next.height != old.height;
                 const bool reposition = window.placementRevision != layer.actual.placementRevision;
-                const bool paint = sizeChanged || layout || layer.reset || old.header != next.header ||
+                const bool paint = sizeChanged || updateDisplay || layer.reset || old.header != next.header ||
                     old.popup != next.popup || old.cornerRadius != next.cornerRadius ||
                     old.padding != next.padding || old.title != next.title ||
                     old.resizable != next.resizable || old.opacity != next.opacity;
@@ -1172,8 +1176,8 @@ struct LuaFloatingWindows::Impl
                 layer.actual.options = next;
                 layer.actual.revision = window.revision;
                 layer.actual.placementRevision = window.placementRevision;
-                if ((!layer.locked || layer.reset || layout) &&
-                    (!layer.followedBy || reposition || sizeChanged || layer.reset))
+                if ((!layer.locked || layer.reset || updateDisplay) &&
+                    (!layer.followedBy || reposition || sizeChanged || layer.reset || updateDisplay))
                     layer.Position(false, reposition, sizeChanged);
                 if (paint) layer.LayoutChrome();
                 layer.Notify();
