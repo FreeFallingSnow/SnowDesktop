@@ -55,12 +55,13 @@ bool WidgetEngine::DismissExpandedSelects(const std::wstring& keepWidgetId,
         std::uint64_t generation = 0;
         std::string key;
         std::string surface;
+        HMONITOR monitor = nullptr;
     };
     std::vector<PendingSelect> pending;
     const std::string keepSurfaceName = NormalizeWidgetSurface(keepSurface);
     const auto collect = [&](LuaWidget& widget,
         snowdesktop::widget_runtime::WidgetInteractionRegions& regions,
-        std::string_view surface) {
+        std::string_view surface, HMONITOR monitor = nullptr) {
         const bool sameWidget = !keepWidgetId.empty() &&
             widget.widgetId == keepWidgetId;
         if (sameWidget && keepSurface.empty()) return;
@@ -70,12 +71,16 @@ bool WidgetEngine::DismissExpandedSelects(const std::wstring& keepWidgetId,
             sameSurface ? keepTargetKey : std::string_view{}, openedBefore);
         for (const auto& key : keys)
             pending.push_back({ widget.widgetId, widget.runtimeToken,
-                regions.Generation(), key, std::string(surface) });
+                regions.Generation(), key, std::string(surface), monitor });
     };
     for (auto& widget : widgets_)
     {
         if (!widget.valid || !widget.state) continue;
         collect(widget, widget.interactionRegions, "desktop");
+        for (auto& [monitor, frame] : widget.dockFrames)
+            collect(widget, frame.regions, "dock", monitor);
+        for (auto& [monitor, frame] : widget.statusBarFrames)
+            collect(widget, frame.regions, "statusBar", monitor);
         if (widget.panelActive)
             collect(widget, widget.panelInteractionRegions,
                 widget.panelSurface.empty() ? "panel" : widget.panelSurface);
@@ -96,9 +101,19 @@ bool WidgetEngine::DismissExpandedSelects(const std::wstring& keepWidgetId,
         auto& widget = widgets_[index];
         if (!widget.valid || !widget.state ||
             widget.runtimeToken != select.runtimeToken) continue;
-        const auto& regions = InteractionRegionsForSurface(widget, select.surface);
-        if (regions.Generation() != select.generation) continue;
-        const auto* region = regions.Find(select.key);
+        const snowdesktop::widget_runtime::WidgetInteractionRegions* regions = nullptr;
+        if (select.monitor)
+        {
+            auto& frames = select.surface == "dock"
+                ? widget.dockFrames : widget.statusBarFrames;
+            const auto frame = frames.find(select.monitor);
+            if (frame == frames.end()) continue;
+            regions = &frame->second.regions;
+        }
+        else
+            regions = &InteractionRegionsForSurface(widget, select.surface);
+        if (regions->Generation() != select.generation) continue;
+        const auto* region = regions->Find(select.key);
         if (!region || !region->enabled || !region->hasExpandedProposal ||
             !region->expanded) continue;
         DispatchInteractionAction(widget, select.key, "click", x, y, button,
@@ -122,8 +137,20 @@ bool WidgetEngine::DismissExpandedSelectsAt(const std::wstring& widgetId,
         auto& widget = widgets_[index];
         if (widget.valid && widget.state)
         {
-            targetKey = InteractionRegionsForSurface(widget, normalized).TargetAt(
-                static_cast<float>(x), static_cast<float>(y));
+            if (normalized == "dock" || normalized == "statusBar")
+            {
+                auto& frames = normalized == "dock"
+                    ? widget.dockFrames : widget.statusBarFrames;
+                for (auto& [monitor, frame] : frames)
+                {
+                    targetKey = frame.regions.TargetAt(
+                        static_cast<float>(x), static_cast<float>(y));
+                    if (!targetKey.empty()) break;
+                }
+            }
+            else
+                targetKey = InteractionRegionsForSurface(widget, normalized).TargetAt(
+                    static_cast<float>(x), static_cast<float>(y));
         }
     }
     return DismissExpandedSelects(widgetId, normalized, targetKey,
