@@ -817,7 +817,7 @@ private:
     /** @brief 为目标显示器上的 Dock 预留工作区并计算各自绘制区域。 */
     void ApplyDockWorkAreaReservation();
     void SyncStatusBar();
-    void HandleStatusBarPointerPressed();
+    void HandleStatusBarPointerPressed(bool widgetHit);
     void ActivateStatusBar(snowdesktop::StatusBarAction action, HWND owner, RECT anchor);
     struct StatusBarActivationHold;
     void ContinueStatusBarActivation(snowdesktop::StatusBarAction action, HWND owner, RECT anchor,
@@ -1864,6 +1864,8 @@ private:
     void OnMouseLeave();
     /** @brief 处理鼠标左键按下消息。 @param wp WPARAM @param lp LPARAM */
     void OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message = WM_LBUTTONDOWN);
+    /** @brief 按桌面坐标收起展开选择器，保留该点所属组件的选中目标。 */
+    void DismissExpandedSelectsForPointer(POINT pt);
     /** @brief 清理弹窗临时按下项及所有指向它的交互裸指针。 */
     void ClearPopupMouseDownItem();
     /** @brief 处理鼠标左键释放消息。 @param wp WPARAM @param point 完整客户端坐标 */

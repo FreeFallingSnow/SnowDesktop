@@ -2858,7 +2858,7 @@ struct StatusBar::Impl
             {
                 middleTrayPress = iconIdentity;
                 owner.tray->CancelFocusReturn();
-                if (owner.pointerPressed) owner.pointerPressed();
+                if (owner.pointerPressed) owner.pointerPressed(false);
                 UpdateInteraction([&] { ClearHover(); keyboardFocusVisible = false; });
                 if (!InputAvailable() || !middleTrayPress) return;
                 SetCapture(hwnd);
@@ -3138,8 +3138,14 @@ struct StatusBar::Impl
                 }
                 const bool doubleClick = message == WM_LBUTTONDBLCLK && self->interaction.IsDoubleClickTarget(self->items, point);
                 if (self->owner.tray) self->owner.tray->CancelFocusReturn();
+                const auto pressedHit = HitTestStatusBarItems(self->items, point);
+                const std::function<void()> pointerPressed = [&] {
+                    if (self->owner.pointerPressed)
+                        self->owner.pointerPressed(
+                            pressedHit && self->items[*pressedHit].widget);
+                };
                 if (self->interaction.Press(self->items, point, message == WM_RBUTTONDOWN, doubleClick,
-                    self->owner.pointerPressed) == StatusBarAction::Dismiss)
+                    pointerPressed) == StatusBarAction::Dismiss)
                 {
                     self->DismissSurfaces();
                     return 0;
@@ -3548,7 +3554,7 @@ struct StatusBar::Impl
     std::function<void(bool)> dockChanged;
     BarWidgetDropCapabilities widgetDropGuides;
     std::function<void(HMONITOR)> dockStackIndicatorsChanged;
-    std::function<void()> pointerPressed;
+    std::function<void(bool)> pointerPressed;
     std::function<StatusBarDockState(HMONITOR)> dockStateProvider;
     std::function<bool(HMONITOR)> interactionSessionProvider;
     std::function<PersonalizationSettings(HMONITOR)> mergedAppearanceProvider;
@@ -4197,7 +4203,9 @@ bool StatusBar::DismissMergedBackground(HMONITOR monitor, POINT screen)
         POINT local = screen;
         ScreenToClient(window->hwnd, &local);
         if (HitTestStatusBarItems(window->items, local)) return false;
-        window->interaction.Press(window->items, local, false, false, impl_->pointerPressed);
+        window->interaction.Press(window->items, local, false, false, [&] {
+            if (impl_->pointerPressed) impl_->pointerPressed(false);
+        });
         window->DismissSurfaces();
         return true;
     }
@@ -4526,7 +4534,7 @@ void StatusBar::DismissTemporaryReveal(HMONITOR monitor)
     }
 }
 void StatusBar::SetGraphicsFailureHandler(std::function<void(HRESULT)> handler) { impl_->graphicsFailure = std::move(handler); }
-void StatusBar::SetPointerPressed(std::function<void()> pressed) { impl_->pointerPressed = std::move(pressed); }
+void StatusBar::SetPointerPressed(std::function<void(bool)> pressed) { impl_->pointerPressed = std::move(pressed); }
 void StatusBar::SetSceneProvider(std::function<StatusBarSceneState(HMONITOR)> provider)
 {
     impl_->sceneProvider = std::move(provider);

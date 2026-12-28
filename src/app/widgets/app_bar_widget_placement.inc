@@ -1299,7 +1299,17 @@ bool DesktopApp::RouteBarWidgetPointer(HWND source, UINT message, WPARAM keys, P
         return invoke(std::wstring(hit), BarActivation::Keyboard);
     const bool leftPress = message == WM_LBUTTONDOWN || message == WM_LBUTTONDBLCLK;
     if ((leftPress || message == WM_MBUTTONDOWN) && widgetEngine_ && !hit.empty())
-        widgetEngine_->DismissExpandedSelects();
+    {
+        const auto index = FindWidgetIndexById(std::wstring(hit));
+        const auto* active = index < widgets_.size() ? ResolveLuaWidgetContent(&widgets_[index]) : nullptr;
+        if (active)
+        {
+            const bool dockWidget = snowdesktop::IsDockWidgetPosition(widgets_[index].barPlacement.position);
+            widgetEngine_->DismissExpandedSelectsAt(active->id, dockWidget ? "dock" : "statusBar",
+                screen.x - bounds.left, screen.y - bounds.top, 1);
+        }
+        else widgetEngine_->DismissExpandedSelects();
+    }
     if (barWidgetPointer_.window == source &&
         (leftPress || message == WM_MBUTTONDOWN || message == WM_RBUTTONUP)) return true;
     if (message == WM_RBUTTONUP && !hit.empty())

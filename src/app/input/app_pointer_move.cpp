@@ -96,7 +96,8 @@ void DesktopApp::ShowBarWidgetDropHint(POINT point)
 
 void DesktopApp::OnMiddleButtonDown(WPARAM wp, LPARAM lp)
 {
-    if (widgetEngine_) widgetEngine_->DismissExpandedSelects();
+    const POINT pt{ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
+    DismissExpandedSelectsForPointer(pt);
     ClearDesktopSurfaceKeyboardFocus();
     typeToSelectSession_.Reset();
     if (rightButtonItemDrag_ ||
@@ -112,7 +113,6 @@ void DesktopApp::OnMiddleButtonDown(WPARAM wp, LPARAM lp)
         widgetAction_ != WidgetAction::None || largeIconGesture_)
         return;
 
-    POINT pt{ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
     auto* dock = GetDockContainerAtPoint(pt);
     if (quickNavigation_->open && !dock) return;
     if (RouteDockBarWidgetPointer(hwnd_, WM_MBUTTONDOWN, wp, pt)) return;

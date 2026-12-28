@@ -220,7 +220,7 @@ public:
     HWND RegisteredAppBarWindow(HMONITOR monitor) const;
     // Host-private selection boundary for pointer presses, including tray icons
     // and merged blank background. Does not activate the no-activate bar.
-    void SetPointerPressed(std::function<void()> pressed);
+    void SetPointerPressed(std::function<void(bool widgetHit)> pressed);
     // Application-owned window observations; must not enable taskbar effects.
     void SetSceneProvider(std::function<StatusBarSceneState(HMONITOR)> provider);
     void SetFullscreenSourceProvider(std::function<std::optional<HWND>(HMONITOR)> provider);

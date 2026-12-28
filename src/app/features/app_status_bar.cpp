@@ -1741,9 +1741,9 @@ void DesktopApp::ShowStatusBarContextMenu(snowdesktop::StatusBarAction action, H
     else execute();
 }
 
-void DesktopApp::HandleStatusBarPointerPressed()
+void DesktopApp::HandleStatusBarPointerPressed(bool widgetHit)
 {
-    if (widgetEngine_) widgetEngine_->DismissExpandedSelects();
+    if (!widgetHit && widgetEngine_) widgetEngine_->DismissExpandedSelects();
     // Snapshot before ClearSelection: selected titles and keyboard-retained
     // widget frames can shrink or disappear when their model flags are cleared.
     std::unordered_set<const bool*> clearedFlags;
@@ -1903,8 +1903,8 @@ void DesktopApp::SyncStatusBar()
                 std::wstring_view hit, RECT bounds, RECT visibleBounds) {
                 return RouteBarWidgetPointer(window, message, keys, point, hit, bounds, visibleBounds);
             });
-        statusBar_->SetPointerPressed([this] {
-            HandleStatusBarPointerPressed();
+        statusBar_->SetPointerPressed([this](bool widgetHit) {
+            HandleStatusBarPointerPressed(widgetHit);
         });
         statusBar_->SetTrayDragHandlers([this](const auto& changed) {
             if (!settingsController_) return;

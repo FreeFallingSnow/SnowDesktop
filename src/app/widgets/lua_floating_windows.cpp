@@ -959,7 +959,7 @@ struct LuaFloatingWindows::Impl
             }
             case WM_RBUTTONDOWN:
             case WM_MBUTTONDOWN:
-                owner.engine.DismissExpandedSelects();
+                owner.engine.DismissExpandedSelectsAt(id, surface, local.x, local.y, 1);
                 break;
             case WM_LBUTTONDOWN:
                 pressDpi = display.dpi;
