@@ -107,7 +107,10 @@ void DesktopApp::OnMiddleButtonDown(WPARAM wp, LPARAM lp)
         CommitRename(false);
     if (!luaWidgetPanelRequest_.widgetId.empty() &&
         luaWidgetPanelRequest_.modal)
+    {
+        DismissExpandedSelectsForPointer(pt);
         return;
+    }
     if (mouseDown_ || middleButtonWidgetMove_ || dragSession_.IsActive() ||
         widgetAction_ != WidgetAction::None || largeIconGesture_)
         return;
