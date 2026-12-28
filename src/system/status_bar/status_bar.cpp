@@ -2858,7 +2858,6 @@ struct StatusBar::Impl
             {
                 middleTrayPress = iconIdentity;
                 owner.tray->CancelFocusReturn();
-                if (owner.pointerPressed) owner.pointerPressed(false);
                 UpdateInteraction([&] { ClearHover(); keyboardFocusVisible = false; });
                 if (!InputAvailable() || !middleTrayPress) return;
                 SetCapture(hwnd);
@@ -3194,7 +3193,8 @@ struct StatusBar::Impl
                 if (!self->InputAvailable() || !self->pressedTray.empty()) return 0;
                 if (message != WM_MBUTTONUP)
                 {
-                    if (const auto hit = HitTestStatusBarItems(self->items, point); hit && self->items[*hit].widget)
+                    const auto hit = HitTestStatusBarItems(self->items, point);
+                    if (hit && self->items[*hit].widget)
                     {
                         self->widgetPress = MK_MBUTTON;
                         self->widgetPressPoint = point;
@@ -3207,11 +3207,15 @@ struct StatusBar::Impl
                         }
                         self->widgetPress = 0;
                     }
-                    else if (hit && IsStatusBarMetric(self->items[*hit].action))
+                    else
                     {
-                        self->lastMiddleTray.reset();
-                        self->BeginOrderPress(self->items[*hit], point, MK_MBUTTON);
-                        return 0;
+                        if (self->owner.pointerPressed) self->owner.pointerPressed(false);
+                        if (hit && IsStatusBarMetric(self->items[*hit].action))
+                        {
+                            self->lastMiddleTray.reset();
+                            self->BeginOrderPress(self->items[*hit], point, MK_MBUTTON);
+                            return 0;
+                        }
                     }
                 }
                 self->TrayMiddleMouse(message, point);
