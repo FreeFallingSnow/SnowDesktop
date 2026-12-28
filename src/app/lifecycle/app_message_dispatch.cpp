@@ -694,6 +694,7 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         }
         if (desktopIconsHidden_ && !IsPointOnRetainedElement(pt))
         {
+            DismissExpandedSelectsForPointer(pt);
             // Hidden wallpaper bypasses the regular outside-click routing.
             if (nativeMenuSession_)
                 DismissActiveContextMenuForPopupTransition();
@@ -732,6 +733,7 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_MBUTTONDBLCLK:
     {
         const POINT pt{ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
+        DismissExpandedSelectsForPointer(pt);
         if (hwnd == hwnd_ && BeginWindowEdgeRevealPress(pt, wp)) return 0;
         if (desktopIconsHidden_ && !IsPointOnRetainedElement(pt))
             return 0;
@@ -1019,7 +1021,11 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     }
     case WM_RBUTTONDOWN:
     case WM_RBUTTONDBLCLK:
-        if (IsPointInUsageGuide({GET_X_LPARAM(lp), GET_Y_LPARAM(lp)})) return 0;
+        if (IsPointInUsageGuide({GET_X_LPARAM(lp), GET_Y_LPARAM(lp)}))
+        {
+            DismissExpandedSelectsForPointer({GET_X_LPARAM(lp), GET_Y_LPARAM(lp)});
+            return 0;
+        }
         OnRightButtonDown(nullptr, {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)});
         return 0;
     case WM_CONTEXTMENU:
