@@ -1298,6 +1298,8 @@ bool DesktopApp::RouteBarWidgetPointer(HWND source, UINT message, WPARAM keys, P
     if (message == WM_KEYDOWN && keys == VK_RETURN && !hit.empty() && widgetEngine_)
         return invoke(std::wstring(hit), BarActivation::Keyboard);
     const bool leftPress = message == WM_LBUTTONDOWN || message == WM_LBUTTONDBLCLK;
+    if ((leftPress || message == WM_MBUTTONDOWN) && widgetEngine_ && !hit.empty())
+        widgetEngine_->DismissExpandedSelects();
     if (barWidgetPointer_.window == source &&
         (leftPress || message == WM_MBUTTONDOWN || message == WM_RBUTTONUP)) return true;
     if (message == WM_RBUTTONUP && !hit.empty())
@@ -1307,7 +1309,6 @@ bool DesktopApp::RouteBarWidgetPointer(HWND source, UINT message, WPARAM keys, P
     }
     if (leftPress || message == WM_MBUTTONDOWN)
     {
-        if (leftPress && widgetEngine_ && !hit.empty()) widgetEngine_->DismissExpandedSelects();
         const auto previousClick = std::exchange(lastBarWidgetClick_, {});
         if (hit.empty()) return false;
         if (!barWidgetPointer_.id.empty()) return true;
